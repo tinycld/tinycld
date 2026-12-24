@@ -91,6 +91,37 @@ test('the rule builder can be used after a turn, with a keyboard', async ({ page
     await expect(page.getByTestId('rule-row').filter({ hasText: 'Turned' })).toHaveCount(1)
 })
 
+test('the rail and the tab bar that a turn adds stay out of reach behind an open sheet', async ({
+    page,
+}) => {
+    await login(page)
+    await openSettingsItem(page, 'Labels')
+    await page.setViewportSize(PHONE)
+    await button(page, 'New label').click()
+    const sheet = page.getByRole('dialog')
+    const rail = page.getByTestId('nav-home')
+    const tabBar = page.getByTestId('nav-more')
+    const isInert = (target: Locator) =>
+        target.evaluate(element => element.closest('[inert]') !== null)
+    await expect(sheet).toBeVisible()
+    expect(await isInert(tabBar)).toBe(true)
+
+    await page.setViewportSize(ON_ITS_SIDE)
+    await expect(rail).toBeVisible()
+    expect(await isInert(rail)).toBe(true)
+    expect(await isInert(sheet)).toBe(false)
+
+    await page.setViewportSize(PHONE)
+    await expect(tabBar).toBeVisible()
+    expect(await isInert(tabBar)).toBe(true)
+    expect(await isInert(sheet)).toBe(false)
+
+    await page.setViewportSize(ON_ITS_SIDE)
+    await button(page, 'Cancel').click()
+    await expect(sheet).toHaveCount(0)
+    expect(await isInert(rail)).toBe(false)
+})
+
 test('a small form can be used after a turn, with a keyboard', async ({ page }) => {
     await login(page)
     await openSettingsItem(page, 'Labels')

@@ -28,6 +28,7 @@ interface Fiber {
  */
 export const reactStatesWith = (page: Page, text: string) =>
     page.evaluate(wanted => {
+        if (wanted === '') throw new Error('Each state holds an empty text')
         const root = document.querySelector('[data-testid="app-frame"]')
         const key = Object.keys(root ?? {}).find(name => name.startsWith('__reactFiber$'))
         if (root === null || key === undefined) throw new Error('React has no tree here')

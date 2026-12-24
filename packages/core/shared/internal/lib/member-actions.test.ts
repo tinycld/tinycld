@@ -23,9 +23,10 @@ const NOTHING: MemberActions = {
     canResetPassword: false,
     canResetMfa: false,
     canSignOut: false,
+    canRemove: false,
 }
 const signInHelp = { canResetPassword: true, canResetMfa: true, canSignOut: true }
-const onActive = { ...NOTHING, ...signInHelp, canDisable: true }
+const onActive = { ...NOTHING, ...signInHelp, canDisable: true, canRemove: true }
 
 test.each<[string, ActingUser, TargetUser, MemberActions]>([
     ['an owner, an admin', me('owner'), user('admin'), { ...onActive, roles: ['member', 'guest'] }],
@@ -60,12 +61,12 @@ test('nobody has an action on the own account', () => {
     }
 })
 
-test('the last owner keeps the role and is not disabled', () => {
+test('the last owner keeps the role, and is not disabled or removed', () => {
     const superuser = me('admin', true)
     expect(memberActions(superuser, user('owner'), 1)).toEqual({ ...NOTHING, ...signInHelp })
     // An owner who is disabled, or who did not accept the invite, is not the one that the server keeps
     const disabled = memberActions(superuser, user('owner', { state: 'disabled' }), 1)
-    expect(disabled.roles).toEqual(['admin', 'member', 'guest'])
+    expect(disabled).toMatchObject({ roles: ['admin', 'member', 'guest'], canRemove: true })
     const invited = memberActions(superuser, user('owner', { state: 'invited' }), 1)
     expect(invited).toMatchObject({ roles: ['admin', 'member', 'guest'], canDisable: true })
 })
@@ -76,12 +77,14 @@ test('the state decides between disable and enable, and gives the help that is o
         ...NOTHING,
         roles,
         canEnable: true,
+        canRemove: true,
     })
     expect(memberActions(me('owner'), user('member', { state: 'invited' }), 1)).toEqual({
         ...NOTHING,
         roles,
         canDisable: true,
         canInviteAgain: true,
+        canRemove: true,
     })
 })
 
@@ -90,5 +93,6 @@ test('while the state is not known, nothing that depends on it shows', () => {
         ...NOTHING,
         roles: ['admin', 'guest'],
         canDisable: true,
+        canRemove: true,
     })
 })

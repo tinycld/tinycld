@@ -1,10 +1,12 @@
 import {
+    closedAppText,
     needsPackage,
     ruleSummary,
     runsAsText,
 } from '@tinycld/core/client/internal/lib/automation/rule-summary'
+import type { PackageGate } from '@tinycld/core/client/internal/lib/closed-packages'
 import type { CatalogResponse } from '@tinycld/core/shared/internal/lib/automation/api'
-import { expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 
 const action = (ref: string, label: string) => ({
     ref,
@@ -83,4 +85,40 @@ test('the package that is missing, of the trigger or of an action', () => {
     expect(needsPackage(ruleWith([], ['gadgets:move'], 'gone:x'), catalog)).toBe('gone')
     expect(needsPackage(ruleWith([], ['parts:mend']), catalog)).toBe('parts')
     expect(needsPackage(ruleWith([], [], 'no ref'), catalog)).toBeNull()
+})
+
+describe('the text about a closed app of a rule', () => {
+    const TURNED_OFF = 'An app of this rule is turned off. This does not stop the rule.'
+    const NOT_ACCEPTED =
+        'The terms of an app of this rule are not accepted. This does not stop the rule.'
+    const BOTH =
+        'An app of this rule is turned off, and the terms of another one are not accepted. This does not stop the rule.'
+    const withParts = { ...catalog, actions: [...catalog.actions, action('parts:mend', 'Mend')] }
+    const textOf = (
+        gates: Record<string, PackageGate>,
+        rule: Parameters<typeof closedAppText>[0] = {
+            ...ruleWith([], ['core:apply-label', 'parts:mend']),
+            enabled: true,
+        }
+    ) => closedAppText(rule, withParts, name => gates[name] ?? 'open')
+
+    test.each<[string, Record<string, PackageGate>, string | null]>([
+        ['no app is closed', {}, null],
+        ['the app of the trigger is turned off', { gadgets: 'hidden' }, TURNED_OFF],
+        ['the app of an action is turned off', { parts: 'hidden' }, TURNED_OFF],
+        ['the terms are not accepted', { gadgets: 'terms' }, NOT_ACCEPTED],
+        ['one app for each cause', { gadgets: 'terms', parts: 'hidden' }, BOTH],
+        ['the state is not known', { gadgets: 'loading', parts: 'loading' }, null],
+        ['only one state is known', { gadgets: 'loading', parts: 'terms' }, NOT_ACCEPTED],
+        ['another app is closed', { stock: 'hidden' }, null],
+    ])('%s', (_, gates, text) => {
+        expect(textOf(gates)).toBe(text)
+    })
+
+    test('a rule that does not run, or not in full, has no such text', () => {
+        const rule = ruleWith([], ['gadgets:move'])
+        expect(textOf({ gadgets: 'hidden' }, { ...rule, enabled: false })).toBeNull()
+        const needsStock = ruleWith([], ['gadgets:move', 'stock:count'])
+        expect(textOf({ gadgets: 'hidden' }, { ...needsStock, enabled: true })).toBeNull()
+    })
 })
