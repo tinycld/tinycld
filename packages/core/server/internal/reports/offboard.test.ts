@@ -1,0 +1,513 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { newId, type Row } from '@ferrobase/client'
+import { startServer, type TestServer } from '@ferrobase/client/testing'
+import { type SignedInClient, testClients } from '@tinycld/core/server/internal/schema-client'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+
+// The hook of core that calls the function. A package has at most one: when core has its own, delete this one.
+const HOOK = `
+import { hooks } from 'ferrobase:server'
+import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
+
+hooks.offboard(({ user, to, actor, self, db }) => offboardReports({ user, to, actor, self, db }))
+`
+// Makes rows that no client can make, reads each row, and calls the function for a delete that no request of the
+// harness can make
+const PROBE = `
+import { rpc } from 'ferrobase:server'
+import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
+
+rpc.define('core.probeReports', async ({ op, collection, record, writes, args }, ctx) => {
+    const db = ctx.admin.db
+    if (op === 'create') return db.create(collection, record)
+    if (op === 'batch') return db.transaction(tx => tx.batch(writes))
+    if (op === 'find') return db.find(collection)
+    return db.transaction(tx => offboardReports({ ...args, db: tx }))
+})
+`
+
+const SELF_REFUSAL =
+    'You own published reports, and no admin can take them. Ask an owner to remove your account.'
+const OTHER_REFUSAL = 'This user owns published reports. Choose a person who takes them.'
+
+const REPORTS = 'core/reports'
+const SHARES = 'core/report_shares'
+
+let app: ScratchApp
+
+beforeAll(() => {
+    app = makeScratchApp({})
+    addPage(app)
+    const directory = join(app.dir, 'packages/core/server')
+    const entry = join(directory, 'index.ts')
+    const imports = "import './probe'\nimport './probe-hook'\n"
+    writeFileSync(entry, readFileSync(entry, 'utf8') + imports)
+    writeFileSync(join(directory, 'probe.ts'), PROBE)
+    writeFileSync(join(directory, 'probe-hook.ts'), HOOK)
+})
+
+afterAll(() => {
+    app?.remove()
+})
+
+/** A server with no user, and the calls of a test on it. The first call of `signIn` is the oldest account. */
+async function start() {
+    const server: TestServer = await startServer({
+        app: app.dir,
+        binary: app.binary,
+        env: 'firstrun',
+    })
+    const clients = testClients(server)
+    let prober: SignedInClient | undefined
+
+    /** `by` must be a user that no test deletes. */
+    const probeAs = (by: SignedInClient) => {
+        prober = by
+    }
+    const probe = (args: Record<string, unknown>) => {
+        if (prober === undefined) throw new Error('call `probeAs` first')
+        return prober.connection.call('core.probeReports', args) as Promise<unknown>
+    }
+    const all = async (collection: string) => (await probe({ op: 'find', collection })) as Row[]
+    const create = (collection: string, record: Row) => probe({ op: 'create', collection, record })
+
+    async function report(owner: SignedInClient, values: Row = {}) {
+        const id = newId()
+        await create(REPORTS, {
+            id,
+            owner: owner.id,
+            title: 'r',
+            spec: {},
+            updated: Date.now(),
+            ...values,
+        })
+        return id
+    }
+    async function share(reportId: string, target: Row) {
+        const id = newId()
+        await create(SHARES, { id, report: reportId, role: 'viewer', ...target })
+        return id
+    }
+    const ownerOf = async (id: string) => (await all(REPORTS)).find(row => row.id === id)?.owner
+    const shareIds = async (reportId: string) =>
+        (await all(SHARES))
+            .filter(row => row.report === reportId)
+            .map(row => row.id)
+            .sort()
+    /** Each row, to see that nothing changed. */
+    const everything = async () =>
+        [...(await all(REPORTS)), ...(await all(SHARES))].sort((a, b) =>
+            String(a.id).localeCompare(String(b.id))
+        )
+
+    /** The delete of `leaver` as `by`, or of the own account with no `by`. */
+    async function remove(leaver: SignedInClient, by?: SignedInClient, to?: SignedInClient) {
+        // The end of the session is an error of an open connection
+        leaver.connection.close()
+        const path = by ? `admin/users/${leaver.id}` : 'me'
+        const query = to ? `?transferTo=${to.id}` : ''
+        const answer = await (by ?? leaver).fetch(`/api/auth/${path}${query}`, {
+            method: 'DELETE',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+        })
+        return { status: answer.status, body: await answer.json() }
+    }
+
+    async function stop() {
+        clients.close()
+        await server.stop()
+    }
+
+    return {
+        signIn: clients.signIn,
+        probeAs,
+        probe,
+        create,
+        report,
+        share,
+        all,
+        ownerOf,
+        shareIds,
+        everything,
+        remove,
+        stop,
+    }
+}
+
+const counted = (reportsMoved: number, reportSharesRemoved: number, draftsKept: number) => ({
+    status: 200,
+    body: { packages: { core: { reportsMoved, reportSharesRemoved, draftsKept } } },
+})
+
+describe('the reports of a user who is deleted', () => {
+    let org: Awaited<ReturnType<typeof start>>
+    let disabledAdmin: SignedInClient
+    let deletedAdmin: SignedInClient
+    let olderAdmin: SignedInClient
+    let youngAdmin: SignedInClient
+    let boss: SignedInClient
+    let other: SignedInClient
+
+    beforeAll(async () => {
+        org = await start()
+        disabledAdmin = await org.signIn('admin')
+        deletedAdmin = await org.signIn('admin')
+        olderAdmin = await org.signIn('admin')
+        youngAdmin = await org.signIn('admin')
+        boss = await org.signIn('owner')
+        other = await org.signIn('member')
+        org.probeAs(boss)
+        disabledAdmin.connection.close()
+        const disabled = await boss.fetch(`/api/auth/admin/users/${disabledAdmin.id}`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ disabled: true }),
+        })
+        expect(disabled.status).toBe(200)
+        expect((await org.remove(deletedAdmin, boss)).status).toBe(200)
+    })
+
+    afterAll(async () => {
+        await org?.stop()
+    })
+
+    /** A draft, a published report and a shipped report that is not published, each with a share of `other`. */
+    async function leaverWithReports() {
+        const leaver = await org.signIn('member')
+        const draft = await org.report(leaver)
+        const published = await org.report(leaver, { published: true })
+        const shipped = await org.report(leaver, { shipped_key: `widgets.${newId()}` })
+        for (const id of [draft, published, shipped]) await org.share(id, { user: other.id })
+        return { leaver, draft, published, shipped }
+    }
+
+    /** A report of `other` with a share of `person`. */
+    async function sharedTo(person: SignedInClient) {
+        const id = await org.report(other)
+        await org.share(id, { user: person.id })
+        return id
+    }
+
+    describe('with a new owner', () => {
+        test('each report goes to that user, and the two direct shares go', async () => {
+            const { leaver, draft, published, shipped } = await leaverWithReports()
+            const heir = await org.signIn('member')
+            for (const id of [draft, published]) await org.share(id, { user: heir.id })
+            const ofOther = await sharedTo(leaver)
+            const heirElsewhere = await sharedTo(heir)
+            const keptShare = await org.shareIds(heirElsewhere)
+
+            const answer = await org.remove(leaver, boss, heir)
+
+            expect(answer).toMatchObject(counted(0, 3, 0))
+            // Ferrobase counts the reports that its mark moved, so the function does not
+            expect(answer.body.reassigned).toMatchObject({ 'core/reports.owner': 3 })
+            for (const id of [draft, published, shipped]) {
+                expect(await org.ownerOf(id)).toBe(heir.id)
+                expect(await org.shareIds(id)).toHaveLength(1)
+            }
+            expect(await org.shareIds(ofOther)).toEqual([])
+            expect(await org.shareIds(heirElsewhere)).toEqual(keptShare)
+        })
+
+        // As the old engine: it gave each report to the successor, with no check of the role
+        test.each(['member', 'guest'] as const)('a %s gets a published report', async role => {
+            const leaver = await org.signIn('member')
+            const published = await org.report(leaver, { published: true })
+            const heir = await org.signIn(role)
+            expect(await org.remove(leaver, boss, heir)).toMatchObject(counted(0, 0, 0))
+            expect(await org.ownerOf(published)).toBe(heir.id)
+        })
+    })
+
+    describe('with no new owner', () => {
+        // Before the tests that make a second owner. `boss` is the leaver of the call, so only admins can take them
+        test('with no other owner, the oldest live admin takes them', async () => {
+            const owners = (await org.all('users')).filter(row => row.role === 'owner')
+            expect(owners.map(row => row.id)).toEqual([boss.id])
+            const published = await org.report(boss, { published: true })
+            const args = { user: { id: boss.id }, to: null, actor: null, self: false }
+            await org.probe({ op: 'offboard', args })
+            // `disabledAdmin` and `deletedAdmin` are older
+            expect(await org.ownerOf(published)).toBe(olderAdmin.id)
+        })
+
+        test('a draft stays with its shares, and the others go to the actor', async () => {
+            const { leaver, draft, published, shipped } = await leaverWithReports()
+            await org.share(published, { user: youngAdmin.id })
+            await org.share(draft, { user: youngAdmin.id })
+            const ofOther = await sharedTo(leaver)
+            const draftShares = await org.shareIds(draft)
+
+            const answer = await org.remove(leaver, youngAdmin)
+
+            expect(answer).toMatchObject(counted(2, 2, 1))
+            expect(await org.ownerOf(draft)).toBe(leaver.id)
+            expect(await org.shareIds(draft)).toEqual(draftShares)
+            expect(await org.ownerOf(published)).toBe(youngAdmin.id)
+            expect(await org.ownerOf(shipped)).toBe(youngAdmin.id)
+            expect(await org.shareIds(published)).toHaveLength(1)
+            expect(await org.shareIds(shipped)).toHaveLength(1)
+            expect(await org.shareIds(ofOther)).toEqual([])
+        })
+
+        test('the delete of the own account gives them to the oldest owner', async () => {
+            const { leaver, draft, published } = await leaverWithReports()
+            await org.signIn('owner')
+            expect(await org.remove(leaver)).toMatchObject(counted(2, 0, 1))
+            expect(await org.ownerOf(published)).toBe(boss.id)
+            expect(await org.ownerOf(draft)).toBe(leaver.id)
+        })
+
+        test.each([
+            ['the leaver', true, () => youngAdmin],
+            ['no admin', false, () => other],
+            ['a disabled admin', false, () => disabledAdmin],
+        ] as const)('an actor who is %s does not get them', async (_name, self, actorOf) => {
+            const leaver = await org.signIn('member')
+            const published = await org.report(leaver, { published: true })
+            const actor = { id: actorOf().id }
+            const args = { user: { id: leaver.id }, to: null, actor, self }
+            await org.probe({ op: 'offboard', args })
+            expect(await org.ownerOf(published)).toBe(boss.id)
+        })
+
+        // `boss` is the leaver of the call here, so that another person is the first one
+        test('an owner comes before an older admin', async () => {
+            const published = await org.report(boss, { published: true })
+            const owner = await org.signIn('owner')
+            const owners = (await org.all('users'))
+                .filter(row => row.role === 'owner' && row.id !== boss.id)
+                .map(row => String(row.id))
+                .sort()
+            expect(owners).toContain(owner.id)
+            const args = { user: { id: boss.id }, to: null, actor: null, self: false }
+            await org.probe({ op: 'offboard', args })
+            expect(await org.ownerOf(published)).toBe(owners[0])
+        })
+
+        test('the shares of a group do not change', async () => {
+            const leaver = await org.signIn('member')
+            const published = await org.report(leaver, { published: true })
+            const draft = await org.report(leaver)
+            const group = newId()
+            await org.create('user_groups', { id: group, name: `Group ${group}` })
+            await org.create('group_members', { id: newId(), group_id: group, user: leaver.id })
+            await org.create('group_members', { id: newId(), group_id: group, user: boss.id })
+            const shares = [
+                await org.share(published, { group_id: group }),
+                await org.share(draft, { group_id: group }),
+            ]
+            expect(await org.remove(leaver, boss)).toMatchObject(counted(1, 0, 1))
+            expect(await org.shareIds(published)).toEqual([shares[0]])
+            expect(await org.shareIds(draft)).toEqual([shares[1]])
+        })
+
+        test('more reports and shares than one query takes go in one delete', async () => {
+            const leaver = await org.signIn('member')
+            const made = Array.from({ length: 105 }, () => newId())
+            const rows = made.flatMap(id => [
+                {
+                    create: REPORTS,
+                    record: {
+                        id,
+                        owner: leaver.id,
+                        title: 'r',
+                        spec: {},
+                        published: true,
+                        updated: Date.now(),
+                    },
+                },
+                {
+                    create: SHARES,
+                    record: { id: newId(), report: id, user: boss.id, role: 'viewer' },
+                },
+            ])
+            // One write for all rows: a call for each row takes most of the time of a test
+            await org.probe({ op: 'batch', writes: rows })
+            expect(await org.remove(leaver, boss)).toMatchObject(counted(105, 105, 0))
+            expect(await org.ownerOf(made[104] ?? '')).toBe(boss.id)
+        })
+    })
+})
+
+/** The seed of a package: a user with a draft and one with a published report. A later form takes both out. */
+const SEED = (isThere: boolean) => `
+import { defineSeed } from '@ferrobase/client/seed'
+export default defineSeed(async ctx => {
+    for (const [name, published] of ${isThere ? "[['draft', false], ['published', true]]" : '[]'}) {
+        const email = name + '@example.test'
+        const user = await ctx.users.create({ email, role: 'member', password: 'seed-password-1' })
+        await ctx.db.create('core/reports', {
+            id: ctx.id(name), owner: user.id, title: name, spec: {}, published, updated: 1,
+        })
+    }
+})
+`
+
+// The clean-up of a seed deletes the user as above, and then removes the row. A report with that owner keeps the row
+describe('a seed user who is taken out of the seed', () => {
+    let seeded: ScratchApp
+
+    beforeAll(() => {
+        seeded = makeScratchApp({ 'seed.ts': SEED(true) })
+        addPage(seeded)
+        const directory = join(seeded.dir, 'packages/core/server')
+        const entry = join(directory, 'index.ts')
+        writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe-hook'\n`)
+        writeFileSync(join(directory, 'probe-hook.ts'), HOOK)
+    })
+
+    afterAll(() => {
+        seeded?.remove()
+    })
+
+    test('the run passes, the draft keeps its row, and the published report has an heir', () => {
+        const data = join(seeded.dir, '..', 'data')
+        const run = () => seeded.run(['seed', '--env', 'test', '--data', data])
+        const rowsOf = (sql: string) => {
+            const database = new DatabaseSync(join(data, 'db/data.sqlite'), { readOnly: true })
+            try {
+                return database.prepare(sql).all()
+            } finally {
+                database.close()
+            }
+        }
+        const reports = () =>
+            rowsOf(
+                `SELECT r.title, u.deleted, u.email FROM core_reports r
+                JOIN users u ON u.id = r.owner ORDER BY r.title`
+            )
+        expect(run()).not.toContain('seed_clean_kept')
+        writeFileSync(join(seeded.dir, 'packages/widgets/seed.ts'), SEED(false))
+
+        // It warns at each run, until a person removes the report
+        for (const _ of ['first', 'second']) {
+            expect(run()).toContain('seed_clean_kept')
+            expect(reports()).toEqual([
+                { title: 'draft', deleted: 1, email: null },
+                { title: 'published', deleted: 0, email: 'user@tinycld.org' },
+            ])
+        }
+        expect(rowsOf("SELECT email FROM users WHERE email LIKE '%@example.test'")).toEqual([])
+    })
+})
+
+// Ferrobase keeps one owner. So only an organization with no owner has no user who can take a report
+describe('with no owner and no other admin', () => {
+    let org: Awaited<ReturnType<typeof start>>
+    let member: SignedInClient
+
+    beforeAll(async () => {
+        org = await start()
+        member = await org.signIn('member')
+        org.probeAs(member)
+    })
+
+    afterAll(async () => {
+        await org?.stop()
+    })
+
+    async function loneAdmin() {
+        const leaver = await org.signIn('admin')
+        const draft = await org.report(leaver)
+        const published = await org.report(leaver, { published: true })
+        await org.share(published, { user: member.id })
+        const ofMember = await org.report(member)
+        await org.share(ofMember, { user: leaver.id })
+        return { leaver, draft, published, ofMember }
+    }
+
+    test('a published report that nobody can take stops the delete, and nothing changes', async () => {
+        const { leaver } = await loneAdmin()
+        const before = await org.everything()
+        const args = { user: { id: leaver.id }, to: null, actor: null, self: false }
+        await expect(org.probe({ op: 'offboard', args })).rejects.toMatchObject({
+            reason: 'reports_need_owner',
+            message: OTHER_REFUSAL,
+        })
+        expect(await org.everything()).toEqual(before)
+        expect(await org.remove(leaver)).toMatchObject({
+            status: 409,
+            body: {
+                error: {
+                    code: 'offboard_refused',
+                    detail: {
+                        package: 'core',
+                        reason: 'reports_need_owner',
+                        message: SELF_REFUSAL,
+                    },
+                },
+            },
+        })
+        expect(await org.everything()).toEqual(before)
+        expect((await org.all('users')).find(row => row.id === leaver.id)?.deleted).toBe(false)
+    })
+
+    test('a leaver with only drafts is not refused', async () => {
+        const leaver = await org.signIn('member')
+        const draft = await org.report(leaver)
+        const args = { user: { id: leaver.id }, to: null, actor: null, self: true }
+        const counts = await org.probe({ op: 'offboard', args })
+        expect(counts).toEqual({ reportsMoved: 0, reportSharesRemoved: 0, draftsKept: 1 })
+        expect(await org.ownerOf(draft)).toBe(leaver.id)
+    })
+})
+
+// A `find` with no limit gives at most 10,000 rows, and fails above that
+describe('more rows than one query gives', () => {
+    const MANY = 10_001
+    let org: Awaited<ReturnType<typeof start>>
+    let boss: SignedInClient
+    let author: SignedInClient
+    let reader: SignedInClient
+    let heir: SignedInClient
+
+    /** In parts, because a transaction has little time. */
+    async function makeMany(writes: object[]) {
+        for (let first = 0; first < writes.length; first += 500) {
+            await org.probe({ op: 'batch', writes: writes.slice(first, first + 500) })
+        }
+    }
+
+    beforeAll(async () => {
+        org = await start()
+        boss = await org.signIn('owner')
+        author = await org.signIn('member')
+        reader = await org.signIn('member')
+        heir = await org.signIn('member')
+        org.probeAs(boss)
+        const ids = Array.from({ length: MANY }, () => newId())
+        await makeMany(
+            ids.map(id => ({
+                create: REPORTS,
+                record: { id, owner: author.id, title: 'r', spec: {}, updated: Date.now() },
+            }))
+        )
+        for (const { id: user } of [reader, heir]) {
+            await makeMany(
+                ids.map(report => ({
+                    create: SHARES,
+                    record: { id: newId(), report, user, role: 'viewer' },
+                }))
+            )
+        }
+    })
+
+    afterAll(async () => {
+        await org?.stop()
+    })
+
+    // The new owner has as many shares as the leaver, and owns none of these reports
+    test('each share of a leaver goes, also when the new owner has as many', async () => {
+        expect(await org.remove(reader, boss, heir)).toMatchObject(counted(0, MANY, 0))
+    })
+
+    test('each report of a leaver is read', async () => {
+        expect(await org.remove(author, boss)).toMatchObject(counted(0, 0, MANY))
+    })
+})
