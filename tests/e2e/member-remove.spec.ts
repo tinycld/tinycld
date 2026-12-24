@@ -246,6 +246,40 @@ test('the server counts the work, and a count that failed keeps the button off',
     await expect(page.getByText(`1 rule of ${NAME} went off.`)).toBeVisible()
 })
 
+// The dialog has no code of its own for a phone, and the tests above run it at both sizes
+test('with no new owner, a published report goes to the owner who removes the person, and a draft stays', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    // Only an owner or an admin publishes. No screen makes or shows a report yet, so the routes of `notestub` do it, as the
+    // user: this test does not cover the write of a report
+    const { id, email } = await newMember('admin')
+    const leaver = await server.signInAs(email)
+    const [published, draft] = [`Published ${id}`, `Draft ${id}`]
+    for (const title of [published, draft]) {
+        const body = JSON.stringify({ title, published: title === published })
+        const { status } = await leaver.fetch('/api/notestub/reports', { method: 'POST', body })
+        expect(status).toBe(200)
+    }
+
+    await login(page)
+    await openRemoval(page, email)
+    await expect(page.getByTestId('work-keep')).toBeChecked()
+    await expect(question(page)).toContainText('Published reports go to an owner or an admin')
+    await nameField(page).fill(NAME)
+    await confirmButton(page).click()
+    await expectRemoved(page, email)
+    await expect(
+        page.getByText(`1 report of ${NAME} went to an owner or an admin.`, { exact: true })
+    ).toBeVisible()
+
+    const owner = await server.signInAs(TEST_USER_EMAIL)
+    const titles = await (await owner.fetch('/api/notestub/reports')).json()
+    expect(titles).toContain(published)
+    expect(titles).not.toContain(draft)
+})
+
 test('a dialog that closes with no removal gives the focus back', async ({ page, newMember }) => {
     const { email } = await newMember()
     await login(page)
