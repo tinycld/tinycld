@@ -28,6 +28,8 @@ export function AccountSection({ member, actions }: AccountSectionProps) {
     const [isAsking, setIsAsking] = useState(false)
     const touchTarget = useTouchTarget()
     const { canDisable, canEnable } = actions
+    // Another manager made the question useless. Without this, it comes back when the action does.
+    if (isAsking && !canDisable) setIsAsking(false)
     if (!canDisable && !canEnable) return null
     const name = memberName(member)
     const onPress = () => {

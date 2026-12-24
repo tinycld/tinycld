@@ -36,6 +36,8 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
     // The role stays after the close: on a phone, the dialog still shows it while it slides out
     const [asked, setAsked] = useState<{ role: Role; isOpen: boolean } | null>(null)
     const close = () => setAsked(current => current && { ...current, isOpen: false })
+    // Another manager made the question useless. Without this, it comes back when the role is possible again.
+    if (asked?.isOpen && !roles.includes(asked.role)) close()
     if (!isRole(role)) return null
     if (roles.length === 0) {
         return (
@@ -46,9 +48,13 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
         )
     }
     const choose = (option: Role) => {
-        // The server ends the open invite, so the person would have a link that does not work
-        if (member.state === 'invited') setAsked({ role: option, isOpen: true })
-        else changeRole.mutate(option)
+        // The server ends an open invite, so the person would have a link that does not work. A null is a state that is
+        // not known, so there can be an invite.
+        if (member.state === 'invited' || member.state === null) {
+            setAsked({ role: option, isOpen: true })
+        } else {
+            changeRole.mutate(option)
+        }
     }
     // The mark is on the role of the live row: it moves only when the server took the change
     const options = ROLE_ORDER.filter(other => other === role || roles.includes(other)).map(
@@ -72,6 +78,7 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
             <InvitedRoleDialog
                 name={memberName(member)}
                 role={asked?.role ?? role}
+                isInvited={member.state === 'invited'}
                 isOpen={asked?.isOpen === true}
                 isSubmitting={changeRole.isPending}
                 onClose={close}
@@ -85,18 +92,23 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
 interface InvitedRoleDialogProps {
     name: string
     role: Role
+    /** False when it is not known. */
+    isInvited: boolean
     isOpen: boolean
     isSubmitting: boolean
     onClose: () => void
     onConfirm: () => void
 }
 
-function InvitedRoleDialog({ name, role, ...dialog }: InvitedRoleDialogProps) {
+function InvitedRoleDialog({ name, role, isInvited, ...dialog }: InvitedRoleDialogProps) {
+    const effect = isInvited
+        ? 'The invite link that was sent stops at once. After the change, make a new link and send it.'
+        : 'If this person did not join yet, the invite link that was sent stops at once. Then make a new link and send it.'
     return (
         <ConfirmDialog
             {...dialog}
             title="Change the role"
-            message={`The new role of ${name} is ${ROLE_LABELS[role]}. The invite link that was sent stops at once. After the change, make a new link and send it.`}
+            message={`The new role of ${name} is ${ROLE_LABELS[role]}. ${effect}`}
             confirmLabel="Change role"
         />
     )
