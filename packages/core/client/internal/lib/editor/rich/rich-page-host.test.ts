@@ -241,6 +241,31 @@ describe('the text', () => {
         expect(await goes).toBe('one')
     })
 
+    test('has more time while the page reads a long Markdown, and not after it', async () => {
+        const own = page
+        if (!own) throw new Error('no page')
+        const receive = own.receive
+        // The page does nothing else in this time, so the messages behind the text wait too
+        const late = (data: Parameters<typeof receive>[0]) =>
+            setTimeout(() => receive(data), 10_000)
+        vi.spyOn(own, 'receive').mockImplementation(late)
+        const handle = host.handleOf(1, false)
+
+        show(surface(1, 'one'))
+        const first = handle.getMarkdown()
+        await pass(10_100)
+        expect(await first).toBe('one')
+
+        handle.setMarkdown('two')
+        const second = handle.getMarkdown()
+        await pass(10_100)
+        expect(await second).toBe('two')
+
+        const failure = expect(handle.getMarkdown()).rejects.toThrow('did not answer')
+        await pass(4000)
+        await failure
+    })
+
     test('a box that was emptied while the page is gone comes back empty', async () => {
         show(surface(1, 'sent'))
         await pass()

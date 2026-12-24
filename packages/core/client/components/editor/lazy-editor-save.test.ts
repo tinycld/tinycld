@@ -15,6 +15,7 @@ import {
     typeAtEnd,
     UNREADABLE_MARKDOWN,
 } from '@tinycld/core/client/internal/lib/editor/editor-test-surface'
+import { createDraftStore } from '@tinycld/core/client/internal/lib/editor/warm/draft-store'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
@@ -401,6 +402,33 @@ describe('a save that the server refuses later', () => {
         await act(async () => reply.handle?.edit())
         await editorOf('reply:a', 'first')
         expect(notices).toHaveLength(2)
+    })
+
+    test('a message that is too complex for the editor comes back as it was, and alone', async () => {
+        const reply = newProbe()
+        const sends = [openSave(), openSave()]
+        const send = vi.fn<(text: string) => Promise<void>>()
+        for (const { promise } of sends) send.mockReturnValueOnce(promise)
+        send.mockResolvedValue()
+        createDraftStore().stash('reply:a', UNREADABLE_MARKDOWN)
+        render(page(h(ReplyBox, { surfaceId: 'reply:a', probe: reply, onCommit: send })))
+        await editorOf('reply:a', UNREADABLE_MARKDOWN)
+        await act(async () => reply.handle?.submit())
+        typeAtEnd(await editorOf('reply:a', ''), 'second')
+        await act(async () => reply.handle?.submit())
+        await editorOf('reply:a', '')
+        await act(async () => {
+            for (const { reject } of sends) reject(new Error('no'))
+        })
+        const editor = await editorOf('reply:a', UNREADABLE_MARKDOWN)
+        expect(editor.view.editable).toBe(false)
+
+        await act(async () => reply.handle?.submit())
+        expect(send).toHaveBeenLastCalledWith(UNREADABLE_MARKDOWN.trim())
+        await editorOf('reply:a', 'second')
+        await act(async () => reply.handle?.submit())
+        expect(send).toHaveBeenLastCalledWith('second')
+        await editorOf('reply:a', '')
     })
 
     test('stays after an edit that began with a newer record', async () => {

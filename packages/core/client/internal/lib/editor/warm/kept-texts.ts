@@ -56,6 +56,8 @@ interface NewKeptText {
     owner: string | null
     surfaceId: SurfaceId
     html: Promise<string>
+    /** In the format of the surface. */
+    text?: Promise<string>
     isSent: boolean
     value: string
     isShared?: boolean
@@ -231,9 +233,12 @@ export function holdText(options: NewKeptText): KeptText {
         valueBefore: value,
         committed: null,
     }
-    text.isRead = html.then(
-        read => {
+    // A format that cannot hold the text is no failure of the read
+    const inFormat = options.text?.catch(() => null) ?? null
+    text.isRead = Promise.all([html, inFormat]).then(
+        ([read, written]) => {
             text.html = read
+            text.text = written
         },
         // Who asked for the read has the error too, and tells the user
         () => forgetText(text)

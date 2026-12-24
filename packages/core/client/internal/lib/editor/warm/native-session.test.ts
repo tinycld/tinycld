@@ -25,6 +25,7 @@ import {
     vi,
 } from 'vitest'
 import { h } from '../../../../../../../tests/element'
+import { createDraftStore } from './draft-store'
 import { useEditorNeeded } from './use-editor-needed'
 
 // The rules of an edit with the editor of the native app. Its page answers later, and the user types in the meantime:
@@ -230,6 +231,56 @@ describe('a change of the surface', () => {
         await pass(200)
         expect(a.onCommit).not.toHaveBeenCalled()
     })
+})
+
+/** A reply box that sent a text that is too complex for the editor. The server did not answer yet. */
+async function sendUnreadable() {
+    const probe = newProbe()
+    const { promise, reject } = Promise.withResolvers<void>()
+    const onCommit = vi.fn<(text: string) => Promise<void>>()
+    onCommit.mockReturnValueOnce(promise).mockResolvedValue()
+    createDraftStore().stash('reply:a', UNREADABLE_MARKDOWN)
+    render(page(h(ReplyBox, { surfaceId: 'reply:a', probe, onCommit })))
+    await pass(300)
+    act(() => probe.handle?.submit())
+    await pass(200)
+    expect(textNow()).toBe('')
+    const submit = async () => {
+        act(() => probe.handle?.submit())
+        await pass(200)
+    }
+    return { onCommit, submit, refuse: () => act(() => reject(new Error('no'))) }
+}
+
+test('a refused message that is too complex for the editor comes back as it was', async () => {
+    const { onCommit, submit, refuse } = await sendUnreadable()
+    refuse()
+    await pass(200)
+    expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+    expect(liveEditor()?.view.editable).toBe(false)
+    crash()
+    await pass(300)
+    expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+    await submit()
+    expect(onCommit.mock.calls).toEqual(Array(2).fill([UNREADABLE_MARKDOWN.trim()]))
+    expect(textNow()).toBe('')
+})
+
+// The app asks if the box is empty, and then sends the text to the page
+const comebacks = [5, 15, 21, 25, 29, 31, 35]
+test.each(comebacks)('such a message takes no key press of %i ms after the refusal', async wait => {
+    const { onCommit, submit, refuse } = await sendUnreadable()
+    refuse()
+    await pass(wait)
+    const isBack = textNow() === UNREADABLE_MARKDOWN
+    if (!isBack) type('typed')
+    await pass(200)
+    if (!isBack) {
+        expect(textNow()).toBe('typed')
+        await submit()
+        expect(onCommit).toHaveBeenLastCalledWith('typed')
+    }
+    expect(textNow()).toBe(UNREADABLE_MARKDOWN)
 })
 
 test('a key press before the kept text comes back is behind it', async () => {

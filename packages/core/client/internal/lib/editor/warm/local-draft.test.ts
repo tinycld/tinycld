@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -8,6 +9,7 @@ import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession } from '@tinycld/core/client/lib/session'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import type { Editor } from '@tiptap/core'
+import type { ReactNode } from 'react'
 import {
     afterAll,
     afterEach,
@@ -37,6 +39,7 @@ import {
     UNWRITABLE,
 } from '../editor-test-surface'
 import { MAX_DRAFT_LENGTH } from './draft-storage'
+import { createDraftStore } from './draft-store'
 
 // The copy of an open edit on the device: when it is written, when it goes away, and what the next start shows.
 
@@ -46,6 +49,9 @@ const PASSWORD = 'TestUser1234!'
 
 // A web page has only the server of its own address, and the page of the test has none
 vi.mock('@tinycld/core/client/internal/lib/page-origin', () => ({ pageOrigin: () => null }))
+// The browser of the test has no clipboard
+const copied = vi.hoisted(() => vi.fn(async (_text: string) => {}))
+vi.mock('@tinycld/core/client/internal/lib/copy-text', () => ({ copyText: copied }))
 
 let server: TestServer
 let probe: Probe
@@ -152,17 +158,35 @@ describe('a record after a reload', () => {
         await reload()
         const save = vi.fn()
         const value = UNREADABLE_MARKDOWN
-        const view = render(note({ value, onCommit: save, commitOnDisplace: true }))
+        const client = new QueryClient()
+        const wrapper = ({ children }: { children: ReactNode }) =>
+            h(QueryClientProvider, { client }, children)
+        const box = note({ value, onCommit: save, commitOnDisplace: true })
+        const view = render(box, { wrapper })
         await press('editor-draft-continue')
         await editorOf('note:a', value)
-        await act(async () => {})
+        await eventually(() => expect(row()?.textContent).toContain('too complex to edit'))
+        expect(screen.getByTestId('editor-draft-text').textContent).toBe('one more')
+        await press('editor-draft-copy')
+        expect(copied).toHaveBeenCalledExactlyOnceWith('one more')
         await act(async () => probe.handle?.submit())
-        expect(row()).not.toBeNull()
+        expect(row()?.textContent).toContain('This text changed')
         act(() => probe.handle?.edit())
         await editorOf('note:a', value)
         await act(async () => view.rerender(page()))
         expect(save).not.toHaveBeenCalled()
         expect(storedTexts()).toEqual(['one more'])
+
+        const cancel = vi.fn()
+        view.rerender(note({ value, onCommit: save, onCancel: cancel }))
+        await press('editor-draft-continue')
+        await eventually(() => expect(screen.queryByTestId('editor-draft-text')).not.toBeNull())
+        await press('editor-draft-discard')
+        expect(row()).toBeNull()
+        expect(stored()).toHaveLength(0)
+        expect(probe.handle?.isEditing()).toBe(false)
+        expect(cancel).toHaveBeenCalledOnce()
+        expect(save).not.toHaveBeenCalled()
     })
 
     test('Discard removes the text', async () => {
@@ -354,6 +378,19 @@ describe('a reply box', () => {
         await act(async () => probe.handle?.submit())
         await eventually(() => expect(stored()).toHaveLength(0))
         expect(row()).toBeNull()
+    })
+
+    test('such a message that is too complex for the editor comes back as it was', async () => {
+        createDraftStore().stash('reply:a', UNREADABLE_MARKDOWN)
+        render(reply({ onCommit: () => new Promise(() => {}) }))
+        await editorOf('reply:a', UNREADABLE_MARKDOWN)
+        await act(async () => probe.handle?.submit())
+        await editorOf('reply:a', '')
+        await reload()
+        render(reply(closed))
+        await press('editor-draft-continue')
+        const editor = await editorOf('reply:a', UNREADABLE_MARKDOWN)
+        expect(editor.view.editable).toBe(false)
     })
 
     test('drops such a message with Discard', async () => {

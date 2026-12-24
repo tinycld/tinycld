@@ -5,7 +5,7 @@
 import { type JSONContent, Node } from '@tiptap/core'
 import type { Node as DocumentNode } from '@tiptap/pm/model'
 import { Plugin } from '@tiptap/pm/state'
-import { UNREADABLE } from './unreadable-json'
+import { UNREADABLE, UNREADABLE_CLASS } from './unreadable-json'
 
 const NOTICE = 'This text is too complex to edit here.'
 
@@ -18,6 +18,12 @@ export function unreadableMarkdown({ content }: JSONContent): string | null {
     return first?.type === UNREADABLE ? first.attrs?.markdown : null
 }
 
+/** The document for a Markdown that another editor could not read. */
+export const unreadableDocument = (markdown: string): JSONContent => ({
+    type: 'doc',
+    content: [{ type: UNREADABLE, attrs: { markdown } }],
+})
+
 /** It has no `parseHTML`: a copied HTML must not make one. */
 export const UnreadableText = Node.create({
     name: UNREADABLE,
@@ -27,7 +33,7 @@ export const UnreadableText = Node.create({
     addAttributes: () => ({ markdown: { default: '', rendered: false } }),
     renderHTML: ({ node }) => [
         'div',
-        { class: 'unreadable-text' },
+        { class: UNREADABLE_CLASS },
         ['p', { role: 'note' }, NOTICE],
         ['pre', node.attrs.markdown],
     ],

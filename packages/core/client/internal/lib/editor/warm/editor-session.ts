@@ -4,6 +4,7 @@ import type {
     RichEditorHandle,
 } from '@tinycld/core/client/internal/lib/editor/rich/handle'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
+import { isUnreadableHtml } from '@tinycld/core/client/internal/lib/editor/rich/unreadable-json'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { isHandled } from '@tinycld/core/client/internal/lib/handled-errors'
 import { currentDb } from '@tinycld/core/client/lib/data'
@@ -85,6 +86,8 @@ interface Session {
      */
     isOlder: boolean
     isAnswered: boolean
+    /** See `ContinuedText`. */
+    isBlocked: boolean
     /**
      * The handle of the editor for this edit. It is there a moment before the surface can show the editor, and it stays
      * while the page of the native editor starts again. A save reads from it in that time too.
@@ -103,6 +106,8 @@ export interface ContinuedText {
     began: Began
     /** It is an older version, and the user did not answer its row. */
     isOlder: boolean
+    /** It is not in the editor: the saved text is unreadable, and nothing can take its place. */
+    isBlocked: boolean
 }
 
 interface Save {
@@ -125,6 +130,17 @@ const isDraft = ({ onRelease, commitOnDisplace }: SessionRules) =>
 async function isEmpty(editor: RichEditorHandle): Promise<boolean> {
     const [text, html] = await Promise.all([editor.getText(), editor.getHTML()])
     return text.trim() === '' && !html.includes('<img')
+}
+
+const isUnreadableText = ({ html }: KeptText) => html !== null && isUnreadableHtml(html)
+
+/**
+ * The first texts that the editor can show in one document. An unreadable text is alone in its document. The ones behind
+ * it come back later, each time that the box is empty.
+ */
+function shownTogether(texts: KeptText[]): KeptText[] {
+    const at = texts.findIndex(isUnreadableText)
+    return at === -1 ? texts : texts.slice(0, Math.max(at, 1))
 }
 
 const noFailure = (read: Promise<unknown>) => {
@@ -199,6 +215,7 @@ export function createEditorSession(
             start: { is: 'value' },
             isOlder: false,
             isAnswered: false,
+            isBlocked: false,
             handle: null,
             draft: null,
             isSettled: false,
@@ -221,7 +238,8 @@ export function createEditorSession(
 
     function tellContinued(own: Session) {
         if (session !== own || !own.draft) return
-        onContinue({ began: own.draft.began(), isOlder: own.isOlder && !own.isAnswered })
+        const { isBlocked, isOlder, isAnswered } = own
+        onContinue({ began: own.draft.began(), isOlder: isOlder && !isAnswered, isBlocked })
     }
 
     /** The user took the text of the row, also when it is an older version. */
@@ -249,8 +267,12 @@ export function createEditorSession(
         // Only an older text can go back to the one of before
         await Promise.all(own.waiting.map(({ isOlder, isLeft }) => isOlder && isLeft))
         if (session !== own || !editor) return
-        // Nobody can change the saved text here, so a text of before does not take its place. It stays on the device
-        if (editor.isUnreadable()) return
+        // Nobody can change the saved text here, so a text of before does not take its place. The row shows it
+        if (editor.isUnreadable()) {
+            own.isBlocked = own.waiting.length > 0
+            if (own.isBlocked) tellContinued(own)
+            return
+        }
         const shown = await showKept(own, editor, waitingNow(own))
         // The caret is behind what the user typed in the meantime
         if (shown?.hasTyped === false && session === own) editor?.focus(own.at ?? 'end')
@@ -305,15 +327,18 @@ export function createEditorSession(
         if (kept.isSent) removeStored([kept])
     }
 
-    /** Null when the texts are empty, or when the editor could not show them. */
+    /** Null when the texts are empty, or when the editor did not show them. */
     async function showKept(
         own: Session,
         from: RichEditorHandle,
-        texts: KeptText[]
+        waiting: KeptText[]
     ): Promise<Replaced | null> {
+        const texts = shownTogether(waiting)
         const html = texts.map(text => text.html ?? '').join('')
         if (html === '') return null
-        const replaced = from.replaceStart(html, rules.contentFormat)
+        // Its HTML has the notice of the editor in it, and would come back as a text to edit
+        const unreadable = isUnreadableText(texts[0]) ? (texts[0].text ?? undefined) : undefined
+        const replaced = from.replaceStart(html, rules.contentFormat, unreadable)
         const before = own.start
         const isUnsaved = texts.some(({ state }) => state === 'unsaved')
         // In this call: each read that begins after it has the texts
@@ -334,18 +359,27 @@ export function createEditorSession(
         // Before `takeTexts`: the text is always in one of the two places
         if (isUnsaved && isContinued(texts)) own.draft?.continueWith(texts[0])
         takeTexts(texts)
-        try {
-            return await replaced
-        } catch (error) {
-            log.warn('core.editor.lazy', 'the editor did not show a kept text', { error })
-            if (own.owner !== ownerNow()) return null
+        function putBack() {
+            if (own.owner !== ownerNow()) return
             putBackTexts(texts)
             // The end of this edit must not remove the text that it did not show
             own.draft?.startNext(own.value)
-            // `sync` begins again with them when the page is back
-            if (session === own) Object.assign(own, { start: before, waiting: texts, saved: null })
-            return null
+            if (session === own) own.start = before
         }
+        try {
+            const result = await replaced
+            if (!result.isRefused) return result
+            // The box is not empty now. They come back when it is, or in the next edit
+            putBack()
+        } catch (error) {
+            log.warn('core.editor.lazy', 'the editor did not show a kept text', { error })
+            putBack()
+            // `sync` begins again with them when the page is back
+            if (session === own && own.owner === ownerNow()) {
+                Object.assign(own, { waiting, saved: null })
+            }
+        }
+        return null
     }
 
     /**
@@ -357,6 +391,7 @@ export function createEditorSession(
         const from = editor
         if (!own || !from || own.isSettled) return
         if (refusedTextsOf(rules.surfaceId).length === 0) return
+        const { start } = own
         try {
             if (!(await isEmpty(from))) return
         } catch {
@@ -364,7 +399,8 @@ export function createEditorSession(
             return
         }
         if (session !== own || editor !== from || own.isSettled) return
-        // Again: another call can have shown them in the meantime
+        // Two refusals can come together. The first one filled the box, and its text must stay
+        if (own.start !== start) return
         const refused = refusedTextsOf(rules.surfaceId)
         if (refused.length === 0) return
         const shown = await showKept(own, from, refused)
@@ -404,6 +440,7 @@ export function createEditorSession(
             owner: own.owner,
             surfaceId: rules.surfaceId,
             html,
+            text,
             isSent,
             value: rules.value,
             isShared: own.draft === null,
@@ -472,7 +509,6 @@ export function createEditorSession(
     async function readsOf({ reads, kept }: Save) {
         const [text, noChange] = await reads
         await kept.isRead
-        kept.text = text
         return { text, noChange }
     }
 

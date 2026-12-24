@@ -546,7 +546,8 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
                 answer({ text: null, hasTyped: false })
                 return
             }
-            const replaced = steps.replaceStart(request.html, request.format)
+            const { html, format, unreadable } = request
+            const replaced = steps.replaceStart(html, format, unreadable)
             // At once: when this page stops, a message that was sent must not come back into its box. Before the answer:
             // the host reads the last text after it, and must not get the one before the replace.
             postLastText(of)

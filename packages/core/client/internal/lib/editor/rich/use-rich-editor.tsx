@@ -364,10 +364,10 @@ function handleOf(tiptapEditor: Editor, isCollab: boolean): RichEditorHandle {
             if (!tiptapEditor.isDestroyed) steps.markStart()
             return texts
         },
-        replaceStart: async (html, format) => {
+        replaceStart: async (html, format, unreadable) => {
             readable()
             if (!writable('replaceStart')) return { text: null, hasTyped: false }
-            return steps.replaceStart(html, format)
+            return steps.replaceStart(html, format, unreadable)
         },
         readNow: format => {
             if (tiptapEditor.isDestroyed || isCollab) return null

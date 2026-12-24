@@ -123,6 +123,9 @@ export interface LazyEditorProps {
     /**
      * Gets the text to save. When it throws, the edit goes on.
      *
+     * It does not run when the user changed nothing: `onCancel` runs then. A parent that waits for the end of the edit,
+     * as with `startOpen`, needs both.
+     *
      * Give back the promise of the save (`mutateAsync` of `useMutation`): the edit ends at once, and when the server
      * refuses the text, it comes back at the next edit. Nobody can bring the text back when this returns nothing. A
      * mutation of core has its own message for the user. Each other failure gets one here.
@@ -144,7 +147,8 @@ export interface LazyEditorProps {
     onRelease?: (content: string) => void
     /**
      * Edits from the start, with no press. For a surface that a parent shows when the edit begins and removes when it
-     * ends.
+     * ends. Give `onCancel` too: nothing else tells the parent of an edit that ends with no change. The surface then
+     * shows `readView`.
      */
     startOpen?: boolean
     /** Where the user pressed, for `startOpen`. See `pressPoint`. */
@@ -213,6 +217,21 @@ function useDraftNotice(options: DraftNoticeOf): ReactNode {
         label: 'Continue',
         testID: 'editor-draft-continue',
         onPress: session.goOn,
+    }
+    if (isOpen && continued?.isBlocked) {
+        if (!text) return null
+        const drop = {
+            ...discard,
+            onPress: () => {
+                // First the text: the end of the edit would store it again
+                discardUnsaved(surfaceId)
+                session.cancel()
+                focusEditButton()
+            },
+        }
+        // A text that Markdown cannot hold is only there as HTML, and that is better than nothing
+        const shown = text.text ?? text.html ?? ''
+        return <DraftRow name={name} state="blocked" text={shown} actions={[drop]} />
     }
     if (isOpen ? continued?.isOlder : isOlderDraft) {
         const drop = {

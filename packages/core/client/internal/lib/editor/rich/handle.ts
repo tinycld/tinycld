@@ -4,6 +4,8 @@ import type { EditorContentFormat } from './options'
 export interface Replaced {
     text: string | null
     hasTyped: boolean
+    /** Nothing changed: the user typed, and an unreadable text cannot stand beside another one. */
+    isRefused?: boolean
 }
 
 export interface TextsToSave {
@@ -37,9 +39,10 @@ export interface RichEditorHandle extends EditorHandle {
     readToSave(format: EditorContentFormat, isLast: boolean): TextsToSave | null
     /**
      * Puts `html` in the place of the start, and what the user typed since then behind it. `text` is the new start, or
-     * null when Markdown cannot hold it. The caret is behind the typed text, or else at the end.
+     * null when Markdown cannot hold it. The caret is behind the typed text, or else at the end. `unreadable`: the
+     * Markdown of a text for which `isUnreadable` was true. It takes the place of `html`, and nobody can edit it again.
      */
-    replaceStart(html: string, format: EditorContentFormat): Promise<Replaced>
+    replaceStart(html: string, format: EditorContentFormat, unreadable?: string): Promise<Replaced>
     /**
      * The text of now, in the call: the app can stop after it. On native it is the last text that the page sent, which can
      * be 200 ms old. Null when there is none, and for a shared document. It does not change the start.

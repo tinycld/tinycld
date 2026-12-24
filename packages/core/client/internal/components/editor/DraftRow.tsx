@@ -1,5 +1,7 @@
+import { copyText } from '@tinycld/core/client/internal/lib/copy-text'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
-import { Pressable, Text, View } from 'react-native'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { Pressable, ScrollView, Text, View } from 'react-native'
 
 export interface DraftRowAction {
     label: string
@@ -12,6 +14,8 @@ export interface DraftRowProps {
     name?: string
     state: keyof typeof TEXTS
     actions: DraftRowAction[]
+    /** The text itself, to read and to copy. Only for `blocked`: in each other state the edit shows it. */
+    text?: string
 }
 
 const TEXTS = {
@@ -21,6 +25,9 @@ const TEXTS = {
     /** The saved text is another one than when the user began to write. */
     changed:
         'This text changed after you wrote yours. If you save yours, it replaces the new text.',
+    /** The editor cannot read the saved text, so the text of the user has no place in it. */
+    blocked:
+        'The saved text is too complex to edit here, so your text cannot take its place. Copy your text to use it somewhere else.',
     /** The page stopped before the answer to a message came, so the server can have it. */
     message: 'You have a message that was perhaps not sent.',
     /** The same, while the box has a newer text. */
@@ -28,8 +35,8 @@ const TEXTS = {
         'You have a message that was perhaps not sent. It comes back here after you send your new text.',
 }
 
-/** Tells of a text that waits on this device. It never has the text itself: the edit shows it. */
-export function DraftRow({ name, state, actions }: DraftRowProps) {
+/** Tells of a text that waits on this device. */
+export function DraftRow({ name, state, actions, text }: DraftRowProps) {
     const buttons = actions.map(action => (
         <ActionButton key={action.testID} name={name} {...action} />
     ))
@@ -41,8 +48,52 @@ export function DraftRow({ name, state, actions }: DraftRowProps) {
             <Text role="status" className="shrink py-1 text-sm text-foreground">
                 {TEXTS[state]}
             </Text>
-            <View className="flex-row flex-wrap gap-x-4">{buttons}</View>
+            <WaitingText name={name} text={text} />
+            <View className="flex-row flex-wrap gap-x-4">
+                <CopyButton name={name} text={text} />
+                {buttons}
+            </View>
         </View>
+    )
+}
+
+function WaitingText({ name, text }: Pick<DraftRowProps, 'name' | 'text'>) {
+    if (text === undefined) return null
+    return (
+        <ScrollView
+            role="region"
+            accessibilityLabel={name ? `Your text: ${name}` : 'Your text'}
+            // The keyboard can scroll it
+            tabIndex={0}
+            nestedScrollEnabled
+            className="my-1 max-h-40 w-full grow-0 rounded-md border border-border bg-background web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring"
+        >
+            <Text
+                testID="editor-draft-text"
+                selectable
+                className="px-3 py-2 text-sm text-foreground web:break-words"
+            >
+                {text}
+            </Text>
+        </ScrollView>
+    )
+}
+
+function CopyButton({ name, text }: Pick<DraftRowProps, 'name' | 'text'>) {
+    if (text === undefined) return null
+    return <CopyAction name={name} text={text} />
+}
+
+function CopyAction({ name, text }: { name?: string; text: string }) {
+    // The mutation has no text in it: its data and its variables stay in a cache
+    const copy = useMutation({ mutationFn: () => copyText(text) })
+    return (
+        <ActionButton
+            name={name}
+            label={copy.isSuccess ? 'Copied' : 'Copy'}
+            testID="editor-draft-copy"
+            onPress={() => copy.mutate()}
+        />
     )
 }
 

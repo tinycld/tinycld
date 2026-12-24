@@ -51,6 +51,11 @@ import {
 
 /** The page answers in some milliseconds. After this time it hangs, and the caller must be able to tell the user. */
 const ANSWER_LIMIT_MS = 3000
+/**
+ * The same while the page reads a text. A Markdown just below the limits of the editor (`markdown-fallback.ts`) takes up
+ * to 6 s on a fast computer, and the page answers nothing in that time. A phone is about three times slower.
+ */
+const READING_LIMIT_MS = 20_000
 
 export type PageKey = z.infer<typeof keySchema>['key']
 
@@ -80,6 +85,8 @@ export interface RichPageHostOptions {
 
 interface Waiting {
     generation: number
+    /** The place in the order of all requests. */
+    at: number
     resolve: (payload: unknown) => void
     reject: (error: Error) => void
     limit: ReturnType<typeof setTimeout>
@@ -114,6 +121,8 @@ export function createRichPageHost(options: RichPageHostOptions) {
     const sentItems = new Map<string, { items: TriggerItem[]; names: string }>()
 
     let requests = 0
+    /** The number of requests when the page got another Markdown. Null after the answer to a later one. */
+    let markdownSetAt: number | null = null
     const waiting = new Map<string, Waiting>()
     /** What a caller asked for before the editor was there. */
     let held: { generation: number; run: () => void; isText: boolean }[] = []
@@ -284,17 +293,19 @@ export function createRichPageHost(options: RichPageHostOptions) {
 
     function ask(generation: number, type: string, payload: object): Promise<unknown> {
         return new Promise((resolve, reject) => {
-            const id = `${generation}-${++requests}`
+            const at = ++requests
+            const id = `${generation}-${at}`
             const end = (error: Error) => {
                 clearTimeout(limit)
                 waiting.delete(id)
                 reject(error)
             }
+            const isReading = mounted !== generation || markdownSetAt !== null
             const limit = setTimeout(
                 () => end(new Error('the editor did not answer')),
-                ANSWER_LIMIT_MS
+                isReading ? READING_LIMIT_MS : ANSWER_LIMIT_MS
             )
-            waiting.set(id, { generation, resolve, reject: end, limit })
+            waiting.set(id, { generation, at, resolve, reject: end, limit })
             const send = () => {
                 // It ended while the editor was built
                 if (!waiting.has(id)) return
@@ -310,6 +321,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
         if (!request) return
         clearTimeout(request.limit)
         waiting.delete(requestId ?? '')
+        if (markdownSetAt !== null && request.at > markdownSetAt) markdownSetAt = null
         request.resolve(payload)
     }
 
@@ -421,6 +433,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
             endRelaysBefore(Number.POSITIVE_INFINITY)
             sentItems.clear()
             imagesWanted.clear()
+            markdownSetAt = null
             for (const request of [...waiting.values()]) request.reject(gone())
             setMounted(null)
         },
@@ -440,6 +453,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
                     return
                 }
                 inTextOrder(generation, () => {
+                    if (format === 'markdown') markdownSetAt = requests
                     post(makeMessage('document', DOCUMENT_SET, { generation, format, text }))
                 })
             }
@@ -474,12 +488,13 @@ export function createRichPageHost(options: RichPageHostOptions) {
                     const texts = readOrLast(generation, request, known)
                     return { text: partOf(texts, 0), html: partOf(texts, 1) }
                 },
-                async replaceStart(html, format) {
+                async replaceStart(html, format, unreadable) {
                     const isEmptied = () => html === '' && emptyLast(generation)
                     if (isEmptied()) return { text: '', hasTyped: false }
                     let answer: unknown
                     try {
-                        answer = await ask(generation, DOCUMENT_REPLACE, { format, html })
+                        const text = { format, html, unreadable }
+                        answer = await ask(generation, DOCUMENT_REPLACE, text)
                     } catch (error) {
                         if (isEmptied()) return { text: '', hasTyped: false }
                         throw error
