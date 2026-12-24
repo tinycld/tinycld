@@ -14,12 +14,20 @@ if (typeof document !== 'undefined') {
 
 // It starts the app when it loads. A test that needs more of it, or another answer, mocks it again in its own file.
 vi.mock('one', () => ({
+    Link: { resolveHref: (href: unknown) => String(href) },
     Navigator: { useContext: () => ({ state: undefined }) },
     One: { Storage: globalThis.localStorage },
     // The text of Chrome, which is enough here
     isChunkLoadError: (error: unknown) =>
         String(error).includes('Failed to fetch dynamically imported module'),
     router: { push: () => {}, replace: () => {} },
+    // No promise: no page has a file to wait for
+    routerStore: {
+        normalizeLoaderPath: (address: string) => address,
+        preloadedLoaderData: {},
+        preloadingLoader: {},
+        preloadRoute: () => {},
+    },
     useActiveParams: () => ({}),
     // It never runs the callback. A test can take that from the calls, and give the focus itself.
     useFocusEffect: vi.fn(),

@@ -291,12 +291,12 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 
 | Old | New |
 |---|---|
-| `useRouter()`, `router` of `expo-router` | `router` of `one`: `push`, `replace`, `navigate`, `back` |
+| `push`, `replace` and `navigate` of `useRouter()` or `router` | A package navigates with the link of the kit (`PressableLink`) or with `openPage(href, { action })` of `@tinycld/core/client/lib/open-page`: on web, `one` waits for the files of a page and then moves the user, also one who chose another page in that time. `scripts/open-page.test.mjs` refuses a direct call. A limit: for 10 s after a download in the same tab or a stopped load, a press opens its page as a new document, because the browser does not tell that a load ended with no new document. A form with `useLeaveGuard` is safe, because the browser asks first. So keep no unsaved work only in memory without that guard |
 | `usePathname`, `useSegments`, `useGlobalSearchParams` | `useUrl()` of `@tinycld/core/client/lib/use-url`. Lint refuses the hooks of `one` |
 | `useLocalSearchParams` for the parameters of its own route | `useParams` of `one` |
-| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit. When the file of the target does not come, it loads the file again, for as long as the server does not answer. When the server answers and the file still does not come, the last way is `location.replace`: the target opens as a new document. It does not do that while a page that the user chose loads. So the landing page shows `LoadingState` while it waits, and not an empty page. Do not use `router.replace` in an effect: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed |
+| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit. When the file of the target does not come, it loads the file again, for as long as the server does not answer. When the server answers and the file still does not come, the last way is `location.replace`: the target opens as a new document. It does not do that while a page that the user chose loads. So the landing page shows `LoadingState` while it waits, and not an empty page. Do not use `openPage` in an effect: it takes the place of the page that the user chose. Do not use `router.replace` there: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed |
 | `<Link asChild>` around a `Pressable` | `PressableLink` of `@tinycld/core/client/components/PressableLink`. With `<Link asChild>`, the browser loads the whole app again |
-| `<Link>` with text | `Link` of `one` |
+| `<Link>` with text | `PressableLink` around a `Text` |
 | `orgHref('<package>')`, `/a/<package>` as text | `packageHref('<package>')` |
 | `orgHref('settings')` | the same, from `useOrgHref()` or `appHref` of `@tinycld/core/client/lib/org-routes`: only for the pages of the app itself |
 | `activeSlugFromPathname` | `activePackageFromPathname` |
@@ -309,10 +309,11 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 import { PageStack } from '@tinycld/core/client/components/PageStack'
 import { SidebarItem, SidebarNav } from '@tinycld/core/client/components/sidebar-primitives'
 import { PackageSidebar } from '@tinycld/core/client/components/workspace/PackageSidebar'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { packageHref } from '@tinycld/core/client/lib/org-routes'
 import { useUrl } from '@tinycld/core/client/lib/use-url'
 import { Archive, Inbox } from 'lucide-react-native'
-import { type Href, router } from 'one'
+import type { Href } from 'one'
 
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
@@ -326,13 +327,13 @@ function WidgetsSidebar() {
                 label="Open"
                 icon={Inbox}
                 isActive={pathname === home}
-                onPress={() => router.navigate(home as Href)}
+                onPress={() => openPage(home as Href, { action: 'navigate' })}
             />
             <SidebarItem
                 label="Archive"
                 icon={Archive}
                 isActive={pathname === archive}
-                onPress={() => router.navigate(archive as Href)}
+                onPress={() => openPage(archive as Href, { action: 'navigate' })}
             />
         </SidebarNav>
     )
@@ -1567,7 +1568,7 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 
 - Start the server in `startWithJobs(() => startServer(…))`, and wait with `await settleJobs(server)` (`packages/core/server/internal/test-server.ts`). Use `idle` only to see the state between two tries, and say so in a comment.
 - Look only at the rows of your own records, never at a count of all rows of a collection.
-- **Each step of the clock past a minute also runs `automation-schedules`,** the schedule of core for the rules of automation. Each run loads the server code again, which is about 47 ms of CPU. In `deliver.test.ts` this was 111 of 876 loads. A test with many steps makes fewer steps, or removes that schedule from its copy of the app, as `removeSchedules` in `packages/core/server/internal/notify/deliver.test.ts` does.
+- **Each step of the clock past a minute also runs `automation-schedules`,** the schedule of core for the rules of automation. Each run loads the server code again, which is about 47 ms of CPU. In `deliver.test.ts` this was 111 of 876 loads. A test with many steps makes fewer steps, or removes that schedule from its copy of the app with `removeSchedules` (`packages/core/server/internal/scratch-app.ts`). The schedule also starts with no step of the clock, at each full minute of the clock of the test. So a test that makes a rule due, and expects that it stays due, removes the schedule too: see `rules-guard.test.ts`. A test that needs the job only in some cases can turn it off in its copy, as `schedules.test.ts` does. A `before` hook reads the clock of the machine, and a job reads the clock of the test. So after a move of the clock, a rule that a client makes with a schedule can be due at once: see `schedules.test.ts`.
 - **Before you move the clock, wait until no job is at work.** The timers of the server code run on the clock of the test. So a move of the clock ends a job at work that has a time limit (`withinTime`, `AbortSignal.timeout`), though only some milliseconds passed. The error is a `TimeoutError`, and it comes only on a busy machine. Call `await settleJobs(server)` before `clock.advance`, or `idle` where the test must see the state between two tries. Only a test of the limit itself moves the clock while its job is at work.
 - A test that is near its time limit does too much on the server. Count its runs of jobs and hooks, and prove a pure rule in a unit test. Do not raise the limit.
 

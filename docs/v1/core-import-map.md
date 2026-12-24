@@ -221,7 +221,7 @@ State after Task 20 of Plan 1 (2026-12-23). An import text is the full path that
 | `testing` | 3 | 3 | 0 |
 | `org`, only `components/Avatar`, `components/AvatarStack`, `lib/avatar` and `lib/use-avatar-url` | 4 | 4 | 0 |
 
-`packages/core/exports/base.txt` has 136 texts, each with its new path: 112 of the 116 texts that are on `v1`, `lib/use-users` and `lib/use-file-url` of Task 20 (see "Avatar" and "File field" in `CONVERSION.md`), five files that are new on `v1` (`components/PageStack`, `components/PressableLink`, `components/SlotEntries`, `components/workspace/PackageSidebar` and `lib/packages`), and 17 files that the documents, the form kit or the code of the features need, which the table in `core-layout.md` gives with a reason. The other four, `lib/load-env` and the three of `testing`, are in `scripts/import-texts-testing.txt`, because only Node loads them.
+`packages/core/exports/base.txt` has 137 texts, each with its new path: 112 of the 116 texts that are on `v1`, `lib/use-users` and `lib/use-file-url` of Task 20 (see "Avatar" and "File field" in `CONVERSION.md`), six files that are new on `v1` (`components/PageStack`, `components/PressableLink`, `components/SlotEntries`, `components/workspace/PackageSidebar`, `lib/open-page` and `lib/packages`), and 17 files that the documents, the form kit or the code of the features need, which the table in `core-layout.md` gives with a reason. The other four, `lib/load-env` and the three of `testing`, are in `scripts/import-texts-testing.txt`, because only Node loads them.
 
 These paths of `packages/core/` are missing. "Package lanes" means that no file comes back: the lane of each package that imports it changes the import.
 

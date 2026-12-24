@@ -129,3 +129,15 @@ export function allowSql(app: ScratchApp): void {
     if (!manifest.includes(start)) throw new Error(`${file} has no '${start}'`)
     writeFileSync(file, manifest.replace(start, `${start}sql: true, `))
 }
+
+/**
+ * For a test that has a rule that is due and must not run, or that moves the clock in many steps. The job of this schedule
+ * runs each due rule. It starts at each full minute, so also in the middle of a test.
+ */
+export function removeSchedules(app: ScratchApp): void {
+    const file = join(app.dir, 'packages/core/server/internal/automation/engine.ts')
+    const text = readFileSync(file, 'utf8')
+    const line = /^cron\.schedule\(SCHEDULES_JOB, .*\n/m
+    if (!line.test(text)) throw new Error(`${file} has no schedule for each minute`)
+    writeFileSync(file, text.replace(line, ''))
+}
