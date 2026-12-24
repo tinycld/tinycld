@@ -279,7 +279,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 }
 ```
 
-- This example compiles. It did not run in a feature yet: the fixture packages (Task 21 of the base lane) are the first ones.
+- This example compiles. It did not run in a feature yet.
 - The update rule lets only the author close an order. A real screen shows a button only to a user whom the rule permits.
 ## Route and link
 
@@ -2403,10 +2403,12 @@ A spec of a feature is in `packages/<name>/tests/`, and a spec of core in `tests
 import { expect, login, shellUser, test } from '@tinycld/core/e2e-helpers'
 
 test('the settings show the user', async ({ page }) => {
-    await login(page, { startAt: '/a/settings' })
+    await login(page)
     await expect(shellUser(page)).toHaveText('user@tinycld.org')
 })
 ```
+
+`login` and `loginAs` open the settings page, because the start of the app (`/`) opens the first package of the rail. Give `startAt: '/'` to test the start. A page that came to the app in another way, as after an invite, shows the first package: check its user with `expectSignedInAs(page, email)`.
 
 A spec of core imports the same names by a relative path: `./harness/test`, `./harness/accounts` and `./helpers`. For the types `Page` and `Locator`, use `import type` from `@playwright/test`.
 
@@ -3610,6 +3612,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Item | When, and by whom |
 |---|---|
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
+| The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
@@ -3621,6 +3624,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clean-up of the push registration at a sign-out | Lane 1e |
 | A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | An invite of a demo user sends no mail. Today it does. The places are the two calls with `sendMail: true`, in `packages/core/client/lib/members/use-invite-member.ts` and `packages/core/client/internal/components/members/use-invite-link.ts` | Lane 1a, after `isDemoUser` |
+| The release build must refuse a linked fixture package, as the builds of `scripts/` do (`linksProblem` of `scripts/fixture-links.mjs`). A run that was killed leaves the links, and a release built then has the stubs in it. There is no production build script for v1 yet; the old `Dockerfile` builds the old stack | The switch |
 | The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
 | A `tinycld://` link that comes while the app starts is lost (G49). The user gets the start page, and a second tap on the link works. A link that starts a stopped app works. The measurements are in "A link that does nothing on Android" in `docs/v1/native-trial.md` | Nobody: owner decision of 2026-12-23. A test or a hand step sends a link only to a stopped app, or to one whose first page shows |
 | Settings → Members: on a phone, the keyboard can cover the end of the list during a search. The list is a virtual list, so it does not have `KeyboardScrollView`. From the code, not tested on a device | Lane 1g, with its next native run |

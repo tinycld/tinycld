@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildOutcome } from './build-warnings.mjs'
+import { buildApp, buildOutcome } from './build-warnings.mjs'
+import { tempApp } from './temp-app.mjs'
+
+// The app of the test has no Ferrobase beside it, so a build that starts says "cannot run"
+test('a build is refused while a fixture package is linked', t => {
+    const { status, output } = buildApp(tempApp(t, { isLinked: true }))
+    assert.equal(status, 'failed')
+    assert.match(output, /packages\/notestub is a link to a fixture package/)
+})
+
+test('a run that linked the fixtures itself builds them', t => {
+    const { output } = buildApp(tempApp(t, { isLinked: true }), { hasFixtures: true })
+    assert.match(output, /^cannot run /)
+})
 
 // Recorded from `ferrobase build --app . --out ../build --json` at the pin of 2026-12-21, without the file lists
 const VITE = {

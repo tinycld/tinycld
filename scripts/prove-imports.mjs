@@ -22,6 +22,8 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { addPage, makeScratchApp } from '../packages/core/server/internal/scratch-app.ts'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
+import { assertHolderLives, stopIfSignalled, unlessStopped, withLock } from './clone-lock.mjs'
+import { linksProblem } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 
 const FERROBASE = '../ferrobase/ferrobase'
@@ -203,6 +205,8 @@ export async function withTemporaryFiles(appDir, prove) {
     const run = (command, args) =>
         new Promise((done, fail) => {
             if (stoppedBy) return fail(new Error(`stopped by ${stoppedBy}`))
+            // Each tool is a build of minutes: none starts when the holder of the lock is gone
+            assertHolderLives()
             let stdout = ''
             let stderr = ''
             child = spawn(command, args, { cwd: appDir, env: { ...process.env, RUST_LOG: 'warn' } })
@@ -326,21 +330,43 @@ async function proveTesting(texts, { write, run }) {
     return errors.length === 0 && loaded === texts.length
 }
 
-async function main() {
-    const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-    const { file, mode } = parseArguments(process.argv.slice(2))
+// The parts of a proof, which the test of the signals replaces
+const PHASES = {
+    // Its builds are of the app, and must not hold a fixture package
+    problemOf: appDir => linksProblem(appDir) ?? pinProblem(appDir),
+    buildPage: () => buildEditorPage(CORE_PAGE),
+    makeServerApp,
+    proof: (appDir, texts, dirs, mode) =>
+        withTemporaryFiles(appDir, tools =>
+            mode === 'testing' ? proveTesting(texts, tools) : proveApp(texts, dirs, tools, mode)
+        ),
+}
+
+/** Holds the lock of the clone for the whole proof: its builds are of the app, with the packages of packages/. */
+export function main(
+    args,
+    appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
+    phases = PHASES
+) {
+    const { file, mode } = parseArguments(args)
     const texts = textsOf(contentOf(file))
-    const problem = pinProblem(appDir)
+    return withLock(appDir, stopped => prove({ appDir, texts, mode, phases, stopped }))
+}
+
+// A signal, or the end of the `check` that started it, stops the proof at each part: none starts after it
+async function prove({ appDir, texts, mode, phases, stopped }) {
+    const problem = phases.problemOf(appDir)
     if (problem) throw new Error(problem)
-    await buildEditorPage(CORE_PAGE)
+    await unlessStopped(stopped, phases.buildPage())
+    await stopIfSignalled(stopped)
 
     const outDir = mkdtempSync(join(tmpdir(), 'tinycld-import-proof-'))
-    const serverApp = mode === 'testing' ? undefined : makeServerApp()
+    let serverApp
     try {
+        serverApp = mode === 'testing' ? undefined : phases.makeServerApp()
+        await stopIfSignalled(stopped)
         const dirs = { outDir, serverApp: serverApp?.dir }
-        const isProven = await withTemporaryFiles(appDir, tools =>
-            mode === 'testing' ? proveTesting(texts, tools) : proveApp(texts, dirs, tools, mode)
-        )
+        const isProven = await phases.proof(appDir, texts, dirs, mode)
         if (!isProven) process.exitCode = 1
     } finally {
         serverApp?.remove()
@@ -350,7 +376,7 @@ async function main() {
 
 if (import.meta.main) {
     try {
-        await main()
+        await main(process.argv.slice(2))
     } catch (error) {
         console.error(error.message)
         process.exitCode = 1

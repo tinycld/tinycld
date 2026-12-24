@@ -136,7 +136,7 @@ test('fits each text as in the unit test', async () => {
 })
 
 test('checks a path as in the unit test', async () => {
-    const paths = ['/a/notestub/1?thread=2', '/a/%2e%2e/api', '/a/x\u0085', '/a\\x', '/abc']
+    const paths = ['/a/widgets/1?thread=2', '/a/%2e%2e/api', '/a/x\u0085', '/a\\x', '/abc']
     expect(await post('probe-paths', paths)).toEqual([paths[0], null, null, null, null])
 })
 

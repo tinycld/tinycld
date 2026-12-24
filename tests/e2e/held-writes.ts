@@ -95,3 +95,25 @@ export async function holdWrites(page: Page) {
         },
     }
 }
+
+/**
+ * The operations of each write that the server accepted, as JSON, in the order of its answers. A load of the page closes
+ * the connection, and the server then drops the writes that it did not do yet: wait for them here first. Call it before
+ * the page loads the app.
+ */
+export function watchSaves(page: Page): string[] {
+    const sent = new Map<string, string>()
+    const saves: string[] = []
+    page.on('websocket', socket => {
+        socket.on('framesent', ({ payload }) => {
+            const { t, id, ops } = JSON.parse(String(payload))
+            if (t === 'write') sent.set(id, JSON.stringify(ops))
+        })
+        socket.on('framereceived', ({ payload }) => {
+            const { t, id, ok } = JSON.parse(String(payload))
+            const write = sent.get(id)
+            if (t === 'writeResult' && ok && write) saves.push(write)
+        })
+    })
+    return saves
+}
