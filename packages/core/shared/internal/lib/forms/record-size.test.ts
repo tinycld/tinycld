@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { FormDefinition } from './definition-schema'
-import { RECORD_FIELDS_MAX_BYTES, recordSizeProblem } from './record-size'
+import { RECORD_FIELDS_MAX_BYTES, RECORD_FIELDS_MAX_VALUES, recordSizeProblem } from './record-size'
 import { PROBLEM_BY_KIND, TEXT_DEFAULT_MAX } from './value-problem'
 
 const definition = {
@@ -19,7 +19,17 @@ describe('the size of the custom fields of a record', () => {
         expect(recordSizeProblem(definition, fields)).toEqual({
             key: 'notes',
             message:
-                'The custom fields are too large: 49 KB of at most 48 KB. "Notes" takes the most. Make it shorter.',
+                'The custom fields are too large: 129 KB of at most 128 KB. "Notes" takes the most. Make it shorter.',
+        })
+    })
+
+    test('counts each object, list and scalar', () => {
+        // The column, the list and the number are 3 of the values
+        const of = (items: number) => ({ notes: Array.from({ length: items }, () => 1), other: 1 })
+        expect(recordSizeProblem(definition, of(RECORD_FIELDS_MAX_VALUES - 3))).toBeNull()
+        expect(recordSizeProblem(definition, of(RECORD_FIELDS_MAX_VALUES - 2))).toMatchObject({
+            key: 'notes',
+            message: expect.stringContaining('7001 values of at most 7000'),
         })
     })
 })

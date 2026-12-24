@@ -541,16 +541,16 @@ describe('the size of the custom fields', () => {
 
     test('is refused at a write, and a stored value that stays is not', async () => {
         const wide = await createForm({ definition: roomy })
-        await expect(create({ form: wide, fields: long(50_000) })).rejects.toMatchObject(
+        await expect(create({ form: wide, fields: long(140_000) })).rejects.toMatchObject(
             refused('invalid_record', 'fields')
         )
-        const id = await create({ form: wide, fields: long(40_000) })
-        await expect(change(id, { fields: long(50_000) })).rejects.toMatchObject(
+        const id = await create({ form: wide, fields: long(100_000) })
+        await expect(change(id, { fields: long(140_000) })).rejects.toMatchObject(
             refused('invalid_record', 'fields')
         )
-        await call('core.probeFields', { id, fields: JSON.stringify(long(60_000)) })
+        await call('core.probeFields', { id, fields: JSON.stringify(long(150_000)) })
         await change(id, { name: 'renamed' })
-        expect((await widgetOf(id))?.fields).toEqual(long(60_000))
+        expect((await widgetOf(id))?.fields).toEqual(long(150_000))
     })
 })
 
