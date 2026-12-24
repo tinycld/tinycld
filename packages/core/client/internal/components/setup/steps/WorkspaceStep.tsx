@@ -82,7 +82,7 @@ function useWorkspaceForm({ branding: { branding, save }, next }: WorkspaceFormP
         onSuccess: (_saved, changes) => {
             const { isClean } = live.markSaved(changes)
             // The user can have typed more during the save. A user who opened another step gets this one as done, and
-            // `next` leaves the page as it is.
+            // `next` leaves the page as it is, unless they came back here.
             if (isClean || isFormGone(live.form.setError)) next()
         },
         onError: live.onError,
