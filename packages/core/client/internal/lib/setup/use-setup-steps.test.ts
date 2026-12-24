@@ -49,11 +49,15 @@ const giveStep = (name: string, step: unknown = good): Given => ({
 
 const lostFile = () => new TypeError('Failed to fetch dynamically imported module: /step.js')
 
+const neverComes = () => new Promise<never>(() => {})
+
+const spyOnLog = (level: 'error' | 'warn') => vi.spyOn(log, level).mockImplementation(() => {})
 let logged: ReturnType<typeof spyOnLog>
-const spyOnLog = () => vi.spyOn(log, 'error').mockImplementation(() => {})
+let warned: ReturnType<typeof spyOnLog>
 
 beforeEach(() => {
-    logged = spyOnLog()
+    logged = spyOnLog('error')
+    warned = spyOnLog('warn')
 })
 afterEach(() => {
     cleanup()
@@ -161,10 +165,15 @@ describe('useSetupSteps', () => {
 
     it('keeps the first of two steps with one id, and logs the other', async () => {
         given.steps = [giveStep('shop'), giveStep('shop', { ...good, label: 'Again' })]
-        const { result, untilReady } = openSteps()
-        await untilReady()
-        expect(result.current.steps).toMatchObject([{ id: 'shop:plan', label: 'Plan' }])
+        for (let mount = 0; mount < 2; mount++) {
+            const { result, untilReady, unmount, rerender } = openSteps()
+            await untilReady()
+            rerender()
+            expect(result.current.steps).toMatchObject([{ id: 'shop:plan', label: 'Plan' }])
+            unmount()
+        }
         expect(logged).toHaveBeenCalledOnce()
+        expect(logged.mock.calls[0]).toEqual(['core.setup', expect.any(Error), { package: 'shop' }])
     })
 
     it('loads a file again that did not come', async () => {
@@ -175,11 +184,52 @@ describe('useSetupSteps', () => {
         await untilReady()
         expect(ids()).toEqual(['shop:plan'])
         expect(logged).not.toHaveBeenCalled()
+        expect(warned).not.toHaveBeenCalled()
+    })
+
+    it.each([
+        ['is lost', () => Promise.reject(lostFile())],
+        ['never comes', neverComes],
+    ])('a file that %s stops only its own step, with one line in the log', async (_, load) => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        given.steps = [
+            giveStep('shop', { ...good, load }),
+            giveStep('shop', { ...good, id: 'other' }),
+            giveStep('shop', { ...good, id: 'wrong', load: async () => ({}) }),
+        ]
+        const { result, ids } = openSteps()
+        await act(() => vi.advanceTimersByTimeAsync(STEP_LOAD_MS + 1))
+        expect(result.current).toMatchObject({ isReady: true, isError: true })
+        expect(ids()).toEqual(['shop:other'])
+        // The user tries again, with the same end
+        await act(async () => {
+            void result.current.retry()
+            await vi.advanceTimersByTimeAsync(STEP_LOAD_MS + 1)
+        })
+        expect(result.current).toMatchObject({ isReady: true, isError: true })
+        expect(warned.mock.calls).toEqual([['core.setup', expect.any(String), { package: 'shop' }]])
+        // The wrong step
+        expect(logged).toHaveBeenCalledOnce()
+    })
+
+    it('has one limit for all tries of a file', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const load = vi
+            .fn(good.load)
+            .mockRejectedValueOnce(lostFile())
+            .mockImplementation(neverComes)
+        given.steps = [giveStep('shop', { ...good, load })]
+        const { result } = openSteps()
+        await act(() => vi.advanceTimersByTimeAsync(STEP_LOAD_MS - 1))
+        expect(load).toHaveBeenCalledTimes(2)
+        expect(result.current.isReady).toBe(false)
+        await act(() => vi.advanceTimersByTimeAsync(2))
+        expect(result.current).toMatchObject({ isReady: true, isError: true })
     })
 
     it('goes on without a file that never comes, and stays ready while it tries again', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-        const load = vi.fn(good.load).mockReturnValueOnce(new Promise(() => {}))
+        const load = vi.fn(good.load).mockImplementationOnce(neverComes)
         given.steps = [giveStep('shop', { ...good, load }), giveStep('stock')]
         const { result, ids, ready } = openSteps()
         await act(() => vi.advanceTimersByTimeAsync(STEP_LOAD_MS - 1))
@@ -216,13 +266,79 @@ describe('useSetupSteps', () => {
     })
 })
 
-it('a hidden app gives no step, and its step comes when the app shows again', async () => {
+/** The data of an owner, on a server of its own. */
+async function openOwner() {
     const server = await startCoreServer()
     onTestFinished(() => server.stop())
     const { id, token } = await server.signIn({ role: 'owner' })
     const auth = (() => token) as unknown as Parameters<typeof openDb>[0]['auth']
     const db = openDb({ url: server.url, auth }, id)
     onTestFinished(() => db.close())
+    return db
+}
+
+/** The data of an owner who hid `shop`, and what shows it again. */
+async function openWithoutShop() {
+    const db = await openOwner()
+    const { result, until } = renderLiveHook(useHiddenApps, { db })
+    await until(({ isReady }) => expect(isReady).toBe(true))
+    act(() => result.current.setHidden('shop', true))
+    await until(({ hidden }) => expect(hidden.has('shop')).toBe(true))
+    return { db, showShop: () => act(() => result.current.setHidden('shop', false)) }
+}
+
+it('a hidden app loads nothing, so its lost file delays nothing and gives no error', async () => {
+    const { db } = await openWithoutShop()
+    const load = vi.fn(neverComes)
+    given.steps = [{ package: 'shop', load }, giveStep('stock')]
+    const { result, until } = renderLiveHook(useSetupSteps, { db })
+    await until(({ isReady }) => expect(isReady).toBe(true))
+    expect(result.current).toMatchObject({ steps: [{ id: 'stock:plan' }], isError: false })
+    expect(load).not.toHaveBeenCalled()
+})
+
+it('an app that shows later does not close the open step', async () => {
+    const { db, showShop } = await openWithoutShop()
+    let release = () => {}
+    const held = new Promise<void>(resolve => {
+        release = resolve
+    })
+    // `memo` gives a plain object, and a copy of it would be another component
+    const steps = ['one', 'two'].map(id => ({ id, Component: memo(() => null) }))
+    const load = vi.fn(() => held.then(() => ({ default: { ...good, order: 'Zz' } })))
+    given.steps = [
+        { package: 'shop', load },
+        ...steps.map(({ id, Component }) =>
+            giveStep('stock', { ...good, id, load: async () => ({ default: Component }) })
+        ),
+    ]
+    const renders: ReturnType<typeof useSetupSteps>[] = []
+    const { until } = renderLiveHook(
+        () => {
+            const setup = useSetupSteps()
+            renders.push(setup)
+            return setup
+        },
+        { db }
+    )
+    await until(({ isReady }) => expect(isReady).toBe(true))
+    const firstReady = renders.findIndex(({ isReady }) => isReady)
+    showShop()
+    await waitFor(() => expect(load).toHaveBeenCalled())
+    release()
+    await until(({ steps }) =>
+        expect(steps.map(({ id }) => id)).toEqual(['shop:plan', 'stock:one', 'stock:two'])
+    )
+    for (const { isReady, steps: shown } of renders.slice(firstReady)) {
+        expect(isReady).toBe(true)
+        for (const { id, Component } of steps) {
+            expect(shown.find(step => step.id === `stock:${id}`)?.Component).toBe(Component)
+        }
+    }
+})
+
+it('a hidden app gives no step, and its step comes when the app shows again', async () => {
+    const db = await openOwner()
     given.steps = [giveStep('shop'), giveStep('stock')]
     const readyWith: number[] = []
     const { result, until } = renderLiveHook(

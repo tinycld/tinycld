@@ -7,10 +7,20 @@ import { act, cleanup } from '@testing-library/react'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { useSetupWizardState } from '@tinycld/core/client/internal/lib/setup/use-setup-wizard-state'
-import { completeWizard, skipStep } from '@tinycld/core/client/internal/lib/setup/wizard-logic'
+import {
+    completeWizard,
+    continueStep,
+    skipStep,
+} from '@tinycld/core/client/internal/lib/setup/wizard-logic'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
 import schema from '@tinycld/core/schema'
+import {
+    insert as insertRow,
+    rows,
+    update as updateRow,
+} from '@tinycld/core/server/internal/schema-client'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import type { WizardState } from '@tinycld/core/shared/internal/lib/setup-wizard'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
 let server: TestServer
@@ -31,12 +41,19 @@ afterEach(async () => {
     await server.stop()
 })
 
-/** One tab: the hook with a connection of its own, after the read. */
-async function openTab(role: 'owner' | 'admin' | 'member' = 'owner') {
+type Role = 'owner' | 'admin' | 'member'
+
+async function openData(role: Role = 'owner') {
     const { id, token } = await server.signIn({ role })
     const auth = (() => token) as unknown as Parameters<typeof openDb>[0]['auth']
     const db: Db = openDb({ url: server.url, auth }, id)
     onTestFinished(() => db.close())
+    return db
+}
+
+/** One tab: the hook with a connection of its own, after the read. */
+async function openTab(role?: Role) {
+    const db = await openData(role)
     const write = vi.spyOn(db.connection, 'write')
     const view = renderLiveHook(
         () => ({
@@ -51,7 +68,9 @@ async function openTab(role: 'owner' | 'admin' | 'member' = 'owner') {
     const finish = (at: string) => view.result.current.update(state => completeWizard(state, at))
     /** The operations that went to the server, such as `insert`. */
     const operations = () => write.mock.calls.map(([ops]) => ops.map(({ op }) => op).join())
-    return { ...view, db, write, skip, finish, operations }
+    const update = (change: (state: WizardState) => WizardState) =>
+        view.result.current.update(change)
+    return { ...view, db, write, update, skip, finish, operations }
 }
 
 test('the first action makes the row, and the next one changes it', async () => {
@@ -126,6 +145,114 @@ test('the first action works when the row of another tab did not arrive', async 
     expect(notices).toEqual([])
 })
 
+const END = '2026-12-24T00:00:00.000Z'
+
+/** Two tabs that both have the row. */
+async function openTwoTabs() {
+    const [first, second] = [await openTab(), await openTab('admin')]
+    await act(() => first.update(state => state))
+    for (const { until } of [first, second]) {
+        await until(({ hasRow }) => expect(hasRow).toBe(true))
+    }
+    return [first, second]
+}
+
+const acknowledge = (id: string) => (state: WizardState) =>
+    continueStep(state, { id, label: id, isVisible: true, isDone: null })
+
+test.each([
+    ['the end first', 0],
+    ['the other action first', 1],
+])('two tabs write at the same time, %s, and the end stays', async (_, place) => {
+    const [first, second] = await openTwoTabs()
+    const writes = [() => second.skip('core:team')]
+    writes.splice(place, 0, () => first.finish(END))
+    await act(() => Promise.all(writes.map(write => write())))
+    // One more write of each tab: nothing of the race is still on its way after it
+    await act(() => first.update(acknowledge('core:apps')))
+    await act(() => second.update(acknowledge('core:email')))
+    for (const { until } of [first, second]) {
+        await until(({ state }) =>
+            expect(state).toMatchObject({
+                acknowledged: ['core:apps', 'core:email'],
+                completedAt: END,
+            })
+        )
+    }
+    expect(notices).toEqual([])
+})
+
+test('two tabs that continue at the same time keep both steps', async () => {
+    const [first, second] = await openTwoTabs()
+    await act(() =>
+        Promise.all([
+            first.update(acknowledge('core:apps')),
+            second.update(acknowledge('core:email')),
+        ])
+    )
+    for (const { until } of [first, second]) {
+        await until(({ state }) =>
+            expect(state?.acknowledged.toSorted()).toEqual(['core:apps', 'core:email'])
+        )
+    }
+})
+
+test('no write takes the end away, and a row of another name stays as it was sent', async () => {
+    const { result, db, finish, until } = await openTab()
+    await act(() => finish(END))
+    const id = result.current.settings.toArray[0].id
+    const client = { id: newId(), connection: db.connection }
+    const set = (row: string, value: Record<string, number | string | string[]>) =>
+        updateRow(client, 'core/settings', row, { value })
+    const open = { startedAt: 'x', acknowledged: [], skipped: ['core:team'] }
+    await act(() => set(id, open))
+    await until(({ state }) => expect(state).toEqual({ ...open, completedAt: END }))
+    // Without the hook, the rows have no end after these two
+    await act(() => set(id, { steps: 3 }))
+    await act(() => set(id, open))
+    await until(({ state }) => expect(state).toEqual({ ...open, completedAt: END }))
+
+    const other = { id: newId(), app: 'widgets', name: 'setup.wizard' }
+    await insertRow(client, 'core/settings', { ...other, value: { ...open, completedAt: END } })
+    await set(other.id, open)
+    const stored = (await rows(client, 'core/settings')).find(row => row.id === other.id)
+    expect(stored?.value).toEqual(open)
+})
+
+test('an action before the read ended is refused, and nothing goes out', async () => {
+    const db = await openData()
+    const write = vi.spyOn(db.connection, 'write')
+    // No answer comes
+    vi.spyOn(db.connection, 'subscribe').mockImplementation(() => () => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { result } = renderLiveHook(useSetupWizardState, { db })
+    await act(() => expect(result.current.update(state => state)).rejects.toThrow('not loaded yet'))
+    expect(write).not.toHaveBeenCalled()
+    expect(notices).toMatchObject([{ body: 'The setup is not loaded yet. Try again.' }])
+})
+
+test('a read that failed gives an error, and works after a retry', async () => {
+    const owner = await openTab()
+    await act(() => owner.skip('core:apps'))
+    const db = await openData()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(db.connection, 'subscribe').mockImplementationOnce((_address, _query, handlers) => {
+        queueMicrotask(() => handlers.onError?.(new FerrobaseError('invalid_query', 'No')))
+        return () => {}
+    })
+    const { result, until } = renderLiveHook(useSetupWizardState, { db })
+    await until(({ isError }) => expect(isError).toBe(true))
+    expect(result.current).toMatchObject({ isReady: false, state: null, hasRow: false })
+    await until(
+        ({ isReady, state }) => {
+            expect(isReady).toBe(true)
+            expect(state?.skipped).toEqual(['core:apps'])
+        },
+        () => result.current.retry()
+    )
+    expect(result.current.isError).toBe(false)
+})
+
 test('another failure of the first action goes to the user, with no update after it', async () => {
     const other = await openTab()
     const { until, skip, write, operations } = await openTab()
@@ -167,10 +294,7 @@ test('a value that cannot be read has a row and no state, and an action starts a
 })
 
 test('it asks only for its own row', async () => {
-    const { id, token } = await server.signIn({ role: 'owner' })
-    const auth = (() => token) as unknown as Parameters<typeof openDb>[0]['auth']
-    const db = openDb({ url: server.url, auth }, id)
-    onTestFinished(() => db.close())
+    const db = await openData()
     const subscribe = vi.spyOn(db.connection, 'subscribe')
     const { until } = renderLiveHook(useSetupWizardState, { db })
     await until(({ isReady }) => expect(isReady).toBe(true))

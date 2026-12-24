@@ -4,18 +4,17 @@ import { and, createLiveQueryCollection, eq, type InitialQueryBuilder } from '@t
 import { useLiveQuery } from '@tanstack/react-db'
 import { hasCode } from '@tinycld/core/client/internal/lib/refusals'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
-import {
-    newWizardState,
-    parseWizardState,
-    type WizardState,
-} from '@tinycld/core/client/internal/lib/setup/wizard-logic'
+import { newWizardState } from '@tinycld/core/client/internal/lib/setup/wizard-logic'
 import { withTimeLimit } from '@tinycld/core/client/internal/lib/time-limit'
 import { logFailure } from '@tinycld/core/client/lib/errors'
 import { performMutations, useMutation } from '@tinycld/core/client/lib/mutations'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import schema from '@tinycld/core/schema'
-
-const WIZARD = { app: 'core', name: 'setup.wizard' }
+import {
+    parseWizardState,
+    SETUP_WIZARD,
+    type WizardState,
+} from '@tinycld/core/shared/internal/lib/setup-wizard'
 
 type Change = (state: WizardState) => WizardState
 
@@ -33,7 +32,7 @@ export function useSetupWizardState() {
     const wizardRow = (q: InitialQueryBuilder) =>
         q
             .from({ row: settings })
-            .where(({ row }) => and(eq(row.app, WIZARD.app), eq(row.name, WIZARD.name)))
+            .where(({ row }) => and(eq(row.app, SETUP_WIZARD.app), eq(row.name, SETUP_WIZARD.name)))
     const {
         data,
         isReady: isSettled,
@@ -47,7 +46,9 @@ export function useSetupWizardState() {
 
     // From the store and not from the render: an action can wait for the one before it, and another tab can write
     const storedRow = () =>
-        settings.toArray.find(({ app, name }) => app === WIZARD.app && name === WIZARD.name)
+        settings.toArray.find(
+            ({ app, name }) => app === SETUP_WIZARD.app && name === SETUP_WIZARD.name
+        )
 
     /** False when there is no row to change. */
     const changeRow = async (change: Change): Promise<boolean> => {
@@ -85,7 +86,7 @@ export function useSetupWizardState() {
         if (await changeRow(change)) return
         try {
             await performMutations(function* () {
-                yield settings.insert({ id: newId(), ...WIZARD, value: change(startedNow()) })
+                yield settings.insert({ id: newId(), ...SETUP_WIZARD, value: change(startedNow()) })
             })
         } catch (error) {
             if (!isTaken(error)) throw error

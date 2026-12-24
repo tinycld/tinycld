@@ -2,13 +2,12 @@ import {
     completeWizard,
     continueStep,
     newWizardState,
-    parseWizardState,
     type StepStatus,
     shouldOpenWizard,
     skipStep,
     summarizeWizard,
-    type WizardState,
 } from '@tinycld/core/client/internal/lib/setup/wizard-logic'
+import type { WizardState } from '@tinycld/core/shared/internal/lib/setup-wizard'
 import { describe, expect, it } from 'vitest'
 
 const state = (patch: Partial<WizardState> = {}): WizardState => ({
@@ -23,19 +22,6 @@ const step = (id: string, patch: Partial<StepStatus> = {}): StepStatus => ({
     isVisible: true,
     isDone: false,
     ...patch,
-})
-
-describe('parseWizardState', () => {
-    it('returns null for a missing or corrupt value', () => {
-        for (const value of [undefined, null, 'text', 5, [], { acknowledged: [] }]) {
-            expect(parseWizardState(value)).toBeNull()
-        }
-        expect(parseWizardState({ ...state(), skipped: 'core:email' })).toBeNull()
-    })
-    it('parses a valid value', () => {
-        const value = state({ skipped: ['core:email'], completedAt: '2026-09-26T00:00:00Z' })
-        expect(parseWizardState(value)).toEqual(value)
-    })
 })
 
 describe('summarizeWizard', () => {

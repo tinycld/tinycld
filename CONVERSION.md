@@ -570,8 +570,8 @@ export default function AddressStep({ next }: SetupStepProps) {
 - **`id`** has lower-case letters, digits and `-`. Core puts the name of the package before it: `widgets:address`.
 - **`order`** is a key of `fractional-indexing`. The steps of core have `a0` (`core:workspace`), `a1` (`core:apps`), `a2` (`core:email`) and `a3` (`core:team`), so `a0V` is between the first two. A step with no key comes last. The `order` of the manifest entry has no effect here.
 - **Undefined means "not known yet"** in both hooks. The setup then waits, so give an answer also when a read fails.
-- **A wrong step is left out,** with one line in the log (`core.setup`): a wrong value, two steps with one id, no component, or an error in the module. A file that does not come within 10 seconds is left out too. The setup goes on with the other steps.
-- **A closed package gives no step:** one that the owner hides, or whose terms are not accepted. When it opens, its step comes.
+- **A wrong step is left out,** with one line in the log (`core.setup`): a wrong value, two steps with one id, no component, or an error in the module. A file that does not come within 10 seconds, with all tries, is left out too. The setup goes on with the other steps, also with those of the same package.
+- **A closed package gives no step:** one that the owner hides, or whose terms are not accepted. Its files do not load, so the setup does not wait for them, and an error in them has no effect. When the package opens, its step comes, and the open step stays.
 
 ## Help topic
 

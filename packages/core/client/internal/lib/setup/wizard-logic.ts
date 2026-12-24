@@ -1,15 +1,5 @@
 import type { WizardSummary } from '@tinycld/core/client/lib/setup/types'
-import { z } from '@tinycld/core/shared/internal/lib/zod-config'
-
-const wizardStateSchema = z.object({
-    startedAt: z.string(),
-    acknowledged: z.array(z.string()),
-    skipped: z.array(z.string()),
-    completedAt: z.string().optional(),
-})
-
-/** How far the setup is: the value of the row `setup.wizard` of `core/settings`. */
-export type WizardState = z.infer<typeof wizardStateSchema>
+import type { WizardState } from '@tinycld/core/shared/internal/lib/setup-wizard'
 
 export interface StepStatus {
     id: string
@@ -18,11 +8,6 @@ export interface StepStatus {
     isVisible: boolean | undefined
     /** Undefined while its data loads, and null when the step reads no data: `acknowledged` then decides. */
     isDone: boolean | undefined | null
-}
-
-/** Null for a value that is no state. */
-export function parseWizardState(value: unknown): WizardState | null {
-    return wizardStateSchema.safeParse(value).data ?? null
 }
 
 export const newWizardState = (startedAt: string): WizardState => ({
@@ -95,7 +80,7 @@ interface OpeningFacts {
     /** Null with no row, and with a row that cannot be read. */
     state: WizardState | null
     hasRow: boolean
-    /** Somebody, or the seed, saved the name of the organization. */
+    /** Somebody, or the seed, saved the branding: a name, a logo or a color. */
     hasBranding: boolean
     /** False while one of the others is not known. */
     isSettled: boolean

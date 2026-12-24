@@ -17,14 +17,14 @@ import type {
 } from '@tinycld/core/client/lib/setup/types'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import { isChunkLoadError } from 'one'
-import { type ComponentType, useMemo } from 'react'
+import { type ComponentType, useEffect, useMemo, useState } from 'react'
 
 const CONTEXT = 'core.setup'
 
-/** How long the setup waits for the files of one package. The others can then go on. */
+/** How long the setup waits for the files of one step, with all tries. The others can then go on. */
 export const STEP_LOAD_MS = 10_000
 
-const MOST_RETRIES = 3
+const RETRY_PAUSES_MS = [1_000, 2_000, 4_000]
 
 export interface LoadedSetupStep {
     /** `<package>:<id>` */
@@ -90,107 +90,159 @@ async function loadStep(entry: SetupStepEntry): Promise<LoadedSetupStep> {
     }
 }
 
+/** One step before its load: only its package is known. */
 interface StepSource {
     package: string
-    /** One function for each step, and each gives the entry of its step. */
-    entries: readonly (() => Promise<SetupStepEntry>)[]
+    /** Its place in the list of the build. */
+    index: number
+    entry: () => Promise<SetupStepEntry>
 }
 
 /** Core and each package with a step. The list is fixed in the build. */
 function stepSources(): readonly StepSource[] {
-    const given = packageSteps()
-    const names = new Set(given.map(entry => entry.package))
-    const ofPackages = [...names].map(name => ({
-        package: name,
-        entries: given.filter(entry => entry.package === name).map(entry => () => entryOf(entry)),
+    const ofCore = setupStepEntries.map(entry => ({ package: 'core', entry: async () => entry }))
+    const ofPackages = packageSteps().map(given => ({
+        package: given.package,
+        entry: () => entryOf(given),
     }))
-    const ofCore = setupStepEntries.map(entry => async () => entry)
-    return [{ package: 'core', entries: ofCore }, ...ofPackages].filter(
-        ({ entries }) => entries.length > 0
-    )
+    return [...ofCore, ...ofPackages].map((source, index) => ({ ...source, index }))
 }
 
-/** The good steps of one package. A wrong one is left out, so that a broken package cannot stop the setup. */
-async function loadSource(source: StepSource): Promise<LoadedSetupStep[]> {
-    const report = (error: unknown) => log.error(CONTEXT, error, { package: source.package })
-    const loaded = await Promise.all(
-        source.entries.map(async entry => {
-            try {
-                return await loadStep(await entry())
-            } catch (error) {
-                // The query tries again, and also when the network comes back
-                if (isChunkLoadError(error)) throw error
-                report(error)
-                return null
-            }
-        })
-    )
-    const steps = new Map<string, LoadedSetupStep>()
-    for (const step of loaded) {
-        if (step === null) continue
-        if (steps.has(step.id)) report(new Error(`Two setup steps have the id ${step.id}`))
-        else steps.set(step.id, step)
+/** What a load gave. With no step and `isLost` false, the step is wrong: another try gives the same. */
+interface LoadResult {
+    step: LoadedSetupStep | null
+    /** Its file did not come. */
+    isLost: boolean
+}
+
+class LoadLimitError extends Error {}
+
+/** Loads a step, and tries again after a lost file until `cut`. */
+async function loadWithRetries(source: StepSource, cut: AbortSignal): Promise<LoadedSetupStep> {
+    for (const pause of RETRY_PAUSES_MS) {
+        try {
+            return await loadStep(await source.entry())
+        } catch (error) {
+            if (!isChunkLoadError(error)) throw error
+        }
+        await new Promise(resolve => setTimeout(resolve, pause))
+        cut.throwIfAborted()
     }
-    return [...steps.values()]
+    return loadStep(await source.entry())
 }
 
-const queryOf = (source: StepSource) => ({
-    queryKey: [CONTEXT, source.package],
-    queryFn: () =>
-        withTimeLimit(
-            {
-                ms: STEP_LOAD_MS,
-                // Not the signal of the query: a load of a file cannot stop
-                signal: new AbortController().signal,
-                errorAtLimit: () =>
-                    new Error(`The setup steps of ${source.package} did not load in time`),
-            },
-            () => loadSource(source)
-        ),
-    // After the time limit, the user waited long enough
-    retry: (count: number, error: Error) => count < MOST_RETRIES && isChunkLoadError(error),
-    // Files of the build. They do not change, and one wrong step gives one line in the log
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: Number.POSITIVE_INFINITY,
-    networkMode: 'always' as const,
-    refetchOnReconnect: true,
-})
+/** Never rejects: a broken package cannot stop the setup. `last` is the result of the load before this one. */
+async function loadSource(source: StepSource, last: LoadResult | undefined): Promise<LoadResult> {
+    const limit = {
+        ms: STEP_LOAD_MS,
+        // Not the signal of the query: a load of a file cannot stop
+        signal: new AbortController().signal,
+        errorAtLimit: () => new LoadLimitError('The file of a setup step did not come in time'),
+    }
+    try {
+        const step = await withTimeLimit(limit, cut => loadWithRetries(source, cut))
+        return { step, isLost: false }
+    } catch (error) {
+        const isLost = error instanceof LoadLimitError || isChunkLoadError(error)
+        const extra = { package: source.package }
+        if (!isLost) log.error(CONTEXT, error, extra)
+        // The network is away, or the server has a new version: no defect. A later try that fails too is the same problem
+        else if (!last?.isLost) log.warn(CONTEXT, String(error), extra)
+        return { step: null, isLost }
+    }
+}
+
+function queryOf(source: StepSource) {
+    const queryKey = [CONTEXT, source.package, source.index]
+    return {
+        queryKey,
+        queryFn: () => loadSource(source, publicQueryClient.getQueryData<LoadResult>(queryKey)),
+        // The files of a build do not change. One that did not come loads again on a mount and when the network comes back
+        staleTime: ({ state }: { state: { data: LoadResult | undefined } }) =>
+            state.data?.isLost ? 0 : Number.POSITIVE_INFINITY,
+        gcTime: Number.POSITIVE_INFINITY,
+        networkMode: 'always' as const,
+        refetchOnReconnect: true,
+    }
+}
 
 interface SourceResult {
-    data: LoadedSetupStep[] | undefined
+    data: LoadResult | undefined
     isFetched: boolean
-    isError: boolean
 }
 
 const combine = (results: SourceResult[]) => ({
-    steps: results.flatMap(({ data }) => data ?? []).sort(compareStepOrder),
-    // Not `isPending`: it is true again in a later try, and the open step would go away with what the user typed
+    // A set, because React Query copies the parts of a list that changed, and a copy of a `memo` is another component:
+    // React would then build the open step again, without what the user typed
+    loaded: new Set(results.flatMap(({ data }) => data?.step ?? [])),
+    // Not `isPending` or `isFetching`: a later try must not take the open step away
     areLoaded: results.every(({ isFetched }) => isFetched),
-    isError: results.some(({ isError }) => isError),
+    isError: results.some(({ data }) => data?.isLost),
 })
 
-const nameOf = (step: LoadedSetupStep) => step.package
+/** The first step of each id, in their order, and the others in `doubles`. */
+function sortSteps(loaded: ReadonlySet<LoadedSetupStep>) {
+    const steps = new Map<string, LoadedSetupStep>()
+    const doubles: LoadedSetupStep[] = []
+    for (const step of loaded) {
+        if (steps.has(step.id)) doubles.push(step)
+        else steps.set(step.id, step)
+    }
+    return { steps: [...steps.values()].sort(compareStepOrder), doubles }
+}
+
+// Each mount finds the same double again
+const reported = new WeakSet<LoadedSetupStep>()
+
+function reportDouble(step: LoadedSetupStep): void {
+    if (reported.has(step)) return
+    reported.add(step)
+    log.error(CONTEXT, new Error(`Two setup steps have the id ${step.id}`), {
+        package: step.package,
+    })
+}
+
+/** True from the first time that `isReady` is true. */
+function useStaysReady(isReady: boolean): boolean {
+    const [wasReady, setWasReady] = useState(isReady)
+    if (isReady && !wasReady) setWasReady(true)
+    return isReady || wasReady
+}
+
+const nameOf = (source: StepSource) => source.package
 
 /** Loads the files again that did not come. */
 const retry = (): Promise<void> =>
-    publicQueryClient.refetchQueries({
-        queryKey: [CONTEXT],
-        predicate: ({ state }) => state.status === 'error',
-    })
+    publicQueryClient.refetchQueries(
+        {
+            queryKey: [CONTEXT],
+            // Not the files of a package that closed
+            type: 'active',
+            predicate: ({ state }) => (state.data as LoadResult | undefined)?.isLost === true,
+        },
+        // A second press waits for the load of the first one
+        { cancelRefetch: false }
+    )
 
 /**
  * The steps of core and of the open packages, in their order. The place of a step depends only on its key and its id, so
  * a step that comes late, or whose package opens later, does not change the order of the others. Find the open step by
  * its id and not by its place.
  *
- * Until `isReady`, a step can be missing: do not choose the next step before that. With `isError`, the files of a package
- * did not come, and the others are there.
+ * Until `isReady`, a step can be missing: do not choose the next step before that. It then stays true, also while the
+ * files of a package that opened later load. With `isError`, the file of a step did not come, and the others are there.
  */
 export function useSetupSteps() {
-    const queries = useMemo(() => stepSources().map(queryOf), [])
+    const sources = useMemo(stepSources, [])
+    const open = useOpenPackages(sources, nameOf)
+    const queries = useMemo(() => open.map(queryOf), [open])
     // The steps are the same for each user
-    const { steps, areLoaded, isError } = useQueries({ queries, combine }, publicQueryClient)
-    const open = useOpenPackages(steps, nameOf)
+    const { loaded, areLoaded, isError } = useQueries({ queries, combine }, publicQueryClient)
+    const { steps, doubles } = useMemo(() => sortSteps(loaded), [loaded])
+    useEffect(() => {
+        doubles.forEach(reportDouble)
+    }, [doubles])
     const areAppsKnown = useAreAppsKnown()
-    return { steps: open, isReady: areLoaded && areAppsKnown, isError, retry }
+    const isReady = useStaysReady(areLoaded && areAppsKnown)
+    return { steps, isReady, isError, retry }
 }
