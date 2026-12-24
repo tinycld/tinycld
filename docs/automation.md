@@ -210,7 +210,7 @@ the load of the server code, so you see it at the first start.
 | The conditions of all the personal rules of one person for one event | 1 s |
 | One action | 8 s. Stop when `signal` aborts |
 | One transaction | 1 s, so keep `write` short |
-| The records of one collection in one write, when a rule waits for them | 2,000. Write at most 1,000: see "A large write" in `CONVERSION.md` |
+| The records of one collection in one write that rules wait for. A record counts one time for each trigger that has a rule | 2,000. Write at most 1,000: see "A large write" in `CONVERSION.md` |
 | The runs in the history of a rule | 200 |
 | Failures in a row before a rule goes off | 20 |
 
