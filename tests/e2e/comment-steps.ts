@@ -38,8 +38,14 @@ export const filter = (page: Page, name: RegExp) => drawer(page).getByRole('butt
 
 export const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 export const newComment = (page: Page) => field(page, 'New comment')
-// In the drawer, because the page has an editor with the same name
-export const replyField = (page: Page) => drawer(page).getByLabel('Reply', { exact: true })
+/** The buttons of a thread have the name of its author. */
+export const threadButton = (page: Page, action: 'Reply to' | 'Resolve' | 'Reopen') =>
+    drawer(page).getByRole('button', { name: new RegExp(`^${action} `) })
+/** Only a text field, because the button of a reply has the same name. */
+export const replyField = (page: Page) =>
+    drawer(page)
+        .getByLabel(/^Reply to /)
+        .and(page.locator('textarea'))
 export const people = (page: Page) => page.getByRole('listbox', { name: 'People', exact: true })
 export const person = (page: Page, name: string) => people(page).getByRole('option', { name })
 

@@ -1,6 +1,7 @@
 // Comments, threads and mentions, with the notes of the fixture package `notestub`. `mentions.test.ts` of core has who gets a
 // notification, and `mention-edit.test.ts` has each change of the text in the field.
 import type { Page } from '@playwright/test'
+import { changeAnswers } from './changed-answers'
 import {
     addComment,
     comments,
@@ -18,12 +19,13 @@ import {
     replyField,
     startComment,
     startNote,
+    threadButton,
     withName,
 } from './comment-steps'
 import { authorizationOf, deleteUser } from './harness/accounts'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
-import { layoutSizeOf, PHONE } from './helpers'
+import { layoutSizeOf, navigateToPackage, PHONE } from './helpers'
 import { addNotes, notesOf } from './note-stub'
 
 const bell = (page: Page) => page.getByTestId('notification-bell')
@@ -66,7 +68,7 @@ for (const { layout, viewport } of [
         await other.page.setViewportSize(viewport)
         await expect(comments(other.page)).toContainText(`Please look, @${bea.name} today`)
         await expect(comments(other.page)).toHaveAttribute('aria-current', 'true')
-        await inDrawer(other.page, 'Reply').click()
+        await inDrawer(other.page, `Reply to ${ann.name}`).click()
         await expect(replyField(other.page)).toBeFocused()
         await replyField(other.page).fill('It is done')
         await drawer(other.page).getByRole('button', { name: 'Send reply', exact: true }).click()
@@ -116,14 +118,17 @@ test('a thread is resolved and opened again, and the chips show each state', asy
     // No comment lost its place
     await expect(filter(page, /^Orphaned/)).toHaveCount(0)
 
-    await inDrawer(page, 'Resolve').first().click()
+    await threadButton(page, 'Resolve').first().click()
     await expect(comments(page)).toHaveCount(1)
     await expect(comments(page)).toContainText('Second point')
+    // The button that had the focus went away with its thread
+    await expect(filter(page, /^Open/)).toBeFocused()
     await filter(page, /^Resolved/).click()
     await expect(comments(page)).toHaveCount(1)
     await expect(comments(page)).toContainText('First point')
-    await inDrawer(page, 'Reopen').click()
+    await threadButton(page, 'Reopen').click()
     await expect(drawer(page)).toContainText('No resolved comments')
+    await expect(filter(page, /^Resolved/)).toBeFocused()
     await filter(page, /^Open/).click()
     await expect(comments(page)).toHaveCount(2)
 })
@@ -158,10 +163,12 @@ test('the author edits and deletes a comment, and nobody else can', async ({
     await expect(comments(other.page)).toHaveCount(1)
     await expect(inDrawer(other.page, 'Edit comment')).toHaveCount(0)
     await expect(inDrawer(other.page, 'Delete comment')).toHaveCount(0)
-    await inDrawer(other.page, 'Reply').click()
+    await threadButton(other.page, 'Reply to').click()
     await replyField(other.page).fill('Thanks')
     await replyField(other.page).press('ControlOrMeta+Enter')
     await expect(comments(page)).toHaveCount(2)
+    await threadButton(other.page, 'Reply to').click()
+    await replyField(other.page).fill('One more thing')
 
     await commentWith(page, 'A draft')
         .getByRole('button', { name: 'Delete comment', exact: true })
@@ -172,7 +179,145 @@ test('the author edits and deletes a comment, and nobody else can', async ({
     await expect(comments(page)).toHaveCount(0)
     await expect(drawer(page)).toContainText('No comments yet')
     await expect(comments(other.page)).toHaveCount(0)
+
+    // The other person did not send this text yet
+    const lost = other.page.getByTestId('lost-reply')
+    await expect(lost).toContainText('This thread was deleted')
+    await expect(lost).toContainText('One more thing')
+    await other.page.keyboard.press('Escape')
+    await expect(drawer(other.page)).toHaveCount(0)
+    // The notification of the mention went away with the comment
+    await bell(other.page).click()
+    await expect(other.page.getByText('No notifications')).toBeVisible()
     await other.close()
+})
+
+test('a reply to a deleted thread stays until the user discards it', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    // The same person in two browsers, because the page has only the own notes
+    const ann = await newMember()
+    await startNote(page, ann)
+    await addComment(page, 'A point')
+    const other = await openAs(browser, ann)
+    await navigateToPackage(other.page, 'notestub')
+    await openComments(other.page)
+    await threadButton(other.page, 'Reply to').click()
+    await replyField(other.page).fill('Half an answer')
+    await openComments(page)
+    await inDrawer(page, 'Delete comment').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+
+    const lost = other.page.getByTestId('lost-reply')
+    await expect(lost).toContainText('Half an answer')
+    await other.page.keyboard.press('Escape')
+    await expect(drawer(other.page)).toHaveCount(0)
+    await openComments(other.page)
+    await expect(lost).toContainText('Half an answer')
+    await lost.getByRole('button', { name: 'Discard reply', exact: true }).click()
+    await expect(lost).toHaveCount(0)
+    await expect(filter(other.page, /^Open/)).toBeFocused()
+    await other.close()
+})
+
+test('a person who can only read has no button that changes a comment', async ({
+    page,
+    newMember,
+}) => {
+    await startNote(page, await newMember())
+    await addComment(page, 'A point')
+    await openComments(page)
+    const buttons = [
+        threadButton(page, 'Reply to'),
+        threadButton(page, 'Resolve'),
+        inDrawer(page, 'Edit comment'),
+        inDrawer(page, 'Delete comment'),
+    ]
+    for (const button of buttons) await expect(button).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(drawer(page)).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Only read comments', exact: true }).click()
+    await openComments(page)
+    await expect(comments(page)).toContainText('A point')
+    for (const button of buttons) await expect(button).toHaveCount(0)
+    await expect(filter(page, /^Resolved/)).toBeVisible()
+})
+
+test('comments that did not load say so, and load after another try', async ({
+    page,
+    newMember,
+}) => {
+    let isRefused = false
+    await changeAnswers(page, {
+        // No rule of the server refuses this read
+        refuse: ({ t, collection }) =>
+            isRefused && t === 'sub' && collection === 'notestub/comments'
+                ? 'forbidden'
+                : undefined,
+    })
+    await startNote(page, await newMember())
+    await addComment(page, 'A point')
+    isRefused = true
+    await openComments(page)
+    const failure = page.getByTestId('comments-failure')
+    await expect(failure).toContainText('The comments did not load.')
+    await expect(drawer(page)).not.toContainText('No comments yet')
+
+    isRefused = false
+    await failure.getByRole('button', { name: 'Try again' }).click()
+    await expect(comments(page)).toContainText('A point')
+    await expect(failure).toHaveCount(0)
+})
+
+test('two replies at one time keep their own texts', async ({ page, newMember }) => {
+    await startNote(page, await newMember())
+    await addComment(page, 'First point')
+    await addComment(page, 'Second point')
+    await openComments(page)
+    await threadButton(page, 'Reply to').first().click()
+    await replyField(page).fill('To the first')
+    await threadButton(page, 'Reply to').click()
+    await expect(replyField(page)).toHaveCount(2)
+    await expect(replyField(page).last()).toBeFocused()
+    await replyField(page).last().fill('To the second')
+    await replyField(page).first().press('ControlOrMeta+Enter')
+    await expect(replyField(page)).toHaveCount(1)
+    await expect(replyField(page)).toHaveValue('To the second')
+    await expect(commentWith(page, 'To the first')).toHaveCount(1)
+    await replyField(page).press('ControlOrMeta+Enter')
+    await expect(replyField(page)).toHaveCount(0)
+    await expect(comments(page)).toHaveText([/First/, /To the first/, /Second/, /To the second/])
+})
+
+test('a user who leaves during a save finds the text locked, and it goes away after the answer', async ({
+    page,
+    newMember,
+}) => {
+    const writes = await holdWrites(page)
+    await startNote(page, await newMember())
+    await addComment(page, 'A point')
+    await openComments(page)
+    await threadButton(page, 'Reply to').click()
+    await replyField(page).fill('An answer')
+    writes.start()
+    await replyField(page).press('ControlOrMeta+Enter')
+    await writes.arrived()
+    await expect(replyField(page)).not.toBeEditable()
+    await page.keyboard.press('Escape')
+    await expect(drawer(page)).toHaveCount(0)
+    await openComments(page)
+    await expect(replyField(page)).toHaveValue('An answer')
+    await expect(replyField(page)).not.toBeEditable()
+    await expect(
+        drawer(page).getByRole('button', { name: 'Send reply', exact: true })
+    ).toBeDisabled()
+    await writes.accept()
+    await expect(replyField(page)).toHaveCount(0)
+    expect(writes.count()).toBe(1)
+    await expect(commentWith(page, 'An answer')).toHaveCount(1)
 })
 
 test('a text that is not sent stays when the drawer closes and when a save fails', async ({
@@ -183,7 +328,7 @@ test('a text that is not sent stays when the drawer closes and when a save fails
     await startNote(page, await newMember())
     await addComment(page, 'A point')
     await openComments(page)
-    await inDrawer(page, 'Reply').click()
+    await threadButton(page, 'Reply to').click()
     await replyField(page).fill('Half an answer')
     await page.keyboard.press('Escape')
     await expect(drawer(page)).toHaveCount(0)
@@ -235,7 +380,7 @@ test('the list of people works with the keys, and a pasted token is only text', 
     await addComment(page, 'A point')
     await addComment(page, 'The next thread')
     await openComments(page)
-    await inDrawer(page, 'Reply').first().click()
+    await threadButton(page, 'Reply to').first().click()
     const text = replyField(page)
     await text.pressSequentially(`Hi @${word}`)
     await expect(text).toHaveRole('combobox')
@@ -291,7 +436,7 @@ test('a deleted person keeps the name in a comment, and the search does not offe
     await page.reload()
     await openComments(page)
     await expect(comments(page)).toContainText(`@${bea.name}`)
-    await inDrawer(page, 'Reply').click()
+    await threadButton(page, 'Reply to').click()
     await replyField(page).pressSequentially(`@${bea.name.split(' ')[1]}`)
     await expect(drawer(page).getByText('No person found')).toBeVisible()
     await expect(people(page)).toHaveCount(0)
@@ -336,9 +481,14 @@ test.describe('with a finger', () => {
         await startNote(page, await newMember())
         await addComment(page, 'A point')
         await openComments(page)
-        for (const name of ['Reply', 'Resolve', 'Edit comment', 'Delete comment']) {
-            const { width, height } = await layoutSizeOf(inDrawer(page, name))
-            expect(Math.min(width, height), name).toBeGreaterThanOrEqual(44)
+        for (const button of [
+            threadButton(page, 'Reply to'),
+            threadButton(page, 'Resolve'),
+            inDrawer(page, 'Edit comment'),
+            inDrawer(page, 'Delete comment'),
+        ]) {
+            const { width, height } = await layoutSizeOf(button)
+            expect(Math.min(width, height), String(button)).toBeGreaterThanOrEqual(44)
         }
     })
 })
