@@ -443,6 +443,21 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 9. **Remove**: the initials show in the section, in the drawer and on the sign-in page.
 10. Choose a photo of a wide-color camera that is a PNG (16 bits for a color). Does the logo go to the server? If it has more than 2 MB, the message "This logo is larger than 2 MB." shows before the dialog.
 
+### The password, the second factor, the devices and the app passwords
+
+**Not run on a device.** The e2e specs `change-password`, `security-mfa`, `signed-in-devices` and `sign-in-security` cover the web at both sizes. By hand on iOS and Android, as a user with a password and no authenticator app:
+
+1. Sign in, and wait 11 minutes, so that the server asks for a proof. Open **Settings**, **Security**, **Change password**. The first field has the focus, and the keyboard is open. Type a new password two times and touch **Change password**. The proof opens above the sheet. Close it: the sheet stays with the two passwords, and the keyboard opens again. Send it again and give the password: the sheet closes and the note shows.
+2. Does the password manager of the phone offer to save the new password, and not the text of another field?
+3. **Set up an authenticator app** with an authenticator app on the same phone: hold the key, copy it, go to the other app and come back. The setup is still there. Type the code: the 10 codes show. Does **Copy codes** put all of them on the clipboard?
+4. Start again with another user. With the key on the screen, open another tab of the app, then come back to **Security**: the key is gone. Do the same with the recovery codes.
+5. With the keyboard open in the field **Code**, are the field and **Turn on** above the keyboard?
+6. **Signed-in devices** names the phone "App on iOS" or "App on Android", with "This device". Sign in on a browser too, then touch **Sign out** beside it: the row goes, and the browser shows the sign-in form.
+7. End the session of the phone from the browser, with the app in the background. Bring the app to the front: it shows the sign-in form.
+8. **Create an app password**, **Copy password**, **Done**. Paste it into a mail or calendar app. **Security** then shows "last used". **Revoke** it: that app cannot sign in.
+9. With VoiceOver and TalkBack: after **Sign out** of a device, **I saved my codes** and **Turn off**, does the cursor go to the section, and not to the top of the page?
+10. As the person who manages the server: **Sign-in security**, touch the switch. Does the reader say its name and its state, and the state again after the change?
+
 ## The shell
 
 - **Date:** 2026-12-22. **Ferrobase commit:** `9ac16922`. **iOS:** simulator iPhone 17, iOS 26.5. **Android:** emulator with API 37. Debug binaries, with the bundle of `ferrobase dev`. A script pressed and typed.

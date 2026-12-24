@@ -120,7 +120,7 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | `totp-helpers.ts` | Replaced by `totpCode` and `userWithTotp` |
 | `trackRealtimeClients`, `settleRealtimeReleases`, `realtime-release.ts` and its spec, `auth-key-helpers.ts` | Deleted |
 | `newInvitedUser`, `openMembers`, `sendInvite`, `createInvitedUser` for the invite flow | In `@tinycld/core/e2e-helpers`. The path of a link on the screen is `shownInvitePath`, and `acceptInvite` fills the page of the link |
-| `openAccountSecurity` | Lane 1a |
+| `openAccountSecurity` | In `@tinycld/core/e2e-helpers` |
 | `email-log-helpers.ts` | Lane 1a, after G27 |
 | `shownReport`, `inStatement`, `waitForTableFit`, `report-view-helpers.ts`, `reports-helpers.ts` | Lane 1c |
 | `web-forms-helpers.ts` | `tests/e2e/web-forms-helpers.ts` has the helpers of the builder. The helpers for publishing are in `legacy/` (lane 1b) |
@@ -137,12 +137,13 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 |---|---|---|
 | Base, Task 21 | `keyboard-shortcuts`, `shortcut-button`, `leave-guard-replay` | The fixture packages, so G33 |
 | Base | `password-reset`: the mail goes out, and its link works | G27. `invite-links.spec.ts` covers the link itself, a bad token, and that the form gives the same answer for each address |
-| 1a org | `change-password`, `demo-lead`, `member-lifecycle`, `security-mfa`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
+| 1a org | `demo-lead`, `member-lifecycle`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
+| 1a org | `security-mfa` is done, but not its case with a passkey (old text: `git show origin/main:tests/e2e/security-mfa.spec.ts`) | Passkeys in Ferrobase |
 | 1a org | `admin-sign-in-help` is done in `member-drawer.spec.ts`, but a case that reads the mail of the reset link is not | G27 |
 | 1a org | `member-drawer.spec.ts`: a member with read-only access to a package writes, and the server refuses it. `use-package-access.test.ts` has the level that the drawer saves, and `org-pkgaccess.test.ts` has the refusal | The fixture packages, so G33 |
 | A lane of a package with mailboxes | `invite-flow` is done, but one case went away: a person who accepts an invite gets a mailbox. Write it in the package (old text: `git show origin/main:tests/e2e/invite-flow.spec.ts`) | The package |
 | 1a org | The link in the mail that verifies or changes an email: no old spec. `email-links.spec.ts` covers the two pages with an unknown token, and with an answer of the spec | G27 |
-| 1a org | `password-reveal` (the form that changes the password), `admin-role-access` (what a member sees) | The settings screens |
+| 1a org | `admin-role-access` (what a member sees) | The settings screens |
 | 1b forms | `forms-table`, `web-forms`, `web-forms-phone-layout`, `web-forms-rules`, `web-forms-select`, `web-forms-widths` | The screens of the lane, and the fixture package of the forms |
 | 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
 | 1d automation | `menu-pointer-focus`: the focus stays in the search while the options come | A way to hold the answer of a live query. The search itself, with the arrow keys and Enter, is in `tests/e2e/rules.spec.ts` |
