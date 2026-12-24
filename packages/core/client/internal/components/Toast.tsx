@@ -1,5 +1,6 @@
 import { railWidth } from '@tinycld/core/client/components/workspace/rail-width'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { TOAST_COLORS } from '@tinycld/core/client/internal/components/toast-colors'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { type Toast as ToastType, useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
@@ -96,13 +97,6 @@ export function ToastRenderer() {
     )
 }
 
-const VARIANT_COLORS = {
-    info: 'accent',
-    success: 'primary',
-    warning: 'warning',
-    error: 'danger',
-} as const
-
 const VARIANT_ICONS = {
     info: Info,
     success: CheckCircle,
@@ -134,7 +128,7 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
     const bgColor = useThemeColor('surface-secondary')
     const borderColor = useThemeColor('border')
     const mutedColor = useThemeColor('muted-foreground')
-    const variantColor = useThemeColor(VARIANT_COLORS[toast.variant])
+    const variantColor = useThemeColor(TOAST_COLORS[toast.variant])
     const shadow = useSurfaceShadow(6)
 
     // RN Animated ignores the OS reduced-motion setting, so the card reads it

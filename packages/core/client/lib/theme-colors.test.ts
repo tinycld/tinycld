@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { TOAST_COLORS } from '@tinycld/core/client/internal/components/toast-colors'
 import { COLOR_THEMES } from '@tinycld/core/client/internal/lib/color-themes'
 import { relativeLuminance } from '@tinycld/core/shared/lib/color-utils'
 import { describe, expect, it } from 'vitest'
@@ -148,6 +149,12 @@ describe('theme colors', () => {
             const [text, surface] = [colors[theme] ?? colors[0], surfaces[theme] ?? surfaces[0]]
             expect(contrast(text, surface), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5)
         }
+    })
+
+    // Its icon and its action. The test above has the contrast of each such color in each theme
+    it('gives an `info` message a color for text on its card, and not a fill', () => {
+        const [, surfaces = []] = TEXT_ON.find(([text]) => text === TOAST_COLORS.info) ?? []
+        expect(surfaces).toContain('surface-secondary')
     })
 
     it('makes a link from the text color of the accent, and not from the fill', () => {
