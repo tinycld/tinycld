@@ -109,10 +109,24 @@ interface OpenAuth {
     retire: () => void
 }
 
+/**
+ * The interim of G114, which removes it. After a renewal, the server takes the previous refresh token only for 30 s more,
+ * and from a phone only one time. A renewal that gets no answer is sent again at the end of this limit. With the 30 s of
+ * Ferrobase that is too late, and the user is signed out for good. Half of the time is for the first answer, and half for
+ * the way of the second request. It is the limit of each request of `Auth`, also of a sign-in, but not of `auth.fetch`.
+ */
+const REQUEST_LIMIT_MS = 15_000
+
 function authOf(url: string, writes: LatestWrites): OpenAuth {
     const { storage, retire } = writes.open()
-    const plainStorage = sharedPlainStorage
-    return { auth: createAuth({ url, storage, plainStorage, fetch: progressFetch }), retire }
+    const auth = createAuth({
+        url,
+        storage,
+        plainStorage: sharedPlainStorage,
+        fetch: progressFetch,
+        requestTimeoutMs: REQUEST_LIMIT_MS,
+    })
+    return { auth, retire }
 }
 
 // While a sign-in runs, no new `Auth` takes the place of the one that gets the answer

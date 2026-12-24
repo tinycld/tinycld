@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { createAuth, memoryStorage, type TokenStorage } from '@ferrobase/client/auth'
 import { connectToServer } from '@tinycld/core/client/internal/lib/server-handoff'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
+import { signInStep } from '@tinycld/core/client/lib/auth'
 import { probeServer } from '@tinycld/core/client/lib/server-address'
 import {
     addServer,
@@ -212,6 +213,82 @@ test('a key store that names the token in its error does not put it in the log',
     for (const [, error] of logged.mock.calls) {
         expect(`${error} ${(error as Error).stack}`).not.toContain(token)
     }
+})
+
+/** The server does the next request to `path`, and its answer never comes. Resolves when the server has done it. */
+function loseNextAnswer(path: string): Promise<void> {
+    const { fetch } = globalThis
+    const done = Promise.withResolvers<void>()
+    let isLost = false
+    const requests = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        if (isLost || !String(input).endsWith(path)) return fetch(input, init)
+        isLost = true
+        const answer = await fetch(input, { ...init, signal: undefined })
+        expect(answer.status).toBe(200)
+        await answer.arrayBuffer()
+        done.resolve()
+        return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+        })
+    })
+    onTestFinished(() => requests.mockRestore())
+    return done.promise
+}
+
+/** The clock of the client only: the server keeps the real time. */
+const holdTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+/**
+ * Call it after the last `open`: the hooks of a test run from the last one to the first, and `close` waits for a request
+ * that only its timer ends.
+ */
+function releaseTimersAtEnd(): void {
+    onTestFinished(async () => {
+        await vi.runOnlyPendingTimersAsync()
+        vi.useRealTimers()
+    })
+}
+
+// Half of the 30 s in which the server still takes the previous token. The other half is for the way of the second request.
+const LONGEST_WAIT_MS = 15_000
+
+test('a renewal whose answer never comes is asked for again in time, and the user stays signed in', async () => {
+    const storage = memoryStorage()
+    await open(first.url, storage).signIn(EMAIL, PASSWORD)
+    holdTimers()
+    const isRenewed = loseNextAnswer('/api/auth/refresh')
+    const session = open(first.url, storage)
+    releaseTimersAtEnd()
+    await isRenewed
+    expect(session.auth.state).toBe('unknown')
+    await vi.advanceTimersByTimeAsync(LONGEST_WAIT_MS)
+    await untilPasses(() => expect(session.auth.state).toBe('signedIn'))
+    expect(session.auth.user?.email).toBe(EMAIL)
+})
+
+test('a sign-in whose answer never comes tells it, and the next one works', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(async () => {
+        await forgetServer(second.url)
+        warn.mockRestore()
+    })
+    setActiveServer(second.url)
+    const signIn = () => signInStep(auth => auth.signIn(EMAIL, PASSWORD))
+    holdTimers()
+    releaseTimersAtEnd()
+    const isDone = loseNextAnswer('/api/auth/sign-in')
+    let text: string | null = null
+    signIn().catch((error: Error) => {
+        text = error.message
+    })
+    await isDone
+    expect(text).toBeNull()
+    await vi.advanceTimersByTimeAsync(LONGEST_WAIT_MS)
+    await untilPasses(() =>
+        expect(text).toBe('The server did not answer. Check your connection and try again.')
+    )
+    await signIn()
+    expect(currentSession()?.auth.user?.email).toBe(EMAIL)
 })
 
 test('a closed session asks the server no more', async () => {
