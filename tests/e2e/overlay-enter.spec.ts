@@ -55,6 +55,59 @@ async function watchEnter(page: Page, name: string, open: () => Promise<void>): 
     return enter
 }
 
+/** Stops the next enter animation of the layer with this name halfway, so that a slow machine does not end it. */
+const holdEnter = (page: Page, name: string) =>
+    page.evaluate(label => {
+        document.addEventListener('animationstart', function hold({ target }) {
+            if (!(target instanceof HTMLElement) || target.ariaLabel !== label) return
+            document.removeEventListener('animationstart', hold)
+            for (const enter of target.getAnimations()) {
+                enter.pause()
+                enter.currentTime = 100
+            }
+            target.dataset.isHeld = 'true'
+        })
+    }, name)
+
+/** The place where the layer starts to go, without its animation. Reanimated puts a copy of the layer there. */
+const watchExit = (page: Page, name: string) =>
+    page.evaluateHandle(label => {
+        const exit = { left: null as number | null }
+        new MutationObserver((_changes, observer) => {
+            const copies = document.querySelectorAll<HTMLElement>(`[aria-label="${label}"]`)
+            for (const copy of copies) {
+                if (copy.style.animationName !== 'SlideOutRight') continue
+                const parentLeft = copy.offsetParent?.getBoundingClientRect().left ?? 0
+                exit.left = parentLeft + copy.offsetLeft
+                observer.disconnect()
+            }
+        }).observe(document.body, { childList: true, subtree: true })
+        return exit
+    }, name)
+
+test('a drawer that closes while it comes in slides out from its place', async ({ page }) => {
+    await login(page)
+    await openSettingsItem(page, 'Groups')
+    await button(page, 'New group').click()
+    await nameInput(page).fill('Leavers')
+    await button(page, 'Save').click()
+    const drawer = page.getByRole('dialog', { name: 'Leavers', exact: true })
+    await expect(drawer).toBeInViewport({ ratio: 1 })
+    const left = (await drawer.boundingBox())?.x
+    await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(drawer).toHaveCount(0)
+
+    await holdEnter(page, 'Leavers')
+    await page.getByTestId('group-row-Leavers').click()
+    await expect(drawer).toHaveAttribute('data-is-held', 'true')
+    // The layer renders again when its size is known
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 200)))
+    const exit = await watchExit(page, 'Leavers')
+    await page.keyboard.press('Escape')
+    await expect(drawer).toHaveCount(0)
+    expect(await exit.evaluate(({ left }) => left)).toBe(left)
+})
+
 test.describe('on a phone, the focus scrolls nothing while', () => {
     test.use({ viewport: PHONE })
 

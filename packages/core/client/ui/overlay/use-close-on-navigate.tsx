@@ -14,8 +14,8 @@ import { type ReactNode, use, useCallback, useEffect, useRef, useState } from 'r
  * It asks the owner through `onClose`. The owner can refuse and keep `isOpen`
  * true, as a form does while it saves. So `isAbandoned` is true from the
  * navigation until the owner closes: the overlay must hide, also when the user
- * comes back. Each new render of the overlay asks the owner again, because the
- * end of a save renders the owner.
+ * comes back. A later render of the owner asks it again, because the end of a
+ * save renders the owner.
  *
  * Two other overlays are abandoned from their start, for example one that the
  * late answer of a save opens: one in an abandoned overlay, and one of a page
@@ -50,6 +50,9 @@ export function useCloseOnNavigate(
     if (session.isOpen !== isOpen) {
         const isOfLeftPage = isOpen && closesOnNavigate && use(IsFocusedContext) === false
         setSession({ isOpen, place: isOfLeftPage ? 'left' : 'here' })
+    } else if (!closesOnNavigate && session.place === 'away') {
+        // It shows here now, so this page is its own one when `closesOnNavigate` becomes true again
+        setSession({ isOpen, place: 'here' })
     }
     const move = useCallback(
         (place: Place) =>
@@ -60,7 +63,7 @@ export function useCloseOnNavigate(
     const hasLeft = session.place === 'left'
     const isAway = closesOnNavigate && session.place === 'away'
     const isAbandoned = isOpen && (hasLeft || isAway || isInAbandoned)
-    useAskToClose(isAbandoned && closesOnNavigate && !isAway, onClose)
+    useAskToClose(isAbandoned && closesOnNavigate && !isAway, isOpen && !isAbandoned, onClose)
 
     const isWatching = isOpen && closesOnNavigate && !hasLeft
     return {
@@ -115,45 +118,47 @@ function PathWatcher({
     return null
 }
 
-// Fewer than the 50 nested updates at which React throws
-const MAX_QUESTIONS = 20
-const PAUSE_MS = 500
+const FIRST_PAUSE_MS = 100
+const LONGEST_PAUSE_MS = 1600
+/** About 25 s of an owner that renders after each question. Most saves are shorter. */
+const TOO_MANY_QUESTIONS = 20
 
 /**
- * Asks after each render while `isAsking`. A refusal that sets a new state renders the owner, which gives the next
- * question, with no end. After `MAX_QUESTIONS` it asks only when the owner did not render for `PAUSE_MS`: this ends the
- * loop, and an owner that showed the progress of a long save still gets the question after its last render.
+ * Asks when `isAsking` starts, and again after a render of the owner, because only a render can change the answer: also
+ * the same `onClose` can then give another one.
  *
- * A new `onClose` does not start the count again: most owners give a new function at each render, also in such a loop.
+ * React does not say what caused a render, so a refusal that renders its owner looks like the progress of a save, and
+ * gets the next question too. Only the first question is in the commit. Each later one waits for a pause after the last
+ * question, which doubles, so no owner can stop the page. The pause does not start again at a render: an owner that
+ * renders all the time would get no question. It is short again only when the user sees the overlay, and not at a close:
+ * an owner can open its overlay again at each close.
  */
-function useAskToClose(isAsking: boolean, onClose?: () => void) {
-    const asked = useRef({ count: 0, afterPause: 0 })
-    // No dependencies: `onClose` can stay the same function and give another answer
+function useAskToClose(isAsking: boolean, isShown: boolean, onClose?: () => void) {
+    const questions = useRef({ count: 0, pause: 0, nextAt: 0 })
+    // No dependencies: it must see each render
     useEffect(() => {
-        const questions = asked.current
-        if (!isAsking) {
-            questions.count = 0
-            questions.afterPause = 0
-            return
+        const state = questions.current
+        if (isShown) {
+            state.count = 0
+            state.pause = 0
         }
-        if (questions.count < MAX_QUESTIONS) {
-            questions.count += 1
-            onClose?.()
-            return
-        }
-        const pause = setTimeout(() => {
-            questions.afterPause += 1
-            // Not at the first one, which most often comes after the end of a long save. A save that renders its owner
-            // slowly gets here too, so it is no error.
-            if (questions.afterPause === 2) {
+        if (!isAsking) return
+
+        const ask = () => {
+            // Before `onClose`, which can throw
+            state.count += 1
+            state.pause = Math.min(Math.max(state.pause * 2, FIRST_PAUSE_MS), LONGEST_PAUSE_MS)
+            state.nextAt = performance.now() + state.pause
+            if (state.count === TOO_MANY_QUESTIONS) {
                 log.warn(
                     'core.overlay.navigate',
-                    'the user left an overlay, and its owner still refuses to close it: a long save, or an `onClose` that sets a state when it refuses',
-                    { questions: questions.count + questions.afterPause }
+                    `the user left an overlay, and it is still open after ${TOO_MANY_QUESTIONS} questions to its owner: a very long save, or an \`onClose\` that renders the owner and does not close, or an owner that opens it again`
                 )
             }
             onClose?.()
-        }, PAUSE_MS)
+        }
+        if (state.count === 0) return ask()
+        const pause = setTimeout(ask, Math.max(0, state.nextAt - performance.now()))
         return () => clearTimeout(pause)
     })
 }

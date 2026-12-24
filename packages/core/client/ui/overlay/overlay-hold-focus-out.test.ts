@@ -1,4 +1,4 @@
-import { holdFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
+import { blurInside, holdFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -40,6 +40,21 @@ function port(focused: Input | null, inside: readonly Input[]) {
 const inner = { name: 'inner' }
 const later = { name: 'later' }
 const outer = { name: 'outer' }
+
+describe('blurInside, at the close of an overlay', () => {
+    it('blurs the focused input of the overlay, and listens to nothing', () => {
+        const p = port(inner, [inner, later])
+        blurInside(p.port)
+        expect(p.blurred).toEqual(['inner'])
+        expect(p.hasListener()).toBe(false)
+    })
+
+    it('leaves an input of the page or of an overlay above', () => {
+        const p = port(outer, [inner])
+        blurInside(p.port)
+        expect(p.blurred).toEqual([])
+    })
+})
 
 describe('holdFocusOut', () => {
     it('blurs an input inside the content that holds the focus', () => {

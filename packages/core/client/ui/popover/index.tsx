@@ -6,6 +6,8 @@ import {
     useOverlayLayer,
 } from '@tinycld/core/client/ui/overlay'
 import { AbandonedProvider } from '@tinycld/core/client/ui/overlay/covered'
+import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
+import { useBlurOnClose } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { useSurfaceShadow } from '@tinycld/core/client/ui/overlay/surface-shadow'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { useIsSheet } from '@tinycld/core/client/ui/overlay/use-is-sheet'
@@ -536,6 +538,10 @@ function OpenPopoverLayer({
         container: surfaceNode as unknown as HTMLElement | null,
         trap: focus === 'trap',
     })
+    // For a sheet that opens above it. On native it has a window of its own, which is above all hosts and hides the rest
+    // from a screen reader by itself.
+    useFrontLayer(Platform.OS === 'web', 'root')
+    useBlurOnClose(true, surfaceNode)
     // On web an unplaced surface is `visibility: hidden`, where focus() does
     // nothing, so the open's focus-in (above) and an `autoFocus` input's mount
     // focus are lost in a browser; move the focus in again once the surface

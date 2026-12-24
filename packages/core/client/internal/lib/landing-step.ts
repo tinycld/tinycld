@@ -1,15 +1,26 @@
 // The moves that the app itself makes from a landing page. `useLandingRedirect` notes them, and an open overlay reads
 // them: such a move is not the user who leaves.
 
-/** The path that each landing page sent the user to, on its last visit. */
-const steps = new Map<string, string>()
+interface Step {
+    to: string
+    /** The router had another path than the one of the landing page after the move. */
+    hasLeft: boolean
+}
+
+/** The step that each landing page sent the user on, on its last visit. */
+const steps = new Map<string, Step>()
 
 /** The path of the move that is not at its end yet. */
 let moving: string | null = null
 
 export function noteLandingStep(from: string, to: string): void {
-    steps.set(from, to)
+    steps.set(from, { to, hasLeft: false })
     moving = to
+}
+
+export function noteLandingLeft(from: string): void {
+    const step = steps.get(from)
+    if (step) step.hasLeft = true
 }
 
 /** At the end of the move to `to`, or when the user went to another page. */
@@ -32,5 +43,8 @@ export function forgetLandingStep(from: string): void {
 /** True when the app already sent the user on in this visit of the landing page. */
 export const hasLandingStep = (from: string): boolean => steps.has(from)
 
+/** True when the move of this visit took the router away from the landing page. */
+export const hasLeftLanding = (from: string): boolean => steps.get(from)?.hasLeft === true
+
 /** True when the app, and not the user, went from `from` to `to`. */
-export const isLandingStep = (from: string, to: string): boolean => steps.get(from) === to
+export const isLandingStep = (from: string, to: string): boolean => steps.get(from)?.to === to
