@@ -38,11 +38,11 @@ export function useLandingRedirect(from: string, href: Href | null): void {
     const readCommittedUrl = useReadCommittedUrl()
     // StrictMode runs each effect two times when the page mounts, and the ref stays. Without it, the second run forgets the
     // move of the first one and makes it again. On native, One then opens the page of the move as the only page.
-    const isNoted = useRef(false)
+    const visited = useRef<string | null>(null)
     useEffect(() => {
         const isVisit = pathname === from
-        if (isVisit && !isNoted.current) forgetLandingStep(from)
-        isNoted.current = isVisit
+        if (isVisit && visited.current !== from) forgetLandingStep(from)
+        visited.current = isVisit ? from : null
     }, [pathname, from])
 
     // An object is a new one on each render, and the effect must run one time for one target

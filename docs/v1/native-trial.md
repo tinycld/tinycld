@@ -110,7 +110,7 @@ The run in a release bundle used the debug binary with the output of `build-nati
 - **Another app can claim the scheme `tinycld`.** It then gets the link, with the one-time token and the name of the server. The system gives no protection against this: only an `https` link with a checked domain does.
 - **A mail link opens the app for each server since `27adc964` (G48).** The link in the mail goes to a page of the server, and "Open in the app" on that page is a `tinycld:` link. See "Links in a mail" in `CONVERSION.md`.
 - **The domain in `vite.config.ts` serves one server only.** An `https` link of a mail opens the app for `demo.tinycld.org`. For each other server it opens the browser. **Not run:** an `https` link on a device.
-- **The keyboard covered the button on both platforms.** `KeyboardAvoidingView` in `PreAuthScreen` repairs it. `automaticallyAdjustKeyboardInsets` of iOS moves only the field into view, not the button.
+- **The keyboard covered the button on both platforms.** `KeyboardAvoidingView` in `PreAuthScreen` repairs it on iOS, and `KeyboardScrollView` on Android. `automaticallyAdjustKeyboardInsets` of iOS moves only the field into view, not the button.
 - **The pages before the sign-in have `<Slot>` only,** so there is no back gesture on iOS. The list of servers has its own "Back" control. The pages of the signed-in app have a stack: see "The shell".
 - iOS asks to save the password after a sign-in.
 - The Android emulator has no secure hardware, so the log has one warning: `The key store of this device has no SECURE_HARDWARE level`. Before the first unlock after a start of the device, Android does not start the app. After it, the user is still signed in.
@@ -417,7 +417,7 @@ The run on Android is of 2026-12-23: API 37, a phone in portrait, Gboard, debug 
 | The first page of the help | The same | It scrolls to the last topic |
 | A sheet with twelve fields, "New group", the field panel of the form builder | The sheet itself | The sheet ends at 1517. There is no second inset |
 | The search of the help | Nothing: the dialog hangs from the top, and ends at 1442 | The last topic shows. One press opens it |
-| The connect page | `KeyboardAvoidingView` of `PreAuthScreen` | "Connect" shows. This frame stays as it is, because on iOS too it must show the button |
+| The connect page | `KeyboardAvoidingView` of `PreAuthScreen` | "Connect" shows. Since 2026-12-24, Android has `KeyboardScrollView` here, and iOS keeps this frame |
 | An editor at the end of a long page | `EditorScrollView` | The caret stays above the keyboard after five new lines |
 
 After the keyboard closed, the pages had their height from before, with no empty space above the tab bar. This was looked at on Branding, the long page, the long form, the long sheet, the form builder and the connect page.
@@ -598,21 +598,28 @@ Three repairs were necessary:
 - The swipe needs a stack, and the root of the app is a `Slot`. The swipe works inside the settings, which have a stack.
 - The root stack that corrects both waits for G33: see "Next pin raise" in `FERROBASE-GAPS.md`.
 
-**A replace can lose the pages behind it (native, also in a release build).** This is a fault of One 2.24.0, from its source (`linkTo` in `src/router/router.ts`) and from a trial of that source with its native target in a document of a test. It was not seen on a device. A `replace` opens its page as the only page of the app in two cases:
+**A replace can lose the pages behind it (native, also in a release build).** This is a fault of One 2.24.0, from its source: `linkTo` in `src/router/router.ts` and `getNativeStackReplaceAction.ts`. A `replace` opens its page as the only page of the app in three cases:
 
-- **The module of the page did not load yet since the start of the app.** One tests this itself (`linkToColdRoute.test.ts`).
-- **The page is already open, also with another query.** So a move must not run two times.
+- **The module of the page did not load yet since the start of the app.** One tests this itself (`linkToColdRoute.test.ts`). A trial of that source, with its native target in a document of a test, showed it. It was not seen on a device.
+- **The page is already open, also with another query.** So a move must not run two times. The trial showed it, and a device did in a development build: see "The setup steps".
+- **The move goes into or out of `/a`, `/a/settings` or `/a/help`,** from or to a page that is not in one of them. These pages are in the group `(app)`. This is on each such move, and from the source only.
 
 After that, the system back of Android closes the app. On iOS, the swipe has nothing to go back to. `push` and `navigate` do not have the fault, and the web does not have it. A patch of One is a decision of the owner, so the fault stays. The places in the app that replace a page:
 
 | Place | What is behind it |
 |---|---|
 | **The start page of a package, with `useLandingRedirect`** | **The app that the user came from.** The first press on a tab opens the start page, and that page replaces itself with a page that did not load yet. Back then closes the app and does not open the first app again. A later visit is correct |
-| `/` and `/a` (`Landing`) | At the start of the app, nothing. After "Go to the start page" or the logo of the rail, the page of that press |
-| `/a/setup/next` | The step before. Its page is the one of all steps, so it loaded already |
-| A switch or a disconnect of a server, the end of a page of a link, `AuthGate` | Pages of another server, or of a user who is signed out. The user must not go back to them |
+| `/` (`Landing`) | At the start of the app, nothing |
+| `/a` (`Landing`) | After "Go to the start page", the logo of the rail or the end of the terms: the page of that press. It is lost on each move to an app |
+| `/a/setup/next`, and a step that is hidden or not known | The step before. It stays: all steps are one page, which loaded already |
+| The end of the setup, and `/a/setup/<step>` for a user who is not an admin, to `/a` | The steps, or the page of the link |
+| `/a/setup` when the server has an owner (`Redirect`) | Usually nothing |
+| `AuthGate`, a switch or a disconnect of a server | Pages of another server, or of a user who is signed out. The user must not go back to them |
+| The current server in the list of `/a/connect` | The app of the same user. A public page already took away the state of the private page, so Back could open only the landing page |
+| "Continue as …", "Close" and "Cancel" on a page of a link | The same |
+| `LateLink`: a link that came late, or that opens again | The page that opened before the link |
 | Close of a rule that a notification opened (`RulesScreen`) | The page that the user came from. The page stays the same and only its query goes, so this is the second case on each close |
-| `useNavigateBack` with no page to go back to | Nothing |
+| `useNavigateBack` and "Back" of `/a/connect`, with no page to go back to | Nothing |
 
 A feature lane that needs the page before must open the last page itself with `openPage`, and not the start page of its package.
 
