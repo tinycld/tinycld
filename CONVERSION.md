@@ -369,11 +369,11 @@ export default function WidgetsLayout() {
 
 **A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame comes with the fixture packages (G25, G33).
 
-1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back and the check of the role. The children bring their own scroll view. `help` takes the id of a help topic, and shows an icon beside the title that opens it. Leave it out until the topic exists. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
+1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back, the check of the role, and the scroll view with its column. The children bring no scroll view: with a second one, the padding is there two times. `help` takes the id of a help topic, and shows an icon beside the title that opens it. Leave it out until the topic exists. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
 
 ```tsx
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
-import { ScrollView, Text } from 'react-native'
+import { Text } from 'react-native'
 
 export function WidgetsSettings() {
     return (
@@ -385,11 +385,7 @@ export function WidgetsSettings() {
 
 // The queries and the `useForm` go here: they run only for a role that may open the screen
 function WidgetsForm() {
-    return (
-        <ScrollView contentContainerClassName="p-4">
-            <Text className="text-foreground">The fields of the form</Text>
-        </ScrollView>
-    )
+    return <Text className="text-foreground">The fields of the form</Text>
 }
 ```
 
@@ -2292,6 +2288,15 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 - A callback of a gesture runs on the UI thread. Do not write `runOnJS(true)`. Call JS with `runOnJS(fn)()`.
 - `useSwipeToDismiss` gives an empty style while it is disabled. Do not read a value from it.
 
+**A page with a field**
+
+- **A page with a field has `KeyboardScrollView` of `@tinycld/core/client/components/KeyboardScrollView` in place of `ScrollView`.** It takes the same props. With a plain `ScrollView`, the keyboard covers the end of the page on both platforms, and the first press on a button only closes the keyboard.
+- On Android it ends at the top of the keyboard. On iOS it uses `automaticallyAdjustKeyboardInsets`. On the web it is a plain `ScrollView`. Add no `KeyboardAvoidingView` and no margin for the keyboard.
+- It fills its parent, so the parent must have a height. Do not put it inside another scroll view.
+- These have it already: `CoreSettingsScreen`, and `FormRenderer` with `scroll`. The screen of a package in `client.settings` brings its own.
+- Not in a sheet or a dialog: use `Sheet.Body` and `Dialog.Body`. A sheet rises above the keyboard itself. In a `Drawer` with a field, use it in place of `DrawerBody`, with `className="mb-6 mt-4 flex-1"`.
+- A screen with an editor has `EditorScrollView`: see "Text editor".
+
 **Other rules**
 
 - An input in a dialog gets the focus with `autoFocus`. Remove `requestAnimationFrame` and timers.
@@ -2398,7 +2403,7 @@ onCommit={text => {
 
 **On native**, the editor is a web view that moves from surface to surface. The code of a surface is the same.
 
-- **A screen with an editor** has `EditorScrollView` in place of `ScrollView`. Without it, the keyboard covers the line in which the user types.
+- **A screen with an editor** has `EditorScrollView` in place of `ScrollView`, also when the screen has other fields. Without it, the keyboard covers the line in which the user types.
 - **What ends an edit:** a save or a cancel button of the screen, a press on another surface, or a change to another page. A phone has no Escape key, so each surface shows its own buttons to save and to cancel. A press outside and the back button of Android only close the keyboard, or do nothing.
 - **Keys during a move** to another surface are lost for about 200 ms (G22 in `FERROBASE-GAPS.md`).
 - **A page of a feature**, for an editor with a schema of its own: `buildEditorPage` of `scripts/build-editor-page.mjs` builds it, and `useWebViewEditor` shows it. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token. The page must stop each press on a link itself (`preventDefault` in a `click` listener for `a[href]`): on Android, a web view that gets no answer from the app in 250 ms loads the address, and the text is gone.

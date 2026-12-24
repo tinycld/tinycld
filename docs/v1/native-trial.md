@@ -387,7 +387,7 @@ A possible correction for the start: `setIntent(intent)` in `onNewIntent` of `Ma
 | A second server with another name: each sign-in page shows its own name | works | not run |
 | The start with the server away, then the app to the back and to the front with the server there: the name shows | works | not run |
 | Branding: the saved values; the return key saves the name, and the drawer shows it | works | the saved values show, and a text and the delete key work in the name. The save did not run |
-| Branding with the keyboard open: one press on a color or on "Save" | works, after a repair | **the last five rows of colors stay behind the keyboard**, see below. "Save" is above the keyboard. The press did not run |
+| Branding with the keyboard open: one press on a color or on "Save" | works, after a repair | works, after a repair: see below. The page scrolls to its last row of colors |
 | A member has no row "Branding" | works | not run |
 | About: `Bundle`, `App build`, the packages, and the two links open in the browser | works | `App build` and the packages show. A debug app has no `Bundle`. The first link opens Chrome. The second did not run |
 | Servers: add, switch, remove (with a question) the other and the current one, disconnect. The other server stays signed in | works | the list and the question of remove show. The rest did not run |
@@ -397,9 +397,30 @@ A possible correction for the start: `setIntent(intent)` in `onNewIntent` of `Ma
 | The saved order of the apps arrives after 2 s | The first app of the default order is open. Then only the tab bar changes | not run |
 | The labels: "Drag to move Shop", the name of the organization one time | read from the list of the accessibility elements, not with VoiceOver | the same, not with TalkBack |
 
-**On Android, the keyboard covers the end of a page (open).** On Branding, the page scrolls to its end and the keyboard stays above the last five rows of colors. The window does not get smaller for the keyboard, and `automaticallyAdjustKeyboardInsets` does nothing there. The user must close the keyboard first. `EditorScrollView` ends above the keyboard with `useKeyboardCover`. To correct it: take that part out into a `ScrollView` for each page with a field, and check it on iOS too.
+**The keyboard covered the end of a page with fields, on both platforms (repaired).** The window does not get smaller for the keyboard. On iOS, `automaticallyAdjustKeyboardInsets` repairs it. On Android that prop does nothing, and the last five rows of colors of Branding stayed below the keyboard. `KeyboardScrollView` now does it for both: see "A page with a field" in `CONVERSION.md`.
 
-One repair was necessary for iOS: **the keyboard covered the colors of Branding, and the page could not scroll them above it.** The scroll view now has `automaticallyAdjustKeyboardInsets`, which is for iOS only.
+The run on Android is of 2026-12-23: API 37, a phone in portrait, Gboard, debug binary, the bundle of `ferrobase dev`. The top of the keyboard was at 1517 px. "End" is the lower edge of the last thing on the page, after a scroll with the keyboard open. A temporary page, not in the repo, gave the long page, the long form, the long sheet and the editor.
+
+| Place | What brings the inset | Result on Android |
+|---|---|---|
+| Branding, in light and in dark | `CoreSettingsScreen` | The field comes above the keyboard. The last row of colors shows. One press on a color, and one on "Save", works. Then Android scrolls back to the field, because its text changed |
+| A field at the end of a long page | `KeyboardScrollView` | The field moves from 2032 to 1517. One press on the button below it works |
+| `FormRenderer` with `scroll`, nine fields | The same | The last field, of more than one line, shows in full. The change from a text to a number field keeps the inset |
+| The form builder, eight pages | The same | The title of the last page and "Add page" show. One press on "Add page" works |
+| The drawer of a group | The same, in place of `DrawerBody` | The last person that the search finds shows. One press on "Add" works |
+| The first page of the help | The same | It scrolls to the last topic |
+| A sheet with twelve fields, "New group", the field panel of the form builder | The sheet itself | The sheet ends at 1517. There is no second inset |
+| The search of the help | Nothing: the dialog hangs from the top, and ends at 1442 | The last topic shows. One press opens it |
+| The connect page | `KeyboardAvoidingView` of `PreAuthScreen` | "Connect" shows. This frame stays as it is, because on iOS too it must show the button |
+| An editor at the end of a long page | `EditorScrollView` | The caret stays above the keyboard after five new lines |
+
+After the keyboard closed, the pages had their height from before, with no empty space above the tab bar. This was looked at on Branding, the long page, the long form, the long sheet, the form builder and the connect page.
+
+**iOS**, the same day, simulator iPhone 17, iOS 26.5: Branding works as before. The last row of colors shows, one press on a color and one on "Save" works, and no empty space stays. The page does not scroll back to the field after a press on a color. In `EditorScrollView`, the caret stays above the keyboard. The debug binary was the one of another lane, and the app warned that it was built for another native set. The other places of the table did not run on iOS.
+
+Not run: landscape, a tablet, another keyboard than Gboard, and a keyboard that changes its height while it is open. By its source, React Native 0.88 sends `keyboardDidShow` again for a new height.
+
+**On Android, the keyboard stays open after a sheet or a dialog with a field closes (open, lane 1a).** Steps: **Settings**, **Groups**, **New group**, then **Cancel**. After 4 s the keyboard still shows, with no field on the screen. `dumpsys input_method` names the input of the closed sheet as `mServedView`. The same occurs after "Save", and after a press on a topic in the search of the help: the keyboard then covers the end of the help drawer. The back button closes it. `Keyboard.dismiss()` before the close of the search did not repair it. The cause is not known.
 
 Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
@@ -512,7 +533,8 @@ The screens of the help did not run on iOS. The e2e spec `tests/e2e/help.spec.ts
 | 2. The system back from the topic | works: the word and the found topic are still there. The control of the page was not pressed |
 | 3. The drawer from Servers | works: full width, below the status bar. The text scrolls, the title and "Read all help" stay |
 | 4. Close the drawer | works with the X, the system back and a swipe to the right |
-| 5 to 8 | not run. Core has no screen with the search button for step 8 |
+| 5 to 7 | not run |
+| 8. The search, from a temporary page with `HelpSearchButton` | works: the last row shows above the keyboard, and one touch opens the topic. The keyboard then stays open: see "The settings and the organization" |
 | 9. The screen reader | **not correct (open):** with the drawer open, the list of the accessibility elements also has the page below it, such as "Add server" and the tab bar. The question of "Remove server" does the same. So TalkBack can probably leave them. TalkBack itself did not run |
 
 **By hand on iOS and Android,** on a phone and on a tablet, in light and dark:
