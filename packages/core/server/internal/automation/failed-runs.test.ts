@@ -1,6 +1,7 @@
 import type { Tx } from 'ferrobase:server'
 import { countFailure } from '@tinycld/core/server/internal/automation/failed-runs'
 import type { ActionResult, Rule } from '@tinycld/core/server/internal/automation/runs'
+import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { expect, test, vi } from 'vitest'
 
 const result = (status: ActionResult['status']): ActionResult => ({ ref: 'gadgets:stub', status })
@@ -8,7 +9,7 @@ const result = (status: ActionResult['status']): ActionResult => ({ ref: 'gadget
 async function count(
     given: Partial<Rule> & { enabled: boolean; failed_runs: number },
     results: ActionResult[],
-    owner: object | null = { id: 'ada', role: 'admin' }
+    owner: { id: string; role?: string } | null = { id: 'ada', role: 'admin' }
 ) {
     const rule = { id: 'r', name: 'My rule', scope: 'personal', owner: 'ada', ...given }
     const update = vi.fn(async (_collection: string, _id: string, set: object) => ({
@@ -18,7 +19,8 @@ async function count(
     }))
     const warn = vi.fn()
     const notify = { notifyUsers: vi.fn(), notifyAdministrators: vi.fn() }
-    const tx = { update, get: async () => owner } as unknown as Tx
+    const aggregate = aggregateUsers(() => (owner === null ? [] : [owner]))
+    const tx = { update, aggregate } as unknown as Tx
     await countFailure(tx, rule as Rule, results, {
         log: { warn },
         notify,

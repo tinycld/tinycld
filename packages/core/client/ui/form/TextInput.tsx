@@ -8,8 +8,10 @@ import type { TextInputProps as RNTextInputProps, TextInputInstance } from 'reac
 import { TextInput as RNTextInput, Text, View, type ViewProps } from 'react-native'
 import { FieldError } from './FieldError'
 import { iosInputCenteringStyle } from './ios-input-style'
+import { LiveNoteText } from './LiveNote'
 import { PasswordRevealButton, usePasswordReveal } from './PasswordRevealButton'
 import { useController } from './use-form'
+import { useInputNote } from './use-input-note'
 
 function LabelRow({
     label,
@@ -92,7 +94,18 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
 
     const placeholderColor = useThemeColor('field-placeholder')
     const focusProps = useCoveredInputProps(inputProps)
-    const reveal = usePasswordReveal(!!inputProps.secureTextEntry)
+    const isSecret = !!inputProps.secureTextEntry
+    const reveal = usePasswordReveal(isSecret)
+    const { note, noteId: shownNoteId } = useInputNote({
+        name,
+        label: accessibilityLabel ?? label,
+        control,
+        value: field.value,
+        // The note must not show a secret that the input hides
+        kind: isSecret ? 'custom' : 'text',
+        hideError,
+        noteId,
+    })
 
     const hasError = !!error
     const ownErrorId = useId()
@@ -111,6 +124,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
                         // look belong to this component.
                         {...inputProps}
                         {...focusProps}
+                        disableFullscreenUI
                         ref={inputRef}
                         dataSet={autoFocusDataSet({ ...inputProps, ...focusProps })}
                         secureTextEntry={reveal.secureTextEntry}
@@ -126,7 +140,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
                         accessibilityLabel={accessibilityLabel ?? label}
                         {...invalidA11y(
                             hasError,
-                            describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
+                            describedBy(hasError && !hideError ? ownErrorId : errorId, shownNoteId)
                         )}
                         testID={testID ?? name}
                         placeholderTextColor={placeholderColor}
@@ -140,6 +154,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
+            <LiveNoteText {...note} testID={`${testID ?? name}-note`} className="" />
             <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )

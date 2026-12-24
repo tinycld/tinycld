@@ -23,6 +23,11 @@ function savedOwnerOf<T>({ persist }: ResettableStore<T>) {
             storage.removeItem(key)
             storage.setItem(key, owner)
         },
+        forget(owner: string): void {
+            const storage = getKeyValueStorage()
+            // Another tab can have a new user already
+            if (storage.getItem(key) === owner) storage.removeItem(key)
+        },
     }
 }
 
@@ -33,7 +38,7 @@ function savedOwnerOf<T>({ persist }: ResettableStore<T>) {
  * belongs in another store.
  *
  * A `persist` store also lives longer than the app, and the user can change before the store loads again. So the id of
- * its user is saved beside it. Such a store must use the `asyncStorage` of `lib/store`, which has the saved state ready
+ * its user is saved beside it, until the sign-out. Such a store must use the `asyncStorage` of `lib/store`, which has the saved state ready
  * when the store is made.
  *
  *     export const useComposeStore = create<ComposeState>()(set => ({ … }))
@@ -43,18 +48,21 @@ function savedOwnerOf<T>({ persist }: ResettableStore<T>) {
  */
 export function resetOnUserChange<T>(store: ResettableStore<T>): void {
     const savedOwner = savedOwnerOf(store)
-    let hadUser = false
+    // Null at a start of the app too, also when the server did not answer yet: that is no sign-out
+    let lastOwner: string | null = null
 
     function followUser(): void {
         const db = currentDb()
         const owner = db === null ? null : `${db.url} ${db.userId}`
+        const before = lastOwner
+        lastOwner = owner
         // The first sign-in after a start of the app takes nothing from the user who saved it
-        const isReset = hadUser || (owner !== null && savedOwner?.isOther(owner))
-        hadUser = owner !== null
+        const isReset = before !== null || (owner !== null && savedOwner?.isOther(owner))
         try {
             if (isReset) store.setState(store.getInitialState(), true)
             // Only after a reset that was saved: until then the saved content is of the user before
             if (owner !== null) savedOwner?.save(owner)
+            else if (before !== null) savedOwner?.forget(before)
         } catch (error) {
             log.error('core.store-reset.owner', error)
         }

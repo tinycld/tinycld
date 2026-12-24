@@ -5,11 +5,11 @@
 
 import { type Db, type JobContext, jobs, log, type Rec, type Tx } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { activePersons } from '@tinycld/core/server/internal/automation/owner'
 import { chunksOf, USERS_AT_ONCE } from '@tinycld/core/server/internal/classifier/chunks'
 import { endRequests } from '@tinycld/core/server/internal/classifier/end'
 import { findSource } from '@tinycld/core/server/internal/classifier/entries'
 import { LONGEST_WAIT_MS } from '@tinycld/core/server/internal/classifier/limits'
-import { activeUsers } from '@tinycld/core/server/internal/classifier/members'
 import type { ClassifyResult } from '@tinycld/core/server/internal/classifier/steps'
 
 export const LOST_JOB = 'classifier-lost-requests'
@@ -27,7 +27,7 @@ type Request = Rec<'core/classifier_requests'>
 async function endSome(tx: Tx, { app, collection, record_id: recordId }: Request, ids: string[]) {
     const rows = await tx.find('core/classifier_requests', { where: { id: { _in: ids } } })
     if (rows.length === 0) return 0
-    const active = await activeUsers(
+    const active = await activePersons(
         tx,
         rows.map(({ user }) => user)
     )

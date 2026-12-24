@@ -9,9 +9,9 @@ type Provide<T> = ComponentType<{ value: T; children?: ReactNode }>
 const carried = new Map<Context<unknown>, Provide<unknown>>()
 
 /**
- * Carries `context` into every Dialog, Sheet and phone Popover drawn on native, and into
- * every overlay Drawer (gluestack's portal, on all platforms). Call it once, at module
- * scope, next to the `createContext` call.
+ * Carries `context` into every Dialog, Sheet and phone Popover drawn on native, into every
+ * other Popover and Menu on Android, and into every overlay Drawer (gluestack's portal, on all
+ * platforms). Call it once, at module scope, next to the `createContext` call.
  *
  * `provide` renders the provider in the layer; the default is the one of `context`. A provider
  * that sets more contexts from the same value gives its own.

@@ -1,6 +1,6 @@
 import type { TableColumn } from '@tinycld/core/shared/lib/forms/definition'
 import { describe, expect, it } from 'vitest'
-import { cellNoteText, fieldNoteText, rowNoteText } from './live-note-text'
+import { cellNoteText, fieldNoteText, rowNoteText, shortNote } from './live-note-text'
 
 const notes = { cells: {}, goneRows: [] }
 const text: TableColumn = {
@@ -27,9 +27,12 @@ describe('the text beside a value that another person changed', () => {
         expect(cellNoteText(text, 'a', '')).toBe('Another person cleared this.')
     })
 
-    it('cuts a long value', () => {
-        const message = cellNoteText(text, 'a', 'x'.repeat(200))
-        expect(message).toBe(`Another person changed this to ${'x'.repeat(60)}…`)
+    it('has the whole value, and a short form of a long one', () => {
+        const noteOf = (value: string) => cellNoteText(text, 'a', value) ?? ''
+        const long = noteOf('x'.repeat(200))
+        expect(long).toBe(`Another person changed this to ${'x'.repeat(200)}`)
+        expect(shortNote(long)).toBe(`Another person changed this to ${'x'.repeat(60)}…`)
+        expect(shortNote(noteOf('x'.repeat(60)))).toBe(noteOf('x'.repeat(60)))
     })
 
     it('does not name a value that only the host can show', () => {
