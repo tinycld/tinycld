@@ -22,6 +22,8 @@ function Picture({ source, size }: SizedProps) {
     const { url, cacheKey, renew } = useThumbnailUrl(source)
     return (
         <Image
+            // Another file gets its own element: the old one shows its picture until the next one is there
+            key={cacheKey}
             url={url}
             cacheKey={cacheKey}
             onError={renew}

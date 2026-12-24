@@ -1,0 +1,42 @@
+import { Tooltip } from '@tinycld/core/client/components/Tooltip'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
+import type { LucideIcon } from 'lucide-react-native'
+
+interface ToolbarButtonProps {
+    icon: LucideIcon
+    /** The name for a screen reader, and the tooltip of a button with no text. */
+    label: string
+    /** Shows the label beside the icon, but not on a phone: the name of the file needs the place. */
+    hasText?: boolean
+    isDisabled?: boolean
+    onPress: () => void
+}
+
+/** A button in the toolbar of the preview. */
+export function ToolbarButton({ icon, label, hasText, isDisabled, onPress }: ToolbarButtonProps) {
+    const touchTarget = useTouchTarget()
+    const isTextShown = useBreakpoint() !== 'mobile' && hasText === true
+    return (
+        // Below: the toolbar is at the top edge of the dialog, which cuts what is above it
+        <Tooltip label={label} position="below" isVisible={!isTextShown}>
+            <Button
+                variant={isTextShown ? 'outline' : 'ghost'}
+                size={isTextShown ? 'sm' : 'icon'}
+                className={`px-2 ${touchTarget}`}
+                accessibilityLabel={label}
+                isDisabled={isDisabled}
+                onPress={onPress}
+            >
+                <ButtonIcon as={icon} />
+                <ButtonLabel isVisible={isTextShown} text={label} />
+            </Button>
+        </Tooltip>
+    )
+}
+
+function ButtonLabel({ isVisible, text }: { isVisible: boolean; text: string }) {
+    if (!isVisible) return null
+    return <ButtonText>{text}</ButtonText>
+}

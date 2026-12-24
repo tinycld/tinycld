@@ -1,4 +1,5 @@
 import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
+import { plainMimeType } from '@tinycld/core/shared/internal/lib/mime-type'
 
 export interface ThumbnailFile {
     id: string
@@ -16,6 +17,6 @@ export function thumbnailFileOf(source: FilePreviewSource | null): ThumbnailFile
     const { fileId, mimeType, thumbnailFileId, thumbnailSize } = source
     if (thumbnailFileId) return { id: thumbnailFileId, size: null }
     // Not the full image: a list would load many MB
-    if (!thumbnailSize || !TYPES_WITH_THUMBNAIL.has(mimeType)) return null
+    if (!thumbnailSize || !TYPES_WITH_THUMBNAIL.has(plainMimeType(mimeType))) return null
     return { id: fileId, size: thumbnailSize }
 }

@@ -7,7 +7,7 @@
 @tinycld/core/client/file-viewer/registry
 @tinycld/core/client/file-viewer/types
 @tinycld/core/client/file-viewer/use-pick-files
-@tinycld/core/client/file-viewer/use-previews-ready
+@tinycld/core/client/file-viewer/use-previews
 @tinycld/core/client/file-viewer/use-thumbnail-url @tinycld/core/file-viewer/use-authed-file-url
 @tinycld/core/client/lib/save-file
 @tinycld/core/shared/lib/file-naming @tinycld/core/file-viewer/file-naming

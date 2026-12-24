@@ -66,6 +66,26 @@ it('shows the small picture, and the icon after one new address that fails too',
     expect(asked).toEqual(['big', 'big'])
 })
 
+it('gives another file its own element, and keeps the one of a file whose address is new', async () => {
+    const { wrapper } = makeUser()
+    const place = (fileId: string) => h(Thumbnail, { source: { ...photo, fileId } })
+    const { container, rerender } = render(place('big'), { wrapper })
+    const other = render(place('big'), { wrapper })
+    await waitFor(() => expect(pictureIn(container)?.src).toContain('sig=1'))
+    const first = pictureIn(container)
+    // The address belongs to the file, so the failure in the other place renews it here too
+    fireEvent.error(pictureIn(other.container) as HTMLImageElement)
+    await waitFor(() => expect(pictureIn(container)?.src).toContain('sig=2'))
+    expect(pictureIn(container)).toBe(first)
+
+    // Its address is there already, so no icon shows between the two pictures
+    const next = render(place('next'), { wrapper })
+    await waitFor(() => expect(pictureIn(next.container)?.src).toContain('/next'))
+    rerender(place('next'))
+    expect(pictureIn(container)?.src).toContain('/next')
+    expect(pictureIn(container)).not.toBe(first)
+})
+
 it('names the picture by the file and the size, and not by the address', async () => {
     const { wrapper } = makeUser()
     const nameOf = async (source: FilePreviewSource) => {

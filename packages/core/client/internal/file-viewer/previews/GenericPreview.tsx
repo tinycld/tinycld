@@ -21,7 +21,7 @@ export function GenericPreview({ source }: PreviewProps) {
                 {source.displayName}
             </Text>
             <Text className="mt-1 text-center text-sm text-muted-foreground">
-                {`${source.mimeType} · ${formatBytes(source.size)}`}
+                {[source.mimeType, formatBytes(source.size)].filter(Boolean).join(' · ')}
             </Text>
             <Button className={`mt-5 ${touchTarget}`} isDisabled={isDownloading} onPress={download}>
                 <ButtonIcon as={Download} />

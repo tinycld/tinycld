@@ -1,4 +1,5 @@
 import type { AppThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { plainMimeType } from '@tinycld/core/shared/internal/lib/mime-type'
 import {
     File,
     FileArchive,
@@ -56,4 +57,4 @@ export function mimeTypeToCategory(mimeType: string, isFolder = false): FileCate
 export const getFileIcon = (category: FileCategory): FileIconConfig => ICONS[category]
 
 export const getFileIconForMime = (mimeType: string): FileIconConfig =>
-    getFileIcon(mimeTypeToCategory(mimeType))
+    getFileIcon(mimeTypeToCategory(plainMimeType(mimeType)))

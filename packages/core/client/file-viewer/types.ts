@@ -42,6 +42,17 @@ export interface ShareEditorEntry {
     component: ComponentType<{ mount: EditorMount }>
 }
 
+/** The viewers and the editors of core and of all packages, as `usePreviews` gives them. */
+export interface Previews {
+    /**
+     * The viewer of a type. The full type wins over the group, and the group over `*`. Each viewer of a package wins over
+     * the ones of core. A place that shows a file keeps the viewer until the file changes: an entry that loads late gives
+     * another one.
+     */
+    previewFor: (mimeType: string) => PreviewRegistryEntry
+    shareEditorFor: (mimeType: string) => ShareEditorEntry | undefined
+}
+
 export interface PreviewActionContext {
     /** Closes the preview. An action that goes to another page calls it, because the preview is above that page. */
     close: () => void
@@ -56,7 +67,7 @@ export interface PreviewAction {
     label: string
     /** True while the action runs: the button is then disabled. */
     isPending?: boolean
-    /** The files that have the button. With none, each file has it. */
+    /** The files that have the button. With none, each file has it. The type is in lower case, with no parameters. */
     isApplicable?: (source: FilePreviewSource) => boolean
     onPress: (source: FilePreviewSource, context: PreviewActionContext) => void
 }

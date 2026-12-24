@@ -2565,6 +2565,8 @@ await downloadFile(source)
 | `isImageFilename(name)` | `mimeFromFilename(name).startsWith('image/')`, of `@tinycld/core/shared/lib/file-naming`. For a stored file, use its type |
 | `unregisterPreviewAction` | Nothing: only a test of core called it. An action that is not always there has `isApplicable` |
 | `getFileIcon(category, neutralColor)` | `getFileIcon(category)`. `color` is a token for `useThemeColor` |
+| `getPreviewEntry(type)`, `getShareEditor(type)` | `usePreviews()` of `@tinycld/core/client/file-viewer/use-previews`. It is null until the packages gave their parts: show `LoadingState`. Then `previews.previewFor(type)` and `previews.shareEditorFor(type)` |
+| `getPreviewActionFactories().map(factory => factory())` | Nothing: the preview calls the hooks and shows the buttons |
 
 - `downloadFile` and `downloadFromUrl` never reject. They show a failure themselves, so do not show one more. `saveFile` rejects, and the mutation of the caller shows the error.
 - For a file that a visitor sees, `url` is the address of the public route. Then nothing asks for a signed URL.
@@ -2598,8 +2600,9 @@ export default contribution
 - The module of the entry loads before the first preview of any file. So keep it small: no static import of a viewer or of an editor.
 - An action is a hook that gives a `PreviewAction`. Its key has the name of the package. An action that is not for each file has `isApplicable`.
 - A viewer of a package wins over each one of core, also `image/*` over a full type. When two packages give the same type, the last one in the order of the slot wins.
-- A screen that reads the registries itself (`getPreviewEntry`, `getShareEditor`, `getPreviewActionFactories`) waits until `usePreviewsReady()` of `@tinycld/core/client/file-viewer/use-previews-ready` is true. The actions are hooks, so the component that calls them mounts only then, and keeps the list of its first render.
-- `registerPreview`, `registerShareEditor` and `registerPreviewAction` are still there, for code that surely loads. They write to the same registries.
+- An entry that does not load in 10 s, that throws or that has a wrong shape is reported, and the others stay. The next preview loads it again. An answer that comes later still counts.
+- A type is compared in lower case and with no parameters, so `Text/CSV; charset=utf-8` has the viewer of `text/csv`.
+- `registerPreview`, `registerShareEditor` and `registerPreviewAction` are still there, for code that surely loads. An entry of the slot wins over them.
 - Until G25, an entry of a feature cannot import a type or a component of core. Leave out the type: `ferrobase types` and `tsc` still compare the entry with the slot.
 
 **What the file storage lane must measure and test**

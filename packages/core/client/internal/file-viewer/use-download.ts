@@ -1,16 +1,33 @@
 import { downloadFile } from '@tinycld/core/client/file-viewer/download'
 import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
-import { useState } from 'react'
+import { create } from '@tinycld/core/client/lib/store'
 
-/** The download of a file for a button: a press while one runs starts no second one. */
+/**
+ * The files whose download runs. In a store and not in a button: the toolbar and the card have a button for the same
+ * file, and the next file has the same buttons.
+ */
+const useRunning = create<{ files: ReadonlySet<string> }>()(() => ({ files: new Set() }))
+
+const keyOf = ({ url, fileId }: FilePreviewSource): string => url ?? fileId
+
+function mark(key: string, isRunning: boolean): void {
+    const files = new Set(useRunning.getState().files)
+    if (isRunning) files.add(key)
+    else files.delete(key)
+    useRunning.setState({ files })
+}
+
+/** The download of a file for a button. A press while a download of the same file runs starts no second one. */
 export function useDownload(source: FilePreviewSource) {
-    const [isDownloading, setDownloading] = useState(false)
+    const key = keyOf(source)
+    const isDownloading = useRunning(({ files }) => files.has(key))
     const download = async () => {
-        if (isDownloading) return
-        setDownloading(true)
+        // Not `isDownloading`: two presses can come before the next render
+        if (useRunning.getState().files.has(key)) return
+        mark(key, true)
         // It never rejects, and shows a failure itself
         await downloadFile(source)
-        setDownloading(false)
+        mark(key, false)
     }
     return { isDownloading, download }
 }
