@@ -40,16 +40,29 @@ export function LoadFailure(props: LoadFailureProps) {
 /** With no answer from the server there is no error for a long time, so the page says it itself. */
 const LATE_MS = 5_000
 
-type LoadingOrFailureProps = Omit<LoadFailureProps, 'isVisible'> & { isError: boolean }
+type LoadingOrFailureProps = Omit<LoadFailureProps, 'isVisible'> & {
+    isError: boolean
+    /** Shows only with the failure, above it: a heading. */
+    above?: ReactNode
+    /** Shows only with the failure, below it: another way for the user. */
+    below?: ReactNode
+}
 
 /** What shows until a read has its answer. After an error, and when no answer comes, the user can try again. */
-export function LoadingOrFailure({ isError, onRetry, ...rest }: LoadingOrFailureProps) {
+export function LoadingOrFailure(props: LoadingOrFailureProps) {
+    const { isError, onRetry, above, below, ...rest } = props
     const [tries, setTries] = useState(0)
     const tryAgain = () => {
         setTries(tries + 1)
         onRetry()
     }
-    const failure = <LoadFailure {...rest} isVisible onRetry={tryAgain} />
+    const failure = (
+        <>
+            {above}
+            <LoadFailure {...rest} isVisible onRetry={tryAgain} />
+            {below}
+        </>
+    )
     if (isError) return failure
     // The key gives each try its own time to wait
     return <LoadingUntilLate key={tries}>{failure}</LoadingUntilLate>
