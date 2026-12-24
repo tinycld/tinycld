@@ -1,4 +1,4 @@
-import { withoutFilled } from '@tinycld/core/client/internal/lib/forms/missing-values'
+import { fillMissing } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { markFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import {
     type FormErrorHandler,
@@ -13,6 +13,12 @@ import type { ZodType } from 'zod'
 import { unseenErrors } from './unseen-errors'
 import { useLiveDraft } from './use-live-draft'
 
+/**
+ * `T` with each key, also where the value is `undefined`. Without the key, the form cannot tell that the row lost its
+ * value, and a save does not have what the user typed there.
+ */
+export type LiveValues<T> = { [K in keyof Required<T>]: T[K] }
+
 export interface LiveFormInput<T extends FieldValues>
     extends Pick<FormErrorHandler, 'collection' | 'rootMessage'> {
     /** It gives the type that it takes, because the form shows the checked values. */
@@ -23,7 +29,7 @@ export interface LiveFormInput<T extends FieldValues>
      * The values of the live row at each render, and not a copy from the opening of a dialog. `undefined` while the row
      * loads, and when it is gone.
      */
-    values: T | undefined
+    values: LiveValues<T> | undefined
 }
 
 const NOTHING_COMPUTED: ReadonlySet<string> = new Set()
@@ -64,10 +70,10 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
     const { schema, name, values, collection, rootMessage } = input
     // Not the `values` prop: react-hook-form would keep a typed value that the row has too as a change for all time
     const form = useForm<T>({
-        // The schema must not find null for a value that the row lacks
+        // The schema must not find null for a value that the row lacks, and must find the null of the user
         resolver: (held, context, options) =>
-            zodResolver(schema)(withoutFilled(held, values ?? {}) as T, context, options),
-        defaultValues: values as DefaultValues<T> | undefined,
+            zodResolver(schema)(live.read(held) as T, context, options),
+        defaultValues: values && (fillMissing(values, Object.keys(values)) as DefaultValues<T>),
     })
     const live = useLiveDraft({
         // The engine reads the values by key, and knows nothing of the type

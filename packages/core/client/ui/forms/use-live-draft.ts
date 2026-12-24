@@ -39,11 +39,13 @@ const filled = (values: FormValues, fields: readonly string[]): FormValues =>
  * The base does not have the value of a save on its way, and a null over that value is of the user. An expired save says
  * nothing more: another person can have taken its value away.
  */
-function valuesIn(form: Form, { base, saves }: LiveDraft) {
+function readFrom(held: FormValues, { base, saves }: LiveDraft) {
     const open = saves.filter(({ state }) => state !== 'expired')
     const changed = open.flatMap(save => save.changes.map(({ field }) => [field, true]))
-    return withoutFilled(form.getValues(), { ...base, ...Object.fromEntries(changed) })
+    return withoutFilled(held, { ...base, ...Object.fromEntries(changed) })
 }
+
+const valuesIn = (form: Form, state: LiveDraft) => readFrom(form.getValues(), state)
 
 interface CellError {
     type?: string
@@ -283,6 +285,8 @@ export function useLiveDraft(input: Input) {
             const { left, place, state } = visit.draft
             return left?.values ?? valuesIn(place?.form ?? form, state)
         },
+        /** `typed` for `held`, which is what the form gives to its resolver. */
+        read: (held: FormValues) => readFrom(held, visit.draft.state),
         /** True when this form does not show the draft: it left the record. */
         hasLeft: () => visit.draft.place?.form !== form,
         /** What the next save starts from. */

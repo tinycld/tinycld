@@ -2,10 +2,13 @@
 import { FerrobaseError } from '@ferrobase/client'
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { fieldNotesOf } from '@tinycld/core/client/internal/lib/forms/live-notes'
-import { ANSWERED_SAVE_MS } from '@tinycld/core/shared/internal/lib/forms/live-draft'
+import {
+    ANSWERED_SAVE_MS,
+    UNANSWERED_SAVE_MS,
+} from '@tinycld/core/shared/internal/lib/forms/live-draft'
 import { createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { type LiveRow, RowPage, type RowValues } from './live-row.compiled'
+import { type LiveRow, type Order, RowPage, type RowValues } from './live-row.compiled'
 
 // Two people edit the same two rows at the same time, each with the real hook and the real inputs, over one database.
 // Each person has one form, which goes from one row to the other. Each seed is one random order of their acts and of the
@@ -17,9 +20,17 @@ const FROM = Number(FORM_MODEL_FROM ?? 1)
 const STEPS = 40
 
 type Field = keyof RowValues
-const FIELDS: Field[] = ['a', 'b', 'c']
+const FIELDS: Field[] = ['a', 'b', 'c', 'd']
 // Few values, so that both people often type the same one
 const TEXTS = ['one', 'two', 'three', ' two ']
+const ORDERS: Order[] = [
+    ['a', 'c', 'd'],
+    ['d', 'a', 'c'],
+    ['c', 'd', 'a'],
+]
+
+/** What the input shows for a value: it is empty for one that the row lacks. */
+const textOf = (value: string | null | undefined) => value ?? ''
 
 type Random = (below: number) => number
 
@@ -51,8 +62,10 @@ interface Mine {
     live: RowValues
     /** The changes of the save on its way. */
     save?: Partial<RowValues>
+    /** The user left the row during the save, and the form dropped all: it knows only what the row shows. */
+    hasLeft?: boolean
     /** The value that the user saw when they began to change the field. Its keys are the changed fields. */
-    began: Map<Field, string | undefined>
+    began: Map<Field, string>
 }
 
 const mineOf = (row: RowValues): Mine => ({ known: row, live: row, began: new Map() })
@@ -61,14 +74,15 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
     const all: Record<RowName, Mine> = { r1: mineOf(first.r1), r2: mineOf(first.r2) }
     let at: RowName = 'r1'
     let isLoading = false
+    let order = ORDERS[0]
     let latest: LiveRow | undefined
 
+    const stored = () => ({ ...all[at].live, ...(isOptimistic && all[at].save) })
     const element = () => {
-        const { live, save } = all[at]
-        const stored = isOptimistic ? { ...live, ...save } : live
         return createElement(RowPage, {
             name: at,
-            values: isLoading ? undefined : stored,
+            values: isLoading ? undefined : stored(),
+            order,
             onRender: now => {
                 latest = now
             },
@@ -86,7 +100,8 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
     const shown = (field: Field) => input(field).value
     /** The note that the input draws: none for the value that the user has too. */
     const noted = (field: Field) => {
-        const theirs = fieldNotesOf(hook().form.control, field)?.theirs?.value
+        const note = fieldNotesOf(hook().form.control, field)?.theirs
+        const theirs = note && textOf(note.value as RowValues[Field])
         return theirs === shown(field) ? undefined : theirs
     }
     const draw = () => act(() => page.rerender(element()))
@@ -94,11 +109,11 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
     const forget = () => {
         const { save, known, began } = all[at]
         if (save || isLoading) return
-        for (const field of FIELDS) if (shown(field) === known[field]) began.delete(field)
+        for (const field of FIELDS) if (shown(field) === textOf(known[field])) began.delete(field)
     }
-    /** Without a save on its way, nothing of a row stays when the form leaves it. */
-    const drop = (row: RowName) => {
-        if (!all[row].save) all[row].began.clear()
+    const begin = (field: Field) => {
+        const { began, known } = all[at]
+        if (!began.has(field)) began.set(field, isLoading ? '' : textOf(known[field]))
     }
     return {
         name,
@@ -113,8 +128,7 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
             isLoading || (!all[at].save && FIELDS.some(f => rows[at][f] !== all[at].live[f])),
         changed: () => [...all[at].began.keys()],
         type: async (field: Field, text: string) => {
-            const { began, known } = all[at]
-            if (!began.has(field)) began.set(field, isLoading ? undefined : known[field])
+            begin(field)
             // After the first save, the form checks each input, and tells its state after that
             await act(async () => {
                 fireEvent.change(input(field), { target: { value: text } })
@@ -122,12 +136,34 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
             })
             forget()
         },
+        /** Takes the value of `d` away, as a choice does: the form gets null and no empty text. */
+        clear: async () => {
+            begin('d')
+            await act(async () => hook().form.setValue('d', null, { shouldDirty: true }))
+            forget()
+        },
+        /** Each input of the line draws the field of the one next to it. */
+        turn: () => {
+            order = ORDERS[(ORDERS.indexOf(order) + 1) % ORDERS.length]
+            draw()
+        },
+        /** No answer comes, and the store gives the save up. */
+        loseAnswer: (row: RowName, isTaken: boolean) => {
+            const mine = all[row]
+            // The user knows the value that they saved
+            if (isTaken && !mine.hasLeft)
+                for (const field of Object.keys(mine.save ?? {}) as Field[])
+                    mine.began.set(field, textOf(mine.save?.[field]))
+            mine.save = undefined
+        },
         settle: forget,
         go: (row: RowName, values: RowValues, isLoaded: boolean) => {
-            drop(at)
+            all[at].began.clear()
+            all[at].hasLeft = true
             at = row
             isLoading = !isLoaded
-            if (!all[at].save) Object.assign(all[at], { live: values, known: values })
+            if (!all[at].save) all[at].live = values
+            all[at].known = stored()
             draw()
             forget()
         },
@@ -146,12 +182,14 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
             for (const field of Object.keys(changes) as Field[]) {
                 const what = `${name} writes ${field}`
                 expect(began.has(field), `${what}, which the user did not change`).toBe(true)
+                // A write leaves `undefined` out
+                expect(changes[field], `${what} with nothing`).toBeDefined()
                 // The user knows the value that the save replaces: they typed over it, or a note has it
                 const seen = [began.get(field), before[field]]
-                expect(seen, `${what} over a value with no note`).toContain(known[field])
+                expect(seen, `${what} over a value with no note`).toContain(textOf(known[field]))
             }
             if (Object.keys(changes).length === 0) return
-            all[at].save = changes
+            Object.assign(all[at], { save: changes, hasLeft: false })
             draw()
         },
         answer: (row: RowName, values: RowValues, isRefused: boolean) => {
@@ -160,13 +198,16 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
             if (!changes) throw new Error(`${name}: no save of ${row}`)
             mine.save = undefined
             if (isRefused) {
+                mine.known = mine.live
                 draw()
                 act(() => hook().onError(new FerrobaseError('forbidden', 'No'), changes))
             } else {
-                for (const [field, value] of Object.entries(changes) as [Field, string][])
-                    mine.began.set(field, value)
+                if (!mine.hasLeft) {
+                    for (const field of Object.keys(changes) as Field[])
+                        mine.began.set(field, textOf(changes[field]))
+                    mine.known = { ...mine.known, ...changes }
+                }
                 // The answer of the store of the app brings the row of the server. Else it comes later
-                mine.known = { ...mine.known, ...changes }
                 if (isOptimistic) Object.assign(mine, { live: values, known: values })
                 let isClean = false
                 act(() => {
@@ -177,7 +218,6 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
                 if (isClean) expect(hook().isDirty, `${name} closes`).toBe(false)
             }
             if (row === at) forget()
-            else drop(row)
         },
     }
 }
@@ -188,7 +228,7 @@ function check(person: Person, row: RowValues | undefined, when: string) {
     for (const field of FIELDS) {
         if (person.changed().includes(field)) continue
         const at = `${person.name} ${when}: ${field}`
-        expect(person.shown(field), at).toBe(row?.[field] ?? '')
+        expect(person.shown(field), at).toBe(textOf(row?.[field]))
         expect(person.noted(field), at).toBeUndefined()
     }
     expect(person.isDirty(), `${person.name} ${when} is dirty`).toBe(person.changed().length > 0)
@@ -197,8 +237,8 @@ function check(person: Person, row: RowValues | undefined, when: string) {
 async function run(seed: number, kind: Kind) {
     const random = randomOf(seed)
     const rows: Rows = {
-        r1: { a: 'one', b: 'one', c: 'one' },
-        r2: { a: 'four', b: 'five', c: 'six' },
+        r1: { a: 'one', b: 'one', c: 'one', d: undefined },
+        r2: { a: 'four', b: 'five', c: 'six', d: 'seven' },
     }
     const people = ['A', 'B'].map(name => startPerson(name, rows, kind))
     const steps: string[] = []
@@ -206,9 +246,28 @@ async function run(seed: number, kind: Kind) {
         if (!isRefused) rows[row] = { ...rows[row], ...person.saveOf(row) }
         person.answer(row, rows[row], isRefused)
     }
+    /** Each save on its way gets no answer for minutes. The server can have it or not. */
+    const loseAnswers = () => {
+        for (const person of people) {
+            for (const row of ROWS) {
+                const save = person.saveOf(row)
+                if (!save) continue
+                const isTaken = random(2) === 0
+                steps.push(`${person.name} gets no answer for ${row}${isTaken ? ', taken' : ''}`)
+                if (isTaken) rows[row] = { ...rows[row], ...save }
+                person.loseAnswer(row, isTaken)
+            }
+        }
+        for (const person of people) person.sync(rows[person.at()])
+        act(() => vi.advanceTimersByTime(UNANSWERED_SAVE_MS + 10))
+        for (const person of people) {
+            person.settle()
+            check(person, rows[person.at()], 'after minutes')
+        }
+    }
     const step = async () => {
         const person = people[random(people.length)]
-        const what = random(8)
+        const what = random(10)
         if (what < 2) {
             const [field, text] = [FIELDS[random(FIELDS.length)], TEXTS[random(TEXTS.length)]]
             steps.push(`${person.name} types "${text}" in ${field}`)
@@ -231,6 +290,14 @@ async function run(seed: number, kind: Kind) {
             steps.push(`${person.name} goes to ${row}${isLoaded ? '' : ', which loads'}`)
             person.go(row, rows[row], isLoaded)
             if (!person.saveOf(row)) check(person, isLoaded ? rows[row] : undefined, 'arrives')
+        } else if (what === 7 && random(4) === 0) {
+            loseAnswers()
+        } else if (what === 8 && !person.isLoading() && person.shown('d')) {
+            steps.push(`${person.name} takes d away`)
+            await person.clear()
+        } else if (what === 9) {
+            steps.push(`${person.name} turns the inputs`)
+            person.turn()
         }
     }
     try {
