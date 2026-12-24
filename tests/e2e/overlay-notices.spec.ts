@@ -30,9 +30,9 @@ for (const { layout, viewport } of [
         await name.fill('Urgent')
 
         await writes.refuse('forbidden')
-        await expect(card(page)).toBeVisible()
+        await expect(card(page)).toContainText('Something went wrong')
         // Playwright presses only what no other element covers
-        await card(page).getByText('Something went wrong').click()
+        await card(page).click()
         await expect(card(page)).toBeVisible()
         await button(page, 'Dismiss notification').click()
         await expect(card(page)).toHaveCount(0)

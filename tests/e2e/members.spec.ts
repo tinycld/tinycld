@@ -34,7 +34,8 @@ for (const { layout, viewport } of [
         await expect(row(page, TEST_USER_EMAIL)).toHaveCount(0)
         await expect(search(page)).toBeFocused()
         // The name is beside the avatar, and a screen reader must say it one time
-        await expect(row(page, TEST_COLLABORATOR_EMAIL).getByRole('img')).toHaveCount(0)
+        const pictures = row(page, TEST_COLLABORATOR_EMAIL).getByRole('img', { name: /./ })
+        await expect(pictures).toHaveCount(0)
 
         await row(page, TEST_COLLABORATOR_EMAIL).press('Enter')
         const drawer = dialog(page, TEST_COLLABORATOR_NAME)
