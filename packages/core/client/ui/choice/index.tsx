@@ -52,10 +52,7 @@ export function PressableChoice({
 }: PressableChoiceProps) {
     const handleKeyDown: PressableProps['onKeyDown'] = event => {
         onKeyDown?.(event)
-        // The focus stays when a save disables the control, and Space must not scroll the page then
-        pressOnSpace(event, () => {
-            if (!isDisabled) onPress()
-        })
+        pressOnSpace(event)
     }
     return (
         <Pressable

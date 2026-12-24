@@ -57,15 +57,12 @@ export function useGroupKeys<T extends string>({
 
     const onKeyDown = (event: KeyDownEvent, option: T) => {
         const { key } = event.nativeEvent
-        // The focus stays on an option that goes off during a save. The keys then do nothing, and do not scroll the page.
-        const isOff = !enabled.includes(option)
-        pressOnSpace(event, () => {
-            if (!isOff) choose(option)
-        })
+        pressOnSpace(event)
         if (Platform.OS !== 'web' || event.defaultPrevented) return
         if (!isGroupKey(key) || hasModifier(event)) return
         event.preventDefault()
-        const next = isOff ? undefined : goTo(key, enabled, option)
+        // The focus stays on an option that goes off during a save. The keys then do nothing, and do not scroll the page.
+        const next = enabled.includes(option) ? goTo(key, enabled, option) : undefined
         if (next === undefined) return
         nodes.current.get(next)?.focus()
         if (arrowKeys === 'move') return

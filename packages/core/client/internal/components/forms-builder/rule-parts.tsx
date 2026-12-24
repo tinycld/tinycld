@@ -16,7 +16,7 @@ import { type FormHostDef, findBuiltin } from '@tinycld/core/shared/lib/forms/ho
 import { X } from 'lucide-react-native'
 import { useEffect, useRef, useState } from 'react'
 import { type Control, type FieldErrors, get } from 'react-hook-form'
-import { Platform, Pressable, type PressableProps, Text, View } from 'react-native'
+import { Platform, Pressable, Text, View } from 'react-native'
 import { firstMessage } from './editor-errors'
 
 export type DraftRule = NonNullable<DraftDefinition['rules']>[number]
@@ -67,17 +67,11 @@ export function ChoiceChips({
     const finger = useFingerTarget()
     const chips = choices.map(choice => {
         const isOn = selected.includes(choice.id)
-        const onPress = () => onToggle(choice.id)
-        // Space on the chosen radio changes nothing; a press would start its value again.
-        const onKeyDown: PressableProps['onKeyDown'] = event =>
-            pressOnSpace(event, () => {
-                if (isMultiple || !isOn) onPress()
-            })
         return (
             <Pressable
                 key={choice.id}
-                onPress={onPress}
-                onKeyDown={onKeyDown}
+                onPress={() => onToggle(choice.id)}
+                onKeyDown={pressOnSpace}
                 {...choiceA11y(isMultiple ? 'checkbox' : 'radio', isOn)}
                 className={`rounded-md px-2 py-1 border ${finger} ${isOn ? 'border-primary bg-muted' : 'border-border'}`}
                 testID={`${testID}-${choice.id}`}
