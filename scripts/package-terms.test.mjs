@@ -28,7 +28,7 @@ const IMPORT = `import { provideTerms } from '@tinycld/core/server/terms/registr
 const CALL = `${IMPORT}\nimport terms from '../terms'\nprovideTerms('widgets', terms)`
 
 const NO_CALL = [
-    `widgets: the manifest gives terms to the slot 'core.terms', and no file in server/ calls provideTerms('widgets', …). The server would refuse each acceptance`,
+    `widgets: the manifest gives terms to the slot 'core.terms', and no file of the package calls provideTerms('widgets', …). The server would refuse each acceptance`,
 ]
 const NO_SLOT = [
     `widgets: server/index.ts calls provideTerms, and the manifest gives nothing to the slot 'core.terms'. The app would open with no question to the owner`,
@@ -50,7 +50,7 @@ test('a call with no slot is a problem', () => {
     assert.deepEqual(problemsOf(files), NO_SLOT)
 })
 
-test('each form of the import and each file of the server count', () => {
+test('each form of the import counts', () => {
     const calls = [
         `import { provideTerms as give } from '@tinycld/core/server/terms/registry'\ngive('widgets', terms)`,
         `import * as registry from '@tinycld/core/server/terms/registry'\nregistry.provideTerms('widgets', terms)`,
@@ -91,10 +91,23 @@ test('a slot in a comment of the manifest is no slot', () => {
     assert.deepEqual(problemsOf(files), NO_SLOT)
 })
 
-test('a call with the name of another package does not count', () => {
-    const files = {
-        'manifest.ts': WITH_SLOT,
-        'server/index.ts': CALL.replace(`'widgets'`, `'gadgets'`),
+test('a call with the name of another package is a problem, with a slot and with none', () => {
+    const problem = `widgets: server/index.ts calls provideTerms('gadgets', …). A package gives only its own terms`
+    const call = CALL.replace(`'widgets'`, `'gadgets'`)
+    for (const text of [WITH_SLOT, WITHOUT_SLOT]) {
+        const problems = problemsOf({ 'manifest.ts': text, 'server/index.ts': call })
+        assert.equal(problems[0], problem)
     }
-    assert.deepEqual(problemsOf(files), NO_CALL)
+    const both = `${CALL}\nprovideTerms('gadgets', terms)`
+    assert.deepEqual(problemsOf({ 'manifest.ts': WITH_SLOT, 'server/index.ts': both }), [problem])
+})
+
+test('a call in a file outside server/ counts, and one in node_modules does not', () => {
+    const outside = { 'server/index.ts': `import '../register-terms'`, 'register-terms.ts': CALL }
+    assert.deepEqual(problemsOf({ 'manifest.ts': WITH_SLOT, ...outside }), [])
+    assert.deepEqual(problemsOf({ 'manifest.ts': WITHOUT_SLOT, ...outside }), [
+        NO_SLOT[0].replace('server/index.ts', 'register-terms.ts'),
+    ])
+    const library = { 'node_modules/library/index.js': CALL }
+    assert.deepEqual(problemsOf({ 'manifest.ts': WITHOUT_SLOT, ...library }), [])
 })

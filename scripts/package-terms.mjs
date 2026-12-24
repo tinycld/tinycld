@@ -2,8 +2,9 @@
 // `provideTerms`. With one half, the owner can never accept, or is never asked. This finds a package with one half.
 //   node scripts/package-terms.mjs <package>...
 //
-// It reads the source and does not run it. So it takes each call in `server/` as one that runs at the load, also a call
-// in a function or in a file that the entry does not import. A slot that the manifest takes from another file is not found.
+// It reads the source and does not run it. So it takes each call in the package as one that runs at the load, also a call
+// in a function or in a file that the entry does not import. It does not find a slot that the manifest takes from another
+// file, nor a call by a re-export of `provideTerms` or by a function around it.
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,13 +15,9 @@ const SLOT = 'core.terms'
 const REGISTRY = '@tinycld/core/server/terms/registry'
 const PROVIDE = 'provideTerms'
 
-const parse = file =>
-    ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+const parse = (file, text) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
 
-function hasNode(source, matches) {
-    const visit = node => matches(node) || ts.forEachChild(node, visit) || false
-    return visit(source)
-}
+const hasSlotIn = node => isSlot(node) || ts.forEachChild(node, hasSlotIn) || false
 
 function isSlot(node) {
     if (!ts.isPropertyAssignment(node)) return false
@@ -48,35 +45,53 @@ function callNames(source) {
     return names
 }
 
-function callsProvide(file, pkg) {
-    const source = parse(file)
-    const names = callNames(source)
-    return hasNode(source, node => {
-        if (!ts.isCallExpression(node) || !names.has(node.expression.getText(source))) return false
-        const [name] = node.arguments
-        return name === undefined || !ts.isStringLiteralLike(name) || name.text === pkg
-    })
+/** The calls of `provideTerms` in the package. `name` is null when the call does not have it as a text. */
+function callsOf(dir) {
+    const calls = []
+    const files = globSync('**/*.{ts,tsx,js,mjs}', { cwd: dir, exclude: ['**/node_modules'] })
+    for (const file of files.sort()) {
+        if (/\.(test|spec)\.\w+$/.test(file)) continue
+        const text = readFileSync(join(dir, file), 'utf8')
+        // A parse of each file of a large package is slow
+        if (!text.includes(PROVIDE)) continue
+        const source = parse(file, text)
+        const names = callNames(source)
+        const visit = node => {
+            if (ts.isCallExpression(node) && names.has(node.expression.getText(source))) {
+                const [name] = node.arguments
+                calls.push({ file, name: name && ts.isStringLiteralLike(name) ? name.text : null })
+            }
+            ts.forEachChild(node, visit)
+        }
+        visit(source)
+    }
+    return calls
 }
 
 /** The problems of the package in the directory `dir`, whose last part is its name. */
 export function termsProblems(dir) {
     const pkg = basename(dir)
-    const hasSlot = hasNode(parse(join(dir, 'manifest.ts')), isSlot)
-    const caller = globSync('server/**/*.{ts,js,mjs}', { cwd: dir })
-        .filter(path => !/\.(test|spec)\.\w+$/.test(path))
-        .sort()
-        .find(path => callsProvide(join(dir, path), pkg))
-    if (hasSlot && caller === undefined) {
-        return [
-            `${pkg}: the manifest gives terms to the slot '${SLOT}', and no file in server/ calls ${PROVIDE}('${pkg}', …). The server would refuse each acceptance`,
-        ]
+    const hasSlot = hasSlotIn(parse('manifest.ts', readFileSync(join(dir, 'manifest.ts'), 'utf8')))
+    const calls = callsOf(dir)
+    const isOfOther = ({ name }) => name !== null && name !== pkg
+    const problems = calls
+        .filter(isOfOther)
+        .map(
+            ({ file, name }) =>
+                `${pkg}: ${file} calls ${PROVIDE}('${name}', …). A package gives only its own terms`
+        )
+    const own = calls.find(call => !isOfOther(call))
+    if (hasSlot && own === undefined) {
+        problems.push(
+            `${pkg}: the manifest gives terms to the slot '${SLOT}', and no file of the package calls ${PROVIDE}('${pkg}', …). The server would refuse each acceptance`
+        )
     }
-    if (!hasSlot && caller !== undefined) {
-        return [
-            `${pkg}: ${caller} calls ${PROVIDE}, and the manifest gives nothing to the slot '${SLOT}'. The app would open with no question to the owner`,
-        ]
+    if (!hasSlot && own !== undefined) {
+        problems.push(
+            `${pkg}: ${own.file} calls ${PROVIDE}, and the manifest gives nothing to the slot '${SLOT}'. The app would open with no question to the owner`
+        )
     }
-    return []
+    return problems
 }
 
 function main(names) {
