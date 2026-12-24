@@ -1,20 +1,21 @@
+import { useClosedPackages } from '@tinycld/core/client/internal/lib/closed-packages'
 import { findTopic, labelOf, visibleGroups } from '@tinycld/core/client/internal/lib/help/topics'
 import { useHelpValues } from '@tinycld/core/client/internal/lib/help/use-help-values'
 import type { HelpGroup, HelpTopic, HelpTopicId } from '@tinycld/core/client/lib/help/types'
 import { usePackages } from '@tinycld/core/client/lib/packages'
 import { useMemo } from 'react'
 
-// Empty until the app knows the packages whose terms the owner did not accept. Their screens are closed, so their help
-// must not show.
-const CLOSED_PACKAGES: ReadonlySet<string> = new Set()
-
-/** The topics that this user can read, by package. A package with no such topic has no group. */
+/**
+ * The topics that this user can read, by package. A package with no such topic has no group, and a closed one has none
+ * too: nobody can open its screens.
+ */
 export function useHelpGroups(): readonly HelpGroup[] {
     const packages = usePackages()
+    const closed = useClosedPackages()
     const { conditions } = useHelpValues()
     return useMemo(
-        () => visibleGroups(packages, conditions, CLOSED_PACKAGES),
-        [packages, conditions]
+        () => visibleGroups(packages, conditions, closed),
+        [packages, conditions, closed]
     )
 }
 

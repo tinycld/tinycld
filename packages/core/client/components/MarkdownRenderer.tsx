@@ -1,6 +1,7 @@
 import { costsTooMuch } from '@tinycld/core/client/internal/lib/markdown/parse-cost'
 import { TokenRenderer } from '@tinycld/core/client/internal/lib/markdown/renderer'
 import {
+    headingRuleStyle,
     type MarkdownColors,
     markdownStyles,
 } from '@tinycld/core/client/internal/lib/markdown/styles'
@@ -40,7 +41,10 @@ interface MarkdownRendererProps {
     translateModifierKeys?: boolean
     /** Gives the first column of a table with keyboard shortcuts a fifth of the width. It is for the help. */
     shortcutTableHeuristic?: boolean
-    /** For a stored file, which needs a signed address. Give the same function in each render: a new one draws all again. */
+    /**
+     * For a stored file, which needs a signed address. Give the same function in each render: a new one draws all again.
+     * It does not get the address of another server: such a picture does not load, and its text shows in its place.
+     */
     transformImageUri?: ImageUriTransform
     /** The largest height of an image, for a small place such as a comment. Without it, an image is as wide as the text. */
     imageMaxHeight?: number
@@ -108,12 +112,17 @@ export function MarkdownRenderer({
                           onLinkPress: href => linkPress.current?.(href),
                           transformImageUri,
                           imageMaxHeight,
+                          textStyle: styles.text,
+                          linkStyle: styles.link,
+                          headingRuleStyle: headingRuleStyle(colors, scale),
                           listIndent: scale.listIndent,
                           bodySize: scale.bodySize,
                       }),
                   },
         [
             body,
+            colors,
+            styles,
             translateModifierKeys,
             shortcutTableHeuristic,
             transformImageUri,

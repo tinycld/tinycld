@@ -7,7 +7,7 @@ import { ThemeChoice } from '@tinycld/core/client/internal/components/settings/T
 /** What the app looks like for the signed-in user, on each device. */
 export function AppearanceScreen() {
     return (
-        <CoreSettingsScreen id="account-appearance" title="Appearance">
+        <CoreSettingsScreen id="account-appearance" title="Appearance" help="core:themes">
             <SettingsGroup title="Theme">
                 <ThemeChoice />
             </SettingsGroup>
