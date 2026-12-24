@@ -48,6 +48,9 @@ async function visitButtons(page: Page, check: (target: Locator) => Promise<void
     await page.getByTestId('app-password-revoke').click()
     await expect(button(page, 'Revoke Sizes')).toHaveCount(0)
 
+    await openSettingsItem(page, 'Account access')
+    await check(page.getByTestId('account-delete'))
+
     await openSettingsItem(page, 'Labels')
     await check(button(page, 'New label'))
 

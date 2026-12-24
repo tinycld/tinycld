@@ -6,6 +6,7 @@ import {
     ShieldCheck,
     Tag,
     UserRoundPlus,
+    UserRoundX,
     UsersRound,
 } from 'lucide-react-native'
 
@@ -25,6 +26,13 @@ export const orgSettingsLinks: readonly CoreSettingsLink[] = [
         group: 'Account',
     },
     { id: 'account-labels', path: 'labels', label: 'Labels', icon: Tag, group: 'Account' },
+    {
+        id: 'account-access',
+        path: 'account-access',
+        label: 'Account access',
+        icon: UserRoundX,
+        group: 'Account',
+    },
     {
         id: 'org-branding',
         path: 'organization',

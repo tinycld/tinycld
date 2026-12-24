@@ -1,7 +1,7 @@
 ---
 title: Your password and your devices
-summary: Change your password, see where you are signed in, and sign out a device that you lost
-tags: [account, password, security, devices, sessions, sign out, lost]
+summary: Change your password, see where you are signed in, sign out a device that you lost, and delete your account
+tags: [account, password, security, devices, sessions, sign out, lost, delete]
 order: 25
 ---
 
@@ -29,3 +29,20 @@ A row with **An administrator, as you** is a person who manages the server and w
 1. Select **Sign out** beside the device. It is signed out at once.
 2. Change your password if another person can know it.
 3. Revoke the app passwords that the device used.
+
+## To delete your account
+
+**Settings → Account access** deletes your account. This is final: nobody can bring
+the account back.
+
+Your name and your work stay in the organization, but nobody gets your work as its
+new owner. To give your work to another person, do not delete the account. Ask an
+owner or an admin to [remove your account](help://core:organizations) and to give
+your work to that person.
+
+1. Select **Delete my account**.
+2. Type your email. An account with no email uses the name.
+3. Select **Delete my account** again. If the app asks for it, type your password.
+
+You are then signed out on each device, and your app passwords stop. The last owner
+of the organization cannot delete the account. Make another person an owner first.
