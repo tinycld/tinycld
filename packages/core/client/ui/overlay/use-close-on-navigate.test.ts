@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { render } from '@testing-library/react'
+import { forgetLandingStep, noteLandingStep } from '@tinycld/core/client/internal/lib/landing-step'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { afterEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
@@ -24,6 +25,8 @@ vi.mock('@tinycld/core/client/lib/use-url', () => ({
 afterEach(() => {
     pathname = '/cogs'
     committed = null
+    forgetLandingStep('/cogs')
+    forgetLandingStep('/gizmos')
     useUrl.mockClear()
 })
 
@@ -118,6 +121,63 @@ test('compares with the path where `closesOnNavigate` becomes true', () => {
 
     pathname = '/doodads'
     rerender({ onClose, closesOnNavigate: true })
+    expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test('stays open when the app sends the user on, and closes at the next change', () => {
+    const onClose = vi.fn()
+    const rerender = renderOverlay({ onClose })
+    noteLandingStep('/cogs', '/gizmos')
+    pathname = '/gizmos'
+    rerender()
+    expect(onClose).not.toHaveBeenCalled()
+
+    pathname = '/doodads'
+    rerender()
+    expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+// One render on the way from `/` to `/a/settings` gets `/a`, and the container has the full path by then
+test('stays open when a render on the way gets only a part of the new path', () => {
+    const onClose = vi.fn()
+    const rerender = renderOverlay({ onClose })
+    noteLandingStep('/cogs', '/gizmos/home')
+    pathname = '/gizmos'
+    committed = '/gizmos/home'
+    rerender()
+    pathname = '/gizmos/home'
+    rerender()
+    expect(onClose).not.toHaveBeenCalled()
+})
+
+test('stays open through two landing pages', () => {
+    const onClose = vi.fn()
+    const rerender = renderOverlay({ onClose })
+    noteLandingStep('/cogs', '/gizmos')
+    pathname = '/gizmos'
+    rerender()
+    noteLandingStep('/gizmos', '/gizmos/home')
+    pathname = '/gizmos/home'
+    rerender()
+    expect(onClose).not.toHaveBeenCalled()
+})
+
+test('closes when the user goes to another page than the app was about to open', () => {
+    const onClose = vi.fn()
+    const rerender = renderOverlay({ onClose })
+    noteLandingStep('/cogs', '/gizmos')
+    pathname = '/doodads'
+    rerender()
+    expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test('closes when the user makes the same move on a later visit of the landing page', () => {
+    noteLandingStep('/cogs', '/gizmos')
+    forgetLandingStep('/cogs')
+    const onClose = vi.fn()
+    const rerender = renderOverlay({ onClose })
+    pathname = '/gizmos'
+    rerender()
     expect(onClose).toHaveBeenCalledTimes(1)
 })
 

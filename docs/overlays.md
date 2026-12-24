@@ -70,6 +70,10 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
     a save is slow, the warning comes too, and is no defect.
   - `onClose` must be safe to call again before `isOpen` is false: an owner that
     closes later (after an animation or a request) gets more than one call.
+  - A landing page that sends the user on with `useLandingRedirect` is a step of
+    the app, not of the user. A surface that is open then, such as the user menu,
+    stays open, and closes at the next change of the path. A surface of the
+    landing page itself goes away with its page.
   - A surface opened from the content of a hidden one stays hidden with it.
   - A surface that a page opens while another page has the focus (the late
     answer of a save opens the next drawer) does not show. Its owner is asked to
