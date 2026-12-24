@@ -364,6 +364,28 @@ test('new recovery codes and the removal of the app ask for the second factor', 
     await expect(appShell(page)).toBeVisible()
 })
 
+test('after a lost answer, the user knows that an app password can be there that nobody saw', async ({
+    page,
+    newMember,
+}) => {
+    await openSecurity(page, await newMember())
+    await loseAnswerOf(page, '/api/auth/app-passwords')
+    await page.getByTestId('app-password-create').click()
+    await page.getByPlaceholder('Thunderbird on my laptop').fill('Unseen')
+    await page.getByTestId('app-password-send').click()
+    const form = page.getByRole('dialog', { name: 'Create an app password' })
+    const alert = form.getByRole('alert')
+    await expect(alert).toContainText(
+        'The answer of the server did not arrive here, or the app cannot read it.'
+    )
+    await expect(alert).toContainText('Look at your list of app passwords, and revoke it there')
+    await form.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(appPasswords(page)).toHaveCount(1)
+    await appPasswords(page).getByLabel('Revoke Unseen').click()
+    await page.getByTestId('app-password-revoke').click()
+    await expect(appPasswords(page)).toHaveCount(0)
+})
+
 test('the limit of app passwords has a text', async ({ page, newMember }) => {
     await openSecurity(page, await newMember())
     await page.route('**/api/auth/app-passwords', route =>
