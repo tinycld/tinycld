@@ -1,12 +1,20 @@
-import { LoadingState } from '@tinycld/core/client/components/LoadingState'
-import { PressableLink } from '@tinycld/core/client/components/PressableLink'
-import { usePackageGate } from '@tinycld/core/client/internal/lib/closed-packages'
+import { TermsGate } from '@tinycld/core/client/internal/components/package-terms/TermsGate'
+import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
+import { ClosedApp, WayOut } from '@tinycld/core/client/internal/components/workspace/ClosedApp'
+import {
+    type PackageGate as PackageGateState,
+    usePackageGate,
+} from '@tinycld/core/client/internal/lib/closed-packages'
+import {
+    retryMissingTerms,
+    useTermsFacts,
+} from '@tinycld/core/client/internal/lib/terms/use-package-terms'
 import { activePackageFromPathname, appHref } from '@tinycld/core/client/lib/org-routes'
 import { urlFromState } from '@tinycld/core/client/lib/url-from-state'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
-import { type Href, Navigator } from 'one'
+import { Navigator } from 'one'
 import type { ReactNode } from 'react'
-import { Text, View } from 'react-native'
+import { View } from 'react-native'
 
 interface PackageGateProps {
     /** Null for a page of the app itself, which is always open. */
@@ -17,17 +25,15 @@ interface PackageGateProps {
 /** Mounts something of a package only while the package may show. Otherwise it says why it does not. */
 export function PackageGate({ name, children }: PackageGateProps) {
     const gate = usePackageGate(name)
-    const isHidden = gate === 'hidden'
-    // No package has the gate `terms` yet, and it has no screen
-    const isLoading = gate !== 'open' && !isHidden
+    const isClosed = gate === 'hidden' || gate === 'terms'
     return (
         <>
             {/* The owner can close the page that the user reads. The region is there before its text, because a screen
                 reader can miss one that comes with the text. */}
-            <View accessibilityLiveRegion="polite" className={isHidden ? 'flex-1' : ''}>
-                <TurnedOffApp isVisible={isHidden} />
+            <View accessibilityLiveRegion="polite" className={isClosed ? 'flex-1' : ''}>
+                <ClosedReason name={name} gate={gate} />
             </View>
-            {isLoading ? <LoadingState /> : null}
+            {name !== null && gate === 'loading' ? <UnknownApp name={name} /> : null}
             {gate === 'open' ? children : null}
         </>
     )
@@ -42,16 +48,27 @@ export function PageGate({ children }: { children: ReactNode }) {
     return <PackageGate name={name}>{children}</PackageGate>
 }
 
-function TurnedOffApp({ isVisible }: { isVisible: boolean }) {
-    if (!isVisible) return null
+function ClosedReason({ name, gate }: { name: string | null; gate: PackageGateState }) {
+    if (name === null) return null
+    if (gate === 'terms') return <TermsGate name={name} />
+    if (gate !== 'hidden') return null
     return (
-        <View testID="app-turned-off" className="flex-1 items-center justify-center p-5">
-            <Text accessibilityRole="header" className="pb-2 text-lg text-muted-foreground">
-                This app is turned off.
-            </Text>
-            <WayOut label="Go to the start page" href={appHref('')} />
+        <ClosedApp testID="app-turned-off" text="This app is turned off.">
             <AppsLink />
-        </View>
+        </ClosedApp>
+    )
+}
+
+/** The hidden apps have a limit of time and the terms have none, so only a read of the terms can fail here. */
+function UnknownApp({ name }: { name: string }) {
+    const { failed } = useTermsFacts()
+    return (
+        <LoadingOrFailure
+            testID="app-failure"
+            what="page"
+            isError={failed.has(name)}
+            onRetry={retryMissingTerms}
+        />
     )
 }
 
@@ -60,12 +77,4 @@ function AppsLink() {
     const { isOwner } = useCurrentRole()
     if (!isOwner) return null
     return <WayOut label="Choose the apps that show" href={appHref('settings/apps')} />
-}
-
-function WayOut({ label, href }: { label: string; href: Href }) {
-    return (
-        <PressableLink href={href} className="min-h-11 justify-center rounded-md px-3">
-            <Text className="text-base font-semibold text-link">{label}</Text>
-        </PressableLink>
-    )
 }

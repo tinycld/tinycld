@@ -143,8 +143,8 @@ test('a session whose key store fails starts when the store answers again', asyn
     const session = open(first.url, keyStore)
     const failed = session.auth
     await untilPasses(() => expect(session.problem).toBe('storage'))
-    // The second attempt fails too
-    await untilPasses(() => expect(session.auth).not.toBe(failed))
+    // Two attempts failed, each with an `Auth` of its own
+    expect(session.auth).not.toBe(failed)
     const second = session.auth
     await expect(second.start()).rejects.toThrow('the device is locked')
     const lines = logged.mock.calls.filter(([context]) => context === '[core.session.storage]')
@@ -158,6 +158,37 @@ test('a session whose key store fails starts when the store answers again', asyn
     isLocked = false
     await untilPasses(() => expect(session.auth.user?.email).toBe(EMAIL))
     expect(session.auth).not.toBe(second)
+    expect(session.problem).toBeNull()
+})
+
+// The app shows the sign-in form for the problem `storage`. A busy phone can need more than the 10 s of Ferrobase for a
+// read, and the user is still signed in.
+test('one failed read of the key store is no problem to show', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    const storage = memoryStorage()
+    await open(first.url, storage).auth.signIn(EMAIL, PASSWORD)
+
+    let reads = 0
+    let release = () => {}
+    const held = new Promise<void>(resolve => {
+        release = resolve
+    })
+    const session = open(first.url, {
+        get: async key => {
+            reads += 1
+            if (reads === 1) throw new Error('no answer in time')
+            await held
+            return storage.get(key)
+        },
+        set: storage.set,
+    })
+    await untilPasses(() => expect(reads).toBe(2))
+    expect(logged).toHaveBeenCalled()
+    expect(session.auth.state).toBe('unknown')
+    expect(session.problem).toBeNull()
+    release()
+    await untilPasses(() => expect(session.auth.state).toBe('signedIn'))
     expect(session.problem).toBeNull()
 })
 

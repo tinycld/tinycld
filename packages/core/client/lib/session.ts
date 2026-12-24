@@ -35,7 +35,10 @@ export interface Session {
      * `subscribeSession` listener.
      */
     readonly auth: Auth
-    /** Null while the first attempt runs, and when the server told who the user is (also: nobody). */
+    /**
+     * Null while the first attempt runs, after only one failure of the key store, and when the server told who the user
+     * is (also: nobody).
+     */
     readonly problem: SessionProblem | null
     /**
      * Runs a step that can end in a sign-in: a password, a second factor, a provider, an invite, the first setup. Each
@@ -147,6 +150,8 @@ function startSession(
 ): Session {
     let { auth, retire } = first
     let problem: SessionProblem | null = null
+    /** Of the last attempt. `problem` is the one that the app shows. */
+    let failure: SessionProblem | null = null
     let loggedCode: string | null = null
     let isClosed = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -168,10 +173,14 @@ function startSession(
     async function start(count: number): Promise<void> {
         const found = await attempt()
         if (isClosed || auth.state !== 'unknown') return
-        const isNew = found !== problem
-        problem = found
+        const isRepeated = found === failure
+        failure = found
         retryLater(count)
-        if (isNew) onChange({ auth, retire })
+        // The sign-in form shows for `storage`. A busy phone can read its key store too late for Ferrobase one time, and
+        // its user must not get the form. A store that is lost fails again.
+        if (found === problem || (found === 'storage' && !isRepeated)) return
+        problem = found
+        onChange({ auth, retire })
     }
 
     function retryLater(count: number): void {
@@ -185,7 +194,7 @@ function startSession(
             retryLater(count)
             return
         }
-        if (problem === 'storage') {
+        if (failure === 'storage') {
             // An `Auth` keeps the failure of its first read, and gives it again at each start
             retire()
             const next = authOf(url, writes)
