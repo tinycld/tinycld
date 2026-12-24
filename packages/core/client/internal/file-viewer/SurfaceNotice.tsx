@@ -8,10 +8,6 @@ export const IMAGES_MISSING = 'Some images are not shown.'
 
 export const DOCUMENT_FAILED = 'The document could not be shown.'
 
-/** The toolbar of the viewer has the download. */
-export const DOCUMENT_SILENT =
-    'This document cannot be shown here. Download it, or open it in a browser.'
-
 interface SurfaceNoticeProps {
     text: string
     isVisible: boolean

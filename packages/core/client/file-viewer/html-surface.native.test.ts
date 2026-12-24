@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { HtmlSurface } from '@tinycld/core/client/file-viewer/HtmlSurface.native'
 import { canPrintHtml, printHtml } from '@tinycld/core/client/lib/print/print-html.native'
 import { useServersStore } from '@tinycld/core/client/lib/servers'
@@ -18,7 +18,7 @@ interface WebViewProps {
     onOpenWindow: (event: { nativeEvent: { targetUrl: string } }) => void
     onMessage: (event: { nativeEvent: { url: string; data: string } }) => void
     onLoadStart: (event: { nativeEvent: { url: string } }) => void
-    onLoadEnd: () => void
+    onLoadEnd?: () => void
     onShouldStartLoadWithRequest: (request: { url: string }) => boolean
     onContentProcessDidTerminate: () => void
     onRenderProcessGone: () => void
@@ -38,17 +38,18 @@ vi.mock('react-native-webview', async () => {
     }
 })
 vi.mock('react-native', async () => {
-    const { createElement } = await import('react')
-    const part = ({ children }: { children?: React.ReactNode }) =>
-        createElement('div', null, children)
-    return { Linking: { openURL: device.openURL }, Platform: { OS: 'ios' }, Text: part, View: part }
+    const web = await import('../../../../tests/react-native-with-class-names')
+    return { ...web, Linking: { openURL: device.openURL }, Platform: { OS: 'ios' } }
 })
+vi.mock('react-native-svg', () => ({ Svg: 'svg' }))
 vi.mock('one', () => ({ One: { Storage: localStorage } }))
 
 const shown = () => device.views.at(-1) as WebViewProps
 const send = (data: string, url = 'about:blank') =>
     act(() => shown().onMessage({ nativeEvent: { url, data } }))
 const keyOf = (page: string) => /<script nonce="([^"]*)"/.exec(page)?.[1]
+/** On Android, where the document is a text in the shell. */
+const keyInFrame = () => /&lt;script nonce=&quot;([^&]*)&quot;/.exec(shown().source.html)?.[1]
 const message = (value: object, url?: string) => {
     const key = keyOf(shown().source.html)
     send(JSON.stringify({ source: 'tinycld-html-surface', key, ...value }), url)
@@ -109,7 +110,7 @@ it('has the document in a frame on Android, and takes its messages', () => {
     const { html } = shown().source
     expect(html).toContain('<iframe sandbox="allow-scripts" srcdoc="')
     expect(html).not.toContain('<p>x</p>')
-    const key = /&lt;script nonce=&quot;([^&]*)&quot;/.exec(html)?.[1]
+    const key = keyInFrame()
     message({ type: 'height', height: 420, key }, 'null')
     expect(shown().style.height).toBe(420)
     // The nonce of the relay is not that of the document
@@ -133,7 +134,7 @@ it('does not load the document again for a new name', () => {
 
 const SILENT = 'This document cannot be shown here. Download it, or open it in a browser.'
 const endLoad = async () => {
-    act(() => shown().onLoadEnd())
+    act(() => shown().onLoadEnd?.())
     await act(() => vi.advanceTimersByTimeAsync(3000))
 }
 function useClock() {
@@ -145,32 +146,85 @@ it('shows a sentence on Android when the load ended and the document said nothin
     useAndroid()
     useClock()
     const { container, rerender } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
-    act(() => shown().onLoadEnd())
+    act(() => shown().onLoadEnd?.())
     // Only with its key: another page can speak too
     message({ type: 'height', height: 420, key: 'wrong' }, 'null')
     await act(() => vi.advanceTimersByTimeAsync(2999))
     expect(container.textContent).toBe('')
     await act(() => vi.advanceTimersByTimeAsync(1))
-    expect(container.textContent).toBe(SILENT)
+    expect(container.textContent).toContain(SILENT)
     rerender(h(HtmlSurface, { html: '<p>y</p>', css: '' }))
     expect(container.textContent).toBe('')
     expect(device.mounted).toHaveBeenCalledTimes(2)
+})
+
+it('gives the document that comes next its own time, also when the end of the old load is late', async () => {
+    useAndroid()
+    useClock()
+    const { container, rerender } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    const old = shown()
+    act(() => old.onLoadEnd?.())
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    rerender(h(HtmlSurface, { html: '<p>y</p>', css: '' }))
+    expect(device.mounted).toHaveBeenCalledTimes(2)
+    act(() => old.onLoadEnd?.())
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    expect(container.textContent).toBe('')
+    await endLoad()
+    expect(container.textContent).toContain(SILENT)
+})
+
+it('gives a view that takes the place of an ended one its own time', async () => {
+    useAndroid()
+    useClock()
+    const { container } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    act(() => shown().onLoadEnd?.())
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    act(() => shown().onRenderProcessGone())
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    expect(container.textContent).toBe('')
+    expect(device.mounted).toHaveBeenCalledTimes(2)
+})
+
+it('shows the sentence when a document spoke, its process ended, and the new view says nothing', async () => {
+    useAndroid()
+    useClock()
+    const { container } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    message({ type: 'height', height: 420, key: keyInFrame() }, 'null')
+    act(() => shown().onLoadEnd?.())
+    act(() => shown().onRenderProcessGone())
+    await endLoad()
+    expect(container.textContent).toContain(SILENT)
+})
+
+it('loads the document again when the user asks for it below the sentence', async () => {
+    useAndroid()
+    useClock()
+    const { container, getByRole } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    await endLoad()
+    fireEvent.click(getByRole('button', { name: 'Try again' }))
+    expect(container.textContent).toBe('')
+    expect(device.mounted).toHaveBeenCalledTimes(2)
+    message({ type: 'height', height: 420, key: keyInFrame() }, 'null')
+    await endLoad()
+    expect(container.textContent).toBe('')
+    expect(shown().style.height).toBe(420)
 })
 
 it('keeps a document on Android that told its height, before or after the end of the load', async () => {
     useAndroid()
     useClock()
     const { container } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
-    const key = /&lt;script nonce=&quot;([^&]*)&quot;/.exec(shown().source.html)?.[1]
-    act(() => shown().onLoadEnd())
-    message({ type: 'height', height: 420, key }, 'null')
+    act(() => shown().onLoadEnd?.())
+    message({ type: 'height', height: 420, key: keyInFrame() }, 'null')
     await act(() => vi.advanceTimersByTimeAsync(3000))
     await endLoad()
     expect(container.textContent).toBe('')
     expect(shown().style.height).toBe(420)
 })
 
-it('keeps a document on iOS that said nothing, because it needs no frame', async () => {
+// The script can fail there too. The document is then cut with dead links, as on web: see `CONVERSION.md`.
+it('has no sentence yet on iOS for a document that said nothing', async () => {
     useClock()
     const { container } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
     await endLoad()

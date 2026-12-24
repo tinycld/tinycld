@@ -665,7 +665,7 @@ After the run, undo the changes for the run.
 
 **A text dump breaks TalkBack in the web view.** After `uiautomator dump` in the same start of the app, TalkBack stops before the document or on it, and does not go past it. With no dump, it goes through. This was the same with the name on the web view (`accessibilityLabel`) and with the name in the `title` of the frame, with a new start for each case. With the `title`, no part of the tree had the name. So the name stays on the web view.
 
-**When the frame cannot work.** The text of the document is only in the `srcdoc` of the frame, so with no frame there is no document. The rule for all cases: on Android, the document must tell its height with its key, in the 3 s after the end of the load. If not, the sentence of step 14 is in its place.
+**When the frame cannot work.** The text of the document is only in the `srcdoc` of the frame, so with no frame there is no document. The rule for all cases: on Android, each view must hear the height from its own document, with the key, by 3 s after the end of its load. If not, the sentence of step 14 is in its place, with **Try again**, which makes a new view. Each new document and each ended process gives a new view with its own time, so a view cannot remove the next one.
 
 | Case | What the user sees |
 |---|---|
@@ -673,7 +673,7 @@ After the run, undo the changes for the run.
 | The script of the page around the frame does not run | The document, 120 points high and with dead links, then the sentence |
 | `html-surface.js` does not come (offline, an error of the server, `ferrobase dev`), or the web view is too old for it (before version 80) | The same |
 | The server does not end its answer for `html-surface.js` | An empty place until the web view stops the request, then the sentence |
-| The process of the web view ends | The document again. After the third time, "The document could not be shown." |
+| The process of the web view ends | The document again, or the sentence when it says nothing this time. After the third time, "The document could not be shown." |
 
 In the second and third case, the document is in its frame, so it cannot load an address in the time before the sentence. From the source of the library and not measured on a device: `onLoadEnd` comes at the end of the load of the page with its frame, and also after an error.
 
