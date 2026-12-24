@@ -1,6 +1,8 @@
 import {
+    endLandingMove,
     forgetLandingStep,
     hasLandingStep,
+    isOnTheWay,
     noteLandingStep,
 } from '@tinycld/core/client/internal/lib/landing-step'
 import { getResolvedAddress, probeServer } from '@tinycld/core/client/lib/server-address'
@@ -70,23 +72,34 @@ export function useLandingRedirect(from: string, href: Href | null): void {
     const target = href === null ? null : JSON.stringify(href)
     useEffect(() => {
         if (pathname !== from || target === null) return
-        // One has the path of a move before its page is on the screen
-        const isHere = () => (readCommittedUrl()?.pathname ?? pathname) === from
-        return sendOn(from, JSON.parse(target) as Href, { isHere, isLeaving })
+        const readPath = () => readCommittedUrl()?.pathname ?? pathname
+        return sendOn(from, JSON.parse(target) as Href, { readPath, isLeaving })
     }, [target, pathname, from, readCommittedUrl, isLeaving])
 }
 
 interface UserReaders {
-    /** The user is on the landing page, and no move away from it is on its way to the screen. */
-    isHere: () => boolean
+    /** One has the path of a move before its page is on the screen. */
+    readPath: () => string
     isLeaving: () => boolean
+}
+
+/** Notes the move until the router has the full path, or another one. The landing page is gone before that. */
+function noteMove(from: string, to: string, readPath: () => string): void {
+    noteLandingStep(from, to)
+    const stop = router.subscribe(() => {
+        const path = readPath()
+        if (path === from || isOnTheWay(path, to)) return
+        endLandingMove(to)
+        stop()
+    })
 }
 
 /**
  * `router.replace` waits for the file of the page and then moves the user, also one who went to another page in that
  * time. So the file comes first here, and the move has no wait. It gives the function that stops all of it.
  */
-function sendOn(from: string, href: Href, { isHere, isLeaving }: UserReaders): () => void {
+function sendOn(from: string, href: Href, { readPath, isLeaving }: UserReaders): () => void {
+    const isHere = () => readPath() === from
     const address = Link.resolveHref(href)
     let isStopped = false
     let pause: ReturnType<typeof setTimeout> | undefined
@@ -108,7 +121,7 @@ function sendOn(from: string, href: Href, { isHere, isLeaving }: UserReaders): (
             })
         )
     const move = () => {
-        noteLandingStep(from, pathOf(address))
+        noteMove(from, pathOf(address), readPath)
         router.replace(href)
         watchForReturn()
     }

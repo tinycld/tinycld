@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook } from '@testing-library/react'
-import { isLandingStep } from '@tinycld/core/client/internal/lib/landing-step'
+import { isLandingStep, landingPathOf } from '@tinycld/core/client/internal/lib/landing-step'
 import { useLandingRedirect } from '@tinycld/core/client/lib/landing-redirect'
 import type { Href } from 'one'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -67,6 +67,11 @@ const IS_DOWN = async () => {
 /** What a request to the server gives. */
 const server = vi.fn<() => Promise<Response>>()
 
+function tell(path: string) {
+    h.pathname = path
+    for (const listener of h.listeners) listener({ routes: [{ name: path }] })
+}
+
 beforeEach(() => {
     vi.useFakeTimers()
     vi.stubGlobal('location', { replace: openDocument, origin: 'http://localhost' })
@@ -81,6 +86,9 @@ afterEach(() => {
     cleanup()
     // Nothing goes on after the landing page went away
     expect(vi.getTimerCount()).toBe(0)
+    // A user on another page ends the note of each move
+    tell('/elsewhere')
+    expect(h.listeners.size).toBe(0)
     vi.useRealTimers()
     vi.unstubAllGlobals()
 })
@@ -357,6 +365,26 @@ it('says that the move is of the app, only from the move until the next visit', 
     h.pathname = '/gizmos'
     rerender({ target: null })
     expect(isStep()).toBe(false)
+})
+
+it('knows the end of its move while the router has only a part of the path', () => {
+    land('/widgets/one/home' as Href)
+    // The router tells the new state before it has it
+    tell('/gizmos')
+    tell('/widgets')
+    expect(landingPathOf('/widgets')).toBe('/widgets/one/home')
+    expect(landingPathOf('/cogs')).toBe('/cogs')
+    tell('/widgets/one/home')
+    expect(landingPathOf('/widgets')).toBe('/widgets')
+    expect(h.listeners.size).toBe(0)
+})
+
+it('ends the note of its move when the user goes to another page', () => {
+    land('/widgets/one/home' as Href)
+    tell('/widgets')
+    tell('/cogs')
+    expect(landingPathOf('/widgets')).toBe('/widgets')
+    expect(h.listeners.size).toBe(0)
 })
 
 it('does not change a move that is on its way when a new target comes', () => {

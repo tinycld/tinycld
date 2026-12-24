@@ -1,4 +1,6 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { HelpDrawer } from '@tinycld/core/client/internal/components/help/HelpDrawer'
+import { HelpSearchPalette } from '@tinycld/core/client/internal/components/help/HelpSearchPalette'
 import { MobileTabBar } from '@tinycld/core/client/internal/components/workspace/MobileTabBar'
 import { MoreDrawer } from '@tinycld/core/client/internal/components/workspace/MoreDrawer'
 import { PackageRail } from '@tinycld/core/client/internal/components/workspace/PackageRail'
@@ -50,6 +52,8 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
                 </View>
                 <MobileTabBar isVisible={isMobile} />
             </View>
+            <HelpDrawer />
+            <HelpSearchPalette />
         </View>
     )
 }

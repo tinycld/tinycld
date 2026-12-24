@@ -43,6 +43,8 @@ export interface AvatarProps {
 
 export interface AvatarCircleProps extends AvatarProps {
     picture?: AvatarPicture
+    /** What is behind the picture. `neutral` is for a logo, which can be transparent: the color stays behind its initials. */
+    ground?: 'color' | 'neutral'
 }
 
 /**
@@ -90,10 +92,20 @@ const RINGS = {
     card: { width: 2, className: 'border-2 border-card' },
 } as const
 
+interface Fill {
+    className: string
+    style: { backgroundColor: string } | null
+}
+
+/** The surface of the frame in `CropEditor`, so that a logo looks the same there. */
+const NEUTRAL_FILL: Fill = { className: 'bg-surface-secondary', style: null }
+const NO_FILL: Fill = { className: '', style: null }
+
 /** The circle for a picture that the caller has, such as a logo or a file that is not saved yet. It reads no data. */
 export function AvatarCircle({
     user,
     picture,
+    ground = 'color',
     size = 40,
     palette = 'solid',
     color,
@@ -106,7 +118,12 @@ export function AvatarCircle({
     const { id, name, email, avatar_color, avatar_emoji } = user
     const isSoft = palette === 'soft'
     const colorName = avatarColor(id || email || name, avatar_color)
-    const background = color ? '' : (isSoft ? SOFT : AVATAR_COLOR_CLASS)[colorName]
+    const colorFill = {
+        className: color ? '' : (isSoft ? SOFT : AVATAR_COLOR_CLASS)[colorName],
+        style: color ? { backgroundColor: color } : null,
+    }
+    const isNeutral = ground === 'neutral' && picture !== undefined
+    const fill = isNeutral ? NEUTRAL_FILL : colorFill
     const isSoftText = isSoft && !color
     const textColor = isSoft && color ? readableForegroundFor(color) : undefined
 
@@ -117,16 +134,22 @@ export function AvatarCircle({
             accessible
             accessibilityRole="image"
             accessibilityLabel={accessibilityLabel || name || email || 'Avatar'}
-            className={`items-center justify-center overflow-hidden ${background} ${RINGS[ring].className}`}
+            className={`items-center justify-center overflow-hidden ${fill.className} ${RINGS[ring].className}`}
             style={{
                 width: size,
                 height: size,
                 borderRadius: shape === 'circle' ? size / 2 : size * 0.32,
                 opacity: dimmed ? 0.55 : 1,
-                ...(color ? { backgroundColor: color } : null),
+                ...fill.style,
             }}
         >
-            <Picture picture={picture} size={size} ringWidth={RINGS[ring].width} testID={testID}>
+            <Picture
+                picture={picture}
+                size={size}
+                ringWidth={RINGS[ring].width}
+                fallbackFill={isNeutral ? colorFill : NO_FILL}
+                testID={testID}
+            >
                 <Letters
                     emoji={avatar_emoji}
                     initials={resolveInitials(name, email)}
@@ -143,12 +166,14 @@ interface PictureProps {
     picture: AvatarPicture | undefined
     size: number
     ringWidth: number
+    /** Behind the children when the picture does not load. */
+    fallbackFill: Fill
     testID: string | undefined
     /** What shows when there is no picture. */
     children: ReactNode
 }
 
-function Picture({ picture, size, ringWidth, testID, children }: PictureProps) {
+function Picture({ picture, size, ringWidth, fallbackFill, testID, children }: PictureProps) {
     if (picture === undefined) return children
     const { width, height, translateX, translateY } = cropToTransform(
         picture.crop ?? DEFAULT_CROP,
@@ -157,8 +182,14 @@ function Picture({ picture, size, ringWidth, testID, children }: PictureProps) {
     // The box can be larger than the circle, and the letters must be in the part that shows
     const fallback = (
         <View
-            className="absolute items-center justify-center"
-            style={{ left: -translateX, top: -translateY, width: size, height: size }}
+            className={`absolute items-center justify-center ${fallbackFill.className}`}
+            style={{
+                left: -translateX,
+                top: -translateY,
+                width: size,
+                height: size,
+                ...fallbackFill.style,
+            }}
         >
             {children}
         </View>

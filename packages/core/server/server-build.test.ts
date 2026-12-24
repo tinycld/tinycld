@@ -18,10 +18,14 @@ beforeEach(() => {
 
 afterEach(() => rmSync(directory, { recursive: true, force: true }))
 
+/** All waiters fail at the same time, so each needs its check before the first one ends. */
+const expectEachToFail = (waiters: Promise<string>[], message: string) =>
+    Promise.all(waiters.map(waiter => expect(waiter).rejects.toThrow(message)))
+
 describe('the shared build of the server tests', () => {
     test('a build that fails fails each waiter with its output, and no second build starts', async () => {
         const waiters = [1, 2, 3].map(() => serverBuild(directory, binary))
-        for (const waiter of waiters) await expect(waiter).rejects.toThrow('the build broke')
+        await expectEachToFail(waiters, 'the build broke')
         await expect(serverBuild(directory, binary)).rejects.toThrow('the build broke')
         expect(readFileSync(runs, 'utf8')).toBe('run\n')
     })
@@ -30,7 +34,7 @@ describe('the shared build of the server tests', () => {
     test('a build whose result cannot be published fails each waiter', async () => {
         writeFileSync(binary, '#!/bin/sh\nexit 0\n')
         const waiters = [1, 2].map(() => serverBuild(directory, binary))
-        for (const waiter of waiters) await expect(waiter).rejects.toThrow('ENOENT')
+        await expectEachToFail(waiters, 'ENOENT')
     })
 
     test('a waiter fails when the process of the build ended with no result', async () => {
