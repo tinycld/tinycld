@@ -1,6 +1,7 @@
 import {
     applyUpdate,
     checkAfterStale,
+    checkUpdates,
     connectUpdates,
     disconnectUpdates,
     setUpdatesLog,
@@ -10,6 +11,7 @@ import {
     updateState,
     watchForeground,
 } from '@ferrobase/client/updates'
+import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { hostOf } from '@tinycld/core/client/internal/lib/server-origin'
 import { startStaleRecovery } from '@tinycld/core/client/internal/lib/stale-recovery'
 import { useUpdateStateStore } from '@tinycld/core/client/internal/lib/stores/update-state-store'
@@ -45,6 +47,24 @@ function logFailure(error: unknown): void {
 
 /** Starts the update that is ready. The app begins again, so what a form has and did not save is lost. */
 export const restartIntoUpdate = applyUpdate
+
+/**
+ * Loads the app again with the build that the server has now, when the user asks for it. The check can start the update
+ * itself. With no new version the app does not start again: it would have the same version after it.
+ */
+export async function loadAppAgain(): Promise<void> {
+    try {
+        const state = await checkUpdates()
+        if (state.status === 'staged') return await applyUpdate()
+    } catch (error) {
+        logFailure(error)
+    }
+    showErrorNotice({
+        title: 'The new version is not here yet',
+        body: 'Wait a few minutes, then try again.',
+        operation: CONTEXT,
+    })
+}
 
 let recovery: ReturnType<typeof startStaleRecovery> | null = null
 
