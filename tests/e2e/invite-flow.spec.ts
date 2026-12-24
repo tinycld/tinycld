@@ -1,6 +1,7 @@
 // An invite from the form of a manager to the first sign-in with the new password. `invite-links.spec.ts` covers the page of
 // a link, and `org-invite-mail.test.ts` the mail: a spec cannot read a mail of the server (G27).
 import type { Browser, Page } from '@playwright/test'
+import { loseAnswerOf } from './changed-answers'
 import { acceptInvite, newMemberOf } from './harness/accounts'
 import { withSettings } from './harness/operator-settings'
 import { reactStatesWith, readableStores, recordPage } from './harness/readable'
@@ -372,6 +373,101 @@ test('an invite whose answer nobody saw is in the list, with a way to a new link
     await row(page, user).click()
     await button(page, 'Make a new link').click()
     await expect(page.getByTestId('invite-link-url')).toBeVisible()
+})
+
+const INVITES = '**/api/auth/admin/users'
+const STATES = '**/api/auth/admin/users?*'
+
+/** The bodies of the requests that make an invite or a new link. A body with `sendMail` sends a mail. */
+function watchInvites(page: Page) {
+    const sent: { id?: string; sendMail?: boolean }[] = []
+    page.on('request', request => {
+        const { pathname } = new URL(request.url())
+        const isInvite = /^\/api\/auth\/admin\/users(\/[^/]+\/invite)?$/.test(pathname)
+        if (isInvite && request.method() === 'POST') sent.push(request.postDataJSON() ?? {})
+    })
+    return sent
+}
+
+async function fillInvite(page: Page, { name, email }: InvitedUser) {
+    await page.getByTestId('members-invite').click()
+    await page.getByTestId('invite-name').fill(name)
+    await page.getByTestId('invite-email').fill(email)
+}
+
+test('after a lost answer, the manager sees that the invite is made, and can make a new link', async ({
+    page,
+}) => {
+    const sent = watchInvites(page)
+    await loseAnswerOf(page, '/api/auth/admin/users')
+    await login(page)
+    await openMembers(page)
+    const user = newInvitedUser('Unanswered')
+    await fillInvite(page, user)
+    await page.getByTestId('invite-send').click()
+    await expect(dialog(page, 'Invite link')).toBeVisible()
+    await expect(status(page)).toContainText(`The invite for ${user.name} is made`)
+    await expect(status(page)).toContainText('The link in the mail then stops.')
+    expect(sent).toHaveLength(1)
+
+    await button(page, 'Make a new link').click()
+    await expect(page.getByTestId('invite-link-url')).toBeVisible()
+    // The manager did not ask for a second mail
+    expect(sent.filter(({ sendMail }) => sendMail)).toHaveLength(1)
+    await button(page, 'Done').click()
+    await expect(row(page, user)).toHaveCount(1)
+    await expect(row(page, user)).toContainText('Invited')
+})
+
+test('when nobody knows if the invite is made, a second press makes no second person', async ({
+    page,
+}) => {
+    const sent = watchInvites(page)
+    let isLost = false
+    await page.route(STATES, route => (isLost ? route.abort() : route.fallback()))
+    await page.route(INVITES, async route => {
+        if (!isLost) return route.fallback()
+        await route.fetch()
+        await route.abort()
+    })
+    await login(page)
+    await openMembers(page)
+    const user = newInvitedUser('Unsure')
+    const corrected = newInvitedUser('Corrected')
+    await fillInvite(page, user)
+    isLost = true
+    await page.getByTestId('invite-send').click()
+    const form = dialog(page, 'Invite a person')
+    await expect(form.getByRole('alert')).toContainText('it is not known if the invite is made')
+
+    isLost = false
+    // The invite went to the first address, and a new text in the form does not change that
+    await page.getByTestId('invite-email').fill(corrected.email)
+    await expect(page.getByTestId('invite-send')).toBeEnabled()
+    await page.getByTestId('invite-send').click()
+    await expect(status(page)).toContainText(`The invite for ${user.name} is made`)
+    await expect(status(page)).toContainText(user.email)
+    expect(new Set(sent.map(({ id }) => id)).size).toBe(1)
+    await button(page, 'Done').click()
+    await expect(row(page, user)).toHaveCount(1)
+    await expect(row(page, corrected)).toHaveCount(0)
+})
+
+test('an invite that did not reach the server goes out with the next press', async ({ page }) => {
+    let isLost = true
+    await page.route(INVITES, route => (isLost ? route.abort() : route.fallback()))
+    await login(page)
+    await openMembers(page)
+    const user = newInvitedUser('Unsent')
+    await fillInvite(page, user)
+    await page.getByTestId('invite-send').click()
+    const form = dialog(page, 'Invite a person')
+    await expect(form.getByRole('alert')).toContainText('was not made a moment ago')
+    isLost = false
+    await page.getByTestId('invite-send').click()
+    await expect(page.getByTestId('invite-link-url')).toBeVisible()
+    await button(page, 'Done').click()
+    await expect(row(page, user)).toHaveCount(1)
 })
 
 test('an admin gives only the roles below its own', async ({ page, newMember }) => {

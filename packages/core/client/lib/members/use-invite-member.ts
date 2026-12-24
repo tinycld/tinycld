@@ -1,12 +1,16 @@
 import { newId } from '@ferrobase/client'
+import { isAnswerLost } from '@tinycld/core/client/internal/lib/answer-lost'
 import { useInviteStep } from '@tinycld/core/client/internal/lib/members/invite-steps'
 import { linkOf, type MemberLink } from '@tinycld/core/client/internal/lib/members/member-steps'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
+import { SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
+import { isSessionEnd } from '@tinycld/core/client/lib/errors'
 import {
     type InviteValues,
     inviteSchema,
     needsSeat,
 } from '@tinycld/core/client/lib/members/invite-schema'
+import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
 import type { RadioOption } from '@tinycld/core/client/ui/form'
@@ -20,8 +24,10 @@ export interface InvitedPerson {
 }
 
 export interface NewInvite {
+    /** As the server has it: after a lost answer, the form can have another text. */
     person: InvitedPerson
-    link: MemberLink
+    /** Null when the answer with the link got lost: `InviteLinkPanel` then offers a new one. */
+    link: MemberLink | null
 }
 
 const REFUSALS = {
@@ -29,6 +35,33 @@ const REFUSALS = {
         text: 'A person in the organization has this email already. If the invite is still open, open the person in the list to make a new link.',
         field: 'email',
     },
+}
+
+const NOT_MADE =
+    'The server did not answer, and the invite was not made a moment ago. Choose Invite again: the person gets only one invite.'
+const NOT_KNOWN =
+    'The server did not answer, so it is not known if the invite is made. Choose Invite again: the person gets only one invite.'
+
+const isConflict = (error: unknown) => error instanceof SignInError && error.code === 'conflict'
+
+// An id starts with its time, in 10 characters
+const beforeId = (id: string) => `${id.slice(0, 10)}${'0'.repeat(16)}`
+
+/** Asks the server for the invite with this id, after an answer that got lost. Null when the server does not have it. */
+function useFindInvite() {
+    const accountStep = useAccountStep()
+    return async (id: string): Promise<NewInvite | null> => {
+        try {
+            // The ids are in order, so the page starts with the persons of that millisecond
+            const { users } = await accountStep(auth => auth.admin.users({ after: beforeId(id) }))
+            const found = users.find(user => user.id === id)
+            if (!found) return null
+            return { person: { id, name: found.name, email: found.email ?? '' }, link: null }
+        } catch (error) {
+            if (isSessionEnd(error)) throw error
+            throw new SignInError('offline', { text: NOT_KNOWN })
+        }
+    }
 }
 
 function optionsFor(role: string | null, isAtLimit: boolean): RadioOption[] {
@@ -66,28 +99,48 @@ export function useInviteMember({ isAtLimit, onInvited }: InviteMemberOptions) {
     const { role } = useCurrentRole()
     const { available: canSend } = useWritesAvailable()
     const inviteStep = useInviteStep(REFUSALS)
+    const findInvite = useFindInvite()
+    // One id for each try: the server refuses a second invite with the same id, and sends no second mail
+    const { isMaybeSaved, store } = useNewRecordId()
     const { control, error, isBusy, submit } = useAuthForm<InviteValues, NewInvite>({
-        schema: inviteSchema({ isAtLimit }),
+        // The invite whose answer got lost can have the last seat, and the next try must find it
+        schema: inviteSchema({ isAtLimit: isAtLimit && !isMaybeSaved }),
         defaultValues: { name: '', email: '', role: isAtLimit ? 'guest' : 'member' },
         operation: 'members.invite',
         isReusable: true,
         save: async ({ name, email, role: newRole }) => {
-            const id = newId()
+            const { id, isMaybeSaved: isRepeat } = store.getState()
+            // First, and not after a refusal: the own invite can also cause another one, such as "no seat is free"
+            const stored = isRepeat ? await findInvite(id) : null
+            if (stored) return stored
             const person = { id, email, ...(name === '' ? {} : { name }) }
-            // Owed: no mail when the manager is the demo user, with `isDemoUser` of `server/demo` (G10)
-            const { invite } = await inviteStep(auth =>
-                auth.admin.invite({ ...person, role: newRole, sendMail: true })
-            )
-            return { person: { id, name, email }, link: linkOf(invite, email) }
+            try {
+                // Owed: no mail when the manager is the demo user, with `isDemoUser` of `server/demo` (G10)
+                const { invite } = await inviteStep(auth =>
+                    auth.admin.invite({ ...person, role: newRole, sendMail: true })
+                )
+                return { person: { id, name, email }, link: linkOf(invite, email) }
+            } catch (cause) {
+                const isLost = isAnswerLost(cause)
+                if (isLost) store.setState({ id, isMaybeSaved: true })
+                // The lost request can also come between the look and this one
+                const isOwnConflict = isRepeat && isConflict(cause)
+                const made = isLost || isOwnConflict ? await findInvite(id) : null
+                if (made) return made
+                throw isLost ? new SignInError('offline', { text: NOT_MADE }) : cause
+            }
         },
-        onSaved: onInvited,
+        onSaved: made => {
+            store.setState({ id: newId(), isMaybeSaved: false })
+            onInvited(made)
+        },
     })
     return {
         control,
         /** A refusal that belongs to no field. */
         error,
         isBusy,
-        roles: optionsFor(role, isAtLimit),
+        roles: optionsFor(role, isAtLimit && !isMaybeSaved),
         // The button disables itself; this also stops the Enter key
         send: () => {
             if (canSend) submit()

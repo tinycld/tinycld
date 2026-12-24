@@ -16,8 +16,11 @@ import { Text, View } from 'react-native'
 
 interface InviteLinkPanelProps {
     person: InvitedPerson
-    /** The link that the server just gave (`onInvited` of `useInviteMember`). Without it, the user can make a new one. */
-    link?: MemberLink
+    /**
+     * The link that the server just gave (`onInvited` of `useInviteMember`), or null when its answer got lost. Without it,
+     * the user can make a new one.
+     */
+    link?: MemberLink | null
     /** How many times a change of the account ended the links that were sent. Each new number takes the link away. */
     linkEnds?: number
 }
@@ -26,7 +29,7 @@ interface InviteLinkPanelProps {
 export function InviteLinkPanel({ person, link: first, linkEnds = 0 }: InviteLinkPanelProps) {
     const { link, isWithdrawn, showLink, makeLink, withdraw } = useInviteLink(
         person.id,
-        first,
+        first ?? undefined,
         linkEnds
     )
     const mailLink = useMailInviteLink(person.id)
@@ -39,6 +42,7 @@ export function InviteLinkPanel({ person, link: first, linkEnds = 0 }: InviteLin
                 name={name}
                 isWithdrawn={isWithdrawn}
                 isEnded={linkEnds > 0}
+                mailedTo={first === null ? person.email : null}
                 isVisible={link === null}
             />
             <MemberLinkBox
@@ -86,15 +90,20 @@ interface NoLinkProps {
     name: string
     isWithdrawn: boolean
     isEnded: boolean
+    /** The address of the first mail, when the answer with its link got lost. */
+    mailedTo: string | null
     isVisible: boolean
 }
 
-function noLinkText({ name, isWithdrawn, isEnded }: Omit<NoLinkProps, 'isVisible'>) {
+function noLinkText({ name, isWithdrawn, isEnded, mailedTo }: Omit<NoLinkProps, 'isVisible'>) {
     if (isWithdrawn) {
         return `The invite is withdrawn. The old link does not work. To invite ${name} again, make a new link.`
     }
     if (isEnded) {
         return `The link that was sent does not work now. To invite ${name} again, make a new link.`
+    }
+    if (mailedTo !== null) {
+        return `The invite for ${name} is made, but its link did not arrive here. The server sends the link to ${mailedTo}. To get a link here too, make a new link. The link in the mail then stops.`
     }
     return `${name} did not join yet. The app shows a link only when it is new. To invite this person again, make a new link. An older link, if there is one, stops.`
 }
