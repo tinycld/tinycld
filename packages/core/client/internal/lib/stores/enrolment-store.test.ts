@@ -11,7 +11,7 @@ import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession, type Session } from '@tinycld/core/client/lib/session'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 import { totpCode } from '../../../../../../tests/e2e/harness/totp'
 
 const PASSWORD = 'TestUser1234!'
@@ -183,6 +183,22 @@ test('a user who leaves while the code is on its way gets the notice, and nothin
     expect(useSignInNoticeStore.getState().notice).toContain('may be on already')
     expect(useEnrolmentStore.getState()).toEqual(START)
     useSignInNoticeStore.getState().clear()
+})
+
+test('a late failure during the sign-out keeps the notice, which is still true', async () => {
+    const { session, code } = await startEnrolment('user@tinycld.org')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { promise: isHeld, resolve: endSignOut } = Promise.withResolvers<void>()
+    const stopHolding = session.auth.onSignOut(() => isHeld)
+    onTestFinished(async () => {
+        endSignOut()
+        stopHolding()
+        await vi.waitFor(() => expect(session.auth.state).toBe('signedOut'))
+        useSignInNoticeStore.getState().clear()
+    })
+    await leaveWhileSending(session, code, () => Promise.reject(new TypeError('Failed to fetch')))
+    expect(session.auth.state).toBe('signingOut')
+    expect(useSignInNoticeStore.getState().notice).toContain('may be on already')
 })
 
 // The next sign-out would show it

@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo, Socket } from 'node:net'
 import { inspect } from 'node:util'
 import { FerrobaseError } from '@ferrobase/client'
+import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { type AuthUser, type LoginResult, signInStep, useAuth } from '@tinycld/core/client/lib/auth'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
@@ -187,8 +188,29 @@ test('a failure of the database of the server is not told as one of the device',
     expect(await textOf('the user cannot be deleted: disk I/O error')).toBe(
         'The server could not read or save its data. Try again later.'
     )
-    // The text of Ferrobase for a store of the device that does not answer
-    expect(await textOf('The store did not write within 10000 ms')).toContain('This device')
+})
+
+// `isOfDevice` knows the error by the start of its text. This fails when a new Ferrobase writes another text
+test('a store of the device that does not answer is told as a failure of the device', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+    setActiveServer(server.url)
+    const never = () => new Promise<never>(() => {})
+    const authWith = (hanging: object) =>
+        createAuth({
+            url: server.url,
+            storage: { ...memoryStorage(), ...hanging },
+            plainStorage: memoryStorage(),
+            storageTimeoutMs: 20,
+        })
+    const ofDevice = {
+        code: 'storage',
+        message: expect.stringContaining('This device could not save the sign-in'),
+    }
+    const read = signInStep(() => authWith({ get: never }).start())
+    await expect(read).rejects.toMatchObject(ofDevice)
+    const write = signInStep(() => authWith({ set: never }).signIn(EMAIL, PASSWORD))
+    await expect(write).rejects.toMatchObject(ofDevice)
 })
 
 test('the text of a package that refuses a delete reaches the caller, and it is no failure in the log', async () => {

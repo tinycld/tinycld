@@ -22,9 +22,11 @@ function findPersons(persons: Person[], query: string) {
 /**
  * Who can get the work of a person who leaves: anybody with an active account who is no guest. The server refuses the
  * others. The list follows the changes of the users, so a chosen person can go out of it.
+ *
+ * `isNeeded` is false until the manager gives the work away: the list has all persons of the organization.
  */
-export function useHeirs(leaverId: string) {
-    const { persons, isReady, isError, retry } = usePersons()
+export function useHeirs(leaverId: string, isNeeded: boolean) {
+    const { persons, isReady, isError, retry } = usePersons({ isEnabled: isNeeded })
     // After a failure the list can be old
     const heirs = isError ? [] : persons.filter(({ id, isGuest }) => !isGuest && id !== leaverId)
     return { heirs, isReady, isError, retry }

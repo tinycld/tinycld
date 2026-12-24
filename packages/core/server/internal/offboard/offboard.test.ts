@@ -56,6 +56,26 @@ routes.post('/find', async (request, { admin: { db } }) => {
 }, open)
 `
 
+// Ferrobase runs the hooks of a phase in the order of the package names, so this one runs before the one of core
+const ALPHA = {
+    '../alpha/manifest.ts': `
+import { defineManifest } from '@ferrobase/client/manifest'
+export default defineManifest({
+    name: 'alpha',
+    version: '1.0.0',
+    description: 'Alpha',
+    peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
+})
+`,
+    '../alpha/server/index.ts': `
+import { hooks, reject } from 'ferrobase:server'
+
+hooks.offboard(({ to }) => {
+    if (to?.role === 'guest') throw reject('alpha_saw_guest', 'The hook of alpha ran with a guest')
+})
+`,
+}
+
 let app: ScratchApp
 let server: TestServer
 let clients: ReturnType<typeof testClients>
@@ -64,7 +84,7 @@ let boss: SignedInClient
 let directory: string
 
 beforeAll(async () => {
-    app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
+    app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER, ...ALPHA })
     addPage(app)
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
     directory = mkdtempSync(join(tmpdir(), 'tinycld-offboard-'))
@@ -292,7 +312,7 @@ describe('a delete that does not end', () => {
         expect(await stateOf(leaver)).toEqual(before)
     })
 
-    test('a guest cannot get the work, and nothing changes', async () => {
+    test('a guest cannot get the work, no hook of a package runs, and nothing changes', async () => {
         const leaver = await makeLeaver()
         const heir = await clients.signIn('guest')
         const before = await stateOf(leaver)

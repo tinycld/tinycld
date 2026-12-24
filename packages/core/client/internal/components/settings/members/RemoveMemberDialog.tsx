@@ -100,7 +100,7 @@ function useRemoval(member: Member, onRemoved: () => void) {
     const { control, isBusy, setValue } = form
     const [work, heirId] = useWatch({ control, name: ['work', 'heir'] })
     const isGiving = work === 'give'
-    const heirList = useHeirs(member.id)
+    const heirList = useHeirs(member.id, isGiving)
     const heir = heirList.heirs.find(({ id }) => id === heirId)
     const isCounted = heir !== undefined && preview.isSuccess && preview.variables === heir.id
     const isReady = isFormSubmittable(useFormState({ control })) && (!isGiving || isCounted)

@@ -172,10 +172,19 @@ test('a chosen person who becomes a guest is not chosen any more', async ({
 }) => {
     const leaver = await newMember()
     const heir = await newMember('admin')
+    let reads = 0
+    page.on('websocket', socket =>
+        socket.on('framesent', ({ payload }) => {
+            if (String(payload).includes('"core.persons"')) reads += 1
+        })
+    )
     await login(page)
     await openRemoval(page, leaver.email)
     await nameField(page).fill(NAME)
+    // The list has all persons of the organization, so only the choice of an heir reads it
+    expect(reads).toBe(0)
     await page.getByTestId('work-give').click()
+    await expect.poll(() => reads).toBe(1)
     const find = page.getByRole('textbox', { name: 'Find the new owner', exact: true })
     await find.fill(heir.email)
     await page.getByTestId(`heir-${heir.email}`).click()

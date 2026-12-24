@@ -92,8 +92,10 @@ const hasCode = (error: unknown, code: string) =>
  * notice now, and the next sign-out would show it.
  */
 function afterLateFailure(error: unknown): void {
-    const isAtSignIn = currentSession()?.auth.state === 'signedOut'
-    if (!isAtSignIn || hasCode(error, 'invalid_code')) clearAnswerLost()
+    const state = currentSession()?.auth.state
+    // While the sign-out runs, the sign-in form comes, and the notice is still for it
+    const isNextSignIn = state === 'pending' || state === 'signedIn'
+    if (isNextSignIn || hasCode(error, 'invalid_code')) clearAnswerLost()
     // `secondEnrolStep` wrote that the sign-in took too long
     else if (hasCode(error, 'pending_expired')) tellAnswerLost()
 }
