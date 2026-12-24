@@ -809,6 +809,15 @@ return author ? <Avatar user={author} size={24} /> : null
 
 Server code is TypeScript. When a measured hot path is too slow, the fix is first a generic feature of Ferrobase. Rust beside core (a second package, `core-native`) is the last choice: only for a measured hot path, only for code that is not generic, and only with the owner's approval for each use. Reason: a Rust package is compiled into the server binary, so a change needs a new binary and a restart. While core has no Rust, app updates stay fast.
 
+## Kept runtimes
+
+In production, the server keeps a runtime of the server code and uses it again (rule of Ferrobase, 2026-12-23; the full contract comes). So later calls, also those of other users, share the state at module level. At the pin `6fcd7676`, this is true for guards and for `before` and `beforeCommit` hooks. Write all server code as if it is true for each call.
+
+- **Keep no value of one user, one request or one transaction at module level:** no `let currentUser`, and no `Map` that a call fills for itself. Another user can get it. Hold such a value in the function, and pass it as an argument.
+- **What you register at the load can be there,** such as the list of a registry. Each runtime makes the same list.
+- **A cache of data that a write can change needs an invalidation that works across runtimes.** There are several runtimes, and a write in one does not clear the cache of another. Compare a version that each write changes, in `kv` or in a row, or read the data again. A transaction that is taken back must not leave its values in a cache.
+- Code must also give the correct result with empty state: a new runtime starts with none.
+
 ## Go hook to TS hook
 
 Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`. `packages/core/server/internal/branding/index.ts` corrects and checks the values of a record: the work is in a pure function in `shared/`, with a unit test of its own, and the hook only calls `reject` with the code, the message and the field of its error. `packages/core/server/internal/forms/definition-hooks.ts` has a check over many rows in `beforeCommit` (one default form for each host), and gives the first of many errors in one `reject`. `packages/core/server/internal/automation/on-changes.ts` starts work that must not be lost: a `beforeCommit` hook puts a job in the transaction, and a short mark in `kv` tells it which rule made the write.
@@ -895,7 +904,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | The same, through `db.as(user)` | `null` | `user` | `server` |
 | Of a seed | `null` | `full` | `server` |
 | Of a migration | No hook runs: a migration writes by SQL | | |
-| Of `/api/auth`, such as an admin who changes the role of a user | Only `after` on `users` runs | | |
+| Of `/api/auth`, such as an admin who changes the role of a user | Only `after` on `users` runs. For a delete of a user, see "Offboard" | | |
 
 - **For "a user may not do this, and server code may", test `authority === 'user'`,** and not `user !== null`: that also stops your own function that writes through `ctx.admin.db`. Use `user` for who answers for the change, such as the actor of a log. `user` can be null when `authority` is `user`.
 - For a column that no client writes, use a field write rule, not a hook: see "Computed field".
@@ -921,7 +930,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | A write of a hook that starts hooks again | 8 levels |
 | `fetch`, timers, `mail`, `push`, `convert` in the first three kinds | Refused: `unavailable_here` |
 
-The first four are CPU time: the time in which the hook and its calls of the database use the processor. So other work on the machine does not use them up. The two limits of the clock end a hook or a transaction that waits, and a busy machine reaches them with less work. The field `limit` of the line in the server log names the limit: `record`, `commit`, `guard`, `transaction`, `hook_wall` or `db_transaction`. Above a hook limit, the write gets `hook_timeout`: nothing is saved, and the client sends the write again at most 5 times, after 1, 2, 4, 8 and 16 s. Then the write fails in the app with `hook_timeout`. So the user of a write that is always too slow waits about 31 s for the error, and the later writes wait too.
+The first four are CPU time: the time in which the hook and its calls of the database use the processor. So other work on the machine does not use them up. The two limits of the clock end a hook or a transaction that waits, and a busy machine reaches them with less work. The field `limit` of the line in the server log names the limit: `record`, `commit`, `guard`, `guard_batch`, `transaction`, `hook_wall` or `db_transaction`. Above a hook limit, the write gets `hook_timeout`: nothing is saved, and the client sends the write again at most 5 times, after 1, 2, 4, 8 and 16 s. Then the write fails in the app with `hook_timeout`. So the user of a write that is always too slow waits about 31 s for the error, and the later writes wait too.
 
 **Jobs.** A job can run more than one time, so it must be safe to repeat. A run again does not repeat a write that committed, but only while it makes the same writes in the same order. From the first write that differs, it makes that write and each later one again. Put the writes that belong together in one `db.transaction` with a key of its own, ``db.transaction(async tx => { … }, { key: `close-order-${order.id}` })``: a run again always skips it when it committed. A key has 16 to 64 characters of `[A-Za-z0-9_-]`, and each write of one job needs a different one. So put the id of the record in the key: with a constant key, a job that closes several orders skips each one after the first. Keys of two jobs do not meet. Only a job can give a key.
 
@@ -1833,8 +1842,10 @@ const share_links = collection({
         is_active: bool({ required: true }),
         expires_at: date(),
         photo: relation('photos', { required: true, onDelete: 'cascade' }),
-        // The link goes with the person: with no reader of its row, nobody could close it
-        created_by: relation('users', { required: true, onDelete: 'cascade' }),
+        // Who made the link. It never changes
+        created_by: relation('users', { required: true, onDelete: 'restrict' }),
+        // Who holds the access and can close the link. It goes to the new owner when this person leaves
+        owner: relation('users', { onDelete: 'setNull', offboard: 'reassign' }),
         // The counters of `countDownload`. The day is empty before the first download
         downloads: int({ required: true, default: 0 }),
         day_downloads: int({ required: true, default: 0 }),
@@ -1844,10 +1855,11 @@ const share_links = collection({
         { fields: ['token'], unique: true },
         { fields: ['photo'] },
         { fields: ['created_by'] },
+        { fields: ['owner'] },
     ],
     // A person who reads the row has the token, and so the role of the link. No client writes a row: it could choose a
     // token that others know
-    rules: { read: row => and(notGuest(), eq(row.created_by, user.id)) },
+    rules: { read: row => and(notGuest(), eq(row.owner, user.id)) },
 })
 ```
 
@@ -1904,6 +1916,7 @@ export const sharePhoto = rpc.define(
             is_active: true,
             photo: photo.id,
             created_by: ctx.user.id,
+            owner: ctx.user.id,
         })
         return { token }
     }
@@ -2045,12 +2058,23 @@ routes.get(
 | `X-Share-Token` with the token of the link | `X-Share-Token` with the `sessionToken` of the session |
 | `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the bytes. At the limit: 429 `download_limit` of `downloadLimitReached()` |
 
-- **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the person who made the link. In `drive` and `boards` it is the owner of the record.
-- **When the person who made the link leaves,** the access that the person gave must not stay with nobody to close it. The row in `users` stays, so with no code the link stays open to its visitors. Do this in `hooks.offboard` (see "Offboard" in "Available at this pin"): at a transfer, set `created_by` to the heir. At a delete with no transfer, delete the link.
+- **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the `owner` of the link: first the person who made it. In `drive` and `boards` it is the owner of the record.
+- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
+
+```ts
+hooks.offboard(async ({ user, to, db }) => {
+    if (to !== null) return
+    const where = { owner: { _eq: user.id }, is_active: { _eq: true } }
+    const open = await db.find('widgets/share_links', { where })
+    for (const { id } of open) await db.update('widgets/share_links', id, { is_active: false })
+    return { linksClosed: open.length }
+})
+```
+
 - **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
 - **The order in a route:** the link or the session, the limit of requests, the count of downloads, the bytes. The check of a link is a check of its shape and one indexed read. The count is not in the transaction of `allowRequest`, and `files` does not work in a transaction.
 - **The key of the limit is the token of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count. A wrong token gets the refusal of the link and never writes to `kv`. No limit applies to wrong tokens, but a token of 64 random characters cannot be guessed, so the data is safe.
-- **All visitors of a link share its limits,** until G19 gives the address of the client: 60 requests for each minute for the openings and the changes together, and 600 for the files. In the old app, the limits are for one address.
+- **All visitors of a link share its limits:** 60 requests for each minute for the openings and the changes together, and 600 for the files. In the old app, the limits are for one address. The pin has the network of a visitor, `ctx.client.network` (G19), and lane 1f adds the limit for each network. `ctx.client` can be null.
 - **Each GET of the file counts as a download,** also one with a `Range`, because the answer is always the full file until G63. HEAD does not count. A download that is cut has counted too.
 - **Interim until G63: the app on Android refuses a shared file over 8 MB.** The answer has no ranges, and a large one ends the app there. The user sees "This file is too large to download on this device. Open it on a computer."
 - **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.
@@ -2692,6 +2716,12 @@ await downloadFile(source)
 
 The pin `6fcd7676` has these, and no code of core uses them yet. The lane that needs one uses it, and moves the text to a recipe. The full text is in the `README.md` of Ferrobase, in the section that each part names.
 
+**In each clone, one time after the merge that brings this pin:**
+
+1. Do the steps for a new pin in "The version pin" of `docs/v1/workspace.md`. Delete `../data` when it comes from `b2088dee`: the new server refuses it.
+2. Run `../ferrobase/ferrobase types --app .`. Without it, the build stops, because the generated types are older than the schema.
+3. Build new native debug binaries with `node scripts/native-debug.mjs`: the pin changed the fingerprint, so an old binary does not fit. On iOS, one of `2e5c2431` fits `6fcd7676` too.
+
 ### Seats
 
 For lane 1a. "The seat rule" in the README. The app decides if a user may take a seat, in one hook. The numbers and the write are in one transaction, so two invites at the same time cannot take the last seat together:
@@ -2724,7 +2754,7 @@ registries.provide('ferrobase.audit', { collection: 'orders', fields: ['title', 
 ```
 
 - `collection` is the short name of a collection of your own package. A collection of core, such as `users`, cannot be there. A field with a read rule cannot be in `fields`.
-- A row has `at`, `op`, `collection`, `record`, `parent`, `actor_kind`, `actor` and `changes`: `{ "<field>": [old, new] }`. A value of more than 1 KiB is cut.
+- A row has `at`, `op`, `collection`, `record`, `parent`, `actor_kind`, `actor` and `changes`: `{ "<field>": [old, new] }`. In place of a value of more than 1 KiB, the row has `{"_truncated": <bytes>}`: no part of the value stays.
 - Raw SQL and the rows that go with a parent give rows too, and `auditCollection` does not see the raw SQL.
 - `db.withActor(userId)` gives a write of a job or of an `after` hook the name of a user.
 - **It does not fit our audit screen yet.** A query names one `collection`. A user reads the rows of a record only while the user can read the record. After a delete, only a superuser reads them, or the readers of the record that `parent` names. There are no events of our own (`auditEvent`), and no redacted value.
@@ -2789,7 +2819,14 @@ For lane 1a, and each package with rows that a user owns. "User delete and offbo
 **A field that goes to the new owner.** Mark it in the schema. It needs no migration. Only a single relation to `users` can have the mark:
 
 ```ts
-owner: relation('users', { onDelete: 'setNull', offboard: 'reassign' })
+// Add it to the schema of the example
+const notes = collection({
+    fields: {
+        title: text({ required: true }),
+        owner: relation('users', { onDelete: 'setNull', offboard: 'reassign' }),
+    },
+    rules: { read: row => and(notGuest(), eq(row.owner, user.id)) },
+})
 ```
 
 Mark only the owner of a thing, never an author, a creator or an actor. For a table of memberships, use the hook.
@@ -2808,7 +2845,17 @@ hooks.offboard(async ({ user, to, db }) => {
 ```
 
 - The context is `{ user, to, actor, options, dryRun, self, db }`. `to` is null when there is no new owner. `db` has full authority. The hook gives nothing, or a record of counts.
-- **All or nothing.** A `throw`, a time-out or a refusal stops the whole delete. The delete runs no `beforeCommit` hook and no `after` hook. `fetch` and `mail` are not there, and `jobs.enqueue` waits for the commit.
+- **All or nothing.** A `throw`, a time-out or a refusal stops the whole delete. `fetch` and `mail` are not there, and `jobs.enqueue` waits for the commit.
+- **Which hooks of a collection run in the delete** (`packages/core/server/offboard.test.ts` proves it; the README says that no `after` hook runs, which is wrong):
+
+| Write | `before` | `beforeCommit` | `after` |
+|---|---|---|---|
+| The row in `users` gets `deleted` | No | No | Yes |
+| A marked field goes to the new owner | No | No | Yes |
+| A write of your `hooks.offboard` | Yes | No | Yes |
+
+- **So an `after` hook that sends a mail or a notification also does it here,** for each row that goes to the new owner. Look at each `after` hook of a marked collection.
+- **What a `beforeCommit` hook keeps does not follow.** The audit log gets no entry for these rows. The storage counter of `registerStorageSources` stays with the leaver until the recount of the night: when a marked field is its `ownerField`, enqueue `storage-recount` in `hooks.offboard`.
 
 **The calls**
 
@@ -2836,14 +2883,26 @@ hooks.offboard(async ({ user, to, db }) => {
 
 ### A page in a frame of another website
 
-For lane 1b and `boards`. "A page in a frame of another site" in the README, and `docs/v1/gaps/g11.md`. No other website can show a page of the app in a frame, but a package can permit it for some pages:
+For lane 1b and `boards`. "A page in a frame of another site" in the README, and `docs/v1/gaps/g11.md`. No other website can show a page of the app in a frame, but a package can permit it for some pages. Add the collection to the schema of the example:
+
+```ts
+// `origins` is 'any' or a list, such as ['https://www.example.com']. No client reads or writes a row
+const embeds = collection({
+    fields: { token: text({ required: true }), origins: json() },
+    indexes: [{ fields: ['token'], unique: true }],
+})
+```
 
 ```ts
 import { pages } from 'ferrobase:server'
+import { z } from 'zod'
+
+const originsSchema = z.union([z.literal('any'), z.array(z.string())])
 
 pages.frameAncestors('/p/widgets/:token', async ({ params }, { admin }) => {
-    const embed = await admin.db.get('widgets/embeds', params.token)
-    return embed?.origins ?? 'none'
+    const where = { token: { _eq: params.token } }
+    const [embed] = await admin.db.find('widgets/embeds', { where, limit: 1 })
+    return originsSchema.safeParse(embed?.origins).data ?? 'none'
 })
 ```
 
