@@ -939,6 +939,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | Of a `before` or `beforeCommit` hook, in the write of a user | The user | `full` | `hook` |
 | That a job or an `after` hook makes itself | `null` | `full` | `server` |
 | The same, through `db.as(user)` | `null` | `user` | `server` |
+| Of `hooks.offboard`, also when a user made the call | `null` | `full` | `hook` |
 | Of a seed | `null` | `full` | `server` |
 | Of a migration | No hook runs: a migration writes by SQL | | |
 | Of `/api/auth`, such as an admin who changes the role of a user | Only `after` on `users` runs. For a delete of a user, see "Offboard" | | |
@@ -2218,6 +2219,7 @@ export default defineSeed(async ctx => {
 - **Never run `ferrobase seed` or `ferrobase dev --seed` on the data directory of a server: the passwords of the seed users are public.** Core refuses a database that has users and no seeded account. It cannot refuse a server that has no user yet, or a database that a seed filled before: a new run sets the public passwords again.
 - Await each `ctx.put`. Puts in a `Promise.all` are refused.
 - **A form** (`core/forms`): put the parsed definition, `definition: definitionSchema.parse({ … })`, with `definitionSchema` of `@tinycld/core/shared/lib/forms/definition`. The server stores the parsed one, so with another text each run of the seed writes the row again. Example: `packages/core/server/internal/forms/seed-rows.ts`.
+- **A rule** (`core/rules`): an admin who changes an organization rule becomes its owner, and a `ctx.put` that gives it another owner stops the seed with `rule_owner_fixed`. So before the `ctx.put`, read the rule with `ctx.db.get`, and delete it with `ctx.db.delete` when its `owner` is not the one of the seed. Its runs and secrets go with it, so put your own ones after the rule. Do this only for an id that comes from `ctx.id`, or for a fixed id in an environment that has only test data (`test-<word>`). With another id, the delete can remove a rule that a person made, before `ctx.put` can refuse it. Example: `packages/core/server/internal/automation/seed-rule.ts`.
 - Do not read a setting or a variable of the process in a seed. It is not in the key of the snapshot, so a server can start with old rows.
 - A write through `ctx.db` is not recorded. A second run does not set it back or delete it.
 - To seed a new directory by hand: `FERROBASE_HTTP_PUBLIC_URL=http://127.0.0.1:7100 ../ferrobase/ferrobase seed --app . --data ../seed-check --env test`. Without the variable, the command stops.
@@ -2949,6 +2951,23 @@ hooks.offboard(async ({ user, to, db }) => {
 - **The `after` hooks run after the commit, and their `user` is null** for all three rows of the table, also when a manager made the call (G82, the same test). The `before` hook of a write of `hooks.offboard` gets null too. Ferrobase says that from its #152, which is not in the pin, `user` of the `after` hooks is the signed-in caller of the delete route. No test of ours proves that yet. Until then, only `actor` of `hooks.offboard` says who deletes.
 - **So an `after` hook that sends a mail or a notification also does it here,** for each row that goes to the new owner. Look at each `after` hook of a marked collection. The hook cannot know that the write is a part of an offboard. A mark for that is planned in Ferrobase.
 - **What a `beforeCommit` hook keeps does not follow,** because no such hook sees these rows. Do that work in `hooks.offboard`, which is in the transaction. It runs after the marked fields change: a query there for the rows of the leaver finds none, and a query by the new owner also gets the rows that the new owner had before. So work for each record must read the rows in `hooks.offboard.before`. An `after` hook can lose its work when the server stops, and a `notifyUsers` in it needs a `key`: see "`after` is wrong for it" in the recipe of `notifyUsers`. This is so for a row that goes to the new owner and for a write of `hooks.offboard`. **No `notifyUsers` in a `beforeCommit` hook runs, so no such notification goes out, and no automation rule starts.** The audit log gets no entry for these rows. The storage counter of `registerStorageSources` stays with the leaver until the recount of the night: when a marked field is its `ownerField`, enqueue `storage-recount` in `hooks.offboard`.
+
+**A part of core.** Core has one `hooks.offboard` too. So each part of core with rows of a user gives a function, and the hook of core calls it. The example is `offboardRules` in `packages/core/server/internal/automation/offboard.ts`, with its test `offboard.test.ts`:
+
+```ts
+import { hooks } from 'ferrobase:server'
+import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
+
+hooks.offboard(async ({ user, to, db }) => ({
+    ...(await offboardRules({ user, to, db })),
+}))
+```
+
+- The function takes only what it needs of the context, and gives counts. All the counts of core are in one object, so each name says its part: `orgRulesMoved`, not `moved`.
+- The function decides if `to` can own its rows. A member cannot own a rule of the organization, so `offboardRules` then does the same as with no new owner, and counts it in `orgRulesNotMoved`.
+- Use one `db.batch` for many rows. `_in` takes at most 100 values. 100 personal rules with a secret and 50 rules of the organization took about 0.1 s.
+- **A `before` hook that keeps the owner of a row** sees the write of an offboard with `user` null, `authority` `full` and `origin` `hook`. The own write of a job has the origin `server`. A write of a `before` or `beforeCommit` hook looks the same as an offboard when no user made the first write. So also check the new owner, as `checkNewOwner` in `rules-guard.ts` does.
+- **Work that acts as a user can be at work during the delete.** `db.as(user)` does not look if the user is deleted. Read the user again in the transaction of the write, as `markedTransaction` in `marked-tx.ts` does.
 
 **The calls**
 
