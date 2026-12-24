@@ -43,7 +43,7 @@ The target is 0.48 ms. The transaction, the row and the job alone take 0.56 ms. 
 
 ## The start of a call
 
-This is gap G105. At the pin of these runs, each job, route and `after` hook gets a new runtime of QuickJS, which loads the server code again. Ferrobase keeps no runtime (`idle_runtimes: 0`), and an app cannot set this. Production will keep runtimes: see "Kept runtimes" in `CONVERSION.md`. These times were not measured with them. The calls share a quarter of the cores: 3 threads here. While one call loads, the other calls of its thread wait.
+This is gap G105. By default, each job, route and `after` hook gets a new runtime of QuickJS, which loads the server code again. An app cannot change this. An operator can keep runtimes with `--shared-idle-runtimes` (the default is 0, or 1 when a package has the `listen` grant). Production will keep runtimes: see "Kept runtimes" in `CONVERSION.md`. These times were not measured with them. The calls share a quarter of the cores: 3 threads here. While one call loads, the other calls of its thread wait.
 
 A sample of 3 s of a server that answers an empty route shows where these threads work (2,418 samples with work):
 

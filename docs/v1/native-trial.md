@@ -606,7 +606,7 @@ G22 stays open. The interim of the app: 50 ms after the move, call `requestFocus
 
 **Not run:** the action `Edit: <name>` with a screen reader, an image with a signed address, a document that two users edit, a release binary, and a real phone.
 
-**A second run, on iOS only**, on the same date and simulator, with the copy of the text on the device. Maestro typed the text. The steps of "The files of the drafts" ran on Android too, and the others of this table did not.
+**A second run, on iOS only**, on the same date and simulator, with the copy of the text on the device. Maestro typed the text. The tests of this table did not run on Android. The steps of "The files of the drafts" ran on both.
 
 | Test | Result on iOS |
 |---|---|
@@ -631,7 +631,7 @@ On iOS, a restart of the JavaScript (`DevSettings.reload()`) in the middle of ty
 
 ### The files of the drafts
 
-G104: the text of a draft is in a file of its own, in the folder `tinycld-drafts`. On iOS the folder is in `Library/Application Support`, and on Android in `files`, with access for the app only (`drwx------`).
+G104: the text of a draft is in a file of its own, in the folder `tinycld-drafts`. On iOS the folder is in `Library/Application Support`, and on Android in `files`.
 
 - **Date:** 2026-12-23. An iPhone 17 simulator with iOS 26.5, and an emulator with API 37. The debug binary of each, with `ferrobase dev`. Maestro and `adb shell input` typed the text.
 - **The proof:** each text has a word that is in no other file. After a step, `grep -r` looks for the word in all data of the app: `xcrun simctl get_app_container <udid> org.tinycld.app data` on iOS, `adb shell run-as org.tinycld.app` on Android. `storage.log` is in it.
@@ -639,7 +639,7 @@ G104: the text of a draft is in a file of its own, in the folder `tinycld-drafts
 | Step | iOS | Android |
 |---|---|---|
 | Type in a record and in a reply, go to the home screen, stop the process | each text is in its own file with the last key, and not in `storage.log` | the same |
-| The timers of the draft set to 10 minutes, so that only the event of the home screen writes | no file 6 s after the last key, and the full text in a file after the home screen | the same. The file was there less than 0.2 s after the home key, at a machine load of 360 |
+| The timers of the draft set to 10 minutes, so that only the event of the home screen writes | no file 6 s after the last key, and the full text in a file after the home screen | the same |
 | Start the app again | the record has the row "You have text that is not saved.", and the reply has its text | the same |
 | "Discard" | the file is gone, and the word is in no file | the same |
 | "Continue", then a text that is too long for a copy, then stop and start the app | the row says "You have an older version of text that is not saved.", and "Continue" gives the older text back | the same |
@@ -647,13 +647,13 @@ G104: the text of a draft is in a file of its own, in the folder `tinycld-drafts
 | A record that opens for the edit and saves when it goes away, with an older version: show and hide it two times with no press | 0 saves, and the older version stays | the same |
 | A record and a reply that the server refuses | the record has the row, the reply has its text, and both are in files. The reply is there after a stop and a start | the same |
 | Sign out with three drafts, one of them typed some seconds before | the folder is empty, and none of nine words is in a file | the same, with eight words |
-| The time of a write with ten other drafts of 190,000 characters each | 28 to 31 ms. With one short text, 7 ms | 26 to 205 ms at a machine load of about 300. With one short text, 2 ms |
+| The time of a write with ten other drafts of 190,000 characters each | 28 to 31 ms. With one short text, 7 ms | no number: the output of the run was not kept |
 
 **Android can stop the app before it says that the app goes to the back.** One time, `am force-stop` came directly after the home key, and the log of the system had no `wm_on_paused_called` before the stop. The text since the last write was then lost. The timers make that at most 5 s of typing.
 
 **Owed on iOS:** the order of the files changed after the run on iOS, and the run on Android has the new order. Before, each write made a new file and then deleted the old one. Now a draft keeps its file, and a removal deletes the file before the entry of the index. Unit tests with real files cover the new order. Run these steps again on iOS: a second write of a draft with a stop and a start, "Discard", "A save" and "Sign out".
 
-**A stop of the app during a write** can leave a temporary file with the text. On Android it is in the folder of the drafts, and the next start deletes it. On iOS it is not: from the source of Foundation (`Data+Writing.swift` of `swift-foundation`), an app in the sandbox writes it to a directory that the system gives (`itemReplacementDirectory`). The start of the app does not look there. Nobody saw such a file; a write needs some milliseconds.
+**A stop of the app during a write** can leave a temporary file with the text. On Android it is in the folder of the drafts, and the next start deletes it. On iOS it is not: from the source of Foundation (`Data+Writing.swift` of `swift-foundation`), an app in the sandbox writes it to a directory that the system gives (`itemReplacementDirectory`). The Foundation of iOS 26.5 can differ from this source. The start of the app does not look there. Nobody saw such a file; a write needs some milliseconds.
 
 The files are not encrypted by the app, and the test does not look at the free space of the disk.
 
