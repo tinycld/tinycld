@@ -860,7 +860,7 @@ import { usePersons } from '@tinycld/core/client/lib/use-persons'
 const { persons, isReady, isError, retry } = usePersons()
 ```
 
-- A person has `id`, `name`, `email` and `isGuest`. The list has each user who is not disabled or deleted, also guests and the signed-in user. The picker leaves out the ones that do not fit, for example a guest who cannot take over work.
+- A person has `id`, `name`, `email` and `isGuest`. The list has each user who is not disabled or deleted, also guests and the signed-in user. The picker leaves out the ones that do not fit, or marks a guest, also in the label that a screen reader reads.
 - A guest gets the names, and `null` for each email. `email` is also null for a user with no email, so the search must take null.
 - Show `isError` with `retry`. An empty list does not mean that there are no persons.
 - The list is read again a short time after each change of a user: the server sends a signal with no data on the channel `core.personsChanged`. A live query of `users` cannot do this, because a member gets no event when the role, the email or the state of another user changes.
@@ -2421,23 +2421,25 @@ routes.get(
 | `?token=` with the token of the link in the address of a file | `?fileToken=` with a ticket of `signShareFiles`: see "The address of a file" below |
 
 - **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the `owner` of the link: first the person who made it. In `drive` and `boards` it is the owner of the record.
-- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
+- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, and at a transfer to a guest, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
 
 ```ts
 import { hooks } from 'ferrobase:server'
 
 hooks.offboard(async ({ user, to, db }) => {
-    if (to !== null) return
-    const where = { owner: { _eq: user.id }, is_active: { _eq: true } }
+    if (to !== null && to.role !== 'guest') return
+    // Ferrobase gave the links to the new owner before this hook. A guest cannot read them, so nobody could close them
+    const where = { owner: { _eq: (to ?? user).id }, is_active: { _eq: true } }
     const open = await db.find('widgets/share_links', { where })
     for (const { id } of open) await db.update('widgets/share_links', id, { is_active: false })
     return { linksClosed: open.length }
 })
 ```
 
-  - The new owner is never a guest, whom the read rule gives no link: nobody could close it then. Core refuses a guest for all packages before your hook runs (`offboard_refused`, with the reason `guest_heir`), and nothing changes.
-  - An open session of a visitor goes on after a transfer. After a delete with no transfer, its next request gets 410 `link_gone`. The row stays, with its `created_by` and its `owner`.
-  - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`.
+  - The new owner can be a guest. The read rule gives a guest no link, so nobody could close it. For this reason the hook closes the links then, and the row stays with the guest as its `owner`. The dialog that removes a member says this before the delete.
+  - The hook also closes and counts each open link that the guest made before, as a member. Nobody could close these links either. A guest can make no new link, because `sharePhoto` reads the photo with the rules of the caller. A package that shares records which a guest can read must refuse a guest in that function.
+  - An open session of a visitor goes on after a transfer to a member. When the link closes, its next request gets 410 `link_gone`. The row stays, with its `created_by` and its `owner`.
+  - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`, also those whose link then closes.
   - One hook closes many links. On a busy development machine, 1,500 took 0.3 to 0.4 s, and 9,999 took 0.8 to 2.5 s. A transfer of 9,999 took 0.3 s. All writes wait for this time. The hooks of a delete have 5 s together: above it the delete fails, and no link changes.
   - `find` with no `limit` gives every row. It never gives a part: above 10,000 open links it throws `too_many_rows`, and then the delete fails with `offboard_failed`. The transfer has no such limit.
 
@@ -3458,7 +3460,8 @@ import { hooks, reject } from 'ferrobase:server'
 
 hooks.offboard(async ({ user, to, db }) => {
     if (to === null) return
-    if (to.role === 'member') throw reject('member_heir', 'Only an owner or an admin can take the orders.')
+    const canManage = to.role === 'owner' || to.role === 'admin'
+    if (!canManage) throw reject('no_manager', 'Only an owner or an admin can take the orders.')
     await db.create('widgets/notes', { title: `The orders of ${user.name}`, owner: to.id })
     return { notesMade: 1 }
 })
@@ -3466,8 +3469,8 @@ hooks.offboard(async ({ user, to, db }) => {
 
 - The context is `{ user, to, actor, options, dryRun, self, db }`. `to` is null when there is no new owner. `db` has full authority. The hook gives nothing, or a record of counts.
 - **The names of the counts are for the user.** The dialog that removes a member shows, before the delete, each count that is not zero, below the label of the `nav` of the package. A key shows as words: `keysHandedOver` is "Keys handed over". A marked field shows with the name of its collection. So give each count a name that a user understands, and give none that says nothing to a user.
-- **Changed behavior: who can get the work.** The old server (`core/server/offboard/offboard.go`) looked only if the new owner exists and is not the leaver. So a guest or a disabled user could get the work. Now core refuses a guest for the work of all packages (`offboard_refused`, with the reason `guest_heir`). Ferrobase refuses an unknown, a deleted or a disabled user, and the leaver (`transfer_target_invalid`, 400).
-- **So your `hooks.offboard` can trust `to`:** when it is not null, it is a live user and no guest at the time of the delete. This is not so for your `hooks.offboard.before`: core refuses the guest in the same phase, and the hook of a package with a name before `core` runs first. Core promises nothing for later, when that person can become a guest or leave too. Your package can refuse more, as the example does.
+- **Changed behavior: who can get the work.** The old server (`core/server/offboard/offboard.go`) looked only if the new owner exists and is not the leaver. So a guest or a disabled user could get the work. A guest still can (owner decision, 2026-12-24). Ferrobase refuses an unknown, a deleted or a disabled user, and the leaver (`transfer_target_invalid`, 400).
+- **What your hooks know of `to`:** when it is not null, it is a live user at the time of the delete, of any role. So look at `to.role` before you give a thing that a guest cannot see or manage. Ferrobase also gives each marked field to a guest. When the rules of the collection let only its owner manage a record, and no guest, then nobody can manage it after that. Close it in `hooks.offboard`, as the example of "Share links" does, or refuse, as the example above does. Core promises nothing for later, when that person can become a guest or leave too.
 - **The message of a `reject` is for the user.** The dialog shows it alone, up to 500 characters. So say what the user must do first.
 - **All or nothing.** A `throw`, a time-out or a refusal stops the whole delete. `fetch` and `mail` are not there, and `jobs.enqueue` waits for the commit.
 - **Which hooks of a collection run in the delete** (`packages/core/server/offboard.test.ts` proves it). The README at the pin says that no `after` hook runs. That is wrong: Ferrobase confirms the behavior of the server, and corrects the text after the pin:

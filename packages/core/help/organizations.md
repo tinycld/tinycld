@@ -87,7 +87,7 @@ for a time, choose **Disable the account** instead.
 3. Choose what happens to the work:
    - **Keep their work**: all records stay as they are. The rules that the person
      owns stop.
-   - **Give their work to another person**: choose the new owner, who cannot be a guest.
+   - **Give their work to another person**: choose the new owner. The list marks each guest.
      The app then shows what the removal does in each app, with the number of records.
 4. Type the name of the person, then choose **Remove**. The app can ask for your own
    password first.
@@ -105,7 +105,11 @@ An app can refuse the removal, for example because only this person has somethin
 that the others need. The dialog then says what to do first.
 
 Only an owner or an admin can own a rule of the organization. When you give the work
-to a member, these rules go off. An admin who turns one on again becomes its owner.
+to a member or a guest, these rules go off. An admin who turns one on again becomes its
+owner.
+
+A guest also cannot own shared links. When you give the work to a guest, the shared links
+of the person close, and visitors cannot open them any more.
 
 You can remove only a person whose role is below your own.
 

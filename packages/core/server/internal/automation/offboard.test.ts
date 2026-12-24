@@ -350,11 +350,10 @@ describe('the rules of a user who is deleted', () => {
         expect(await secretsOf(ids.personal)).toEqual([])
     })
 
-    // A guest gets nothing at all: `offboard/offboard.test.ts` has that
-    test('a member gets no rule of the organization', async () => {
+    test.each(['member', 'guest'] as const)('a %s gets no rule of the organization', async role => {
         const leaver = await clients.signIn('admin')
         const ids = await makeEach(leaver)
-        const heir = await clients.signIn('member')
+        const heir = await clients.signIn(role)
         expect(await removeUser(leaver, { to: heir })).toMatchObject(
             counted({
                 personalRulesStopped: 1,
