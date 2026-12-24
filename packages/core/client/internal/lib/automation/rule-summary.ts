@@ -20,6 +20,33 @@ export function needsPackage(rule: Parts, { triggers, actions }: CatalogResponse
     return missing === undefined ? null : parseRefSafe(missing).pkg || null
 }
 
+interface RuleOwner {
+    name: string | null
+    deleted: boolean | null
+    /** The two are absent for a reader who is no owner or admin of the organization. */
+    disabled?: boolean | null
+    role?: string | null
+}
+
+/** Why the server refuses each run for this person, or null. As `ruleActor` of the server. */
+function refusalOf({ deleted, disabled, role }: RuleOwner): string | null {
+    if (deleted) return 'deleted'
+    if (disabled) return 'disabled'
+    const isKnown = role !== undefined && role !== null
+    return isKnown && role !== 'owner' && role !== 'admin' ? 'no longer an admin' : null
+}
+
+/** Whose rights a rule of the organization uses. Null for a personal rule, and while the person is not known. */
+export function runsAsText(
+    { scope }: Pick<Rule, 'scope'>,
+    owner: RuleOwner | undefined
+): string | null {
+    if (scope !== 'org' || owner === undefined) return null
+    const text = `Runs as ${owner.name || 'a person with no name'}`
+    const refusal = refusalOf(owner)
+    return refusal === null ? text : `${text} (${refusal})`
+}
+
 /** Such as "A message arrives · 2 conditions · Move to folder, Apply label". */
 export function ruleSummary(rule: Parts, { triggers, actions }: CatalogResponse): string {
     const labels = new Map([...triggers, ...actions].map(({ ref, label }) => [ref, label]))

@@ -312,6 +312,55 @@ describe('the command `ferrobase seed`', () => {
         ])
     })
 
+    /** The rules, and what goes away with a rule, as `formRows`. */
+    function ruleRows() {
+        const database = new DatabaseSync(join(data, 'db/data.sqlite'), { readOnly: true })
+        try {
+            const all = (sql: string) => database.prepare(sql).all()
+            return {
+                rules: all('SELECT id, name, scope, owner FROM "core_rules" ORDER BY id'),
+                runs: all('SELECT id, rule FROM "core_rule_runs" ORDER BY id'),
+                secrets: all('SELECT id, rule, value FROM "core_rule_secrets" ORDER BY id'),
+            }
+        } finally {
+            database.close()
+        }
+    }
+
+    /** As an admin of the app, who becomes the owner of an organization rule with a change of what it does. */
+    function takeOrganizationRules() {
+        const database = new DatabaseSync(join(data, 'db/data.sqlite'))
+        const admin = 'SELECT id FROM users WHERE email = ?'
+        const take = `UPDATE "core_rules" SET owner = (${admin}) WHERE scope = 'org'`
+        try {
+            const { changes } = database.prepare(take).run('admin@tinycld.org')
+            expect(changes).toBe(2)
+        } finally {
+            database.close()
+        }
+    }
+
+    // No write of a seed gives a rule another owner
+    test.each([
+        ['test-rules', { rules: 2, secrets: 0 }],
+        ['test-automation', { rules: 4, secrets: 1 }],
+    ])('a second run of `%s` sets back a rule that another person owns now', (env, counts) => {
+        const run = () => {
+            const { status, stderr } = seed(env)
+            expect(status, stderr).toBe(0)
+            return ruleRows()
+        }
+        const first = run()
+        expect(first.rules).toHaveLength(counts.rules)
+        expect(first.secrets).toHaveLength(counts.secrets)
+        expect(first.runs.length).toBeGreaterThan(0)
+        takeOrganizationRules()
+        expect(ruleRows()).not.toEqual(first)
+        expect(run()).toEqual(first)
+        // The rows that the second run made again are still rows of the seed
+        expect(run()).toEqual(first)
+    })
+
     test('runs again on a database that it filled, also after a person added a user', () => {
         for (const step of ['first', 'again', 'with a person']) {
             if (step === 'with a person') createPerson('person@example.test')

@@ -110,7 +110,8 @@ export async function runRecordAction(
     const { db } = found.entry.parts.server
     const mark = { ruleId: rule.id, depth }
     signal.throwIfAborted()
-    await markedTransaction({ db, owner, mark, server }, async (marked, tx) => {
+    const write = { db, owner, scope: rule.scope, mark, server }
+    await markedTransaction(write, async (marked, tx) => {
         // Another job of this step can be before this one
         if (!(await step.isOpen(tx))) return
         if (op.type === 'create') await createOnce(() => marked.create(collection, given as never))

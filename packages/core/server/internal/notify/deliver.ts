@@ -2,6 +2,7 @@
 
 import type { Db, Tx } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
+import { deliveryGroups, groupsOf, MAX_USERS } from '@tinycld/core/server/internal/notify/groups'
 import { LOST_TYPE } from '@tinycld/core/server/internal/notify/kinds'
 import {
     MAX_PUSHES,
@@ -25,7 +26,7 @@ export interface Call {
 }
 
 export interface DeliverPayload extends Call {
-    /** More than `MAX_USERS` go in groups to other jobs. */
+    /** `deliveryGroups` says which of them go to other jobs. */
     userIds: string[]
 }
 
@@ -33,12 +34,6 @@ export const deliverJob = (pkg: string) => `${pkg}.notify.deliver`
 
 /** `notifyAdministrators` of the package. */
 export const administratorsJob = (pkg: string) => `${pkg}.notify.administrators`
-
-/**
- * The most users that get their rows in one job. A job for each user is slow, because each run of a job starts the server
- * code again (docs/v1/notify-speed.md). All rows of a group are in one transaction, which has 1 s.
- */
-const MAX_USERS = 40
 
 /** The runs that try to deliver. Ferrobase waits 10, 20, 40 and 80 s between them. */
 const TRIES = 5
@@ -56,10 +51,6 @@ interface Person {
     /** Of the notification. */
     id: string
     userId: string
-}
-
-function* groupsOf<T>(all: readonly T[], size: number) {
-    for (let start = 0; start < all.length; start += size) yield all.slice(start, start + size)
 }
 
 const peopleOf = ({ key, package: owner, request, userIds }: DeliverPayload): Promise<Person[]> =>
@@ -142,13 +133,10 @@ export async function deliver(
     const { jobs, log } = server
     const { userIds } = payload
     if (attempt > TRIES) return reportLoss(payload, db, pkg, server)
-    // A group that fails goes on as two halves. One user can make it fail, and the others must not wait for that user. A busy
-    // server too, and that one must not get a job for each user
-    const half = Math.ceil(userIds.length / 2)
-    const size = attempt > 1 ? Math.min(half, MAX_USERS) : MAX_USERS
-    if (userIds.length > size) {
+    const groups = deliveryGroups(userIds, attempt)
+    if (groups.length > 1) {
         const split = async () => {
-            for (const group of groupsOf(userIds, size)) {
+            for (const group of groups) {
                 await jobs.enqueue(deliverJob(pkg), { ...payload, userIds: group })
             }
         }
