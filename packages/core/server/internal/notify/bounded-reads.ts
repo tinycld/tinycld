@@ -1,11 +1,9 @@
-// Reads of notifications that a large row cannot stop.
-//
-// `get` and `find` give whole rows, and a row that does not fit in the memory of the call ends the call: no code can
-// catch that (G121). An aggregate gives only the fields that it names, never a json field, and at most 1 MiB. Over that
-// it throws `too_many_groups`, which code can catch.
+// Reads of notifications that a large row cannot stop: see `bounded-ids.ts`. An aggregate never gives a json field, and
+// at most 1 MiB. Over that it throws `too_many_groups`, which code can catch.
 
 import type { AggregateDb, Where } from 'ferrobase:server'
 import type { Filter as BuiltFilter } from '@ferrobase/client/filter'
+import type { AskIds } from '@tinycld/core/server/internal/notify/bounded-ids'
 
 type Reads = Pick<AggregateDb, 'aggregate'>
 
@@ -14,59 +12,14 @@ const ADDRESS = 'core/notifications'
 /** A filter as JSON. The other form cannot be a part of a larger filter. */
 export type NotificationFilter = Exclude<Where<typeof ADDRESS>, BuiltFilter<typeof ADDRESS>>
 
-/** An aggregate gives at most 1000 groups. The rest is room for the rows that come between two reads. */
-const MOST_IDS = 500
-
-const ULID_CHARACTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
-/** It is after each character of an id. */
-const AFTER_IDS = '~'
-
 export const codeOf = (error: unknown) =>
     error instanceof Error && 'code' in error ? error.code : undefined
 
-/** The ids of the rows, in their order. It throws for more than 1000. */
-export async function idsOf(db: Reads, where: NotificationFilter): Promise<string[]> {
-    const groups = await db.aggregate(ADDRESS, {
-        where,
-        groupBy: ['id'],
-        measures: [{ fn: 'count', as: 'rows' }],
-    })
-    return groups.map(({ group }) => String(group[0]))
-}
-
-function sharedStart(first: string, last: string): string {
-    let length = 0
-    while (length < first.length && first[length] === last[length]) length += 1
-    return first.slice(0, length)
-}
-
-/**
- * The ids of any number of rows, in parts. An aggregate has no limit and no order, so a part is the ids with the same
- * first characters.
- */
-export async function* idParts(
-    db: Reads,
-    where: NotificationFilter,
-    start = ''
-): AsyncGenerator<string[]> {
-    const part = { _and: [where, { id: { _gte: start, _lt: start + AFTER_IDS } }] }
-    const [found] = await db.aggregate(ADDRESS, {
-        where: part,
-        measures: [
-            { fn: 'count', as: 'rows' },
-            { fn: 'min', field: 'id', as: 'first' },
-            { fn: 'max', field: 'id', as: 'last' },
-        ],
-    })
-    const count = Number(found?.values.rows ?? 0)
-    if (count === 0) return
-    if (count <= MOST_IDS) {
-        yield await idsOf(db, part)
-        return
-    }
-    const shared = sharedStart(String(found.values.first), String(found.values.last))
-    for (const character of ULID_CHARACTERS) yield* idParts(db, where, shared + character)
-}
+/** For `idsOf` and `idParts`. */
+export const notificationsOf =
+    (db: Reads, where: NotificationFilter): AskIds =>
+    (ranges, query) =>
+        db.aggregate(ADDRESS, { ...query, where: { _and: [where, ...ranges] } })
 
 export interface PushRow {
     id: string

@@ -2,10 +2,10 @@
 
 import type { Db } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
+import { idParts, idsOf } from '@tinycld/core/server/internal/notify/bounded-ids'
 import {
-    idParts,
-    idsOf,
     type NotificationFilter,
+    notificationsOf,
 } from '@tinycld/core/server/internal/notify/bounded-reads'
 import { groupsOf } from '@tinycld/core/server/internal/notify/groups'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
@@ -56,7 +56,7 @@ export async function withdraw(
 }
 
 /**
- * It reads only ids, because one large row would keep the notifications of all the others (`bounded-reads.ts`).
+ * It reads only ids, because one large row would keep the notifications of all the others (`bounded-ids.ts`).
  *
  * Each page is a transaction of its own, so another write waits for one page at most. The page reads its ids again in it:
  * the delete of a row that another write removed in the meantime would make the job fail.
@@ -67,11 +67,11 @@ export async function deleteNotifications(
 ): Promise<void> {
     const deletePage = (page: string[]) =>
         db.transaction(async tx => {
-            const ids = await idsOf(tx, { id: { _in: page } })
+            const ids = await idsOf(notificationsOf(tx, { id: { _in: page } }))
             if (ids.length === 0) return
             await tx.batch(ids.map(id => ({ delete: 'core/notifications', id })))
         })
-    for await (const ids of idParts(db, where)) {
+    for await (const ids of idParts(notificationsOf(db, where))) {
         for (const page of groupsOf(ids, PAGE)) await deletePage(page)
     }
 }

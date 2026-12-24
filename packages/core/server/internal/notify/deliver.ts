@@ -2,7 +2,8 @@
 
 import type { Db, Tx } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
-import { idsOf } from '@tinycld/core/server/internal/notify/bounded-reads'
+import { idsOf } from '@tinycld/core/server/internal/notify/bounded-ids'
+import { notificationsOf } from '@tinycld/core/server/internal/notify/bounded-reads'
 import { deliveryGroups, groupsOf, MAX_USERS } from '@tinycld/core/server/internal/notify/groups'
 import { LOST_TYPE } from '@tinycld/core/server/internal/notify/kinds'
 import {
@@ -78,7 +79,7 @@ async function writeRows(
     const { type, title, body = null, path = null, record = null, details = null } = request
     const ids = people.map(({ id }) => id)
     // Only the ids: a large row of one user must not stop the others
-    const known = new Set(await idsOf(tx, { id: { _in: ids } }))
+    const known = new Set(await idsOf(notificationsOf(tx, { id: { _in: ids } })))
     // For the others, the job ran before, or a call with the same key was first
     const fresh = people.filter(({ id }) => !known.has(id))
     if (fresh.length === 0) return []

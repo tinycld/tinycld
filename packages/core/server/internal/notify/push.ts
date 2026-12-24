@@ -5,7 +5,12 @@
 
 import type { Db, PushSendOptions, Rec } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
-import { codeOf, idsOf, readPushRow } from '@tinycld/core/server/internal/notify/bounded-reads'
+import { idsOf } from '@tinycld/core/server/internal/notify/bounded-ids'
+import {
+    codeOf,
+    notificationsOf,
+    readPushRow,
+} from '@tinycld/core/server/internal/notify/bounded-reads'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 import { pushMessage } from '@tinycld/core/server/internal/notify/push-message'
 import { decideFor } from '@tinycld/core/server/internal/notify/recipient'
@@ -192,7 +197,8 @@ export async function sendPushes(
     server: NotifyServer
 ): Promise<void> {
     const { jobs, log } = server
-    const known = await idsOf(db, { id: { _in: ids }, push_state: { _in: OPEN_STATES } })
+    const isOpen = { id: { _in: ids }, push_state: { _in: OPEN_STATES } }
+    const known = await idsOf(notificationsOf(db, isOpen))
     /** The try of this run, from 1. */
     const tryOf = (id: string) => (tries[id] ?? 0) + attempt
     const open = known.filter(id => tryOf(id) <= PUSH_TRIES)
@@ -255,6 +261,7 @@ export async function sendPushes(
             ids: counts.map(([id]) => id),
             until,
             tries: Object.fromEntries(counts),
+            isAfterCut: run.isAfterCut,
         }
         await jobs.enqueue(pushJob(pkg), next, { delay: nextTurnMs() })
     } else if (again.length > 0) {
