@@ -158,6 +158,7 @@ describe('the disposition', () => {
         const response = await get(await store('image/svg+xml', { text, name: 'a.png' }))
         expect(response.headers.get('content-disposition')).toMatch(/^attachment;/)
         expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+        // To its end, as in `kindOf`
         expect(await response.text()).toBe(text)
     })
 

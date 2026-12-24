@@ -1,11 +1,11 @@
-import { spawnSync } from 'node:child_process'
-import { cpSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
-// What `exports` in `packages/core/package.json` gives to a feature and what it refuses, in the real build and in the
-// type check of the feature. Only `scripts/core-layout.mjs` refuses `import type` of an internal file.
+// What `exports` in `packages/core/package.json` gives to a feature and what it refuses, in the real build. The types
+// that a feature gets are checked by `pnpm run check`, which compiles the fixture packages: a `tsc` of all of core is
+// too slow for a unit test. Only `scripts/core-layout.mjs` refuses `import type` of an internal file.
 
 const PAGE = 'routes/about.tsx'
 const ENTRY = 'server/index.ts'
@@ -55,10 +55,6 @@ beforeAll(() => {
         [PAGE]: NO_PAGE,
         [ENTRY]: '',
     })
-    // The types of the app that the recipe includes
-    for (const file of globSync('*.d.ts', { cwd: root })) {
-        cpSync(join(root, file), join(app.dir, file))
-    }
     addPage(app)
     app.run(['types'])
 })
@@ -115,42 +111,5 @@ describe('the build of a feature', () => {
                 'server_cross_package_import'
             )
         }
-    })
-})
-
-/** The place and the code of each error in the project of the feature. */
-function typeErrors(files: Record<string, string>): string[] {
-    write({ [PAGE]: NO_PAGE, [ENTRY]: '', ...files })
-    const tsc = join(app.dir, 'node_modules/.bin/tsc')
-    const args = ['--noEmit', '-p', join(app.dir, 'packages/widgets')]
-    const { stdout } = spawnSync(tsc, args, { cwd: app.dir, encoding: 'utf8' })
-    const errors = stdout.matchAll(/([^/\s]+\(\d+),\d+\): error (TS\d+)/g)
-    return [...errors].map(([, place, code]) => `${place}) ${code}`)
-}
-
-describe('the type check of a feature', () => {
-    // The whole type of `forms/definition` comes from an internal file. With the key `null` for `internal/`, that type
-    // is `any` here, and a wrong value has no error.
-    test('gets the types of a public module that has them from an internal one', () => {
-        const width = [
-            "import type { FieldWidth } from '@tinycld/core/shared/lib/forms/definition'",
-            "export const right: FieldWidth = 'half'",
-            "export const wrong: FieldWidth = 'no width'",
-        ].join('\n')
-        expect(typeErrors({ 'lib/width.ts': width })).toEqual(['width.ts(3) TS2322'])
-    })
-
-    test('knows the components of core, and their `className`', () => {
-        const page = [
-            "import { EmptyState } from '@tinycld/core/client/components/EmptyState'",
-            "import { View } from 'react-native'",
-            'export default () => (',
-            '    <View className="p-2">',
-            '        <EmptyState message={5} />',
-            '    </View>',
-            ')',
-        ].join('\n')
-        // Only the wrong value: `className` is a prop of `View`, and no file of core has an error
-        expect(typeErrors({ 'lib/width.ts': '', [PAGE]: page })).toEqual(['about.tsx(5) TS2322'])
     })
 })

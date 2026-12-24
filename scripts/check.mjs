@@ -19,8 +19,11 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
 import { buildApp, MAPS_DIR } from './build-warnings.mjs'
+import { runSteps, typesWithLinks } from './check-run.mjs'
+import { holdOf } from './clone-lock.mjs'
 import { copyPdfAssets } from './copy-pdf-assets.mjs'
 import { featureNames } from './core-isolation.mjs'
+import { fixtureNames, withFixtures } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { checkLockfile } from './lockfile.mjs'
 import { coreOutcome, sourcesOf } from './one-core.mjs'
@@ -88,7 +91,24 @@ function types() {
 function featureTypes() {
     const features = featureNames().filter(name => only === undefined || name === only)
     if (features.length === 0) return skipped('no feature package to check')
-    const outcomes = features.flatMap(name => {
+    return typesOf(features)
+}
+
+// The fixture packages are features for this step: it links them, so their types are those that a feature gets
+async function fixtureTypes() {
+    if (only !== undefined) return skipped('--package names one feature')
+    const links = () =>
+        typesWithLinks({
+            types,
+            migrate: () => ferrobase('migrate', 'check'),
+            compile: () => typesOf(fixtureNames(APP_DIR)),
+        })
+    // `runSteps` holds the lock
+    return withFixtures(APP_DIR, links, { isLocked: true })
+}
+
+function typesOf(names) {
+    const outcomes = names.flatMap(name => {
         const config = `packages/${name}/tsconfig.json`
         if (!existsSync(join(APP_DIR, config))) {
             const output = `${config} is not there. See "Types of a feature" in CONVERSION.md.`
@@ -156,7 +176,9 @@ function lockfile() {
 // The build of the app reads only what a route imports, so a file of core that no route uses yet can be broken there.
 // The CI job `import-proof` also makes the native builds.
 function proveImports(mode, file) {
-    return run(process.execPath, ['scripts/prove-imports.mjs', mode, file])
+    // It needs the lock that this process holds
+    const env = holdOf(process.pid)
+    return run(process.execPath, ['scripts/prove-imports.mjs', mode, file], { env })
 }
 
 function isolation() {
@@ -214,6 +236,8 @@ if (problem) {
 }
 
 const steps = [
+    // Before `ferrobase types`, which then writes the files of the app again for the packages that stay
+    ['tsc of the fixture packages', fixtureTypes],
     ['ferrobase types', types],
     ['ferrobase package check', () => ferrobase('package', 'check')],
     ['ferrobase ota patch --check', () => ferrobase('ota', 'patch', '--check')],
@@ -240,18 +264,9 @@ const steps = [
     ['lockfile', lockfile],
 ]
 
-// A step that throws is a failed step, and the other steps still run
-async function outcome(step) {
-    try {
-        return await step()
-    } catch (error) {
-        return { status: 'failed', output: error.message }
-    }
-}
-
-for (const [name, step] of steps) {
-    const { status, reason, output } = await outcome(step)
-    console.log(`${status.padEnd(8)}${name}${reason ? `: ${reason}` : ''}`)
-    if (output) console.log(output.trimEnd())
-    if (status === 'failed') process.exitCode = 1
+try {
+    if (await runSteps(APP_DIR, steps)) process.exitCode = 1
+} catch (error) {
+    console.error(error.message)
+    process.exitCode = 1
 }

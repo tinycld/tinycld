@@ -4,10 +4,10 @@ import type { NotificationKind } from '@tinycld/core/server/internal/notify/kind
 import { expect, test, vi } from 'vitest'
 
 const member = { id: 'u1', role: 'member', disabled: false }
-const record = { collection: 'notestub/notes', id: 'n1' }
+const record = { collection: 'widgets/notes', id: 'n1' }
 const selfKind: NotificationKind = {
     type: 'note_shared',
-    package: 'notestub',
+    package: 'widgets',
     access: 'self',
     isMutable: true,
 }

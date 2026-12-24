@@ -16,8 +16,11 @@ const LINKS = {
 }
 
 export default function globalSetup() {
-    if (!existsSync(resolve(APP_DIR, '../build/build.json'))) {
-        throw new Error('there is no web build in ../build: run `pnpm run e2e`, which builds it')
+    // `scripts/e2e.mjs` has one build for each project. The workers and the specs read this.
+    process.env.TINYCLD_E2E_BUILD ??= '../build'
+    const build = process.env.TINYCLD_E2E_BUILD
+    if (!existsSync(resolve(APP_DIR, build, 'build.json'))) {
+        throw new Error(`there is no web build in ${build}: run \`pnpm run e2e\`, which builds it`)
     }
     process.env.FERROBASE_BIN ??= resolve(APP_DIR, '../ferrobase/ferrobase')
     Object.assign(process.env, LINKS)

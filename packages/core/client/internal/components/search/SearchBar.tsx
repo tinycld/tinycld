@@ -1,7 +1,5 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
-import { useSafeAreaPadding } from '@tinycld/core/client/lib/use-safe-area'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { Search, X } from 'lucide-react-native'
 import type { ReactNode, Ref } from 'react'
@@ -26,11 +24,8 @@ export function SearchBar({ inputRef, isBusy, onClose, children, ...input }: Sea
     const iconColor = useThemeColor('muted-foreground')
     const placeholderColor = useThemeColor('field-placeholder')
     const touchTarget = useTouchTarget()
-    // On a phone the search is the full screen, so the line is below the camera
-    const { paddingBottom: _, ...insets } = useSafeAreaPadding({ horizontal: 16, top: 6 })
-    const padding = useBreakpoint() === 'mobile' ? insets : { paddingHorizontal: 16, paddingTop: 6 }
     return (
-        <View className="flex-row items-center gap-3 border-b border-border pb-1.5" style={padding}>
+        <View className="flex-row items-center gap-3 border-b border-border px-4 py-1.5">
             <BarIcon isBusy={isBusy} color={iconColor} />
             <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
                 {children}

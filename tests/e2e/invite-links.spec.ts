@@ -13,6 +13,7 @@ import { totpCode } from './harness/totp'
 import {
     appShell,
     clearSession,
+    expectSignedInAs,
     login,
     loginAs,
     signInWith,
@@ -42,8 +43,7 @@ test('an invite link signs the new user in, one time', async ({ page, server, br
     await expect.poll(() => hashOf(page)).toBe('')
     await expect(page.getByText(email)).toBeVisible()
     await acceptInvite(page)
-    await expect(appShell(page)).toBeVisible()
-    await expect(page.getByTestId('shell-user')).toHaveText(email)
+    await expectSignedInAs(page, email)
 
     const again = await browser.newPage()
     await again.goto(`${server.url}${path}`)
@@ -59,7 +59,7 @@ test('an invite tells the signed-in user that it signs them out', async ({ page,
         `You are signed in as ${TEST_USER_NAME}. This signs you out.`
     )
     await acceptInvite(page)
-    await expect(page.getByTestId('shell-user')).toHaveText(email)
+    await expectSignedInAs(page, email)
 })
 
 test('a second link in the same tab opens its own invite', async ({ page, server }) => {
@@ -123,7 +123,7 @@ test('a reset link signs out a user who is signed in only when the user wants it
     await setPassword(page, 'Changed1234567!')
     await expect(page.getByText('The new password is set', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: `Continue as ${TEST_USER_NAME}` }).click()
-    await expect(page.getByTestId('shell-user')).toHaveText(TEST_USER_EMAIL)
+    await expectSignedInAs(page, TEST_USER_EMAIL)
     // The message about the new password must not come with a later sign-out
     await signOut(page)
     await expect(page.getByTestId('sign-in-notice')).toHaveCount(0)
@@ -135,7 +135,7 @@ test('a reset link signs out a user who is signed in only when the user wants it
     await page.getByTestId('password-set-sign-in').click()
     await expect(page.getByTestId('sign-in-notice')).toContainText('Your new password is set')
     await signInWith(page, second.email, 'Changed1234567!')
-    await expect(page.getByTestId('shell-user')).toHaveText(second.email)
+    await expectSignedInAs(page, second.email)
 })
 
 test('a text of the server cannot take the place of the host on the invite page', async ({

@@ -1,5 +1,4 @@
 import { SlotEntryBoundary } from '@tinycld/core/client/components/SlotEntries'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { ScrollAboveKeyboard } from '@tinycld/core/client/internal/components/ScrollAboveKeyboard'
 import { SearchBar } from '@tinycld/core/client/internal/components/search/SearchBar'
 import {
@@ -11,7 +10,6 @@ import { getIcon } from '@tinycld/core/client/internal/components/workspace/pack
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
-import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import type {
     SearchPackage,
@@ -121,8 +119,6 @@ const LIST_ROLE = Platform.OS === 'web' ? ({ role: 'listbox' } as object) : null
 const LIVE = Platform.OS === 'web' ? 'polite' : undefined
 
 function Results({ palette, isFull }: { palette: Palette; isFull: boolean }) {
-    const { bottom } = useDeviceInsets()
-    const isMobile = useBreakpoint() === 'mobile'
     const sections = palette.sections.map((section, index) => (
         <Section key={section.title ?? index} section={section} palette={palette} />
     ))
@@ -133,12 +129,7 @@ function Results({ palette, isFull }: { palette: Palette; isFull: boolean }) {
             <View aria-live={LIVE} className="px-4">
                 <EmptyText text={palette.emptyText} />
             </View>
-            <List
-                {...LIST_ROLE}
-                id={palette.listId}
-                aria-label="Results"
-                contentContainerStyle={{ paddingBottom: isMobile ? bottom : 0 }}
-            >
+            <List {...LIST_ROLE} id={palette.listId} aria-label="Results">
                 {sections}
             </List>
         </>

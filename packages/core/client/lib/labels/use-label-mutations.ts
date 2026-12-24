@@ -17,6 +17,7 @@ import {
     handleMutationErrorsWithForm,
 } from '@tinycld/core/client/lib/errors'
 import { useMutation, useStagedMutation } from '@tinycld/core/client/lib/mutations'
+import { type NewRecord, saveNewRecord } from '@tinycld/core/client/lib/new-record'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import schema from '@tinycld/core/schema'
@@ -106,28 +107,38 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
         handleMutationErrorsWithForm({ ...form, ...options })(explained(error, texts))
     }
 
+    const changeLabel = ({ id, name, color }: LabelInput & { id: string }) =>
+        labels.update(id, draft => {
+            draft.name = name
+            draft.color = color
+        })
+
     const createLabel = useMutation({
-        /** `isShared` makes a label for each member. Only an owner or an admin may do it, and it is fixed after that. */
-        mutationFn: function* ({
+        /**
+         * `record` comes from `useNewRecordId`. `isShared` makes a label for each member. Only an owner or an admin may do
+         * it, and it is fixed after that.
+         */
+        mutationFn: ({
+            record,
             name,
             color,
             isShared = false,
-        }: LabelInput & { isShared?: boolean }) {
+        }: LabelInput & { record: NewRecord; isShared?: boolean }) => {
             const kind = isShared
                 ? ({ scope: 'shared', user: null } as const)
                 : ({ scope: 'personal', user: userId } as const)
-            yield labels.insert({ id: newId(), name, color, ...kind })
+            return saveNewRecord(labels, record, {
+                insert: id => labels.insert({ id, name, color, ...kind }),
+                change: id => changeLabel({ id, name, color }),
+            })
         },
         onError: showError('create'),
     })
 
     const updateLabel = useMutation({
-        mutationFn: function* ({ id, name, color }: LabelInput & { id: string }) {
-            if (!labels.has(id)) throw new UserError('This label does not exist now.')
-            yield labels.update(id, draft => {
-                draft.name = name
-                draft.color = color
-            })
+        mutationFn: function* (input: LabelInput & { id: string }) {
+            if (!labels.has(input.id)) throw new UserError('This label does not exist now.')
+            yield changeLabel(input)
         },
         onError: showError('update'),
     })
