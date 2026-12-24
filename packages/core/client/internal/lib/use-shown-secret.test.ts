@@ -3,7 +3,6 @@
 // On web a page goes away with its state, so no e2e reaches this. On native the page stays mounted below the next one.
 import { act, renderHook } from '@testing-library/react'
 import { useShownSecret } from '@tinycld/core/client/internal/lib/use-shown-secret'
-import { useEffect } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 
 const page = vi.hoisted(() => ({
@@ -16,10 +15,8 @@ const page = vi.hoisted(() => ({
 }))
 vi.mock('one', () => ({
     useFocusEffect: (effect: () => undefined | (() => void)) => {
-        useEffect(() => {
-            page.effect = effect
-            page.focus()
-        }, [])
+        // The first one, as the real hook keeps it while its dependencies stay the same
+        page.effect ??= effect
     },
 }))
 
@@ -30,6 +27,7 @@ beforeEach(() => {
 
 test('the secret goes away when the user leaves the page, and does not come back', () => {
     const { result } = renderHook(() => useShownSecret<string>())
+    act(page.focus)
     act(() => result.current.show('key'))
     expect(result.current.secret).toBe('key')
     act(page.blur)
@@ -40,6 +38,7 @@ test('the secret goes away when the user leaves the page, and does not come back
 
 test('an answer that comes after the user left is dropped', () => {
     const { result } = renderHook(() => useShownSecret<string>())
+    act(page.focus)
     act(page.blur)
     act(() => result.current.show('late'))
     act(page.focus)
