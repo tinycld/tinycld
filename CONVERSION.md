@@ -432,7 +432,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.setupSteps` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -492,8 +492,8 @@ import { SlotEntries } from '@tinycld/core/client/components/SlotEntries'
 ```ts
 import { slot } from 'ferrobase:packages'
 
-const steps = slot('core.setupSteps') // [] when no package gives one
-const step = (await steps[0]?.load())?.default // SetupStep | undefined
+const addresses = slot('core.issueAddress') // [] when no package gives one
+const address = (await addresses[0]?.load())?.default // IssueAddress | undefined
 ```
 
 - A slot name is camelCase, and a package can declare 64.
@@ -519,6 +519,59 @@ const step = (await steps[0]?.load())?.default // SetupStep | undefined
 | `slot_entry_missing` | The path of the entry has no file |
 | `slot_type_missing` | The path of the type has no file |
 | `does not satisfy the expected type` of `tsc`, in `ferrobase-slots.ts` | The default export has the wrong type |
+
+## Setup step
+
+The owner of a new server goes through the setup steps. A package adds a step of its own with the slot `core.setupSteps`. The screens of the setup are not built yet (Task 18 of lane 1g): until then, core loads no step.
+
+The entry is a small module that says what the step is. The step is a module of its own:
+
+```ts
+// manifest.ts
+peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
+client: { slots: { 'core.setupSteps': 'setup/address' } },
+```
+
+```ts
+// setup/address.ts
+import type { SetupStep } from '@tinycld/core/client/lib/setup/types'
+
+export default {
+    id: 'address',
+    label: 'Address',
+    order: 'a0V',
+    load: () => import('./AddressStep'),
+} satisfies SetupStep
+```
+
+```tsx
+// setup/AddressStep.tsx
+import type { SetupStepProps } from '@tinycld/core/client/lib/setup/types'
+
+export function useIsStepDone(): boolean | undefined {
+    const { data, isReady } = useAddresses()
+    return isReady ? data.length > 0 : undefined
+}
+
+export default function AddressStep({ next }: SetupStepProps) {
+    return <AddressForm onSaved={next} />
+}
+```
+
+| Old | New |
+|---|---|
+| `setupSteps: [{ id, label, module, order }]` of the manifest | One entry of the slot for each step. For two or more, give a list: `'core.setupSteps': ['setup/domain', 'setup/address']` |
+| `id`, `label` and `order` in the manifest | The same names, in the default export of the entry |
+| `module` | `load: () => import('./AddressStep')` |
+| `SetupStepProps` of `@tinycld/core/lib/setup/types` | `@tinycld/core/client/lib/setup/types`. `rewrite-core-imports.mjs` changes it |
+| `WizardSummary` of `@tinycld/core/lib/setup/wizard-logic` | `@tinycld/core/client/lib/setup/types`. Change it by hand |
+| `useIsStepDone`, `useIsStepVisible` and the default export of the step | The same |
+
+- **`id`** has lower-case letters, digits and `-`. Core puts the name of the package before it: `widgets:address`.
+- **`order`** is a key of `fractional-indexing`. The steps of core have `a0` (`core:workspace`), `a1` (`core:apps`), `a2` (`core:email`) and `a3` (`core:team`), so `a0V` is between the first two. A step with no key comes last. The `order` of the manifest entry has no effect here.
+- **Undefined means "not known yet"** in both hooks. The setup then waits, so give an answer also when a read fails.
+- **A wrong step is left out,** with one line in the log (`core.setup`): a wrong value, two steps with one id, no component, or an error in the module. A file that does not come within 10 seconds is left out too. The setup goes on with the other steps.
+- **A closed package gives no step:** one that the owner hides, or whose terms are not accepted. When it opens, its step comes.
 
 ## Help topic
 

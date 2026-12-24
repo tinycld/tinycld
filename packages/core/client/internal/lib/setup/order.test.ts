@@ -1,5 +1,5 @@
+import { compareStepOrder, isValidOrderKey } from '@tinycld/core/client/internal/lib/setup/order'
 import { describe, expect, it } from 'vitest'
-import { compareStepOrder, isValidOrderKey } from '../order'
 
 describe('isValidOrderKey', () => {
     it('accepts fractional-indexing keys', () => {

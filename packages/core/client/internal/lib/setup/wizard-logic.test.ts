@@ -1,13 +1,15 @@
-import { describe, expect, it } from 'vitest'
-import type { StepStatus, WizardState } from '../types'
 import {
-    chosenOrgName,
+    completeWizard,
     continueStep,
+    newWizardState,
     parseWizardState,
+    type StepStatus,
     shouldOpenWizard,
     skipStep,
     summarizeWizard,
-} from '../wizard-logic'
+    type WizardState,
+} from '@tinycld/core/client/internal/lib/setup/wizard-logic'
+import { describe, expect, it } from 'vitest'
 
 const state = (patch: Partial<WizardState> = {}): WizardState => ({
     startedAt: '2026-09-25T00:00:00Z',
@@ -24,20 +26,15 @@ const step = (id: string, patch: Partial<StepStatus> = {}): StepStatus => ({
 })
 
 describe('parseWizardState', () => {
-    it('returns null for a missing or corrupt row', () => {
-        expect(parseWizardState(undefined)).toBeNull()
-        expect(parseWizardState('{nope')).toBeNull()
-        expect(parseWizardState('{"acknowledged":[]}')).toBeNull()
+    it('returns null for a missing or corrupt value', () => {
+        for (const value of [undefined, null, 'text', 5, [], { acknowledged: [] }]) {
+            expect(parseWizardState(value)).toBeNull()
+        }
+        expect(parseWizardState({ ...state(), skipped: 'core:email' })).toBeNull()
     })
-    it('keeps orgNameSeeded, which create-owner --org-name writes', () => {
-        expect(
-            parseWizardState(JSON.stringify(state({ orgNameSeeded: true })))?.orgNameSeeded
-        ).toBe(true)
-    })
-    it('parses a valid row', () => {
-        expect(
-            parseWizardState(JSON.stringify(state({ skipped: ['core:email'] })))?.skipped
-        ).toEqual(['core:email'])
+    it('parses a valid value', () => {
+        const value = state({ skipped: ['core:email'], completedAt: '2026-09-26T00:00:00Z' })
+        expect(parseWizardState(value)).toEqual(value)
     })
 })
 
@@ -79,40 +76,62 @@ describe('summarizeWizard', () => {
 })
 
 describe('shouldOpenWizard', () => {
-    const open = (role: string | null, s: WizardState | null) =>
-        shouldOpenWizard({ role, state: s, isSettled: true })
+    const base = {
+        role: 'owner',
+        state: null,
+        hasRow: false,
+        hasBranding: false,
+        isSettled: true,
+    } as const
+    const started = { ...base, hasRow: true, hasBranding: true, state: state() }
 
-    it('opens for owners and admins with an active row', () => {
-        expect(open('owner', state())).toBe(true)
-        expect(open('admin', state())).toBe(true)
+    it('opens on a new server, and not on one that a seed made', () => {
+        expect(shouldOpenWizard(base)).toBe(true)
+        expect(shouldOpenWizard({ ...base, hasBranding: true })).toBe(false)
     })
-    it('never opens for members, guests, or without a row', () => {
-        expect(open('member', state())).toBe(false)
-        expect(open('guest', state())).toBe(false)
-        expect(open('owner', null)).toBe(false)
+    it('opens again when the owner left in the middle', () => {
+        expect(shouldOpenWizard(started)).toBe(true)
+        expect(shouldOpenWizard({ ...started, hasBranding: false })).toBe(true)
     })
-    it('stays closed once completed, or before the role settles', () => {
-        expect(open('owner', state({ completedAt: 'x' }))).toBe(false)
-        expect(shouldOpenWizard({ role: 'owner', state: state(), isSettled: false })).toBe(false)
+    it('stays closed after the end', () => {
+        expect(shouldOpenWizard({ ...started, state: state({ completedAt: 'x' }) })).toBe(false)
+    })
+    it('stays closed with a row that cannot be read', () => {
+        expect(shouldOpenWizard({ ...base, hasRow: true })).toBe(false)
+    })
+    it('opens for an admin, who may write the row, and for nobody below', () => {
+        expect(shouldOpenWizard({ ...started, role: 'admin' })).toBe(true)
+        for (const role of ['member', 'guest', null]) {
+            expect(shouldOpenWizard({ ...base, role })).toBe(false)
+            expect(shouldOpenWizard({ ...started, role })).toBe(false)
+        }
+    })
+    it('stays closed until all of it is known', () => {
+        expect(shouldOpenWizard({ ...base, isSettled: false })).toBe(false)
+        expect(shouldOpenWizard({ ...started, isSettled: false })).toBe(false)
     })
 })
 
-describe('chosenOrgName', () => {
-    // PocketBase names every new server "Acme"; that is not the person's choice.
-    it('hides the saved name until the workspace step is acknowledged', () => {
-        expect(chosenOrgName('Acme', state())).toBe('')
-        expect(chosenOrgName('Acme', state({ skipped: ['core:workspace'] }))).toBe('')
+describe('completeWizard', () => {
+    it('keeps the first end', () => {
+        const once = completeWizard(newWizardState('start'), 'first')
+        expect(once).toEqual({
+            startedAt: 'start',
+            acknowledged: [],
+            skipped: [],
+            completedAt: 'first',
+        })
+        expect(completeWizard(once, 'second')).toEqual(once)
     })
-    it('shows the saved name once the workspace step is acknowledged', () => {
-        expect(chosenOrgName('Harbor Dental', state({ acknowledged: ['core:workspace'] }))).toBe(
-            'Harbor Dental'
-        )
-    })
-    it('shows a name the provisioner set with create-owner --org-name', () => {
-        expect(chosenOrgName('Harbor Dental', state({ orgNameSeeded: true }))).toBe('Harbor Dental')
-    })
-    it('shows nothing while the wizard state is unknown', () => {
-        expect(chosenOrgName('Acme', null)).toBe('')
+    // A tab that is behind still shows a step
+    it('stays complete after each other action', () => {
+        const completed = state({ completedAt: 'x' })
+        for (const isDone of [true, false, null]) {
+            expect(continueStep(completed, step('widgets:intro', { isDone }))).toMatchObject({
+                completedAt: 'x',
+            })
+        }
+        expect(skipStep(completed, 'widgets:intro')).toMatchObject({ completedAt: 'x' })
     })
 })
 
