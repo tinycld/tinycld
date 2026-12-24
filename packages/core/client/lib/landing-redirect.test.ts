@@ -506,7 +506,7 @@ describe('on native', () => {
         expect(h.replace).not.toHaveBeenCalled()
     })
 
-    // One shows the error of the page
+    // The user must not stay on the landing page
     it('moves the user also when the module does not come', async () => {
         const { fail } = holdModule()
         land(HOME)

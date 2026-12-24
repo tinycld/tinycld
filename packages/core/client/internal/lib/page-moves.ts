@@ -76,7 +76,10 @@ function nodeOf(state: PageState | undefined, parent: PageNode | null): PageNode
     return node && route.state ? nodeOf(route.state, node) : node
 }
 
-/** One itself matches the address, so this is the page that its move tests. */
+/**
+ * One itself matches the address. Its move then looks for the name of the page at each depth of the tree, and this only at
+ * the depth of the page: a layout that comes before and has a page with the same name can give the move another page.
+ */
 function nodeAt(address: string): PageNode | undefined {
     const { linking } = routerStore.snapshot()
     return nodeOf(linking?.getStateFromPath?.(address, linking.config), routerStore.routeNode)
@@ -88,7 +91,7 @@ const isPromise = (thrown: unknown): thrown is PromiseLike<unknown> =>
 /**
  * On native, loads the module of a page before a replace: One opens a page that did not load yet as the only page, and a
  * Back then closes the app. Null when there is nothing to wait for. The promise gives true also when the module did not
- * come: the move must come, and One then shows the error.
+ * come: the user must not stay on the landing page. One then opens an empty page and writes the error to the console.
  *
  * Not in `loadPage`: a system Back does not end an `openPage` that waits.
  */
@@ -98,7 +101,7 @@ export function loadModule(address: string): Promise<boolean> | null {
     try {
         nodeAt(address)?.loadRoute()
     } catch (thrown) {
-        // Another error comes again in the move, and One shows it there
+        // The move of One throws any other error again
         if (isPromise(thrown)) return Promise.resolve(thrown).then(done, done)
     }
     return null

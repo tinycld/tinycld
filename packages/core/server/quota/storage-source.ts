@@ -124,8 +124,9 @@ export function registerStorageSources(
         for await (const ids of idPagesOf(db, 'users', { size: OWNERS_PER_READ })) {
             // The next run can find other users, and then other pages. With both ends in the key, it skips a page only
             // when no user of it can be missed: one who came between the two ends has a counter that is right. The hook
-            // counts a file that comes after the page. Only the raw SQL of that time stays uncounted, until the recount of
-            // the next night. The key has at most 64 characters, so it does not have the name of the job.
+            // counts a file that comes after the page. Only the raw SQL of that time is not in the counter of the user,
+            // until the recount of the next night. The key has at most 64 characters, so it does not have the name of the
+            // job.
             const key = `owners-${ids[0]}-${ids[ids.length - 1]}`
             report(await runPart(key, tx => recountOwners(tx, pkg, sources, ids)))
         }
