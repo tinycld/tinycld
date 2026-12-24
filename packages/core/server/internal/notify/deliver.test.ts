@@ -13,7 +13,7 @@ import {
     removeSchedules,
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
-import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { linesOf, logOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import {
     connectAs,
     isLimitOfTime,
@@ -431,7 +431,7 @@ const storedStatesOf = (rows: { id: string }[]) =>
     })
 
 async function addDevice(user: SignedIn) {
-    const answer = await ask(() =>
+    await textOf(() =>
         user.fetch('/api/push/devices', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -443,15 +443,20 @@ async function addDevice(user: SignedIn) {
             }),
         })
     )
-    expect(answer.ok, await answer.text()).toBe(true)
 }
+
+/** The text of a good answer. Another answer is an error, with the log of the call. */
+const textOf = (request: () => Promise<Response>) =>
+    withLog(server, async () => {
+        const answer = await ask(request)
+        const text = await answer.text()
+        if (!answer.ok) throw new Error(text)
+        return text
+    })
 
 async function post<Result = object>(path: string, body: object = {}): Promise<Result> {
     const send = () => server.fetch(`/api/${path}`, { method: 'POST', body: JSON.stringify(body) })
-    const answer = await ask(send)
-    const text = await answer.text()
-    if (!answer.ok) throw new Error(text)
-    return JSON.parse(text)
+    return JSON.parse(await textOf(send))
 }
 
 let logStart = 0
@@ -779,13 +784,12 @@ describe('the access', () => {
         const leaver = await ask(() => server.signIn({ role: 'member' }))
         copyDevices([leaver], 1)
         const change = async (request: { method: string; body?: string }) => {
-            const answer = await ask(() =>
+            await textOf(() =>
                 manager.fetch(`/api/auth/admin/users/${leaver.id}`, {
                     ...request,
                     headers: { 'Content-Type': 'application/json' },
                 })
             )
-            expect(answer.ok, await answer.text()).toBe(true)
         }
         const pushesToLeaver = () => pushes().filter(({ user }) => user === leaver.id)
         return { leaver, change, pushesToLeaver }
