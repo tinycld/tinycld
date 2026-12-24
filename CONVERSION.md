@@ -733,7 +733,7 @@ resetOnUserChange(useDraftStore)
 - On web, a page saves the server that the user came from with no question. The owner decided this (2026-12-22) and accepts the risk: see `acceptServerHandoff` in `packages/core/client/internal/lib/server-handoff.ts`. Do not add a question.
 - A web page cannot send a request to another server: the page policy refuses it. So `probeServer` is only for native.
 - The app refuses plain `http` to another machine. An Android emulator reaches a local server at `http://127.0.0.1:<port>`, after `adb reverse tcp:<port> tcp:<port>`.
-- **Each lane builds a new Android binary when it takes `v1` with `patches/react-native-reanimated@4.8.1.patch` (G96).** In a binary from before the patch, a numeric field on the first page after a start gets no digits, and the delete key does nothing in any field. Run `pnpm install`, stop `dev`, and run `node scripts/native-debug.mjs android --device <serial>`. The patch has only Android code, so the iOS binary stays.
+- **Each lane builds a new Android binary when it takes `v1` with `patches/react-native-reanimated@4.8.1.patch` (G96).** In a binary from before the patch, a numeric field on the first page after a start gets no digits, and the delete key does nothing in any field. Run `pnpm install`, stop `dev`, and run `node scripts/native-debug.mjs android --device <serial>`. The patch has only Android code, but the fingerprint of iOS has the text of each patch too. So an old iOS binary still works, and `dev` warns that it "was built for another native set": build it again too, and a true warning is then not lost.
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password`, `/a/setup`, `/a/verify-email` and `/a/confirm-email`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
 - **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET`, `FERROBASE_AUTH_URLS_SETUP`, `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
 
@@ -2786,7 +2786,8 @@ The pin `6fcd7676` has these, and no code of core uses them yet. The lane that n
 
 1. Do the steps for a new pin in "The version pin" of `docs/v1/workspace.md`. Delete `../data` when it comes from `b2088dee`: the new server refuses it.
 2. Run `../ferrobase/ferrobase types --app .`. Without it, the build stops, because the generated types are older than the schema.
-3. Build new native debug binaries with `node scripts/native-debug.mjs`: the pin changed the fingerprint, so an old binary does not fit. On iOS, one of `2e5c2431` fits `6fcd7676` too.
+3. Build new native debug binaries with `node scripts/native-debug.mjs`: the pin and the patch of Reanimated (G96) changed the fingerprint of both platforms. The debug fingerprints are now `4768871a3dd1abaf30d6` (iOS) and `197e67fb4a73ba25ab7e` (Android).
+4. For the migration 0010 there is no other step: a migration is not in the fingerprint, and the next start of a test server makes a new seed snapshot.
 
 ### Seats
 
