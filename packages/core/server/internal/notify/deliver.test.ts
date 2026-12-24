@@ -483,7 +483,8 @@ const titled = (title: string, user: User) =>
 function pushes(): Push[] {
     checkTime()
     const files = globSync(join(directory, '*/*/captured-push.jsonl'))
-    const lines = files.flatMap(file => readFileSync(file, 'utf8').split('\n').filter(Boolean))
+    // Each line ends with a line feed. What is after the last one is empty, or a line that the server still writes
+    const lines = files.flatMap(file => readFileSync(file, 'utf8').split('\n').slice(0, -1))
     return lines.map(line => JSON.parse(line) as Push)
 }
 /** The pushes that a device got for this notification. */
