@@ -1,6 +1,72 @@
 # Speed of automation
 
-Task 16 of lane 1d compares the TypeScript code with these times.
+The times of the Go code and of the TypeScript code. **The numbers of the TypeScript code are provisional.** They are from the version `b2088dee` of Ferrobase, on a busy machine. Measure them again with the new version (see "Measure again").
+
+## Result of the TypeScript code
+
+The runs were on 2026-12-23. Each number names its form:
+
+- **New runtime:** each call of a route or a job starts in a new runtime. This is the default at `b2088dee`.
+- **Kept runtime:** a shared thread keeps idle runtimes for the next call (`FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES`).
+
+| Target | New runtime | Kept runtime |
+|---|---|---|
+| A write with no rule: the hook adds at most 1 ms | **Met:** 0.80 ms | Not decided: 0.37 and 1.64 ms |
+| 10 rules, to the end of the last run: at most 25 ms | **Missed:** 72 ms | **Met** at a load of 10 to 40: 7.7 and 8.4 ms. Missed at a load of 111: 37 ms |
+| One delivery: at most 25 ms | **Missed:** 33 ms | **Met:** 1.7 ms, and 8.1 ms at a load of 94 |
+
+The first run had one form after the other. The number is the median of the rounds. The Go times are from directly before and after it, at a load of 108 to 118 and of 10 to 13.
+
+| Case | Go | New runtime: 5 rounds, load 118 to 13 | 1 kept runtime: 3 rounds, load 10 to 11 |
+|---|---|---|---|
+| A write with no rule: what the hook adds | 0.15 and 0.01 ms | 0.80 ms (0.38 to 1.25) | Not measured |
+| 10 rules: to the end of the last run | 9.2 and 3.4 ms | 71.5 ms (66.3 to 81.0) | 7.7 ms (7.7 to 7.7) |
+| 10 rules: to the notification | In the time above | 103 ms (96 to 115) | 8.6 ms (8.6 to 8.6) |
+| One delivery: to the answer | 1.8 and 1.0 ms | 33.3 ms (31.5 to 34.0) | 1.7 ms (1.3 to 1.8) |
+| An empty route | Not measured | 31.3 ms (30.2 to 51.9) | 0.30 ms (0.26 to 0.34) |
+
+The second run had the two forms in turns, with 3 kept runtimes and `FERROBASE_SERVER_CODE_AFTER_HOOK_CONCURRENCY=6`. A defect of the script stopped it in its second round, so it has one or two rounds. The load is in parentheses.
+
+| Case | New runtime | 3 kept runtimes |
+|---|---|---|
+| A write with no rule: what the hook adds | 0.84 ms (162), 0.89 ms (73) | 1.64 ms (116), 0.37 ms (40) |
+| 10 rules: to the end of the last run | 180 ms (163), 71 ms (65) | 37 ms (111), 8.4 ms (40) |
+| 10 rules: to the notification | 235 ms (163), 102 ms (65) | 55 ms (111), 9.3 ms (40) |
+| One delivery: to the answer | 87 ms (107), 39 ms (49) | 8.1 ms (94) |
+| An empty route | 36 ms (152), 59 ms (87) | 2.8 ms (103), 0.52 ms (49) |
+
+**The hook of a write does not use the setting.** It runs in a write runtime, which Ferrobase always keeps. So the two forms of the first case differ only by the load.
+
+**The setting has its effect.** A probe route adds 1 to a counter in a module. With new runtimes, each call gives 1. With kept runtimes, the number goes up. In the second run, the script checked this before each case. For the first run, it was a run of its own.
+
+**Where the time goes.** A new runtime loads all the server code of core, 630 KB. With only the probe in the bundle, an empty route took 22 to 23 ms and not 50 to 52 ms, in the same minutes. An event with 10 rules needs three jobs one after the other.
+
+**100 rules.** All 100 rules of an event run, and no job failed: 523 ms to the end of the last run with new runtimes (load 118 to 13), and 139 ms with 1 kept runtime (load 10 to 11). At a load of 101, with 3 kept runtimes, it took 558 ms.
+
+**What a user sees.** The write does not wait for the rules: its answer came after 1.0 ms with 10 rules and with 100 rules. So a miss of the second target makes a notification late, and no screen slow.
+
+## The save of a rule
+
+The hooks of `core/rules` read the rules of the owner. This is the save of rule 100, with 99 rules there. The times are wall time, from the log of the server, for 5 rounds with new runtimes at a load of 118 to 13. All the hooks of one kind are added for each save.
+
+| Hooks | Limit | Median | Longest in a round: median (highest) |
+|---|---|---|---|
+| `before` | 100 ms | 0.48 ms | 2.1 ms (10.3 ms) |
+| `beforeCommit` | 100 ms | 0.65 ms | 3.6 ms (8.9 ms) |
+
+**On a very busy machine the server refuses some saves.** At a load of 408 to 464 on 14 cores, it refused 29 of 1,621 writes of rules with `hook_timeout` (28 creates and 1 delete, with 13 to 100 rules). The client sent each of them again, and no rule was lost.
+
+- In 27 of the 29, the hooks of the save took all of the time. In the other 2, there was a wait whose cause we do not know.
+- By the medians above, most of this time is a wait for a processor. We expect almost no refusal when the limit is CPU time. This is not proved.
+
+## Measure again
+
+```sh
+node scripts/bench-automation.mjs                # all cases, 5 rounds, with 0 and with 3 kept runtimes in turns
+node scripts/bench-automation.mjs --only save    # only the save of rule 100
+```
+
+Do it when no other build runs, with a load below 30. The script prints the load.
 
 ## Result of the Go code
 
@@ -47,7 +113,7 @@ The first three cases use a collection `tickets` with the fields `title`, `statu
 - 10 rules of one owner, who is the user of the ticket: `scope` is `personal`, `order` is 0 to 9, `stop_processing` is false.
 - Each rule has one group of 3 conditions, all of them necessary: `title` contains `urgent`, `status` equals `open`, and `title` contains a third text.
 - The third text is `disk` in one rule (order 4) and is in no title in the other 9. So each rule reads all 3 conditions, and one rule matches.
-- Each rule has one action, `core:notify`, with the title `Got {{title}}`. The user has no device for push messages, so no push goes out. In the Go code, the run writes the notification before it ends. In the TypeScript code, the run only puts the notification in a job, which writes it after that. So the numbers above are still those of the Go code, but not of the same work. Task 16 measures `core:notify` in the TypeScript code, and says if its time has the job in it.
+- Each rule has one action, `core:notify`, with the title `Got {{title}}`. The user has no device for push messages, so no push goes out. In the Go code, the run writes the notification before it ends. In the TypeScript code, the run only puts the notification in a job, which writes it after that. So the two sides do not do the same work until the end of the last run. The result has a second time, to the notification.
 - Each run writes one row of `rule_runs`. After 200 rows of a rule, each run also removes the oldest row. 200 events run before the timer starts, so each measured event removes rows.
 - The case checks that each event has 10 runs with no error, one match whose action has the state `ok`, and one new notification.
 
@@ -67,4 +133,4 @@ The first three cases use a collection `tickets` with the fields `title`, `statu
 | 10 rules (`Dispatch10`) | At most 25 ms | 2 times the Go time (10.8 ms) or 25 ms, the larger one |
 | One delivery | At most 25 ms | 2 times the Go time (4.9 ms) or 25 ms, the larger one |
 
-The reason for the factor: a job starts in a new runtime (about 5 ms), and no user waits for it.
+The reason for the factor: a job starts in a new runtime, and no user waits for it. The targets used about 5 ms for this start. The measured time is about 32 ms with the code of core.
