@@ -122,8 +122,8 @@ test('the More drawer of a phone closes with Escape and with a press beside it',
 
     await openUserMenu(page)
     await expect(drawer).toBeVisible()
-    const beside = page.getByRole('button', { name: 'Close', exact: true })
-    await beside.click({ position: { x: PHONE.width / 2, y: 40 } })
+    await expect(page.getByRole('button', { name: /^Close/ })).toHaveAccessibleName('Close menu')
+    await page.mouse.click(PHONE.width / 2, 40)
     await expect(drawer).toHaveCount(0)
     await expect(appShell(page)).toBeVisible()
 

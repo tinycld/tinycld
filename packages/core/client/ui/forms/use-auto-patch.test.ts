@@ -21,7 +21,7 @@ afterEach(() => {
     vi.restoreAllMocks()
 })
 
-const draft = newRecordDraft({})
+const draft = newRecordDraft('w1', {})
 const w1 = { recordId: 'w1', recordKey: 'w1', recordDraft: () => draft, isReady: true }
 
 function setUp(patchResult: PatchResult | null) {

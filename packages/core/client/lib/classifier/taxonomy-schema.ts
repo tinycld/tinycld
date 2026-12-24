@@ -1,10 +1,11 @@
 import { z } from '@tinycld/core/client/ui/form'
 import {
     CLASSIFIER_ASSIGN_WHEN_MAX,
+    CLASSIFIER_LABELS_MAX,
     CLASSIFIER_NAME_MAX,
 } from '@tinycld/core/shared/internal/lib/classifier-limits'
 
-export const MAX_TAXONOMY_LABELS = 12
+export const MAX_TAXONOMY_LABELS = CLASSIFIER_LABELS_MAX
 /** The server does not start a classification with fewer: the model would have no choice. */
 export const MIN_TAXONOMY_LABELS = 2
 

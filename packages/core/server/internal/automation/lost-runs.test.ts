@@ -9,6 +9,7 @@ import { endLostRuns } from '@tinycld/core/server/internal/automation/lost-runs'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { startRequested } from '@tinycld/core/server/internal/automation/request-run'
 import { runStep } from '@tinycld/core/server/internal/automation/run-step'
+import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import {
@@ -247,13 +248,11 @@ describe('when the last attempt cannot write the end of a run', () => {
     const RULE = { id: 'rule', name: 'A', scope: 'org', owner: 'ada', enabled: true }
 
     function broken(run: typeof RUN) {
-        const get = async (collection: string, id: string) => {
-            if (collection === 'users') return { id, role: 'admin' }
-            return collection === 'core/rules' ? RULE : run
-        }
+        const get = async (collection: string) => (collection === 'core/rules' ? RULE : run)
+        const aggregate = aggregateUsers(() => [{ id: RULE.owner, role: 'admin' }])
         const transaction = () => Promise.reject(new Error('the disk is full'))
         const log = { warn: vi.fn(), error: vi.fn() }
-        const db = { get, transaction } as unknown as Db
+        const db = { get, aggregate, transaction } as unknown as Db
         const server = { log, checkOffRule: vi.fn() }
         return { db, log, server: server as unknown as EngineServer & typeof server }
     }

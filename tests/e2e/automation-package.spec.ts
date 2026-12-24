@@ -2,7 +2,7 @@
 // the classifier. The package is `automationstub`, which `pnpm run e2e` links into packages/. It has no screen for its
 // records, so a button on its settings screen adds one with a function of the package.
 // The server of the specs has no key for the classifier, so no label is given here: `package-entry.test.ts` covers that.
-import type { Locator, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
 import {
@@ -14,11 +14,18 @@ import {
     TEST_USER_EMAIL,
     TEST_USER_PASSWORD,
 } from './helpers'
+import {
+    addAction,
+    button,
+    chooseInMenu,
+    expectOffered,
+    newRule,
+    param,
+    ruleRow,
+    saveRule,
+} from './rules-helpers'
 
 const LABELS = ['Gizmo labels', 'automationstub'] as const
-
-const button = (scope: Page | Locator, name: string | RegExp) =>
-    scope.getByRole('button', typeof name === 'string' ? { name, exact: true } : { name })
 
 const editor = (page: Page) => page.getByTestId('gizmo-labels')
 const nameOf = (page: Page, index: number) => page.getByTestId(`gizmo-labels-row-${index}-name`)
@@ -81,34 +88,6 @@ async function openSecondDevice(page: Page, account: Account) {
     return { page: other, close: () => context.close() }
 }
 
-const ruleRow = (page: Page, name: string) =>
-    page.getByTestId('rule-row').filter({ has: page.getByText(name, { exact: true }) })
-const triggerGroup = (page: Page) => page.getByTestId('trigger-group-automationstub')
-const actionOption = (page: Page, ref: string) => page.getByTestId(`action-option-${ref}`)
-const param = (page: Page, key: string) => page.getByTestId(`rule-param-${key}`)
-
-async function newRule(page: Page, name: string, triggerRef: string) {
-    await page.getByTestId('rule-new').click()
-    await page.getByTestId('rule-name').fill(name)
-    await button(page, /^Trigger: /).click()
-    await page.getByTestId(`trigger-option-${triggerRef}`).click()
-}
-
-async function addAction(page: Page, ref: string) {
-    await button(page, 'add action').click()
-    await actionOption(page, ref).click()
-}
-
-async function saveRule(page: Page) {
-    await page.getByTestId('rule-builder-save').click()
-    await expect(page.getByTestId('rule-builder')).toHaveCount(0)
-}
-
-async function chooseInMenu(page: Page, name: string, item: string) {
-    await ruleRow(page, name).getByTestId('rule-row-menu').click()
-    await page.getByRole('menuitem', { name: item, exact: true }).click()
-}
-
 /** The owner turns the app off, or on again, in Settings → Apps. */
 async function pressApp(page: Page, isShown: boolean) {
     await openSettingsItem(page, 'Apps')
@@ -117,23 +96,6 @@ async function pressApp(page: Page, isShown: boolean) {
     await card.click()
     await expect(card).toBeChecked({ checked: isShown })
     await expect(page.getByTestId('nav-automationstub')).toHaveCount(isShown ? 1 : 0)
-}
-
-/** Opens the two menus of a new rule that starts by hand, looks at them, and drops the rule. */
-async function expectOffered(page: Page, isOffered: boolean) {
-    const count = isOffered ? 1 : 0
-    await page.getByTestId('rule-new').click()
-    await button(page, /^Trigger: /).click()
-    await expect(page.getByTestId('trigger-option-core:manual')).toBeVisible()
-    await expect(triggerGroup(page)).toHaveCount(count)
-    await page.getByTestId('trigger-option-core:manual').click()
-    await button(page, 'add action').click()
-    await expect(actionOption(page, 'core:notify')).toBeVisible()
-    await expect(actionOption(page, 'automationstub:add-gizmo')).toHaveCount(count)
-    await page.keyboard.press('Escape')
-    await button(page.getByTestId('rule-builder'), 'Cancel').click()
-    await button(page.getByRole('dialog', { name: 'Discard changes?' }), 'Discard').click()
-    await expect(page.getByTestId('rule-builder')).toHaveCount(0)
 }
 
 test.describe('the rules', () => {
@@ -166,7 +128,7 @@ test.describe('the rules', () => {
         await expect(old).toContainText('A gizmo is added · Rename the gizmo')
         await expect(old).toContainText(sign)
         await expect(ruleRow(page, 'Make a gizmo')).toContainText(sign)
-        await expectOffered(page, false)
+        await expectOffered(page, 'automationstub:add-gizmo', false)
 
         await chooseInMenu(page, 'On a gizmo', 'Edit')
         const builder = page.getByTestId('rule-builder')
@@ -192,7 +154,7 @@ test.describe('the rules', () => {
         await openSettingsItem(page, 'Rules')
         await expect(ruleRow(page, 'Changed later')).toBeVisible()
         await expect(page.getByText(sign)).toHaveCount(0)
-        await expectOffered(page, true)
+        await expectOffered(page, 'automationstub:add-gizmo', true)
     })
 
     test('the menus have a group for the package, after the one of core', async ({ page }) => {

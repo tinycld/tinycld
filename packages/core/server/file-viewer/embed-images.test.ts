@@ -20,6 +20,21 @@ routes.post('/probe/files', async request => {
     return Response.json(await files.put(request.body ?? '', { name: 'a.bin', type: claim }))
 }, { public: true, stream: true })
 
+// Many files in one request, 8 at one time, which is the most that a call can have open. On a busy machine 100 requests
+// take 10 s, and 100 files one after the other up to 8 s. With \`stream\` the call has 10 minutes and not 10 seconds.
+routes.post('/probe/copies', async request => {
+    const { searchParams } = new URL(request.url)
+    const count = Number(searchParams.get('count'))
+    const file = { name: 'a.bin', type: searchParams.get('claim') ?? undefined }
+    const bytes = await request.arrayBuffer()
+    const stored: { id: string }[] = []
+    while (stored.length < count) {
+        const length = Math.min(8, count - stored.length)
+        stored.push(...(await Promise.all(Array.from({ length }, () => files.put(bytes, file)))))
+    }
+    return Response.json(stored.map(({ id }) => id))
+}, { public: true, stream: true })
+
 // The real store, which also tells what was read. \`size\` is a wrong size for each file.
 function watched(size: number | undefined) {
     const asked: string[] = []
@@ -104,6 +119,21 @@ async function store(bytes: Uint8Array<ArrayBuffer>, claim = 'image/png'): Promi
     expect(response.status, await response.clone().text()).toBe(200)
     return (await response.json()).id
 }
+
+/** Stores `count` files with the same bytes, and gives their ids. */
+const storeCopies = (
+    count: number,
+    bytes: Uint8Array<ArrayBuffer>,
+    claim = 'image/png'
+): Promise<string[]> =>
+    withLog(server, async () => {
+        const query = new URLSearchParams({ count: String(count), claim })
+        const response = await post(`copies?${query}`, bytes)
+        expect(response.status).toBe(200)
+        const ids: string[] = await response.json()
+        expect(new Set(ids).size).toBe(count)
+        return ids
+    })
 
 interface Given {
     images: Awaited<ReturnType<typeof embedImages>>
@@ -253,8 +283,7 @@ describe('a call with many large files that give no image closes each of them', 
         ['a wrong size', 'image/png', { options, size: 10 }, 'too_large'],
     ])('%s', async (_, claim, asked, reason) => {
         const bytes = bytesOf(1000 * KIB, claim === 'image/png' ? PNG : latin('a text'))
-        const ids: string[] = []
-        for (let count = 0; count < 20; count++) ids.push(await store(bytes, claim))
+        const ids = await storeCopies(20, bytes, claim)
         const { images } = await embed(ids, asked)
         expect([...images]).toEqual(ids.map(id => [id, { reason }]))
     })
@@ -325,10 +354,7 @@ describe('a call of 16 MiB with the default limits', () => {
 
     test('holds the largest number of images with the largest total', async () => {
         const { maxImages, maxTotalBytes } = EMBED_LIMITS
-        const ids: string[] = []
-        for (let count = 0; count < maxImages; count++) {
-            ids.push(await store(bytesOf(Math.floor(maxTotalBytes / maxImages))))
-        }
+        const ids = await storeCopies(maxImages, bytesOf(Math.floor(maxTotalBytes / maxImages)))
         expect(imagesIn(await documentOf(ids, 256 * KIB))).toBe(maxImages)
     })
 

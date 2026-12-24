@@ -89,10 +89,7 @@ for (const { layout, viewport, role } of [
         await expect(page.getByTestId('identifier')).toBeVisible()
         await expect(notice(page)).toHaveText('Your account is deleted.')
         await expect(appShell(page)).toHaveCount(0)
-        // `resetOnUserChange` keeps the id of the last user beside each store that it emptied, also after a sign-out
-        const { local, ...others } = await readableStores(page)
-        const content = local.filter(([key]) => !key.endsWith('.owner'))
-        const kept = JSON.stringify([content, others])
+        const kept = JSON.stringify(await readableStores(page))
         expect(kept).not.toContain(account.email)
         expect(kept).not.toContain(account.id)
         expect(kept).not.toContain(DRAFT)

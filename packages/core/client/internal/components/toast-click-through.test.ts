@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import { ToastRenderer } from '@tinycld/core/client/internal/components/Toast'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 
 /**
@@ -36,12 +36,31 @@ describe('ToastRenderer', () => {
             return getComputedStyle(node).pointerEvents !== 'none'
         }
         expect(takesPress(container.querySelector('[data-testid="toast-card"]'))).toBe(false)
-        expect(takesPress(getByText('Sprint 1 completed'))).toBe(false)
-        expect(takesPress(getByText('3 completed · 1 moved to Sprint 2'))).toBe(false)
+        // Android does not know `pointerEvents` of a `Text`, so each text and the icon has a view for it
+        const icon = container.querySelector('[data-testid="toast-card"] svg')
+        const text = getByText('Sprint 1 completed')
+        const body = getByText('3 completed · 1 moved to Sprint 2')
+        for (const part of [text, body, icon]) {
+            expect(part?.parentElement?.dataset.testid).toBeUndefined()
+            expect(takesPress(part?.parentElement ?? null)).toBe(false)
+        }
 
         expect(takesPress(container.querySelector('[aria-label="Dismiss notification"]'))).toBe(
             true
         )
         expect(takesPress(getByRole('button', { name: 'Undo' }))).toBe(true)
+    })
+
+    it('tells a screen reader that the action is a button', () => {
+        const onPress = vi.fn()
+        useToastStore.getState().addToast({
+            title: 'Sprint 1 completed',
+            variant: 'success',
+            duration: 4000,
+            action: { label: 'Undo', onPress },
+        })
+        const { getByRole } = render(h(OverlayProvider, null, h(ToastRenderer)))
+        fireEvent.click(getByRole('button', { name: 'Undo' }))
+        expect(onPress).toHaveBeenCalledOnce()
     })
 })

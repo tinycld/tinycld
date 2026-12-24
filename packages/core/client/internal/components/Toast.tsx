@@ -1,5 +1,9 @@
 import { railWidth } from '@tinycld/core/client/components/workspace/rail-width'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import {
+    TOAST_ACTION_COLOR,
+    TOAST_ICON_COLORS,
+} from '@tinycld/core/client/internal/components/toast-colors'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { type Toast as ToastType, useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
@@ -97,19 +101,15 @@ export function ToastRenderer() {
     )
 }
 
-const VARIANT_COLORS = {
-    info: 'accent',
-    success: 'primary',
-    warning: 'warning',
-    error: 'danger',
-} as const
-
 const VARIANT_ICONS = {
     info: Info,
     success: CheckCircle,
     warning: AlertTriangle,
     error: XCircle,
 } as const
+
+/** For a view around each text and the icon: on Android a `Text` has no `pointerEvents`, and it takes the press. */
+const NO_PRESS = { pointerEvents: 'none' } as const
 
 function entranceOffset(edge: ToastEdge, isReducedMotion: boolean) {
     if (isReducedMotion) return 0
@@ -132,7 +132,8 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
     const bgColor = useThemeColor('surface-secondary')
     const borderColor = useThemeColor('border')
     const mutedColor = useThemeColor('muted-foreground')
-    const variantColor = useThemeColor(VARIANT_COLORS[toast.variant])
+    const iconColor = useThemeColor(TOAST_ICON_COLORS[toast.variant])
+    const actionColor = useThemeColor(TOAST_ACTION_COLOR)
     const shadow = useSurfaceShadow(6)
 
     // RN Animated ignores the OS reduced-motion setting, so the card reads it
@@ -204,7 +205,9 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
                 ...shadow,
             }}
         >
-            <Icon size={18} color={variantColor} style={{ marginTop: 1 }} />
+            <View style={NO_PRESS}>
+                <Icon size={18} color={iconColor} style={{ marginTop: 1 }} />
+            </View>
 
             {/* The variant otherwise shows only as a colour; the testID lets e2e assert it. */}
             <View
@@ -212,11 +215,11 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
                 pointerEvents="box-none"
                 testID={`toast-variant-${toast.variant}`}
             >
-                <Text className="text-sm font-semibold text-foreground" pointerEvents="none">
-                    {toast.title}
-                </Text>
+                <View style={NO_PRESS}>
+                    <Text className="text-sm font-semibold text-foreground">{toast.title}</Text>
+                </View>
                 <ToastBody isVisible={!!toast.body} body={toast.body} color={mutedColor} />
-                <ToastAction action={toast.action} color={variantColor} />
+                <ToastAction action={toast.action} color={actionColor} />
             </View>
 
             <DismissButton color={mutedColor} onPress={() => removeToast(toast.id)} />
@@ -252,9 +255,9 @@ function ToastBody({
 }) {
     if (!isVisible) return null
     return (
-        <Text style={{ fontSize: 13, color }} pointerEvents="none">
-            {body}
-        </Text>
+        <View style={NO_PRESS}>
+            <Text style={{ fontSize: 13, color }}>{body}</Text>
+        </View>
     )
 }
 
