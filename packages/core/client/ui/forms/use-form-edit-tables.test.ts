@@ -204,7 +204,13 @@ describe('useFormEdit with a table that a rule hides', () => {
             return sent
         }
         const errorOf = (key: string) => result.current.form.getFieldState(key).error?.message
-        return { type, save, errorOf, remote: (rows: TableRow[]) => rerender({ lines: rows }) }
+        /** As the server refuses the rows. */
+        const refuse = () =>
+            act(() =>
+                result.current.form.setError('lines', { type: 'server', message: 'Lines: refused' })
+            )
+        const remote = (rows: TableRow[]) => rerender({ lines: rows })
+        return { type, save, errorOf, refuse, remote }
     }
 
     it('its rows are sent as typed', async () => {
@@ -216,13 +222,15 @@ describe('useFormEdit with a table that a rule hides', () => {
         })
     })
 
-    it('each save is refused while a hidden cell is wrong', async () => {
+    it('is not sent while a cell is wrong, and stays an edit', async () => {
         const { type, save, errorOf, remote } = edit([{ ...a, qty: '12 kg' }, b])
-        expect(await save()).toBeNull()
-        expect(errorOf('lines')).toBe('Lines: Qty must be a number')
-        remote([a, { ...b, qty: 7, amount: 42 }, c])
         type('name', 'M')
-        expect(await save()).toBeNull()
+        const sent = await save()
+        expect(sent).toMatchObject({ columns: { name: 'M' }, tables: {}, tableWrites: {} })
+        expect(sent?.written).toEqual({ name: 'M' })
+        remote([a, { ...b, qty: 7, amount: 42 }, c])
+        type('name', 'L')
+        expect(await save()).toMatchObject({ columns: { name: 'L' }, tables: {} })
 
         // The rule shows the table again, so its cell has the error
         type('name', 'Show')
@@ -230,37 +238,30 @@ describe('useFormEdit with a table that a rule hides', () => {
         expect(errorOf('lines.0.qty')).toBe('Enter a number')
     })
 
-    it('the error goes away when the user types the stored number back', async () => {
-        const { type, save, errorOf } = edit([a, b])
-        type(qtyOf(0), 'x')
-        expect(await save()).toBeNull()
-        expect(errorOf('lines')).toBe('Lines: Qty must be a number')
+    it('the error of the table goes away when the user changes a cell', async () => {
+        const { type, save, errorOf, refuse } = edit([{ ...a, qty: 5 }, b])
+        refuse()
         type('name', 'Show')
+        expect(errorOf('lines')).toBe('Lines: refused')
         await act(async () => type(qtyOf(0), 2))
         expect(errorOf('lines')).toBeUndefined()
         expect((await save())?.columns).toEqual({ name: 'Show' })
         expect(errorOf('lines')).toBeUndefined()
     })
 
-    it('the error goes away when the user removes the wrong row', async () => {
-        const { type, save, errorOf } = edit([a, b, { ...c, qty: 'x' }])
-        expect(await save()).toBeNull()
-        expect(errorOf('lines')).toBe('Lines: Qty must be a number')
+    it('the error of the table goes away when the user removes a row', async () => {
+        const { type, errorOf, refuse } = edit([a, b, c])
+        refuse()
         type('name', 'Show')
         await act(async () => type('lines', [a, b]))
         expect(errorOf('lines')).toBeUndefined()
     })
 
-    it('a change that leaves the table wrong keeps its error', async () => {
+    it('a change of one wrong cell keeps the error of the other', async () => {
         const { type, save, errorOf } = edit([
             { ...a, qty: 'x' },
             { ...b, qty: 'y' },
         ])
-        expect(await save()).toBeNull()
-        await act(async () => type(qtyOf(0), 2))
-        expect(errorOf('lines')).toBe('Lines: Qty must be a number')
-
-        // The table is visible, so its wrong cell has the error
         type('name', 'Show')
         expect(await save()).toBeNull()
         await act(async () => type(qtyOf(0), 3))
@@ -278,8 +279,8 @@ describe('useFormEdit with a table that a rule hides', () => {
 
     it('two saves with a wrong number beside a new row insert nothing', async () => {
         const { type, save } = edit([{ ...a, qty: '12 kg' }, b, c])
-        expect(await save()).toBeNull()
+        expect((await save())?.tableWrites).toEqual({})
         type('name', 'M')
-        expect(await save()).toBeNull()
+        expect((await save())?.tableWrites).toEqual({})
     })
 })

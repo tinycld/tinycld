@@ -128,12 +128,15 @@ export function useCreateFromChoices(
 
     const submit = async (): Promise<SplitValues | null> => {
         if (!definition) return null
-        const state = stateOfRecord({ def: definition, host, ctx: context }, form.getValues(), {})
+        const none = emptyTablesOf(definition, host)
+        const state = stateOfRecord({ def: definition, host, ctx: context }, form.getValues(), none)
         schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
         let out: SplitValues | null = null
         await form.handleSubmit(values => {
-            const sent = withoutHiddenWrongValues(definition, host, state, values)
-            const split = splitValues(host, definition, prepareValues(definition, host, sent))
+            const sent = withoutHiddenWrongValues(definition, host, state, values, none)
+            // A table that is not sent has no rows, and a total over it is 0
+            const complete = prepareValues(definition, host, { ...none, ...sent })
+            const split = splitValues(host, definition, complete)
             out = withoutComputedColumns(host, split)
         })()
         return out

@@ -270,27 +270,9 @@ function hostValueSchema(own: ZodTypeAny, required: boolean, missing: string): Z
 }
 
 /**
- * A hidden table is sent with its rows, so a text in a number cell must not be sent: the server refuses the whole write.
- * No cell shows the error, so its text names the table and the column. The limits are for the server, which knows if
- * the number is a stored one.
- */
-function hiddenTableSchema(label: string, columns: readonly TableColumn[]): ZodTypeAny {
-    const numbers = columns.filter(c => c.kind === 'number')
-    const isText = (cell: unknown) => typeof cell === 'string' && cell !== ''
-    const rowsSchema = z.unknown().superRefine((rows, ctx) => {
-        if (!Array.isArray(rows)) return
-        const wrong = numbers.find(c => rows.some(row => isText(row[c.key])))
-        if (wrong)
-            ctx.addIssue({ code: 'custom', message: `${label}: ${wrong.label} must be a number` })
-    })
-    return rowsSchema.optional()
-}
-
-/**
- * The submit schema for the fields visible in this state, and for the number cells of a hidden
- * table. Rows, sections and collaborative text are excluded. A custom built-in whose component is
- * a key of `schemas` takes that schema. `recordSchema` is the host's whole-record check, run after
- * the field schemas.
+ * The submit schema for the fields visible in this state. Rows, sections and collaborative text are
+ * excluded. A custom built-in whose component is a key of `schemas` takes that schema.
+ * `recordSchema` is the host's whole-record check, run after the field schemas.
  */
 export function buildSchema(
     def: FormDefinition,
@@ -306,11 +288,7 @@ export function buildSchema(
         const { kind, builtin } = resolveKind(host, f)
         if (kind === 'computed') continue
         const st = state.fields[f.key]
-        if (!st?.visible) {
-            const columns = tableColumnsOf(host, f)
-            if (columns) shape[f.key] = hiddenTableSchema(f.label, columns)
-            continue
-        }
+        if (!st?.visible) continue
         // A host component knows its value's shape and its own messages; core cannot
         // read them from the definition.
         const own = kind === 'custom' && builtin?.component ? schemas[builtin.component] : undefined
@@ -428,40 +406,53 @@ export function computedKeysOf(def: FormDefinition, host: FormHostDef): string[]
  * The values without each hidden one that `isWrongHidden` finds. The schema does not check a hidden field, but the
  * server does: it would refuse the whole record for a value that the user cannot see. On an update, the stored value
  * stays. The server takes a stored value that did not change, so it is not wrong, also when the limits changed later. A
- * hidden table is sent as it is: its schema refuses a wrong cell.
+ * table goes or stays with all its rows.
  */
 export function withoutHiddenWrongValues(
     def: FormDefinition,
     host: FormHostDef,
     state: FormState,
     values: FormValues,
-    /** The values of the record before the edit; none for a new record. */
+    /** The values of the record before the edit. A new record has none, or `emptyTablesOf`. */
     stored: FormValues = {}
 ): FormValues {
     const out: FormValues = { ...values }
     for (const f of def.fields) {
         if (state.fields[f.key]?.visible) continue
         const value = values[f.key]
-        if (!sameValue(value, stored[f.key]) && isWrongHidden(host, f, state, value))
-            delete out[f.key]
+        const old = stored[f.key]
+        if (!sameValue(value, old) && isWrongHidden(host, f, state, value, old)) delete out[f.key]
     }
     return out
 }
 
+/** True when the cell at the path of an error holds what the stored row with the same id has. */
+function isStoredCell(rows: unknown, stored: unknown, [index, column]: PropertyKey[]): boolean {
+    if (!Array.isArray(rows) || !Array.isArray(stored)) return false
+    if (typeof index !== 'number' || typeof column !== 'string') return false
+    const row = rows[index]
+    const old = stored.find(({ id }) => id === row.id)
+    return old !== undefined && sameValue(blankToNull(row[column]), blankToNull(old[column]))
+}
+
 /**
  * True for a value of a field that is not shown, when the field refuses it: a text or a number outside the limits in a
- * number field, and in a choice list a value that the options of the moment do not have. Nobody can correct it.
+ * number field, in a choice list a value that the options of the moment do not have, and a table with a cell that its
+ * column refuses. Nobody can correct it. A cell as `stored` has it is not wrong, because the server takes it.
  */
 export function isWrongHidden(
     host: FormHostDef,
     field: FormField,
     state: FormState,
-    value: unknown
+    value: unknown,
+    stored?: unknown
 ): boolean {
     const { kind } = resolveKind(host, field)
-    if (kind !== 'number' && kind !== 'select') return false
+    if (kind !== 'number' && kind !== 'select' && kind !== 'table') return false
     const options = state.fields[field.key]?.options
-    return !schemaFor(host, field, false, options).safeParse(value).success
+    const { error } = schemaFor(host, field, false, options).safeParse(value)
+    if (!error) return false
+    return kind !== 'table' || error.issues.some(({ path }) => !isStoredCell(value, stored, path))
 }
 
 /** The values with every table's rows completed and a cleared number as null. */

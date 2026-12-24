@@ -30,7 +30,7 @@ export interface Kept {
 /**
  * Where the form is, which says what it sends of the values that are not shown. A public page sends none that a rule
  * hides, and `kept` has them. The form of a record leaves out only a wrong one (`isWrongHidden`), so the server has the
- * `stored` value there, and none for a new record.
+ * `stored` value there. A new record has none, only its tables with no rows (`emptyTablesOf`).
  */
 export type HiddenValues =
     | { isPublic: true; kept: Kept }
@@ -123,10 +123,9 @@ export function settleHidden(form: RuledForm, start: FormValues, mode: HiddenVal
     /** The next value of a field of a record, or null when it stays. */
     const recordChange = (field: FormField, stored: Readonly<FormValues>): Change | null => {
         const value = values[field.key]
-        if (state.fields[field.key]?.visible || sameValue(value, stored[field.key])) return null
-        return isWrongHidden(host, field, state, value)
-            ? { value: stored[field.key] ?? null }
-            : null
+        const old = stored[field.key]
+        if (state.fields[field.key]?.visible || sameValue(value, old)) return null
+        return isWrongHidden(host, field, state, value, old) ? { value: old ?? null } : null
     }
     /**
      * A field with Hidden on that is not shown holds the value of the owner, so that no text of the visitor stays in it
@@ -179,7 +178,7 @@ export function settleHidden(form: RuledForm, start: FormValues, mode: HiddenVal
     return { values, state }
 }
 
-/** The state of the form of a record. `stored` has the values of the server, and nothing for a new record. */
+/** The state of the form of a record. `stored` is as in `HiddenValues`. */
 export const stateOfRecord = (
     form: RuledForm,
     values: FormValues,

@@ -17,6 +17,7 @@ import {
 } from '@tinycld/core/shared/lib/forms/logic'
 import {
     buildSchema,
+    emptyTablesOf,
     type HostSchemas,
     prepareValues,
     withoutHiddenWrongValues,
@@ -27,9 +28,6 @@ import type { ZodTypeAny } from 'zod'
 
 /** A stable empty default, so the schema memo does not rebuild on every render. */
 const NO_SCHEMAS: HostSchemas = {}
-
-/** What the server has of a new record. */
-const NOTHING_STORED: Readonly<FormValues> = {}
 
 type Form = Pick<UseFormReturn<FormValues>, 'control' | 'watch' | 'getValues' | 'setValue'>
 
@@ -124,8 +122,8 @@ export function useFormState(
     const values = useWatch({ control }) as FormValues
     const { defaultValues } = useControlState({ control })
     const stored = useMemo(
-        (): Readonly<FormValues> => (isStored ? { ...defaultValues } : NOTHING_STORED),
-        [isStored, defaultValues]
+        (): Readonly<FormValues> => (isStored ? { ...defaultValues } : emptyTablesOf(def, host)),
+        [isStored, defaultValues, def, host]
     )
     useActsOnRules(def, host, form, ctx, isEditable, hiddenStaysOnDevice, stored)
     // Rules read the values as the server does: a cleared number is none, and a total has the rows of now. The values of

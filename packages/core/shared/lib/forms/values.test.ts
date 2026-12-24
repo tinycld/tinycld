@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { definitionSchema } from './definition'
 import { defaultDefinitionFor, hostDefSchema } from './host'
-import { evaluate, type FormValues } from './logic'
+import { evaluate } from './logic'
 import {
     buildSchema,
     type HostSchemas,
@@ -429,16 +429,23 @@ describe('withoutHiddenWrongValues', () => {
         expect(withoutHiddenWrongValues(form, widgetHost, hidden, values, values)).toEqual(values)
         expect(withoutHiddenWrongValues(form, widgetHost, hidden, values, { count: 3 })).toEqual({})
     })
-    it('refuses a text in a number cell of a hidden table, and names the table and the column', () => {
-        const messagesFor = (values: FormValues) =>
-            buildSchema(form, widgetHost, hidden)
-                .safeParse(values)
-                .error?.issues.map(({ path, message }) => [path, message])
-        expect(messagesFor(row('12 kg'))).toEqual([[['lines'], 'Lines: Qty must be a number']])
-        // The server knows if a number above the limit is a stored one
-        for (const qty of [5, 11, '', null, undefined])
-            expect(messagesFor(row(qty))).toBeUndefined()
-        for (const values of [{}, { lines: null }]) expect(messagesFor(values)).toBeUndefined()
+    it.each(['12 kg', 11])('leaves out a table with the cell %j only while it is hidden', qty => {
+        const values = row(qty)
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, values)).toEqual({ name: 'n' })
+        expect(withoutHiddenWrongValues(form, widgetHost, shown, values)).toEqual(values)
+        // The schema does not check what the user cannot see
+        expect(buildSchema(form, widgetHost, hidden).safeParse(values).success).toBe(true)
+    })
+    it('keeps the change of a table whose wrong cell is the stored one', () => {
+        const stored = { lines: [{ id: 'r1', qty: 40 }] }
+        const more = (qty: number) => ({
+            lines: [
+                { id: 'r2', qty },
+                { id: 'r1', qty: 40 },
+            ],
+        })
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, more(5), stored)).toEqual(more(5))
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, more(40), stored)).toEqual({})
     })
     it.each([
         { count: 5 },
@@ -447,7 +454,6 @@ describe('withoutHiddenWrongValues', () => {
         {},
         row(5),
         row(''),
-        row('12 kg'),
         { lines: null },
     ])('keeps %j', values => {
         expect(withoutHiddenWrongValues(form, widgetHost, hidden, values)).toEqual(values)
