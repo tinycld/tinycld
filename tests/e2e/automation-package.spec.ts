@@ -30,8 +30,8 @@ async function expectNames(page: Page, names: string[]) {
 async function saveAll(page: Page) {
     await expect(save(page)).toBeEnabled()
     await save(page).click()
-    await expect(save(page)).toHaveText('Save')
-    await expect(save(page)).toBeDisabled()
+    // Both in one check: during the save the button is disabled too, with the text "Saving…"
+    await expect(save(page).filter({ hasText: /^Save$/ })).toBeDisabled()
 }
 
 async function chooseSizes(page: Page) {

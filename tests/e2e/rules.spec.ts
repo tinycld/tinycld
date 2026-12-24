@@ -3,7 +3,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { deleteUser, disableUser, newMemberOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
-import { holdWrites } from './held-writes'
+import { holdWrites, watchSaves } from './held-writes'
 import {
     helpTopicLink,
     layoutSizeOf,
@@ -777,6 +777,7 @@ test.describe('Rules', () => {
 
     // The order after a reload. The movement of the row is a known defect of the list (G52), so it is not looked at.
     test('a dropped rule keeps its place after a reload', async ({ page, newMember }) => {
+        const saves = watchSaves(page)
         const { email, password } = await newMember('member')
         await loginAs(page, email, password)
         await openRules(page)
@@ -794,6 +795,8 @@ test.describe('Rules', () => {
         await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 12 })
         await page.mouse.up()
         await expect.poll(order).toEqual(['Third', 'First', 'Second'])
+        // The new order is the one write of this test with more than one row. It shows before the server has it.
+        await expect.poll(() => saves.some(save => JSON.parse(save).length > 1)).toBe(true)
         await page.reload()
         await expect.poll(order).toEqual(['Third', 'First', 'Second'])
 
