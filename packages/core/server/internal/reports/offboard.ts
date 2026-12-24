@@ -23,7 +23,13 @@ const MIB = 1024 * 1024
  * the most bytes of their definitions when the reports cost nothing. The two costs add: see `isTooMuchToMove`. All offboard
  * hooks have 5 s together, and a server can be slow. The bytes are an interim for G118: each move costs the whole row.
  */
-const MOST_MOVED = { count: 4_000, size: 4 * MIB }
+const MOST_MOVED = { count: 3_000, size: 3 * MIB }
+/**
+ * The time for the work before the last move and for the moves, when a slow server needs more than the bound expects. The
+ * rest of the 5 s is for the other offboard hooks and for the shares. Past the 5 s, Ferrobase ends the hook, and that
+ * failure has no reason for the user. G118 makes a move cheap; look at this number again then.
+ */
+const MOST_MOVE_MS = 3_500
 /**
  * The most bytes of the definitions of all reports, also the drafts, that go to a new owner. Ferrobase has no limit there,
  * and 20 MiB of small objects cost 3.4 GiB of memory of the server.
@@ -224,7 +230,8 @@ async function openReports(userId: string, db: Tx) {
 /**
  * The published and shipped reports of a leaver with no new owner go to an heir. The others stay with the leaver.
  */
-async function handOver(context: Context) {
+async function handOver(context: Context, mostMs: number) {
+    const start = Date.now()
     const { user, self, db } = context
     const all = await ownedBy(user.id, db)
     // A shipped report is never removed: the next start would make it again, published
@@ -239,6 +246,8 @@ async function handOver(context: Context) {
     // One row in each batch: a batch holds its rows in memory, and `Tx` has no update by a filter
     for (const id of open) {
         await db.batch([{ update: 'core/reports', id, set: { owner: heir } }])
+        // The refusal takes back each move, because it ends the transaction
+        if (Date.now() - start >= mostMs) throw await tooManyToMove(context)
     }
     return { heir, moved: new Set(open), draftsKept }
 }
@@ -250,12 +259,14 @@ async function handOver(context: Context) {
  *   counts them, so `reportsMoved` is 0.
  * - With no new owner, see `handOver`. It refuses the delete when a report needs an heir and there is none.
  * - The direct share that ownership now covers goes, and each direct share of the leaver. Shares of groups stay.
+ *
+ * `mostMs` is only for a test.
  */
-export async function offboardReports(context: Context) {
+export async function offboardReports(context: Context, mostMs = MOST_MOVE_MS) {
     const { user, to, db } = context
     const { heir, moved, draftsKept } =
         to === null
-            ? await handOver(context)
+            ? await handOver(context, mostMs)
             : { heir: to.id, moved: await ownedOfShared(to.id, db), draftsKept: 0 }
     const covered = heir === null ? [] : await directShares(heir, moved, db)
     const ofLeaver = await sharesOfUser(user.id, db)
