@@ -60,16 +60,16 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   would stay on the screen of the new page.
   - The owner can refuse, as a form does while it saves. The surface then hides,
     and does not show again when the user comes back. It asks again after the
-    owner renders, when no render came for 100 ms, so it closes when the save
-    ends, also a long save that shows its progress. An error of the save that
-    comes in this time shows as a message, not in the hidden form.
+    owner renders, so it closes when the save ends. There is a pause between two
+    questions. It grows from 100 ms to 1.6 s, so after a long save that shows its
+    progress the surface closes not later than 1.6 s after the end. An open of the
+    same surface in this time is lost. An error of the save that comes in this
+    time shows as a message, not in the hidden form.
   - A refusal must change nothing. `if (isPending) return` is correct. When the
-    question itself renders the owner and the surface stays open, it is asked
-    again, three times in all. Then the surface logs a warning
-    (`core.overlay.navigate`) and waits for the next render of the owner. A
-    refusal that sets a state later, from a request or a timer, looks like the
-    progress of a save: it gets a question after each of these renders, with the
-    pause before it.
+    question itself renders the owner and the surface stays open, the questions
+    do not end: one each 1.6 s. After 20 questions (about 27 s) the surface logs
+    one warning (`core.overlay.navigate`). A save with progress that is as long
+    gives the same warning, and is no defect.
   - `onClose` must be safe to call again before `isOpen` is false: an owner that
     closes later (after an animation or a request) gets more than one call.
   - A landing page that sends the user on with `useLandingRedirect` is a step of
@@ -114,8 +114,10 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   element that opened the first. When a row of a menu in a dialog closes both and
   opens a third layer, that is the element that opened the dialog. On native, a
   surface that starts to close takes the focus from a text input in it, so that
-  the keyboard closes. An input of the page below, or of a surface above, keeps
-  the focus.
+  the keyboard closes (not proven on a device yet: `docs/v1/native-trial.md`). An
+  input of the page below, or of a surface above, keeps the focus. A drawer does
+  this when it accepts a swipe, before it slides away. An inline Drawer does not
+  do it.
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
   which is why dialogs could not grow with their content. An animated style of
@@ -276,6 +278,11 @@ so every edge surface settles identically. The gesture's `onEnd` is a worklet: i
 runs on the UI thread, and there it can call only other worklets.
 `shouldDismissSwipe` (`should-dismiss.ts`) has the `'worklet'` mark for this
 reason, so all the gestures and the unit test use the same threshold.
+
+On web, do not render `DrawerContent` again in the 200 ms of its enter animation.
+Reanimated then keeps the place of that moment, and a close in this time slides
+out from there, which can be off the screen. A render of a component in its
+content does no harm.
 
 A Drawer closes when the path changes, as the other surfaces do (see
 "Navigation" above). A drawer that its route owns, for example the detail panel

@@ -685,6 +685,7 @@ Also look for two faults that a test cannot show:
 | "New group", a name, then Save | the keyboard closes with the sheet | not done | not done |
 | "New group" on a tablet (a dialog in the center), then Cancel | the keyboard closes with the dialog | not done | not done |
 | A drawer with a field that has the focus, then its close button | the keyboard closes with the drawer | not done | not done |
+| A drawer with a field that has the focus, closed by a swipe | the keyboard closes when the finger goes up, and not at the end of the slide | not done | not done |
 | A popover with a search field on a tablet, then a press outside | the keyboard closes with the popover | not done | not done |
 | "New group", then a link of a notification that opens another page | the sheet and the keyboard close | not done | not done |
 | A drawer with a field, a question above it, then Cancel in the question | the drawer stays, and its field keeps its text | not done | not done |
