@@ -220,7 +220,7 @@ const drawerHeaderStyle = tva({
 })
 
 const drawerBodyStyle = tva({
-    base: 'mt-4 mb-6',
+    base: 'mt-4',
     variants: {
         // An inline panel is as tall as the row it sits in, so its body takes
         // the rest of the panel and scrolls inside it.
@@ -558,11 +558,12 @@ const DrawerContent = React.forwardRef<
     // reaches the top edge, a bottom drawer the bottom. The insets are
     // side-corrected, so a drawer anchored on the housing-free landscape edge
     // gets 0 here. On web / non-notch devices every inset is 0, leaving the
-    // original 24px.
+    // original 24px. The foot takes the larger of the two and not the sum: the
+    // home indicator needs no more room than its inset.
     const BASE = 24
     const paddingStyle = {
         paddingTop: BASE + (parentAnchor !== 'bottom' ? insets.top : 0),
-        paddingBottom: BASE + (parentAnchor !== 'top' ? insets.bottom : 0),
+        paddingBottom: parentAnchor === 'top' ? BASE : Math.max(BASE, insets.bottom),
         paddingLeft: BASE + (parentAnchor === 'left' ? insets.left : 0),
         paddingRight: BASE + (parentAnchor === 'right' ? insets.right : 0),
     }

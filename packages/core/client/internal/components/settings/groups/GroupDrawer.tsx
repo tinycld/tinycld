@@ -109,7 +109,7 @@ function OpenedGroup({ group, onDelete, focusAfterDelete }: OpenedGroupProps) {
         <DrawerContent aria-label={group.name}>
             <GroupHeader name={group.name} closeButton={closeButton} />
             {/* Not `DrawerBody`: the keyboard of Android would cover the persons that the search finds */}
-            <KeyboardScrollView className="mb-6 mt-4 flex-1">
+            <KeyboardScrollView className="mt-4 flex-1">
                 <Description text={group.description} />
                 <GroupMembers
                     group={group}
