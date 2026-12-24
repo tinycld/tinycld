@@ -68,7 +68,7 @@ This document lists each part of the test harness of today and gives its replace
 
      Limits: three pages for each side, and pages under one load stop together, so the stops are not independent. Not measured: our own specs, and Linux. In the two runs of 200 s, the side with the switch did not have the feature that Playwright sets. In the run of 100 s, both sides had it.
    - **The features of Playwright.** The last `--enable-features` replaces the earlier ones, so ours has a copy of the list of Playwright. `browser-args.spec.ts` compares the copy with the installed Playwright, and counts the parts that the browser draws. When it fails after an update, correct `PLAYWRIGHT_FEATURES`, or look for a new name of the switch in Chromium.
-   - A `launchOptions` with `args` in a spec, or in the config of a feature, replaces the switch. Put `BROWSER_ARGS` in it too.
+   - A `launchOptions` with `args` in a spec, or in the config of a feature, replaces the switch. Put `BROWSER_ARGS` of `@tinycld/core/e2e-helpers` in it too.
 
 ## How the uses were counted
 

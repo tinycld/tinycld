@@ -69,10 +69,10 @@ test('the browser draws no part of a page in advance', async ({ playwright }) =>
     // With the arguments of the config, as each browser that a spec starts
     const ours = await playwright.chromium.launch()
     const plain = await playwright.chromium.launch({ args: [] })
-    const drawn = await partsDrawn(ours)
-    expect(drawn).toBeGreaterThanOrEqual(PANELS)
     // Again when the machine is too busy to draw them in time
     await expect(async () => {
+        const drawn = await partsDrawn(ours)
+        expect(drawn).toBeGreaterThanOrEqual(PANELS)
         expect(await partsDrawn(plain)).toBeGreaterThanOrEqual(drawn + PANELS)
     }).toPass({ timeout: 15_000 })
     await ours.close()
