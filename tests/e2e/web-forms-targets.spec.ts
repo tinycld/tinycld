@@ -91,6 +91,9 @@ test('the fields of the builder', async ({ page }) => {
     await page.setViewportSize(PHONE)
 
     // The panel of each field is a sheet on a phone. That of the last field is open now
+    // Wait for the sheet: right after the change of the size the column of the computer is still there
+    await expect(page.getByTestId('form-panel')).toHaveCount(0)
+    await expect(page.getByTestId('form-panel-sheet')).toBeVisible()
     await expect(page.getByTestId('form-properties')).toBeVisible()
     expect(await smallButtons(page, '[data-testid="form-properties"]')).toEqual([])
     await closeSheet(page)

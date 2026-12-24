@@ -107,3 +107,31 @@ test('a small form can be used after a turn, with a keyboard', async ({ page }) 
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByTestId('label-row-Turned')).toHaveCount(1)
 })
+
+test('the Close of a sheet is a target for a finger, and takes no room', async ({ page }) => {
+    await login(page)
+    await openSettingsItem(page, 'Labels')
+    await page.setViewportSize(PHONE)
+    // Both directions from the X: up is over the drag handle, left is beside the title
+    for (const [dx, dy] of [
+        [0, -20],
+        [-20, 0],
+        [20, 0],
+        [0, 20],
+    ]) {
+        await button(page, 'New label').click()
+        const close = page.getByRole('dialog').getByRole('button', { name: 'Close' })
+        await expect(close).toBeInViewport({ ratio: 1 })
+        // The header is its padding and the title, as with no target of a finger
+        const heights = await close.evaluate(el => {
+            const header = el.parentElement as HTMLElement
+            const title = header.firstElementChild as HTMLElement
+            return { header: header.offsetHeight, title: title.offsetHeight }
+        })
+        expect(heights.header).toBe(heights.title + 16)
+        const box = await close.boundingBox()
+        if (!box) throw new Error('the Close has no box')
+        await page.mouse.click(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy)
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+    }
+})
