@@ -28,6 +28,11 @@ import {
     keyboardCap,
     useKeyboardCover,
 } from '@tinycld/core/client/ui/sheet/keyboard-cover'
+import {
+    SurfaceRoomProvider,
+    surfaceRoom,
+    useSurfaceRoom,
+} from '@tinycld/core/client/ui/sheet/surface-room'
 import { type ButtonShortcut, ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { X } from 'lucide-react-native'
 import { createContext, type ReactNode, type RefObject, useContext, useState } from 'react'
@@ -274,20 +279,26 @@ function useDialogKeyboard(size: DialogSize, isAtTop: boolean) {
     // A browser moves its own page for a keyboard
     if (Platform.OS === 'web' || size === 'full') return NO_KEYBOARD
 
-    const cap = cover && {
-        maxHeight: keyboardCap({
+    const cap =
+        cover &&
+        keyboardCap({
             side: 'bottom',
             hostHeight: cover.hostHeight,
             overlap: cover.overlap,
             paddingBottom: 0,
             topReserve: isAtTop ? top + height * TOP_SPACE : top,
             maxHeightPercent: isAtTop ? MAX_HEIGHT_AT_TOP : MAX_HEIGHT,
-        }),
-    }
-    return { hostRef, onHostLayout, surfaceStyle: [cap, lift] }
+        })
+    const maxHeight = cap === null ? null : { maxHeight: cap }
+    return { hostRef, onHostLayout, cap, surfaceStyle: [maxHeight, lift] }
 }
 
-const NO_KEYBOARD = { hostRef: undefined, onHostLayout: undefined, surfaceStyle: undefined }
+const NO_KEYBOARD = {
+    hostRef: undefined,
+    onHostLayout: undefined,
+    cap: null,
+    surfaceStyle: undefined,
+}
 
 function DialogLayer({
     onClose,
@@ -424,8 +435,10 @@ function DialogLayer({
                         className={`bg-background rounded-md overflow-hidden border border-border/80 shadow-hard-2 ${sizeClass}`}
                     >
                         <AbandonedScope isAbandoned={isAbandoned}>
-                            {header}
-                            {children}
+                            <SurfaceRoomProvider value={surfaceRoom(keyboard.cap)}>
+                                {header}
+                                {children}
+                            </SurfaceRoomProvider>
                         </AbandonedScope>
                     </Animated.View>
                 </View>
@@ -445,11 +458,14 @@ function DialogHeader({
     onClose: () => void
     hasCloseButton: boolean
 }) {
+    const room = useSurfaceRoom()
+    if (room === 'tiny') return null
+    const isSmall = room === 'small'
     return (
-        <View className="flex-row items-start gap-3 px-5 pt-5 pb-3">
+        <View className={`flex-row items-start gap-3 px-5 ${isSmall ? 'pt-2 pb-1' : 'pt-5 pb-3'}`}>
             <View className="flex-1 gap-1">
                 <Text className="text-[16px] font-semibold text-foreground">{title}</Text>
-                <DialogDescription text={description} />
+                <DialogDescription text={isSmall ? undefined : description} />
             </View>
             <DialogCloseButton isVisible={hasCloseButton} onPress={onClose} />
         </View>
@@ -507,11 +523,12 @@ function DialogBody({ children, contentClassName, testID }: DialogBodyProps) {
 /** The button row. Pinned below the body, so it stays reachable however long the body gets. */
 function DialogFooter({ children, className }: { children: ReactNode; className?: string }) {
     const presentation = useContext(DialogPresentationContext)
+    const paddingY = useSurfaceRoom() === 'full' ? 'py-3' : 'py-1'
     if (presentation === 'sheet')
         return <Sheet.Footer className={className}>{children}</Sheet.Footer>
     return (
         <View
-            className={`flex-row justify-end items-center gap-2 px-5 py-3 border-t border-border ${className ?? ''}`}
+            className={`flex-row justify-end items-center gap-2 px-5 ${paddingY} border-t border-border ${className ?? ''}`}
         >
             {children}
         </View>

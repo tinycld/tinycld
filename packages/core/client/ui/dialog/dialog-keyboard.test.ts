@@ -6,7 +6,8 @@ import { Dialog, type DialogProps } from '@tinycld/core/client/ui/dialog'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
 import { useSafeAreaInsets } from 'one'
-import { Keyboard, Platform, Text } from 'react-native'
+import { Keyboard, Platform, Text, TextInput } from 'react-native'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 import { setOS } from '../../../../../tests/native-os'
@@ -45,7 +46,7 @@ afterEach(() => {
     Platform.OS = webOS
 })
 
-function openDialog(props: Partial<DialogProps> = {}) {
+function openDialog({ children, ...props }: Partial<DialogProps> = {}) {
     const dialog = h(
         Dialog,
         {
@@ -56,9 +57,9 @@ function openDialog(props: Partial<DialogProps> = {}) {
             testID: 'dialog',
             ...props,
         },
-        h(Text, null, 'content')
+        children ?? h(Text, null, 'content')
     )
-    render(h(OverlayProvider, null, dialog))
+    render(h(GestureHandlerRootView, null, h(OverlayProvider, null, dialog)))
 }
 
 const maxHeight = () => screen.getByTestId('dialog').style.maxHeight
@@ -116,6 +117,37 @@ describe.each([
         expect(lift()).toBeCloseTo(0)
         // The free part above it is 6% of the window, which is 768 px high in a unit test
         expect(Number.parseFloat(maxHeight())).toBeCloseTo(KEYBOARD_TOP - 768 * 0.06)
+    })
+
+    // Gboard leaves about 120 of 411 on its side. A test has no layout, so this shows only which parts are there
+    test.each([
+        'dialog',
+        'sheet',
+    ] as const)('a %s gives a small room to its fields', async presentation => {
+        const body = [
+            h(TextInput, { key: 'field', testID: 'field' }),
+            h(Dialog.Footer, { key: 'footer' }, h(Dialog.CancelButton, { onPress: () => {} })),
+        ]
+        openDialog({ presentation, description: 'About cogs', children: body })
+        const field = screen.getByTestId('field')
+        const heading = () => screen.queryByText('Cog')
+        expect(heading()).not.toBeNull()
+        expect(screen.queryByText('About cogs')).not.toBeNull()
+
+        await moveKeyboard(shows, KEYBOARD_TOP)
+        expect(heading()).not.toBeNull()
+        expect(screen.queryByText('About cogs')).toBeNull()
+
+        await moveKeyboard(shows, 120)
+        expect(heading()).toBeNull()
+        expect(screen.getByRole('dialog', { name: 'Cog' })).not.toBeNull()
+        expect(screen.queryByText('Cancel')).not.toBeNull()
+
+        await moveKeyboard(hides, HOST.height)
+        expect(heading()).not.toBeNull()
+        expect(screen.queryByText('About cogs')).not.toBeNull()
+        // Another element would lose the typed text and the focus
+        expect(screen.getByTestId('field')).toBe(field)
     })
 
     test('a `full` dialog does not change', async () => {
