@@ -706,6 +706,18 @@ test.describe('Rules', () => {
         await saveRule(page)
     })
 
+    test('the help finds the topic of the rules, and shows it', async ({ page }) => {
+        await login(page)
+        await page.getByTestId('nav-help').click()
+        await page.getByPlaceholder('Search help topics').fill('automation')
+        await page
+            .getByTestId('help-topics')
+            .getByRole('link', { name: 'Automation rules' })
+            .click()
+        await expect(page.getByText('A rule waits for something that happens')).toBeVisible()
+        await expect(page).toHaveURL(/\/a\/help\/core\/rules$/)
+    })
+
     test('at 390x844: make a rule, run it and read its history', async ({ page }) => {
         await openRulesAsOwner(page)
         await page.setViewportSize(PHONE)
