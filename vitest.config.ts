@@ -19,8 +19,14 @@ const CORE_ALIAS = { '@tinycld/core': inApp('packages/core') }
 // The web build does the same. The native package has Flow source, which Vitest cannot read.
 const WEB_ALIAS = {
     'react-native': inApp('tests/react-native-with-class-names.ts'),
-    // Its default file is CommonJS, and Node reads what that one imports
+    // The default file of each one is CommonJS, and Node reads what that one imports
     'react-native-svg': inApp('node_modules/react-native-svg/lib/module/index.js'),
+    'react-native-marked': inApp('node_modules/react-native-marked/dist/module/index.js'),
+    // `react-native-marked` imports these two
+    '@jsamr/react-native-li': inApp('node_modules/@jsamr/react-native-li/lib/module/index.js'),
+    'react-native-reanimated-table': inApp(
+        'node_modules/react-native-reanimated-table/lib/module/index.js'
+    ),
 }
 
 interface TestFiles {
@@ -46,7 +52,7 @@ const emptyPackageModules = {
 
 // Vite must read these, not Node: they import `react-native`, and files with no extension
 const UI_LIBRARIES = [
-    /node_modules\/(@gluestack-ui|@react-native-aria|@react-navigation)\//,
+    /node_modules\/(@gluestack-ui|@jsamr|@react-native-aria|@react-navigation)\//,
     /node_modules\/(lucide-react-native|react-native-)/,
     /node_modules\/one\//,
 ]

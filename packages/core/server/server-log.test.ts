@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startServer } from '@ferrobase/client/testing'
-import { failedHooksOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { addPage, makeScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { failedHooksOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import { expect, onTestFinished, test, vi } from 'vitest'
 
 function scratchDirectory() {
@@ -19,6 +20,29 @@ test('a server that ends before it is ready fails the start with the reason from
     onTestFinished(() => void vi.unstubAllEnvs())
     const start = startWithLog(directory, binary => startServer({ app: directory, binary }))
     await expect(start).rejects.toThrow(/before it was ready \(code 3.*the schema is wrong/s)
+})
+
+const FAILS = `
+import { routes } from 'ferrobase:server'
+routes.post('/fail', async request => { throw new Error('the reason of ' + (await request.text())) }, { public: true })
+`
+
+test('the error of a call that failed has the lines of the log of that call, and not of an earlier one', async () => {
+    const app = makeScratchApp({ 'server/index.ts': FAILS })
+    onTestFinished(app.remove)
+    addPage(app)
+    const server = await startWithLog(scratchDirectory(), binary =>
+        startServer({ app: app.dir, binary, env: 'test' })
+    )
+    onTestFinished(server.stop)
+    const call = (body: string) =>
+        withLog(server, async () => {
+            const { url } = server
+            const { status } = await fetch(`${url}/api/widgets/fail`, { method: 'POST', body })
+            expect(status).toBe(200)
+        })
+    await expect(call('call one')).rejects.toThrow(/500.* took \d+ ms.*the reason of call one/s)
+    await expect(call('call two')).rejects.toThrow(/since its start(?!.*call one).*of call two/s)
 })
 
 test('a line of the settings is no failed hook', () => {

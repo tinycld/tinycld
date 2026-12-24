@@ -243,10 +243,29 @@ function watchWrites(page: Page): string[] {
     return writes
 }
 
+/** Each write that the server accepted, in the order of its answers. Call it before the page loads the app. */
+function watchSaves(page: Page): string[] {
+    const sent = new Map<string, string>()
+    const saves: string[] = []
+    page.on('websocket', socket => {
+        socket.on('framesent', ({ payload }) => {
+            const { t, id, ops } = JSON.parse(String(payload))
+            if (t === 'write') sent.set(id, JSON.stringify(ops))
+        })
+        socket.on('framereceived', ({ payload }) => {
+            const { t, id, ok } = JSON.parse(String(payload))
+            const write = sent.get(id)
+            if (t === 'writeResult' && ok && write) saves.push(write)
+        })
+    })
+    return saves
+}
+
 test('an emoji and a color show at once, and after a load of the page', async ({
     page,
     newMember,
 }) => {
+    const saves = watchSaves(page)
     await openProfile(page, newMember)
     await page.getByTestId('avatar-choose-emoji').click()
     await page.getByTestId('emoji-search').fill('dinosaur')
@@ -266,6 +285,8 @@ test('an emoji and a color show at once, and after a load of the page', async ({
     await page.keyboard.press('Shift+Tab')
     await expect(button(page, 'Remove')).toBeFocused()
 
+    // A load of the page closes the connection, and the server then drops the writes that it did not do yet
+    await expect.poll(() => saves.at(-1)).toContain('"teal"')
     await page.reload()
     await expectLetters(preview(page), '🦖', 'teal')
     await expectLetters(inRail(page), '🦖', 'teal')
