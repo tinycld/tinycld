@@ -53,6 +53,7 @@ test('names each unit test that the Vitest config does not include', t => {
     ]
     assert.deepEqual(strayTests({ appDir, include }), [
         'app/a/index.test.tsx',
+        'lib/emoji/faces.test.ts',
         'lib/view.test.tsx',
         'native/view.test.ts',
         ...fruit,
