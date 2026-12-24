@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import { ToastRenderer } from '@tinycld/core/client/internal/components/Toast'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 
 /**
@@ -47,5 +47,19 @@ describe('ToastRenderer', () => {
             true
         )
         expect(takesPress(getByText('Undo').parentElement)).toBe(true)
+    })
+
+    // Without the role, Space does not press it in a browser either
+    it('tells a screen reader that the action is a button', () => {
+        const onPress = vi.fn()
+        useToastStore.getState().addToast({
+            title: 'Sprint 1 completed',
+            variant: 'success',
+            duration: 4000,
+            action: { label: 'Undo', onPress },
+        })
+        const { getByRole } = render(h(OverlayProvider, null, h(ToastRenderer)))
+        fireEvent.click(getByRole('button', { name: 'Undo' }))
+        expect(onPress).toHaveBeenCalledOnce()
     })
 })
