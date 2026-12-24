@@ -1,13 +1,13 @@
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
 import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { packageReturnHref } from '@tinycld/core/client/lib/org-routes'
 import type { NavPackage } from '@tinycld/core/client/lib/packages'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { Ellipsis, type LucideIcon } from 'lucide-react-native'
-import { router } from 'one'
 import { Pressable, Text, View } from 'react-native'
 
 /** The others are in the More drawer. */
@@ -49,7 +49,7 @@ function PackageTab({ entry }: { entry: NavPackage }) {
     const setMoreOpen = useWorkspaceStore(s => s.setMoreOpen)
     const open = () => {
         setMoreOpen(false)
-        router.navigate(packageReturnHref(entry.package, lastHref))
+        openPage(packageReturnHref(entry.package, lastHref), { action: 'navigate' })
     }
     return (
         <Tab

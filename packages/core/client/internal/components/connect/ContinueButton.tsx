@@ -2,8 +2,8 @@ import { shownName } from '@tinycld/core/client/internal/lib/server-text'
 import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { DataProvider } from '@tinycld/core/client/lib/data-context'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { router } from 'one'
 
 /** The way out of a page that a link opened: the app of the signed-in user, or the sign-in. */
 export function ContinueButton() {
@@ -22,7 +22,7 @@ export function ContinueButton() {
             size="lg"
             // 44 px for a finger
             className="min-h-11 w-full px-3"
-            onPress={() => router.replace('/')}
+            onPress={() => openPage('/', { action: 'replace' })}
         >
             {label}
         </Button>
