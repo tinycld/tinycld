@@ -4111,6 +4111,11 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - An image keeps the link and the marks around it, as in `[![a](/b)](/c)`. An image that is a block has them in its attribute `marks`, and an image in a line has them as its own marks. The editor does not show the link of an image.
 - A mention keeps its bold, italic, strike and underline, and no link: `[[[@u1|Ada]]](/c)` cannot be read.
 - A list with letters or roman numerals does not exist: Markdown has only numbers.
+- **A code that searches, notifies or compares with a saved Markdown** reads the text through `readReferences` of `@tinycld/core/shared/lib/markdown-references`. The editor writes a character reference where Markdown would lose a character: `&#32;` for a space at the start of a line, `&lt;` for `<`, and in rare cases the letter beside a bold link. Without it, a notification shows `&lt;`.
+- A punctuation at the edge of a bold, italic or struck text goes out of the mark when a letter is directly beside it: `**Note:**text` becomes `**Note**:text`. No reader of Markdown takes the first one as bold.
+- Two different marks with no space between them can lose a mark, and the text then shows `*`: for example a bold text directly before a text that is bold and italic. The words stay.
+- HTML that the editor cannot show, such as `<!-- x -->`, and an address with no link to it, such as `[TODO]: fix`, show as text.
+- When the editor cannot read a block, it shows the plain text of that block. A text that would stop the page, such as 50 KB of `*a `, is plain text as a whole, as in `MarkdownRenderer`. In both cases `onMarkdownError` of `buildRichEditorExtensions` gets an error with no text of the user. Without that option, the window gets the error.
 
 ## Date and number fields
 
