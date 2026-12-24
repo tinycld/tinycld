@@ -42,8 +42,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
     `presentation="popover"` is below it. Close the Popover first.
   - A sheet that opens in the same render as the centered Dialog around it is
     below it. Open the outer one first.
-  - A sheet above the tab bar that `keepsDraft` hides stays below a centered
-    Dialog that opens in that time and is still open on the way back.
+  - A sheet that `keepsDraft` hides stays below a centered Dialog that opens in
+    that time and is still open on the way back. Escape asks the sheet first.
 - **The screen reader.** While a Dialog, a Sheet or a Drawer is open on native, a
   screen reader reaches only the front one, and the messages and notices of the
   app. A package adds nothing for this. A panel that a package draws over its
