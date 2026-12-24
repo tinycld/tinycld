@@ -2,9 +2,11 @@ import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import {
     confirmEnrolment,
     endEnrolment,
+    leaveEnrolment,
     newEnrolmentSecret,
     useEnrolmentStore,
 } from '@tinycld/core/client/internal/lib/stores/enrolment-store'
+import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession, type Session } from '@tinycld/core/client/lib/session'
@@ -13,7 +15,12 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { totpCode } from '../../../../../../tests/e2e/harness/totp'
 
 const PASSWORD = 'TestUser1234!'
-const START = { isEnrolling: false, recoveryCodes: [], mustSignInAgain: false }
+const START = {
+    isEnrolling: false,
+    recoveryCodes: [],
+    mustSignInAgain: false,
+    isAnswerLost: false,
+}
 
 let server: TestServer
 
@@ -62,7 +69,7 @@ test('the user gets the recovery codes when the device cannot save the sign-in',
 
     expect(session.auth.state).toBe('signedOut')
     const { recoveryCodes, ...rest } = useEnrolmentStore.getState()
-    expect(rest).toEqual({ isEnrolling: false, mustSignInAgain: true })
+    expect(rest).toEqual({ isEnrolling: false, mustSignInAgain: true, isAnswerLost: false })
     expect(recoveryCodes.length).toBeGreaterThan(1)
 
     // No log and no store of the device has a code
@@ -101,6 +108,18 @@ test('a late step of an ended sign-in sends nothing for the user who is signed i
     await session.auth.signOut()
 })
 
+test('an answer with no codes ends the step, and the notice tells how to get them', async () => {
+    const { session, code } = await startEnrolment('user@tinycld.org')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    // The server does not get the request, so the user of the next test has no second factor yet
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}))
+    await expect(confirmEnrolment(code)).rejects.toMatchObject({ code: 'invalid_message' })
+    expect(session.auth.state).toBe('signedOut')
+    expect(useSignInNoticeStore.getState().notice).toContain('New recovery codes')
+    expect(useEnrolmentStore.getState()).toEqual(START)
+    useSignInNoticeStore.getState().clear()
+})
+
 test('a refused code leaves nothing behind, and a sign-out during the request keeps the codes', async () => {
     const { session, code } = await startEnrolment('user@tinycld.org')
     const wrong = code === '000000' ? '000001' : '000000'
@@ -108,9 +127,19 @@ test('a refused code leaves nothing behind, and a sign-out during the request ke
     expect(session.auth.pending?.purpose).toBe('mfa_enrol')
     expect(useEnrolmentStore.getState()).toEqual(START)
 
+    // No answer: nobody knows if the server took the code, until it refuses the next one
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const real = globalThis.fetch
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const sending = vi.spyOn(globalThis, 'fetch')
+    sending.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await expect(confirmEnrolment(wrong)).rejects.toMatchObject({ code: 'offline' })
+    expect(useEnrolmentStore.getState()).toEqual({ ...START, isAnswerLost: true })
+    await expect(confirmEnrolment(wrong)).rejects.toMatchObject({ code: 'invalid_code' })
+    expect(useEnrolmentStore.getState()).toEqual(START)
+    leaveEnrolment()
+    expect(useSignInNoticeStore.getState().notice).toBeNull()
+
+    sending.mockImplementation(async (input, init) => {
         const response = await real(input, init)
         if (String(input).endsWith('/mfa/enrol/confirm')) await session.auth.signOut()
         return response

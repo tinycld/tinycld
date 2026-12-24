@@ -1,4 +1,5 @@
-import { usernameOf, userWithTotp } from './harness/accounts'
+import { loseAnswerOf } from './changed-answers'
+import { newMemberOf, requireMfa, usernameOf, userWithTotp } from './harness/accounts'
 import { readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
 import { totpCode } from './harness/totp'
@@ -6,6 +7,7 @@ import {
     appShell,
     clearSession,
     login,
+    openAccountSecurity,
     signInWith,
     TEST_USER_EMAIL,
     TEST_USER_PASSWORD,
@@ -175,6 +177,46 @@ test('a code that comes too late leads to the sign-in form, which tells the reas
     await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
     await expect(appShell(page)).toBeVisible()
 })
+
+for (const { way, press } of [
+    { way: 'the code again', press: 'totp-confirm' },
+    { way: '“Back to sign in”', press: 'enroll-back' },
+]) {
+    test(`a required setup whose answer is lost, then ${way}: the form tells how to get the recovery codes`, async ({
+        page,
+        startSecondServer,
+    }) => {
+        // A server of its own: the setting is for each user of the server
+        const server = await startSecondServer()
+        const { email, password } = await newMemberOf(server)
+        await requireMfa(server)
+        await page.goto(server.url)
+        await signInWith(page, email, password)
+        await page.getByTestId('enroll-totp').click()
+        const secret = (await page.getByTestId('totp-secret').innerText()).replace(/\s+/g, '')
+        await loseAnswerOf(page, '/api/auth/mfa/enrol/confirm')
+        await page.getByTestId('totp-confirm-code').fill(totpCode(secret))
+        await page.getByTestId('totp-confirm').click()
+        await expect(page.getByTestId('totp-error')).toContainText('did not answer')
+
+        await page.unroute('**/api/auth/mfa/enrol/confirm')
+        await page.getByTestId(press).click()
+        const notice = page.getByTestId('sign-in-notice')
+        await expect(notice).toContainText('Two-step verification may be on already')
+        await expect(notice).toContainText('New recovery codes')
+        await expect(notice).not.toContainText('took too long')
+
+        // The page does what the text says
+        await signInWith(page, email, password)
+        await expect(page.getByTestId('mfa-step')).toBeVisible()
+        await page.getByTestId('mfa-code').fill(totpCode(secret, 1))
+        await expect(appShell(page)).toBeVisible()
+        await openAccountSecurity(page)
+        await page.getByTestId('totp-regenerate').click()
+        await page.getByTestId('totp-regenerate-confirm').click()
+        await expect(page.getByTestId('recovery-codes')).toBeVisible()
+    })
+}
 
 test('a browser store that fails leaves the form open', async ({ page, newMember }) => {
     const { email, password } = await newMember()
