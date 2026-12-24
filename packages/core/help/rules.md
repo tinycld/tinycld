@@ -32,6 +32,14 @@ If you pick another trigger, the conditions and the actions go away, because the
 
 **A schedule is in UTC,** not in your local time.
 
+**How large a rule can be.** A rule has at most:
+
+- 200 actions.
+- 5,000 values in its conditions and actions together. Each action counts as 4 values, and each input of it as one more. Each condition also counts as 4.
+- 65,536 characters in all its texts together. This includes the short names that the app stores with each value.
+
+If you see a message about one of these limits, remove what you do not need, or make a second rule.
+
 **The order of the rules.** The rules run from the top to the bottom. To move a rule, drag it, or use its arrows. With **Stop processing further rules**, the rules below do not run for an item that this rule matches.
 
 ## What you can always use

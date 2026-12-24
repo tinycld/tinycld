@@ -85,7 +85,8 @@ const MOST_ORG = 5_000
 /**
  * What the delete of a user can do for the rules of the organization of this user. All offboard hooks of a delete have
  * 5 s together, and after that the delete fails with no reason. So `offboardRules` refuses more than this with a text.
- * The personal rules have no limit: `deleted-owner.ts` cleans them up in a job.
+ * The personal rules have no limit: `deleted-owner.ts` cleans them up in a job. The limit of the time is one for all parts
+ * of core, in `offboard/deadline.ts`.
  *
  * These limits are interim, until G118 is solved: then the commit does not hold each changed rule in memory.
  *
@@ -100,8 +101,6 @@ export const OFFBOARD_LIMITS = {
     org: MOST_ORG,
     /** The characters of all the rules that need a write, as JSON. */
     size: 8_000_000,
-    /** In ms, for a slow server. */
-    time: 3_000,
     /** `own` is for the delete of the own account. */
     texts: {
         org: {

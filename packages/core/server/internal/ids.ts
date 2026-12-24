@@ -1,3 +1,11 @@
+// The ids of many rows, without the rows. At the pin, `db.find` has no choice of fields, and `db.aggregate` has no pages.
+//
+// THE INDEX: the collection needs an index with the fields of the filter first, and then `id`. Without one, each part reads
+// all the rows again. In SQLite alone, all parts of 100,000 rules took 16.6 s without `enabled` in the filter, which comes
+// before `id` in that index, and 0.06 s with it.
+//
+// THE COST: a daily job that goes over 20,000 rules by these ids takes 0.6 to 0.7 s in all (M4 Pro, a busy machine).
+
 import type { Address, AggregateDb, Where } from 'ferrobase:server'
 
 /** The most groups that `db.aggregate` gives. It has no `limit`, and fails above this number. */

@@ -8,8 +8,10 @@ import type { AggregateDb, Db, Tx } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
+import { idPartsOf, idsOf } from '@tinycld/core/server/internal/ids'
 import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
-import { idPartsOf, idsOf } from '@tinycld/core/server/internal/offboard/ids'
+import type { OffboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
+import { LARGEST_SIZE } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 
 export const DELETED_OWNER_JOB = 'automation-deleted-owner'
 const HOUR = 60 * 60 * 1000
@@ -18,9 +20,10 @@ const DAY = 24 * HOUR
 const PART = 100
 /**
  * What the transaction of the delete does itself: enough for almost each person, and then no secret stays after the
- * delete. All offboard hooks have 5 s together, so the rest is for the job.
+ * delete. The rest is for the job. `time` is the most, in ms. With less than `least`, all of it is for the job: the first
+ * part of the work, which has no limit of its own, would then take the time of the other parts of core.
  */
-const IN_DELETE = { secrets: 1_000, time: 500 }
+const IN_DELETE = { secrets: 1_000, time: 500, least: 100 }
 // The name must not push the end of the text over the limit of the delivery
 const NAME = { characters: 200, bytes: 800 }
 /** The longest that `kv` keeps a value. The check comes after one hour. */
@@ -92,18 +95,28 @@ const deleteAll = (ids: string[]) => ids.map(id => ({ delete: 'core/rule_secrets
  *
  * The second job is the check. It is there before the work starts, so also a stop of the server in the last attempt of
  * the first job leaves a trace.
+ *
+ * It uses at most half of the time that all parts of core still have: this work can wait, so it must not be the reason of
+ * a refusal.
  */
-export async function startCleanUp(db: Tx, user: string, { jobs }: Pick<EngineServer, 'jobs'>) {
-    const end = Date.now() + IN_DELETE.time
+export async function startCleanUp(
+    db: Tx,
+    user: string,
+    { jobs, deadline }: Pick<EngineServer, 'jobs'> & { deadline: Pick<OffboardDeadline, 'left'> }
+) {
+    const time = Math.min(IN_DELETE.time, deadline.left() / 2)
+    const end = Date.now() + time
     let count = 0
-    await deleteSecrets(db, {
-        user,
-        isLate: () => count >= IN_DELETE.secrets || Date.now() >= end,
-        async remove(ids) {
-            await db.batch(deleteAll(ids))
-            count += ids.length
-        },
-    })
+    if (time >= IN_DELETE.least) {
+        await deleteSecrets(db, {
+            user,
+            isLate: () => count >= IN_DELETE.secrets || Date.now() >= end,
+            async remove(ids) {
+                await db.batch(deleteAll(ids))
+                count += ids.length
+            },
+        })
+    }
     const work: DeletedOwnerPayload = { user }
     const check: DeletedOwnerPayload = { user, check: 1 }
     await jobs.enqueue(DELETED_OWNER_JOB, work, { key: user })
@@ -139,6 +152,15 @@ async function tellNotDone(
         },
         { key: `deleted-owner-check-${check}` }
     )
+}
+
+/** Without a read of the rule, which can be too large for the memory of the job. */
+async function sizeOfStored(db: AggregateDb, id: string) {
+    const [found] = await db.aggregate('core/rules', {
+        where: { id: { _eq: id } },
+        measures: [{ fn: 'max', field: 'size', as: 'size' }],
+    })
+    return Number(found?.values.size)
 }
 
 /**
@@ -182,8 +204,20 @@ export async function cleanUp(
     if (!secrets.isDone) return void (await goOn({ user, done: secrets.done }))
 
     let failure: { error: unknown } | undefined
-    const rulesOn = await idsOf(db, 'core/rules', personalRulesOf(user, true))
+    const ofUser = personalRulesOf(user, true)
+    const rulesOn = await idsOf(db, 'core/rules', ofUser)
+    const where = { ...ofUser, size: { _gt: LARGEST_SIZE } }
+    const tooLarge = new Set(await idsOf(db, 'core/rules', where))
     for (const [index, id] of rulesOn.entries()) {
+        // No save makes such a rule, only raw SQL. Its write can need more than the time of a hook, in each try. So it
+        // stays on, and counts as done: it never runs, and its secrets are gone
+        if (tooLarge.has(id)) {
+            log.error('automation.deleted_owner', 'a rule is too large to turn off, so it stays', {
+                ruleId: id,
+                size: await sizeOfStored(db, id),
+            })
+            continue
+        }
         // Not before the first one, so each job does a part
         if (index > 0 && isLate()) {
             // A new job has new attempts. After an error, that would go on for ever
@@ -191,9 +225,9 @@ export async function cleanUp(
             return void (await goOn({ user, done: secrets.done }))
         }
         try {
-            // One rule at a time: the commit holds each changed rule in memory (G118). The hooks of the write have 100 ms,
-            // which is enough for each rule that a client can save: its first save passed the same hooks. Measured: a
-            // client can save 6,000 small actions and not 9,000, and the job turns off 9,000 and not 13,000
+            // One rule at a time: the commit holds each changed rule in memory (G118). The hooks of the write have 100 ms.
+            // The largest rule of `RULE_LIMITS` needs less than a third of that: `largest-rule.test.ts` proves it on
+            // each machine that runs it
             await db.transaction(
                 async tx => void (await tx.update('core/rules', id, { enabled: false })),
                 { key: `turn-off-${id}` }

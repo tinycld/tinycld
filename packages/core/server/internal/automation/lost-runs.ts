@@ -7,7 +7,7 @@ import type { Db } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
-import { idPagesOf } from '@tinycld/core/server/internal/offboard/ids'
+import { idPagesOf } from '@tinycld/core/server/internal/ids'
 
 export const LOST_RUNS_JOB = 'automation-lost-runs'
 /**

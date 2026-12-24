@@ -214,6 +214,7 @@ the load of the server code, so you see it at the first start.
 | One action | 8 s. Stop when `signal` aborts |
 | One transaction | 1 s, so keep `write` short |
 | The records of one collection in one write that rules wait for. A record counts one time for each trigger that has a rule | 2,000. Write at most 1,000: see "A large write" in `CONVERSION.md` |
+| One rule, with its conditions and all its actions | 200 actions, 5,000 JSON values and 65,536 characters of JSON. Each action is 4 values, and each param one more |
 | The runs in the history of a rule | 200 |
 | Failures in a row before a rule goes off | 20 |
 

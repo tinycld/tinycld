@@ -4,7 +4,7 @@ import type { Db } from 'ferrobase:server'
 import { isPassing } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
-import { idPagesOf } from '@tinycld/core/server/internal/offboard/ids'
+import { idPagesOf } from '@tinycld/core/server/internal/ids'
 
 export const PRUNE_JOB = 'automation-prune'
 const KEPT_RUNS = 200
