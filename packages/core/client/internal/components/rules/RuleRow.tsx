@@ -20,6 +20,8 @@ export type RuleDialog = 'edit' | 'history' | 'delete'
 
 interface RuleRowProps {
     rule: Rule
+    /** Whose rights the rule uses, when this is not clear from the list. */
+    runsAs: string | null
     catalog: CatalogResponse
     /** Without it, the row only shows the rule. */
     canEdit: boolean
@@ -34,11 +36,12 @@ interface RuleRowProps {
 
 /** One rule of the list, in a row of a `SortableList` when `canEdit`. So it has no hook for data: see there. */
 export function RuleRow(props: RuleRowProps) {
-    const { rule, catalog, canEdit, lastRun, isLastRunLoading } = props
+    const { rule, runsAs, catalog, canEdit, lastRun, isLastRunLoading } = props
     const isPhone = useBreakpoint() === 'mobile'
     const text = (
         <RuleText
             rule={rule}
+            runsAs={runsAs}
             catalog={catalog}
             lastRun={lastRun}
             isLastRunLoading={isLastRunLoading}
@@ -76,9 +79,12 @@ export function RuleRow(props: RuleRowProps) {
     )
 }
 
-type RuleTextProps = Pick<RuleRowProps, 'rule' | 'catalog' | 'lastRun' | 'isLastRunLoading'>
+type RuleTextProps = Pick<
+    RuleRowProps,
+    'rule' | 'runsAs' | 'catalog' | 'lastRun' | 'isLastRunLoading'
+>
 
-function RuleText({ rule, catalog, lastRun, isLastRunLoading }: RuleTextProps) {
+function RuleText({ rule, runsAs, catalog, lastRun, isLastRunLoading }: RuleTextProps) {
     return (
         <View className="min-w-0 shrink grow gap-0.5">
             <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
@@ -91,12 +97,22 @@ function RuleText({ rule, catalog, lastRun, isLastRunLoading }: RuleTextProps) {
             <Text className="text-sm text-muted-foreground" numberOfLines={2}>
                 {ruleSummary(rule, catalog)}
             </Text>
+            <RunsAsLine text={runsAs} />
             <LastRunLine
                 lastRun={lastRun}
                 isLoading={isLastRunLoading}
                 failures={rule.failed_runs ?? 0}
             />
         </View>
+    )
+}
+
+function RunsAsLine({ text }: { text: string | null }) {
+    if (text === null) return null
+    return (
+        <Text className="text-xs text-muted-foreground" testID="rule-runs-as">
+            {text}
+        </Text>
     )
 }
 

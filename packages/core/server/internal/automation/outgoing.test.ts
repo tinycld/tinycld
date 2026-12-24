@@ -23,9 +23,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 // `widgets` is a real package with a field that a member may not read. It gives its own objects through a global, to
 // the code below that has the objects of core too: the packages of an app share the globals.
 const PROBE = `
-import { kv, rpc } from 'ferrobase:server'
+import { auth, kv, rpc } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'
 import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'
+
+/** Holds an action at the place that a test names, until the test takes the name away. */
+async function hold(place) {
+    if ((await kv.get('hold')) !== place) return
+    await kv.set('held', true)
+    while ((await kv.get('hold')) === place) {}
+}
 
 provideWebhookSource('inbox', {
     secret: async () => 'the secret of the inbox',
@@ -37,7 +44,7 @@ globalThis.provideWidgets = server =>
         'widgets',
         {
             triggers: [
-                { id: 'part-added', label: 'Added', collection: 'widgets/parts', on: 'create', fields: ['title', 'pin'] },
+                { id: 'part-added', label: 'Added', collection: 'widgets/parts', on: 'create', fields: ['title', 'pin', 'whole'] },
                 { id: 'part-gone', label: 'Gone', collection: 'widgets/parts', on: 'delete', fields: ['title'] },
                 { id: 'person-added', label: 'A person', collection: 'users', on: 'create', fields: ['name', 'username'] },
             ],
@@ -46,22 +53,38 @@ globalThis.provideWidgets = server =>
             server,
             schema: {
                 'widgets/parts': {
-                    fields: { title: { type: 'text' }, pin: { type: 'text', hasReadRule: true }, owner: { type: 'relation', target: 'users' } },
+                    fields: {
+                        title: { type: 'text' },
+                        pin: { type: 'text', hasReadRule: true },
+                        owner: { type: 'relation', target: 'users' },
+                        whole: { type: 'relation', target: 'widgets/parts' },
+                    },
                 },
                 users: { fields: { name: { type: 'text' }, username: { type: 'text', hasReadRule: true } } },
             },
             sendGuards: {
                 async 'widgets/parts'(record) {
                     await kv.set('guarded', record)
+                    await hold('guard')
                     if (record.title === 'throws') throw new Error('the pin is ' + record.pin)
                     return record.title === 'automatic' ? 'This part is automatic.' : null
+                },
+            },
+            recordLabels: {
+                async 'widgets/parts'({ title }) {
+                    await hold('label')
+                    return title
                 },
             },
         }
     )
 
-rpc.define('core.probeOutgoing', async ({ op, key, id, count }, ctx) => {
+rpc.define('core.probeOutgoing', async ({ op, key, id, count, value }, ctx) => {
     if (op === 'get') return kv.get(key)
+    if (op === 'set') return kv.set(key, value)
+    if (op === 'delete') return kv.delete(key)
+    if (op === 'remove user') return void (await auth.admin.remove(id))
+    if (op === 'runs') return ctx.admin.db.find('core/rule_runs', { where: { rule: { _eq: id } } })
     if (op === 'fill') return kv.set(key, Array(count).fill(Date.now()))
     if (op === 'forget') return ctx.admin.db.transaction(async tx => {
         for (const row of await tx.find('core/rule_secrets', { where: { rule: { _eq: id } } })) await tx.delete('core/rule_secrets', row.id)
@@ -73,7 +96,7 @@ import { and, collection, defineSchema, eq, inList, or, relation, text, user } f
 const isBoss = () => inList(user.role, ['owner', 'admin'])
 export default defineSchema({
     parts: collection({
-        fields: { title: text(), pin: text(), owner: relation('users') },
+        fields: { title: text(), pin: text(), owner: relation('users'), whole: relation('parts') },
         rules: { read: row => or(eq(row.owner, user.id), isBoss()), create: () => and(), delete: () => and() },
         fieldRules: { pin: { read: isBoss, write: () => and() } },
     }),
@@ -828,6 +851,62 @@ describe('on a server that reaches the test servers', () => {
             })
             expect(hook.requests).toHaveLength(before + 1)
         })
+    })
+
+    // Each place is the last one before the send at which a package can take time
+    test.each([
+        {
+            what: 'an email',
+            place: 'guard',
+            role: 'member',
+            scope: 'personal',
+            budget: 'email',
+            action: () => emailTo('late@x.test'),
+            message: 'The author of this rule cannot use rules any more.',
+        },
+        {
+            what: 'a webhook',
+            place: 'label',
+            role: 'admin',
+            scope: 'org',
+            budget: 'webhook',
+            action: () => webhookTo(`${hook.url}/late/{{whole}}`),
+            message:
+                'The author of this rule is not an admin any more. An admin must save it again.',
+        },
+    ])('$what does not start after the delete of its owner, and takes no place in the hour', async ({
+        place,
+        role,
+        scope,
+        budget,
+        action,
+        message,
+    }) => {
+        const leaver = await signIn(role)
+        const { id, actions } = await makeRule(leaver, action(), { scope })
+        const [mails, posts] = [smtp.connections, hook.requests.length]
+        await probe(boss, { op: 'delete', key: 'held' })
+        await probe(boss, { op: 'set', key: 'hold', value: place })
+        const row = part(leaver)
+        await fire(leaver, [{ ...row, whole: row.id }])
+        await untilPasses(async () =>
+            expect(await probe(boss, { op: 'get', key: 'held' })).toBe(true)
+        )
+        leaver.connection.close()
+        await probe(boss, { op: 'remove user', id: leaver.id })
+        await probe(boss, { op: 'delete', key: 'hold' })
+        const runs = await untilPasses(async () => {
+            const found = (await probe(boss, { op: 'runs', id })) as Run[]
+            expect(found).toMatchObject([{ finished_at: expect.any(Number) }])
+            return found
+        })
+        expect(runs[0]?.results).toEqual([{ ref: actions[0]?.ref, status: 'error', message }])
+        expect([smtp.connections, hook.requests.length]).toEqual([mails, posts])
+        for (const key of [`rule:${id}`, `person:${leaver.id}`]) {
+            expect(await probe(boss, { op: 'get', key: `budget:${budget}:${key}` }), key).toBeNull()
+        }
+        // The rule of a deleted person must not start for the parts of the next test
+        if (scope === 'org') await remove(boss, 'core/rules', id)
     })
 })
 
