@@ -1,26 +1,26 @@
 import { getFileIconForMime } from '@tinycld/core/client/file-viewer/file-icons'
 import type { PreviewProps } from '@tinycld/core/client/file-viewer/types'
 import { DownloadButton } from '@tinycld/core/client/internal/file-viewer/DownloadButton'
-import { DOCUMENT_HELD_BACK } from '@tinycld/core/client/internal/file-viewer/document-hold'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { formatBytes } from '@tinycld/core/shared/lib/format-utils'
-import { Text, View } from 'react-native'
+import { ScrollView, Text } from 'react-native'
+
+export interface CardProps extends PreviewProps {
+    /** Why the file does not show, when it is not only that core has no viewer for it. */
+    reason?: string
+}
 
 /** The card for a file that has no viewer: its name, type and size, and the download. */
-export function GenericPreview(props: PreviewProps) {
-    return <Card {...props} />
-}
-
-/** The card for a document that core does not show on this platform yet. It says why. */
-export function HeldBackPreview(props: PreviewProps) {
-    return <Card {...props} reason={DOCUMENT_HELD_BACK} />
-}
-
-function Card({ source, onDownload, reason }: PreviewProps & { reason?: string }) {
+export function GenericPreview({ source, onDownload, reason }: CardProps) {
     const { icon: Icon, color } = getFileIconForMime(source.mimeType)
     const iconColor = useThemeColor(color)
     return (
-        <View className="flex-1 items-center justify-center p-8">
+        // A phone on its side is lower than the card. In a place that scrolls itself, the card has its full height
+        <ScrollView
+            className="flex-1"
+            contentContainerClassName="grow items-center justify-center p-8"
+            alwaysBounceVertical={false}
+        >
             <Icon size={80} color={iconColor} />
             <Text className="mt-4 text-center text-xl font-semibold text-foreground">
                 {source.displayName}
@@ -30,7 +30,7 @@ function Card({ source, onDownload, reason }: PreviewProps & { reason?: string }
             </Text>
             <Reason text={reason} />
             <DownloadButton source={source} onDownload={onDownload} />
-        </View>
+        </ScrollView>
     )
 }
 

@@ -109,6 +109,33 @@ test('the download gives the name and the bytes', async ({ page }) => {
     }
 })
 
+test('the card of a file with a long name scrolls on a phone on its side', async ({ page }) => {
+    await page.setViewportSize({ width: PHONE.height, height: PHONE.width })
+    const name = `${'WWWW '.repeat(32)}.bin`
+    await openFiles(page, [textFile(name, 'application/octet-stream', 'some bytes')])
+    const title = viewer(page).getByText(name).last()
+    const download = button(page, 'Download').last()
+    await expect(title).toBeInViewport()
+    // The icon does not give its place to the text
+    const icon = title.locator('xpath=preceding-sibling::*[1]')
+    expect((await layoutSizeOf(icon)).height).toBe(80)
+    await title.hover()
+    // With the wheel: a script can also scroll what a user cannot
+    await page.mouse.wheel(0, 1000)
+    await expect(download).toBeInViewport({ ratio: 1 })
+    await page.mouse.wheel(0, -1000)
+    await expect(title).toBeInViewport({ ratio: 1 })
+
+    // With room for all, the card is in the center
+    await page.setViewportSize({ width: 1400, height: 1000 })
+    const centerOf = async (part: Locator) => {
+        const { y, height } = (await part.boundingBox()) ?? { y: Number.NaN, height: 0 }
+        return y + height / 2
+    }
+    await expect.poll(() => centerOf(title)).toBeGreaterThan(400)
+    await expect(download).toBeInViewport({ ratio: 1 })
+})
+
 test('a text of a user never runs, and a long one is cut', async ({ page }) => {
     const html = '<h1>Title</h1><script>document.title = "ran"</script>'
     await openFiles(page, [

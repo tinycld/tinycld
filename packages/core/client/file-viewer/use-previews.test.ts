@@ -178,6 +178,17 @@ describe('a type with a document that the server makes', () => {
         expect(show('application/x-other').container.textContent).not.toContain(REASON)
     })
 
+    it('gives no reason on Android when the document is only for a print', async () => {
+        const { show, loadGivenPreviews } = await start(
+            entryOf('cogs', { renderedHtml: { [DOCUMENT]: address } })
+        )
+        await setOS('android')
+        await loadGivenPreviews()
+        const { container } = show(DOCUMENT)
+        expect(container.textContent).toContain('Download')
+        expect(container.textContent).not.toContain(REASON)
+    })
+
     it('keeps the CSS of the package on Android, for a print', async () => {
         const { previews, loadGivenPreviews } = await start(cogs())
         await setOS('android')
