@@ -4,6 +4,7 @@ import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/l
 import { useEffect } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../../../../tests/element'
+import { eventually } from '../editor-test-surface'
 import {
     EditorSingletonProvider,
     type EditorSingletonValue,
@@ -64,7 +65,9 @@ test('a failed load has a message only for a surface that waits, and the next ne
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     counts.isOffline = true
     await show('notes')
-    expect(logged).toHaveBeenCalledWith('[core.editor.warm.load]', expect.any(Error))
+    await eventually(() =>
+        expect(logged).toHaveBeenCalledWith('[core.editor.warm.load]', expect.any(Error))
+    )
     expect(notices).toHaveLength(0)
 
     singleton?.store.acquire('note:1')
@@ -73,13 +76,14 @@ test('a failed load has a message only for a surface that waits, and the next ne
         singleton?.declareNeed()
         singleton?.declareNeed()
     })
-    expect(notices).toHaveLength(1)
+    await eventually(() => expect(notices).toHaveLength(1))
     expect(notices[0].action?.label).toBe('Reload')
     logged.mockRestore()
 
     counts.isOffline = false
     await act(async () => singleton?.declareNeed())
-    expect(counts.editors).toBe(1)
+    await eventually(() => expect(counts.editors).toBe(1))
+    expect(notices).toHaveLength(1)
 })
 
 test('the app has no editor until a section needs one', async () => {
@@ -89,7 +93,7 @@ test('the app has no editor until a section needs one', async () => {
 
 test('all sections share one editor, and it stays when they go away', async () => {
     const { rerender } = await show('notes', 'replies')
-    expect(counts.editors).toBe(1)
+    await eventually(() => expect(counts.editors).toBe(1))
     await act(async () => rerender(app()))
     await act(async () => rerender(app('notes')))
     expect(counts.editors).toBe(1)
@@ -97,5 +101,5 @@ test('all sections share one editor, and it stays when they go away', async () =
 
 test('the load of the editor does not mount the screens again', async () => {
     await show('notes')
-    expect(counts).toMatchObject({ editors: 1, screens: 1 })
+    await eventually(() => expect(counts).toMatchObject({ editors: 1, screens: 1 }))
 })

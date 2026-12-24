@@ -920,7 +920,8 @@ return author ? <Avatar user={author} size={24} /> : null
 
 - `users.avatar_color` holds a name of `AVATAR_COLORS`, and no hex color. An unknown text counts as no color.
 - The fields and their rules are in `packages/core/schema/users.ts`. A guest reads only the own avatar fields, so for a guest the others have initials.
-- The user alone writes `avatar_crop`, `avatar_color` and `avatar_emoji`. A manager can also write `avatar`. Check the texts in the form with `avatarTextsSchema` of `@tinycld/core/shared/lib/avatar`: the server checks no length.
+- The user alone writes `avatar_crop`, `avatar_color` and `avatar_emoji`. A manager can also write `avatar`. Check the texts in the form with `avatarTextsSchema` of `@tinycld/core/shared/lib/avatar`. The server refuses a text that is too long, a crop that is no crop and a color that is not in `AVATAR_COLORS`. The code is `rejected`, with the reason `avatar_crop_invalid`, `avatar_color_invalid` or `avatar_emoji_invalid`.
+- **Give each text that a user writes a longest length on the server.** A text field of Ferrobase has none, and `db.find` and `db.get` read whole rows into the memory of the code: 16 MiB for an `rpc.define` function, a route, a job and an `after` hook, and at least 64 MiB for a `before` hook. So a user with one very large row stops each read that has the row, for everybody (`out_of_memory`, which `catch` does not catch). Check the length in a `before` hook, for create and for update. Refuse only a value that changed. The example is `packages/core/server/internal/org/user-bounds.ts`. Only core adds a field to `users`. Ferrobase bounds `users.name` only in its own routes, and `users.metadata` never: server code that writes a text of a user there checks the length itself.
 - On a page with no user (`/p/...`), give `Avatar` no `avatar`: a stored picture needs a signed-in user.
 - The server makes no thumbnail of a HEIC or SVG file, so such a picture shows the initials.
 - **Known cost.** On web, each load of the page and each renewal of the URL (one each hour) gives a new signed address. The cache of the browser then has no match, and each picture loads again. Native has a cache key that stays the same. Each picture also has its own sign request, so a list of 50 persons with a picture sends 50. Measure before the people list of lane 1a.
@@ -1205,8 +1206,10 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 - You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`. A test calls them for 1,001 users in one hook.
 - They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
 - A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
+- `details` with more than 8 KiB of JSON (UTF-8) are an error, and so is a collection or an id of `record` with more than 200 characters. Put ids in `details`, not contents: a job gets the whole row back at each write, and a row that does not fit in its memory ends the job (G121).
 - A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
-- The id of a notification has no time in it. Sort by `created_at`. It starts with `7`, and the rules refuse such an id from a client. Without this, another user could take the id first, and the person would get no notification.
+- The id of a notification has no time in it. Sort by `created_at`.
+- No client creates a row. A client writes only `is_read` and `is_dismissed` of its own rows, and can delete them. Each other write is `rule_denied`. See "5. From a client".
 
 **3. Give a `key` when the call can run again for the same event.** A user gets one notification of a type for a key.
 
@@ -1225,6 +1228,18 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 - For a kind with the access `record`, no new row and no push come after the commit: core asks `canRead` again, and it must say no by then. A push that the device has stays there.
 - For a kind `self` or `administrators`, core does not ask about the record. A notification that waits for its delivery at the time of the withdraw still comes. When its title must not show after the delete, use the access `record`.
 
+**5. From a client.** A client asks for a notification of its own user with the function `core.notifySelf`. Test: `packages/core/server/internal/notify/functions.test.ts`.
+
+- Your package gives the kind (point 1) and calls `bindNotifications`. There is nothing else to do on the server.
+- The function takes `{ package, type, title, body?, path?, record?, details? }`. The limits are those of point 2. A field `user` is refused: the row is for the user who calls. `record.id` must be the id of a row, and `record.collection` an address such as `widgets/orders`.
+- The typed call is `notifySelf(connection, notification)` in `packages/core/client/internal/lib/notify/notify-self.ts`. It is internal: a feature waits for `notify()` of core.
+- The answer `{ queued: true }` does not say that a row comes. The job asks for the access as for each other notification: `canRead` for a kind of `record`, and the role for `administrators`. A type that the user switched off gives no row.
+- No push goes out, because the user is in the app. The old app also made only the row.
+- Each user has 60 calls in an hour.
+- When the delivery fails at each try, the user gets the empty row, and the administrators get no notice.
+- An API token needs the scopes `read` and `write`. With `read` only, the call is `insufficient_scope`.
+- The refusals are `bad_arguments`, `unknown_notification` (no such type in this package, or no `bindNotifications`), `bad_notification` (over a limit, no record, a wrong path) and `too_many_requests`.
+
 **The push.** It is not certain, and the row is what counts.
 
 - One job sends the pushes of up to 8 users, all at one time, so a user with no answer does not stop the others. It writes the result of each one in its row, in `push_state`. A run sends only the rows with no end, so a run that stops in the middle does not send the others again.
@@ -1242,12 +1257,12 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 | `push_state` | Meaning | Is it a failure? |
 |---|---|---|
-| `null` | No push is owed: the user read or dismissed the row, lost the access, or switched the type off | No |
+| `null` | No push is owed: the user asked for the row in the app, read or dismissed it, lost the access, or switched the type off | No |
 | `waiting` | No send has a result yet | No |
 | `sent` | At least one device has it | No |
 | `no_device` | The user has no device that takes a push | No |
 | `refused` | The service refused it for all devices. After the fifth try this is the end | Yes |
-| `invalid` | Ferrobase refuses the message, or no package gives the type at the time of the push. Core does not try again. The log says which | Yes |
+| `invalid` | Ferrobase refuses the message, no package gives the type at the time of the push, or the texts of the row are over the limits. Core does not try again. The log says which | Yes |
 | `no_answer` | The last try has no result. A device can have the push. It can also be that `canRead` threw, and core sent nothing | Yes |
 | `expired` | It waited more than one hour | Yes |
 | `not_delivered` | The notification itself is lost. The row has no title, no text and no record | Yes |
@@ -1259,6 +1274,18 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 - Each user who has no row gets one with `not_delivered`. Core could not ask for the access, so the row says nothing of the record. A disabled user and a user who switched the type off get none.
 - The owner and the admins get one notification for all losses of an hour: `core.notification.delivery_failed`. It has the type, the package and the record id of the first loss, and no text. The log has one line for each loss, with the ids of the users.
+
+**A row that is too large.** Core makes none, and no client can. Server code of a package that writes `core/notifications` itself, or an old database, can have one.
+
+- The withdraw, the delete of a user and the delivery read only ids of `core/notifications`. The test of the withdraw deletes a large row together with the row of another user.
+- The push reads the texts, and not `details`. With texts of more than 1 MiB, or a name of a type or a record of more than 200 characters, the state is `invalid`.
+- With large `details`, the write of the state can end the run of the push, because Ferrobase gives the whole row back (G121). Sometimes it is an error that core catches, and the state is written. When the run ends, no code can catch that. The next run sees that the one before it was cut, and gives each open row a job of its own. So the others get their push later, and a device can get it two times. The state of the large row can stay `waiting`.
+
+**A user with large values.** A user can write up to 1 MiB in the own preferences and in the texts of the own avatar. The delivery and the push read none of them:
+
+- **The switches.** A type is off while the user has the row `{ app: 'notifications', name: 'off:<type>' }` in `core/user_preferences`, and on without it. Core asks only which rows are there. `offName` and `SWITCHES_APP` of `shared/internal/lib/notify/switches.ts` give the names. To switch a type on again, delete the row: a `value` of `true` changes nothing. A type has one row for each user, and these rows count in the 200 rows of preferences that a user can have.
+- **The people.** Core reads the id and the role of each user, and no other field.
+- **Your `canRead` is not in this.** `db.get` in it gives the whole record. When a user can make a record very large, no notification about it goes out.
 
 **What can still go wrong:**
 
@@ -3546,9 +3573,9 @@ async function send(id: string, file: UploadFile) {
 | `file-viewer/upload-store` | `@tinycld/core/client/file-viewer/upload-store`, with the same functions |
 
 - **Put a button for the same action beside each zone,** for example one that calls `pickFiles`. A drop needs a pointer: a keyboard, a screen reader and a phone have none. On native, a zone only shows its children.
-- A disabled zone shows nothing and gives no files. While a zone is on the page, enabled or not, the page refuses a file that nobody takes, also outside the zone. Without a zone, the browser opens such a file in the place of the app.
+- A disabled zone shows nothing and gives no files. While a zone is on the page, enabled or not, the page refuses a file that nobody takes, also outside the zone. Without a zone, the browser opens such a file in the place of the app, but not over the editor of core.
 - The innermost zone gets the drag. A part that calls `preventDefault()` on `dragover` and `drop` keeps it, and the zones around it show nothing. An `<input type="file">` also keeps its own drop.
-- The editor of core keeps a drag of text, and a drag of images when it has `onImageDrop`. The zone around it gets each other file. When the browser does not tell the type during the drag (Firefox, or a file type that it does not know), an editor with `onImageDrop` hides the overlay, but the zone still gets the file.
+- The editor of core keeps a drag of text, and a drag of images when it has `onImageDrop`. The zone around it gets each other file. When the browser does not tell the type during the drag (Firefox, or a file type that it does not know), an editor with `onImageDrop` hides the overlay, but the zone still gets the file. See "Files on the editor" in "Text editor".
 - A folder gives no file: the user gets a message, and the files beside it come. An `.app` or an `.rtfd` of macOS is a folder too.
 - `drive` keeps its own zone, because it takes the tree of a folder. Its zone must call `preventDefault()` on `dragover` and on `drop`. Without that, a zone of core on the same page refuses the drag.
 - Call `add` in the drop itself, and not after a request. At a change of the user, `uploadFile` stops with `other_user` and the list is empty. An `update` of a row that is gone does nothing. An `add` that comes later shows the names of the files to the next user.
@@ -4045,6 +4072,15 @@ onCommit={text => {
 - **Escape** drops what the user typed in this edit. A text that the server refused before stays for the next edit. The open list of a trigger closes first, and so does a dialog around the editor. Return true from `editorOptions.onEscape` to keep the edit open.
 - **The toolbar must not move the text.** When the text moves at the start of the edit, the caret does not go where the user pressed. Put the toolbar below the text, or use `renderHeader` of `useLazyEditor` with a row that has the same height in both states. Give the read view the font size and the line height of the editor: `editorScaleFor`.
 - **`accessibilityLabel`** names the editor and the button that starts the edit.
+- **Files on the editor.** Each file of a drop or a paste goes to the editor or to a zone, or a message names it:
+    - With `onImageDrop` in `editorOptions`, the editor gives you the images. The other files of the same drop go to the `DropZone` around the editor, and the images do not. With no enabled zone, a message names the other files.
+    - With no enabled zone, the editor refuses a drag that has nothing for it, such as a document. The pointer shows that, the browser sends no drop, and so no message comes. When the browser does not tell the type during the drag, the drop comes, and so does the message.
+    - No zone takes a paste, so the message names each file that the editor does not take.
+    - A text beside the files goes in the editor. The names of the files are not a text. One image beside a text in HTML is only a picture of that text, and it goes away with no message: an office program gives both. The rules are at `shareFiles`.
+    - A paste or a drop leaves out each picture whose address the page cannot load (`file:`, `blob:` or `cid:`). When no file comes for it, one message tells the user, with no names. An old text keeps such a picture when it opens.
+    - A picture with its data in the address (`data:`) goes away with no message. Web pages use `data:` for icons and place holders, so a message would often be false.
+    - The editor stops a drop that has something for it, or a text. A page with a drop handler of its own then gets nothing, and the message names the rest. A drop of only files that the editor does not take goes to that handler, when the page also takes the `dragover`.
+    - On native, `onImageDrop` never runs, because the page of the editor cannot send a file. The message names the images too.
 - **A test** finds the editor with the role `textbox` and that name. A press on the read view, or the button `Edit: <name>` with the keyboard, starts the edit.
 
 | Old | New |
@@ -4074,7 +4110,7 @@ onCommit={text => {
 - **Keys during a move** to another surface are lost, and on Android they can go into another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the second part: while the page has the focus or will get it, a hidden input (`EditorFocusInput`) takes the focus and these keys, and they are then lost. The trial on the emulator is good, but not complete. Until the block in "Open items" ends, the window of a native editor has no other text input, also not in the shell of the app. The correction does not work for an editor in a native `Modal`, which is another window: put no other text input in it, also after that.
 - **`editable` of `useWebViewEditor` must be true only while the user can write.** The hidden input goes at once when it becomes false. An editor that waits outside the screen has `editable: false`.
 - **A page of your own must answer each `focus` of the host with a `stateUpdate`**, also when its state is the same. The hidden input of Android waits for this answer.
-- **A page of a feature**, for an editor with a schema of its own: `buildEditorPage` of `scripts/build-editor-page.mjs` builds it, and `useWebViewEditor` shows it. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token. The page must stop each press on a link itself (`preventDefault` in a `click` listener for `a[href]`): on Android, a web view that gets no answer from the app in 250 ms loads the address, and the text is gone.
+- **A page of a feature**, for an editor with a schema of its own: put its `index.html` and its `entry.ts` in `packages/<name>/client/editor-page/`. The scripts of core then write `page.generated.ts` beside them, and `useWebViewEditor` shows its `editorHtml`. See "The page of the native editor" in `docs/v1/workspace.md`, also for the line in the `.gitignore` of the feature. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token. The page must stop each press on a link itself (`preventDefault` in a `click` listener for `a[href]`): on Android, a web view that gets no answer from the app in 250 ms loads the address, and the text is gone.
 
 **An image node of a feature.** The image of core is a block: an image in a line of Markdown moves to its own line. A feature that needs an image in the line, or more fields on it, builds an editor of its own with the extension list of core and its own node. The web editor and the native page use the same list, so a text is the same on both. `LazyEditor` and `useRichEditor` do not take a node: the native page of core is built before the app runs, and it does not have the node.
 
@@ -4092,7 +4128,7 @@ const editor = useEditor({ extensions: editorExtensions(), content, contentType:
 ```
 
 ```ts
-// Native: the `entryScript` of `buildEditorPage`
+// Native, in packages/<name>/client/editor-page/entry.ts
 new Editor({ element: root, extensions: editorExtensions(), content, contentType: 'markdown' })
 ```
 
@@ -4149,6 +4185,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | `HtmlSurface` on a device, what the two runs of 2026-12-24 did not prove: "The document could not be shown." after the third end of the process, with the present code (step 10), the words that TalkBack says, the end of a document of 4 MB, and the name of the document in VoiceOver on iOS. See "A rendered document on Android" in `docs/v1/native-trial.md` | Lane 1f, in the next native run |
+| Files on the text editor, by hand in real browsers, because the tests make the events themselves. In an editor with `onImageDrop` and in one without: (1) Word on a Mac and on Windows, in Chrome and Safari: paste a text, a text with a picture, and only a picture. The text comes one time. A picture that does not come gives a message. (2) Excel: paste some cells. No image comes. (3) Safari, Firefox and Chrome: drag an image from another page to the editor. It comes one time, or goes to the zone. No message names a file that came (Firefox can give a file item with no file). (4) Each browser: move an image in the text. No upload starts. (5) Safari: copy an image of a page, and paste it. Then copy a text with pictures from a web page, and paste it. The text comes, and a message tells of the pictures that do not come. (6) Each browser: drag a PDF to an editor with no zone. The pointer refuses it, and the browser does not open it. (7) iPad: drag a file to the native editor. The app stays open, and a message names the file if a drop comes | Before the switch |
 | `HtmlSurface` on iOS when `html-surface.js` does not come: the sentence and **Try again** have unit tests and did not run on a device. The steps are in "A document that says nothing on iOS" of `docs/v1/native-trial.md` | Lane 1f, in the next native run |
 | `HtmlSurface` in Safari and Firefox: the policy of a `srcdoc` frame, a link in MathML, and a document that loads in a hidden tab: it must not get the sentence. Only Chromium ran, and the browser of the specs cannot hide a tab | Before the switch |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |

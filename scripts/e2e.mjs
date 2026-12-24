@@ -10,7 +10,7 @@ import { readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
+import { buildEditorPages } from './build-editor-page.mjs'
 import { buildApp } from './build-warnings.mjs'
 import { copyPdfAssets } from './copy-pdf-assets.mjs'
 import { devProblem, holdFixtures, linkedFixtures, needsFixtures } from './fixture-links.mjs'
@@ -82,7 +82,7 @@ function writeTypes() {
 }
 
 async function build(project, hasFixtures) {
-    await buildEditorPage(CORE_PAGE)
+    await buildEditorPages(APP_DIR)
     copyPdfAssets()
     if (!writeTypes()) return false
     const { status, output } = buildApp(APP_DIR, { ...BUILDS[project], hasFixtures })
