@@ -15,13 +15,14 @@ One native debug binary for each platform, with the libraries that `native-modul
 - 2026-12-22: the script ran to its end with `--device` on both platforms: build, install and start.
 - **The Android emulator reaches a server of this computer through `adb reverse tcp:<port> tcp:<port>`**, at `http://127.0.0.1:<port>`. The app refuses `http://10.0.2.2`, because it is not a loopback address.
 - **The debug binary asks for its bundle on port 8081.** For another port on Android, use the same port number on the device and on the computer: `ferrobase dev` answers 403 to a request with another port in `Host`, and the app shows `Unable to load script`.
-- **Order of the commands:** stop `ferrobase dev` before a native build, and start it again after the build. The native build writes tens of thousands of files into the app directory. `ferrobase dev` reads them and gives no answer for more than 11 minutes (G40, at `b2088dee`), so the app shows `No script URL provided`. A save of another file that the app does not use, such as a `.md` file, does nothing.
+- **Order of the commands:** stop `ferrobase dev` before a native build, and start it again after the build. The native build writes tens of thousands of files into the app directory. At `b2088dee`, `ferrobase dev` read them and gave no answer for more than 11 minutes (G40), so the app showed `No script URL provided`. At `2e5c2431`, `dev` does not watch `ios/`, `android/` and `.expo/`, but no native build ran beside it yet, so keep this order. A save of another file that the app does not use, such as a `.md` file, does nothing.
 - **The shell needs its own background and safe area.** The start route draws no background, so on Android the launch image stays visible behind the text. On both platforms, the status bar covers the text. The shell of core must draw both.
 - One shows a warning in development: `The ONE_SERVER_URL environment variable is not set`. One uses the address of the development server in its place.
-- **A reload from `ferrobase dev` during the start of the Android app stops the app (G81).** The red screen shows `Failed to install Nitro: ReactApplicationContext.javaScriptContextHolder is null!`, or `[Worklets] JavaScript context is not available yet`. The first text is from `react-native-nitro-modules` 0.37.1 (`NitroModules.kt`: `install()` gives it when the React context has no JS context holder).
+- **Until the pin `2e5c2431`, a reload from `ferrobase dev` during the start of the Android app stopped the app (G81).** Now such a reload waits for the end of the start. It was not tried again on Android: see "Next pin raise" in `FERROBASE-GAPS.md`. The old red screen showed `Failed to install Nitro: ReactApplicationContext.javaScriptContextHolder is null!`, or `[Worklets] JavaScript context is not available yet`. The first text is from `react-native-nitro-modules` 0.37.1 (`NitroModules.kt`: `install()` gives it when the React context has no JS context holder).
     - Seen three times on 2026-12-23, on the Android emulator, with a load of the computer above 240. Then reproduced on the same day: a start of the app, and 0.5 s later a new or removed route file, which makes `dev` send a reload. With a load from 18 to 39 (14 cores, a build in 2 s), five of five tries showed the red screen. With a higher load, four of seven did: in the other three the build took 38 s to 48 s, so its reload did not come in the first seconds.
     - The app did not recover by itself. After the next save, the page was black for 20 s and more (two tries), and after "RELOAD" on the red screen for 25 s (one try). Close the app and start it again: that worked each time.
-    - A save with only a hot update during the start did no harm (one try), and a reload of an app that runs worked (one try). iOS was not tested.
+    - A save with only a hot update during the start did no harm (one try), and a reload of an app that runs worked (one try).
+    - On iOS at `6fcd7676` (2026-12-23, simulator iPhone 17, iOS 26.5): five starts, each with a new route file 0.5 s later. No red screen, and each time the app came up again after the reload. But the build of the change took about 16 s or more, so the reload came after the start had ended. So this does not prove a reload in the first seconds.
 - Android 17 asks for access to nearby devices at the first start. The debug binary works without it on the emulator.
 
 ## Libraries
@@ -47,7 +48,7 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `react-native-worklets` 0.14.1, `react-native-reanimated` 4.8.1 | works | works | works | works: a worklet of the app gives its value, a view turns, and `withTiming` moves a view to its end value | works: `withTiming` moves a view to its end value |
 | `react-native-gesture-handler` 3.5.0 | works | works | works | works since `9ac16922` (G43): the callbacks run on the UI thread. See "Gestures" | works, the same |
 | `react-native-drax` (fork) | works since `27adc964` (G52): see "Drag and drop on the web" | works | works | works since `9ac16922` (G43): a drag sorts the rows of `SortableList` | works, the same |
-| `react-native-marked` 8.3.2 | builds, and **fails when it shows** at `b2088dee`: `_interopRequireDefault is not a function` (G79), in `dev` and in a production build | works | works | works since `b2088dee` (G41), also in a release bundle: see "Markdown" | works: title, bold text, link and list. `MarkdownRenderer` did not run |
+| `react-native-marked` 8.3.2 | works since `2e5c2431` (G79), in a production build: see "Markdown". `dev` was not tried again. At `b2088dee` it failed when it showed | works | works | works since `b2088dee` (G41), also in a release bundle: see "Markdown" | works: title, bold text, link and list. `MarkdownRenderer` did not run |
 | `FlatList` and `SectionList` of `react-native` 0.88.0 | works | works | works | works since `b2088dee` (G41): the rows show. A release bundle was not run again | works, the same |
 | `react-native-safe-area-context`, not listed in `package.json` | works | works | works | works since `9ac16922` (G42), inside `Stack`: the build takes the copy of One. In your code, import from `one` | the same |
 | `@gluestack-ui/core` 5.0.15, `@gluestack-ui/utils` 5.0.6 | works since `4f345674` (G37): the button builds and shows. Others: not run | works | works | works: button. Others: not run | works: button. Others: not run |
@@ -534,7 +535,7 @@ Three repairs were necessary:
 
 - The image of `react-native-marked` asks for the size of the picture again after each answer, with no end. Core draws its own. An SVG picture with no largest height still uses the component of the library, and did not run.
 - **By hand on Android:** each part of the table that did not run. Also check with TalkBack that it reads each link in a paragraph.
-- **On web, no Markdown shows until G79 closes.** The body of a help topic is plain text there. Then write an e2e spec for a help topic: see "Next pin raise" in `FERROBASE-GAPS.md`.
+- **On web it works since `2e5c2431` (G79).** On 2026-12-23, a temporary page of a production build showed headings with their level, a numbered list, a table with no sideways scroll, a shortcut, links and the text of a picture, in Chromium at 1280 and at 390 px. A press on a link and the dark theme were not tried. The policy of the page (`img-src 'self' data: blob:`) refuses a picture of another address. The body of a help topic is still plain text on web. That and the e2e spec are open: see "Open work for what the pin has" in `FERROBASE-GAPS.md`.
 
 ## The help
 
@@ -569,7 +570,7 @@ The screens of the help did not run on iOS. The e2e spec `tests/e2e/help.spec.ts
 - **Drag and drop works on the web since `27adc964` (G52).** The web build runs the worklets transform, as the native build does. An app with Reanimated must have `react-native-worklets` in `package.json`, or the build stops with `web_transform`.
 - **Date:** 2026-12-22. The screen: a `SortableList` with four rows and `SortableDragHandle`, below `GestureHandlerRootView` and `DraxProvider`, in Chromium at 1280 and at 390 px. The mouse took row one by its handle and moved it 135 px down.
 - The result is the same in `ferrobase dev` and in `ferrobase build`, at both widths. The copy of the row follows the pointer, and rows two and three move up. After the release, the order is two, three, one, four, and each row is at its place.
-- There is no e2e test. The one screen with a `SortableList`, the order of the apps, shows only with two or more apps, so the test waits for the fixture packages (G25).
+- There is no e2e test. The one screen with a `SortableList`, the order of the apps, shows only with two or more apps, so the test waits for the fixture packages.
 
 ## Underlined text on Android
 

@@ -86,7 +86,8 @@ test('a reader never sees a half file, and two builds at one time leave only the
     ])
 })
 
-// The page of a package that does not exist. It imports core by name, as a file of a feature does.
+// The page of a package that does not exist. It imports core by name, as a file of a feature does. A feature has a
+// `tsconfig.json`, which gives esbuild the files of core.
 const PACKAGE_ENTRY = `
 import { buildRichEditorExtensions, EditorImage, getEditorMarkdown } from '@tinycld/core/client/lib/editor/rich/extensions'
 import { Editor } from '@tiptap/core'
@@ -102,7 +103,10 @@ window.result = { html: editor.getHTML(), markdown: getEditorMarkdown(editor) }
 `
 
 test('the page of a package can have an image node of its own', async () => {
-    symlinkSync(join(import.meta.dirname, '../node_modules'), join(directory, 'node_modules'))
+    const app = join(import.meta.dirname, '..')
+    symlinkSync(join(app, 'node_modules'), join(directory, 'node_modules'))
+    const project = JSON.stringify({ extends: join(app, 'tsconfig.json') })
+    writeFileSync(join(directory, 'tsconfig.json'), project)
     const html = await editorPageHtml(pageOf('package', { script: PACKAGE_ENTRY }))
     // The warning is about a script of another person, and this one is ours
     const settings = {

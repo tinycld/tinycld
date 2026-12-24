@@ -198,6 +198,16 @@ export function borderProblems(graph) {
             const isLinked = THROUGH_NODE_MODULES.test(target)
             add('a path through node_modules', isLinked && [file, target])
         }
+        if (file.startsWith(CORE) && sideOf(file) === 'server') {
+            for (const { text, targets } of imports) {
+                const isShared = targets.some(target => target.startsWith(`${CORE}shared/`))
+                if (isShared && !text.startsWith(`${NAME}shared/`)) {
+                    problems.push(
+                        `server code imports shared/ with no ${NAME}shared/: ${file} > ${text}`
+                    )
+                }
+            }
+        }
         const borders = BORDERS[sideOf(file)] ?? []
         for (const [rule, refuses] of borders) add(rule, wayTo(file, graph, refuses))
         add('a package that is not in PACKAGES', wayToOtherPackage(file, graph, borders))

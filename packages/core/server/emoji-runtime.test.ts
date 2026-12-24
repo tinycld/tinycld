@@ -1,8 +1,7 @@
 import { makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
-// The emoji modules in the engine of the server, in a hook of a feature package. A server file of a package cannot
-// import a file of core, so this also proves that `lib/emoji` is a place that it can import.
+// The emoji modules in the engine of the server, in a hook of a feature package that imports them from core
 
 const SCHEMA = `
 import { collection, defineSchema, text } from '@ferrobase/client/schema'
@@ -11,7 +10,7 @@ export default defineSchema({ reactions: collection({ fields: { emoji: text({ re
 
 const HOOK = `
 import { hooks, reject } from 'ferrobase:server'
-import { normalizeEmoji } from '../../../lib/emoji/normalize'
+import { normalizeEmoji } from '@tinycld/core/shared/lib/emoji/normalize'
 hooks.before('widgets/reactions', 'create', ({ record }) => {
     const emoji = normalizeEmoji(record.emoji)
     if (emoji === null) reject({ emoji: 'Not an emoji' })

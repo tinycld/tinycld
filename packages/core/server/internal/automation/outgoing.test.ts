@@ -20,8 +20,8 @@ import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/i
 import { connectAs, untilPasses } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-// `widgets` is a real package with a field that a member may not read. It gives its own objects through a global, because
-// a package cannot import core before G25 closes, and the packages of an app share the globals.
+// `widgets` is a real package with a field that a member may not read. It gives its own objects through a global, to
+// the code below that has the objects of core too: the packages of an app share the globals.
 const PROBE = `
 import { kv, rpc } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'

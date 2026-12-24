@@ -122,7 +122,7 @@ routes.get('/probe/branding', async (_request, ctx) => {
 })
 `
 
-// Only core can import the module until G25, so the route is in the server code of core of a copy of the app
+// The route is in the server code of core, in a copy of the app
 describe('loadBranding in the engine of the server', () => {
     let app: ScratchApp
     let server: TestServer

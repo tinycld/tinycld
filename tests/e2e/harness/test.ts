@@ -26,9 +26,16 @@ interface WorkerFixtures {
     seedClock: SeedStart
 }
 
-// `app` and `prebuilt` are relative: the command runs Playwright in the root of the app
+// `app` and `prebuilt` are relative: the command runs Playwright in the root of the app. `trustProxy` is for `fetchFrom` in
+// `accounts.ts`: a page sends no `X-Forwarded-For`, so it keeps its address
 const start = (env: string) =>
-    startServer({ app: '.', prebuilt: '../build', env, binary: process.env.FERROBASE_BIN })
+    startServer({
+        app: '.',
+        prebuilt: '../build',
+        env,
+        binary: process.env.FERROBASE_BIN,
+        trustProxy: true,
+    })
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({
     seedEnv: ['test', { option: true, scope: 'worker' }],

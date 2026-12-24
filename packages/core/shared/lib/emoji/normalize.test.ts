@@ -1,5 +1,5 @@
+import fixture from '@tinycld/core/shared/internal/lib/emoji-fixtures/normalize-cases.json'
 import { describe, expect, it } from 'vitest'
-import fixture from './__fixtures__/normalize-cases.json'
 import { CANONICAL_EMOJI, TONABLE_EMOJI } from './canonical-forms'
 import { isCanonicalEmoji, normalizeEmoji } from './normalize'
 import { applyTone, SKIN_TONES } from './tones'
