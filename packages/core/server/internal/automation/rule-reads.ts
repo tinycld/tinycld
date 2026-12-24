@@ -6,7 +6,7 @@
 
 import type { AggregateDb, Where } from 'ferrobase:server'
 import type { Rule } from '@tinycld/core/server/internal/automation/runs'
-import { idPartsOf } from '@tinycld/core/server/internal/offboard/ids'
+import { idPartsOf } from '@tinycld/core/server/internal/ids'
 
 /** The part of a rule that no person can make large. `size` says how large the rest is: see `mayRead`. */
 export type RuleHead = Pick<Rule, 'id' | 'scope' | 'owner' | 'position' | 'size'>

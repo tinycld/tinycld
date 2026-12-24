@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
+import { RULE_COST } from '@tinycld/core/server/internal/automation/limits'
 import {
     insert,
     remove,
@@ -28,6 +29,7 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
+import { LARGEST_SIZE } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // No client reads the runs of another person, and no package can import the engine. So the server code of core in the copy
@@ -373,6 +375,10 @@ describe('large rules of a member do not stop the rules of another person', () =
             { error: 'The server could not find out if this event is for this rule.' },
         ])
     }, 120_000)
+})
+
+test('each rule that a save takes can run', () => {
+    expect(LARGEST_SIZE).toBeLessThan(RULE_COST)
 })
 
 test('an answer of `owners` that is no person takes the event from nobody', async () => {
