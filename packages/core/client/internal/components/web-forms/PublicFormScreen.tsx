@@ -26,15 +26,10 @@ import { buildSchema } from '@tinycld/core/shared/lib/forms/values'
 import { useLocalSearchParams } from 'one'
 import { type ReactNode, type RefObject, useMemo, useRef } from 'react'
 import type { Resolver } from 'react-hook-form'
-import {
-    type LayoutChangeEvent,
-    type ScrollViewInstance,
-    Text,
-    TextInput,
-    View,
-} from 'react-native'
+import { type LayoutChangeEvent, type ScrollViewInstance, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ConfirmationText } from './Confirmation'
+import { TrapField } from './TrapField'
 
 /** `?theme=` of the address, else that of the device. */
 function themeOf(raw: string | undefined): ThemePreference {
@@ -160,24 +155,6 @@ function usePublicFormBody(token: string, form: PublicForm, receivedAt: number) 
     }
 }
 
-// Off-screen and hidden from assistive tech; people never fill it, bots do.
-function Honeypot({ onChangeText }: { onChangeText: (v: string) => void }) {
-    return (
-        <View
-            style={{ position: 'absolute', left: -10000, width: 1, height: 1, overflow: 'hidden' }}
-            aria-hidden
-            importantForAccessibility="no-hide-descendants"
-        >
-            <TextInput
-                onChangeText={onChangeText}
-                autoComplete="off"
-                tabIndex={-1}
-                testID="web-form-hp"
-            />
-        </View>
-    )
-}
-
 interface PublicFormBodyProps {
     token: string
     form: PublicForm
@@ -197,7 +174,7 @@ function PublicFormBody(p: PublicFormBodyProps) {
     }
     return (
         <View>
-            <Honeypot onChangeText={b.submit.honeypot.onChangeText} />
+            <TrapField onChangeText={b.submit.honeypot.onChangeText} />
             <FormRenderer
                 host={b.host}
                 ui={null}

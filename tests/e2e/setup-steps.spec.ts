@@ -23,6 +23,7 @@ import {
     continueSetupStep,
     expectSetupStep,
     openAppFromSetup,
+    SETUP_CONTINUE_TEST_ID,
     SETUP_SKIP_TEST_ID,
     setupDone,
     setupStep,
@@ -81,6 +82,66 @@ test('a step that the user opens during a save wins over the next one', async ({
     await expect(skip).toBeEnabled()
     await file.release()
     await expectSetupStep(page, BAD)
+})
+
+test('a step that the user leaves during its save is done', async ({ page, startSecondServer }) => {
+    const server = await startSecondServer()
+    const writes = await holdWrites(page)
+    await openSetup(page, server)
+    await setupWorkspaceName(page).fill('Harbor')
+    writes.start()
+    await continueSetupStep(page, WORKSPACE)
+    await writes.arrived()
+    await stepLink(page, APPS).click()
+    await expectSetupStep(page, APPS)
+    writes.stop()
+    await writes.accept()
+    await expect(stepLink(page, WORKSPACE)).toHaveAccessibleName('Organization, done')
+    await expectSetupStep(page, APPS)
+    // Not back to the first step
+    await continueSetupStep(page, APPS)
+    await expect(setupDone(page)).toContainText('Harbor')
+})
+
+test('the step of the organization keeps what the user types when another admin saves, or during the save', async ({
+    page,
+    browser,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const writes = await holdWrites(page)
+    await openSetup(page, server)
+    await setupWorkspaceName(page).fill('Harbor')
+
+    const { email, password } = await newMemberOf(server, 'admin')
+    const context = await browser.newContext()
+    const other = await context.newPage()
+    const landed = setupStep(other, WORKSPACE)
+    const startAt = `${server.url}/a/setup/core~workspace`
+    await loginAs(other, email, password, { startAt, landed })
+    await setupWorkspaceName(other).fill('Acme')
+    await other.getByTestId('brand-color-input').fill('#1e40af')
+    await continueSetupStep(other, WORKSPACE)
+    // Only an owner chooses the apps
+    await expect(setupDone(other)).toContainText('Acme')
+    await context.close()
+    await expect(page.getByText('Another person changed this to Acme')).toBeVisible()
+    await expect(page.getByTestId('brand-color-input')).toHaveValue('#1e40af')
+    await expect(setupWorkspaceName(page)).toHaveValue('Harbor')
+
+    writes.start()
+    await continueSetupStep(page, WORKSPACE)
+    await writes.arrived()
+    await setupWorkspaceName(page).fill('Harbor Dental')
+    writes.stop()
+    await writes.accept()
+    const next = setupStep(page, WORKSPACE).getByTestId(SETUP_CONTINUE_TEST_ID)
+    await expect(next).toBeEnabled()
+    await expect(setupWorkspaceName(page)).toHaveValue('Harbor Dental')
+    await next.click()
+    await expectSetupStep(page, APPS)
+    await continueSetupStep(page, APPS)
+    await expect(setupDone(page)).toContainText('Harbor Dental')
 })
 
 test('the owner hides an app in the Apps step', async ({ page, startSecondServer }) => {
