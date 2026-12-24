@@ -70,7 +70,8 @@ function searchFor(db: Db, search: string, { verb, type, before }: AuditFilter) 
                 { field: 'created', direction: 'desc' },
                 { field: 'id', direction: 'desc' },
             ],
-            limit: MOST_FOUND,
+            // One more, to know if there are older ones
+            limit: MOST_FOUND + 1,
         }),
         gcTime: SEARCH_GC_MS,
     })
@@ -78,13 +79,11 @@ function searchFor(db: Db, search: string, { verb, type, before }: AuditFilter) 
     return found as unknown as Entries
 }
 
-/**
- * The list shows each entry that the search gave, and the search gave as many as it can. The entries that are newer than
- * `top` wait and are not in the list, but the search has them.
- */
-function isEndOfFound(found: Entries, top: number | null, shown: number) {
-    if (top === null || found.size < MOST_FOUND) return false
-    return shown >= found.toArray.filter(({ created }) => created <= top).length
+interface Opened {
+    key: string
+    top: number
+    /** The search left out older entries. Known only at the start: a new entry adds to what it has. */
+    isCut: boolean
 }
 
 /**
@@ -100,8 +99,9 @@ export function useAuditLog(filter: AuditFilter) {
     const { search, verb, type, before } = filter
     const all: Entries = usePackage('core').collection(schema.audit_logs)
     const key = JSON.stringify([search, verb, type, before])
-    const [opened, setOpened] = useState<{ key: string; top: number } | null>(null)
-    const top = opened?.key === key ? opened.top : null
+    const [lastOpened, setOpened] = useState<Opened | null>(null)
+    const opened = lastOpened?.key === key ? lastOpened : null
+    const top = opened?.top ?? null
 
     // One search for the list and for the news: both queries below read its rows on the device
     const source = useMemo(
@@ -127,7 +127,9 @@ export function useAuditLog(filter: AuditFilter) {
         },
     })
     const newestAt = newest.data?.[0]?.created ?? 0
-    if (newest.isReady && top === null) setOpened({ key, top: newestAt })
+    if (newest.isReady && opened === null) {
+        setOpened({ key, top: newestAt, isCut: search !== null && source.size > MOST_FOUND })
+    }
 
     const older = useLiveInfiniteQuery(
         q => {
@@ -159,9 +161,11 @@ export function useAuditLog(filter: AuditFilter) {
         asked.pages > older.pages.length &&
         !older.isFetchingNextPage
 
-    const entries = top === null ? [] : older.data
-    const isFull =
-        search === null ? entries.length >= MOST_ROWS : isEndOfFound(source, top, entries.length)
+    const isEndOfCut = opened?.isCut === true && !older.hasNextPage
+    // The last one of a cut search only shows that there are older ones. "Show older changes" starts with it.
+    const shown = isEndOfCut ? older.data.slice(0, -1) : older.data
+    const entries = top === null ? [] : shown
+    const isFull = isEndOfCut || (entries.length >= MOST_ROWS && older.hasNextPage)
     const reload = () => {
         // A search that failed does not start again: the caller mounts the list again
         if (search !== null) return
@@ -187,7 +191,7 @@ export function useAuditLog(filter: AuditFilter) {
         /** The list has as many entries as it can have. Older ones need a filter by date. */
         isFull,
         hasNew: top !== null && newestAt > top,
-        showNew: () => setOpened({ key, top: newestAt }),
+        showNew: () => setOpened({ key, top: newestAt, isCut: opened?.isCut ?? false }),
     }
 }
 

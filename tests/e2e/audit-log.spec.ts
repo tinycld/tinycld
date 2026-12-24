@@ -245,14 +245,45 @@ test('a search that finds too many entries goes on with older ones', async ({ pa
     await openAuditLog(page)
     await search(page).fill('crowd')
     const older = await loadUntilFull(page)
-    // The limit is 200, and the server adds the entries with the time of the last one
-    await expect(page.getByText('The list shows 300 changes at most.')).toBeVisible()
+    // The limit is 200, and the server adds the entries with the time of the last one. One of them waits for the next list
+    await expect(page.getByText('The list shows 299 changes at most.')).toBeVisible()
     await older.click()
     // The time too, because the list does not go to the end of the day
     await expect(page.getByTestId('audit-date')).toContainText(/Until .*\d:\d\d/)
-    await expect(rows(page)).toHaveCount(1)
-    await expect(rows(page)).toContainText('Crowd before')
+    await expect(rows(page)).toHaveCount(2)
+    await expect(rows(page).first()).toContainText(/Crowd 0(?!\d)/)
+    await expect(rows(page).last()).toContainText('Crowd before')
     await expect(older).toHaveCount(0)
+})
+
+test('a search that shows all it finds is not full, also with 200 entries and new ones', async ({
+    page,
+    server,
+}) => {
+    for (const part of [0, 1]) {
+        await insertAsOwner(server, 'core/labels', manyLabels(`Exact${part}`, 100))
+    }
+    await insertAsOwner(server, 'core/labels', [sharedLabel('Another word')])
+    await login(page)
+    await openAuditLog(page)
+    await expect(rowWith(page, 'Another word')).toBeVisible()
+    await search(page).fill('exact')
+    // The list of the search, and not the one before it
+    await expect(rowWith(page, 'Another word')).toHaveCount(0)
+    await expect(rowWith(page, 'Exact1').first()).toBeVisible()
+    await insertAsOwner(server, 'core/labels', [sharedLabel('Exact new')])
+    await page.getByTestId('audit-show-new').click()
+    await expect(rowWith(page, 'Exact new')).toBeVisible()
+
+    await page.getByTestId('audit-list').hover()
+    await expect(async () => {
+        await page.mouse.wheel(0, 3_000)
+        const more = page.getByTestId('audit-load-more')
+        if (await more.isVisible()) await more.click({ timeout: 1_000 })
+        await expect(page.getByText('Exact0 0', { exact: true })).toBeVisible({ timeout: 250 })
+    }).toPass({ intervals: [50] })
+    await expect(page.getByTestId('audit-load-more')).toHaveCount(0)
+    await expect(page.getByTestId('audit-show-older')).toHaveCount(0)
 })
 
 test('a full log goes on in the middle of one write', async ({ page, server }) => {
