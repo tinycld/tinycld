@@ -1539,6 +1539,7 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 - Start the server in `startWithJobs(() => startServer(…))`, and wait with `await settleJobs(server)` (`packages/core/server/internal/test-server.ts`). Use `idle` only to see the state between two tries, and say so in a comment.
 - Look only at the rows of your own records, never at a count of all rows of a collection.
 - **Each step of the clock past a minute also runs `automation-schedules`,** the schedule of core for the rules of automation. Each run loads the server code again, which is about 47 ms of CPU. In `deliver.test.ts` this was 111 of 876 loads. A test with many steps makes fewer steps, or removes that schedule from its copy of the app, as `removeSchedules` in `packages/core/server/internal/notify/deliver.test.ts` does.
+- **Before you move the clock, wait until no job is at work.** The timers of the server code run on the clock of the test. So a move of the clock ends a job at work that has a time limit (`withinTime`, `AbortSignal.timeout`), though only some milliseconds passed. The error is a `TimeoutError`, and it comes only on a busy machine. Call `await settleJobs(server)` before `clock.advance`, or `idle` where the test must see the state between two tries. Only a test of the limit itself moves the clock while its job is at work.
 - A test that is near its time limit does too much on the server. Count its runs of jobs and hooks, and prove a pure rule in a unit test. Do not raise the limit.
 
 ## Registry registration
