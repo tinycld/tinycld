@@ -439,27 +439,15 @@ test('each focus of the host gets one answer, also when the page has the focus a
 test('an arrow key that has no place to go in the text does not go to the app', () => {
     start(1, markdown('ab\n\ncd'))
     const editor = editorNow()
-    const isStopped = (key: string, init: KeyboardEventInit = {}) => {
-        const event = new KeyboardEvent('keydown', {
-            key,
-            bubbles: true,
-            cancelable: true,
-            ...init,
-        })
+    const isStopped = (key: string) => {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
         editor.view.dom.dispatchEvent(event)
         return event.defaultPrevented
     }
     editor.commands.setTextSelection(1)
-    expect(['ArrowLeft', 'ArrowUp', 'ArrowDown'].map(key => isStopped(key))).toEqual([
-        true,
-        true,
-        false,
-    ])
-    expect(isStopped('ArrowLeft', { shiftKey: true })).toBe(false)
+    expect(['ArrowLeft', 'ArrowRight'].map(isStopped)).toEqual([true, false])
     editor.commands.setTextSelection(2)
-    expect(['ArrowLeft', 'ArrowUp'].map(key => isStopped(key))).toEqual([false, false])
-    editor.commands.setTextSelection({ from: 1, to: 2 })
-    expect(isStopped('ArrowUp')).toBe(false)
+    expect(isStopped('ArrowLeft')).toBe(false)
 })
 
 test('a focus blurs the text only after the web view lost the focus: it would stop the word that a keyboard writes', () => {

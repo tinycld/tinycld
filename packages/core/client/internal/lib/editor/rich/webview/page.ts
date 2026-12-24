@@ -20,7 +20,6 @@ import {
 } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
 import { Editor, type JSONContent } from '@tiptap/core'
 import { type Node, Slice } from '@tiptap/pm/model'
-import { Selection } from '@tiptap/pm/state'
 import { exitSuggestion } from '@tiptap/suggestion'
 import * as z from 'zod/mini'
 import {
@@ -68,6 +67,7 @@ import { createPageImages } from './page-images'
 import { createPageSharedDocument, type PageSharedDocument } from './page-shared-document'
 import { pageStateOf } from './page-state'
 import { PAGE_STYLES } from './page-styles'
+import { stopLostArrow } from './stop-arrows'
 import { getTriggerItems, setTriggerItems } from './trigger-items-store'
 import { createTriggerBridgeRender } from './trigger-render-bridge'
 
@@ -157,17 +157,9 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
     }
     root.addEventListener('click', stopLink)
 
-    // On Android, a web view gives an arrow key that its page does not use to the next view on that side of the screen, and
-    // that can be the hidden input. On the window, so the editor and its lists come first.
+    // On the window, so the editor and its lists come first
     const stopArrow = (event: KeyboardEvent) => {
-        if (event.defaultPrevented || event.isComposing || !mounted) return
-        if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
-        const { state, view } = mounted.editor
-        const { doc, selection } = state
-        if (!selection.empty || selection.head !== Selection.atStart(doc).head) return
-        // In a text from right to left, this key goes into the text
-        const isLeft = event.key === 'ArrowLeft' && view.endOfTextblock('left')
-        if (isLeft || event.key === 'ArrowUp') event.preventDefault()
+        if (mounted) stopLostArrow(mounted.editor, event)
     }
     window.addEventListener('keydown', stopArrow)
 
