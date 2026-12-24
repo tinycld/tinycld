@@ -25,7 +25,7 @@ import type {
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { parseRefSafe } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import { ArrowDown, ArrowUp, Braces, Trash2 } from 'lucide-react-native'
-import { useRef } from 'react'
+import { useId, useRef } from 'react'
 import { Pressable, type PressableProps, Text, View, type ViewInstance } from 'react-native'
 
 type Moves = ReturnType<typeof useRowMoves<RuleActionItem>>
@@ -151,12 +151,14 @@ function ParamRow(props: ParamRowProps) {
     // A number or a date from the record is a placeholder, which only a text can hold
     const takesPlaceholder = template && TYPED.has(field.type)
     const text = value === undefined ? '' : String(value)
+    const errorId = useId()
     const input = param.secret ? (
         <SecretInput
             label={label}
             value={text}
             isStored={stored !== undefined && stored !== ''}
             isInvalid={problem !== undefined}
+            errorId={errorId}
             onChange={onChange}
         />
     ) : (
@@ -169,7 +171,9 @@ function ParamRow(props: ParamRowProps) {
             accessibilityLabel={label}
             allowDecimal
             picksRecord
+            canBeEmpty={!param.required}
             isInvalid={problem !== undefined}
+            errorId={errorId}
             autoFocus={autoFocus}
         />
     )
@@ -185,7 +189,7 @@ function ParamRow(props: ParamRowProps) {
                     onSelect={key => onChange(appendPlaceholder(text, key))}
                 />
             </View>
-            <Problem text={problem} />
+            <Problem text={problem} id={errorId} />
         </View>
     )
 }

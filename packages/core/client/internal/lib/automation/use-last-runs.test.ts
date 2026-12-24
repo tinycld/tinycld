@@ -13,6 +13,16 @@ test('the state of a run', () => {
     expect(stateOfRun({ ...run, finished_at: null, error: 'It failed.' })).toBe('failed')
 })
 
+test('of runs that started at the same time, the one that needs the user most shows', () => {
+    const at = 5
+    const states = ['failed', 'running', 'matched', 'unmatched'] as const
+    for (const [index, state] of states.entries()) {
+        const rows = states.slice(index).map(other => ({ rule: 'a', at, state: other }))
+        expect(newestOfEach(rows).get('a')?.state).toBe(state)
+        expect(newestOfEach(rows.toReversed()).get('a')?.state).toBe(state)
+    }
+})
+
 test('the newest state of each rule wins, in any order of the rows', () => {
     const rows = [
         { rule: 'a', at: 2, state: 'failed' as const },

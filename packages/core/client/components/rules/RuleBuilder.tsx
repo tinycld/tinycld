@@ -1,19 +1,13 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { RuleBuilderForm } from '@tinycld/core/client/internal/components/rules/RuleBuilderForm'
 import {
-    type CloseGuard,
-    RuleBuilderForm,
-} from '@tinycld/core/client/internal/components/rules/RuleBuilderForm'
+    type RuleSession,
+    useRuleSession,
+} from '@tinycld/core/client/internal/components/rules/use-rule-session'
 import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
-import type {
-    BuilderPreset,
-    Rule,
-    RuleScope,
-} from '@tinycld/core/client/internal/lib/automation/draft'
-import { useAutomationCatalog } from '@tinycld/core/client/internal/lib/automation/use-automation-catalog'
-import { useRule } from '@tinycld/core/client/internal/lib/automation/use-rule'
-import { useUrl } from '@tinycld/core/client/lib/use-url'
+import type { BuilderPreset, RuleScope } from '@tinycld/core/client/internal/lib/automation/draft'
+import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
-import { type ReactNode, type RefObject, useRef, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Text } from 'react-native'
 
 export type { BuilderPreset, RuleScope }
@@ -32,87 +26,84 @@ export interface RuleBuilderProps {
 }
 
 /** The dialog that makes or changes a rule. Each open starts a new form. */
-export function RuleBuilder({ isOpen, onClose, ...props }: RuleBuilderProps) {
-    // On a phone the content is still there while the sheet slides out, and an open in that time must not show its draft
-    // A dialog that becomes a sheet builds its content again, and the draft would go away when a tablet turns. So the
-    // builder keeps the form in which it opened.
-    const isSheet = useBreakpoint() === 'mobile'
-    const [session, setSession] = useState({ isOpen, count: 0, isSheet })
+export function RuleBuilder(props: RuleBuilderProps) {
+    // The content is still there while the dialog goes away, and an open in that time must not show its draft
+    const { isOpen } = props
+    const [session, setSession] = useState({ isOpen, count: isOpen ? 1 : 0 })
     if (session.isOpen !== isOpen) {
-        setSession(isOpen ? { isOpen, count: session.count + 1, isSheet } : { ...session, isOpen })
+        setSession({ isOpen, count: isOpen ? session.count + 1 : session.count })
     }
-    // The form asks about its changes before it lets the dialog close
-    const guard = useRef<CloseGuard>(null)
-    // Read here: on native, the content is drawn outside of the page
-    const { pathname } = useUrl()
-    const requestClose = () => (guard.current ? guard.current.requestClose() : onClose())
+    if (session.count === 0) return null
+    return <BuilderDialog key={session.count} {...props} />
+}
+
+/**
+ * The draft and its guard are here, in the page, and not in the content of the dialog: on native, the content is drawn
+ * outside of the page, where nothing can hold a move of the page.
+ */
+function BuilderDialog(props: RuleBuilderProps) {
+    const { isOpen, ruleId, presetPkg } = props
+    const session = useRuleSession(props)
+    const { discard } = session
     return (
-        <Dialog
-            isOpen={isOpen}
-            onClose={requestClose}
-            title={props.ruleId ? 'Edit rule' : 'New rule'}
-            size="lg"
-            presentation={session.isSheet ? 'sheet' : 'dialog'}
-            testID="rule-builder"
-        >
-            <BuilderContent
-                key={session.count}
-                guard={guard}
-                pathname={pathname}
-                onClose={onClose}
-                {...props}
+        <>
+            <Dialog
+                isOpen={isOpen}
+                onClose={session.requestClose}
+                keepsDraft={session.isDirty}
+                title={ruleId ? 'Edit rule' : 'New rule'}
+                size="lg"
+                testID="rule-builder"
+            >
+                <BuilderContent session={session} presetPkg={presetPkg} />
+            </Dialog>
+            <ConfirmDialog
+                isOpen={discard.isAsking}
+                onClose={discard.keep}
+                // A move that removes the page can come while another page is above it, and it waits for the answer
+                closesOnNavigate={!discard.isMoveWaiting}
+                onConfirm={discard.confirm}
+                title="Discard changes?"
+                message="Your changes to this rule are not saved."
+                confirmLabel="Discard"
+                cancelLabel="Keep editing"
+                isDestructive
+                requiresServer={false}
             />
-        </Dialog>
+        </>
     )
 }
 
-interface BuilderContentProps extends Omit<RuleBuilderProps, 'isOpen'> {
-    guard: RefObject<CloseGuard | null>
-    pathname: string
+interface BuilderContentProps {
+    session: RuleSession
+    presetPkg: string | undefined
 }
 
-function BuilderContent({ ruleId, onClose, ...props }: BuilderContentProps) {
-    const { rule: record, isLoading, ...stored } = useRule(ruleId)
-    const { catalog, ...known } = useAutomationCatalog()
-    // The form keeps the rule that it opened: another device can delete it, and the typed text must not go away with it
-    const [opened, setOpened] = useState<Rule>()
-    if (opened === undefined && record !== undefined) setOpened(record)
-
-    // A form that is open keeps its text, also when the live query of its rule stops
-    if (known.isError || (stored.isError && opened === undefined)) {
-        const retry = () => {
-            if (known.isError) known.retry()
-            if (stored.isError) stored.retry()
-        }
+function BuilderContent({ session, presetPkg }: BuilderContentProps) {
+    const { start, catalog, isError, isGone, retry, requestClose } = session
+    // Also after a failure of the live query of the rule: a form that is open keeps its text
+    if (start !== undefined && catalog !== undefined) {
         return (
-            <BuilderMessage onClose={onClose}>
+            <RuleBuilderForm
+                session={session}
+                start={start}
+                catalog={catalog}
+                presetPkg={presetPkg}
+            />
+        )
+    }
+    if (isError) {
+        return (
+            <BuilderMessage onClose={requestClose}>
                 <LoadFailure testID="rule-builder-failure" what="page" isVisible onRetry={retry} />
             </BuilderMessage>
         )
     }
-    const isGone = ruleId !== undefined && !isLoading && record === undefined
-    if (isGone && opened === undefined) {
-        return (
-            <BuilderMessage onClose={onClose}>
-                <Text className="text-sm text-foreground">This rule does not exist any more.</Text>
-            </BuilderMessage>
-        )
-    }
-    if (catalog === undefined || (ruleId !== undefined && opened === undefined)) {
-        return (
-            <BuilderMessage onClose={onClose}>
-                <Text className="text-sm text-muted-foreground">Loading…</Text>
-            </BuilderMessage>
-        )
-    }
+    const text = isGone ? 'This rule does not exist any more.' : 'Loading…'
     return (
-        <RuleBuilderForm
-            catalog={catalog}
-            opened={opened}
-            current={record}
-            onClose={onClose}
-            {...props}
-        />
+        <BuilderMessage onClose={requestClose}>
+            <Text className="text-sm text-foreground">{text}</Text>
+        </BuilderMessage>
     )
 }
 

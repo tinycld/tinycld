@@ -4,6 +4,7 @@ import { RuleCard } from '@tinycld/core/client/internal/components/rules/RuleCar
 import {
     ADD,
     AddButton,
+    noTriggerHint,
     Problem,
     problemAt,
     useFocusTarget,
@@ -13,6 +14,7 @@ import {
     addGroup,
     type DraftConditions,
     newGroup,
+    operatorLabel,
     setTopMatch,
 } from '@tinycld/core/client/internal/lib/automation/condition-helpers'
 import type { RuleForm } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
@@ -29,7 +31,37 @@ interface ConditionsCardProps {
  * The IF of the rule. Before the first condition, a row is ready that is not in the draft: a user who does not touch it
  * can save a rule with no conditions. The first change puts it in the draft.
  */
-export function ConditionsCard({ form, trigger }: ConditionsCardProps) {
+export function ConditionsCard(props: ConditionsCardProps) {
+    const { trigger, conditions } = props.form.draft
+    if (props.trigger === undefined && trigger !== '') {
+        return <StoredConditions hint={noTriggerHint({ trigger })} conditions={conditions} />
+    }
+    return <ConditionInputs {...props} />
+}
+
+interface StoredConditionsProps {
+    hint: string
+    conditions: DraftConditions
+}
+
+/** Only texts: without the trigger, nothing tells the type of a field. */
+function StoredConditions({ hint, conditions }: StoredConditionsProps) {
+    const rows = conditions.groups
+        .flatMap(group => group.conditions)
+        .map(({ uid, field, op, value = '' }) => (
+            <Text key={uid} className="text-sm text-foreground">
+                {`${field} ${operatorLabel(op)} ${value}`.trim()}
+            </Text>
+        ))
+    return (
+        <RuleCard title="IF">
+            <Text className="text-xs text-muted-foreground">{hint}</Text>
+            {rows}
+        </RuleCard>
+    )
+}
+
+function ConditionInputs({ form, trigger }: ConditionsCardProps) {
     const [ready] = useState(newGroup)
     const focus = useRemovalFocus()
     const addButton = useFocusTarget(focus, ADD)
@@ -57,7 +89,7 @@ export function ConditionsCard({ form, trigger }: ConditionsCardProps) {
             title="IF"
             isDisabled={isDisabled}
             disabledHint={
-                trigger ? 'This trigger has no fields to filter on' : 'Choose a trigger first'
+                trigger ? 'This trigger has no fields to filter on' : noTriggerHint(form.draft)
             }
             trailing={
                 <GroupsMatch

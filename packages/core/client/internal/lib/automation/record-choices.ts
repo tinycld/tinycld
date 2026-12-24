@@ -2,6 +2,8 @@ import { useCollectionByName } from '@ferrobase/client/react'
 import type { Collection } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { memberName } from '@tinycld/core/client/internal/lib/members/use-members'
+import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
+import { logFailure } from '@tinycld/core/client/lib/errors'
 
 type Row = { id: string } & Record<string, unknown>
 type Match = Record<string, string | number | boolean>
@@ -57,7 +59,13 @@ const MAX_ROWS = 1000
 export function useRecordRows(target: string) {
     // TypeScript cannot see the fields of a collection whose name is data
     const collection = useCollectionByName(target) as unknown as Collection<Row, string> | undefined
-    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
+    const {
+        data,
+        isReady,
+        isLoadingError,
+        isCrashed,
+        collection: query,
+    } = useLiveQuery({
         queryKey: ['record-choices', target],
         query: q =>
             collection
@@ -74,5 +82,11 @@ export function useRecordRows(target: string) {
         isCut: rows.length === MAX_ROWS,
         isReady,
         isError: isLoadingError || isCrashed,
+        retry: () => {
+            if (collection === undefined) return
+            reloadQuery(collection, query).catch(error =>
+                logFailure('automation.record-choices', error)
+            )
+        },
     }
 }

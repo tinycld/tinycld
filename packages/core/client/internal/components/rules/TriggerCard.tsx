@@ -10,6 +10,7 @@ import {
 import { usePackageGroups } from '@tinycld/core/client/internal/components/rules/use-package-groups'
 import type { RuleForm } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { FORM_SUBMITTED_TRIGGER } from '@tinycld/core/client/lib/automation/form-trigger'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
@@ -19,7 +20,7 @@ import type {
     CatalogResponse,
     CatalogTrigger,
 } from '@tinycld/core/shared/internal/lib/automation/api'
-import { useRef } from 'react'
+import { useId, useRef } from 'react'
 import { Text, type TextInputInstance, View } from 'react-native'
 
 interface TriggerCardProps {
@@ -38,6 +39,7 @@ export function TriggerCard(props: TriggerCardProps) {
     const { draft, errors, setTriggerConfig } = form
     const { cron = '', form: formId } = draft.triggerConfig
     const { isAdmin } = useCurrentRole()
+    const errorId = useId()
     const isPersonal = draft.scope === 'personal'
     const triggers = catalog.triggers
         .filter(({ pkg, synthetic }) => !presetPkg || pkg === presetPkg || synthetic !== undefined)
@@ -53,11 +55,15 @@ export function TriggerCard(props: TriggerCardProps) {
                     triggers={triggers}
                     trigger={trigger}
                     isInvalid={problemAt(errors, 'trigger') !== undefined}
+                    errorId={errorId}
                     onSelect={form.selectTrigger}
                 />
-                <OrgOnlyNotice isVisible={isPersonal && trigger?.orgOnly === true} />
+                <OrgOnlyNotice
+                    isVisible={isPersonal && trigger?.orgOnly === true}
+                    isLocked={isLocked}
+                />
             </View>
-            <Problem text={problemAt(errors, 'trigger')} />
+            <Problem text={problemAt(errors, 'trigger')} id={errorId} />
             <Schedule
                 isVisible={trigger?.synthetic === 'schedule'}
                 cron={cron}
@@ -74,19 +80,28 @@ export function TriggerCard(props: TriggerCardProps) {
     )
 }
 
-function OrgOnlyNotice({ isVisible }: { isVisible: boolean }) {
+interface OrgOnlyProps {
+    isVisible: boolean
+    /** The rule exists, and its scope cannot change any more. */
+    isLocked: boolean
+}
+
+function OrgOnlyNotice(props: OrgOnlyProps) {
     return (
         <View accessibilityLiveRegion="polite">
-            <OrgOnlyText isVisible={isVisible} />
+            <OrgOnlyText {...props} />
         </View>
     )
 }
 
-function OrgOnlyText({ isVisible }: { isVisible: boolean }) {
+function OrgOnlyText({ isVisible, isLocked }: OrgOnlyProps) {
     if (!isVisible) return null
+    const text = isLocked
+        ? 'This rule never runs: only a rule of the organization can use this trigger. Delete it. An owner or an admin can make a new one for the organization.'
+        : 'A personal rule with this trigger never runs. Make it a rule of the organization.'
     return (
         <Text className="mt-2.5 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-soft-foreground">
-            A personal rule with this trigger never runs. Make it a rule of the organization.
+            {text}
         </Text>
     )
 }
@@ -112,10 +127,12 @@ interface TriggerMenuProps {
     triggers: CatalogTrigger[]
     trigger: CatalogTrigger | undefined
     isInvalid: boolean
+    errorId: string
     onSelect: (ref: string) => void
 }
 
-function TriggerMenu({ isVisible, triggers, trigger, isInvalid, onSelect }: TriggerMenuProps) {
+function TriggerMenu(props: TriggerMenuProps) {
+    const { isVisible, triggers, trigger, isInvalid, errorId, onSelect } = props
     const groups = usePackageGroups(triggers)
     if (!isVisible) return null
     const sections = groups.map(({ pkg, label, items }) => ({
@@ -137,6 +154,7 @@ function TriggerMenu({ isVisible, triggers, trigger, isInvalid, onSelect }: Trig
                     purpose="Trigger"
                     text={trigger?.label ?? 'Select a trigger…'}
                     isInvalid={isInvalid}
+                    errorId={errorId}
                 />
             }
             sections={sections}
@@ -163,6 +181,7 @@ function Schedule({ isVisible, cron, problem, onChange }: ScheduleProps) {
     const input = useRef<TextInputInstance>(null)
     const placeholderColor = useThemeColor('field-placeholder')
     const touchTarget = useTouchTarget()
+    const errorId = useId()
     if (!isVisible) return null
     const known = SCHEDULES.find(item => item.cron === cron.trim())
     const items = SCHEDULES.map(item => ({
@@ -192,6 +211,7 @@ function Schedule({ isVisible, cron, problem, onChange }: ScheduleProps) {
                 value={cron}
                 onChangeText={onChange}
                 accessibilityLabel="Schedule as a cron text"
+                {...invalidA11y(problem !== undefined, errorId)}
                 placeholder="* * * * *"
                 placeholderTextColor={placeholderColor}
                 autoCapitalize="none"
@@ -199,7 +219,7 @@ function Schedule({ isVisible, cron, problem, onChange }: ScheduleProps) {
                 className={`rounded-lg border bg-background px-2.5 py-1.5 font-mono text-sm text-foreground ${border} ${touchTarget}`}
                 testID="rule-schedule"
             />
-            <Problem text={problem} />
+            <Problem text={problem} id={errorId} />
             <Text className="text-xs text-muted-foreground">
                 Minute, hour, day, month and weekday. The times are in UTC.
             </Text>

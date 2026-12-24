@@ -3,61 +3,43 @@ import { ConditionsCard } from '@tinycld/core/client/internal/components/rules/C
 import { DryRunPanel } from '@tinycld/core/client/internal/components/rules/DryRunPanel'
 import { ScopeChoice } from '@tinycld/core/client/internal/components/rules/ScopeChoice'
 import { TriggerCard } from '@tinycld/core/client/internal/components/rules/TriggerCard'
+import type {
+    DraftStart,
+    RuleSession,
+} from '@tinycld/core/client/internal/components/rules/use-rule-session'
 import {
-    type BuilderPreset,
     draftOfRule,
-    emptyDraft,
     isSameDraft,
     type Rule,
-    type RuleScope,
+    type RuleDraft,
 } from '@tinycld/core/client/internal/lib/automation/draft'
-import { ruleSaveErrors } from '@tinycld/core/client/internal/lib/automation/rule-refusals'
 import {
     type RuleForm,
     useDraftValues,
     useRuleDraft,
 } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
-import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
 import { useFormRow } from '@tinycld/core/client/internal/lib/forms/use-form-row'
 import { extendCatalogForDraft } from '@tinycld/core/client/lib/automation/form-trigger'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
-import { useLeaveGuard } from '@tinycld/core/client/lib/use-leave-guard'
-import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { FormErrorSummary, TextInput, Toggle } from '@tinycld/core/client/ui/form'
 import type { ButtonShortcut } from '@tinycld/core/client/ui/shortcut-button'
 import type { CatalogResponse } from '@tinycld/core/shared/internal/lib/automation/api'
-import { type RefObject, useImperativeHandle, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { ScrollView, Text, View } from 'react-native'
 
-export interface CloseGuard {
-    /** Closes the builder, or asks first when the draft has changes. */
-    requestClose: () => void
-}
-
 interface RuleBuilderFormProps {
+    session: RuleSession
+    start: DraftStart
     catalog: CatalogResponse
-    /** The rule as the builder opened it. Without it, the rule is new. */
-    opened: Rule | undefined
-    /** The rule as it is now. */
-    current: Rule | undefined
-    scope: RuleScope
-    presetPkg?: string
-    preset?: BuilderPreset
-    guard: RefObject<CloseGuard | null>
-    /** Of the page now, which can be another one than at the open. */
-    pathname: string
-    onClose: () => void
+    presetPkg: string | undefined
 }
 
 const SAVE_SHORTCUT: ButtonShortcut = { keys: '$mod+s', scope: 'modal', allowInInputs: true }
 
 function useRuleBuilder(props: RuleBuilderFormProps) {
-    const { opened, scope, preset, onClose } = props
-    // From the open: a change of the rule on another device must not change what the form compares with
-    const [stored] = useState(() => (opened ? draftOfRule(opened) : undefined))
-    const [initial] = useState(() => stored ?? emptyDraft(scope, preset))
-    const values = useDraftValues(initial)
+    const { formControl, stored } = props.start
+    const values = useDraftValues(formControl)
     const { trigger: triggerRef, triggerConfig } = values.draft
     const { row: webForm } = useFormRow(triggerConfig.form)
     const definition = webForm?.definition
@@ -70,67 +52,40 @@ function useRuleBuilder(props: RuleBuilderFormProps) {
             ),
         [props.catalog, triggerRef, triggerConfig.form, definition]
     )
-    const form = useRuleDraft(values, catalog, initial, stored)
-    const { save } = useRuleMutations({
-        onSaveError: (error, sent) => ruleSaveErrors(form)(error, sent.draft),
-    })
-    const submit = form.handleSubmit(draft =>
-        save.mutate({ id: opened?.id, draft }, { onSuccess: onClose })
-    )
+    const form = useRuleDraft(values, catalog, stored)
     return {
         form,
         catalog,
-        stored,
         trigger: catalog.triggers.find(({ ref }) => ref === triggerRef),
-        isSaving: save.isPending,
-        submit: () => {
-            // A second press before the answer would make a second rule
-            if (!save.isPending) void submit()
-        },
+        submit: () => void form.handleSubmit(props.session.save)(),
     }
 }
 
-/** Asks before the changes of the draft go away. */
-function useDiscard(isDirty: boolean, isSaving: boolean, props: RuleBuilderFormProps) {
-    const { pathname, onClose } = props
-    const [isAsking, setIsAsking] = useState(false)
-    const [openedAt] = useState(pathname)
-    // On web, for a move to another page and for a reload
-    const leave = useLeaveGuard(isDirty && !isSaving)
-    const requestClose = () => {
-        if (isSaving) return
-        // The page is not there any more, so nobody could see the question
-        if (isDirty && pathname === openedAt) setIsAsking(true)
-        else onClose()
+/** What happened to the rule on another device since the builder opened it. */
+function noticeOf(
+    { isSaving, isGone, current }: RuleSession,
+    stored: RuleDraft | undefined,
+    form: RuleForm
+): string | null {
+    if (isGone) {
+        return 'This rule was deleted, so you cannot save it any more. Copy what you need, and make a new rule.'
     }
-    return {
-        requestClose,
-        isAsking: isAsking || leave.isConfirming,
-        keep: () => {
-            setIsAsking(false)
-            leave.cancel()
-        },
-        discard: () => {
-            setIsAsking(false)
-            if (leave.isConfirming) leave.discard()
-            onClose()
-        },
-    }
+    // Its own save changes the rule too
+    if (isSaving || !isChangedElsewhere(form, stored, current)) return null
+    return 'This rule changed after you opened it. If you save, your version replaces it.'
 }
 
+/** The content of the builder. It is drawn outside of the page on native: see `RuleBuilder`. */
 export function RuleBuilderForm(props: RuleBuilderFormProps) {
-    const { opened, current, presetPkg, guard } = props
-    const { form, catalog, stored, trigger, isSaving, submit } = useRuleBuilder(props)
-    const discard = useDiscard(form.isDirty, isSaving, props)
-    useImperativeHandle(guard, () => ({ requestClose: discard.requestClose }))
-    const isNew = opened === undefined
+    const { session, presetPkg } = props
+    const { stored } = props.start
+    const { isSaving, requestClose } = session
+    const { form, catalog, trigger, submit } = useRuleBuilder(props)
+    const isNew = stored === undefined
     return (
         <>
             <Dialog.Body contentClassName="px-5 pb-4 gap-4">
-                <ChangedNotice
-                    // Its own save changes the rule too
-                    isVisible={!isSaving && isChangedElsewhere(form, stored, current)}
-                />
+                <ChangedNotice text={noticeOf(session, stored, form)} />
                 <View>
                     <TextInput
                         control={form.control}
@@ -163,7 +118,7 @@ export function RuleBuilderForm(props: RuleBuilderFormProps) {
             </Dialog.Body>
             <BuilderErrors form={form} />
             <Dialog.Footer>
-                <Dialog.CancelButton onPress={discard.requestClose} isDisabled={isSaving} />
+                <Dialog.CancelButton onPress={requestClose} isDisabled={isSaving} />
                 <Dialog.ActionButton
                     label={isSaving ? 'Saving…' : 'Save'}
                     onPress={submit}
@@ -172,24 +127,13 @@ export function RuleBuilderForm(props: RuleBuilderFormProps) {
                     testID="rule-builder-save"
                 />
             </Dialog.Footer>
-            <ConfirmDialog
-                isOpen={discard.isAsking}
-                onClose={discard.keep}
-                onConfirm={discard.discard}
-                title="Discard changes?"
-                message="Your changes to this rule are not saved."
-                confirmLabel="Discard"
-                cancelLabel="Keep editing"
-                isDestructive
-                requiresServer={false}
-            />
         </>
     )
 }
 
 function isChangedElsewhere(
     form: RuleForm,
-    stored: ReturnType<typeof draftOfRule> | undefined,
+    stored: RuleDraft | undefined,
     current: Rule | undefined
 ): boolean {
     if (stored === undefined || current === undefined) return false
@@ -198,19 +142,19 @@ function isChangedElsewhere(
     return !isSameDraft(now, stored) && !isSameDraft(now, form.draft)
 }
 
-function ChangedNotice({ isVisible }: { isVisible: boolean }) {
+function ChangedNotice({ text }: { text: string | null }) {
     return (
         <View accessibilityLiveRegion="polite">
-            <NoticeText isVisible={isVisible} />
+            <NoticeText text={text} />
         </View>
     )
 }
 
-function NoticeText({ isVisible }: { isVisible: boolean }) {
-    if (!isVisible) return null
+function NoticeText({ text }: { text: string | null }) {
+    if (text === null) return null
     return (
         <Text className="rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-soft-foreground">
-            This rule changed after you opened it. If you save, your version replaces it.
+            {text}
         </Text>
     )
 }

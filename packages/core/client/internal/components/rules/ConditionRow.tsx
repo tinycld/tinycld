@@ -19,6 +19,7 @@ import type { CatalogField } from '@tinycld/core/shared/internal/lib/automation/
 import { NO_VALUE_OPS } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import type { ConditionOp } from '@tinycld/core/shared/lib/automation/types'
 import { Trash2 } from 'lucide-react-native'
+import { useId } from 'react'
 import { View } from 'react-native'
 
 interface ConditionRowProps {
@@ -41,6 +42,7 @@ export function ConditionRow(props: ConditionRowProps) {
         op: problemAt(errors, `${path}.op`),
         value: problemAt(errors, `${path}.value`),
     }
+    const errorId = useId()
     return (
         <View className="gap-1" testID="condition-row">
             <View className="flex-row items-center gap-1">
@@ -49,18 +51,23 @@ export function ConditionRow(props: ConditionRowProps) {
                         condition={condition}
                         fields={fields}
                         isInvalid={problems.field !== undefined}
+                        errorId={errorId}
                         onChange={onChange}
                     />
                     <OperatorMenu
                         condition={condition}
                         field={field}
                         isInvalid={problems.op !== undefined}
+                        errorId={errorId}
                         onChange={onChange}
                     />
                     <ConditionValue
+                        // A typed text that is no number must not stay for another field
+                        key={condition.field}
                         condition={condition}
                         field={field}
                         isInvalid={problems.value !== undefined}
+                        errorId={errorId}
                         onChange={onChange}
                     />
                 </View>
@@ -71,7 +78,7 @@ export function ConditionRow(props: ConditionRowProps) {
                     onRemove={onRemove}
                 />
             </View>
-            <Problem text={problems.field ?? problems.op ?? problems.value} />
+            <Problem text={problems.field ?? problems.op ?? problems.value} id={errorId} />
         </View>
     )
 }
@@ -79,6 +86,7 @@ export function ConditionRow(props: ConditionRowProps) {
 interface PartProps {
     condition: DraftCondition
     isInvalid: boolean
+    errorId: string
     onChange: (patch: ConditionPatch) => void
 }
 
@@ -86,7 +94,7 @@ interface PartProps {
 const PART = 'flex-1 min-w-[120px]'
 
 function FieldMenu(props: PartProps & { fields: CatalogField[] }) {
-    const { condition, fields, isInvalid, onChange } = props
+    const { condition, fields, isInvalid, errorId, onChange } = props
     const options = fields.map(({ key, label }) => ({
         id: key,
         label,
@@ -109,6 +117,7 @@ function FieldMenu(props: PartProps & { fields: CatalogField[] }) {
                     purpose="Field"
                     text={chosen || 'Field…'}
                     isInvalid={isInvalid}
+                    errorId={errorId}
                     className={PART}
                 />
             }
@@ -119,7 +128,7 @@ function FieldMenu(props: PartProps & { fields: CatalogField[] }) {
 }
 
 function OperatorMenu(props: PartProps & { field: CatalogField | undefined }) {
-    const { condition, field, isInvalid, onChange } = props
+    const { condition, field, isInvalid, errorId, onChange } = props
     const ops = field ? operatorsForField(field) : []
     const options = ops.map(op => ({
         id: op,
@@ -136,6 +145,7 @@ function OperatorMenu(props: PartProps & { field: CatalogField | undefined }) {
                     purpose="Operator"
                     text={condition.op ? operatorLabel(condition.op) : 'Operator…'}
                     isInvalid={isInvalid}
+                    errorId={errorId}
                     disabled={isDisabled}
                     className={`${PART} ${isDisabled ? 'opacity-40' : ''}`}
                 />
@@ -147,7 +157,7 @@ function OperatorMenu(props: PartProps & { field: CatalogField | undefined }) {
 }
 
 function ConditionValue(props: PartProps & { field: CatalogField | undefined }) {
-    const { condition, field, isInvalid, onChange } = props
+    const { condition, field, isInvalid, errorId, onChange } = props
     const { op, value } = condition
     if (!field || op === '' || NO_VALUE_OPS.has(op as ConditionOp)) return null
     return (
@@ -161,6 +171,7 @@ function ConditionValue(props: PartProps & { field: CatalogField | undefined }) 
                 allowDecimal
                 picksRecord
                 isInvalid={isInvalid}
+                errorId={errorId}
             />
         </View>
     )

@@ -21,6 +21,7 @@ import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/u
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { logFailure } from '@tinycld/core/client/lib/errors'
+import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import schema from '@tinycld/core/schema'
@@ -58,6 +59,24 @@ function HistoryBody({ rule, isLoading, isError, retry }: ReturnType<typeof useR
     }
     if (isLoading) return <ListMessage text="Loading…" />
     if (rule === undefined) return <ListMessage text="This rule does not exist any more." />
+    return <RunsForRole rule={rule} />
+}
+
+/** The server gives a member the rule and none of its runs, so the list would say that there are no runs. */
+function RunsForRole({ rule }: { rule: Rule }) {
+    const { isAdmin, isReady, isError, retry } = useCurrentRole()
+    if (rule.scope === 'org' && !isAdmin) {
+        if (isError) {
+            const again = () => void retry()
+            return (
+                <LoadFailure testID="run-history-failure" what="page" isVisible onRetry={again} />
+            )
+        }
+        if (!isReady) return <ListMessage text="Loading…" />
+        return (
+            <ListMessage text="Only an owner or an admin can see the runs of a rule of the organization." />
+        )
+    }
     return <Runs rule={rule} />
 }
 

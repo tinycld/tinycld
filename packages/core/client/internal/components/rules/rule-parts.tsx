@@ -1,5 +1,6 @@
 // The small parts that the cards of the rule builder have in common.
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Menu } from '@tinycld/core/client/ui/menu'
@@ -17,12 +18,14 @@ interface SelectButtonProps extends Omit<PressableProps, 'children' | 'style'> {
     /** The choice, or what to do before there is one. */
     text: string
     isInvalid?: boolean
+    /** The id of the element with the error text. */
+    errorId?: string
     className?: string
 }
 
 /** The button of a menu whose choice it shows. `Menu` gives it the press and the state. */
 export function SelectButton(props: SelectButtonProps) {
-    const { purpose, text, isInvalid = false, className = '', ...pressable } = props
+    const { purpose, text, isInvalid = false, errorId, className = '', ...pressable } = props
     const color = useThemeColor('muted-foreground')
     const touchTarget = useTouchTarget()
     const border = isInvalid ? 'border-danger' : 'border-border'
@@ -30,6 +33,7 @@ export function SelectButton(props: SelectButtonProps) {
         <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${purpose}: ${text}`}
+            {...invalidA11y(isInvalid, errorId)}
             className={`flex-row items-center justify-between gap-2 rounded-lg border bg-background px-2.5 py-1.5 ${border} ${touchTarget} ${className}`}
             {...pressable}
         >
@@ -117,6 +121,10 @@ export function problemAt(errors: object, path: string): string | undefined {
     return typeof text === 'string' ? text : undefined
 }
 
+/** Why a card cannot be used. A stored rule keeps its trigger also when the server does not have it any more. */
+export const noTriggerHint = ({ trigger }: { trigger: string }): string =>
+    trigger === '' ? 'Choose a trigger first' : 'The trigger of this rule is not available.'
+
 /** The package of a trigger or an action, beside its label. Core has no name that a person knows. */
 export function PackageName({ triggerOrAction }: { triggerOrAction: string }) {
     const { pkg } = parseRefSafe(triggerOrAction)
@@ -124,9 +132,20 @@ export function PackageName({ triggerOrAction }: { triggerOrAction: string }) {
     return <Text className="text-xs text-muted-foreground">{` (${pkg})`}</Text>
 }
 
-export function Problem({ text }: { text: string | undefined }) {
+interface ProblemProps {
+    text: string | undefined
+    /** The id that the input has in `invalidA11y`. */
+    id?: string
+}
+
+/** The error of one part. It is no alert, as `FieldError` is: the summary above the buttons speaks each of them. */
+export function Problem({ text, id }: ProblemProps) {
     if (text === undefined) return null
-    return <Text className="text-xs text-danger">{text}</Text>
+    return (
+        <Text nativeID={id} className="text-xs text-danger">
+            {text}
+        </Text>
+    )
 }
 
 /**

@@ -8,21 +8,40 @@ import type {
     RuleActionItem,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import type { TriggerConfig } from '@tinycld/core/shared/lib/automation/types'
-import { useMemo, useState } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { createFormControl, useFormState } from 'react-hook-form'
 
 const WATCHED = ['name', 'scope', 'trigger', 'triggerConfig', 'conditions', 'actions'] as const
 /** What a test against the records reads. */
 const TESTED = ['triggerConfig', 'conditions'] as const
 
+/** The values and the errors of a draft. It is no hook: the page has it, and the content of the dialog shows it. */
+export const makeDraftControl = (initial: RuleDraft) =>
+    createFormControl<RuleDraft>({ defaultValues: initial }).formControl
+
+export type DraftControl = ReturnType<typeof makeDraftControl>
+
+const NEVER = () => () => {}
+
+/** Whether the draft is another one than `initial`. It renders only when the answer changes. */
+export function useIsDraftDirty(
+    start: { formControl: DraftControl; initial: RuleDraft } | undefined
+): boolean {
+    const subscribe = useMemo(() => {
+        if (start === undefined) return NEVER
+        return (callback: () => void) =>
+            start.formControl.subscribe({ formState: { values: true }, callback })
+    }, [start])
+    const read = () =>
+        start !== undefined && !isSameDraft(start.formControl.getValues(), start.initial)
+    return useSyncExternalStore(subscribe, read, () => false)
+}
+
 /**
  * The values of the builder. It is apart from `useRuleDraft`, because the catalog for the checks can depend on them: a web
  * form brings its answers.
  */
-export function useDraftValues(initial: RuleDraft) {
-    const [{ formControl }] = useState(() =>
-        createFormControl<RuleDraft>({ defaultValues: initial })
-    )
+export function useDraftValues(formControl: DraftControl) {
     const { control } = formControl
     const [name, scope, trigger, triggerConfig, conditions, actions] = useWatch({
         control,
@@ -46,15 +65,14 @@ export function useDraftValues(initial: RuleDraft) {
  * another trigger takes away the conditions and the actions that were made for the one before it. The errors show after
  * the first save, and follow each change from then on.
  *
- * `stored` is the rule as the builder opened it, and `initial` the values that the form started from.
+ * `stored` is the rule as the builder opened it.
  */
 export function useRuleDraft(
     { formControl, draft }: ReturnType<typeof useDraftValues>,
     catalog: CatalogResponse,
-    initial: RuleDraft,
     stored?: RuleDraft
 ) {
-    const { control, getValues, setValue, setError, handleSubmit, trigger: validate } = formControl
+    const { control, getValues, setValue, handleSubmit, trigger: validate } = formControl
     const resolver = useMemo(
         () => zodResolver(ruleDraftSchemaFor(catalog, stored)),
         [catalog, stored]
@@ -121,9 +139,6 @@ export function useRuleDraft(
         draft,
         errors,
         isSubmitted,
-        isDirty: !isSameDraft(draft, initial),
-        setError,
-        getValues,
         handleSubmit,
         selectTrigger,
         setTriggerConfig,

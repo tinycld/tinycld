@@ -19,7 +19,6 @@ import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
-import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { type ButtonShortcut, ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
@@ -99,6 +98,8 @@ export function RulesPanel({ scope, pkgFilter, canEdit }: RulesPanelProps) {
                 onPress={() => open('create')}
             />
             <RuleList
+                // Not the whole panel: an open dialog stays when the list below it changes
+                key={scope}
                 rules={rules}
                 canEdit={canEdit}
                 onOpen={open}
@@ -174,21 +175,9 @@ function RuleList({ rules, ...props }: RuleListProps) {
 const idOf = ({ id }: Rule) => id
 const nameOf = ({ name }: Rule) => name
 
-const NOTICE_MS = 5000
-
-/** Says that a run started. Its result comes later, and only the history has it. */
-function noteRunStarted(name: string): void {
-    useToastStore.getState().addToast({
-        title: `“${name}” started`,
-        body: 'The run history shows the result.',
-        variant: 'info',
-        duration: NOTICE_MS,
-    })
-}
-
 function RuleRows(props: RuleListProps & { catalog: CatalogResponse }) {
     const { rules, catalog, canEdit, onOpen, menuButton, openedId } = props
-    const { lastRuns, isError: hasNoLastRuns } = useLastRuns()
+    const { lastRuns, isReady: hasLastRuns, isError: hasNoLastRuns } = useLastRuns()
     const { reorder, setEnabled, runNow } = useRuleMutations()
     const rowOf = (rule: Rule) => (
         <RuleRow
@@ -196,15 +185,21 @@ function RuleRows(props: RuleListProps & { catalog: CatalogResponse }) {
             catalog={catalog}
             canEdit={canEdit}
             lastRun={lastRuns.get(rule.id)}
+            isLastRunLoading={!hasLastRuns && !hasNoLastRuns}
             onToggle={enabled => setEnabled.mutate({ id: rule.id, enabled })}
-            onRunNow={() => runNow.mutate(rule.id, { onSuccess: () => noteRunStarted(rule.name) })}
+            onRunNow={() => runNow.mutate({ id: rule.id, name: rule.name })}
             onOpen={dialog => onOpen(dialog, rule)}
             menuButton={rule.id === openedId ? menuButton : undefined}
         />
     )
     if (!canEdit) {
         const rows = rules.shown.map(rule => <View key={rule.id}>{rowOf(rule)}</View>)
-        return <View>{rows}</View>
+        return (
+            <View>
+                <LastRunsFailure isVisible={hasNoLastRuns} />
+                {rows}
+            </View>
+        )
     }
     return (
         <View>

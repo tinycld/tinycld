@@ -53,14 +53,19 @@ function useLinkedRule() {
 function Rules() {
     const { isAdmin } = useCurrentRole()
     const linked = useLinkedRule()
-    const [chosen, setChosen] = useState<RuleScope>()
-    const scope = chosen ?? linked.scope ?? 'personal'
+    const [scope, setScope] = useState<RuleScope>('personal')
+    // One time for each link: the linked rule can go away or change, and the list below an open dialog must stay
+    const [followed, setFollowed] = useState<string>()
+    if (linked.isOpen && linked.scope !== undefined && linked.id !== followed) {
+        setFollowed(linked.id)
+        setScope(linked.scope)
+    }
     const closeLinked = () => router.replace(RULES_HREF)
     return (
         <View className="gap-4">
-            <ScopeTabs scope={scope} onChange={setChosen} />
+            <ScopeTabs scope={scope} onChange={setScope} />
             <ScopeHint isVisible={scope === 'org'} canEdit={isAdmin} />
-            <RulesPanel key={scope} scope={scope} canEdit={scope === 'personal' || isAdmin} />
+            <RulesPanel scope={scope} canEdit={scope === 'personal' || isAdmin} />
             <LinkedHistory id={linked.id} isOpen={linked.isOpen} onClose={closeLinked} />
         </View>
     )
@@ -80,7 +85,7 @@ function LinkedHistory({ id, isOpen, onClose }: LinkedHistoryProps) {
 function ScopeHint({ isVisible, canEdit }: { isVisible: boolean; canEdit: boolean }) {
     if (!isVisible) return null
     const text = canEdit
-        ? 'These rules work for everyone, with the access of the admin who saved them last.'
+        ? 'These rules work for everyone, with the access of the admin who last changed what they do.'
         : 'These rules work for everyone. An owner or an admin can change them.'
     return <Text className="text-sm text-muted-foreground">{text}</Text>
 }

@@ -1,26 +1,23 @@
 import { RelationRecordPicker } from '@tinycld/core/client/internal/components/rules/RelationRecordPicker'
 import { OptionMenu, SelectButton } from '@tinycld/core/client/internal/components/rules/rule-parts'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
-import {
-    numberKeyboardType,
-    type ParsedNumberText,
-    parseNumberText,
-} from '@tinycld/core/client/ui/form/number-input-text'
-import { Menu } from '@tinycld/core/client/ui/menu'
+import { numberSigns } from '@tinycld/core/client/ui/form/decimal-sign'
+import { numberKeyboardType, parseNumberText } from '@tinycld/core/client/ui/form/number-input-text'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import type { CatalogField } from '@tinycld/core/shared/internal/lib/automation/api'
-import { ChevronDown } from 'lucide-react-native'
 import { useState } from 'react'
-import { Platform, Pressable, Text } from 'react-native'
+import { Platform } from 'react-native'
 
 export interface ValueInputProps {
     field: CatalogField
     op: string
     value: unknown
-    // `undefined` means "no usable value right now" — a numeric field mid-edit
-    // ("" or "-") reports it rather than storing a non-numeric string that
-    // would make the condition fail closed forever.
+    /**
+     * `undefined` is no value. A number field gives a text that is no clear number as the text, and the schema of the
+     * form must refuse it: without it, an optional value would be saved as empty while the field shows a text.
+     */
     onChange: (v: string | number | boolean | undefined) => void
     /** Names the input for a screen reader, e.g. "Condition value". */
     accessibilityLabel?: string
@@ -28,7 +25,11 @@ export interface ValueInputProps {
     allowDecimal?: boolean
     /** Offers the records of a relation by name, in place of an input for the id. */
     picksRecord?: boolean
+    /** A choice can be taken back with "None". */
+    canBeEmpty?: boolean
     isInvalid?: boolean
+    /** The id of the element with the error text. */
+    errorId?: string
     /** For an input that comes with a press on "add". */
     autoFocus?: boolean
 }
@@ -49,13 +50,14 @@ function inputKind(field: CatalogField, op: string): CatalogField['type'] | 'day
 }
 
 function TextValueInput(props: InputProps) {
-    const { value, onChange, accessibilityLabel, isInvalid, autoFocus } = props
+    const { value, onChange, accessibilityLabel, isInvalid = false, errorId, autoFocus } = props
     const touchTarget = useTouchTarget()
     return (
         <PlainInput
             value={typeof value === 'string' ? value : ''}
             onChangeText={onChange}
             accessibilityLabel={accessibilityLabel}
+            {...invalidA11y(isInvalid, errorId)}
             autoFocus={autoFocus}
             className={`${inputClass(isInvalid)} ${touchTarget}`}
         />
@@ -63,31 +65,28 @@ function TextValueInput(props: InputProps) {
 }
 
 function NumberValueInput(props: InputProps) {
-    const { value, onChange, accessibilityLabel, allowDecimal, isInvalid, autoFocus } = props
+    const { value, onChange, accessibilityLabel, allowDecimal, autoFocus } = props
+    const { isInvalid = false, errorId } = props
     const placeholderColor = useThemeColor('field-placeholder')
     const touchTarget = useTouchTarget()
-    // While typing, "", "-" and "1." are legitimate intermediate states that a
-    // number does not hold. They stay local: propagating them would store a
-    // non-numeric value in the condition, and the engine's numeric operators
-    // fail closed on anything that is no number — so the rule would silently
-    // never match again.
-    const [typed, setTyped] = useState<ParsedNumberText | null>(null)
+    // The text as typed: "1," or "1.0" would change under the cursor when the number came back as a text
+    const [typed, setTyped] = useState<{ raw: string; value: number | null } | null>(null)
     const known = typeof value === 'number' ? value : null
-    const stored = known === null ? '' : String(known)
+    const stored = value === undefined || value === null ? '' : String(value)
 
     const handleChangeText = (raw: string) => {
-        const parsed = parseNumberText(raw, { allowDecimal })
-        if (parsed === null) return
-        setTyped(parsed)
-        onChange(parsed.value ?? undefined)
+        const parsed = parseNumberText(raw, { allowDecimal }, numberSigns())
+        setTyped({ raw, value: parsed.value })
+        onChange(parsed.value ?? (parsed.text || undefined))
     }
 
     return (
         <PlainInput
             // A value from elsewhere replaces the typed text
-            value={typed !== null && typed.value === known ? typed.text : stored}
+            value={typed !== null && typed.value === known ? typed.raw : stored}
             onChangeText={handleChangeText}
             accessibilityLabel={accessibilityLabel}
+            {...invalidA11y(isInvalid, errorId)}
             autoFocus={autoFocus}
             keyboardType={
                 allowDecimal ? numberKeyboardType({ allowDecimal }, Platform.OS) : 'numeric'
@@ -99,7 +98,7 @@ function NumberValueInput(props: InputProps) {
 }
 
 function DateValueInput(props: InputProps) {
-    const { value, onChange, accessibilityLabel, isInvalid, autoFocus } = props
+    const { value, onChange, accessibilityLabel, isInvalid = false, errorId, autoFocus } = props
     const placeholderColor = useThemeColor('field-placeholder')
     const touchTarget = useTouchTarget()
     return (
@@ -107,6 +106,7 @@ function DateValueInput(props: InputProps) {
             value={typeof value === 'string' ? value : ''}
             onChangeText={onChange}
             accessibilityLabel={accessibilityLabel}
+            {...invalidA11y(isInvalid, errorId)}
             autoFocus={autoFocus}
             placeholder="YYYY-MM-DD"
             placeholderTextColor={placeholderColor}
@@ -115,66 +115,61 @@ function DateValueInput(props: InputProps) {
     )
 }
 
-function SelectValueInput(props: InputProps & { field: CatalogField }) {
-    const { field, value, onChange, accessibilityLabel = 'Condition value', isInvalid } = props
-    const mutedColor = useThemeColor('muted-foreground')
-    const touchTarget = useTouchTarget()
-    const options = field.options ?? []
-    const selectedLabel = typeof value === 'string' && value ? value : 'Select…'
-    const items = options.map(option => (
-        <Menu.Item
-            key={option}
-            label={option}
-            isSelected={value === option}
-            onSelect={() => onChange(option)}
-        />
-    ))
+// No option of a field can have this id: the catalog has no empty option
+const NONE = ''
 
-    return (
-        <Menu
-            trigger={
-                <Pressable
-                    accessibilityLabel={accessibilityLabel}
-                    className={`flex-row items-center justify-between ${inputClass(isInvalid)} ${touchTarget}`}
-                >
-                    <Text className="min-w-0 shrink text-sm text-foreground" numberOfLines={1}>
-                        {selectedLabel}
-                    </Text>
-                    <ChevronDown size={14} color={mutedColor} />
-                </Pressable>
-            }
-            placement="bottom-start"
-        >
-            {items}
-        </Menu>
-    )
+interface ChoiceInputProps extends InputProps {
+    choices: { id: string; label: string }[]
+    /** Gets the id of the choice, or undefined for "None". */
+    onSelect: (id: string | undefined) => void
 }
 
-const YES_NO = { true: 'Yes', false: 'No' } as const
-
-/** Only for a param of an action: a condition on a boolean has no value. */
-function BooleanValueInput(props: InputProps) {
-    const { value, onChange, accessibilityLabel = 'Value', isInvalid } = props
-    const chosen = value === undefined ? undefined : String(value)
-    const options = Object.entries(YES_NO).map(([id, label]) => ({
-        id,
-        label,
-        isSelected: id === chosen,
+function ChoiceInput({ choices, onSelect, ...props }: ChoiceInputProps) {
+    const { value, accessibilityLabel = 'Value', canBeEmpty = false, isInvalid, errorId } = props
+    const chosen = value === undefined ? NONE : String(value)
+    const none = canBeEmpty ? [{ id: NONE, label: 'None' }] : []
+    const options = [...none, ...choices].map(choice => ({
+        ...choice,
+        isSelected: choice.id === chosen,
     }))
-    const text = options.find(({ isSelected }) => isSelected)?.label ?? 'Select…'
+    // A stored value that is no choice any more still shows
+    const known = choices.find(({ id }) => id === chosen)?.label ?? chosen
     return (
         <OptionMenu
             title={accessibilityLabel}
             trigger={
                 <SelectButton
                     purpose={accessibilityLabel}
-                    text={text}
+                    text={known || 'Select…'}
                     isInvalid={isInvalid}
-                    className="flex-1"
+                    errorId={errorId}
+                    className="min-w-0 flex-1"
                 />
             }
             sections={[{ id: 'choices', options }]}
-            onSelect={id => onChange(id === 'true')}
+            onSelect={id => onSelect(id === NONE ? undefined : id)}
+        />
+    )
+}
+
+function SelectValueInput({ field, ...props }: InputProps & { field: CatalogField }) {
+    const choices = (field.options ?? []).map(option => ({ id: option, label: option }))
+    return <ChoiceInput {...props} choices={choices} onSelect={props.onChange} />
+}
+
+const YES_NO = [
+    { id: 'true', label: 'Yes' },
+    { id: 'false', label: 'No' },
+]
+
+/** Only for a param of an action: a condition on a boolean has no value. */
+function BooleanValueInput(props: InputProps) {
+    const { onChange } = props
+    return (
+        <ChoiceInput
+            {...props}
+            choices={YES_NO}
+            onSelect={id => onChange(id === undefined ? undefined : id === 'true')}
         />
     )
 }
@@ -193,9 +188,11 @@ export function ValueInput({ field, op, picksRecord = false, ...input }: ValueIn
                 target={field.relationTarget ?? ''}
                 match={field.relationMatch}
                 value={typeof input.value === 'string' ? input.value : ''}
-                onChange={input.onChange}
+                onChange={id => input.onChange(id || undefined)}
+                canBeEmpty={input.canBeEmpty}
                 accessibilityLabel={input.accessibilityLabel}
                 isInvalid={input.isInvalid}
+                errorId={input.errorId}
             />
         )
     }

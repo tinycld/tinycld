@@ -1,4 +1,5 @@
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { SAVED_SECRET } from '@tinycld/core/shared/internal/lib/automation/api'
@@ -11,11 +12,13 @@ interface SecretInputProps {
     /** The server has a secret. It never comes to the client. */
     isStored: boolean
     isInvalid: boolean
+    /** The id of the element with the error text. */
+    errorId: string
     onChange: (value: string) => void
 }
 
 export function SecretInput(props: SecretInputProps) {
-    const { label, value, isStored, isInvalid, onChange } = props
+    const { label, value, isStored, isInvalid, errorId, onChange } = props
     const placeholderColor = useThemeColor('field-placeholder')
     const touchTarget = useTouchTarget()
     const isKept = value === SAVED_SECRET
@@ -27,6 +30,7 @@ export function SecretInput(props: SecretInputProps) {
                 // A field that is empty again keeps the secret: only the button removes it
                 onChangeText={text => onChange(text === '' && isStored ? SAVED_SECRET : text)}
                 accessibilityLabel={label}
+                {...invalidA11y(isInvalid, errorId)}
                 placeholder={isKept ? 'Saved. Enter a new one to replace it.' : undefined}
                 placeholderTextColor={placeholderColor}
                 secureTextEntry

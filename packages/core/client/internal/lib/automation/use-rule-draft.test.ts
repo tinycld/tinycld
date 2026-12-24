@@ -2,9 +2,12 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { emptyDraft, type RuleDraft } from '@tinycld/core/client/internal/lib/automation/draft'
 import {
+    makeDraftControl,
     useDraftValues,
+    useIsDraftDirty,
     useRuleDraft,
 } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
+import { useController, useForm } from '@tinycld/core/client/ui/form'
 import type { CatalogResponse } from '@tinycld/core/shared/internal/lib/automation/api'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
@@ -45,9 +48,14 @@ const catalog: CatalogResponse = {
 
 function renderDraft(given: Partial<RuleDraft> = {}) {
     const initial = { ...emptyDraft('personal'), ...given }
-    return renderHook(({ known }) => useRuleDraft(useDraftValues(initial), known, initial), {
-        initialProps: { known: catalog },
-    })
+    const start = { initial, formControl: makeDraftControl(initial) }
+    return renderHook(
+        ({ known }) => ({
+            ...useRuleDraft(useDraftValues(start.formControl), known),
+            isDirty: useIsDraftDirty(start),
+        }),
+        { initialProps: { known: catalog } }
+    )
 }
 type View = ReturnType<typeof renderDraft>['result']
 
@@ -158,5 +166,22 @@ describe('a change', () => {
         expect(result.current.isDirty).toBe(true)
         act(() => result.current.setConditions({ match: 'all', groups: [] }))
         expect(result.current.isDirty).toBe(false)
+    })
+
+    test('of a field with an input of its own makes the draft dirty for the page above', async () => {
+        const initial = emptyDraft('personal')
+        const start = { initial, formControl: makeDraftControl(initial) }
+        // The page has the draft, and not its fields
+        const page = renderHook(() => useIsDraftDirty(start))
+        const field = renderHook(() => {
+            useForm({ formControl: start.formControl })
+            return useController({ control: start.formControl.control, name: 'name' })
+        })
+        await act(async () => field.result.current.field.onChange('Typed'))
+        expect(page.result.current).toBe(true)
+        // The content of the dialog can go away and come again
+        field.unmount()
+        expect(page.result.current).toBe(true)
+        expect(start.formControl.getValues('name')).toBe('Typed')
     })
 })

@@ -24,6 +24,8 @@ interface RuleRowProps {
     /** Without it, the row only shows the rule. */
     canEdit: boolean
     lastRun: LastRun | undefined
+    /** Without a sign of it, a rule that failed would look like one that never ran. */
+    isLastRunLoading: boolean
     onToggle: (enabled: boolean) => void
     onRunNow: () => void
     onOpen: (dialog: RuleDialog) => void
@@ -32,9 +34,16 @@ interface RuleRowProps {
 
 /** One rule of the list, in a row of a `SortableList` when `canEdit`. So it has no hook for data: see there. */
 export function RuleRow(props: RuleRowProps) {
-    const { rule, catalog, canEdit, lastRun } = props
+    const { rule, catalog, canEdit, lastRun, isLastRunLoading } = props
     const isPhone = useBreakpoint() === 'mobile'
-    const text = <RuleText rule={rule} catalog={catalog} lastRun={lastRun} />
+    const text = (
+        <RuleText
+            rule={rule}
+            catalog={catalog}
+            lastRun={lastRun}
+            isLastRunLoading={isLastRunLoading}
+        />
+    )
     if (!canEdit) {
         return (
             <View testID="rule-row" className="border-b border-border px-1 py-3">
@@ -67,9 +76,9 @@ export function RuleRow(props: RuleRowProps) {
     )
 }
 
-type RuleTextProps = Pick<RuleRowProps, 'rule' | 'catalog' | 'lastRun'>
+type RuleTextProps = Pick<RuleRowProps, 'rule' | 'catalog' | 'lastRun' | 'isLastRunLoading'>
 
-function RuleText({ rule, catalog, lastRun }: RuleTextProps) {
+function RuleText({ rule, catalog, lastRun, isLastRunLoading }: RuleTextProps) {
     return (
         <View className="min-w-0 shrink grow gap-0.5">
             <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
@@ -82,7 +91,11 @@ function RuleText({ rule, catalog, lastRun }: RuleTextProps) {
             <Text className="text-sm text-muted-foreground" numberOfLines={2}>
                 {ruleSummary(rule, catalog)}
             </Text>
-            <LastRunLine lastRun={lastRun} failures={rule.failed_runs ?? 0} />
+            <LastRunLine
+                lastRun={lastRun}
+                isLoading={isLastRunLoading}
+                failures={rule.failed_runs ?? 0}
+            />
         </View>
     )
 }
@@ -109,7 +122,16 @@ const LAST_RUN: Record<RunState, string> = {
     unmatched: "Didn't match",
 }
 
-function LastRunLine({ lastRun, failures }: { lastRun: LastRun | undefined; failures: number }) {
+interface LastRunLineProps {
+    lastRun: LastRun | undefined
+    isLoading: boolean
+    failures: number
+}
+
+function LastRunLine({ lastRun, isLoading, failures }: LastRunLineProps) {
+    // One of the three queries can be there before the others, and its run is then maybe not the last one
+    if (isLoading)
+        return <Text className="text-xs text-muted-foreground">Loading the last run…</Text>
     if (lastRun === undefined) return null
     const { state, firedAt } = lastRun
     const color = state === 'failed' ? 'text-danger' : 'text-muted-foreground'

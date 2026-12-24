@@ -4,6 +4,7 @@ import { RuleCard } from '@tinycld/core/client/internal/components/rules/RuleCar
 import {
     ADD,
     AddButton,
+    noTriggerHint,
     OptionMenu,
     Problem,
     problemAt,
@@ -66,7 +67,7 @@ export function ActionsCard({ form, catalog, trigger, stored }: ActionsCardProps
         <RuleCard
             title="THEN"
             isDisabled={trigger === undefined}
-            disabledHint="Choose a trigger first"
+            disabledHint={noTriggerHint(form.draft)}
         >
             {entries}
             <MoveAnnouncement {...moves.announcement} />

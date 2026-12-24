@@ -286,6 +286,8 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                 <ConfirmDialog
                     isOpen={s.isConfirmingLeave}
                     onClose={s.cancelLeave}
+                    // The move that waits for the answer can come while another page is above this one
+                    closesOnNavigate={false}
                     onConfirm={s.discard}
                     title="Discard changes?"
                     message="This form has changes that are not saved."

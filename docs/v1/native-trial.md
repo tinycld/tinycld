@@ -639,3 +639,18 @@ The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with
 
 - Not run: a drag of a field, a real phone, a tablet, a release bundle.
 - `idb` cannot press on the simulator of Xcode 27.2: it does not find `SimulatorKit`.
+
+## The rule builder
+
+Start `ferrobase dev` with `--seed --env test-rules`, sign in, and open Settings, then Rules.
+
+| Step | iOS | Android |
+|---|---|---|
+| Phone: "New rule" and "Edit" open a sheet. No error | owed | owed |
+| Tablet: "New rule" opens a dialog in the center. No error | owed | owed |
+| Type a name, and pick the trigger and the value of a condition from their menus | owed | owed |
+| Save with an empty part: the errors show at the parts and above the buttons | owed | owed |
+| Save a full rule: the sheet closes, and the rule is in the list | owed | owed |
+| Turn the device with a typed name: the text stays | owed | owed |
+| With a typed name, open another page with a push or a link: the builder hides with no question. On the way back, it shows with the text | owed | owed |
+| With a typed name, "Cancel", a swipe down, or the back of the page: asks "Discard changes?" | owed | owed |

@@ -9,6 +9,7 @@ import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/u
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
+import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { rows } from '@tinycld/core/server/internal/schema-client'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -108,6 +109,31 @@ describe('save', () => {
     })
 })
 
+test('a save of a rule that is not on this device tells a gone one from one that did not load', async () => {
+    const { result } = render()
+    const id = newId()
+    const draft = draftWith('Lost')
+    const save = (isGone: boolean) =>
+        act(() => result.current.save.mutateAsync({ id, isGone, draft }).catch(() => {}))
+    await save(true)
+    expect(notices.at(-1)).toMatchObject({ body: 'This rule does not exist any more.' })
+    await save(false)
+    expect(notices.at(-1)).toMatchObject({ body: 'This rule did not load. Try again.' })
+})
+
+test('each run that starts has its notice, also two at the same time', async () => {
+    const { result } = await renderWith('First', 'Second')
+    const [first, second] = (await savedRules()).map(({ id }) => String(id))
+    useToastStore.setState({ toasts: [] })
+    await act(async () => {
+        result.current.runNow.mutate({ id: String(first), name: 'First' })
+        result.current.runNow.mutate({ id: String(second), name: 'Second' })
+        await vi.waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(2))
+    })
+    const titles = useToastStore.getState().toasts.map(({ title }) => title)
+    expect(titles.sort()).toEqual(['“First” started', '“Second” started'])
+})
+
 describe('reorder', () => {
     test('writes only the rules that moved, in one request', async () => {
         const { result } = await renderWith('A', 'B', 'C')
@@ -150,7 +176,7 @@ test('a rule runs now, and its last run shows', async () => {
     const [runs, waits] = (await savedRules()).map(({ id }) => String(id))
     await until(({ runs: { isReady } }) => expect(isReady).toBe(true))
     expect(result.current.runs.lastRuns.size).toBe(0)
-    await act(() => result.current.runNow.mutateAsync(String(runs)))
+    await act(() => result.current.runNow.mutateAsync({ id: String(runs), name: 'Runs' }))
     await until(({ runs: { lastRuns } }) =>
         expect(lastRuns.get(String(runs))).toMatchObject({ state: 'matched' })
     )
@@ -160,6 +186,7 @@ test('a rule runs now, and its last run shows', async () => {
 
 test('a refusal of a run is a notice with the words of the server', async () => {
     const { result } = await renderWith('A')
-    await act(() => result.current.runNow.mutateAsync(newId()).catch(() => {}))
+    const gone = { id: newId(), name: 'Gone' }
+    await act(() => result.current.runNow.mutateAsync(gone).catch(() => {}))
     expect(notices).toMatchObject([{ body: 'This rule does not exist.' }])
 })

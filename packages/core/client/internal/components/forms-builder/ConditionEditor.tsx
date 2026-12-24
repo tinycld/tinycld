@@ -90,13 +90,17 @@ function ConditionValueInput({ catalog, choices, op, value, onChange, testID }: 
                 testID={testID}
             />
         )
+    // The definition of a form holds only a number here, so a text that is no clear number is no value
+    const isNumber = catalog.type === 'number'
+    const set = (next: ConditionValue) =>
+        onChange(isNumber && typeof next === 'string' ? undefined : next)
     return (
         <View className="flex-1 min-w-[120px] flex-row" testID={testID}>
             <ValueInput
                 field={catalog}
                 op={op}
                 value={value}
-                onChange={onChange}
+                onChange={set}
                 accessibilityLabel="Condition value"
             />
         </View>

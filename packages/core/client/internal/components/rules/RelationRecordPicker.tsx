@@ -6,7 +6,9 @@ import {
     useRecordRows,
 } from '@tinycld/core/client/internal/lib/automation/record-choices'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { useState } from 'react'
@@ -22,6 +24,10 @@ export interface RelationRecordPickerProps {
     /** Only records whose fields equal these values. */
     match?: Record<string, string | number | boolean>
     isInvalid?: boolean
+    /** The id of the element with the error text. */
+    errorId?: string
+    /** Offers "None", which gives an empty text. */
+    canBeEmpty?: boolean
 }
 
 /** Picks a record by its name. Of a collection that core cannot name records of, the user types the id. */
@@ -31,7 +37,7 @@ export function RelationRecordPicker(props: RelationRecordPickerProps) {
 }
 
 function RecordIdInput(props: RelationRecordPickerProps) {
-    const { value, onChange, accessibilityLabel, isInvalid = false } = props
+    const { value, onChange, accessibilityLabel, isInvalid = false, errorId } = props
     const placeholderColor = useThemeColor('field-placeholder')
     const touchTarget = useTouchTarget()
     const border = isInvalid ? 'border-danger' : 'border-border'
@@ -40,6 +46,7 @@ function RecordIdInput(props: RelationRecordPickerProps) {
             value={value}
             onChangeText={onChange}
             accessibilityLabel={accessibilityLabel}
+            {...invalidA11y(isInvalid, errorId)}
             placeholder="Record id"
             placeholderTextColor={placeholderColor}
             autoCapitalize="none"
@@ -50,13 +57,11 @@ function RecordIdInput(props: RelationRecordPickerProps) {
 }
 
 function RecordMenu(props: RelationRecordPickerProps) {
-    const { target, value, onChange, accessibilityLabel = 'Record', match, isInvalid } = props
-    const { rows, isReady, isCut, isError } = useRecordRows(target)
+    const { target, value, accessibilityLabel = 'Record', isInvalid, errorId } = props
+    const records = useRecordRows(target)
     // Not limited to `match`: a record that no longer fits must still show its name
-    const chosen = choicesOf(target, rows, {}).find(({ id }) => id === value)
-    // The record can be gone, or one that this user may not read
-    const missing = isReady ? 'Unknown record' : '…'
-    const text = value === '' ? 'Select…' : (chosen?.name ?? missing)
+    const chosen = choicesOf(target, records.rows, {}).find(({ id }) => id === value)
+    const text = value === '' ? 'Select…' : (chosen?.name ?? missingName(records))
     return (
         <Menu
             title={accessibilityLabel}
@@ -66,35 +71,34 @@ function RecordMenu(props: RelationRecordPickerProps) {
                     purpose={accessibilityLabel}
                     text={text}
                     isInvalid={isInvalid}
+                    errorId={errorId}
                     className="flex-1"
                 />
             }
         >
-            <Choices
-                target={target}
-                rows={rows}
-                match={match}
-                value={value}
-                onChange={onChange}
-                isReady={isReady}
-                isCut={isCut}
-                isError={isError}
-            />
+            <Choices {...props} records={records} />
         </Menu>
     )
 }
 
-type Rows = ReturnType<typeof useRecordRows>
+type Records = ReturnType<typeof useRecordRows>
 
-interface ChoicesProps extends Rows, Omit<RelationRecordPickerProps, 'accessibilityLabel'> {}
+function missingName({ isError, isReady }: Records): string {
+    if (isError) return 'The name did not load'
+    // The record can be gone, or one that this user may not read
+    return isReady ? 'Unknown record' : '…'
+}
+
+interface ChoicesProps extends RelationRecordPickerProps {
+    records: Records
+}
 
 /** Only in the open menu, so each open starts with an empty search. */
-function Choices(props: ChoicesProps) {
-    const { target, rows, match, value, onChange, isReady, isCut, isError } = props
+function Choices({ target, match, value, onChange, canBeEmpty = false, records }: ChoicesProps) {
     const placeholderColor = useThemeColor('field-placeholder')
     const touchTarget = useTouchTarget()
     const [term, setTerm] = useState('')
-    const found = choicesOf(target, rows, { term, match })
+    const found = choicesOf(target, records.rows, { term, match })
     const items = found
         .slice(0, MAX_CHOICES)
         .map(({ id, name }) => (
@@ -118,24 +122,54 @@ function Choices(props: ChoicesProps) {
                     className={`rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm text-foreground ${touchTarget}`}
                 />
             </Menu.Custom>
+            <NoneItem
+                isVisible={canBeEmpty && term === ''}
+                isSelected={value === ''}
+                onSelect={() => onChange('')}
+            />
             {items}
-            <Hint text={hintOf({ isReady, isCut, isError, term, count: found.length })} />
+            <Hint text={hintOf(records, term, found.length)} />
+            <TryAgain isVisible={records.isError} onPress={records.retry} />
         </>
     )
 }
 
-interface HintInput extends Pick<Rows, 'isReady' | 'isCut' | 'isError'> {
-    term: string
-    count: number
+interface NoneItemProps {
+    isVisible: boolean
+    isSelected: boolean
+    onSelect: () => void
 }
 
-function hintOf({ isReady, isCut, isError, term, count }: HintInput): string | null {
+function NoneItem({ isVisible, isSelected, onSelect }: NoneItemProps) {
+    if (!isVisible) return null
+    return <Menu.Item label="None" isSelected={isSelected} onSelect={onSelect} />
+}
+
+/** It keeps the menu open, for the rows that then come. */
+function TryAgain({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
+    const touchTarget = useTouchTarget()
+    if (!isVisible) return null
+    return (
+        <Menu.Custom className="px-3 pb-2">
+            <Button
+                variant="outline"
+                size="sm"
+                className={`self-start ${touchTarget}`}
+                onPress={onPress}
+            >
+                <ButtonText>Try again</ButtonText>
+            </Button>
+        </Menu.Custom>
+    )
+}
+
+function hintOf({ isReady, isCut, isError }: Records, term: string, count: number): string | null {
     if (isError) return 'The list did not load.'
     if (!isReady) return 'Loading…'
     if (count > MAX_CHOICES) return `Showing the first ${MAX_CHOICES} — keep typing to narrow`
-    if (count > 0) return null
     // The search looks only at the rows that this device has
-    if (isCut) return 'No matches in the first 1,000 records'
+    if (isCut) return `${count === 0 ? 'No matches' : 'The matches'} in the first 1,000 records`
+    if (count > 0) return null
     return term.trim() === '' ? 'Nothing to choose from' : 'No matches'
 }
 

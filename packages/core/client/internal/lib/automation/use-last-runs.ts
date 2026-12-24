@@ -31,9 +31,13 @@ interface Newest {
     state: RunState
 }
 
+/** One change can start a rule for many records at the same time. Of those, the first of these shows. */
+const URGENCY: readonly RunState[] = ['failed', 'running', 'matched', 'unmatched']
+
 export function newestOfEach(rows: readonly Newest[]): Map<string, LastRun> {
     const last = new Map<string, LastRun>()
-    for (const { rule, at, state } of rows) {
+    const byUrgency = [...rows].sort((a, b) => URGENCY.indexOf(a.state) - URGENCY.indexOf(b.state))
+    for (const { rule, at, state } of byUrgency) {
         if (at === null || at <= (last.get(rule)?.firedAt ?? 0)) continue
         last.set(rule, { state, firedAt: at })
     }

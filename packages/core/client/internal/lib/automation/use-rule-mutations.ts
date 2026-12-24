@@ -6,12 +6,15 @@ import { SAVE_REFUSALS } from '@tinycld/core/client/internal/lib/automation/rule
 import { useAutomationCalls } from '@tinycld/core/client/internal/lib/automation/use-automation-calls'
 import { isGone, saved, showRefusal } from '@tinycld/core/client/internal/lib/refusals'
 import { atomic, useMutation } from '@tinycld/core/client/lib/mutations'
+import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import schema from '@tinycld/core/schema'
 
 interface SavedDraft {
     /** Without it, the rule is new. */
     id?: string
+    /** The live query of the rule answered, and the rule is not there. Without it, the rule can be one that did not load. */
+    isGone?: boolean
     draft: RuleDraft
 }
 
@@ -21,6 +24,19 @@ interface RuleMutationsOptions {
 }
 
 const TEXTS = { ...SAVE_REFUSALS, conflict: 'The rule was not saved. Try again.' }
+const NOT_LOADED = 'This rule did not load. Try again.'
+
+const NOTICE_MS = 5000
+
+/** Says that a run started. Its result comes later, and only the history has it. */
+function noteRunStarted(name: string): void {
+    useToastStore.getState().addToast({
+        title: `“${name}” started`,
+        body: 'The run history shows the result.',
+        variant: 'info',
+        duration: NOTICE_MS,
+    })
+}
 
 /** The writes and the calls for rules. */
 export function useRuleMutations({ onSaveError }: RuleMutationsOptions = {}) {
@@ -47,15 +63,18 @@ export function useRuleMutations({ onSaveError }: RuleMutationsOptions = {}) {
 
     const save = useMutation({
         mutationKey: ['automation', 'save'],
-        mutationFn: async ({ id, draft }: SavedDraft) => {
+        mutationFn: async ({ id, isGone: isRuleGone = false, draft }: SavedDraft) => {
             const row = rowOfDraft(draft)
             if (id !== undefined) {
-                if (!rules.has(id)) throw new UserError(SAVE_REFUSALS.not_found)
+                if (!rules.has(id)) {
+                    throw new UserError(isRuleGone ? SAVE_REFUSALS.not_found : NOT_LOADED)
+                }
                 const change = rules.update(id, stored => void Object.assign(stored, row))
                 await saved(change, () => false)
                 return
             }
-            if (userId === null) return
+            // A return would close the builder as after a save
+            if (userId === null) throw new UserError('You are not signed in.')
             const { scope } = draft
             const position = await nextPosition(scope)
             const place = { id: newId(), owner: userId, scope, position }
@@ -98,7 +117,9 @@ export function useRuleMutations({ onSaveError }: RuleMutationsOptions = {}) {
     })
 
     const runNow = useMutation({
-        mutationFn: calls.run,
+        mutationFn: ({ id }: { id: string; name: string }) => calls.run(id),
+        // Not at `mutate`: there, only the last of two runs would have its notice
+        onSuccess: (_, { name }) => noteRunStarted(name),
         onError: showRefusal('automation.run', {}),
     })
     const retry = useMutation({
