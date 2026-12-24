@@ -1,12 +1,12 @@
 import { useSetupWizardState } from '@tinycld/core/client/internal/lib/setup/use-setup-wizard-state'
 import { shouldOpenWizard } from '@tinycld/core/client/internal/lib/setup/wizard-logic'
-import { useIsWaitOver } from '@tinycld/core/client/internal/lib/start-wait'
+import { START_WAIT_MS } from '@tinycld/core/client/internal/lib/start-wait'
 import { useConnectionStateStore } from '@tinycld/core/client/internal/lib/stores/connection-state-store'
 import { useIsAfter } from '@tinycld/core/client/internal/lib/use-is-after'
 import { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-branding'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 
-/** How long the start of an owner or an admin waits to know if the setup opens. */
+/** How long the start of an owner waits to know if the setup opens. */
 export const SETUP_WAIT_MS = 10_000
 
 interface WaitFacts {
@@ -21,25 +21,26 @@ interface WaitFacts {
  * too, and a short limit would only take the setup away from an owner with a slow network.
  */
 export function useIsSetupWaitOver({ isRoleKnown, isError }: WaitFacts): boolean {
-    const isStartOver = useIsWaitOver({ isReady: false, isError })
+    // Not `useIsWaitOver`: that one ends with the notice of the connection, which a slow start shows too
+    const isStartOver = useIsAfter(START_WAIT_MS)
     const isLate = useIsAfter(SETUP_WAIT_MS)
     return isError || isLate || (isStartOver && !isRoleKnown)
 }
 
 /**
  * If the app opens the steps of the setup in place of the start page. Undefined while nobody knows it: the start page then
- * waits. After a failed read, and while the connection has a problem, it is false: the app opens as usual.
+ * waits. After a failed read, and after a loss of the connection, it is false: the app opens as usual.
  */
 export function useShouldOpenSetup(): boolean | undefined {
     const role = useCurrentRole()
     const wizard = useSetupWizardState()
     const { branding, ...brandingRead } = useOrgBranding()
-    const isConnected = useConnectionStateStore(s => s.state === 'hidden')
+    const isLost = useConnectionStateStore(s => s.hasConnected && s.state !== 'hidden')
     const isRoleKnown = role.isReady && !role.isError
     const isError = role.isError || wizard.isError || brandingRead.isError
     const isWaitOver = useIsSetupWaitOver({ isRoleKnown, isError })
-    // Only an owner and an admin can save the setup, so nobody else waits for it
-    if (!isConnected || (isRoleKnown && !role.isAdmin)) return false
+    // Only an owner gets the setup, so nobody else waits for it
+    if (isLost || (isRoleKnown && !role.isOwner)) return false
     const isSettled = isRoleKnown && wizard.isReady && brandingRead.isReady
     if (!isSettled && !isWaitOver) return undefined
     return shouldOpenWizard({

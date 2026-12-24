@@ -7,6 +7,7 @@ import { SetupContinueButton } from '@tinycld/core/client/components/setup/wizar
 import { SetupStepScreen } from '@tinycld/core/client/internal/components/setup/SetupStepScreen'
 import {
     SETUP_CONTINUE_TEST_ID,
+    SETUP_DONE_OPEN_TEST_ID,
     SETUP_DONE_TEST_ID,
     SETUP_SKIP_TEST_ID,
     setupStepTestId,
@@ -25,12 +26,14 @@ import { h } from '../../../../../../tests/element'
 const setup = vi.hoisted(() => ({
     steps: [] as unknown[],
     areStepsLost: false,
+    areStepsReady: true,
     state: null as unknown,
+    branding: { branding: null as unknown, isReady: true, isError: false, retry: () => {} },
     update: vi.fn(),
     push: vi.fn(),
     /** Where the last page that shows no step sends the user. */
     target: undefined as unknown,
-    role: { isReady: true, isError: false, isAdmin: true, retry: () => {} },
+    role: { isReady: true, isError: false, isAdmin: true, isOwner: true, retry: () => {} },
 }))
 vi.mock('one', async importOriginal => ({
     ...(await importOriginal<object>()),
@@ -49,7 +52,7 @@ vi.mock('@tinycld/core/client/lib/use-current-role', () => ({ useCurrentRole: ()
 vi.mock('@tinycld/core/client/internal/lib/setup/use-setup-steps', () => ({
     useSetupSteps: () => ({
         steps: setup.steps,
-        isReady: true,
+        isReady: setup.areStepsReady,
         isError: setup.areStepsLost,
         retry: () => {},
     }),
@@ -57,6 +60,7 @@ vi.mock('@tinycld/core/client/internal/lib/setup/use-setup-steps', () => ({
 vi.mock('@tinycld/core/client/internal/lib/setup/use-setup-wizard-state', () => ({
     useSetupWizardState: () => ({
         state: setup.state,
+        hasRow: setup.state !== null,
         isReady: true,
         isError: false,
         retry: () => {},
@@ -64,7 +68,7 @@ vi.mock('@tinycld/core/client/internal/lib/setup/use-setup-wizard-state', () => 
     }),
 }))
 vi.mock('@tinycld/core/client/internal/lib/use-org-branding', () => ({
-    useOrgBranding: () => ({ branding: null }),
+    useOrgBranding: () => setup.branding,
 }))
 vi.mock('@tinycld/core/client/internal/lib/closed-packages', () => ({ useOpenApps: () => [] }))
 
@@ -91,7 +95,9 @@ beforeEach(() => {
     logged = vi.spyOn(log, 'error').mockImplementation(() => {})
     vi.spyOn(console, 'error').mockImplementation(() => {})
     Object.assign(setup, { steps: [], areStepsLost: false, state: null, target: undefined })
-    setup.role.isAdmin = true
+    setup.areStepsReady = true
+    Object.assign(setup.branding, { branding: null, isReady: true, isError: false })
+    Object.assign(setup.role, { isReady: true, isError: false, isAdmin: true, isOwner: true })
     setup.update.mockReset().mockImplementation(async change => {
         setup.state = change((setup.state as WizardState | null) ?? newWizardState('now'))
     })
@@ -143,11 +149,104 @@ describe('the next step', () => {
     })
 })
 
+it.each([
+    ['next', '/a/setup/shop.stock'],
+    ['shop.plan', '/a/setup/next'],
+])('the time for an answer on the page "%s" starts when the files of the steps are there', (param, target) => {
+    vi.useFakeTimers()
+    setup.areStepsReady = false
+    setup.steps = [step('plan', { useIsStepVisible: () => undefined }), step('stock')]
+    const { rerender } = render(open(param))
+    act(() => vi.advanceTimersByTime(9_000))
+    setup.areStepsReady = true
+    rerender(open(param))
+    act(() => vi.advanceTimersByTime(9_999))
+    expect(setup.target).toBeNull()
+    act(() => vi.advanceTimersByTime(1))
+    expect(setup.target).toBe(target)
+})
+
+describe('a server with a branding and no row needs no setup', () => {
+    beforeEach(() => {
+        setup.steps = [step('plan')]
+    })
+
+    it.each(['next', 'done', 'shop.plan'])('so "%s" leads to the app', param => {
+        setup.branding.branding = { name: 'Harbor' }
+        render(open(param))
+        expect(setup.target).toBe('/a')
+        expect(shown('plan')).toBeNull()
+        expect(screen.queryByTestId(SETUP_DONE_TEST_ID)).toBeNull()
+    })
+
+    it('and no step shows until the branding is known', () => {
+        setup.branding.isReady = false
+        const { rerender } = render(open('shop.plan'))
+        expect(shown('plan')).toBeNull()
+        setup.branding.isReady = true
+        rerender(open('shop.plan'))
+        expect(shown('plan')).not.toBeNull()
+    })
+
+    it('but a branding that comes later does not close the open step', () => {
+        const { rerender } = render(open('shop.plan'))
+        setup.branding.branding = { name: 'Harbor' }
+        rerender(open('shop.plan'))
+        expect(shown('plan')).not.toBeNull()
+    })
+
+    it('and with a row, a failure of the branding stops nothing', () => {
+        setup.state = newWizardState('now')
+        Object.assign(setup.branding, { isReady: false, isError: true })
+        render(open('shop.plan'))
+        expect(shown('plan')).not.toBeNull()
+    })
+})
+
+describe('the end', () => {
+    const press = () => fireEvent.click(screen.getByTestId(SETUP_DONE_OPEN_TEST_ID))
+
+    it('is written by an owner, and the app opens', async () => {
+        setup.state = newWizardState('now')
+        const { rerender } = render(open('done'))
+        await act(async () => press())
+        expect(setup.state).toHaveProperty('completedAt')
+        rerender(open('done'))
+        expect(setup.target).toBe('/a')
+    })
+
+    it('is not written by an admin, and the app opens', async () => {
+        setup.state = newWizardState('now')
+        setup.role.isOwner = false
+        render(open('done'))
+        await act(async () => press())
+        expect(setup.push).toHaveBeenCalledWith('/a')
+        expect(setup.update).not.toHaveBeenCalled()
+    })
+})
+
+describe('a page that did not load', () => {
+    const settings = () => screen.queryByRole('link', { name: 'Go to the settings' })
+
+    it('has a link to the settings only with the failure', () => {
+        vi.useFakeTimers()
+        Object.assign(setup.role, { isReady: false, isAdmin: false, isOwner: false })
+        render(open('next'))
+        expect(settings()).toBeNull()
+        expect(screen.queryByRole('heading')).toBeNull()
+        act(() => vi.advanceTimersByTime(10_000))
+        expect(settings()).not.toBeNull()
+        expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }))
+    })
+})
+
 describe('a step', () => {
     it('that throws shows a message, and Skip leads on', async () => {
         setup.steps = [step('plan', { Component: throws }), step('stock')]
         render(open('shop.plan'))
         screen.getByTestId('setup-step-failure')
+        const heading = screen.getByRole('heading', { level: 1, name: 'plan' })
+        expect(document.activeElement).toBe(heading)
         expect(screen.queryByTestId(SETUP_CONTINUE_TEST_ID)).toBeNull()
         act(() => screen.getByTestId(SETUP_SKIP_TEST_ID).click())
         await waitFor(() => expect(setup.push).toHaveBeenCalledWith('/a/setup/next'))

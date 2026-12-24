@@ -2,11 +2,13 @@ import { stepIdToParam } from '@tinycld/core/client/internal/lib/setup/registry'
 import { useSetupSteps } from '@tinycld/core/client/internal/lib/setup/use-setup-steps'
 import { useSetupWizardState } from '@tinycld/core/client/internal/lib/setup/use-setup-wizard-state'
 import {
+    isSetupOver,
     newWizardState,
     type StepStatus,
     summarizeWizard,
 } from '@tinycld/core/client/internal/lib/setup/wizard-logic'
 import { useStepAnswersStore } from '@tinycld/core/client/internal/lib/stores/step-answers-store'
+import { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-branding'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { useReadCommittedUrl } from '@tinycld/core/client/lib/use-url'
 import type { WizardState } from '@tinycld/core/shared/internal/lib/setup-wizard'
@@ -25,6 +27,7 @@ const NOTHING_DONE = newWizardState('')
 export function useSetup() {
     const steps = useSetupSteps()
     const wizard = useSetupWizardState()
+    const branding = useOrgBranding()
     const answers = useStepAnswersStore(s => s.answers)
     const statuses = steps.steps.map(
         ({ id, label }): StepStatus => ({
@@ -34,13 +37,20 @@ export function useSetup() {
             isDone: answers[id]?.isDone,
         })
     )
+    // With a row, the branding says nothing about the setup, so a failure of its read must not stop the steps
+    const needsBranding = wizard.isReady && !wizard.hasRow
+    const { state, hasRow } = wizard
     return {
         steps,
-        wizard,
+        update: wizard.update,
         statuses,
-        summary: summarizeWizard(statuses, wizard.state ?? NOTHING_DONE),
-        /** The setup ended here, or in another tab, or by another manager. */
-        isOver: wizard.state?.completedAt !== undefined,
+        summary: summarizeWizard(statuses, state ?? NOTHING_DONE),
+        /** False until `isOver` is known. */
+        isReady: wizard.isReady && (!needsBranding || branding.isReady),
+        isError: wizard.isError || (needsBranding && branding.isError),
+        retry: () => void (needsBranding ? branding.retry() : wizard.retry()),
+        /** The setup ended here, or in another tab, or by another owner. Or this server needs none. */
+        isOver: isSetupOver({ state, hasRow, hasBranding: branding.branding !== null }),
     }
 }
 
@@ -50,7 +60,7 @@ export type Setup = ReturnType<typeof useSetup>
  * Saves the state that a press gives, and then runs `onSaved`. While one press is on its way, no other one counts. After a
  * failure, the user has a message and is still on the page.
  */
-export function useSetupAction(update: Setup['wizard']['update']) {
+export function useSetupAction(update: Setup['update']) {
     // The state draws the buttons. The ref also stops a second press before the next render.
     const [isBusy, setIsBusy] = useState(false)
     const isOnItsWay = useRef(false)

@@ -72,7 +72,9 @@ function StepItem({ id, label, phase, onOpen }: StepItemProps) {
     )
     if (phase === 'current' || !onOpen) {
         return (
+            // Without `accessible`, native reads the text inside and not the label. The browser does not know it.
             <View
+                accessible
                 role="listitem"
                 aria-current={phase === 'current' ? 'step' : undefined}
                 accessibilityLabel={name}

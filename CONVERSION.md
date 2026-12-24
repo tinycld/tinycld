@@ -523,7 +523,15 @@ const address = (await addresses[0]?.load())?.default // IssueAddress | undefine
 
 ## Setup step
 
-The owner of a new server goes through the setup steps at `/a/setup/<step>`. The start of the app opens them for an owner or an admin until the setup has its end. A link to another page opens that page. A package adds a step of its own with the slot `core.setupSteps`.
+The owner of a new server goes through the setup steps at `/a/setup/<step>`. The start of the app opens them for an owner until the setup has its end. A link to another page opens that page. A package adds a step of its own with the slot `core.setupSteps`.
+
+The setup is the work of the owner. This is what an invited admin sees while it is open:
+
+- The start page opens the app as usual, with no text about the setup. The old setup opened for an admin too.
+- A setup page that the admin opens by its address shows the steps that an admin may do. A step that is only for an owner says so with `useIsStepVisible`. What the admin does or skips there is done or skipped for the owner too.
+- "Open the app" opens the app and does not end the setup. The owner still gets the next open step.
+
+With two owners, the first end counts. A server that has a branding and no row of the setup, such as one with seed data, needs no setup: each setup page then opens the app.
 
 The entry is a small module that says what the step is. The step is a module of its own:
 
@@ -581,6 +589,8 @@ The frame gives the list of the steps, the Skip button and the place of the butt
 | `SetupContinueButton`, `SetupBackButton` and `StepHeading` of `@tinycld/core/components/setup/wizard/` | The same names in `@tinycld/core/client/components/setup/wizard/`. `rewrite-core-imports.mjs` changes them |
 | `SetupWizardShell`, for a setup that a package has for itself | The same, without `phase`: remove it |
 | `core/e2e-setup-helpers.ts` | `@tinycld/core/e2e-helpers` |
+| The end page: the count of people, and the button "Open <name>" | Both are gone. The page gives the count of the apps, and the button is "Open the app" |
+| The first owner types a code in one step and the account in the next | One page with the setup token, which the setup link fills in, and the account |
 
 - **The buttons** draw nothing where they stand: they show in the footer. Continue is disabled with no server; a step that saves nothing gives `requiresServer={false}`.
 - **The heading** is the one heading of the page. It takes the focus when the step opens, so a step gives no field an `autoFocus`.

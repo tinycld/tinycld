@@ -1,11 +1,9 @@
 import { PageHeading } from '@tinycld/core/client/internal/components/setup/PageHeading'
-import type { useSetupAction } from '@tinycld/core/client/internal/components/setup/use-setup'
 import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
 import {
     SETUP_DONE_OPEN_TEST_ID,
     SETUP_DONE_TEST_ID,
 } from '@tinycld/core/client/internal/lib/setup/step-ids'
-import { completeWizard } from '@tinycld/core/client/internal/lib/setup/wizard-logic'
 import { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-branding'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
@@ -19,12 +17,11 @@ function summaryOf(appCount: number): string {
     return `${appCount === 1 ? '1 app is' : `${appCount} apps are`} ready. ${LATER}`
 }
 
-/** The end of the setup. Its button saves the end, and the app then opens. */
-export function DonePage({ run, isBusy }: ReturnType<typeof useSetupAction>) {
+/** The page after the last step. `onOpenApp` is the press on its button. */
+export function DonePage({ onOpenApp, isBusy }: { onOpenApp: () => void; isBusy: boolean }) {
     const { branding } = useOrgBranding()
     const appCount = useOpenApps().length
     const onPrimary = useThemeColor('primary-foreground')
-    const finish = () => void run(state => completeWizard(state, new Date().toISOString()))
     return (
         <View testID={SETUP_DONE_TEST_ID} className="items-center gap-6 py-6">
             <View className="h-16 w-16 items-center justify-center rounded-full bg-primary">
@@ -43,7 +40,7 @@ export function DonePage({ run, isBusy }: ReturnType<typeof useSetupAction>) {
                 testID={SETUP_DONE_OPEN_TEST_ID}
                 size="lg"
                 className="min-h-11"
-                onPress={finish}
+                onPress={onOpenApp}
                 isDisabled={isBusy}
             >
                 <ButtonText>Open the app</ButtonText>

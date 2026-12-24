@@ -18,7 +18,7 @@ import { expect } from './harness/test'
 import { appShell } from './helpers'
 import { type PictureFile, pickFile } from './pictures'
 
-export { CORE_STEP_IDS, SETUP_BACK_TEST_ID, SETUP_SKIP_TEST_ID }
+export { CORE_STEP_IDS, SETUP_BACK_TEST_ID, SETUP_CONTINUE_TEST_ID, SETUP_SKIP_TEST_ID }
 
 /** The frame of the setup while this step shows. Its buttons are inside. */
 export const setupStep = (page: Page, stepId: string): Locator =>

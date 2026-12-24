@@ -31,7 +31,9 @@ To go on without a step, press **Skip this step**. To open a step again, press i
 
 On the last page, press **Open the app**. The setup is then complete, and it does not open again.
 
-If you close the app before the last page, the setup opens again at the next start, at the first step that is still open. An admin sees the steps too. A link to a page of the app opens that page, and not the setup.
+If you close the app before the last page, the setup opens again at the next start, at the first step that is still open. A link to a page of the app opens that page, and not the setup.
+
+The setup opens only for an owner. An admin whom you invite before the end gets the app as usual.
 
 ## If the page has no link for the browser
 

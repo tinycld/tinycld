@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 //
-// The app has no feature package yet, so no e2e test gets the Apps step.
+// The cases that `tests/e2e/setup-steps.spec.ts` does not have: that spec hides one app and goes on.
 import { act, cleanup, render, renderHook, screen } from '@testing-library/react'
 import AppsStep, {
     useIsStepVisible,

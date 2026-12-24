@@ -11,7 +11,7 @@ import {
     useShouldOpenSetup,
 } from '@tinycld/core/client/internal/lib/setup/use-should-open-setup'
 import { completeWizard, skipStep } from '@tinycld/core/client/internal/lib/setup/wizard-logic'
-import { START_WAIT_MS, useStartWaitClock } from '@tinycld/core/client/internal/lib/start-wait'
+import { START_WAIT_MS } from '@tinycld/core/client/internal/lib/start-wait'
 import { useConnectionStateStore } from '@tinycld/core/client/internal/lib/stores/connection-state-store'
 import { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-branding'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
@@ -32,7 +32,7 @@ afterAll(async () => {
 })
 afterEach(() => {
     cleanup()
-    useConnectionStateStore.setState({ state: 'hidden' })
+    useConnectionStateStore.setState({ state: 'hidden', hasConnected: false })
 })
 
 type Subscribe = Db['connection']['subscribe']
@@ -102,25 +102,24 @@ const fails: Read = (_start, _address, _query, handlers) => {
     return () => {}
 }
 
-test.each([
-    'owner',
-    'admin',
-] as const)('a new server opens the steps for an %s, and never the app before them', async role => {
-    const { until, answers } = await openApp(fresh, role)
+test('a new server opens the steps for an owner, and never the app before them', async () => {
+    const { until, answers } = await openApp(fresh, 'owner')
     await until(({ shouldOpen }) => expect(shouldOpen).toBe(true))
     expect(answers()).toEqual([undefined, true])
 })
 
-test('a member never gets the steps, in no render', async () => {
-    const { until, answers } = await openApp(fresh, 'member')
-    await until(({ known }) => expect(known).toEqual(ALL_KNOWN))
-    expect(answers()).toEqual([undefined, false])
-})
+describe.each(['admin', 'member'] as const)('the start of the app of a user who is %s', role => {
+    test('never opens the steps, in no render', async () => {
+        const { until, answers } = await openApp(fresh, role)
+        await until(({ known }) => expect(known).toEqual(ALL_KNOWN))
+        expect(answers()).toEqual([undefined, false])
+    })
 
-test('a member does not wait for the row and the branding', async () => {
-    const held = { 'core/settings': hold().read, 'core/org_branding': hold().read }
-    const { until } = await openApp(fresh, 'member', held)
-    await until(({ shouldOpen }) => expect(shouldOpen).toBe(false))
+    test('does not wait for the row and the branding', async () => {
+        const held = { 'core/settings': hold().read, 'core/org_branding': hold().read }
+        const { until } = await openApp(fresh, role, held)
+        await until(({ shouldOpen }) => expect(shouldOpen).toBe(false))
+    })
 })
 
 test('a server with a name never opens the steps, in no render', async () => {
@@ -162,7 +161,6 @@ describe('the wait for a read with no answer', () => {
     const renderWait = (isRoleKnown: boolean) => {
         vi.useFakeTimers()
         onTestFinished(() => void vi.useRealTimers())
-        renderHook(useStartWaitClock)
         const facts = { isRoleKnown, isError: false }
         const { result } = renderHook(() => useIsSetupWaitOver(facts))
         return (ms: number) => {
@@ -172,6 +170,8 @@ describe('the wait for a read with no answer', () => {
     }
 
     test('is short until the role came: the connection can stay shut', () => {
+        // The notice of the connection shows before the limit, and the wait goes on
+        useConnectionStateStore.setState({ state: 'reconnecting' })
         const isOverAfter = renderWait(false)
         expect(isOverAfter(START_WAIT_MS - 1)).toBe(false)
         expect(isOverAfter(1)).toBe(true)
@@ -184,26 +184,39 @@ describe('the wait for a read with no answer', () => {
     })
 })
 
-test('while the connection has a problem, the app opens normally', async () => {
-    useConnectionStateStore.setState({ state: 'reconnecting' })
+test('after a loss of the connection, the app opens normally', async () => {
+    useConnectionStateStore.setState({ state: 'reconnecting', hasConnected: true })
     const { until, answers } = await openApp(fresh, 'owner')
     await until(({ known }) => expect(known).toEqual(ALL_KNOWN))
     expect(answers()).toEqual([false])
 })
 
+test('a first connection that is slow is no loss, and the steps still open', async () => {
+    useConnectionStateStore.setState({ state: 'reconnecting', hasConnected: false })
+    const { read, release } = hold()
+    const { until, answers } = await openApp(fresh, 'owner', { users: read })
+    await until(({ known }) => expect(known).toEqual({ ...ALL_KNOWN, role: false }))
+    expect(answers()).toEqual([undefined])
+    await until(
+        ({ shouldOpen }) => expect(shouldOpen).toBe(true),
+        async () => release()
+    )
+    expect(answers()).toEqual([undefined, true])
+})
+
 // The last one: it changes the server for good
-test('steps that an owner left open again also for an admin, until the end', async () => {
+test('steps that an owner left open again, until an owner ends them', async () => {
     const owner = await openApp(seeded, 'owner')
     await owner.until(({ known }) => expect(known).toEqual(ALL_KNOWN))
     await act(() => owner.result.current.update(state => skipStep(state, 'core:apps')))
-    const admin = await openApp(seeded, 'admin')
-    for (const { until } of [owner, admin]) {
+    const second = await openApp(seeded, 'owner')
+    for (const { until } of [owner, second]) {
         await until(({ shouldOpen }) => expect(shouldOpen).toBe(true))
     }
     await act(() =>
-        admin.result.current.update(state => completeWizard(state, '2026-12-24T00:00:00.000Z'))
+        second.result.current.update(state => completeWizard(state, '2026-12-24T00:00:00.000Z'))
     )
-    for (const { until } of [owner, admin]) {
+    for (const { until } of [owner, second]) {
         await until(({ shouldOpen }) => expect(shouldOpen).toBe(false))
     }
 })

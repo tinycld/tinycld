@@ -1,11 +1,12 @@
-// The setup steps of a new server. This app has no feature package, so it has no app to choose: `apps-step.test.ts` has
-// the Apps step. A test that saves has a server of its own, because the state of the setup is one for each server.
+// The setup steps of a new server. This app has no feature package, so it has no app to choose: `../setup-steps.spec.ts`
+// has the Apps step. A test that saves has a server of its own, because the state of the setup is one for each server.
 import type { Page } from '@playwright/test'
-import { newMemberOf } from './harness/accounts'
-import { expect, type TestServer, test } from './harness/test'
-import { holdWrites, watchSaves } from './held-writes'
-import { appShell, clearSession, login, loginAs, PHONE } from './helpers'
-import { drawPicture } from './pictures'
+import { newMemberOf } from '../harness/accounts'
+import { expect, type TestServer, test } from '../harness/test'
+import { holdWrites, watchSaves } from '../held-writes'
+import { appShell, clearSession, login, loginAs, PHONE } from '../helpers'
+import { drawPicture } from '../pictures'
+import { serverSwitch } from '../server-switch'
 import {
     anySetupStep,
     attachSetupLogo,
@@ -14,11 +15,12 @@ import {
     continueSetupStep,
     expectSetupStep,
     openAppFromSetup,
+    SETUP_CONTINUE_TEST_ID,
     SETUP_SKIP_TEST_ID,
     setupDone,
     setupStep,
     setupWorkspaceName,
-} from './setup-helpers'
+} from '../setup-helpers'
 
 test.use({ seedEnv: 'test-setup' })
 
@@ -50,7 +52,7 @@ test('a new organization is set up, left and opened again', async ({ page, start
     await expect(setupDone(page)).toContainText('Harbor Dental is ready')
     await expect(heading(page)).toBeFocused()
     // Without the row of the setup, a name says that the setup is not for this server
-    expect(saves).toHaveLength(3)
+    await expect.poll(() => saves).toHaveLength(3)
     expect(saves[0]).toContain('setup.wizard')
     expect(saves[1]).toContain('"Harbor Dental"')
     expect(saves[1]).toContain('"#1e40af"')
@@ -73,7 +75,7 @@ test('a logo that is saved first does not end the setup', async ({ page, startSe
     const blue = await drawPicture(page, { width: 40, height: 40, fill: '#0000ff' })
     await attachSetupLogo(page, blue)
     await expect(page.getByTestId('avatar-preview-image')).toBeVisible()
-    expect(saves).toHaveLength(2)
+    await expect.poll(() => saves).toHaveLength(2)
     expect(saves[0]).toContain('setup.wizard')
     expect(saves[1]).toContain('"logo"')
     await page.goto(`${server.url}/`)
@@ -164,9 +166,36 @@ test('a refused save keeps the step and its text, and a second press sends nothi
     })
     await expect(setupStep(page, WORKSPACE).getByText('Not this.', { exact: true })).toBeVisible()
     await expect(setupWorkspaceName(page)).toHaveValue('Harbor')
+
+    // A refusal that is about no field stays until the user changes something
+    await continueSetupStep(page, WORKSPACE)
+    await writes.refuse('rule_denied')
+    const refusal = page.getByTestId('setup-workspace-error')
+    await expect(refusal).toBeVisible()
+    await page.getByRole('button', { name: 'Orange', exact: true }).click()
+    await expect(refusal).toHaveCount(0)
     writes.stop()
     await continueSetupStep(page, WORKSPACE)
     await expect(setupDone(page)).toBeVisible()
+})
+
+test('a loss of the connection keeps the text, and the save works when it is back', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const down = await serverSwitch(page)
+    await openSetup(page, server)
+    await setupWorkspaceName(page).fill('Harbor Dental')
+    await down.start()
+    const next = setupStep(page, WORKSPACE).getByTestId(SETUP_CONTINUE_TEST_ID)
+    await expect(next).toBeDisabled({ timeout: 10_000 })
+    await expect(setupWorkspaceName(page)).toHaveValue('Harbor Dental')
+    await down.stop()
+    await expect(next).toBeEnabled({ timeout: 10_000 })
+    await expect(setupWorkspaceName(page)).toHaveValue('Harbor Dental')
+    await next.click()
+    await expect(setupDone(page)).toContainText('Harbor Dental is ready')
 })
 
 test('the browser goes back to a step, and the list opens one', async ({
@@ -194,8 +223,6 @@ test('a step whose file does not come does not stop the setup', async ({
     page,
     startSecondServer,
 }) => {
-    // The tries for the file take 10 seconds (`STEP_LOAD_MS`)
-    test.slow()
     const server = await startSecondServer()
     // The build gives no name to the file of a step, so a text of the step tells which one it is
     const file = '**/assets/chunk-*.js'
@@ -207,11 +234,16 @@ test('a step whose file does not come does not stop the setup', async ({
         refused += 1
         return route.abort()
     })
+    // The app waits between its tries for the file, and the test does not
+    await page.clock.install()
     const landed = page.getByRole('progressbar').or(setupDone(page)).first()
     await login(page, { startAt: `${server.url}/`, landed })
+    await expect.poll(() => refused).toBeGreaterThan(0)
     const failure = page.getByTestId('setup-steps-failure')
-    await expect(failure).toBeVisible({ timeout: 25_000 })
-    expect(refused).toBeGreaterThan(0)
+    await expect(async () => {
+        await page.clock.fastForward(5_000)
+        await expect(failure).toBeVisible({ timeout: 100 })
+    }).toPass()
     await expect(setupDone(page)).toBeVisible()
     await page.unroute(file)
     await failure.getByRole('button', { name: 'Try again' }).click()

@@ -101,8 +101,10 @@ function useWorkspaceForm({ branding: { branding, save }, next }: WorkspaceFormP
         isSaving: send.isPending,
         // A refusal is about the text before
         clearRefusal: () => clearErrors('root'),
-        setColor: (value: string) =>
-            setValue('brand_color', value, { shouldDirty: true, shouldValidate: true }),
+        setColor: (value: string) => {
+            clearErrors('root')
+            setValue('brand_color', value, { shouldDirty: true, shouldValidate: true })
+        },
         submit: () => {
             // The button disables itself. This also stops the Enter key.
             if (!send.isPending) void sendValues()

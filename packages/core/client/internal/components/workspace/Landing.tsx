@@ -32,8 +32,8 @@ function useStartTarget(): Href | null {
 }
 
 /**
- * The start of the app at `from`: it opens the first app that shows, or the settings when there is none. An owner or an
- * admin whose setup has no end goes to its next step, and an owner who must decide on the terms of an app goes to them.
+ * The start of the app at `from`: it opens the first app that shows, or the settings when there is none. An owner
+ * whose setup has no end goes to its next step, and an owner who must decide on the terms of an app goes to them.
  */
 export function Landing({ from }: { from: string }) {
     // It sends the user on one time. An order that arrives later changes the rail, and the user stays on that page.
