@@ -3486,7 +3486,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
-| `MarkdownRenderer` on web, with its e2e spec. It works there since `2e5c2431`, but no screen shows it yet: a help topic (`HelpBody.web.tsx`) and the confirmation of a public form (`components/web-forms/Confirmation.tsx`) are plain text there. The files and the cases are in "Open work for what the pin has" of `FERROBASE-GAPS.md` | Lane 1g, with the help screens; lane 1b for the confirmation |
+| `MarkdownRenderer` on web, with its e2e spec. The confirmation of a public form shows it. A help topic (`HelpBody.web.tsx`) is still plain text there. The files and the cases are in "Open work for what the pin has" of `FERROBASE-GAPS.md` | Lane 1g, with the help screens |
 | `MarkdownRenderer` on Android. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
