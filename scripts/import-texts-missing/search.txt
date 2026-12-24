@@ -1,12 +1,9 @@
 # Lane 1f
-@tinycld/core/components/DropZone
 @tinycld/core/components/public-share
 @tinycld/core/components/share/ShareLinkSignIn
 @tinycld/core/file-viewer/HtmlSurface
 @tinycld/core/file-viewer/fetch-rendered-html
-@tinycld/core/file-viewer/upload-store
 @tinycld/core/lib/anon-identity
-@tinycld/core/lib/file-drop/use-file-drop
 @tinycld/core/lib/print
 @tinycld/core/lib/print/render-print-envelope
 @tinycld/core/lib/share-token

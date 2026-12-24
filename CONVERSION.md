@@ -2806,6 +2806,51 @@ export default contribution
 - `registerPreview`, `registerShareEditor` and `registerPreviewAction` are still there, for code that surely loads. An entry of the slot wins over them.
 - Until G25, an entry of a feature cannot import a type or a component of core. Leave out the type: `ferrobase types` and `tsc` still compare the entry with the slot.
 
+**A drop of files, and the list of the uploads.** `DropZone` takes files that the user drags from the computer, and `useUploadStore` has the uploads that run or failed:
+
+```tsx
+import { newId } from '@ferrobase/client'
+import { DropZone } from '@tinycld/core/client/components/DropZone'
+import { useUploadStore, useUploadsForScope } from '@tinycld/core/client/file-viewer/upload-store'
+
+const { uploadFile } = useFiles()
+const uploads = useUploadsForScope(order.id)
+
+function upload(files: UploadFile[]) {
+    const { add, update } = useUploadStore.getState()
+    const rows = files.map(file => ({ id: newId(), file }))
+    add(
+        rows.map(({ id, file: { name, size } }) => ({
+            ...{ id, name, size, scopeId: order.id },
+            loaded: 0,
+            status: 'pending' as const,
+        }))
+    )
+    for (const { id, file } of rows) {
+        // `send` calls `uploadFile`, writes the record, and calls `update(id, …)` with the progress and the end
+        void send(id, file)
+    }
+}
+
+<DropZone isEnabled={canEdit} onDrop={upload} label="Drop files to attach">
+    …
+</DropZone>
+```
+
+| Old | New |
+|---|---|
+| `components/DropZone` | `@tinycld/core/client/components/DropZone`, with the same props. The attribute `data-enabled` is gone |
+| `lib/file-drop/use-file-drop` | `@tinycld/core/client/lib/file-drop/use-file-drop`, with the same props. `dropRef` is the `ref` of a `View` |
+| `file-viewer/upload-store` | `@tinycld/core/client/file-viewer/upload-store`, with the same functions |
+
+- **Put a button for the same action beside each zone,** for example one that calls `pickFiles`. A drop needs a pointer: a keyboard, a screen reader and a phone have none. On native, a zone only shows its children.
+- A disabled zone shows nothing and gives no files. It still takes the drag, because the browser opens a file that nobody takes in the place of the app. Outside each zone, the browser still does that.
+- The innermost zone gets the drag. A part that calls `preventDefault()` for `dragover` and `drop`, such as an editor, keeps it, and the zones around it show nothing.
+- A folder gives no file: the user gets a message, and the files beside it come. A package that wants the files of a folder (`drive`) handles the drop itself, in the way of such a part.
+- Call `add` in the drop itself, and not after a request. At a change of the user, `uploadFile` stops with `other_user` and the list is empty. An `update` of a row that is gone does nothing. An `add` that comes later shows the names of the files to the next user.
+- To refuse a file before the upload, use `uploadRefusal` with `availableBytes` of `useStorageHeadroom()`. Subtract the size of each file of the batch, and call `refresh()` at its end.
+- `previewUri` is the address of an image, from `uploadFileUri(file)`. Who made it releases it, on web with `URL.revokeObjectURL`, when the row goes away. Keep the address in your own code: a change of the user empties the list.
+
 **What the file storage lane must measure and test**
 
 - The time that the server needs to store a large file. The limit after the last byte supposes 1 MB in a second.
