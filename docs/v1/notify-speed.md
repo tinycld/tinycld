@@ -85,7 +85,7 @@ So a user can get a notification 10 s late, and its push also. That is right for
 
 ## Machine
 
-Apple M4 Pro, 14 cores, 48 GB, macOS 27.2.1. Go 1.27.1. The Go code is `main` of `tinycld/tinycld` at `f70f5a8d1251ab4c54b8cfb64666ad1244cb9003`. Ferrobase is the pin `b2088dee`. Other programs used the machine in all runs.
+Apple M4 Pro, 14 cores, 48 GB, macOS 27.2.1. Go 1.27.1. The Go code is `main` of `tinycld/tinycld` at `f70f5a8d1251ab4c54b8cfb64666ad1244cb9003`. Ferrobase is the pin `b2088dee`. Other programs used the machine in all runs. One of them was an earlier benchmark that did not end: its test server used about 20% of one core in each run, before and after.
 
 ## The cases
 
