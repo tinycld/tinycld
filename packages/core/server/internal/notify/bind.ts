@@ -1,4 +1,4 @@
-import type { Db } from 'ferrobase:server'
+import type { Db, Tx } from 'ferrobase:server'
 import {
     administratorsJob,
     type Call,
@@ -8,6 +8,7 @@ import {
     deliverJob,
 } from '@tinycld/core/server/internal/notify/deliver'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
+import { type MentionInput, sendMentions } from '@tinycld/core/server/internal/notify/mentions'
 import { addOwnSender } from '@tinycld/core/server/internal/notify/own-senders'
 import { activeUsers } from '@tinycld/core/server/internal/notify/people'
 import {
@@ -41,7 +42,7 @@ export interface NotifyOptions {
     key?: string
 }
 
-/** In a hook or a transaction, each of these does its work only after the commit. They need no `db`. */
+/** In a hook or a transaction, each of these notifies only after the commit. Only `notifyMentions` needs a `db`. */
 export interface Notifications {
     /**
      * Sends a notification to each user who has the access and did not switch the type off. It throws for a request that
@@ -63,6 +64,15 @@ export interface Notifications {
      * its record is there.
      */
     withdrawNotifications(record: RecordRef, userIds?: readonly string[]): Promise<void>
+    /**
+     * Notifies the people whom a comment mentions, and stores the mentions. Call it in a `before` hook of the comment
+     * collection, for a new comment and for a change, with the `db` of the hook. Ask
+     * `commentProblem` of `shared/lib/comments` before it: with more than 40 people, this call only throws.
+     *
+     * Each person gets one notification for a comment, also after an edit. The author gets none, nor does a person who is
+     * deleted or disabled, or who cannot read the target.
+     */
+    notifyMentions(db: Tx, input: MentionInput): Promise<void>
 }
 
 /**
@@ -144,10 +154,12 @@ export function bindNotifications(server: NotifyServer, pkg: string): Notificati
         package: pkg,
         request: checkedRequest(pkg, request),
     })
+    const notifyUsers: Notifications['notifyUsers'] = async (userIds, request, options) => {
+        await enqueueDeliveries(userIds, checkedCall(request, options))
+    }
     return {
-        async notifyUsers(userIds, request, options) {
-            await enqueueDeliveries(userIds, checkedCall(request, options))
-        },
+        notifyUsers,
+        notifyMentions: (db, input) => sendMentions(db, pkg, input, notifyUsers),
         async notifyAdministrators(request, options) {
             await jobs.enqueue(administratorsJob(pkg), checkedCall(request, options))
         },
