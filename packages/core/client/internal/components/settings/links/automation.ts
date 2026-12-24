@@ -2,7 +2,14 @@ import type { CoreSettingsLink } from '@tinycld/core/client/internal/components/
 import { Sparkles, Workflow } from 'lucide-react-native'
 
 export const automationSettingsLinks: readonly CoreSettingsLink[] = [
-    { id: 'account-rules', path: 'rules', label: 'Rules', icon: Workflow, group: 'Account' },
+    {
+        id: 'account-rules',
+        path: 'rules',
+        label: 'Rules',
+        icon: Workflow,
+        group: 'Account',
+        isForGuests: false,
+    },
     {
         id: 'ai-classification',
         path: 'ai-classification',
