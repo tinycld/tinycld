@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render } from '@testing-library/react'
-import { HtmlSurface } from '@tinycld/core/client/file-viewer/HtmlSurface.native'
+import { DocumentView, HtmlSurface } from '@tinycld/core/client/file-viewer/HtmlSurface.native'
 import { canPrintHtml, printHtml } from '@tinycld/core/client/lib/print/print-html.native'
 import { useServersStore } from '@tinycld/core/client/lib/servers'
 import { Platform } from 'react-native'
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { h } from '../../../../tests/element'
 
 interface WebViewProps {
+    accessibilityLabel?: string
     source: { html: string }
     scrollEnabled: boolean
     nestedScrollEnabled: boolean
@@ -92,12 +93,51 @@ it('takes its script from the new server when the user changes the server', () =
     expect(shown().source.html).not.toContain('app.test')
 })
 
-it('shows a sentence and no web view on Android', () => {
+function useAndroid() {
     const ios = Platform.OS
     onTestFinished(() => {
         Platform.OS = ios
     })
     Platform.OS = 'android'
+}
+
+// Below the switch that holds each document back. `tests/e2e/surface-shell.spec.ts` has the page in a browser.
+it('has the document in a frame on Android, and takes its messages', () => {
+    useAndroid()
+    render(h(DocumentView, { html: '<p>x</p>', css: '' }))
+    const { html } = shown().source
+    expect(html).toContain('<iframe sandbox="allow-scripts" srcdoc="')
+    expect(html).not.toContain('<p>x</p>')
+    const key = /&lt;script nonce=&quot;([^&]*)&quot;/.exec(html)?.[1]
+    message({ type: 'height', height: 420, key }, 'null')
+    expect(shown().style.height).toBe(420)
+    // The nonce of the relay is not that of the document
+    message({ type: 'height', height: 900 }, 'null')
+    expect(shown().style.height).toBe(420)
+    // The new height gives no new page
+    expect(shown().source.html).toBe(html)
+})
+
+it('does not load the document again for a new name', () => {
+    useAndroid()
+    const document = { html: '<p>x</p>', css: '' }
+    const { rerender } = render(h(DocumentView, document))
+    expect(shown().accessibilityLabel).toBe('Document')
+    const { source } = shown()
+    rerender(h(DocumentView, { ...document, ariaLabel: 'Preview of "a" <b>' }))
+    expect(shown().accessibilityLabel).toBe('Preview of "a" <b>')
+    expect(shown().source).toBe(source)
+    expect(device.mounted).toHaveBeenCalledTimes(1)
+})
+
+it('has the document itself as the page on iOS', () => {
+    render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    expect(shown().source.html).toContain('<p>x</p>')
+    expect(shown().source.html).not.toContain('<iframe')
+})
+
+it('shows a sentence and no web view on Android', () => {
+    useAndroid()
     const { container } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
     expect(container.textContent).toBe(
         'This document cannot be shown on Android yet. Download it, or open it in a browser.'

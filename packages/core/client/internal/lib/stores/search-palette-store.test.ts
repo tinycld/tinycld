@@ -1,8 +1,13 @@
-import { useSearchPaletteStore } from '@tinycld/core/client/internal/lib/stores/search-palette-store'
+import {
+    type RowKey,
+    useSearchPaletteStore,
+} from '@tinycld/core/client/internal/lib/stores/search-palette-store'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession } from '@tinycld/core/client/lib/session'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+
+const ROW: RowKey = { package: 'gizmos', id: 'm1' }
 
 describe('useSearchPaletteStore', () => {
     beforeEach(() => {
@@ -25,28 +30,29 @@ describe('useSearchPaletteStore', () => {
         const store = useSearchPaletteStore.getState()
         store.open('gizmos')
         store.setText('gizmos: budget')
-        store.setSelectedRowId('m1')
+        store.select(ROW)
         store.close()
         const state = useSearchPaletteStore.getState()
         expect(state.isOpen).toBe(false)
         expect(state.text).toBe('')
-        expect(state.selectedRowId).toBeNull()
+        expect(state.selected).toBeNull()
     })
 
     it('clears the selection when the text changes', () => {
         const store = useSearchPaletteStore.getState()
         store.open(null)
-        store.setSelectedRowId('m1')
+        store.select(ROW)
         store.setText('budget')
-        expect(useSearchPaletteStore.getState().selectedRowId).toBeNull()
+        expect(useSearchPaletteStore.getState().selected).toBeNull()
     })
 
-    it('keeps the selection when set explicitly', () => {
+    // Two packages can have the same id
+    it('keeps the package and the id of the selected row, and no other part of it', () => {
         const store = useSearchPaletteStore.getState()
         store.open(null)
         store.setText('budget')
-        store.setSelectedRowId('d1')
-        expect(useSearchPaletteStore.getState().selectedRowId).toBe('d1')
+        store.select({ ...ROW, title: 'Budget' } as RowKey)
+        expect(useSearchPaletteStore.getState().selected).toEqual(ROW)
     })
 })
 
