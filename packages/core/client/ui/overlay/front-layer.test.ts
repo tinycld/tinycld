@@ -205,6 +205,20 @@ test('a phone that turns on its side below an open sheet does not add the rail',
     expect(reachable()).toEqual(['page', 'nav-home', 'sidebar'])
 })
 
+// The wide layout has neither of the two, so nobody could close them there
+test.each([
+    ['More drawer', 'more-drawer', () => useWorkspaceStore.getState().setMoreOpen(true)],
+    ['sidebar', 'package-sidebar-mounted', () => useWorkspaceStore.getState().setDrawerOpen(true)],
+])('the %s that a turn takes away stays closed after the turn back', (_name, testID, open) => {
+    render(app())
+    act(open)
+    expect(screen.queryByTestId(testID)).not.toBeNull()
+    act(() => useWindowSizeStore.setState({ width: PHONE.height, height: PHONE.width }))
+    act(() => useWindowSizeStore.setState(PHONE))
+    expect(screen.queryByTestId(testID)).toBeNull()
+    expect(reachable()).toEqual(['page', 'nav-more'])
+})
+
 test.each([
     ['a phone on its side', { width: PHONE.height, height: PHONE.width }],
     ['a tablet', TABLET],

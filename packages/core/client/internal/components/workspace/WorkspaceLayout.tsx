@@ -28,6 +28,7 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
     const activePackage = useActivePackage()
     const { top, left, right, bottom } = useDeviceInsets()
     usePackageHistory(activePackage)
+    usePhoneDrawersOnly(isMobile)
     useStartWaitClock()
     // The sidebar of a phone is a layer inside the page. A sheet is beside the page.
     const behindLayer = useBehindLayer(SIDEBAR_PLACE)
@@ -98,6 +99,17 @@ function SheetHost({ isMobile }: { isMobile: boolean }) {
 function PhoneDrawer({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null
     return <MoreDrawer />
+}
+
+/** The wide layout has no More drawer and no sidebar drawer. An open one closes with the turn, or the turn back shows it again. */
+function usePhoneDrawersOnly(isMobile: boolean): void {
+    useEffect(() => {
+        if (isMobile) return
+        const { isDrawerOpen, isMoreOpen, setDrawerOpen, setMoreOpen } =
+            useWorkspaceStore.getState()
+        if (isDrawerOpen) setDrawerOpen(false)
+        if (isMoreOpen) setMoreOpen(false)
+    }, [isMobile])
 }
 
 /** Keeps the page of each package, so that the rail and the tab bar open it again. A new page closes the drawer. */
