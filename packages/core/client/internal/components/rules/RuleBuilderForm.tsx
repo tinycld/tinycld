@@ -1,3 +1,4 @@
+import { useWindowHeight } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { ActionsCard } from '@tinycld/core/client/internal/components/rules/ActionsCard'
 import { ConditionsCard } from '@tinycld/core/client/internal/components/rules/ConditionsCard'
 import { DryRunPanel } from '@tinycld/core/client/internal/components/rules/DryRunPanel'
@@ -36,6 +37,9 @@ interface RuleBuilderFormProps {
 }
 
 const SAVE_SHORTCUT: ButtonShortcut = { keys: '$mod+s', scope: 'modal', allowInInputs: true }
+
+/** Below this height of the window, a phone is on its side. With a keyboard, only one field has room there. */
+const LOW_HEIGHT = 480
 
 function useRuleBuilder(props: RuleBuilderFormProps) {
     const { formControl, stored } = props.start
@@ -82,6 +86,7 @@ export function RuleBuilderForm(props: RuleBuilderFormProps) {
     const { isSaving, requestClose } = session
     const { form, catalog, trigger, submit } = useRuleBuilder(props)
     const isNew = stored === undefined
+    const isLow = useWindowHeight() < LOW_HEIGHT
     return (
         <>
             <Dialog.Body contentClassName="px-5 pb-4 gap-4">
@@ -115,9 +120,11 @@ export function RuleBuilderForm(props: RuleBuilderFormProps) {
                     label="Stop processing further rules"
                     hint="When this rule matches, the rules below it do not run for the same item."
                 />
+                <ErrorList isVisible={isLow} form={form} />
             </Dialog.Body>
-            <BuilderErrors form={form} />
+            <PinnedErrors isVisible={!isLow} form={form} />
             <Dialog.Footer>
+                <ErrorNote isVisible={isLow} form={form} />
                 <Dialog.CancelButton onPress={requestClose} isDisabled={isSaving} />
                 <Dialog.ActionButton
                     label={isSaving ? 'Saving…' : 'Save'}
@@ -166,18 +173,44 @@ function ScopeField({ isVisible, form }: { isVisible: boolean; form: RuleForm })
     return <ScopeChoice control={form.control} onValueChange={form.check} />
 }
 
+interface ErrorsProps {
+    isVisible: boolean
+    form: RuleForm
+}
+
 /** Above the buttons, so that they stay in view. Each error is also at its field. */
-function BuilderErrors({ form }: { form: RuleForm }) {
+function PinnedErrors({ isVisible, form }: ErrorsProps) {
+    if (!isVisible) return null
     return (
         <View accessibilityLiveRegion="polite" className="shrink-0">
             {/* A rule with many empty fields has a long list */}
             <ScrollView className="max-h-[20vh] grow-0" contentContainerClassName="px-5">
-                <FormErrorSummary
-                    errors={form.errors}
-                    isEnabled={form.isSubmitted}
-                    showFieldNames={false}
-                />
+                <ErrorList isVisible form={form} />
             </ScrollView>
+        </View>
+    )
+}
+
+function ErrorList({ isVisible, form }: ErrorsProps) {
+    if (!isVisible) return null
+    return (
+        <FormErrorSummary
+            errors={form.errors}
+            isEnabled={form.isSubmitted}
+            showFieldNames={false}
+        />
+    )
+}
+
+/** For a low screen, where the list scrolls with the fields: a refused save must show at once. */
+function ErrorNote({ isVisible, form }: ErrorsProps) {
+    if (!isVisible) return null
+    const hasErrors = form.isSubmitted && Object.keys(form.errors).length > 0
+    return (
+        <View accessibilityLiveRegion="polite" className="min-w-0 flex-1">
+            <Text className="text-xs text-danger" numberOfLines={2}>
+                {hasErrors ? 'Not saved. Correct the errors above.' : ''}
+            </Text>
         </View>
     )
 }
