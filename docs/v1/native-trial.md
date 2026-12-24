@@ -806,7 +806,7 @@ Also look for two faults that a test cannot show:
 - "In the list" is the list of the accessibility elements. Nobody listened to VoiceOver.
 - Two temporary packages and two temporary pages gave the tabs, the sidebar and the overlays that no screen of the app has. They are not in the repo.
 
-Faults, all open:
+Faults. The code has a correction for each one, but for two that are open: the strip of the status bar, and the letters in another order. **No device ran the corrections yet.** Unit tests in `packages/core/client/ui/` prove what a document of a test can show. The strip of the status bar stays as it is: the `sheet` host ends below it, and the tab bar does not get dark either.
 
 | Fault | Weight | Cause | Proposal |
 |---|---|---|---|
