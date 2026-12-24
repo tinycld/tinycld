@@ -49,6 +49,12 @@ describe('asExpr', () => {
         expect(asExpr('qty * 2')).toBe(0)
         expect(asExpr({ add: [1] })).toBe(0)
     })
+    it('keeps the other parts when one number is typed wrong', () => {
+        const expr = { mul: [{ var: 'qty' }, Number.NaN] }
+        expect(asExpr(expr)).toEqual(expr)
+        const operands = { values: [{ key: 'qty', label: 'Qty' }], tables: [] }
+        expect(describeFormula(asExpr(expr), operands)).toBe('Qty × ?')
+    })
 })
 
 describe('paths', () => {

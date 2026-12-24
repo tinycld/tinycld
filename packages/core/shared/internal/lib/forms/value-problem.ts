@@ -1,0 +1,82 @@
+// What a value must be for its field. The server refuses a record with these checks, and a definition with them for the
+// values that its owner gives, so that no owner saves a value that each record is then refused for.
+import { DATE_RE } from '@tinycld/core/shared/internal/lib/forms/date-value'
+import type { CustomField } from '@tinycld/core/shared/internal/lib/forms/definition-schema'
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** What the check of a value needs from a custom field, a column of a table or a text built-in. */
+export interface ValueSpec {
+    kind: CustomField['kind']
+    label: string
+    maxLength?: number
+    min?: number
+    max?: number
+    multiple?: boolean
+    options?: readonly { value: string }[]
+}
+
+export function textProblem({ label, maxLength }: ValueSpec, value: unknown) {
+    if (typeof value !== 'string') return `${label} must be text`
+    if (maxLength !== undefined && [...value].length > maxLength) return `${label} is too long`
+    return null
+}
+
+function selectProblem({ label, multiple, options = [] }: ValueSpec, value: unknown) {
+    const allowed = new Set<unknown>(options.map(option => option.value))
+    if (!multiple) return allowed.has(value) ? null : `${label} is not one of its options`
+    if (!Array.isArray(value)) return `${label} must be a list`
+    return value.every(item => allowed.has(item))
+        ? null
+        : `${label} has a value that is not an option`
+}
+
+function personProblem({ label, multiple }: ValueSpec, value: unknown) {
+    if (!multiple) return typeof value === 'string' ? null : `${label} must be an id`
+    if (!Array.isArray(value)) return `${label} must be a list`
+    return value.every(item => typeof item === 'string') ? null : `${label} must be a list of ids`
+}
+
+function fileProblem({ label, multiple }: ValueSpec, value: unknown) {
+    if (!multiple) return typeof value === 'string' ? null : `${label} must be an id`
+    return Array.isArray(value) ? null : `${label} must be a list`
+}
+
+function checklistProblem({ label }: ValueSpec, value: unknown) {
+    if (!Array.isArray(value)) return `${label} must be a list`
+    for (const item of value) {
+        if (!isObject(item)) return `${label} has a bad item`
+        if (typeof item.id !== 'string') return `${label} has an item without an id`
+    }
+    return null
+}
+
+const numberProblem = ({ label, min, max }: ValueSpec, value: unknown) => {
+    if (typeof value !== 'number') return `${label} must be a number`
+    if (min !== undefined && value < min) return `${label} is below its minimum`
+    if (max !== undefined && value > max) return `${label} is above its maximum`
+    return null
+}
+
+export const PROBLEM_BY_KIND: Record<
+    Exclude<CustomField['kind'], 'table'>,
+    (spec: ValueSpec, value: unknown) => string | null
+> = {
+    text: textProblem,
+    textarea: textProblem,
+    richtext: textProblem,
+    markdown: textProblem,
+    number: numberProblem,
+    computed: numberProblem,
+    select: selectProblem,
+    user: personProblem,
+    file: fileProblem,
+    checklist: checklistProblem,
+    date: ({ label }, value) =>
+        typeof value === 'string' && DATE_RE.test(value)
+            ? null
+            : `${label} must be a date (YYYY-MM-DD)`,
+    toggle: ({ label }, value) =>
+        typeof value === 'boolean' ? null : `${label} must be on or off`,
+}

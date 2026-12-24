@@ -33,7 +33,8 @@ interface TaxonomyEditorProps {
  */
 export function TaxonomyEditor({ isVisible, ...props }: TaxonomyEditorProps) {
     if (!isVisible) return null
-    return <Editor {...props} />
+    // Another list starts new: a typed row of this one must not go into it
+    return <Editor key={`${props.scope}/${props.app}`} {...props} />
 }
 
 function Editor(props: Omit<TaxonomyEditorProps, 'isVisible'>) {

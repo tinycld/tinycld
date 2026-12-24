@@ -173,8 +173,8 @@ const CLIENT = '@tinycld/core/client/lib/a'
 const SHARED = '@tinycld/core/shared/lib/b'
 const SERVER = '@tinycld/core/server/fruit/c'
 
-/** Each command of a proof, with the texts of the file that it builds. */
-async function buildsOf(texts, mode) {
+/** Each command of a proof, with the texts of the file that it builds. `commands` gets each one with all its arguments. */
+async function buildsOf(texts, mode, commands = []) {
     const files = new Map()
     const builds = []
     const isPlatform = arg => arg === 'ios' || arg === 'android'
@@ -185,6 +185,7 @@ async function buildsOf(texts, mode) {
         const built = [...files.get(file).matchAll(/ from '([^']+)'/g)].map(([, text]) => text)
         const name = [command.split('/').at(-1), args[0], ...args.filter(isPlatform)].join(' ')
         builds.push([app === '.' ? name : `${name}, server code`, built])
+        commands.push([command, ...args])
         return { ok: true }
     }
     const dirs = { outDir: 'out', serverApp: '/copy' }
@@ -201,6 +202,18 @@ test('--web makes no native build', async () => {
         'ferrobase build-native ios',
         'ferrobase build-native android',
     ])
+})
+
+// In the CI, `import-proof` has no option, and it is there in place of the step of `check` with `--web`
+test('a proof with no option starts with the same commands as one with --web', async () => {
+    const texts = [CLIENT, SERVER, SHARED]
+    const ofWeb = []
+    const ofAll = []
+    const web = await buildsOf(texts, 'web', ofWeb)
+    const all = await buildsOf(texts, 'all', ofAll)
+    assert.equal(ofWeb.length, 3)
+    assert.deepEqual(ofAll.slice(0, ofWeb.length), ofWeb)
+    assert.deepEqual(all.slice(0, web.length), web)
 })
 
 test('each text is built on the side that imports it', async () => {

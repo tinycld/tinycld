@@ -8,7 +8,7 @@ import type { PreparedAvatarImage } from '@tinycld/core/client/lib/avatar-upload
 import { currentDb, type Db, openDb } from '@tinycld/core/client/lib/data'
 import { DbProvider } from '@tinycld/core/client/lib/data-context'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
-import { currentSession } from '@tinycld/core/client/lib/session'
+import { currentSession, startSession } from '@tinycld/core/client/lib/session'
 import { useConnectivityStore } from '@tinycld/core/client/lib/stores/connectivity-store'
 import { useRecord } from '@tinycld/core/client/lib/use-record'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
@@ -33,6 +33,8 @@ let notices: ErrorNotice[] = []
 let stopNotices = () => {}
 
 beforeAll(async () => {
+    // As a page of the app does
+    startSession()
     server = await startCoreServer()
     // The app on web talks to the server of its page
     const { happyDOM } = window as typeof window & { happyDOM: DetachedWindowAPI }

@@ -1,0 +1,77 @@
+import { newId } from '@ferrobase/client'
+import { startServer, type TestServer } from '@ferrobase/client/testing'
+import {
+    insert,
+    rows,
+    type SignedInClient,
+    testClients,
+    update,
+} from '@tinycld/core/server/internal/schema-client'
+import { addPage, makeFixtureApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+
+// The server of the package `tests/fixtures/packages/notestub`, as it is written
+
+const NOTES = 'notestub/notes'
+
+let app: ScratchApp
+let server: TestServer
+let clients: ReturnType<typeof testClients>
+let owner: SignedInClient
+
+beforeAll(async () => {
+    app = makeFixtureApp('notestub')
+    addPage(app)
+    server = await startServer({ app: app.dir, env: 'test', binary: app.binary })
+    clients = testClients(server)
+    owner = await clients.signIn('owner')
+})
+
+afterAll(async () => {
+    clients?.close()
+    await server?.stop()
+    app?.remove()
+})
+
+const noteOf = ({ id }: SignedInClient, title: string) => ({ id: newId(), title, owner: id })
+
+/** What the delete of `user` would do. Nothing changes. */
+async function askRemoval({ id }: SignedInClient, options: Record<string, string> = {}) {
+    const query = new URLSearchParams({ ...options, dryRun: 'true' })
+    const response = await owner.fetch(`/api/auth/admin/users/${id}?${query}`, {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+    })
+    return { status: response.status, body: await response.json() }
+}
+
+test('a title has at most 200 characters, in a new note and in a changed one', async () => {
+    const member = await clients.signIn('member')
+    const longest = noteOf(member, 'a'.repeat(200))
+    await insert(member, NOTES, longest)
+    const refusal = { code: 'rejected', reason: 'title_too_long', field: 'title' }
+    const tooLong = 'a'.repeat(201)
+    await expect(insert(member, NOTES, noteOf(member, tooLong))).rejects.toMatchObject(refusal)
+    await expect(update(member, NOTES, longest.id, { title: tooLong })).rejects.toMatchObject(
+        refusal
+    )
+    const stored = await rows(member, NOTES)
+    expect(stored.map(({ title }) => title)).toEqual([longest.title])
+})
+
+test('the count of a removal has only the keys of the leaver, and a key needs a new owner', async () => {
+    const [leaver, other] = [await clients.signIn('member'), await clients.signIn('member')]
+    for (const title of ['The only key', 'The only key', 'A bolt']) {
+        await insert(leaver, NOTES, noteOf(leaver, title))
+    }
+    await insert(other, NOTES, noteOf(other, 'The only key'))
+    expect(await askRemoval(leaver, { transferTo: other.id })).toMatchObject({
+        status: 200,
+        body: { packages: { notestub: { keysHandedOver: 2, draftsClosed: 0 } } },
+    })
+    expect(await askRemoval(leaver)).toMatchObject({
+        status: 409,
+        body: { error: { code: 'offboard_refused', detail: { reason: 'only_key' } } },
+    })
+})

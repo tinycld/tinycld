@@ -3,15 +3,10 @@ import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/set
 import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
-import { usePackageTermsPromptStore } from '@tinycld/core/client/internal/lib/stores/package-terms-prompt-store'
-import {
-    type PackageTermsEntry,
-    usePackageTermsList,
-    useTermsDecision,
-} from '@tinycld/core/client/internal/lib/terms/use-package-terms'
+import type { PackageTermsEntry } from '@tinycld/core/client/internal/lib/terms/use-package-terms'
+import { useTermsReview } from '@tinycld/core/client/internal/lib/terms/use-terms-review'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { ChevronRight } from 'lucide-react-native'
-import { useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 
 /** The terms of the installed apps, also of those that are hidden or closed. */
@@ -23,41 +18,8 @@ export function PackageTermsScreen() {
     )
 }
 
-/** The owner saw the list, so the start page does not send the owner here again. */
-function useMarkPrompted() {
-    const markPrompted = usePackageTermsPromptStore(s => s.markPrompted)
-    useEffect(markPrompted, [markPrompted])
-}
-
-function useTermsOfApps() {
-    const { entries, unreadable, areDecisionsKnown, isReady, isError, retry } =
-        usePackageTermsList()
-    // The name and not the entry: the state of the open one can change
-    const [openName, setOpenName] = useState<string | null>(null)
-    const close = () => setOpenName(null)
-    const { decide, isPending } = useTermsDecision({ onDecided: close })
-    // Else the dialog, which closes when the decisions are lost, would open again by itself when they come back
-    if (openName !== null && !areDecisionsKnown) close()
-    // Before the decisions are known, each state would read "Not accepted"
-    const known = areDecisionsKnown ? entries : []
-    return {
-        entries: known,
-        unreadable,
-        openEntry: known.find(entry => entry.package === openName) ?? null,
-        open: setOpenName,
-        close,
-        decide,
-        isPending,
-        isReady,
-        isError,
-        isEmpty: isReady && entries.length === 0 && unreadable.length === 0,
-        retry,
-    }
-}
-
 function TermsOfApps() {
-    const terms = useTermsOfApps()
-    useMarkPrompted()
+    const terms = useTermsReview()
     const rows = terms.entries.map(entry => (
         <TermsRow key={entry.package} entry={entry} onOpen={() => terms.open(entry.package)} />
     ))
@@ -80,14 +42,7 @@ function TermsOfApps() {
                 />
                 <NoTerms isVisible={terms.isEmpty} />
             </SettingsGroup>
-            <TermsDialog
-                entry={terms.openEntry}
-                onClose={terms.close}
-                onDecide={(entry, decision) =>
-                    terms.decide({ package: entry.package, version: entry.version, decision })
-                }
-                isSubmitting={terms.isPending}
-            />
+            <TermsDialog {...terms.dialog} />
         </View>
     )
 }

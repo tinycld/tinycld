@@ -1,4 +1,4 @@
-import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
@@ -33,6 +33,8 @@ export type ButtonGroupProps<T extends FieldValues = Record<string, unknown>> = 
     hideError?: boolean
     /** With `hideError`: the id of the element with the error, for a screen reader. */
     errorId?: string
+    /** The id of a note that the caller shows beside the error, for a screen reader. */
+    noteId?: string
     horizontal?: boolean
     disabled?: boolean
     /**
@@ -63,6 +65,7 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
     hint,
     hideError = false,
     errorId,
+    noteId,
     horizontal = false,
     disabled = false,
     size = 'md',
@@ -94,7 +97,10 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
             <View
                 accessibilityRole="radiogroup"
                 accessibilityLabel={label}
-                {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
+                {...invalidA11y(
+                    hasError,
+                    describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
+                )}
                 className={horizontal ? 'flex-row gap-2 flex-wrap' : 'flex-col gap-1'}
             >
                 {options.map(option => {

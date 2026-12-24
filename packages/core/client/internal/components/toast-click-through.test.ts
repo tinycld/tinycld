@@ -27,7 +27,9 @@ describe('ToastRenderer', () => {
             duration: 4000,
             action: { label: 'Undo', onPress: () => {} },
         })
-        const { container, getByText } = render(h(OverlayProvider, null, h(ToastRenderer)))
+        const { container, getByRole, getByText } = render(
+            h(OverlayProvider, null, h(ToastRenderer))
+        )
 
         const takesPress = (node: Element | null) => {
             if (!node) throw new Error('a part of the toast is missing')
@@ -40,6 +42,6 @@ describe('ToastRenderer', () => {
         expect(takesPress(container.querySelector('[aria-label="Dismiss notification"]'))).toBe(
             true
         )
-        expect(takesPress(getByText('Undo').parentElement)).toBe(true)
+        expect(takesPress(getByRole('button', { name: 'Undo' }))).toBe(true)
     })
 })

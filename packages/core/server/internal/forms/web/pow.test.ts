@@ -5,7 +5,13 @@ import { join } from 'node:path'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import { solveChallenge } from '@tinycld/core/client/internal/lib/web-forms/pow-solver'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import type { PowChallenge, PowProof } from '@tinycld/core/shared/internal/lib/web-forms/proof'
+import {
+    POW_LIFE_MS,
+    type PowChallenge,
+    type PowProof,
+    STAMP_LIFE_MS,
+    STAMP_MIN_AGE_MS,
+} from '@tinycld/core/shared/internal/lib/web-forms/proof'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // The checks of a submit, in the engine of the server: the stamp, the proof of work and the origin. No route of the app
@@ -27,12 +33,19 @@ routes.post('/probe/stamp', run(async ({ publication }) => ({ stamp: await makeS
 routes.post('/probe/check-stamp', run(async ({ stamp, publication }) => ({
     result: await checkStamp(stamp, publication),
 })), open)
+routes.post('/probe/check-new-stamp', run(async ({ publication }) => ({
+    result: await checkStamp(await makeStamp(publication), publication),
+})), open)
 routes.post('/probe/origin', request => Response.json({
     same: isSameOrigin(request),
     host: request.headers.get('host'),
     url: request.url,
 }), open)
 `
+
+// The clock of the server also runs on in real time. So a check before the end of a life is minutes before it: the time
+// limit of the test ends long before the life does
+const BEFORE_THE_END = 5 * 60 * 1000
 
 let app: ScratchApp
 let server: TestServer
@@ -171,22 +184,25 @@ describe('a proof of work', () => {
 
     test('is refused after 10 minutes', async () => {
         const { proof } = await solved()
-        await server.clock.advance(10 * 60 * 1000 - 5_000)
+        await server.clock.advance(POW_LIFE_MS - BEFORE_THE_END)
         expect(await keyOf(proof)).not.toBeNull()
-        await server.clock.advance(5_000)
+        await server.clock.advance(BEFORE_THE_END)
         expect(await keyOf(proof)).toBeNull()
     })
 })
 
 describe('a stamp', () => {
     test('is too fast before 3 s, good until 2 h, and then invalid', async () => {
+        // One request, so that no slow machine lets 3 s go by between the stamp and its check
+        expect(await probe('check-new-stamp', { publication: 'one' })).toEqual({
+            result: 'too_fast',
+        })
         const stamp = await stampOf('one')
-        expect(await resultOf(stamp)).toBe('too_fast')
-        await server.clock.advance(3_000)
+        await server.clock.advance(STAMP_MIN_AGE_MS)
         expect(await resultOf(stamp)).toBe('ok')
-        await server.clock.advance(2 * 60 * 60 * 1000 - 10_000)
+        await server.clock.advance(STAMP_LIFE_MS - BEFORE_THE_END)
         expect(await resultOf(stamp)).toBe('ok')
-        await server.clock.advance(7_000)
+        await server.clock.advance(BEFORE_THE_END)
         expect(await resultOf(stamp)).toBe('invalid')
     })
 
