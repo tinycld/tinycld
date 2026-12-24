@@ -96,6 +96,35 @@ test('the inner zone, and the fields that take files, keep their drop', async ({
     await expect(uploads(page, 'outer')).toHaveText('')
 })
 
+test('the editor gives the zone each file that it does not take', async ({ page }, testInfo) => {
+    await openPage(page)
+    const plain = page.getByRole('textbox', { name: 'Plain editor' })
+    const withImages = page.getByRole('textbox', { name: 'Image editor' })
+    const image = await fileOnDisk(testInfo, 'one.png')
+
+    const drag = await dragFiles(page, [image])
+    await drag.moveTo(plain)
+    await expect(overlay(page, 'outer')).toBeVisible()
+    await drag.drop()
+    await expect(uploads(page, 'outer')).toHaveText('one.png: done')
+
+    const other = await dragFiles(page, [await fileOnDisk(testInfo, 'two.pdf')])
+    await other.moveTo(withImages)
+    await expect(overlay(page, 'outer')).toBeVisible()
+    await other.drop()
+    await expect(uploads(page, 'outer')).toHaveText('one.png: donetwo.pdf: done')
+    await expect(page.getByTestId('editor-images')).toHaveText('')
+
+    const taken = await dragFiles(page, [image])
+    await taken.moveTo(page.getByTestId('outer-uploads'))
+    await expect(overlay(page, 'outer')).toBeVisible()
+    await taken.moveTo(withImages)
+    await expect(overlay(page, 'outer')).toBeHidden()
+    await taken.drop()
+    await expect(page.getByTestId('editor-images')).toHaveText('one.png')
+    await expect(uploads(page, 'outer')).toHaveText('one.png: donetwo.pdf: done')
+})
+
 // A PDF: the browser opens it in the place of the page, or in a new tab
 const REFUSING = [
     { place: 'on a disabled zone', targetOf: (page: Page) => page.getByTestId('outer') },

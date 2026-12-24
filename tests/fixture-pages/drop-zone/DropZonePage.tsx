@@ -2,6 +2,7 @@ import { newId } from '@ferrobase/client'
 import { DropZone } from '@tinycld/core/client/components/DropZone'
 import { useUploadStore, useUploadsForScope } from '@tinycld/core/client/file-viewer/upload-store'
 import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
+import { useRichEditor } from '@tinycld/core/client/lib/editor/rich'
 import { errorToString } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import type { UploadFile } from '@tinycld/core/client/lib/upload-file'
@@ -13,7 +14,7 @@ import { Text, View } from 'react-native'
 const OUTER = 'outer'
 const INNER = 'inner'
 
-/** A zone in a zone, each with its uploads, and two fields that take a drop themselves. */
+/** A zone in a zone, each with its uploads, two fields that take a drop themselves, and two editors. */
 export default function DropZonePage() {
     const [isEnabled, setIsEnabled] = useState(true)
     const outer = useUploads(OUTER)
@@ -36,6 +37,7 @@ export default function DropZonePage() {
                     <UploadList scopeId={OUTER} />
                     <OwnDropField />
                     <input type="file" aria-label="Own files" />
+                    <Editors />
                     <DropZone
                         testID="inner"
                         label="Drop on the inner zone"
@@ -68,6 +70,23 @@ function OwnDropField() {
                 setTaken(event.dataTransfer.files[0]?.name ?? '')
             }}
         />
+    )
+}
+
+/** The editor of core, with images and without. */
+function Editors() {
+    const [images, setImages] = useState('')
+    const plain = useRichEditor({ accessibilityLabel: 'Plain editor' })
+    const withImages = useRichEditor({
+        accessibilityLabel: 'Image editor',
+        onImageDrop: files => setImages(files.map(({ name }) => name).join(' ')),
+    })
+    return (
+        <View className="gap-3">
+            <plain.EditorComponent />
+            <withImages.EditorComponent />
+            <Text testID="editor-images">{images}</Text>
+        </View>
     )
 }
 

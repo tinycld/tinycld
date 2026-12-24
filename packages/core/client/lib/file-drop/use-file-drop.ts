@@ -13,7 +13,7 @@ import type { ViewInstance } from 'react-native'
  * `pickFiles`.
  *
  * - The innermost target below the pointer gets the drag. A part that takes the drag itself keeps it, and so does an input
- *   for files.
+ *   for files. The editor of core keeps only text, and images when it has `onImageDrop`.
  * - A disabled target gives no files. While a target is on the page, enabled or not, a file that nobody takes does not
  *   open in the browser in the place of the app.
  * - A folder gives no file, and the user gets a message. The files beside it come.
