@@ -45,7 +45,7 @@ hooks.offboard.before(async ({ user, db }) => {
 `
 
 const SELF_REFUSAL =
-    'You own published reports, and no admin can take them. Ask an owner to remove your account.'
+    'You own published reports, and no admin can take them. Ask the person who manages the server to remove your account.'
 const OTHER_REFUSAL = 'This user owns published reports. Choose a person who takes them.'
 
 const REPORTS = 'core/reports'
@@ -826,6 +826,29 @@ describe('a user whose reports are too many or too large in all', () => {
         expect(line).toMatch(/elapsedMs\D+\d+/)
         expect(line).toMatch(/moved\D+1\b/)
         expect(line).toMatch(/reports\D+3\b/)
+        const ids = owners().flatMap(({ id, owner }) => (owner === leaver.id ? [String(id)] : []))
+        expect(ids).toHaveLength(3)
+        for (const id of [leaver.id, ...ids]) expect(line).not.toContain(id)
+    })
+
+    test('an owner and a superuser read that the person who manages the server can remove the account', async () => {
+        const text = `${OWN}Ask the person who manages the server to remove your account.`
+        const owner = await org.signIn('owner')
+        await fill(owner, 2_925, { published: true })
+        expect(await org.remove(owner, undefined, undefined, true)).toMatchObject(refused(text))
+        // The text is true: another owner cannot do it
+        expect(await org.remove(owner, boss, heir, true)).toMatchObject({ status: 403 })
+
+        const manager = await org.signIn('admin')
+        // Ferrobase keeps the last superuser, so there are two
+        const other = await org.signIn('admin')
+        databaseIn(directory, database =>
+            database
+                .prepare('UPDATE users SET superuser = 1 WHERE id IN (?, ?)')
+                .run(manager.id, other.id)
+        )
+        await fill(manager, 2_925, { published: true })
+        expect(await org.remove(manager, undefined, undefined, true)).toMatchObject(refused(text))
     })
 
     test('few large reports go with no new owner, and with one byte more they do not', async () => {

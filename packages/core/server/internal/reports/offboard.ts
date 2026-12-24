@@ -15,8 +15,9 @@ const ID_LENGTH = 26
 const ID_CHARACTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 const BY_ID = [{ field: 'id', direction: 'asc' }] as const
 
-const OWN_ACCOUNT =
-    'You own published reports, and no admin can take them. Ask an owner to remove your account.'
+const SERVER_MANAGER = 'the person who manages the server'
+// The refusal comes only when there is no other owner or admin, so nobody in the organization can remove the account
+const OWN_ACCOUNT = `You own published reports, and no admin can take them. Ask ${SERVER_MANAGER} to remove your account.`
 const OTHER_PERSON = 'This user owns published reports. Choose a person who takes them.'
 const MIB = 1024 * 1024
 /**
@@ -159,11 +160,20 @@ export async function checkTransfer({ user, to, db }: Pick<Context, 'user' | 'to
     )
 }
 
-/** The refusal of a delete with no new owner. */
-function tooManyToMove(self: boolean, isPossible: boolean) {
-    if (self) {
+/**
+ * Who can surely remove the account of `userId`. An owner removes neither another owner nor a person who manages the
+ * server. `AccountAccessScreen.tsx` says the same.
+ */
+async function removerOf(userId: string, db: Tx) {
+    const row = await db.get('users', userId)
+    return row?.role === 'owner' || row?.superuser ? SERVER_MANAGER : 'an owner'
+}
+
+/** The refusal of a delete with no new owner. `remover` is who can remove the own account, and null for another person. */
+function tooManyToMove(remover: string | null, isPossible: boolean) {
+    if (remover !== null) {
         const way = isPossible
-            ? 'Ask an owner to remove your account.'
+            ? `Ask ${remover} to remove your account.`
             : 'Delete some of them, then try again.'
         return tooMany(`Your published reports are too many or too large to move at once. ${way}`)
     }
@@ -235,8 +245,9 @@ async function handOver(context: Context, mostMs: number) {
     if (heir === null) throw reject('reports_need_owner', self ? OWN_ACCOUNT : OTHER_PERSON)
     // Read before the moves: a shipped report that moved is no more a report of the leaver
     const { isPossible } = await transferOf(user.id, db)
+    const remover = self ? await removerOf(user.id, db) : null
     // Refused here, before a write: the writes of more reports can pass the time limit, and that failure has no reason
-    if (isTooMuchToMove(toMove)) throw tooManyToMove(self, isPossible)
+    if (isTooMuchToMove(toMove)) throw tooManyToMove(remover, isPossible)
     const open = await openReports(user.id, db)
     // One row in each batch: a batch holds its rows in memory, and `Tx` has no update by a filter
     for (const [index, id] of open.entries()) {
@@ -250,7 +261,7 @@ async function handOver(context: Context, mostMs: number) {
                 reports: open.length,
             })
             // The refusal takes back each move, because it ends the transaction
-            throw tooManyToMove(self, isPossible)
+            throw tooManyToMove(remover, isPossible)
         }
     }
     return { heir, moved: new Set(open), draftsKept }
