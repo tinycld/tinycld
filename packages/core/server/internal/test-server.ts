@@ -165,6 +165,16 @@ function failedJobs(database: DatabaseSync) {
     }
 }
 
+/** When the delay of the next job with this name ends. */
+function delayedUntil(database: DatabaseSync, name = ''): number | undefined {
+    const found = database.prepare(
+        `SELECT run_at FROM _jobs WHERE state = 'waiting' AND attempts = 0 AND name = ?
+        ORDER BY run_at LIMIT 1`
+    )
+    const row = found.get(name)
+    return row && Number(row.run_at)
+}
+
 /** It changes when another connection commits, also a change of a job. */
 const versionOf = (database: DatabaseSync) =>
     database.prepare('PRAGMA data_version').get()?.data_version
@@ -187,7 +197,8 @@ const MOST_ROUNDS = 200
  *
  * An error that is no limit of time is a defect that the next try would hide, so it fails the test. A job with no more
  * tries fails it with each error, because its work never comes. `expected` is a part of the error that a test makes on
- * purpose, or a function that knows it. `rounds` is for a test of jobs with no end.
+ * purpose, or a function that knows it. `rounds` is for a test of jobs with no end. With `delayed`, the name of a job, it
+ * also moves the clock to each of these jobs that waits for its delay.
  *
  * A try that failed can have done a part of its work, so a list of the calls of a fake can have one call two times.
  * A test that must see the state between two tries uses `server.jobs.idle()`.
@@ -197,7 +208,12 @@ export async function settleJobs(
     {
         expected,
         rounds = MOST_ROUNDS,
-    }: { expected?: string | ((error: string) => boolean); rounds?: number } = {}
+        delayed,
+    }: {
+        expected?: string | ((error: string) => boolean)
+        rounds?: number
+        delayed?: string
+    } = {}
 ): Promise<void> {
     const known = databases.get(server)
     if (known === undefined) throw new Error('settleJobs needs a server of startWithJobs')
@@ -225,9 +241,10 @@ export async function settleJobs(
             // A hook that the end of a job started can be at work, and `idle` does not wait for it
             if (versionOf(database) !== before) continue
             const [next] = waiting
-            if (next === undefined) return
-            last = `${next.name} failed: ${next.error}`
-            await server.clock.advance(Math.max(0, next.at - (await server.clock.advance(0))))
+            const at = next?.at ?? delayedUntil(database, delayed)
+            if (at === undefined) return
+            if (next !== undefined) last = `${next.name} failed: ${next.error}`
+            await server.clock.advance(Math.max(0, at - (await server.clock.advance(0))))
         }
     } finally {
         database.close()

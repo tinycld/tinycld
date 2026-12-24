@@ -612,7 +612,8 @@ describe('an event', () => {
         expect(await runsOf(member, small)).toMatchObject([{ matched: false }])
     })
 
-    test('of 1,000 records in one write is not too much for the hook', async () => {
+    // A job takes 50 of them. `large-write.test.ts` has the limit of the hook
+    test('of 120 records in one write has one run for each, in more than one job', async () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member, {
             trigger_ref: 'widgets:part-added',
@@ -620,7 +621,7 @@ describe('an event', () => {
         })
         // Not labels: their audit log has the same limit of time, and permits only 200 records in one write
         await member.connection.write(
-            Array.from({ length: 1000 }, () => ({
+            Array.from({ length: 120 }, () => ({
                 op: 'insert' as const,
                 collection: 'widgets/parts',
                 row: { id: newId(), title: 'one of many', owner: member.id },
@@ -628,8 +629,8 @@ describe('an event', () => {
         )
         // Also when a transaction takes more than its 1 s, and its job runs again, no change may have two runs
         const runs = await runsOf(member, id)
-        expect(new Set(runs.map(run => run.record_id)).size).toBe(1000)
-        expect(runs).toHaveLength(1000)
+        expect(new Set(runs.map(run => run.record_id)).size).toBe(120)
+        expect(runs).toHaveLength(120)
     })
 
     test('an update starts a rule only when a watched field changed', async () => {
