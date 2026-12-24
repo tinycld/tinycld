@@ -64,12 +64,14 @@ test('a draft comes back after a new start, for its own user', () => {
 test('each draft has an entry of its own, and the last one that writes wins', () => {
     const [one, two] = [openTab(), openTab()]
     one.setUser(ada.url, ada.userId)
-    one.write(ada, draft('a'))
-    two.write(ada, draft('b'))
-    two.write(ada, draft('a', { id: 'second', text: 'newer' }))
+    const start = Date.now()
+    one.write(ada, draft('a', { at: start }))
+    two.write(ada, draft('b', { at: start + 1 }))
+    two.write(ada, draft('a', { id: 'second', text: 'newer', at: start + 2 }))
+    // Oldest first
     expect(one.list(ada).map(({ surfaceId, text }) => [surfaceId, text])).toEqual([
-        ['a', 'newer'],
         ['b', 'typed'],
+        ['a', 'newer'],
     ])
 })
 
