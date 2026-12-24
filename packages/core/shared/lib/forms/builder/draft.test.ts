@@ -181,6 +181,19 @@ describe('normalizeDraft', () => {
         expect(normalized.defaults).toEqual({})
         expect(normalized.submit).toEqual({ required: [] })
     })
+
+    it('reads a null prop as missing', () => {
+        const at = { page: 'details', label: 'A field' }
+        const column = { key: 'cost', kind: 'number' as const, label: 'Cost' }
+        const fieldsOf = (empty: object) => [
+            { ...at, key: 'note', kind: 'text' as const, ...empty },
+            { ...at, key: 'parts', kind: 'table' as const, columns: [{ ...column, ...empty }] },
+        ]
+        const nulls = { placeholder: null, min: null }
+        expect(normalizeDraft({ ...def, fields: fieldsOf(nulls) })).toEqual(
+            normalizeDraft({ ...def, fields: fieldsOf({}) })
+        )
+    })
 })
 
 describe('newTableColumn', () => {

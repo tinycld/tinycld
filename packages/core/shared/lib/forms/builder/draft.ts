@@ -29,13 +29,34 @@ export class PageNotEmpty extends Error {
     }
 }
 
+/** In a draft, a null is a prop with no value: a form needs a key for each input on the screen. */
+function withoutNullProps<F extends object>(field: F): F {
+    const kept = Object.entries(field).filter(([, value]) => value !== null)
+    // Only an optional prop, or one of another kind, is ever null, so dropping it keeps the field's type.
+    return Object.fromEntries(kept) as F
+}
+
+/** The fields of a draft as a definition has them: with no null for a missing prop. */
+export const withoutNulls = (fields: DraftDefinition['fields']): DraftDefinition['fields'] =>
+    fields.map(draftField => {
+        const field = withoutNullProps(draftField)
+        if (field.kind !== 'table') return field
+        return { ...field, columns: field.columns.map(withoutNullProps) }
+    })
+
 /**
  * Turns a draft into a definition the renderer can consume. Rules are dropped
  * because a draft's rules may be incomplete; the schema fills field defaults.
  * Throws a ZodError when the draft is invalid for reasons other than its rules.
  */
 export function normalizeDraft(draft: DraftDefinition): FormDefinition {
-    return definitionSchema.parse({ ...draft, rules: [], defaults: {}, submit: { required: [] } })
+    return definitionSchema.parse({
+        ...draft,
+        fields: withoutNulls(draft.fields),
+        rules: [],
+        defaults: {},
+        submit: { required: [] },
+    })
 }
 
 export function newCustomField(

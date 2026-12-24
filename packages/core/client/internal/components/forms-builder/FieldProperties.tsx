@@ -460,7 +460,15 @@ function RequiredToggle({ editor, index, isHostRequired, isVisible }: RequiredTo
     )
 }
 
-export function FieldProperties({ editor, fieldKey }: FieldPropertiesProps) {
+/**
+ * With new inputs for each field: a mounted input of react-hook-form remembers its first value, and would put a text of
+ * the field before into one that has none.
+ */
+export function FieldProperties(props: FieldPropertiesProps) {
+    return <Properties key={props.fieldKey} {...props} />
+}
+
+function Properties({ editor, fieldKey }: FieldPropertiesProps) {
     const p = useFieldProperties(editor, fieldKey)
     const { control } = editor.form
     if (p.index < 0 || !p.field) return null
