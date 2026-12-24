@@ -1,18 +1,22 @@
 import { useInviteStep } from '@tinycld/core/client/internal/lib/members/invite-steps'
 import { linkOf, type MemberLink } from '@tinycld/core/client/internal/lib/members/member-steps'
+import { useAccountLink } from '@tinycld/core/client/internal/lib/members/use-account-link'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useState } from 'react'
 
 const REFUSALS = { conflict: { text: 'This person accepted the invite already.' } }
 
-/** The link of the invite of `userId`, and the actions on it. The server tells a link only one time. */
-export function useInviteLink(userId: string, first: MemberLink | undefined) {
-    const [link, setLink] = useState(first ?? null)
+/**
+ * The link of the invite of `userId`, and the actions on it. The server tells a link only one time. Another `linkEnds` takes
+ * the link away.
+ */
+export function useInviteLink(userId: string, first: MemberLink | undefined, linkEnds: number) {
+    const account = useAccountLink(linkEnds, first)
     const [isWithdrawn, setIsWithdrawn] = useState(false)
     const inviteStep = useInviteStep(REFUSALS)
 
     const showLink = (made: MemberLink) => {
-        setLink(made)
+        account.showLink(made)
         setIsWithdrawn(false)
     }
     const makeLink = useMutation({
@@ -25,12 +29,12 @@ export function useInviteLink(userId: string, first: MemberLink | undefined) {
         mutationKey: ['members', 'withdraw-invite'],
         mutationFn: () => inviteStep(auth => auth.admin.revokeInvite(userId)),
         onSuccess: () => {
-            setLink(null)
+            account.endLink()
             setIsWithdrawn(true)
         },
     })
     return {
-        link,
+        link: account.link,
         isWithdrawn,
         showLink,
         makeLink: () => {

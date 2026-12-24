@@ -6,7 +6,10 @@ import {
 } from '@tinycld/core/client/internal/components/settings/members/MemberSection'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import type { MemberLink } from '@tinycld/core/client/internal/lib/members/member-steps'
-import { trustOf, useAccountLink } from '@tinycld/core/client/internal/lib/members/use-account-link'
+import {
+    useAccountLink,
+    useLinkEnds,
+} from '@tinycld/core/client/internal/lib/members/use-account-link'
 import {
     useMemberAccount,
     useResetLink,
@@ -73,7 +76,7 @@ type DialogKind = 'mail' | 'mfa' | 'sign-out'
 
 function SignInHelp({ member, actions }: SignInHelpSectionProps) {
     // The link is a secret: it lives only here, and it goes away with the drawer
-    const { link, isEnded, showLink, endLink } = useAccountLink(trustOf(member))
+    const { link, isEnded, showLink, endLink } = useAccountLink(useLinkEnds(member))
     const { withProof, dialog: proofDialog } = useReauth()
     const makeResetLink = useResetLink(member.id, withProof)
     const makeLink = useMutation({
@@ -288,14 +291,14 @@ interface ResetMfaDialogProps extends HelpDialogProps {
 function ResetMfaDialog(props: ResetMfaDialogProps) {
     const { member, isOpen, onClose, onReset, onRestoreFocus } = props
     const { withProof, dialog: proofDialog } = useReauth()
-    const resetMfa = useResetMfa(member.id, withProof)
+    const resetMfa = useResetMfa(member.id, withProof, onReset)
     const name = memberName(member)
     return (
         <ConfirmDialog
             isOpen={isOpen}
             onClose={onClose}
             // Also after a failure, which shows a message of its own
-            onConfirm={() => resetMfa.mutate(undefined, { onSuccess: onReset, onSettled: onClose })}
+            onConfirm={() => resetMfa.mutate(undefined, { onSettled: onClose })}
             title="Reset two-step verification"
             message={`First make sure that ${name} asked for this. It removes the authenticator app and the recovery codes, and signs this person out everywhere. A reset link that was sent stops. The app passwords still work: only a new password stops them.`}
             confirmLabel="Reset"

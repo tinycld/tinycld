@@ -18,13 +18,17 @@ interface InviteLinkPanelProps {
     person: InvitedPerson
     /** The link that the server just gave (`onInvited` of `useInviteMember`). Without it, the user can make a new one. */
     link?: MemberLink
-    /** A change of the account ended the link that was sent. Give the panel another `key` then. */
-    isEnded?: boolean
+    /** How many times a change of the account ended the links that were sent. Each new number takes the link away. */
+    linkEnds?: number
 }
 
 /** The link of an open invite, and the actions on the invite. Give it the id of the person as its `key`. */
-export function InviteLinkPanel({ person, link: first, isEnded = false }: InviteLinkPanelProps) {
-    const { link, isWithdrawn, showLink, makeLink, withdraw } = useInviteLink(person.id, first)
+export function InviteLinkPanel({ person, link: first, linkEnds = 0 }: InviteLinkPanelProps) {
+    const { link, isWithdrawn, showLink, makeLink, withdraw } = useInviteLink(
+        person.id,
+        first,
+        linkEnds
+    )
     const mailLink = useMailInviteLink(person.id)
     const { dialog, open, close } = useDialogs<'mail' | 'withdraw', never>('mail')
     const isOpen = (kind: typeof dialog.kind) => dialog.isOpen && dialog.kind === kind
@@ -34,7 +38,7 @@ export function InviteLinkPanel({ person, link: first, isEnded = false }: Invite
             <NoLink
                 name={name}
                 isWithdrawn={isWithdrawn}
-                isEnded={isEnded}
+                isEnded={linkEnds > 0}
                 isVisible={link === null}
             />
             <MemberLinkBox

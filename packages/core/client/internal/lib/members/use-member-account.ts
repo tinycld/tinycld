@@ -61,13 +61,16 @@ export function useResetLink(userId: string, withProof: WithProof) {
     }
 }
 
-export function useResetMfa(userId: string, withProof: WithProof) {
+/** `onReset` runs when the server made the reset, also when the component of the hook is gone by then. */
+export function useResetMfa(userId: string, withProof: WithProof, onReset: () => void) {
     const step = useMemberStep(REFUSALS)
     const refreshStates = useRefreshMemberStates()
     return useMutation({
         mutationKey: ['members', 'reset-mfa'],
         mutationFn: async () => {
             await withProof(() => step(auth => auth.admin.resetMfa(userId)))
+            // Before the wait below, in which the user can make a new link
+            onReset()
             // The second factor is not live. The dialog stays until the screen has the new state.
             await refreshStates()
         },

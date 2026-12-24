@@ -6,32 +6,33 @@ import { useState } from 'react'
  * The live fields of an account whose change makes the server end each link that was sent. Other ends are not live: a
  * sign-out everywhere, a reset of two-step verification, a new password, and a newer link.
  */
-export const trustOf = ({ role, disabled, email }: Member) => [role, disabled, email].join(' ')
+const trustOf = ({ role, disabled, email }: Member) => [role, disabled, email].join(' ')
 
-/** True from the first change of `value` on, also when the first value comes back. */
-export function useHasChanged(value: string): boolean {
-    const [first] = useState(value)
-    const [hasChanged, setHasChanged] = useState(false)
-    if (!hasChanged && value !== first) setHasChanged(true)
-    return hasChanged
+/** How many times a change of the account ended the links that were sent, since the first render. */
+export function useLinkEnds(member: Member): number {
+    const trust = trustOf(member)
+    const [seen, setSeen] = useState({ trust, ends: 0 })
+    if (seen.trust !== trust) setSeen({ trust, ends: seen.ends + 1 })
+    return seen.ends
 }
 
-/** The reset link on the screen. It goes away when `trust` (`trustOf`) changes, or with `endLink`. */
-export function useAccountLink(trust: string) {
-    const [link, setLink] = useState<MemberLink | null>(null)
-    const [isEnded, setIsEnded] = useState(false)
-    const [seenTrust, setSeenTrust] = useState(trust)
-    const endLink = () => {
-        setLink(null)
-        if (link !== null) setIsEnded(true)
-    }
-    if (trust !== seenTrust) {
-        setSeenTrust(trust)
+interface ShownLink {
+    link: MemberLink | null
+    /** The link that was on the screen does not work now. */
+    isEnded: boolean
+}
+
+/** The link of an account on the screen. It goes away when `ends` (`useLinkEnds`) changes, or with `endLink`. */
+export function useAccountLink(ends: number, first: MemberLink | null = null) {
+    const [shown, setShown] = useState<ShownLink>({ link: first, isEnded: false })
+    const [seenEnds, setSeenEnds] = useState(ends)
+    // From the present state: the answer that ends the link can come a long time after the render that asked for it
+    const endLink = () =>
+        setShown(current => (current.link === null ? current : { link: null, isEnded: true }))
+    if (ends !== seenEnds) {
+        setSeenEnds(ends)
         endLink()
     }
-    const showLink = (made: MemberLink) => {
-        setLink(made)
-        setIsEnded(false)
-    }
-    return { link, isEnded, showLink, endLink }
+    const showLink = (link: MemberLink) => setShown({ link, isEnded: false })
+    return { ...shown, showLink, endLink }
 }

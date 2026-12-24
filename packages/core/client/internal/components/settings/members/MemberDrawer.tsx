@@ -8,7 +8,7 @@ import { MemberSection } from '@tinycld/core/client/internal/components/settings
 import { PackageAccessSection } from '@tinycld/core/client/internal/components/settings/members/PackageAccessSection'
 import { RoleSection } from '@tinycld/core/client/internal/components/settings/members/RoleSection'
 import { SignInHelpSection } from '@tinycld/core/client/internal/components/settings/members/SignInHelpSection'
-import { trustOf, useHasChanged } from '@tinycld/core/client/internal/lib/members/use-account-link'
+import { useLinkEnds } from '@tinycld/core/client/internal/lib/members/use-account-link'
 import { type Member, memberName } from '@tinycld/core/client/internal/lib/members/use-members'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
@@ -163,17 +163,13 @@ function Email({ member: { name, email } }: { member: Member }) {
 }
 
 function InviteSection({ member, isVisible }: { member: Member; isVisible: boolean }) {
-    const trust = trustOf(member)
-    const isEnded = useHasChanged(trust)
+    // Here and not in the panel, which goes away while the account is disabled
+    const linkEnds = useLinkEnds(member)
     if (!isVisible) return null
     const { id, name, email } = member
     return (
         <MemberSection title="Invite">
-            <InviteLinkPanel
-                key={trust}
-                person={{ id, name, email: email ?? '' }}
-                isEnded={isEnded}
-            />
+            <InviteLinkPanel person={{ id, name, email: email ?? '' }} linkEnds={linkEnds} />
         </MemberSection>
     )
 }
