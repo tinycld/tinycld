@@ -36,7 +36,9 @@ The app keeps a copy of your text on this device while you type. When the page l
 
 Another person can change the text of the item in the meantime. The message then tells you. If you save your text, it replaces the new one. To keep the new text, select **Discard**. If you already selected **Continue**, select **Use the saved text**.
 
-The copy is only on this device and only for you. The app removes it when you save, cancel or sign out, and after 30 days. So save your text before you sign out. A browser that blocks the storage of websites keeps no copy.
+The app keeps the copy only on this device and only for you. A backup of an iPhone can have it too. The app removes it when you save, cancel or sign out, and after 30 days. So save your text before you sign out. A browser that blocks the storage of websites keeps no copy.
+
+After that, nobody can open the copy in the app. But the device can keep parts of a removed text in its internal files for some time. So do not write secret text on a device that you do not trust.
 
 When your text becomes very long, or the device has no room for more, the app cannot copy your last changes. It keeps the copy from before them. You then see **You have an older version of text that is not saved.** Select **Continue** to go on with that version, or **Discard** to drop it. If the device has no room at all, the message can be missing. So look at the end of your text before you save it.
 

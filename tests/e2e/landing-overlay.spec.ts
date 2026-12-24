@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { login, openUserMenu, PHONE } from './helpers'
+import { serverSwitch } from './server-switch'
 
 const WIDE = { width: 1280, height: 720 }
 // The page of the package that is first in the rail: the fixture `shortcutstub`, and not one of its further pages
@@ -127,4 +128,100 @@ test.describe('on a phone', () => {
         release()
         await expect(landing(page)).toBeVisible()
     })
+
+    test('the slow page that the user chose comes, also when the file of the settings is gone', async ({
+        page,
+    }) => {
+        const gone = await loseSettings(page)
+        const { promise: isReleased, resolve: release } = Promise.withResolvers<void>()
+        const { promise: isAsked, resolve: ask } = Promise.withResolvers<void>()
+        await page.route(CONNECT_FILE, async route => {
+            ask()
+            await isReleased
+            await route.continue()
+        })
+        await login(page)
+        await openUserMenu(page)
+        await page.getByTestId('drawer-add-server').click()
+        await isAsked
+        gone.answer()
+        await gone.expectMoreTries()
+        expect(gone.documents()).toBe(0)
+        release()
+        await expect(page.getByTestId('connect-back')).toBeVisible()
+        await expect(page).toHaveURL(/\/a\/connect$/)
+    })
+})
+
+const CONNECT_FILE = /\/assets\/route-a-connect[^/]*\.js$/
+/** When the server answers, the app opens the page as a document about 4 seconds after the first load failed. */
+const LONGER_THAN_DOCUMENT_MS = 7_000
+
+/**
+ * The file of the settings page is not on the server, as after a new version. The app gets this answer only from
+ * `answer()` on, so its time to the document starts after the steps of the test. `restore` gives the file back.
+ */
+async function loseSettings(page: Page) {
+    const { promise: isAnswering, resolve: answer } = Promise.withResolvers<void>()
+    let isLost = true
+    const requests: number[] = []
+    let documents = 0
+    await page.route(SETTINGS_FILE, async route => {
+        await isAnswering
+        requests.push(Date.now())
+        return isLost ? route.fulfill({ status: 404 }) : route.fallback()
+    })
+    await page.route(/\/a\/settings$/, route => {
+        if (route.request().isNavigationRequest()) documents += 1
+        return route.fallback()
+    })
+    return {
+        answer,
+        restore: () => {
+            isLost = false
+        },
+        documents: () => documents,
+        /** Waits until the app still asks for the file at a time when it could have opened the document. */
+        async expectMoreTries() {
+            await expect
+                .poll(() => (requests.at(-1) ?? 0) - (requests[0] ?? 0), {
+                    timeout: 3 * LONGER_THAN_DOCUMENT_MS,
+                })
+                .toBeGreaterThan(LONGER_THAN_DOCUMENT_MS)
+        },
+    }
+}
+
+test('the page opens as a document when the server answers and its file is gone', async ({
+    page,
+}) => {
+    const gone = await loseSettings(page)
+    // The new document has the files of the new version
+    await page.route(/\/a\/settings$/, route => {
+        if (route.request().isNavigationRequest()) gone.restore()
+        return route.fallback()
+    })
+    await login(page)
+    gone.answer()
+    await expect(settings(page)).toBeVisible({ timeout: 25_000 })
+    expect(gone.documents()).toBe(1)
+})
+
+test('the app stays and says that it has no connection while the server does not answer, and then opens', async ({
+    page,
+}) => {
+    const down = await serverSwitch(page)
+    const gone = await loseSettings(page)
+    await login(page)
+    await down.start()
+    gone.answer()
+    await gone.expectMoreTries()
+    expect(gone.documents()).toBe(0)
+    await expect(page.getByTestId('connection-indicator')).toBeVisible()
+    await expect(page.getByRole('progressbar')).toBeVisible()
+
+    gone.restore()
+    await down.stop()
+    await expect(settings(page)).toBeVisible({ timeout: 10_000 })
+    expect(gone.documents()).toBe(0)
 })
