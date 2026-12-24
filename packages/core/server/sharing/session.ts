@@ -9,6 +9,7 @@ import {
     visitorName,
 } from '@tinycld/core/server/internal/sharing/visitor'
 import {
+    type CheckedShareLink,
     type FindShareLink,
     resolveShareLink,
     type ShareLink,
@@ -36,7 +37,7 @@ export interface ShareSessionAnswer {
 
 export interface ShareSession {
     /** The link as it is now. */
-    link: ShareLink
+    link: CheckedShareLink
     visitorId: string
     displayName: string
     /** The role that the session got at its start. The link permits it now too. */

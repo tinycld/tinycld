@@ -27,6 +27,10 @@ export const showRefusal = (operation: string, texts: RefusalTexts) => (error: u
 export const hasCode = (code: string) => (error: unknown) =>
     error instanceof FerrobaseError && error.code === code
 
+/** For a refusal of a hook of the server, which gives its own code as the reason. */
+export const hasReason = (reason: string) => (error: unknown) =>
+    error instanceof FerrobaseError && error.code === 'rejected' && error.reason === reason
+
 /** A row that is gone is what a delete wants. */
 export const isGone = hasCode('not_found')
 
