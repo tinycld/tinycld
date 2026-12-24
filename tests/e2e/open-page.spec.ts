@@ -17,7 +17,10 @@ const settings = (page: Page) => page.getByTestId('settings-index')
 const members = (page: Page) => page.getByTestId('members-invite')
 const help = (page: Page) => page.getByTestId('help-topics')
 
-/** Holds the first request for `file`. `release` ends it, and waits until the page had time to use the answer. */
+/**
+ * Holds the first request for `file`. `answer` ends it. `release` also waits until the page had time to use the answer,
+ * which has no end while another file is held.
+ */
 async function holdFile(page: Page, file: RegExp, end = (route: Route) => route.continue()) {
     const arrived = Promise.withResolvers<void>()
     const released = Promise.withResolvers<void>()
@@ -30,13 +33,16 @@ async function holdFile(page: Page, file: RegExp, end = (route: Route) => route.
         await released.promise
         await end(route)
     })
-    const release = async () => {
-        const answer = page.waitForResponse(file)
+    const answer = async () => {
+        const response = page.waitForResponse(file)
         released.resolve()
-        await answer
+        await (await response).finished()
+    }
+    const release = async () => {
+        await answer()
         await page.waitForLoadState('networkidle')
     }
-    return { arrived: arrived.promise, release }
+    return { arrived: arrived.promise, answer, release }
 }
 
 const isGone = (route: Route) => route.fulfill({ status: 404, body: '' })
@@ -113,7 +119,7 @@ test('the older press does nothing while the newer one waits', async ({ page }) 
     await older.arrived
     await settingsLink(page, 'Members').click()
     await newer.arrived
-    await older.release()
+    await older.answer()
     await expect(settings(page)).toBeVisible()
     await newer.release()
     await expect(members(page)).toBeVisible()
