@@ -571,7 +571,6 @@ describe('Menu (phone)', () => {
         )
         const sheet = sheetOf(container)
         expect(sheet.className).toContain('top-0')
-        // Sheet rows are touch targets, not web menu items.
         expect(sheet.contains(getByText('Rename'))).toBe(true)
         expect(sheet.contains(getByText('Delete'))).toBe(true)
         fireEvent.click(getByText('Rename'))
@@ -652,6 +651,62 @@ describe('Menu (phone)', () => {
         expect(press('End')).toBe('four')
         expect(press('Home')).toBe('one')
         expect(press('t')).toBe('three')
+    })
+
+    it.each(['Enter', ' '])('chooses a row one time with the key "%s"', key => {
+        const onSelect = vi.fn()
+        const onToggle = vi.fn()
+        const { getByTestId } = render(
+            h(
+                Menu,
+                { isOpen: true, onOpenChange: noop, anchor: { x: 10, y: 10 } },
+                h(Menu.Item, { label: 'Rename', onSelect, testID: 'rename' }),
+                h(Menu.CheckboxItem, { label: 'On', isChecked: true, onToggle, testID: 'on' })
+            )
+        )
+        const press = (testID: string) => {
+            const row = getByTestId(testID)
+            act(() => row.focus())
+            // The answer is false when the row stops the scroll of the page
+            const isNotStopped = fireEvent.keyDown(row, { key })
+            fireEvent.keyUp(row, { key })
+            return isNotStopped
+        }
+        expect(press('rename')).toBe(false)
+        expect(onSelect).toHaveBeenCalledTimes(1)
+        expect(press('on')).toBe(false)
+        expect(onToggle).toHaveBeenCalledTimes(1)
+    })
+
+    it('has the role and the state of a checkbox row', () => {
+        const options = { isOpen: true, onOpenChange: noop, anchor: { x: 10, y: 10 } }
+        const { getByTestId } = render(
+            h(
+                Menu,
+                options,
+                h(Menu.CheckboxItem, {
+                    label: 'On',
+                    isChecked: true,
+                    onToggle: noop,
+                    testID: 'on',
+                }),
+                h(Menu.CheckboxItem, {
+                    label: 'Off',
+                    isChecked: false,
+                    onToggle: noop,
+                    isDisabled: true,
+                    testID: 'off',
+                }),
+                h(Menu.Item, { label: 'Rename', onSelect: noop, testID: 'rename' })
+            )
+        )
+        const stateOf = (testID: string) =>
+            ['role', 'aria-checked', 'aria-disabled'].map(name =>
+                getByTestId(testID).getAttribute(name)
+            )
+        expect(stateOf('on')).toEqual(['menuitemcheckbox', 'true', null])
+        expect(stateOf('off')).toEqual(['menuitemcheckbox', 'false', 'true'])
+        expect(stateOf('rename')).toEqual(['menuitem', null, null])
     })
 
     it('goes from a search field to the rows and back', () => {

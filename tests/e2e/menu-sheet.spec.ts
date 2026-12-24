@@ -26,6 +26,16 @@ test.describe('with a finger', () => {
     })
 })
 
+test('Space chooses a row of a menu on a phone', async ({ page }) => {
+    const menu = await openTriggerMenu(page)
+    const manual = page.getByTestId('trigger-option-core:manual')
+    const label = await manual.innerText()
+    await manual.focus()
+    await page.keyboard.press('Space')
+    await expect(menu).toHaveCount(0)
+    await expect(page.getByRole('button', { name: `Trigger: ${label}` })).toBeVisible()
+})
+
 test('the keys of a menu work on a phone, and Enter chooses the row', async ({ page }) => {
     const menu = await openTriggerMenu(page)
     const rows = menu.getByRole('menuitem')

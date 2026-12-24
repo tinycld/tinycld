@@ -479,8 +479,9 @@ function RowLabel({
 
 /**
  * One row, in whichever presentation the surface has. On web a `div` (or an
- * `a` with `href`) with a menu role: RN's Pressable renders a bare div with
- * no key handling, and a menu built from those was mouse-only. A pointer that
+ * `a` with `href`) with a menu role, also in a sheet: React Native Web's
+ * Pressable takes Space only for a button, and it has no role for a row with a
+ * check mark. A pointer that
  * moves over a row focuses it, so the pointer and the arrow keys agree on which
  * row is current. Entering alone does not: the browser also fires mouseenter
  * when a row slides under a resting pointer (options that load after the open,
@@ -534,7 +535,7 @@ function MenuRow({
         </>
     )
 
-    if (Platform.OS === 'web' && !isSheet) {
+    if (Platform.OS === 'web') {
         // WebKit sends move events with no movement after a scroll or a
         // reflow puts a row under a resting pointer; only a real move focuses.
         const focusOnPointerMove = (
