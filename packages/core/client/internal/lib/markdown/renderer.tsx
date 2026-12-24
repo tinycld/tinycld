@@ -154,7 +154,7 @@ export class TokenRenderer extends Renderer {
         const words = alt || title
         if (address === null) {
             return words ? (
-                <PictureWords key={this.getKey()} words={words} style={textStyle} />
+                <PictureWords key={this.getKey()} words={this.prose(words)} style={textStyle} />
             ) : null
         }
         const isOfLibrary = imageMaxHeight === undefined && isSvgAddress(address)

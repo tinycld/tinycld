@@ -12,7 +12,7 @@ export function ImageLabel({ label, children }: { label?: string; children: Reac
 }
 
 /** The words in the place of a picture that does not load. */
-export function PictureWords({ words, style }: { words: string; style?: TextStyle }) {
+export function PictureWords({ words, style }: { words: ReactNode; style?: TextStyle }) {
     return (
         <Text selectable style={style}>
             {words}

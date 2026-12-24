@@ -90,6 +90,8 @@ Press ⌘⇧P, or **press ⌥M**. In code, \`⌘K\` stays.
 \`\`\`
 ⌘J in a block
 \`\`\`
+
+![The menu of ⌘L](${OTHER_SERVER}/menu.png)
 `
 
 test.describe('the names of the keys', () => {
@@ -105,6 +107,7 @@ test.describe('the names of the keys', () => {
         await openTopic(page, SHORTCUTS)
         await expect(heading(page, 'Save with Ctrl+S')).toBeVisible()
         await expect(page.getByText('press Alt+M', { exact: true })).toBeVisible()
+        await expect(page.getByText('The menu of Ctrl+L', { exact: true })).toBeVisible()
         const line = 'Press Ctrl+Shift+P, or press Alt+M. In code, ⌘K stays.'
         await expect(page.getByText(line, { exact: true })).toBeVisible()
         await expect(page.getByText('⌘J in a block', { exact: true })).toBeVisible()
