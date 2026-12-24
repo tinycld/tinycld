@@ -4,7 +4,6 @@ import { useInviteStep } from '@tinycld/core/client/internal/lib/members/invite-
 import { linkOf, type MemberLink } from '@tinycld/core/client/internal/lib/members/member-steps'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
-import { isSessionEnd } from '@tinycld/core/client/lib/errors'
 import {
     type InviteValues,
     inviteSchema,
@@ -69,8 +68,7 @@ function useFindInvite() {
             const invite = { person: { id, name, email }, link: null }
             return isSame ? invite : { ...invite, droppedChange: { role } }
         } catch (error) {
-            if (isSessionEnd(error)) throw error
-            throw new SignInError('offline', { text: NOT_KNOWN })
+            throw isAnswerLost(error) ? new SignInError('offline', { text: NOT_KNOWN }) : error
         }
     }
 }
@@ -94,17 +92,18 @@ export interface InviteMemberOptions {
 
 /**
  * The form that invites a person. `InviteForm` shows it. `onInvited` gets the link, which the server gives only one time:
- * show it in `InviteLinkPanel`. Use it only on a screen of an owner or an admin.
+ * give all of the invite to `InviteLinkPanel`, which also says when a change was not used. Use it only on a screen of an
+ * owner or an admin.
  *
  * `isAtLimit` comes from `useSeatUsage` in a component above the form, which reads it before the form opens: the first
  * choice of the form depends on it.
  *
- *     const form = useInviteMember({
- *         isAtLimit,
- *         onInvited: ({ person, link }) => showLink(person, link),
- *     })
+ *     const form = useInviteMember({ isAtLimit, onInvited: showInvite })
  *     <InviteForm form={form} />
  *     <Button onPress={form.send} isDisabled={form.isBusy}>…</Button>
+ *
+ *     // On the next screen, with the invite that `showInvite` got
+ *     <InviteLinkPanel {...invite} />
  */
 export function useInviteMember({ isAtLimit, onInvited }: InviteMemberOptions) {
     const { role } = useCurrentRole()

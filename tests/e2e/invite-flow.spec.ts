@@ -456,7 +456,10 @@ test('a corrected address after a lost answer makes no second person, and the ap
     await expect(droppedChange(page)).toContainText(
         `The first try made the invite, for ${user.email} as Member. Your change was not used.`
     )
-    await expect(droppedChange(page)).toContainText('withdraw this invite')
+    // A withdrawn person stays in the list and keeps the seat
+    await expect(droppedChange(page)).toContainText(
+        'If the address is wrong, remove this person from the list of members and invite the right person.'
+    )
     await expect(status(page)).toContainText(`The invite for ${user.name} is made`)
     expect(new Set(sent.map(({ id }) => id)).size).toBe(1)
 
@@ -484,6 +487,23 @@ test('a corrected role after a lost answer is not used, and the app says so', as
     )
     await button(page, 'Done').click()
     await expect(await findMember(page, user.email)).toContainText('Member')
+})
+
+test('when the server refuses the look for an invite, the form shows why', async ({ page }) => {
+    let isLost = false
+    // The role of the manager changed a moment before
+    const error = { code: 'forbidden', message: 'your role cannot see the persons' }
+    await page.route(STATES, route =>
+        isLost ? route.fulfill({ status: 403, json: { error } }) : route.fallback()
+    )
+    await loseAnswerOf(page, '/api/auth/admin/users')
+    await login(page)
+    await openMembers(page)
+    await fillInvite(page, newInvitedUser('Demoted'))
+    isLost = true
+    await page.getByTestId('invite-send').click()
+    const form = dialog(page, 'Invite a person')
+    await expect(form.getByRole('alert')).toContainText('Your role cannot see the persons')
 })
 
 test('a refusal of the second try can come from the invite of the first one', async ({ page }) => {
