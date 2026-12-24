@@ -6,16 +6,17 @@ interface FilesOfServer {
 }
 
 /**
- * The limits when the route gives none. They are for a call of 16 MiB whose route makes one text of the document. One
- * character such as `€` makes that text two times as large in memory. A larger limit needs an answer in parts, or
- * `routeMemoryMb`: the numbers are in "Give an image as `data:`" in `CONVERSION.md`.
+ * The limits when the route gives none. They are for a call of 16 MiB whose route makes one text of the document, with up
+ * to 100 KiB of other HTML. One character such as `€` makes that text two times as large in memory. More HTML or a larger
+ * limit needs an answer in parts, or `routeMemoryMb`: the numbers are in "The images of a document as `data:`" in
+ * `CONVERSION.md`.
  */
 export const EMBED_LIMITS = {
     /** The largest image, in bytes of the file. */
     maxImageBytes: 512 * 1024,
     /** All images together, in bytes of the files. */
     maxTotalBytes: 512 * 1024,
-    /** How many files are asked for. */
+    /** How many files are asked for. Not measured with files in a bucket. */
     maxImages: 100,
 }
 
@@ -50,13 +51,16 @@ const SIGNATURES = {
  * Gives the images of a document as `data:`, by the id of the file. It checks no access: give only ids that your route
  * proved as readable for the user. Never take an id from the text of the document without this proof.
  *
- *     const images = await embedImages({ files }, fileIds)
+ *     const images = await embedImages({ files }, readableFileIds)
  *
- * The images come in the order of `fileIds`, so give the most important ones first.
+ * The images come in the order of `readableFileIds`, so give the most important ones first.
+ *
+ * It throws for a limit that is not a whole number of 0 or more, for an id with a wrong form, and when the store of the
+ * files fails. `missing` is only for a correct id with no file.
  */
 export async function embedImages(
     own: FilesOfServer,
-    fileIds: Iterable<string>,
+    readableFileIds: Iterable<string>,
     // Not a spread: an option that is `undefined` would then take a limit away
     {
         maxImageBytes = EMBED_LIMITS.maxImageBytes,
@@ -64,11 +68,12 @@ export async function embedImages(
         maxImages = EMBED_LIMITS.maxImages,
     }: EmbedOptions = {}
 ): Promise<Map<string, EmbeddedImage>> {
+    checkLimits({ maxImageBytes, maxTotalBytes, maxImages })
     const most = Math.min(maxImageBytes, maxTotalBytes)
     const images = new Map<string, EmbeddedImage>()
     let left = maxTotalBytes
     // One after the other: only one image is in memory as bytes
-    for (const id of new Set(fileIds)) {
+    for (const id of new Set(readableFileIds)) {
         if (images.size >= maxImages) {
             images.set(id, { reason: 'over_total' })
             continue
@@ -78,6 +83,15 @@ export async function embedImages(
         left -= size
     }
     return images
+}
+
+// A wrong number must not reach the comparisons: with NaN, each image is below the limit
+function checkLimits(limits: Required<EmbedOptions>) {
+    for (const [name, limit] of Object.entries(limits)) {
+        if (!Number.isInteger(limit) || limit < 0) {
+            throw new Error(`embedImages: ${name} must be a whole number of 0 or more`)
+        }
+    }
 }
 
 async function embedImage(

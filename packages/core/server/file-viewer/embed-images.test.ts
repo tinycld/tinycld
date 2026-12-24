@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { newId } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
-import { EMBED_LIMITS, type embedImages } from '@tinycld/core/server/file-viewer/embed-images'
+import { EMBED_LIMITS, embedImages } from '@tinycld/core/server/file-viewer/embed-images'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import { afterAll, beforeAll, describe, expect, expectTypeOf, test } from 'vitest'
@@ -241,6 +241,54 @@ describe('a file that says a wrong size', () => {
         expect(images.get(ids[0])).toEqual(dataOf('image/png', bytesOf(100)))
         expect(images.get(ids[1])).toEqual(dataOf('image/png', bytesOf(101)))
     })
+})
+
+// The server lets a call have 8 bodies open at one time. A small file does not show the fault: the server reads it in full
+// before the answer, and then it is not open.
+describe('a call with many large files that give no image closes each of them', () => {
+    const options = { maxImageBytes: 99 }
+    test.each([
+        ['no image', 'text/plain', {}, 'not_an_image'],
+        ['a large size', 'image/png', { options }, 'too_large'],
+        ['a wrong size', 'image/png', { options, size: 10 }, 'too_large'],
+    ])('%s', async (_, claim, asked, reason) => {
+        const bytes = bytesOf(1000 * KIB, claim === 'image/png' ? PNG : latin('a text'))
+        const ids: string[] = []
+        for (let count = 0; count < 20; count++) ids.push(await store(bytes, claim))
+        const { images } = await embed(ids, asked)
+        expect([...images]).toEqual(ids.map(id => [id, { reason }]))
+    })
+})
+
+describe.each(['maxImageBytes', 'maxTotalBytes', 'maxImages'])('a wrong %s', name => {
+    test.each([
+        Number.NaN,
+        -1,
+        1.5,
+        Number.POSITIVE_INFINITY,
+    ])('%s throws, and no file is asked for', async limit => {
+        const get = () => Promise.reject(new Error('asked'))
+        await expect(embedImages({ files: { get } }, [newId()], { [name]: limit })).rejects.toThrow(
+            `${name} must be a whole number of 0 or more`
+        )
+    })
+})
+
+test('a limit of 0 lets no image through', async () => {
+    const id = await store(bytesOf(100))
+    const none = { asked: [], bytes: 0 }
+    expect(await embed([id], { options: { maxImages: 0 } })).toEqual({
+        images: new Map([[id, { reason: 'over_total' }]]),
+        read: none,
+    })
+    const { images } = await embed([id], { options: { maxTotalBytes: 0 } })
+    expect(images.get(id)).toEqual({ reason: 'too_large' })
+})
+
+test('an id with a wrong form fails the call, and is not missing', async () => {
+    const response = await post('embed', JSON.stringify({ ids: ['../a'] }))
+    expect(response.status).toBe(500)
+    await response.text()
 })
 
 test('the same id two times is read one time and counts one time', async () => {
