@@ -24,6 +24,7 @@ import { checkStamp } from '@tinycld/core/server/internal/forms/web/stamp'
 import { makeTicket } from '@tinycld/core/server/internal/forms/web/ticket'
 import { type BodyFault, watchedBody } from '@tinycld/core/server/internal/forms/web/upload-body'
 import { allowRequest, tooManyRequests } from '@tinycld/core/server/rate-limit'
+import { safeFileName } from '@tinycld/core/shared/internal/lib/safe-file-name'
 import { acceptProblem } from '@tinycld/core/shared/internal/lib/web-forms/accept'
 import {
     fieldLimitMb,
@@ -32,7 +33,6 @@ import {
     wrongTypeText,
 } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
 import type { PowProof } from '@tinycld/core/shared/internal/lib/web-forms/proof'
-import { safeFileName } from '@tinycld/core/shared/internal/lib/web-forms/safe-file-name'
 import { clientIdSchema } from '@tinycld/core/shared/internal/lib/web-forms/submission'
 
 // The type of the file is what the bytes say: a claim of a visitor must not be stored

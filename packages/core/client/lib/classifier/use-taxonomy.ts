@@ -6,6 +6,7 @@ import { isFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { explained, showRefusal } from '@tinycld/core/client/internal/lib/refusals'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import {
+    MIN_TAXONOMY_LABELS,
     sameNameKey,
     type TaxonomyFormValues,
     type TaxonomyRowValues,
@@ -134,6 +135,8 @@ export function useTaxonomy(
         const { loaded } = given
         const stored = new Map(storedRows().map(row => [row.id, row]))
         const next = rowsToWrite(given, stored)
+        // The form counted its rows, also those that the save leaves out
+        if (next.length < MIN_TAXONOMY_LABELS) throw new UserError(tooFewText(given, next))
         const nextIds = new Set(next.map(({ id }) => id))
         const removed = loaded.map(({ id }) => id).filter(id => !nextIds.has(id) && stored.has(id))
         for (const id of removed) stored.delete(id)
@@ -254,6 +257,13 @@ export function useTaxonomy(
 function rowsToWrite({ rows, loaded }: TaxonomySave, stored: ReadonlyMap<string, unknown>) {
     const before = new Map(loaded.map(row => [row.id, row]))
     return rows.filter(row => stored.has(row.id) || !isSameRow(row, before.get(row.id)))
+}
+
+/** Says which rows of the form are gone: the form still shows them. */
+function tooFewText({ rows }: TaxonomySave, next: readonly TaxonomyRowValues[]) {
+    const gone = rows.filter(row => !next.includes(row)).map(({ name }) => `“${name}”`)
+    const cause = gone.length > 0 ? `Someone else removed ${gone.join(' and ')}. ` : ''
+    return `${cause}Add another label: the list needs at least ${MIN_TAXONOMY_LABELS}.`
 }
 
 /** The names that the save writes, by the id of the row: of each row to make, and of each row that got another name. */

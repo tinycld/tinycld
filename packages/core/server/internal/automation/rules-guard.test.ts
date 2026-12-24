@@ -17,7 +17,12 @@ import {
     makeScratchApp,
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
-import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
+import {
+    connectAs,
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
 import { MAX_PATH } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
@@ -118,6 +123,9 @@ rpc.define('core.probeRules', async ({ op, id, uid, set }, ctx) => {
 })
 `
 
+/** The limit of the copy of the app: the real one needs writes that a busy machine does not end in time. */
+const MOST_RULES = 3
+
 let app: ScratchApp
 let server: TestServer
 let clients: ReturnType<typeof testClients>
@@ -132,7 +140,16 @@ beforeAll(async () => {
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     allowSql(app)
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    const limits = join(app.dir, 'packages/core/server/internal/automation/limits.ts')
+    const text = readFileSync(limits, 'utf8')
+    const start = 'const MOST_RULES = '
+    if (!text.includes(`${start}${RULES_OF_PERSON.count}\n`)) {
+        throw new Error(`${limits} has no '${start}'`)
+    }
+    writeFileSync(limits, text.replace(`${start}${RULES_OF_PERSON.count}`, start + MOST_RULES))
+    server = await startWithJobs(() =>
+        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    )
     clients = testClients(server)
     adminA = await clients.signIn('admin')
     adminB = await clients.signIn('owner')
@@ -200,7 +217,8 @@ async function read(id: string, client = adminA) {
 /** A write with no user. It runs in a job. */
 async function serverChange(id: string, set: Row, seen: Row = set) {
     await probe({ op: 'job', id, set })
-    await untilPasses(async () => expect(await read(id)).toMatchObject(seen))
+    await settleJobs(server)
+    expect(await read(id)).toMatchObject(seen)
 }
 
 const refused = (reason: string, field: string) => ({ code: 'rejected', reason, field })
@@ -741,7 +759,8 @@ describe('the checks of a package', () => {
 })
 
 describe('the number of rules of a person that are on for one trigger', () => {
-    const { count, reached } = RULES_OF_PERSON
+    const count = MOST_RULES
+    const reached = RULES_OF_PERSON.reached.replace(` ${RULES_OF_PERSON.count} `, ` ${count} `)
     const tooMany = { ...refused('too_many_rules', 'trigger_ref'), message: reached }
     const personal = { scope: 'personal' }
     const OTHER = { trigger_ref: 'core:user-added' }
@@ -791,14 +810,26 @@ describe('the number of rules of a person that are on for one trigger', () => {
     })
 
     test('two writes at one time do not pass it', async () => {
-        const person = await clients.signIn('member')
-        await makeMany(person, count - 1)
-        const writes = await Promise.allSettled(
-            Array.from({ length: 4 }, () => make(person, personal))
+        const user = await server.signIn({ role: 'member' })
+        // As the pages of a browser. On one connection, a write that a busy server ends is refused and not sent again
+        // when a later write is stored before it
+        const pages = await Promise.all(
+            Array.from({ length: 4 }, async () => ({
+                ...user,
+                connection: await connectAs(server, user),
+            }))
         )
-        const failed = writes.filter(write => write.status === 'rejected')
-        expect(failed.map(({ reason }) => reason)).toMatchObject(Array(3).fill(tooMany))
-        expect(await countOf(person)).toBe(count)
+        try {
+            const [first] = pages
+            if (first === undefined) throw new Error('no page is open')
+            await makeMany(first, count - 1)
+            const writes = await Promise.allSettled(pages.map(page => make(page, personal)))
+            const failed = writes.filter(write => write.status === 'rejected')
+            expect(failed.map(({ reason }) => reason)).toMatchObject(Array(3).fill(tooMany))
+            expect(await countOf(first)).toBe(count)
+        } finally {
+            for (const { connection } of pages) connection.close()
+        }
     })
 
     test('has no limit in a rule of the organization, and each person has an own number', async () => {
@@ -819,9 +850,8 @@ describe('the number of rules of a person that are on for one trigger', () => {
             [another, { owner: person.id }],
         ] as const) {
             await probe({ op: 'try', id, set })
-            await untilPasses(async () =>
-                expect(await probe({ op: 'refusal', id })).toBe('too_many_rules')
-            )
+            await settleJobs(server)
+            expect(await probe({ op: 'refusal', id })).toBe('too_many_rules')
         }
     })
 })

@@ -1,9 +1,21 @@
 // The jobs of the engine, and its place in the hooks of the entries. All state is in rows and in `kv`.
 
 import { cron, jobs, kv, log, type Tx } from 'ferrobase:server'
+import {
+    BROKEN_TRIGGER_ATTEMPTS,
+    BROKEN_TRIGGER_JOB,
+    type BrokenTriggerPayload,
+    writeBrokenTrigger,
+} from '@tinycld/core/server/internal/automation/broken-trigger'
 import { DISPATCH_ATTEMPTS, dispatch } from '@tinycld/core/server/internal/automation/dispatch'
 import { dryRun } from '@tinycld/core/server/internal/automation/dry-run'
 import { provideDryRun, provideEngine } from '@tinycld/core/server/internal/automation/entries'
+import {
+    FAILED_EVENT_ATTEMPTS,
+    FAILED_EVENT_JOB,
+    type FailedEventPayload,
+    writeFailedEvent,
+} from '@tinycld/core/server/internal/automation/failed-event'
 import {
     endLostRuns,
     LOST_RUNS_JOB,
@@ -43,6 +55,16 @@ jobs.define<DispatchPayload>(
     DISPATCH_JOB,
     ({ payload, job, db }) => dispatch(payload, job.attempt, db, server),
     { attempts: DISPATCH_ATTEMPTS }
+)
+jobs.define<FailedEventPayload>(
+    FAILED_EVENT_JOB,
+    ({ payload, job, db }) => writeFailedEvent(payload, job.attempt, db, server),
+    { attempts: FAILED_EVENT_ATTEMPTS }
+)
+jobs.define<BrokenTriggerPayload>(
+    BROKEN_TRIGGER_JOB,
+    ({ payload, job, db }) => writeBrokenTrigger(payload, job.attempt, db, server),
+    { attempts: BROKEN_TRIGGER_ATTEMPTS }
 )
 jobs.define<StartPayload>(
     START_JOB,

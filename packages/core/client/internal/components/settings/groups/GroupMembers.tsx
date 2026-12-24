@@ -7,7 +7,10 @@ import {
     useGroupMembers,
     useGroupMutations,
 } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
-import { SearchField } from '@tinycld/core/client/internal/components/settings/list-parts'
+import {
+    DisabledMark,
+    SearchField,
+} from '@tinycld/core/client/internal/components/settings/list-parts'
 import { useMemberCount } from '@tinycld/core/client/internal/lib/groups/use-member-count'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
@@ -217,9 +220,4 @@ function PersonRow({ testID, person, isDisabled = false, isFirst, children }: Pe
             {children}
         </View>
     )
-}
-
-function DisabledMark({ isVisible }: { isVisible: boolean }) {
-    if (!isVisible) return null
-    return <Text className="text-sm text-muted-foreground">Disabled</Text>
 }

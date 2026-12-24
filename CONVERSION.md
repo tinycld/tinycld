@@ -700,7 +700,8 @@ resetOnUserChange(useDraftStore)
     - The author of an old record shows by the kept name. Do not add `deleted` to that query.
     - A rule permits roles by name (`owner`, `admin`, `member`). Never write "not `guest`": `''` is not `guest` either.
     - Server code cannot delete a row of `users` (`user_delete_refused`). Use the admin API.
-    - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`, and no hook runs (G78).
+    - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`. No hook runs in the transaction of the delete (G78).
+    - Core sends the user no more notifications, and deletes the unread ones.
 - **What offboard may delete.** The owner decided this (2026-12-23): the row of a deleted user stays, so that all work keeps the name of its person.
     - Never delete or change a row that says who did something: an author, a creator, an actor of the audit log, a mention, the creator of a label, a past membership in a history. It keeps the id, and the UI reads the name from `users`. So never give such a field to a new owner.
     - What the user owns (a mailbox, a project, a calendar) goes to a new owner, or stays as it is. Offboard does not delete it. When a row has an owner and an author, give them two fields.
@@ -1366,7 +1367,12 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 - **It stops and goes on.** A run has 10 s. A run that is longer is cut and starts again later, and after 5 runs the job fails. So a job over many rows stops after half of that time and enqueues itself with the place where it stopped. Keep the place as the last row that it looked at (its sort values and its id), not as an offset over rows that the job deletes. A row that fails is then behind the place, so it cannot make the job go on without end.
 - **One row that fails** must not stop the others: catch its error, log it with the name of the job, and go on.
 - **A passing error gets a later round.** `storage`, `hook_timeout` and `server_busy` say that the write did not happen, and that it can succeed later (a busy machine gives them). A busy machine stays busy for some time, so do not try again at once: try each row one time, go on, and keep in the payload that rows are left. At the end, enqueue a new round from the start with a `delay` in milliseconds: `jobs.enqueue(JOB, payload, { delay, key })`. The waits grow (1, 5, 15 and 60 minutes). After 4 more rounds, write one `log.error` with the count, and the rows wait for the next run of the schedule. Give a round and a continuation two different keys, so that one does not swallow the other. Each other error gets its log line at once, and no new round.
-- **Test.** `await server.clock.advance(ms)` past the time of the schedule, then `await server.jobs.idle()`. The clock never goes back, so make the old rows with dates from `server.clock.advance(0)`. `idle` does not wait for a run that is due later, such as a later round, or the second run of a job that failed: advance the clock again. A busy machine can also give a passing error to the delete of an ordinary row, so pass the waits of the rounds before you expect that no row is left.
+- **Test.** `await server.clock.advance(ms)` past the time of the schedule, then `await settleJobs(server)` (see "Tests with jobs"). The clock never goes back, so make the old rows with dates from `server.clock.advance(0)`. `settleJobs` does not wait for a job with a `delay`, such as a later round: advance the clock again. A busy machine can also give a passing error to the delete of an ordinary row, so pass the waits of the rounds before you expect that no row is left. A job with no later rounds writes the error to its log only: then start the job again, as `prune.test.ts` does.
+
+**Tests with jobs.** A busy machine can fail the first try of each job, and `idle` does not wait for the next try. Its rows then come in the middle of a later test.
+
+- Start the server in `startWithJobs(() => startServer(…))`, and wait with `await settleJobs(server)` (`packages/core/server/internal/test-server.ts`). Use `idle` only to see the state between two tries, and say so in a comment.
+- Look only at the rows of your own records, never at a count of all rows of a collection.
 
 ## Registry registration
 
@@ -1385,7 +1391,7 @@ A Go package called a `Register…` function of core. Now it calls a function of
 
 | Form | Core has | Example |
 |---|---|---|
-| (a) A binder: the function binds hooks, jobs or functions to the objects of the package | No list | `auditCollection({ hooks }, 'widgets/orders', { label: 'title' })`: see "The audit log" in "Go hook to TS hook". `registerStorageSources`: see "Storage limit" |
+| (a) A binder: the function binds hooks, jobs or functions to the objects of the package | No list | `auditCollection({ hooks }, 'widgets/orders', { label: 'title' })`: see "The audit log" in "Go hook to TS hook". `registerStorageSources`: see "Storage limit". `defineSearch`: see "Search" |
 | (b) A `provide…` call: it checks the entry, binds its hooks, and adds it to a list of core | A list, which a function of core reads | `provideAutomation`, below |
 
 For client code there is a slot in the manifest: see "Client slot".
@@ -1707,7 +1713,7 @@ The screens of a package with rules of its own:
 
 ## Storage limit
 
-The organization and each user can have a limit of the bytes that they store. The operator sets the limit of the organization (`FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES`), and a manager sets the limit of each user. A package that stores files, or other data that counts, names its collections in its server entry. After G25:
+The organization and each user can have a limit of the bytes that they store. The operator sets the limit of the organization (`FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES`), and a manager sets the limit of each user in **Settings → Storage**, which also shows the use of each user. Two owner decisions: the limit of the organization is a setting of the server and not a row of `settings` (the old `core` / `org_storage_limit_bytes`), and a row of `settings` has no delete, so the value 0 removes the limit of each user. A package that stores files, or other data that counts, names its collections in its server entry. After G25:
 
 ```ts
 import { cron, hooks, jobs, log, reject } from 'ferrobase:server'
@@ -1784,8 +1790,283 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 | No date in a row | `at`, the date that orders the rows, in ms, or null. The rows of all packages go from new to old |
 | `@tinycld/core/lib/use-api-search` | `@tinycld/core/client/lib/use-api-search`, with the same options and the same result |
 | `endpoint: '/api/search'` of `useApiSearch` | There is no route that asks all packages. `endpoint` is a route of the package itself |
+| `search.RegisterSources` in Go, with SQL for the index | `defineSearch` in the server entry of the package, below |
 
 - `useApiSearch` shows the `message` of the error that the route gives, so write it for the user. For another failure it shows a general text.
+
+**The search function of a package.** The app calls the function `<package>.search` of each package. `defineSearch` makes it. The collection needs an index in `schema.ts`: `search: { fields: ['title', 'note'] }`. Then, in `packages/widgets/server/index.ts`:
+
+```ts
+import { log, reject, rpc } from 'ferrobase:server'
+import { defineSearch } from '@tinycld/core/server/search/define-search'
+import { searchText } from '@tinycld/core/shared/lib/search/search-text'
+
+defineSearch({ rpc, log, reject }, 'widgets', async (request, { db }) => {
+    const orders = await db.find('widgets/orders', {
+        search: { text: searchText(request), prefix: true },
+        orderBy: [{ field: 'edited', direction: 'desc' }],
+        limit: request.limit + 1,
+    })
+    return orders.map(({ id, title, edited }) => ({ id, title, at: edited }))
+})
+```
+
+- **Write it after G59.** At the pin `b2088dee`, `find` in server code has no `search`, so this example does not run. The import of core works after G25. Until then, a feature has no search function: put it in the list of open work of its lane. Do not read many rows and filter them in code. Only the tests of core do this, with a few rows.
+- **`db` has the rules of the caller,** also for an owner of the organization. `run` gets no `admin`. Never read for a search with full authority: the title of a hidden record is content.
+- **Ask for `request.limit + 1` rows, the newest first.** The helper cuts the last one and sets `more`. The answer has no number of matches.
+- **`request` is checked.** It has 1 to 16 terms in all, at most 256 bytes in the text of `searchText`, and a limit from 1 to 100 (20 when the client gives none). Another request gets `rejected` with the reason `bad_search`. The terms have no quotes, no hyphen at the start, and none is empty. With no included term the answer is empty, and `run` is not called. The limits and their check, `isInSearchLimits`, are in `@tinycld/core/shared/lib/search/request-limits`, so the client can refuse a text before it asks each package.
+- **`searchText` needs `prefix: true`, and is for the analyzer `words`,** the default. The last included term then also matches the start of a word, when the last word of the term has two or more letters or digits. Each other term is a whole word. A term with white space matches its words side by side, and also as the last term it has only whole words.
+- **With `trigram`,** a term matches a part of a word. The index ignores a term of 1 or 2 characters, so it does not limit the result, and alone it finds nothing.
+- **With `english`,** a term also matches the other forms of a word: `plans` finds `plan`.
+- **A text that finds too much** (the error `too_many_rows` of `run`) gives the caller `rejected` with the reason `too_many_matches`, and no line in the log.
+- **Each other error of `run`, or a malformed row,** gives the caller `rejected` with the reason `search_failed`. The log has the package and the kind of the error. It does not have the text of the error, because that can have the words of the user.
+- **The answer has only the keys of `SourceRow`.** The app adds the name of the package. Put a value that only your package needs in `fields`.
+
+## Share links
+
+A person with no account opens a record with a link. Each package has its own collection of links and its own public routes. Core has the checks. The tests are in `packages/core/server/sharing/`. The import of core works after G25.
+
+Add the collection to the schema of the example:
+
+```ts
+const share_links = collection({
+    fields: {
+        token: text({ required: true }),
+        role: enumOf(['viewer', 'commentor', 'editor'], { required: true }),
+        is_active: bool({ required: true }),
+        expires_at: date(),
+        photo: relation('photos', { required: true, onDelete: 'cascade' }),
+        // The link goes with the person: with no reader of its row, nobody could close it
+        created_by: relation('users', { required: true, onDelete: 'cascade' }),
+        // The counters of `countDownload`. The day is empty before the first download
+        downloads: int({ required: true, default: 0 }),
+        day_downloads: int({ required: true, default: 0 }),
+        download_day: text(),
+    },
+    indexes: [
+        { fields: ['token'], unique: true },
+        { fields: ['photo'] },
+        { fields: ['created_by'] },
+    ],
+    // A person who reads the row has the token, and so the role of the link. No client writes a row: it could choose a
+    // token that others know
+    rules: { read: row => and(notGuest(), eq(row.created_by, user.id)) },
+})
+```
+
+`packages/widgets/server/share.ts`, which `server/index.ts` imports:
+
+```ts
+import { type Db, files, kv, type ReadDb, reject, routes, rpc, tokens } from 'ferrobase:server'
+import { eq } from '@ferrobase/client/filter'
+import { allowRequest, type RateRule, tooManyRequests } from '@tinycld/core/server/rate-limit'
+import {
+    countDownload,
+    downloadLimitReached,
+    SHARE_LIMITS,
+    startsDownload,
+} from '@tinycld/core/server/sharing/downloads'
+import {
+    canEdit,
+    type FindShareLink,
+    newShareToken,
+    resolveShareLink,
+    type ShareLink,
+} from '@tinycld/core/server/sharing/link'
+import { shareRefusal } from '@tinycld/core/server/sharing/refusal'
+import {
+    checkShareSession,
+    openShareSession,
+    shareTokenOf,
+} from '@tinycld/core/server/sharing/session'
+import { sharedFileResponse } from '@tinycld/core/server/sharing/shared-file'
+import { z } from 'zod'
+import { fields } from './ferrobase-fields'
+
+const SCOPE = 'widgets'
+const links = fields['widgets/share_links']
+// How a package gets the limits of the operator is open. 0 is no limit
+const DOWNLOAD_LIMITS = { lifetime: 0, perDay: 0 }
+const notFound = () => new Response('Not found', { status: 404 })
+
+const shareArgs = z.object({ photo: z.string(), role: z.enum(['viewer', 'commentor', 'editor']) })
+
+export const sharePhoto = rpc.define(
+    'widgets.sharePhoto',
+    async (args: z.infer<typeof shareArgs>, ctx) => {
+        const { success, data } = shareArgs.safeParse(args)
+        if (!success) throw reject('bad_arguments', 'This photo cannot be shared.')
+        // In the example, each person who reads a photo may share it with each role. Check the right of your package here
+        const photo = await ctx.db.get('widgets/photos', data.photo)
+        if (photo === null) throw reject('not_found', 'This photo does not exist.')
+        const token = newShareToken()
+        // Full authority, because no client may write a link
+        await ctx.admin.db.create('widgets/share_links', {
+            token,
+            role: data.role,
+            is_active: true,
+            photo: photo.id,
+            created_by: ctx.user.id,
+        })
+        return { token }
+    }
+)
+
+// A visitor has no user, so each read and write below has full authority. The token of the link protects the data
+async function rowOf(db: ReadDb, token: string) {
+    const where = eq(links.token, token)
+    const [row] = await db.find('widgets/share_links', { where, limit: 1 })
+    return row ?? null
+}
+
+const findIn =
+    (db: ReadDb): FindShareLink =>
+    async token => {
+        const row = await rowOf(db, token)
+        if (row === null) return null
+        return {
+            token: row.token,
+            role: row.role,
+            isActive: row.is_active,
+            expiresAt: row.expires_at,
+            target: row.photo,
+        }
+    }
+
+/** Counts one download of the link. False when it has none left. The read and the write are in one transaction. */
+const countOne = (db: Db, token: string) =>
+    db.transaction(async tx => {
+        const row = await rowOf(tx, token)
+        // The link went away after its check. This one request gets 429, and the next one gets 404
+        if (row === null) return false
+        const counters = {
+            count: row.downloads,
+            dayCount: row.day_downloads,
+            day: row.download_day ?? '',
+        }
+        const next = countDownload(counters, DOWNLOAD_LIMITS, Date.now())
+        if (next === null) return false
+        await tx.update('widgets/share_links', row.id, {
+            downloads: next.count,
+            day_downloads: next.dayCount,
+            download_day: next.day,
+        })
+        return true
+    })
+
+/**
+ * Checks the link or the session, then the limit of requests, then runs the route. `check` throws for a wrong token. The
+ * key of the limit is the token of the checked link, so a wrong token gets no entry in `kv`, and a new session gets no
+ * new count.
+ */
+async function guarded<T extends { link: ShareLink }>(
+    db: Db,
+    rule: RateRule,
+    check: () => Promise<T>,
+    run: (checked: T) => Promise<Response>
+): Promise<Response> {
+    try {
+        const checked = await check()
+        const isAllowed = await allowRequest({ db, kv }, rule, checked.link.token)
+        if (!isAllowed) return tooManyRequests(rule.windowMs)
+        return await run(checked)
+    } catch (error) {
+        const refusal = shareRefusal(error)
+        if (refusal === null) throw error
+        return refusal
+    }
+}
+
+/** Null for a body that is not JSON, which zod then refuses. An error here would be a 500, and a line in the error log. */
+const bodyOf = (request: Request): Promise<unknown> => request.json().catch(() => null)
+
+const openArgs = z.object({ token: z.string(), visitorId: z.string().optional() })
+
+// POST, because the token of the link must not be in the URL
+routes.post(
+    '/share/open',
+    async (request, ctx) => {
+        const { db } = ctx.admin
+        const { data } = openArgs.safeParse(await bodyOf(request))
+        const check = async () => ({ link: await resolveShareLink(data?.token ?? '', findIn(db)) })
+        return guarded(db, SHARE_LIMITS.link, check, async ({ link }) => {
+            const photo = await db.get('widgets/photos', link.target)
+            if (photo === null) return notFound()
+            const session = await openShareSession({ tokens }, SCOPE, link, data?.visitorId)
+            return Response.json({ ...session, name: photo.title })
+        })
+    },
+    { public: true }
+)
+
+const titleArgs = z.object({ title: z.string().trim().min(1) })
+
+routes.post(
+    '/share/title',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const session = shareTokenOf(request) ?? ''
+        const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        return guarded(db, SHARE_LIMITS.link, check, async ({ role, link }) => {
+            if (!canEdit(role)) return new Response('Forbidden', { status: 403 })
+            const { data } = titleArgs.safeParse(await bodyOf(request))
+            if (!data) return new Response('Bad request', { status: 400 })
+            await db.update('widgets/photos', link.target, { title: data.title })
+            return new Response(null, { status: 204 })
+        })
+    },
+    { public: true }
+)
+
+routes.get(
+    '/share/file',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const session = shareTokenOf(request) ?? ''
+        const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        // The order: the session, the limit of requests, the count, the bytes
+        return guarded(db, SHARE_LIMITS.attachment, check, async ({ link }) => {
+            const photo = await db.get('widgets/photos', link.target)
+            if (photo === null) return notFound()
+            if (startsDownload(request) && !(await countOne(db, link.token))) {
+                return downloadLimitReached()
+            }
+            return sharedFileResponse({ files }, photo.image, { inline: true, request })
+        })
+    },
+    // Without `stream`, a download that takes more than 10 s is cut
+    { public: true, stream: true }
+)
+```
+
+| Old | New |
+|---|---|
+| `sharelink.ResolveLink` | `resolveShareLink`, with a function of the package that finds the row |
+| `sharelink.MintSession` | `openShareSession` |
+| `sharelink.VerifyAndResolve` | `checkShareSession` |
+| `sharelink.HTTPStatus` | `shareRefusal`: 401 `invalid_token`, 404 `link_not_found`, 410 `link_gone` |
+| `X-Share-Token` with the token of the link | `X-Share-Token` with the `sessionToken` of the session |
+| `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the bytes. At the limit: 429 `download_limit` of `downloadLimitReached()` |
+
+- **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the person who made the link. In `drive` and `boards` it is the owner of the record.
+- **When the person who made the link leaves,** the access that the person gave must not stay with nobody to close it. Today nothing runs at the delete of a user, because the row in `users` stays (G78), and the link stays open to its visitors. With G78, in `hooks.offboard`: at a transfer, set `created_by` to the heir. At a delete with no transfer, delete the link.
+- **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
+- **The order in a route:** the link or the session, the limit of requests, the count of downloads, the bytes. The check of a link is a check of its shape and one indexed read. The count is not in the transaction of `allowRequest`, and `files` does not work in a transaction.
+- **The key of the limit is the token of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count. A wrong token gets the refusal of the link and never writes to `kv`. No limit applies to wrong tokens, but a token of 64 random characters cannot be guessed, so the data is safe.
+- **All visitors of a link share its limits,** until G19 gives the address of the client: 60 requests for each minute for the openings and the changes together, and 600 for the files. In the old app, the limits are for one address.
+- **Each GET of the file counts as a download,** also one with a `Range`, because the answer is always the full file until G63. HEAD does not count. A download that is cut has counted too.
+- **Interim until G63: the app on Android refuses a shared file over 8 MB.** The answer has no ranges, and a large one ends the app there. The user sees "This file is too large to download on this device. Open it on a computer."
+- **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.
+- **The package that opens a session checks it.** Ferrobase signs a token for one package, so another package cannot check it.
+- **No token of a link in a URL of the API or in a log.** The address of the share page has it, and nothing else. The session token contains the token of the link, so the same rule applies to it.
+- **Make the token with `newShareToken()` in a function or a route.** A seed gets the same random values at each run, so each person knows the token that a seed makes. Never use such a link on a real server.
+- **A new token replaces the old one in the same row.** The old token must then find nothing: test it.
+- When a package keeps a deleted record (a trash), `findIn` gives null for it. In the example, the link goes with the photo.
+- For a link to a folder, the request can name a file in it. Prove that this record is below `link.target` before you use it.
+- `sharedFileResponse` takes the `name` of the record. Give it when a user can rename the record, with the extension.
+- An editor (`ShareMountSession`) also needs `mimeType` in the answer of `/share/open`.
+- `<img src>` and `<video src>` send no header, so they cannot use `/share/file`. How the share page shows such a file is open.
+- The share page has the address of its picture from the session. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
 
 ## Seed
 
@@ -2358,10 +2639,46 @@ return <Image url={url} cacheKey={photo.image} onError={renew} className="size-2
 ```
 
 - `url` is null while there is none that works. The hook asks for a new URL before the old one ends.
-- For a thumbnail, put `/thumb/<size>` before the `?` of the URL. The size is one of `thumbs` of the field.
+- For a thumbnail, use `thumbnailAddress(url, size)` of `@tinycld/core/shared/lib/thumbnail-address`. The size is one of `thumbs` of the field.
 - Never put the URL in the log, in a persisted store or in a record. Who has it can read the file.
 - When an image or a download fails, call `renew()`. It asks for one new URL, and then does nothing for a minute. The minute is that of the file: all the places that show it share it, also one that mounts later. Without this limit, a file that never loads asks without end, because each new URL fails too.
 - `expiresAt` is the time of the server, and the calculation uses the clock of the device. With a wrong clock, a URL can fail before its time. `renew()` repairs that.
+
+**The viewer, the download and the save**
+
+```ts
+import { downloadFile } from '@tinycld/core/client/file-viewer/download'
+import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
+
+const source: FilePreviewSource = {
+    fileId: photo.image,
+    displayName: photo.title,
+    mimeType: photo.type,
+    size: photo.size,
+    thumbnailSize: '200x200',
+    record: { collection: 'photos', id: photo.id },
+}
+await downloadFile(source)
+```
+
+| Old | New |
+|---|---|
+| `collectionId`, `recordId`, `fileName` of a source | `fileId`. For an action such as "Open": `record` |
+| `useAuthedFileURL(source)` | `useFileUrl(source.fileId)` |
+| `useAuthedThumbnailURL(source, size)` | `useThumbnailUrl(source)`, with the size in `thumbnailSize`. It gives null when the file has no picture: show an icon |
+| `triggerBlobDownload`, and a save of bytes | `saveFile({ bytes, fileName, mimeType })` of `@tinycld/core/client/lib/save-file`. There is no `uti`: the extension gives the type |
+| `getFileToken()`, and `?token=` in an address | Nothing. For a stored file: `downloadFile`, or `useFileUrl`. For a route of a package that took the file token (`drive`: `lib/item-file-url.ts`, `lib/save-to-drive.ts`): let the route save the last changes and answer with the `fileId`, call it with `useServerFetch()`, then give that `fileId` to `downloadFile`. For bytes that the route makes: `useServerFetch()`, then `saveFile` |
+| `cleanFilename` | Nothing: a download makes a safe name of each `displayName` |
+| `fileNameFromDisposition` of `lib/save-file` (`books` imports it) | The same function, of `@tinycld/core/shared/lib/file-naming`. It gives a safe name, or null |
+| `isImageFilename(name)` | `mimeFromFilename(name).startsWith('image/')`, of `@tinycld/core/shared/lib/file-naming`. For a stored file, use its type |
+| `unregisterPreviewAction` | Nothing: only a test of core called it. An action that is not always there has `isApplicable` |
+| `getFileIcon(category, neutralColor)` | `getFileIcon(category)`. `color` is a token for `useThemeColor` |
+
+- `downloadFile` and `downloadFromUrl` never reject. They show a failure themselves, so do not show one more. `saveFile` rejects, and the mutation of the caller shows the error.
+- For a file that a visitor sees, `url` is the address of the public route. Then nothing asks for a signed URL.
+- On native, a download goes to the disk in parts of 8 MB, and then the share sheet opens. A route that does not know `Range` sends the full file. Then a fast network can put all of it in the memory of the app on iOS, and Android refuses a file over 8 MB.
+- On web, the browser takes the name in the answer of the server, which is the name at the upload, and not `displayName`. The bytes of `saveFile` have no answer, so they keep their name.
+- `registerPreview`, `registerShareEditor` and `registerPreviewAction` are for the top of a client module of a package. When two packages give the same type, the last one wins.
 
 **What the file storage lane must measure and test**
 
@@ -2532,7 +2849,7 @@ onCommit={text => {
 }}
 ```
 
-- **Clear the draft** in `onCommit`, before the save, and in `onCancel`, as above. A cancel does not call `onRelease`, so without `onCancel` the text that the user dropped shows again. Call `dropSurfaceDraft(surfaceId)` only when the record is deleted, and never in `onCommit`: it also removes a text whose save still runs, and a refused text then does not come back. A sign-out drops each draft and each text that is not saved.
+- **Clear the draft** in `onCommit`, before the save, and in `onCancel`, as above. A cancel does not call `onRelease`, so without `onCancel` the text that the user dropped shows again. Call `dropSurfaceDraft(surfaceId)` only when the record is deleted, and never in `onCommit`: it also removes a text whose save still runs, and a refused text then does not come back. An open edit of that surface saves nothing at its end. A sign-out drops each draft and each text that is not saved, also the copies on the device.
 - **Escape** drops what the user typed in this edit. A text that the server refused before stays for the next edit. The open list of a trigger closes first, and so does a dialog around the editor. Return true from `editorOptions.onEscape` to keep the edit open.
 - **The toolbar must not move the text.** When the text moves at the start of the edit, the caret does not go where the user pressed. Put the toolbar below the text, or use `renderHeader` of `useLazyEditor` with a row that has the same height in both states. Give the read view the font size and the line height of the editor: `editorScaleFor`.
 - **`accessibilityLabel`** names the editor and the button that starts the edit.
@@ -2543,6 +2860,18 @@ onCommit={text => {
 | `onCommit` that returns nothing | It returns the promise of `mutateAsync` |
 | `useWarmEditor`, `useEditorSingleton`, `EditorSingletonProvider` | `LazyEditor` or `useLazyEditor`. The root of the app has the provider |
 | The role `button` on the read view | The button `Edit: <name>` beside the text |
+| `header`, `body` and `handle` of `useLazyEditor` | The same, and `draftNotice` for the place below `body` |
+
+**A text that is not saved** comes back after a reload of the page and after a new start of the app. The surface does this itself:
+
+- The device gets a copy 1 s after the last change, 5 s after the first one at the latest, and when the user leaves the page or the app. The copy goes away when the server took the save, when the user cancels, and at a sign-out. After 30 days it goes too.
+- **A record** shows its saved text and, below it, the row "You have text that is not saved." with "Continue" and "Discard". When the saved text changed in the meantime, the row says that, and it stays in the edit with "Use the saved text". `LazyEditor` shows the row. **A caller of `useLazyEditor` must show it:** it is `draftNotice`, and its place is below `body`.
+- **A reply** gets its last text back from `useDraft`, with no row. A row shows for an older version (see below) and for two other texts: a message whose answer did not come ("You have a message that was perhaps not sent."), and a text that Markdown cannot hold. So a reply box needs `draftNotice` too. When the box has a newer text, the message comes back after that text is sent.
+- **When the device does not take the last text,** because it is too long or the storage is full, the older copy stays and gets a mark. The row then says "You have an older version of text that is not saved." with "Continue" and "Discard", also in a reply box and in a surface that is open from the start. In an open surface, "Discard" is a cancel, so it calls `onCancel`. Until the user selects "Continue", types or saves, the surface does not save the older version, also not with `commitOnDisplace`: a leave puts it back with its mark. The next copy that the device takes has no mark. The mark needs no more space, so a full `localStorage` takes it. When the storage takes nothing at all, for example because the disk of a phone is full, the older copy stays with no mark, and it looks like the last text.
+- **The copy belongs to `surfaceId`.** So the id must be the same after a reload. An id from `useId` or `newId()` never finds its text again.
+- A save that the page did not see the end of counts as not saved. A message can then go out two times, if the user sends it again.
+- A shared document (`collab`) has no copy, because the server has each character. A text whose HTML has more than 200 K characters gets no new copy. A copy also has the Markdown and the saved text, so it can be some times longer. All copies of a user on one server together have 2 M characters, all parts counted: the oldest go first. During an impersonation there are none.
+- A test finds the row and its buttons with `editor-draft`, `editor-draft-continue`, `editor-draft-discard` and `editor-draft-use-saved`.
 
 **On native**, the editor is a web view that moves from surface to surface. The code of a surface is the same.
 
@@ -2576,8 +2905,6 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - Read the Markdown with `getEditorMarkdown(editor)` of the same module, and not with `editor.getMarkdown()`: that one changes some texts.
 - An image does not keep a link or a mark around it: `[![a](/b)](/c)` and `**![a](/b)**` load as an image only, and the next save writes `![a](/b)`. The image of core does the same.
 
-**Not there yet:** on the web, a reload of the page drops an open edit.
-
 ## Date and number fields
 
 | Old | New |
@@ -2590,6 +2917,8 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 | `formatTimeAgo(iso, new Date())` | `formatTimeAgo(row.sent_at, Date.now())`. The second value can be left out |
 
 - A date is a number: milliseconds since 1970 UTC. For a day with no time, use a `text` field with `YYYY-MM-DD`.
+- **`NumberInput` keeps each typed text.** A text that is no number, such as `1,2,3`, stays in the field as a text, and a number outside `min` and `max` comes too. So the zod schema of the form must refuse both, with a text for the user: `z.number('Enter a number').min(0, 'Enter 0 or more')`. In the old app, the input dropped a wrong key, and the user could save another number. With `onChangeText` (`books`: `AdjustmentLineCells.tsx`), the caller must refuse a text that is no number and give `error`.
+- A component of a form host (`BuiltinFieldProps`) gets `isInvalid` and `errorId`. Put them on its input for a screen reader: `{...invalidA11y(isInvalid ?? false, errorId)}`, of `@tinycld/core/client/lib/a11y-state`.
 - An empty optional field is null, not `''` or `0`.
 - For a field that `docs/v1/schema-inventory.md` marks `(check)`, read what writes it, then choose `int` or `real`.
 - `min`, `max` and `pattern` have no replacement in the schema. Put them in the zod schema of the form. `required` refuses null, but takes an empty text. To refuse an empty text, use `ne(row.title, '')` in the rule.
@@ -2611,6 +2940,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Item | When, and by whom |
 |---|---|
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
+| `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/shared/lib/emoji/` | After G50 |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on web, with its e2e spec. Today it throws there, so no screen shows it on web | The PR that raises the pin to a commit with G79. See "Next pin raise" in `FERROBASE-GAPS.md` |
@@ -2622,11 +2952,10 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | An invite of a demo user sends no mail. Today it does. The places are the two calls with `sendMail: true`, in `packages/core/client/lib/members/use-invite-member.ts` and `packages/core/client/internal/components/members/use-invite-link.ts` | Lane 1a, after `isDemoUser` |
 | The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
-| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
+| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Only a text of the text editor comes back (see "Text editor"). Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
+| **Settings → Storage** loads all users and shows a row for each one, with no pages. Above 10,000 users the server refuses the query, and the list shows only an error. Owed: the server sorts and pages the list | Lane 1f, in its third part, before the lane ends |
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
-| The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It shows only to an owner or an admin (`isAdmin`): `CoreSettingsScreen id="storage"` does this check, so the content needs none. Use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
-| The total storage limit (old `core` / `org_storage_limit_bytes`) is a server setting that the operator sets, not a row of `settings` (owner decision). A `settings` row has no delete (owner decision). | Lane 1f, with `quota` |
 | The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |
 | Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build. `tests/e2e/source-maps.spec.ts` shows that the maps of a build are right | Before the switch, with the release work |

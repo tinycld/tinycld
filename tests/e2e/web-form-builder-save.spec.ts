@@ -56,7 +56,7 @@ for (const refusal of REFUSALS) {
     }) => {
         const { writes } = await dirtyForm(page)
         await saveAndLeave(page)
-        await writes.refuse(refusal.code, refusal.field)
+        await writes.refuse({ code: refusal.code, field: refusal.field })
         await expect(notices(page)).toContainText('Something went wrong in the form you left')
         await expect(notices(page)).toContainText(refusal.text)
         await expect(page.getByTestId('toast-variant-error')).toHaveCount(1)
@@ -66,7 +66,7 @@ for (const refusal of REFUSALS) {
 test('shows a refused save on its field, with no message outside the form', async ({ page }) => {
     const { writes } = await dirtyForm(page)
     await page.getByTestId('form-save').click()
-    await writes.refuse('rejected', 'definition.fields.0.label')
+    await writes.refuse({ code: 'rejected', field: 'definition.fields.0.label' })
     await expect(page.getByTestId('form-errors')).toContainText('Draft note')
     await expect(page.getByTestId('form-errors')).toContainText('text of the server')
     await expect(page.getByTestId('form-save')).toBeEnabled()

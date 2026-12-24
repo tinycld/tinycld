@@ -6,7 +6,7 @@ import {
 
 export const MAX_TAXONOMY_LABELS = 12
 /** The server does not start a classification with fewer: the model would have no choice. */
-const MIN_TAXONOMY_LABELS = 2
+export const MIN_TAXONOMY_LABELS = 2
 
 const taxonomyRowSchema = z.object({
     /** The id of the row in `core/classifier_labels`. A new row has a new id, so a new name does not change the row. */

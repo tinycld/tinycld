@@ -47,6 +47,8 @@ export interface StepPayload {
 export const STEP_JOB = 'automation-step'
 
 export const RULE_OFF = 'This rule was turned off before the run ended.'
+/** For a write that did not end in time. */
+export const TOO_SLOW = 'The server was too slow to run this rule. The rule did not cause this.'
 
 /** A job with many parts hands the rest to a new job after this time. The server stops a job at 10 s. */
 export const JOB_TIME = 5_000

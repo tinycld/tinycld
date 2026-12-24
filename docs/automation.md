@@ -323,8 +323,9 @@ its number there. The text for the person and the tests use the same number.
 personal rules that are on for one trigger. A save refuses one more with the
 code `too_many_rules`. The person must turn another rule off first. A rule that is
 off is not counted, and a rule of the organization has no such limit. The reason
-is that one job starts all the rules of a person for an event. With too many
-rules, this job would not end, and the persons after this one would get no runs.
+is that one transaction writes the runs of all the rules of a person for an
+event. It has 1 s for this. Only after a failure does the server write them in
+smaller parts.
 
 **Each of the two sends one time at most.** When the server stops during the
 send, nobody knows if the message left. So the run shows "The server stopped
@@ -364,6 +365,42 @@ This section describes the server on Ferrobase.
   person who switched this type off, who gets nothing.
 - A step that runs again sends no second notification. So this action has no
   limit for an hour.
+
+## An event that is slow
+
+This section describes the server on Ferrobase.
+
+One job starts the rules for an event. It has five attempts, in about 150 s.
+
+- **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next
+  job does the rest, and its size grows again when the writes are fast. The
+  rules and their actions keep their order.
+- **A slow record does not stop the others.** After a failure, each record of the
+  job gets a job of its own. This needs one record for which `accepts` and
+  `owners` work. If they fail for each record that the attempts ask for, these
+  records end. The other records of the job get one more job, one time only.
+- **The last attempt evaluates no rule.** It starts the rules that come next.
+  The rule at which the attempts ended gets an error in its history:
+  - "The server could not finish this rule in time." The evaluation of the rule
+    ended the attempts. This counts as a failure of the rule.
+  - "The server was too slow to run this rule. The rule did not cause this." The
+    write of the run ended the attempts. This does not count.
+
+  A rule that went off in this time gets no error, and the other rules go on.
+- **`accepts` and `owners` have 2 s for each call.** The number is `PACKAGE_TIME`
+  in `limits.ts`. A loop with no wait does not see this limit. The server ends
+  it after 1 s.
+- **An error of `accepts` or `owners` is no failure of a rule.** When all the
+  attempts end in one of them, the events of the job end. The rules get the error
+  "The server could not find out if this event is for this rule." It does not
+  count. Each rule gets it one time in an hour at most.
+  - A personal rule gets it only if `owners` works, and if its owner can read the
+    record. If `owners` fails, only the log says it.
+  - The owner and the admins of the organization get a notification of the type
+    `automation_disabled`. It comes one time in a day at most for each trigger.
+    It names the package and the trigger, and no record.
+- **A run that no job can end gets an error after 30 days.** A job of each day
+  does this. It does not count.
 
 ## A rule that goes off
 

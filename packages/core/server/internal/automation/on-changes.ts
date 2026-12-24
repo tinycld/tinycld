@@ -71,6 +71,8 @@ export interface DispatchPayload {
     depth: number
     /** The rule whose action made the change. It does not start itself. */
     sourceRule: string | null
+    /** The first job asked the package only for other changes, and it gave no answer. No third job comes. */
+    isSecond?: true
 }
 
 /** The rule that wrote a record, and the depth of its run. */
