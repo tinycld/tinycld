@@ -12,8 +12,8 @@ interface FileAddress {
 }
 
 /**
- * A player gives `played` when the file played for a minute before the failure: only that proves that the file works. A slow
- * server can need minutes to fail, and a broken film can load its length and then stand still.
+ * A player gives `played` when the file played for a minute, or to its end, before the failure: only that proves that the
+ * file works. A slow server can need minutes to fail, and a broken film can load its length and then stand still.
  */
 export type OnFail = (proof?: 'played') => void
 

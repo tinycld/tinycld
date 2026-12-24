@@ -13,13 +13,20 @@ interface Place {
 
 const PROOF_SECONDS = 60
 
-/** For `onFail` of `ViewerFile`: what the element played since its load, without the parts that the user jumped over. */
-export function proofOf({ played }: HTMLMediaElement): 'played' | undefined {
+/** The last picture or sound can start a little before the end that the file tells. */
+const FULL = 0.99
+
+/**
+ * For `onFail` of `ViewerFile`: `played` after a minute, or after all of a shorter file. It counts what the element played
+ * since its load, without the parts that the user jumped over.
+ */
+export function proofOf({ played, duration }: HTMLMediaElement): 'played' | undefined {
     let seconds = 0
     for (let index = 0; index < played.length; index++) {
         seconds += played.end(index) - played.start(index)
     }
-    return seconds >= PROOF_SECONDS ? 'played' : undefined
+    const isFull = seconds > 0 && seconds >= duration * FULL
+    return isFull || seconds >= PROOF_SECONDS ? 'played' : undefined
 }
 
 /**
