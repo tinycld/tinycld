@@ -9,7 +9,9 @@ import type { FormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import type { FormRow } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useForm } from '@tinycld/core/client/ui/form'
+import { plainNumber } from '@tinycld/core/client/ui/form/number-input-text'
 import {
+    catalogFieldFor,
     coerceLiteral,
     type DraftDefinition,
     kindOf,
@@ -159,12 +161,31 @@ export function dateIssues(def: FormDefinition, host: FormHostDef): DefinitionIs
     return issues
 }
 
+/**
+ * A number condition whose text is no clear number: its input shows the text, so a save without it would not be what the
+ * person sees. An empty value stays allowed, as the server has it. A stored text such as "12.5" compares as the number.
+ */
+export function numberIssues(def: FormDefinition, host: FormHostDef): DefinitionIssue[] {
+    const isWrong = (value: unknown) =>
+        typeof value === 'string' &&
+        value !== '' &&
+        plainNumber(value, { allowDecimal: true }) === null
+    return def.rules.flatMap((rule, ri) =>
+        rule.when.flatMap((c, ci) =>
+            catalogFieldFor(def, host, c.field)?.type === 'number' && isWrong(c.value)
+                ? [{ path: ['rules', ri, 'when', ci, 'value'], message: 'Enter a number' }]
+                : []
+        )
+    )
+}
+
 /** The definition with every check the server makes, including the host's. */
 function editorSchema(host: FormHostDef) {
     return definitionSchema.superRefine((def, ctx) => {
         const issues = [
             ...defaultIssues(def, host),
             ...dateIssues(def, host),
+            ...numberIssues(def, host),
             ...validateDefinitionForHost(def, host),
         ]
         for (const issue of issues)
