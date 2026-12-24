@@ -4,6 +4,8 @@ import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/l
 import { type Toast as ToastType, useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
+import { OverlayPortal } from '@tinycld/core/client/ui/overlay'
+import { useIsPageCovered } from '@tinycld/core/client/ui/overlay/front-layer'
 import { useSurfaceShadow } from '@tinycld/core/client/ui/overlay/surface-shadow'
 import { useInertExempt } from '@tinycld/core/client/ui/overlay/use-inert-exempt'
 import { AlertTriangle, CheckCircle, Info, X, XCircle } from 'lucide-react-native'
@@ -38,7 +40,7 @@ function useToastPlacement(): { edge: ToastEdge; style: ViewStyle } {
     const breakpoint = useBreakpoint()
 
     if (Platform.OS !== 'web') {
-        // Toasts sit at the app root, above every layout that insets its own
+        // Toasts sit in a host at the app root, above every layout that insets its own
         // content, so they must clear the sensor housing themselves — 8pt is
         // well inside a landscape inset. Same max()-not-add rule as
         // useSafeAreaPadding (these are `left`/`right` offsets rather than
@@ -74,22 +76,23 @@ export function ToastRenderer() {
     return (
         // Also with no toast: a screen reader says what comes into a live region that it already knows, and it can miss
         // a region that comes with its text in it.
-        <View
-            // The stack renders in place, not through an overlay host, so a
-            // modal layer's `inert` would otherwise swallow it — leaving
-            // Dismiss and Undo dead and the toast invisible to a screen
-            // reader at the moment it has something to say. A toast raised by
-            // a dialog's own save is exactly that case.
-            ref={inertExemptRef}
-            testID="toast-stack"
-            accessibilityLiveRegion="polite"
-            style={{ position: 'absolute', zIndex: 10000, gap: 8, ...placement.style }}
-            pointerEvents="box-none"
-        >
-            {toasts.map(toast => (
-                <ToastCard key={toast.id} toast={toast} edge={placement.edge} />
-            ))}
-        </View>
+        <OverlayPortal host="notices">
+            <View
+                // A modal layer's `inert` would otherwise swallow it — leaving
+                // Dismiss and Undo dead and the toast invisible to a screen
+                // reader at the moment it has something to say. A toast raised by
+                // a dialog's own save is exactly that case.
+                ref={inertExemptRef}
+                testID="toast-stack"
+                accessibilityLiveRegion="polite"
+                style={{ position: 'absolute', gap: 8, ...placement.style }}
+                pointerEvents="box-none"
+            >
+                {toasts.map(toast => (
+                    <ToastCard key={toast.id} toast={toast} edge={placement.edge} />
+                ))}
+            </View>
+        </OverlayPortal>
     )
 }
 
@@ -122,6 +125,7 @@ function useIosAnnouncement({ title, body }: ToastType) {
 
 function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
     useIosAnnouncement(toast)
+    const isPageCovered = useIsPageCovered()
     const isError = toast.variant === 'error'
     const removeToast = useToastStore(s => s.removeToast)
     const bgColor = useThemeColor('surface-secondary')
@@ -177,9 +181,11 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
         // strip — over the right-hand controls of any screen's header — for
         // its whole 4s life. Only the dismiss X and the action are targets;
         // a press anywhere else falls through to what the card is covering.
+        // Above a layer, that is its backdrop, and the press would close the
+        // layer: there the card takes it.
         <Animated.View
             testID="toast-card"
-            pointerEvents="box-none"
+            pointerEvents={isPageCovered ? 'auto' : 'box-none'}
             // The stack is a polite region, and an error does not wait
             accessibilityLiveRegion={isError ? 'assertive' : undefined}
             role={isError ? 'alert' : undefined}

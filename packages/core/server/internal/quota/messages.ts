@@ -9,3 +9,7 @@ export function limitExceeded(
     // 0 is a write to a full counter: the counter does not change, so there is no size to tell
     return requested === 0 ? text : `${text} but ${storageText(requested)} requested`
 }
+
+/** For the manager who invites, enables or gives a role: only a manager can do these. */
+export const noFreeSeat = (used: number, limit: number) =>
+    `No seat is free: ${used} of ${limit} are in use. To free a seat, disable or remove a person. A guest uses no seat.`

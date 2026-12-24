@@ -1,6 +1,6 @@
 import { InviteForm } from '@tinycld/core/client/components/members/InviteForm'
 import { InviteLinkPanel } from '@tinycld/core/client/components/members/InviteLinkPanel'
-import { useOnLeave } from '@tinycld/core/client/internal/lib/use-on-leave'
+import { WhenGone } from '@tinycld/core/client/internal/components/settings/WhenGone'
 import {
     type InviteMemberOptions,
     type NewInvite,
@@ -37,12 +37,6 @@ export function InviteDialog({ isOpen, onClose, ...options }: InviteDialogProps)
             </Dialog.Footer>
         </Dialog>
     )
-}
-
-/** In the content of a dialog: a sheet keeps its content until it is off the screen. */
-function WhenGone({ run }: { run: () => void }) {
-    useOnLeave(run)
-    return null
 }
 
 interface NewLinkDialogProps {

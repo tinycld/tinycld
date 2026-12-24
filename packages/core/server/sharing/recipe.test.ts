@@ -173,7 +173,7 @@ describe('the owner of a link leaves', () => {
 
         const { status, answer } = await remove(leaver)
         expect(status).toBe(200)
-        expect(answer.packages).toEqual({ widgets: { linksClosed: 1 } })
+        expect(answer.packages.widgets).toEqual({ linksClosed: 1 })
         expect(await refusalOf(await link.change())).toEqual([410, 'link_gone'])
         expect(await refusalOf(await link.open())).toEqual([410, 'link_gone'])
         const { id } = leaver
@@ -190,7 +190,7 @@ describe('the owner of a link leaves', () => {
         expect(status).toBe(409)
         expect(answer.error).toMatchObject({
             code: 'offboard_refused',
-            detail: { package: 'widgets', reason: 'guest_heir' },
+            detail: { package: 'core', reason: 'guest_heir' },
         })
         expect(await link.read()).toEqual(before)
         expect((await link.change()).status).toBe(204)

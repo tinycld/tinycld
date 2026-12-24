@@ -29,13 +29,13 @@ const MARKED = new Set<HTMLElement>()
 /**
  * Extra nodes that must stay interactive, beyond the overlay hosts.
  *
- * Some always-on-top surfaces render IN PLACE rather than through a host —
- * they are absolutely positioned siblings of the app, not portalled — so the
- * host paths alone do not protect them. A toast raised by a dialog's save is
+ * The notices (the messages, the notice of the connection) are in a host of
+ * their own that holds no modal surface, so the host paths of the modal
+ * layers do not protect them. A toast raised by a dialog's save is
  * the case that matters: inerting it leaves its Dismiss and Undo dead and
  * hides it from a screen reader, at exactly the moment it has something to
- * say. They register here instead of being moved, so their stacking is
- * untouched.
+ * say. A press on one of them is also no press outside a layer
+ * (`isInertExempt`, read by layer-stack.ts).
  *
  * A registered node must be a LEAF surface — the toast strip, the offline
  * overlay — never an ancestor of app content. A protected node's own subtree
@@ -73,6 +73,11 @@ export function exemptFromInert(node: HTMLElement | null | undefined): () => voi
         exemptEpoch += 1
         for (const listener of exemptListeners) listener()
     }
+}
+
+/** Whether `target` is in one of the registered nodes. */
+export function isInertExempt(target: Node | null): boolean {
+    return [...EXEMPT].some(node => node.contains(target))
 }
 
 /** Notified when the exempt set changes, so the gate can re-apply. */

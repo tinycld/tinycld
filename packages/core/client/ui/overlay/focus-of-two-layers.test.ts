@@ -60,19 +60,25 @@ const CASES = Object.keys(LOWER).flatMap(lower =>
 )
 
 describe.each(CASES)('a %s below a question as a %s %s', (lowerName, questionName, place) => {
-    /** Opens the two layers, and closes both in one commit. */
-    async function closeBoth({ isOpenerGone = false, onRestoreFocus }: CloseOptions) {
-        const root = (isLowerOpen: boolean, isQuestionOpen: boolean, hasOpener = true) => {
+    /** Opens the two layers, and closes both, by default in one commit. */
+    async function closeBoth({ isOpenerGone = false, onRestoreFocus, order }: CloseOptions) {
+        const root = (
+            isLowerOpen: boolean,
+            isQuestionOpen: boolean,
+            hasOpener = true,
+            hasContent = true
+        ) => {
             const question = h(
                 View,
                 { key: 'question' },
                 QUESTION[questionName]({ isOpen: isQuestionOpen, children: button('discard') })
             )
             const field = h('input', { id: 'field', key: 'field' })
+            const content = h(View, null, field, place === 'in it' ? question : null)
             const lower = LOWER[lowerName]({
                 isOpen: isLowerOpen,
                 onRestoreFocus,
-                children: h(View, null, field, place === 'in it' ? question : null),
+                children: hasContent ? content : null,
             })
             return page(
                 hasOpener ? button('opener') : null,
@@ -90,13 +96,35 @@ describe.each(CASES)('a %s below a question as a %s %s', (lowerName, questionNam
         await settle()
         focus('discard')
         expect(focused()).toBe('discard')
-        rerender(root(false, false, !isOpenerGone))
+        if (order) rerender(root(false, true, !isOpenerGone))
+        if (order === 'some frames later') await settle()
+        rerender(root(false, false, !isOpenerGone, order === undefined))
         await settle()
     }
     interface CloseOptions {
         isOpenerGone?: boolean
         onRestoreFocus?: () => void
+        /** The lower one closes first, and its content goes with the question this much later. */
+        order?: 'one commit later' | 'some frames later'
     }
+
+    // A drawer whose content reads a record that goes: the drawer closes, and the content is there until the next commit
+    describe.each([
+        'one commit later',
+        'some frames later',
+    ] as const)('when its content goes %s', order => {
+        it('gives the focus to the opener of the lower one', async () => {
+            await closeBoth({ order })
+            expect(focused()).toBe('opener')
+        })
+
+        it('leaves the focus to the owner of the lower one', async () => {
+            const onRestoreFocus = vi.fn(() => focus('other'))
+            await closeBoth({ order, onRestoreFocus })
+            expect(onRestoreFocus).toHaveBeenCalledOnce()
+            expect(focused()).toBe('other')
+        })
+    })
 
     it('gives the focus to the opener of the lower one', async () => {
         await closeBoth({})

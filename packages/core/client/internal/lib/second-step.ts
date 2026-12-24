@@ -1,5 +1,6 @@
 import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
 import { enrolStep, SignInError, signInStep } from '@tinycld/core/client/lib/auth'
+import { currentSession } from '@tinycld/core/client/lib/session'
 
 /**
  * The server waits some minutes for the step after the password. After that the password form comes back at once, and
@@ -9,7 +10,9 @@ async function withExpiryNotice<T>(step: Promise<T>): Promise<T> {
     try {
         return await step
     } catch (error) {
-        if (error instanceof SignInError && error.code === 'pending_expired') {
+        const isExpired = error instanceof SignInError && error.code === 'pending_expired'
+        // A late failure can come while the next sign-in is at work or done: the next sign-out would then show the notice
+        if (isExpired && currentSession()?.auth.state === 'signedOut') {
             useSignInNoticeStore.getState().setNotice(error.message)
         }
         throw error
