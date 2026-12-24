@@ -219,6 +219,35 @@ describe('the focus on close', () => {
         expect(document.activeElement).toBe(byId('opener'))
     })
 
+    // "Discard" closes the question and the sheet below it. On a phone both are sheets, which stay on the page while they
+    // slide out
+    it.each([
+        ['the question first', ['question', 'sheet'] as const],
+        ['the sheet first', ['sheet', 'question'] as const],
+    ])('goes to the opener of the sheet when its question closes both, %s', async (_, order) => {
+        const surfaces = { sheet: mountSurface(), question: mountSurface() }
+        surfaces.sheet.innerHTML = '<input id="field" />'
+        surfaces.question.innerHTML = '<button id="discard">Discard</button>'
+        type Name = keyof typeof surfaces
+        const { rerender } = renderHook(
+            ({ open }: { open: readonly Name[] }) => {
+                const layerOf = (name: Name) => ({
+                    isActive: open.includes(name),
+                    container: surfaces[name],
+                })
+                useLayerFocus(layerOf(order[0]))
+                useLayerFocus(layerOf(order[1]))
+            },
+            { initialProps: { open: ['sheet'] as readonly Name[] } }
+        )
+        expect(document.activeElement).toBe(byId('field'))
+        rerender({ open: ['sheet', 'question'] })
+        expect(document.activeElement).toBe(byId('discard'))
+        rerender({ open: [] })
+        await nextFrame()
+        expect(document.activeElement).toBe(byId('opener'))
+    })
+
     it('stays where the closing action put it', async () => {
         const { close } = openLayer()
         byId('elsewhere').focus()
