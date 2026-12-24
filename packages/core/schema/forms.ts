@@ -69,6 +69,8 @@ export const forms = {
             { fields: ['publication', 'client_id'], unique: true },
             { fields: ['form', 'created'] },
             { fields: ['publication', 'created'] },
+            // For the job of the retention days, which goes over the old rows by their ids
+            { fields: ['publication', 'id'] },
         ],
         rules: { read: isOwnerOrAdmin, delete: isOwnerOrAdmin },
     }),

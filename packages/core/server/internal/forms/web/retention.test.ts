@@ -278,6 +278,82 @@ describe('a row that a delete leaves', () => {
     })
 })
 
+describe('the notice for the administrators', () => {
+    let app: Awaited<ReturnType<typeof start>>
+
+    beforeAll(async () => {
+        app = await start()
+    })
+
+    afterAll(async () => {
+        await app?.stop()
+    })
+
+    /** The notices of one admin about the form. */
+    const notices = ({ id }: Form) =>
+        query(
+            app.forms.directory,
+            "SELECT title, body, path FROM core_notifications WHERE type = 'core.web_form.retention_failed' " +
+                'AND record_id = ? AND user = (SELECT user FROM core_notifications LIMIT 1)',
+            id
+        )
+
+    test('comes one time while a fault lasts, and again for a new fault', async () => {
+        const { forms, publish, now, count, night, rounds } = app
+        const form = await publish({ retention_days: 1 })
+        const oldRow = async () => {
+            const created = (await now()) - 2 * DAY
+            await forms.submissions(form, { client: 'heavy', count: 1, created })
+        }
+        await forms.heavy(true)
+        await oldRow()
+
+        // A passing error gets its rounds before anyone hears of it
+        await night()
+        expect(notices(form)).toEqual([])
+        await rounds()
+        expect(notices(form)).toEqual([
+            {
+                title: 'Old submissions of "Order" were not deleted',
+                body: expect.stringContaining('tries again each night'),
+                path: `/a/settings/forms/${form.id}`,
+            },
+        ])
+
+        await night()
+        await rounds()
+        expect(notices(form)).toHaveLength(1)
+
+        // The fault ends, and then there is a new one
+        await forms.heavy(false)
+        await night()
+        await rounds()
+        expect(count(form)).toBe(0)
+        await forms.heavy(true)
+        await forms.submissions(form, {
+            client: 'heavy2',
+            count: 1,
+            created: (await now()) - 2 * DAY,
+        })
+        await night()
+        await rounds()
+        expect(notices(form)).toHaveLength(2)
+        await forms.heavy(false)
+        await night()
+    })
+
+    test('comes at once for a row that is refused', async () => {
+        const { forms, publish, now, night } = app
+        const form = await publish({ retention_days: 1 })
+        const created = (await now()) - 2 * DAY
+        await forms.submissions(form, { client: 'stuck', count: 1, created })
+
+        await night()
+
+        expect(notices(form)).toHaveLength(1)
+    })
+})
+
 describe('a run that is cut', () => {
     let app: Awaited<ReturnType<typeof start>>
 
