@@ -16,6 +16,12 @@ interface AccountSectionProps {
     actions: Pick<MemberActions, 'canDisable' | 'canEnable'>
 }
 
+const activeText = (name: string) =>
+    `${name} is signed out at once and cannot sign in. The app passwords stop, and they do not come back. A reset link that was sent stops too. The data and the groups stay, and you can enable the account later.`
+
+const invitedText = (name: string) =>
+    `${name} cannot join. The invite link that was sent stops at once. The groups stay, and you can enable the account later: then make a new link and send it.`
+
 /** Disables and enables the account. */
 export function AccountSection({ member, actions }: AccountSectionProps) {
     const { setDisabled } = useMemberAccount(member.id)
@@ -55,7 +61,7 @@ export function AccountSection({ member, actions }: AccountSectionProps) {
                 // Also after a failure, which shows a message of its own
                 onConfirm={() => setDisabled.mutate(true, { onSettled: () => setIsAsking(false) })}
                 title="Disable the account"
-                message={`${name} is signed out at once and cannot sign in. The app passwords stop, and they do not come back. The data and the groups stay, and you can enable the account later.`}
+                message={member.state === 'invited' ? invitedText(name) : activeText(name)}
                 confirmLabel="Disable"
                 isDestructive
                 isSubmitting={setDisabled.isPending}

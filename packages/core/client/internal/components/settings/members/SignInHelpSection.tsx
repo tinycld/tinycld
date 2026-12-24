@@ -6,6 +6,7 @@ import {
 } from '@tinycld/core/client/internal/components/settings/members/MemberSection'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import type { MemberLink } from '@tinycld/core/client/internal/lib/members/member-steps'
+import { trustOf, useAccountLink } from '@tinycld/core/client/internal/lib/members/use-account-link'
 import {
     useMemberAccount,
     useResetLink,
@@ -20,7 +21,7 @@ import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import type { MemberActions } from '@tinycld/core/shared/internal/lib/member-actions'
 import { formatTime } from '@tinycld/core/shared/lib/format-utils'
 import { KeyRound, LogOut, Mail, ShieldOff } from 'lucide-react-native'
-import { type Ref, useRef, useState } from 'react'
+import { type Ref, useRef } from 'react'
 import { Text, View, type ViewInstance } from 'react-native'
 
 type HelpActions = Pick<MemberActions, 'canResetPassword' | 'canResetMfa' | 'canSignOut'>
@@ -30,20 +31,37 @@ interface SignInHelpSectionProps {
     actions: HelpActions
 }
 
-/** For a member who cannot sign in, or who lost a device. */
-export function SignInHelpSection({ member, actions }: SignInHelpSectionProps) {
+/** For a member who cannot sign in, or who lost a device. `onRetry` reads the state of two-step verification again. */
+export function SignInHelpSection({
+    member,
+    actions,
+    onRetry,
+}: SignInHelpSectionProps & { onRetry: () => void }) {
     const { canResetPassword, canResetMfa, canSignOut } = actions
     if (!canResetPassword && !canResetMfa && !canSignOut) return null
     return (
         <MemberSection title="Sign-in help">
-            <MfaStatus isEnrolled={member.mfaEnrolled} />
+            <MfaStatus isEnrolled={member.mfaEnrolled} onRetry={onRetry} />
             <SignInHelp member={member} actions={actions} />
         </MemberSection>
     )
 }
 
-function MfaStatus({ isEnrolled }: { isEnrolled: boolean | null }) {
-    if (isEnrolled === null) return null
+/** The actions of the section need an answer of the server, so a null here is a later read that failed. */
+function MfaStatus({ isEnrolled, onRetry }: { isEnrolled: boolean | null; onRetry: () => void }) {
+    const touchTarget = useTouchTarget()
+    if (isEnrolled === null) {
+        return (
+            <View testID="member-mfa-unknown" className="flex-row items-center gap-3">
+                <Text accessibilityRole="alert" className="min-w-0 flex-1 text-sm text-foreground">
+                    The state of two-step verification is not known now, because it did not load.
+                </Text>
+                <Button variant="outline" size="sm" className={touchTarget} onPress={onRetry}>
+                    <ButtonText>Try again</ButtonText>
+                </Button>
+            </View>
+        )
+    }
     return (
         <Text testID="member-mfa-status" className="text-sm text-muted-foreground">
             {`Two-step verification is ${isEnrolled ? 'on' : 'off'}.`}
@@ -55,13 +73,13 @@ type DialogKind = 'mail' | 'mfa' | 'sign-out'
 
 function SignInHelp({ member, actions }: SignInHelpSectionProps) {
     // The link is a secret: it lives only here, and it goes away with the drawer
-    const [link, setLink] = useState<MemberLink | null>(null)
+    const { link, isEnded, showLink, endLink } = useAccountLink(trustOf(member))
     const { withProof, dialog: proofDialog } = useReauth()
     const makeResetLink = useResetLink(member.id, withProof)
     const makeLink = useMutation({
         mutationKey: ['members', 'reset-link'],
         mutationFn: () => makeResetLink(null),
-        onSuccess: setLink,
+        onSuccess: showLink,
     })
     const { signOut } = useMemberAccount(member.id)
     const { dialog, open, close } = useDialogs<DialogKind, never>('mail')
@@ -91,19 +109,21 @@ function SignInHelp({ member, actions }: SignInHelpSectionProps) {
                 text={`Send this link only to ${name}. The person who opens it chooses a new password. Then each session ends, and the app passwords stop.`}
                 until={formatTime(link?.expiresAt ?? null)}
             />
+            <EndedLinkNote isVisible={isEnded} />
             <SignedOutNote isVisible={signOut.isSuccess} name={name} />
             <MailResetDialog
                 key={`mail-${dialog.id}`}
                 member={member}
                 isOpen={isOpen('mail')}
                 onClose={close}
-                onSent={setLink}
+                onSent={showLink}
             />
             <ResetMfaDialog
                 key={`mfa-${dialog.id}`}
                 member={member}
                 isOpen={isOpen('mfa')}
                 onClose={close}
+                onReset={endLink}
                 // The reset takes away the button that opened the dialog
                 onRestoreFocus={() => (mfaButton.current ?? mailButton.current)?.focus()}
             />
@@ -111,9 +131,11 @@ function SignInHelp({ member, actions }: SignInHelpSectionProps) {
                 isOpen={isOpen('sign-out')}
                 onClose={close}
                 // Also after a failure, which shows a message of its own
-                onConfirm={() => signOut.mutate(undefined, { onSettled: close })}
+                onConfirm={() =>
+                    signOut.mutate(undefined, { onSuccess: endLink, onSettled: close })
+                }
                 title="Sign out everywhere"
-                message={`${name} is signed out on each device at once. The password stays the same, and the app passwords still work.`}
+                message={`${name} is signed out on each device at once. A reset link that was sent stops. The password stays the same, and the app passwords still work.`}
                 confirmLabel="Sign out"
                 isDestructive
                 isSubmitting={signOut.isPending}
@@ -208,6 +230,17 @@ function DialogButton({ isVisible, buttonRef, testID, icon, label, onPress }: Di
     )
 }
 
+function EndedLinkNote({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <View testID="reset-link-ended" accessibilityLiveRegion="polite">
+            <SectionText>
+                The reset link does not work now. If it is necessary, make a new one.
+            </SectionText>
+        </View>
+    )
+}
+
 function SignedOutNote({ isVisible, name }: { isVisible: boolean; name: string }) {
     if (!isVisible) return null
     return (
@@ -248,10 +281,12 @@ function MailResetDialog({ member, isOpen, onClose, onSent }: MailResetDialogPro
 }
 
 interface ResetMfaDialogProps extends HelpDialogProps {
+    onReset: () => void
     onRestoreFocus: () => void
 }
 
-function ResetMfaDialog({ member, isOpen, onClose, onRestoreFocus }: ResetMfaDialogProps) {
+function ResetMfaDialog(props: ResetMfaDialogProps) {
+    const { member, isOpen, onClose, onReset, onRestoreFocus } = props
     const { withProof, dialog: proofDialog } = useReauth()
     const resetMfa = useResetMfa(member.id, withProof)
     const name = memberName(member)
@@ -260,9 +295,9 @@ function ResetMfaDialog({ member, isOpen, onClose, onRestoreFocus }: ResetMfaDia
             isOpen={isOpen}
             onClose={onClose}
             // Also after a failure, which shows a message of its own
-            onConfirm={() => resetMfa.mutate(undefined, { onSettled: onClose })}
+            onConfirm={() => resetMfa.mutate(undefined, { onSuccess: onReset, onSettled: onClose })}
             title="Reset two-step verification"
-            message={`First make sure that ${name} asked for this. It removes the authenticator app and the recovery codes, and signs this person out everywhere. The app passwords still work: only a new password stops them.`}
+            message={`First make sure that ${name} asked for this. It removes the authenticator app and the recovery codes, and signs this person out everywhere. A reset link that was sent stops. The app passwords still work: only a new password stops them.`}
             confirmLabel="Reset"
             isDestructive
             isSubmitting={resetMfa.isPending}

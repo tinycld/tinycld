@@ -8,6 +8,7 @@ import { MemberSection } from '@tinycld/core/client/internal/components/settings
 import { PackageAccessSection } from '@tinycld/core/client/internal/components/settings/members/PackageAccessSection'
 import { RoleSection } from '@tinycld/core/client/internal/components/settings/members/RoleSection'
 import { SignInHelpSection } from '@tinycld/core/client/internal/components/settings/members/SignInHelpSection'
+import { trustOf, useHasChanged } from '@tinycld/core/client/internal/lib/members/use-account-link'
 import { type Member, memberName } from '@tinycld/core/client/internal/lib/members/use-members'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
@@ -69,7 +70,7 @@ function OpenedMember({ member, actions, hasFailed, onRetry }: OpenedMemberProps
                     <InviteSection member={member} isVisible={actions?.canInviteAgain === true} />
                     <PackageAccessSection member={member} />
                     <MemberGroupsSection userId={member.id} />
-                    <MemberActionSections member={member} actions={actions} />
+                    <MemberActionSections member={member} actions={actions} onRetry={onRetry} />
                 </View>
             </DrawerBody>
         </DrawerContent>
@@ -91,13 +92,14 @@ function reasonOf(member: Member, actions: MemberActions | null): string | null 
 interface MemberActionSectionsProps {
     member: Member
     actions: MemberActions | null
+    onRetry: () => void
 }
 
-function MemberActionSections({ member, actions }: MemberActionSectionsProps) {
+function MemberActionSections({ member, actions, onRetry }: MemberActionSectionsProps) {
     if (actions === null) return null
     return (
         <>
-            <SignInHelpSection member={member} actions={actions} />
+            <SignInHelpSection member={member} actions={actions} onRetry={onRetry} />
             <AccountSection member={member} actions={actions} />
         </>
     )
@@ -161,11 +163,17 @@ function Email({ member: { name, email } }: { member: Member }) {
 }
 
 function InviteSection({ member, isVisible }: { member: Member; isVisible: boolean }) {
+    const trust = trustOf(member)
+    const isEnded = useHasChanged(trust)
     if (!isVisible) return null
     const { id, name, email } = member
     return (
         <MemberSection title="Invite">
-            <InviteLinkPanel person={{ id, name, email: email ?? '' }} />
+            <InviteLinkPanel
+                key={trust}
+                person={{ id, name, email: email ?? '' }}
+                isEnded={isEnded}
+            />
         </MemberSection>
     )
 }

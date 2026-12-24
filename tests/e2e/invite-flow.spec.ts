@@ -146,6 +146,76 @@ test('a new link stops the old one, and a withdrawn invite has no link', async (
     await expect(row(page, user)).toBeVisible()
 })
 
+test('a new role stops the invite, and the next link gives the new role', async ({
+    page,
+    browser,
+    server,
+}) => {
+    await login(page)
+    await openMembers(page)
+    const user = newInvitedUser('Moved')
+    await sendInvite(page, user)
+    await row(page, user).click()
+    await button(page, 'Make a new link').click()
+    await expect(page.getByTestId('invite-link-url')).toBeVisible()
+    const first = await shownInvitePath(page)
+
+    const member = page.getByTestId('role-option-member')
+    const guest = page.getByTestId('role-option-guest')
+    await expect(member).toBeChecked()
+    await guest.click()
+    const confirm = dialog(page, 'Change the role')
+    await expect(confirm).toContainText('The invite link that was sent stops at once.')
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(confirm).toHaveCount(0)
+    await expect(guest).toBeFocused()
+    await expect(member).toBeChecked()
+    expect(await shownInvitePath(page)).toBe(first)
+    await withLink(browser, `${server.url}${first}`, isValid)
+
+    await guest.click()
+    await confirm.getByRole('button', { name: /^Change role/ }).click()
+    await expect(guest).toBeChecked()
+    await expect(page.getByTestId('invite-link-url')).toHaveCount(0)
+    await expect(status(page)).toContainText('The link that was sent does not work now.')
+    await withLink(browser, `${server.url}${first}`, isEnded)
+
+    await button(page, 'Make a new link').click()
+    await expect(page.getByTestId('invite-link-url')).toBeVisible()
+    const second = await shownInvitePath(page)
+    await withLink(browser, `${server.url}${second}`, async invited => {
+        await acceptInvite(invited, user.name)
+        await expect(shellUser(invited)).toHaveText(user.email)
+    })
+    // The accept changes no field of the live row, so the state comes with the next open of the drawer
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await row(page, user).click()
+    await expect(page.getByTestId('invite-link-panel')).toHaveCount(0)
+    await expect(guest).toBeChecked()
+})
+
+test('a disable stops the invite, and the drawer asks for a new link after the enable', async ({
+    page,
+}) => {
+    await login(page)
+    await openMembers(page)
+    const user = newInvitedUser('Paused')
+    await sendInvite(page, user)
+    await row(page, user).click()
+    await page.getByTestId('member-disable').click()
+    const confirm = dialog(page, 'Disable the account')
+    await expect(confirm).toContainText('The invite link that was sent stops at once.')
+    await expect(confirm).toContainText('make a new link')
+    await expect(confirm).not.toContainText('app passwords')
+    await confirm.getByRole('button', { name: /^Disable/ }).click()
+    await page.getByTestId('member-enable').click()
+    await expect(page.getByTestId('member-disable')).toBeVisible()
+    await expect(status(page)).toContainText('The link that was sent does not work now.')
+    await button(page, 'Make a new link').click()
+    await expect(page.getByTestId('invite-link-url')).toBeVisible()
+})
+
 // The accept changes no field of the live row then: the link had no mail, and the name stays the same
 test('the drawer that opens knows that the person accepted', async ({ page, browser, server }) => {
     await login(page)

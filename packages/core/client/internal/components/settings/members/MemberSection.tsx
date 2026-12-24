@@ -13,6 +13,20 @@ export function MemberSection({ title, children }: { title: string; children: Re
     )
 }
 
+/** Why the choices of a section are off, for web too: a browser does not get the hint of a control. */
+export function UnavailableReason({ text, testID }: { text: string | undefined; testID: string }) {
+    if (text === undefined) return null
+    return (
+        <Text
+            testID={testID}
+            accessibilityLiveRegion="polite"
+            className="text-sm text-muted-foreground"
+        >
+            {text}
+        </Text>
+    )
+}
+
 export function SectionText({ children }: { children: string }) {
     return <Text className="text-sm text-muted-foreground">{children}</Text>
 }

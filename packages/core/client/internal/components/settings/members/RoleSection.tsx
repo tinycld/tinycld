@@ -1,12 +1,14 @@
 import {
     MemberSection,
     SectionText,
+    UnavailableReason,
 } from '@tinycld/core/client/internal/components/settings/members/MemberSection'
 import { useMemberAccount } from '@tinycld/core/client/internal/lib/members/use-member-account'
-import type { Member } from '@tinycld/core/client/internal/lib/members/use-members'
+import { type Member, memberName } from '@tinycld/core/client/internal/lib/members/use-members'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useServerActionState } from '@tinycld/core/client/lib/use-writes-available'
+import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import {
     isRole,
     ROLE_DESCRIPTIONS,
@@ -14,6 +16,7 @@ import {
     ROLE_ORDER,
     type Role,
 } from '@tinycld/core/shared/lib/roles'
+import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 
 interface RoleSectionProps {
@@ -27,7 +30,12 @@ interface RoleSectionProps {
 export function RoleSection({ member, roles, reason }: RoleSectionProps) {
     const { id, role } = member
     const { changeRole } = useMemberAccount(id)
-    const { isDisabled } = useServerActionState({ isDisabled: changeRole.isPending })
+    const { isDisabled, accessibilityHint } = useServerActionState({
+        isDisabled: changeRole.isPending,
+    })
+    // The role stays after the close: on a phone, the dialog still shows it while it slides out
+    const [asked, setAsked] = useState<{ role: Role; isOpen: boolean } | null>(null)
+    const close = () => setAsked(current => current && { ...current, isOpen: false })
     if (!isRole(role)) return null
     if (roles.length === 0) {
         return (
@@ -37,6 +45,11 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
             </MemberSection>
         )
     }
+    const choose = (option: Role) => {
+        // The server ends the open invite, so the person would have a link that does not work
+        if (member.state === 'invited') setAsked({ role: option, isOpen: true })
+        else changeRole.mutate(option)
+    }
     // The mark is on the role of the live row: it moves only when the server took the change
     const options = ROLE_ORDER.filter(other => other === role || roles.includes(other)).map(
         option => (
@@ -45,16 +58,47 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
                 role={option}
                 isChosen={option === role}
                 isDisabled={isDisabled}
-                onChoose={() => changeRole.mutate(option)}
+                hint={accessibilityHint}
+                onChoose={() => choose(option)}
             />
         )
     )
     return (
         <MemberSection title="Role">
+            <UnavailableReason text={accessibilityHint} testID="role-unavailable" />
             <View accessibilityRole="radiogroup" accessibilityLabel="Role" className="gap-1">
                 {options}
             </View>
+            <InvitedRoleDialog
+                name={memberName(member)}
+                role={asked?.role ?? role}
+                isOpen={asked?.isOpen === true}
+                isSubmitting={changeRole.isPending}
+                onClose={close}
+                // Also after a failure, which shows a message of its own
+                onConfirm={() => asked && changeRole.mutate(asked.role, { onSettled: close })}
+            />
         </MemberSection>
+    )
+}
+
+interface InvitedRoleDialogProps {
+    name: string
+    role: Role
+    isOpen: boolean
+    isSubmitting: boolean
+    onClose: () => void
+    onConfirm: () => void
+}
+
+function InvitedRoleDialog({ name, role, ...dialog }: InvitedRoleDialogProps) {
+    return (
+        <ConfirmDialog
+            {...dialog}
+            title="Change the role"
+            message={`The new role of ${name} is ${ROLE_LABELS[role]}. The invite link that was sent stops at once. After the change, make a new link and send it.`}
+            confirmLabel="Change role"
+        />
     )
 }
 
@@ -80,10 +124,12 @@ interface RoleOptionProps {
     role: Role
     isChosen: boolean
     isDisabled: boolean
+    /** Why a change is not possible now. */
+    hint: string | undefined
     onChoose: () => void
 }
 
-function RoleOption({ role, isChosen, isDisabled, onChoose }: RoleOptionProps) {
+function RoleOption({ role, isChosen, isDisabled, hint, onChoose }: RoleOptionProps) {
     const touchTarget = useTouchTarget()
     const choose = () => {
         if (!isChosen) onChoose()
@@ -93,10 +139,10 @@ function RoleOption({ role, isChosen, isDisabled, onChoose }: RoleOptionProps) {
             testID={`role-option-${role}`}
             {...choiceA11y('radio', isChosen, isDisabled)}
             accessibilityLabel={ROLE_LABELS[role]}
-            accessibilityHint={ROLE_DESCRIPTIONS[role]}
+            accessibilityHint={hint ?? ROLE_DESCRIPTIONS[role]}
             disabled={isDisabled}
             onPress={choose}
-            className={`flex-row items-start gap-3 rounded-lg border p-3 web:focus-visible:ring-2 web:focus-visible:ring-ring ${touchTarget} ${isChosen ? 'border-primary bg-surface' : 'border-border'}`}
+            className={`flex-row items-start gap-3 rounded-lg border p-3 web:focus-visible:ring-2 web:focus-visible:ring-ring ${touchTarget} ${isDisabled ? 'opacity-60' : ''} ${isChosen ? 'border-primary bg-surface' : 'border-border'}`}
         >
             <Dot isChosen={isChosen} />
             <View className="min-w-0 flex-1 gap-0.5">

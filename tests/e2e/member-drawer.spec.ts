@@ -3,7 +3,7 @@
 // The access to a package waits for a fixture package: `use-package-access.test.ts` has its data.
 import type { Browser, Page } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
-import { type NewMember, setPassword, userWithTotp } from './harness/accounts'
+import { addTotp, type NewMember, setPassword } from './harness/accounts'
 import { reactStatesWith, readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
 import {
@@ -220,17 +220,28 @@ test('the reset of two-step verification signs the member out, and the next sign
     page,
     browser,
     server,
+    newMember,
 }) => {
-    const account = await userWithTotp(server)
+    const account = await newMember()
+    // This page keeps its session when the second factor comes
+    const signedIn = await openAs(browser, account)
+    await addTotp(server, account)
     await login(page)
     await openMembers(page)
     await openMember(page, account.email)
     await expect(mfaStatus(page)).toHaveText('Two-step verification is on.')
+    await page.getByTestId('member-make-reset').click()
+    await expect(linkUrl(page)).toBeVisible()
     await page.getByTestId('member-mfa-reset').click()
     const confirm = dialog(page, 'Reset two-step verification')
     await expect(confirm).toContainText('app passwords')
+    await expect(confirm).toContainText('A reset link that was sent stops')
+    await expect(appShell(signedIn.page)).toBeVisible()
     await confirm.getByRole('button', { name: /^Reset/ }).click()
     await expect(confirm).toHaveCount(0)
+    await expect(signedIn.page.getByTestId('identifier')).toBeVisible()
+    await signedIn.close()
+    await expectEndedLink(page)
     await expect(mfaStatus(page)).toHaveText('Two-step verification is off.')
     await expect(page.getByTestId('member-mfa-reset')).toHaveCount(0)
     // The button that opened the dialog is gone
@@ -239,6 +250,112 @@ test('the reset of two-step verification signs the member out, and the next sign
     const member = await openAs(browser, account)
     await expect(shellUser(member.page)).toHaveText(account.email)
     await member.close()
+})
+
+async function expectEndedLink(page: Page) {
+    await expect(linkUrl(page)).toHaveCount(0)
+    await expect(page.getByTestId('reset-link-ended')).toContainText('does not work now')
+}
+
+/** The server gives three links in an hour for one address, and the invite of `newMember` is the first. */
+async function makeResetLink(page: Page) {
+    await page.getByTestId('member-make-reset').click()
+    await expect(linkUrl(page)).toBeVisible()
+    await expect(page.getByTestId('reset-link-ended')).toHaveCount(0)
+}
+
+test('a sign-out and a new role take the reset link off the screen', async ({
+    page,
+    newMember,
+}) => {
+    const account = await newMember()
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+
+    await makeResetLink(page)
+    await page.getByTestId('member-sign-out').click()
+    const signOut = dialog(page, 'Sign out everywhere')
+    await expect(signOut).toContainText('A reset link that was sent stops')
+    await signOut.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(linkUrl(page)).toBeVisible()
+    await page.getByTestId('member-sign-out').click()
+    await signOut.getByRole('button', { name: /^Sign out/ }).click()
+    await expectEndedLink(page)
+
+    await makeResetLink(page)
+    await role(page, 'guest').click()
+    await expect(role(page, 'guest')).toBeChecked()
+    await expectEndedLink(page)
+    // The first role does not bring the link back
+    await role(page, 'member').click()
+    await expect(role(page, 'member')).toBeChecked()
+    await expectEndedLink(page)
+})
+
+test('a reset link does not come back after a disable and an enable', async ({
+    page,
+    newMember,
+}) => {
+    const account = await newMember()
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    await makeResetLink(page)
+    await page.getByTestId('member-disable').click()
+    const disable = dialog(page, 'Disable the account')
+    await expect(disable).toContainText('A reset link that was sent stops')
+    await disable.getByRole('button', { name: /^Disable/ }).click()
+    await page.getByTestId('member-enable').click()
+    await expect(page.getByTestId('member-make-reset')).toBeVisible()
+    await expect(linkUrl(page)).toHaveCount(0)
+})
+
+test('a failed read never shows an old state of two-step verification', async ({
+    page,
+    newMember,
+}) => {
+    const { email } = await newMember()
+    let isRefused = false
+    await page.route('**/api/auth/admin/users?*', route =>
+        isRefused ? route.abort() : route.fallback()
+    )
+    await login(page)
+    await openMembers(page)
+    await openMember(page, email)
+    await expect(mfaStatus(page)).toHaveText('Two-step verification is off.')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    isRefused = true
+    await openMember(page, email)
+    const unknown = page.getByTestId('member-mfa-unknown')
+    await expect(unknown).toContainText('did not load')
+    await expect(mfaStatus(page)).toHaveCount(0)
+    isRefused = false
+    await unknown.getByRole('button', { name: 'Try again' }).click()
+    await expect(mfaStatus(page)).toHaveText('Two-step verification is off.')
+    await expect(unknown).toHaveCount(0)
+})
+
+test('without a network, the roles are off and the drawer says why', async ({
+    page,
+    context,
+    newMember,
+}) => {
+    const { email } = await newMember()
+    await login(page)
+    await openMembers(page)
+    await openMember(page, email)
+    const reason = page.getByTestId('role-unavailable')
+    await expect(role(page, 'guest')).toBeEnabled()
+    await expect(reason).toHaveCount(0)
+    await context.setOffline(true)
+    await expect(role(page, 'guest')).toBeDisabled()
+    await expect(role(page, 'guest')).toHaveCSS('opacity', '0.6')
+    await expect(reason).toContainText("You're offline")
+    await context.setOffline(false)
+    await expect(role(page, 'guest')).toBeEnabled()
+    await expect(reason).toHaveCount(0)
 })
 
 test('a sign-out everywhere ends the open page of the member', async ({

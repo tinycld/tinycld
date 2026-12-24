@@ -18,10 +18,12 @@ interface InviteLinkPanelProps {
     person: InvitedPerson
     /** The link that the server just gave (`onInvited` of `useInviteMember`). Without it, the user can make a new one. */
     link?: MemberLink
+    /** A change of the account ended the link that was sent. Give the panel another `key` then. */
+    isEnded?: boolean
 }
 
 /** The link of an open invite, and the actions on the invite. Give it the id of the person as its `key`. */
-export function InviteLinkPanel({ person, link: first }: InviteLinkPanelProps) {
+export function InviteLinkPanel({ person, link: first, isEnded = false }: InviteLinkPanelProps) {
     const { link, isWithdrawn, showLink, makeLink, withdraw } = useInviteLink(person.id, first)
     const mailLink = useMailInviteLink(person.id)
     const { dialog, open, close } = useDialogs<'mail' | 'withdraw', never>('mail')
@@ -29,7 +31,12 @@ export function InviteLinkPanel({ person, link: first }: InviteLinkPanelProps) {
     const name = person.name || person.email
     return (
         <View testID="invite-link-panel" className="gap-4">
-            <NoLink name={name} isWithdrawn={isWithdrawn} isVisible={link === null} />
+            <NoLink
+                name={name}
+                isWithdrawn={isWithdrawn}
+                isEnded={isEnded}
+                isVisible={link === null}
+            />
             <MemberLinkBox
                 key={link?.expiresAt}
                 link={link}
@@ -74,21 +81,29 @@ export function InviteLinkPanel({ person, link: first }: InviteLinkPanelProps) {
 interface NoLinkProps {
     name: string
     isWithdrawn: boolean
+    isEnded: boolean
     isVisible: boolean
 }
 
-function NoLink({ name, isWithdrawn, isVisible }: NoLinkProps) {
+function noLinkText({ name, isWithdrawn, isEnded }: Omit<NoLinkProps, 'isVisible'>) {
+    if (isWithdrawn) {
+        return `The invite is withdrawn. The old link does not work. To invite ${name} again, make a new link.`
+    }
+    if (isEnded) {
+        return `The link that was sent does not work now. To invite ${name} again, make a new link.`
+    }
+    return `${name} did not join yet. The app shows a link only when it is new. To invite this person again, make a new link. An older link, if there is one, stops.`
+}
+
+function NoLink({ isVisible, ...props }: NoLinkProps) {
     if (!isVisible) return null
-    const text = isWithdrawn
-        ? `The invite is withdrawn. The old link does not work. To invite ${name} again, make a new link.`
-        : `${name} did not join yet. The app shows a link only when it is new. To invite this person again, make a new link. An older link, if there is one, stops.`
     return (
         <Text
             testID="invite-link-status"
             accessibilityLiveRegion="polite"
             className="text-sm text-foreground"
         >
-            {text}
+            {noLinkText(props)}
         </Text>
     )
 }

@@ -1,6 +1,7 @@
 import {
     MemberSection,
     SectionText,
+    UnavailableReason,
 } from '@tinycld/core/client/internal/components/settings/members/MemberSection'
 import {
     type AccessChoice,
@@ -58,13 +59,25 @@ function PackageLevels({ member, packages, isReady, isError }: PackageLevelsProp
     const rows = packages.map(entry => (
         <PackageRow key={entry.name} userId={member.id} entry={entry} />
     ))
-    return <View className="gap-4">{rows}</View>
+    return (
+        <View className="gap-4">
+            <AccessUnavailable />
+            {rows}
+        </View>
+    )
+}
+
+function AccessUnavailable() {
+    const { accessibilityHint } = useServerActionState()
+    return <UnavailableReason text={accessibilityHint} testID="package-access-unavailable" />
 }
 
 function PackageRow({ userId, entry }: { userId: string; entry: MemberPackage }) {
     const { name, label, choice, defaultLevel } = entry
     const setAccess = useSetPackageAccess(userId)
-    const { isDisabled } = useServerActionState({ isDisabled: setAccess.isPending })
+    const { isDisabled, accessibilityHint } = useServerActionState({
+        isDisabled: setAccess.isPending,
+    })
     const options = CHOICES.map(option => (
         <LevelOption
             key={option}
@@ -76,6 +89,7 @@ function PackageRow({ userId, entry }: { userId: string; entry: MemberPackage })
             }
             isChosen={option === choice}
             isDisabled={isDisabled}
+            hint={accessibilityHint}
             onChoose={() => setAccess.mutate({ pkg: name, choice: option })}
         />
     ))
@@ -98,10 +112,11 @@ interface LevelOptionProps {
     label: string
     isChosen: boolean
     isDisabled: boolean
+    hint: string | undefined
     onChoose: () => void
 }
 
-function LevelOption({ testID, label, isChosen, isDisabled, onChoose }: LevelOptionProps) {
+function LevelOption({ testID, label, isChosen, isDisabled, hint, onChoose }: LevelOptionProps) {
     const touchTarget = useTouchTarget()
     const choose = () => {
         if (!isChosen) onChoose()
@@ -111,9 +126,10 @@ function LevelOption({ testID, label, isChosen, isDisabled, onChoose }: LevelOpt
             testID={testID}
             {...choiceA11y('radio', isChosen, isDisabled)}
             accessibilityLabel={label}
+            accessibilityHint={hint}
             disabled={isDisabled}
             onPress={choose}
-            className={`items-center justify-center rounded-md border px-3 py-1.5 web:focus-visible:ring-2 web:focus-visible:ring-ring ${touchTarget} ${isChosen ? 'border-primary bg-primary' : 'border-border bg-background'}`}
+            className={`items-center justify-center rounded-md border px-3 py-1.5 web:focus-visible:ring-2 web:focus-visible:ring-ring ${touchTarget} ${isDisabled ? 'opacity-60' : ''} ${isChosen ? 'border-primary bg-primary' : 'border-border bg-background'}`}
         >
             <Text
                 className={`text-sm font-medium ${isChosen ? 'text-primary-foreground' : 'text-foreground'}`}
