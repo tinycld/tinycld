@@ -61,7 +61,9 @@ export async function* idParts(ask: AskIds, most = MOST_IDS, start = ''): AsyncG
     const { rows = 0, first = '', last = '' } = found.values
     if (rows === 0) return
     if (Number(rows) <= most) {
-        yield await idsOf(ask, [range])
+        const ids = await idsOf(ask, [range])
+        // The last rows can go away after the count, and the caller makes a range from the first and the last id
+        if (ids.length > 0) yield ids
         return
     }
     const shared = sharedStart(String(first), String(last))
