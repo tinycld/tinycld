@@ -1,6 +1,7 @@
 // What the list says about a rule. Pure functions.
 
 import { actionsOf, type Rule } from '@tinycld/core/client/internal/lib/automation/draft'
+import type { PackageGate } from '@tinycld/core/client/internal/lib/closed-packages'
 import type { CatalogResponse } from '@tinycld/core/shared/internal/lib/automation/api'
 import { parseRefSafe } from '@tinycld/core/shared/internal/lib/automation/helpers'
 
@@ -29,17 +30,27 @@ export function needsPackage(
     return missing === undefined ? null : parseRefSafe(missing).pkg || null
 }
 
+function closedCause(gates: ReadonlySet<PackageGate>): string | null {
+    // `loading` gives no text: the app does not know then if the package is closed
+    const isTurnedOff = gates.has('hidden')
+    if (!gates.has('terms')) return isTurnedOff ? 'An app of this rule is turned off.' : null
+    return isTurnedOff
+        ? 'An app of this rule is turned off, and the terms of another one are not accepted.'
+        : 'The terms of an app of this rule are not accepted.'
+}
+
 /**
- * Says if the rule runs, and its trigger or an action is from one of these closed packages. A rule that also needs a
- * package that the server does not have does not do all its work, so the list must not say that it still runs.
+ * What the list says about a rule that runs for a closed package, or null. A rule that also needs a package that the
+ * server does not have does not do all its work, so the list must not say that it still runs.
  */
-export function runsForClosed(
+export function closedAppText(
     rule: References & Pick<Rule, 'enabled'>,
     catalog: CatalogResponse,
-    closed: ReadonlySet<string>
-): boolean {
-    if (!rule.enabled || needsPackage(rule, catalog) !== null) return false
-    return refsOf(rule).some(ref => closed.has(parseRefSafe(ref).pkg))
+    gateOf: (name: string) => PackageGate
+): string | null {
+    if (!rule.enabled || needsPackage(rule, catalog) !== null) return null
+    const cause = closedCause(new Set(refsOf(rule).map(ref => gateOf(parseRefSafe(ref).pkg))))
+    return cause === null ? null : `${cause} The rule still runs.`
 }
 
 interface RuleOwner {

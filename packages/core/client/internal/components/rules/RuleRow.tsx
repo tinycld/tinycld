@@ -23,8 +23,8 @@ interface RuleRowProps {
     /** Whose rights the rule uses, when this is not clear from the list. */
     runsAs: string | null
     catalog: CatalogResponse
-    /** The rule runs, and the owner turned off an app that it uses. */
-    runsForClosedApp: boolean
+    /** That the rule runs also for an app that is closed. */
+    closedApp: string | null
     /** Without it, the row only shows the rule. */
     canEdit: boolean
     lastRun: LastRun | undefined
@@ -38,14 +38,14 @@ interface RuleRowProps {
 
 /** One rule of the list, in a row of a `SortableList` when `canEdit`. So it has no hook for data: see there. */
 export function RuleRow(props: RuleRowProps) {
-    const { rule, runsAs, catalog, runsForClosedApp, canEdit, lastRun, isLastRunLoading } = props
+    const { rule, runsAs, catalog, closedApp, canEdit, lastRun, isLastRunLoading } = props
     const isPhone = useBreakpoint() === 'mobile'
     const text = (
         <RuleText
             rule={rule}
             runsAs={runsAs}
             catalog={catalog}
-            runsForClosedApp={runsForClosedApp}
+            closedApp={closedApp}
             lastRun={lastRun}
             isLastRunLoading={isLastRunLoading}
         />
@@ -84,11 +84,11 @@ export function RuleRow(props: RuleRowProps) {
 
 type RuleTextProps = Pick<
     RuleRowProps,
-    'rule' | 'runsAs' | 'catalog' | 'runsForClosedApp' | 'lastRun' | 'isLastRunLoading'
+    'rule' | 'runsAs' | 'catalog' | 'closedApp' | 'lastRun' | 'isLastRunLoading'
 >
 
 function RuleText(props: RuleTextProps) {
-    const { rule, runsAs, catalog, runsForClosedApp, lastRun, isLastRunLoading } = props
+    const { rule, runsAs, catalog, closedApp, lastRun, isLastRunLoading } = props
     return (
         <View className="min-w-0 shrink grow gap-0.5">
             <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
@@ -101,7 +101,7 @@ function RuleText(props: RuleTextProps) {
             <Text className="text-sm text-muted-foreground" numberOfLines={2}>
                 {ruleSummary(rule, catalog)}
             </Text>
-            <ClosedAppLine isVisible={runsForClosedApp} />
+            <ClosedAppLine text={closedApp} />
             <RunsAsLine text={runsAs} />
             <LastRunLine
                 lastRun={lastRun}
@@ -112,14 +112,10 @@ function RuleText(props: RuleTextProps) {
     )
 }
 
-/** Else a person who turned the app off could think that its rules stopped too. */
-function ClosedAppLine({ isVisible }: { isVisible: boolean }) {
-    if (!isVisible) return null
-    return (
-        <Text className="text-xs text-muted-foreground">
-            An app of this rule is turned off. The rule still runs.
-        </Text>
-    )
+/** Else a person who does not see the app any more could think that its rules stopped too. */
+function ClosedAppLine({ text }: { text: string | null }) {
+    if (text === null) return null
+    return <Text className="text-xs text-muted-foreground">{text}</Text>
 }
 
 function RunsAsLine({ text }: { text: string | null }) {
