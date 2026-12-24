@@ -37,7 +37,7 @@ routes.get('/titles/:user', async (_request, { params, admin: { db } }) => {
 
 /** More than two pages of the job. */
 const MANY = 250
-/** The most operations of one batch. */
+/** How many notifications one request of this test makes. */
 const BATCH = 100
 
 let app: ScratchApp

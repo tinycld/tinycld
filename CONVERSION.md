@@ -2963,7 +2963,7 @@ hooks.offboard(async ({ user, to, db }) => {
 ```
 
 - `offboardAccount` deletes the rows of `core/org_pkg_access` and clears `metadata` of the row in `users`.
-- **A new relation to `users` in core** also needs its place in a list of `packages/core/server/internal/offboard/offboard.test.ts`: what goes, what moves, or what stays. The test fails until it is there. It also has the private tables of Ferrobase, so a new pin can change it.
+- **A new relation to `users` in core** also needs its place in a list of `packages/core/server/internal/offboard/offboard.test.ts`: what goes, what moves, or what stays. The test fails until it is there. The test looks in each column of each table for the id of the leaver, also in a text and in the private tables of Ferrobase, so a new pin can change the lists. It writes a row only for a relation to `users`: for another column that keeps the id of a user, make a row in the test.
 - The function takes only what it needs of the context, and gives counts. All the counts of core are in one object, so each name says its part: `orgRulesMoved`, not `moved`.
 - The function decides if `to` can own its rows. A member cannot own a rule of the organization, so `offboardRules` then does the same as with no new owner, and counts it in `orgRulesNotMoved`.
 - Use one `db.batch` for many rows. `_in` takes at most 100 values. 100 personal rules with a secret and 50 rules of the organization took about 0.1 s.

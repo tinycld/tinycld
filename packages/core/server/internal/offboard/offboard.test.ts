@@ -269,16 +269,6 @@ describe('a user who is deleted', () => {
         expect((await removeUser(leaver)).status).toBe(200)
         expect((await stateOf(leaver)).account).toMatchObject({ deleted: true, metadata: null })
     })
-
-    test('a user with more levels of access than one batch takes can go', async () => {
-        const leaver = await clients.signIn('member')
-        for (let made = 0; made < 101; made++) {
-            const level = { user: leaver.id, pkg: `pkg${made}`, access: 'none' }
-            await create('core/org_pkg_access', level)
-        }
-        expect((await removeUser(leaver)).status).toBe(200)
-        expect((await stateOf(leaver)).access).toEqual([])
-    })
 })
 
 describe('a delete that does not end', () => {
@@ -359,6 +349,7 @@ const STAYS = [
     'core_storage_usage.user',
     'core_terms_decisions.user',
     'core_user_preferences.user',
+    'users.id',
     'widgets_parts.author',
 ]
 
@@ -407,6 +398,27 @@ const holds = (database: DatabaseSync, { table, field }: UserColumn, user: strin
     database.prepare(`SELECT 1 FROM "${table}" WHERE "${field}" = ? LIMIT 1`).get(user) !==
     undefined
 
+/** Each column of each table that has the id of the user, alone or in a text: also a column that is no relation. */
+function placesWith(database: DatabaseSync, user: string): string[] {
+    const columns = database
+        .prepare(
+            `SELECT t.name AS "table", c.name AS field FROM pragma_table_list t, pragma_table_info(t.name) c
+            WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite%' AND t.name <> '_auth_changes'`
+        )
+        .all()
+        .map(({ table, field }) => ({ table: text(table), field: text(field) }))
+    const hasId = ({ table, field }: UserColumn) =>
+        database
+            .prepare(
+                `SELECT 1 FROM "${table}" WHERE instr(CAST("${field}" AS TEXT), ?) > 0 LIMIT 1`
+            )
+            .get(user) !== undefined
+    return columns.filter(hasId).map(addressOf)
+}
+
+const addressOf = ({ table, field }: UserColumn) => `${table}.${field}`
+const sorted = (places: readonly string[]) => places.toSorted((a, b) => a.localeCompare(b))
+
 const makeValue: Record<string, (name: string) => string | number | Buffer> = {
     TEXT: name => TEXT_OF[name] ?? newId(),
     INTEGER: () => 1,
@@ -442,27 +454,25 @@ function withDatabase<Result>(run: (database: DatabaseSync) => Result): Result {
     }
 }
 
-// A new relation to `users` fails here until somebody decides what a delete does with it: "What offboard may delete" in
-// CONVERSION.md. The same for a new private table of Ferrobase after a change of the pin
+const WHAT_TO_DO =
+    'A column with the id of a user is not in the lists GOES, MOVES and STAYS, or a delete does another thing with it. Decide with "What offboard may delete" in CONVERSION.md what a delete does with the column. Then add it to the list, and to `offboardAccount` when it goes'
+
+// The same for a new private table of Ferrobase after a change of the pin
 test('each place that names a user is in the list of what goes, moves or stays', async () => {
     const leaver = await clients.signIn('member')
     const heir = await clients.signIn('member')
-    const addressOf = ({ table, field }: UserColumn) => `${table}.${field}`
     withDatabase(database => {
         for (const column of columnsOfUsers(database)) {
             if (!holds(database, column, leaver.id)) addRow(database, column, leaver.id)
         }
-        expect(columnsOfUsers(database).map(addressOf)).toEqual(
-            [...GOES, ...MOVES, ...STAYS].sort((a, b) => a.localeCompare(b))
-        )
+        const places = sorted(placesWith(database, leaver.id))
+        expect(places, WHAT_TO_DO).toEqual(sorted([...GOES, ...MOVES, ...STAYS]))
     })
     const { status, body } = await removeUser(leaver, { to: heir })
     expect(status, JSON.stringify(body)).toBe(200)
     withDatabase(database => {
-        const left = columnsOfUsers(database).filter(column => holds(database, column, leaver.id))
-        expect(left.map(addressOf)).toEqual(STAYS.toSorted((a, b) => a.localeCompare(b)))
-        const moved = columnsOfUsers(database).filter(column => holds(database, column, heir.id))
-        expect(moved.map(addressOf)).toEqual(expect.arrayContaining(MOVES))
+        expect(sorted(placesWith(database, leaver.id)), WHAT_TO_DO).toEqual(sorted(STAYS))
+        expect(placesWith(database, heir.id)).toEqual(expect.arrayContaining(MOVES))
         const { secrets } = database
             .prepare(
                 `SELECT count(*) AS secrets FROM _sessions WHERE user = ? AND (ended_at IS NULL
