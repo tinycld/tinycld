@@ -540,6 +540,13 @@ async function changeUser(id: string, set: object) {
     expect(answer.ok, await answer.text()).toBe(true)
 }
 
+/** Changes a user whose client the test needs no more. */
+function changeAbsent({ id, connection }: SignedInClient, set: object) {
+    // To disable a user ends the session, which is an error of an open connection
+    connection.close()
+    return changeUser(id, set)
+}
+
 const OK = { ref: 'gadgets:stub', status: 'ok' }
 
 describe('an event', () => {
@@ -621,7 +628,8 @@ describe('an event', () => {
         expect(await runsOf(member, small)).toMatchObject([{ matched: false }])
     })
 
-    test('of 1,000 records in one write is not too much for the hook', async () => {
+    // A job takes 50 of them. `large-write.test.ts` has the limit of the hook
+    test('of 120 records in one write has one run for each, in more than one job', async () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member, {
             trigger_ref: 'widgets:part-added',
@@ -629,7 +637,7 @@ describe('an event', () => {
         })
         // Not labels: their audit log has the same limit of time, and permits only 200 records in one write
         await member.connection.write(
-            Array.from({ length: 1000 }, () => ({
+            Array.from({ length: 120 }, () => ({
                 op: 'insert' as const,
                 collection: 'widgets/parts',
                 row: { id: newId(), title: 'one of many', owner: member.id },
@@ -637,8 +645,8 @@ describe('an event', () => {
         )
         // Also when a transaction takes more than its 1 s, and its job runs again, no change may have two runs
         const runs = await runsOf(member, id)
-        expect(new Set(runs.map(run => run.record_id)).size).toBe(1000)
-        expect(runs).toHaveLength(1000)
+        expect(new Set(runs.map(run => run.record_id)).size).toBe(120)
+        expect(runs).toHaveLength(120)
     })
 
     test('an update starts a rule only when a watched field changed', async () => {
@@ -729,7 +737,7 @@ describe('the owner of a rule', () => {
     ])('who %s starts no rule of the organization', async (_what, set) => {
         const [admin, member] = [await clients.signIn('admin'), await clients.signIn('member')]
         const id = await makeRule(admin, { scope: 'org' })
-        await changeUser(admin.id, set)
+        await changeAbsent(admin, set)
         await addLabel(member)
         expect(await runsOf(boss, id)).toMatchObject([
             { matched: false, results: [], trigger_summary: {}, error: NOT_ADMIN },
@@ -789,7 +797,7 @@ describe('the owner of a rule', () => {
             scope,
             actions: [{ ...hold, params: { ...hold.params, text: 'then add' } }],
         })
-        await whileHeld(person, () => changeUser(person.id, set))
+        await whileHeld(person, () => changeAbsent(person, set))
         expect(await resultsOf(id)).toEqual([[{ ref: 'gadgets:stub', status: 'error', message }]])
         const labels = await probe({
             op: 'find',
@@ -1351,7 +1359,7 @@ describe('core:notify', () => {
         ])('sends nothing to an owner who %s', async (_what, role, scope, set) => {
             const person = await clients.signIn(role)
             const id = await makeRule(person, { ...HELD, scope })
-            await whileHeld(person, () => changeUser(person.id, set))
+            await whileHeld(person, () => changeAbsent(person, set))
             // The person cannot read the rows now
             const find = (collection: string, where: Row) =>
                 probe({ op: 'find', collection, where })

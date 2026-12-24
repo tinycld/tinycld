@@ -34,9 +34,13 @@ This document decides how a developer, a lane and a CI job put core and a set of
             core/            # part of the tinycld repo
             mail/            # clone of the mail repo, ignored by git here
         .ferrobase/          # seed snapshots of this directory, ignored by git
-    data/                    # the data directory of `ferrobase dev`
-    build/                   # the output of `ferrobase build`
+    tinycld-data/            # the data directory of `pnpm run dev`
+    tinycld-build/           # the web build of `check` and `e2e`
 ```
+
+#### Two worktrees below one directory
+
+A clone or a git worktree can stand beside another one. Each directory that the scripts write beside a clone starts with the name of the clone, so the two share none of them: `<name>-build`, `<name>-build-maps`, `<name>-build-alone`, `<name>-build-alone-maps`, `<name>-data` and `<name>-native-logs`. `scripts/out-dirs.mjs` is the one place that makes these paths. The clone lock is inside each clone. They do share `../ferrobase`: it has the binary and the client of one pin, so both must have the same `ferrobase-version.json`, and do not run `scripts/get-ferrobase.mjs` for another pin while the other one works. They also share port 8081 of a native debug binary. A command that you write by hand can use any path: give it a directory of its own clone.
 
 ### Make a lane
 
@@ -82,7 +86,7 @@ pnpm install
 ../ferrobase/ferrobase package check --app .
 ../ferrobase/ferrobase migrate check --app .
 pnpm exec tsc --noEmit
-../ferrobase/ferrobase build --app . --out ../build
+../ferrobase/ferrobase build --app . --out ../tinycld-build
 ```
 
 The first command that fails stops the script. The lane directory stays, and the message gives the `remove` command. Remove the lane, or correct the cause and run the remaining commands.
@@ -111,8 +115,8 @@ pnpm install
 
 | Task | Command (in `$L/tinycld`) |
 |---|---|
-| Dev server | `pnpm run dev --port 0 --seed`: `ferrobase dev` with `--app . --data ../data`, and its process id in `.ferrobase/dev.pid`, which the e2e run reads. It cannot start during a `check` or an e2e run of the same clone (the clone lock: `test-harness.md`, "Stub packages") |
-| Test server | `../ferrobase/ferrobase test-server --app . --prebuilt ../build` |
+| Dev server | `pnpm run dev --port 0 --seed`: `ferrobase dev` with `--app . --data ../tinycld-data` (the name of the clone, then `-data`), and its process id in `.ferrobase/dev.pid`, which the e2e run reads. It cannot start during a `check` or an e2e run of the same clone (the clone lock: `test-harness.md`, "Stub packages") |
+| Test server | `../ferrobase/ferrobase test-server --app . --prebuilt ../tinycld-build` |
 | Server tests | `FERROBASE_BIN="$PWD/../ferrobase/ferrobase" pnpm exec vitest run` |
 | Commit in a feature | `git -C packages/mail commit ...` |
 
