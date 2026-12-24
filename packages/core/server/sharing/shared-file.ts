@@ -38,12 +38,10 @@ interface SharedFileOptions {
 }
 
 /**
- * Answers a public route with a stored file. It checks no access: call `resolveShareLink` or `checkShareSession` first,
- * and take the id of the file from the shared record. With a link to a folder, the id of a record can come from the
- * request. Then the package must prove that this record is below `target`.
- *
- * An element such as `<video src>` or `<img>` cannot send the header of the session. How a page shows such a file is
- * open. A token in the URL is not the answer: a URL gets into logs and into the history of the browser.
+ * Answers a public route with a stored file. It checks no access: call `checkShareFile` first, which gives the file, and
+ * take `inline` from its `use`. An element such as `<video src>` or `<img>` cannot send the header of the session, so the
+ * address has a ticket of `signShareFiles`. No other token goes into a URL: a URL gets into logs and into the history of
+ * the browser.
  *
  * Register the route with `{ public: true, stream: true }`. The time limit of a call goes on until the last byte is out:
  * 10 s for a normal route, and 10 min for a route with `stream`. A longer download is cut. The answer has no length,
@@ -69,6 +67,8 @@ export async function sharedFileResponse(
             // A file that a browser opens as a page has no access to the app
             'Content-Security-Policy': 'sandbox',
             'Referrer-Policy': 'no-referrer',
+            // No page of another site can show the file with a copied address. The web app has the origin of its server
+            'Cross-Origin-Resource-Policy': 'same-origin',
         },
     })
 }
