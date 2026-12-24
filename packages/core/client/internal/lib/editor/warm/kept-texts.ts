@@ -23,7 +23,10 @@ export interface KeptText {
     text: string | null
     /** The end of the read. It never fails. */
     isRead: Promise<void>
-    /** For a text whose surface goes away: the end of the choice to save it or to put the one of before back. */
+    /**
+     * For a text whose surface goes away: the end of the choice to save it or to put the one of before back. It never
+     * fails.
+     */
     isLeft?: Promise<void>
     /** `busy`: a read or a save runs. `unsaved`: it failed, or nobody took the text. `done`: the text is safe. */
     state: 'busy' | 'unsaved' | 'done'

@@ -584,7 +584,10 @@ export function createEditorSession(
         const save = startSave(own, { isSent: false, isLast: true })
         own.draft?.stop()
         if (!save) return
-        save.kept.isLeft = saveOnLeave(save, reason)
+        // The next edit waits for it, so an error of the owner must not stop that one
+        save.kept.isLeft = saveOnLeave(save, reason).catch(error =>
+            log.error('core.editor.lazy.leave', error, { surfaceId })
+        )
         await save.kept.isLeft
     }
 

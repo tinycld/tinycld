@@ -694,6 +694,30 @@ describe('a last text that the device does not take', () => {
             expect(cancel).not.toHaveBeenCalled()
         })
 
+        test('it comes back also when the owner fails at the end of the edit', async () => {
+            const logged = vi.spyOn(log, 'error')
+            const error = new Error('of the owner')
+            const onCancel = () => {
+                throw error
+            }
+            const props = { startOpen: true, commitOnDisplace: true, onCancel }
+            const { rerender } = await olderNote(props)
+            const other = newProbe()
+            const first = surface({ surfaceId: 'note:a', probe, value: 'one', ...props })
+            const second = surface({ surfaceId: 'note:b', probe: other, value: 'two' })
+            await act(async () => rerender(page(first, second)))
+            await editorOf('note:a', 'one more')
+            await act(async () => other.handle?.edit())
+            await editorOf('note:b', 'two')
+            const place = { surfaceId: 'note:a' }
+            await eventually(() =>
+                expect(logged).toHaveBeenCalledWith('core.editor.lazy.leave', error, place)
+            )
+            await act(async () => probe.handle?.edit())
+            await editorOf('note:a', 'one more')
+            await eventually(() => expect(row()?.textContent).toContain(OLDER))
+        })
+
         test('Continue makes it a usual edit, which a leave saves', async () => {
             const save = vi.fn(async () => {})
             const { leave } = await olderNote({ commitOnDisplace: true, onCommit: save })
