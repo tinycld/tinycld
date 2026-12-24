@@ -2059,15 +2059,19 @@ const openArgs = z.object({ token: z.string(), visitorId: z.string().optional() 
 // POST, because the token of the link must not be in the URL
 routes.post(
     '/share/open',
-    async (request, ctx) => {
+    (request, ctx) => {
         const { db } = ctx.admin
-        const { data } = openArgs.safeParse(await bodyOf(request))
-        const check = async () => ({ link: await resolveShareLink(data?.token ?? '', findIn(db)) })
+        // The body is read here, after the limit of the network, so that a refused flood costs no parse
+        const check = async () => {
+            const { data } = openArgs.safeParse(await bodyOf(request))
+            const link = await resolveShareLink(data?.token ?? '', findIn(db))
+            return { link, visitorId: data?.visitorId }
+        }
         const server = { db, kv, client: ctx.client }
-        return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link }) => {
+        return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link, visitorId }) => {
             const photo = await db.get('widgets/photos', link.target)
             if (photo === null) return notFound()
-            const session = await openShareSession({ tokens }, SCOPE, link, data?.visitorId)
+            const session = await openShareSession({ tokens }, SCOPE, link, visitorId)
             return Response.json({ ...session, name: photo.title })
         })
     },
@@ -2130,6 +2134,8 @@ routes.get(
 - **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
 
 ```ts
+import { hooks, reject } from 'ferrobase:server'
+
 hooks.offboard(async ({ user, to, db }) => {
     // The read rule gives a guest no link, so nobody could close it
     if (to?.role === 'guest') throw reject('guest_heir', 'A guest cannot take the share links.')
@@ -2141,27 +2147,28 @@ hooks.offboard(async ({ user, to, db }) => {
 })
 ```
 
+  - `guest_heir` refuses the whole delete, with 409 `offboard_refused`, and nothing changes. This is so for each leaver, also for one with no link. The manager then chooses another new owner, or none.
   - An open session of a visitor goes on after a transfer. After a delete with no transfer, its next request gets 410 `link_gone`. The row stays, with its `created_by` and its `owner`.
   - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`.
   - One hook closes many links. On a busy development machine, 1,500 took 0.3 to 0.4 s, and 9,999 took 0.8 to 2.5 s. A transfer of 9,999 took 0.3 s. All writes wait for this time. The hooks of a delete have 5 s together: above it the delete fails, and no link changes.
   - `find` with no `limit` gives every row. It never gives a part: above 10,000 open links it throws `too_many_rows`, and then the delete fails with `offboard_failed`. The transfer has no such limit.
 
 - **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
-- **The order in a route:** the limit of the network, the link or the session, the limits of the link, the count of downloads, the bytes. `answerShareRequest` does the first three. The check of a link is a check of its shape and one indexed read. `files` does not work in a transaction.
+- **The order in a route:** the limit of the network, the link or the session, the limit of the network on this link, the count of downloads, the bytes. `answerShareRequest` does the first three. The check of a link is a check of its shape and one indexed read. `files` does not work in a transaction.
 - **The limits of one minute,** from `SHARE_LIMITS`. The network is one IPv4 address, or a /64 of IPv6 (`ctx.client.network`):
 
 | Limit | Openings and changes together (`link`) | Files (`attachment`) |
 |---|---|---|
 | One network, over all links of the package, before the check of the link | 120 | 1,200 |
 | One network on one link | 60 | 600 |
-| One link, over all networks | 600 | 6,000 |
 
-- The first limit stops a flood of wrong tokens, also of one that finds nothing. The second one is the reason that one visitor cannot lock out the others. The third one is against many networks. A request that the second one refuses takes nothing of the third one.
-- **People behind one address share the first two limits,** such as an office. The 61st opening or change of one link in a minute gets 429, no matter who sends it.
-- **With no known network** (`ctx.client` is null), only the limit of one visitor applies, and all visitors of the link share it. The server does not know the network when the request has no address. Behind a proxy that is not in `--trusted-proxy`, all visitors have the network of the proxy, and one of them can then lock out the others.
-- **Keep no address.** The network of a visitor is only in the keys of `kv.limit`, and the server deletes them after the window. Write it to no log and no row.
+- The first limit stops a flood of wrong tokens from one network, also of tokens that find nothing. The second one stops a flood on one link. No network takes anything of the limits of another one, so one visitor cannot lock out the others.
+- **What the limits do not stop:** many networks together can load the server. A link has no limit over all networks, because a few networks could then close it for each other visitor. One customer of a provider can have a /56, which is 256 networks.
+- **People behind one address share both limits,** such as an office. The 61st opening or change of one link in a minute gets 429, no matter who sends it.
+- **With no known network** (`ctx.client` is null), only the second limit applies, and all visitors of the link share it. The server does not know the network when the request has no address. Behind a proxy that is not in `--trusted-proxy`, all visitors have the network of the proxy, and one of them can then lock out the others.
+- **Keep no address.** Write the network of a visitor to no log and no row. It is only in the keys of `kv.limit`, and it stays there longer than the window: about an hour, and longer on a server with no writes. The server deletes ended windows at most one time an hour, and only before a write.
 - **The key has the token of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count.
-- **A code by email** has the limit `SHARE_LIMITS.code`, with the email as the key of `allowRequest`. Call it in a route that `answerShareRequest` runs with `SHARE_LIMITS.link`, so that the limits of the network and the link apply too.
+- **A code by email** has the limit `SHARE_LIMITS.code`, with the email as the key of `allowRequest`. Call it in a route that `answerShareRequest` runs with `SHARE_LIMITS.link`, so that the two limits of the network apply too.
 - **Each GET of the file counts as a download,** also one with a `Range`, because the answer is always the full file until G63. HEAD does not count. A download that is cut has counted too.
 - **Interim until G63: the app on Android refuses a shared file over 8 MB.** The answer has no ranges, and a large one ends the app there. The user sees "This file is too large to download on this device. Open it on a computer."
 - **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.

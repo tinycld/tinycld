@@ -5,14 +5,10 @@ import type { ShareLimits } from '@tinycld/core/server/sharing/request'
 
 const MINUTE = 60 * 1000
 
-/**
- * `perVisitor` is the limit of one network on one link. Its limit over all links is 2 times that, and the limit of one
- * link over all networks is 10 times that.
- */
+/** `perVisitor` is the limit of one network on one link. Its limit over all links is 2 times that. */
 const shareLimits = (name: string, perVisitor: number): ShareLimits => ({
     network: { name: `${name}-network`, limit: 2 * perVisitor, windowMs: MINUTE },
     visitor: { name, limit: perVisitor, windowMs: MINUTE },
-    link: { name: `${name}-all`, limit: 10 * perVisitor, windowMs: MINUTE },
 })
 
 /**

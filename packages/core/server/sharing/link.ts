@@ -17,6 +17,14 @@ export interface ShareLink {
     target: string
 }
 
+declare const checked: unique symbol
+
+/**
+ * A link that `resolveShareLink` found open. Only that function makes this type, so a route cannot run with a row that
+ * nobody checked. The mark is only in the type: the value has no such field.
+ */
+export type CheckedShareLink = ShareLink & { readonly [checked]: true }
+
 /** Finds the link of a token. It also gives null when the shared record is gone. */
 export type FindShareLink = (token: string) => Promise<ShareLink | null>
 
@@ -48,12 +56,16 @@ export async function resolveShareLink(
     token: string,
     find: FindShareLink,
     now = Date.now()
-): Promise<ShareLink> {
+): Promise<CheckedShareLink> {
     const link = TOKEN.test(token) ? await find(token) : null
     // A lookup that ignores the case, or that has a defect, must not open another link
     if (link?.token !== token) throw new ShareLinkError('link_not_found')
+    if (!isUsable(link, now)) throw new ShareLinkError('link_gone')
+    return link
+}
+
+function isUsable(link: ShareLink, now: number): link is CheckedShareLink {
     // `now < expiresAt`, and not its opposite: an end that is no number then closes the link
     const isOpen = link.expiresAt === null || now < link.expiresAt
-    if (link.isActive !== true || !isOpen) throw new ShareLinkError('link_gone')
-    return link
+    return link.isActive === true && isOpen
 }

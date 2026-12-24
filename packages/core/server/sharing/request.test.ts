@@ -5,7 +5,9 @@ import { join } from 'node:path'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import type { resolveShareLink, ShareLink } from '@tinycld/core/server/sharing/link'
 import type { answerShareRequest, ShareLimits } from '@tinycld/core/server/sharing/request'
+import type { ShareSession } from '@tinycld/core/server/sharing/session'
 import { afterAll, beforeAll, expect, expectTypeOf, test } from 'vitest'
 
 // `kv` and the network of a client are only in a server. The route is in the server code of core in a copy of the app: see
@@ -63,17 +65,11 @@ let made = 0
 const tokens = new Set<string>()
 
 /** Limits with counts of their own, and links that no other test has. */
-function setUp(max: { network: number; visitor: number; link: number }) {
+function setUp(max: { network: number; visitor: number }) {
     made += 1
-    const rule = (name: 'network' | 'visitor' | 'link') => ({
-        name: `${name}-${made}`,
-        limit: max[name],
-        windowMs,
-    })
     const limits: ShareLimits = {
-        network: rule('network'),
-        visitor: rule('visitor'),
-        link: rule('link'),
+        network: { name: `network-${made}`, limit: max.network, windowMs },
+        visitor: { name: `visitor-${made}`, limit: max.visitor, windowMs },
     }
     function request(address: string, start: string, isUnknown = false) {
         const token = `${start.replace('-', '')}${made}`.padEnd(64, 'x')
@@ -105,8 +101,15 @@ test('the types fit the server', () => {
     expectTypeOf<Server>().toExtend<Parameters<typeof answerShareRequest>[0]>()
 })
 
+test('`check` cannot give a link that nobody checked', () => {
+    type Checked = Awaited<ReturnType<Parameters<typeof answerShareRequest>[2]>>
+    expectTypeOf<{ link: ShareLink }>().not.toExtend<Checked>()
+    expectTypeOf<{ link: Awaited<ReturnType<typeof resolveShareLink>> }>().toExtend<Checked>()
+    expectTypeOf<ShareSession>().toExtend<Checked>()
+})
+
 test('one visitor who uses up the limit does not lock out the others', async () => {
-    const { send } = setUp({ network: 100, visitor: 2, link: 100 })
+    const { send } = setUp({ network: 100, visitor: 2 })
     expect(await send(A, 'open', 4)).toEqual([200, 200, 429, 429])
     expect(await send(B, 'open', 3)).toEqual([200, 200, 429])
     // The count is of the link and the network: this visitor can open another link
@@ -114,29 +117,25 @@ test('one visitor who uses up the limit does not lock out the others', async () 
 })
 
 test('a refusal has the code of a limit, and the time of the wait', async () => {
-    const { request, send } = setUp({ network: 100, visitor: 1, link: 100 })
+    const { request, send } = setUp({ network: 100, visitor: 1 })
     expect(await send(A)).toEqual([200])
     const response = await request(A, 'open')
     expect(response.headers.get('retry-after')).toBe('3600')
     expect(await response.json()).toMatchObject({ error: { code: 'too_many_requests' } })
 })
 
-test('many networks together reach the wide limit of the link', async () => {
-    const { send } = setUp({ network: 100, visitor: 2, link: 3 })
-    expect(await send(A, 'open', 2)).toEqual([200, 200])
-    expect(await send(B, 'open', 2)).toEqual([200, 429])
-    expect(await send('203.0.113.9')).toEqual([429])
-    expect(await send('203.0.113.9', 'open-other')).toEqual([200])
-})
-
-test('a visitor over the own limit takes nothing of the wide limit', async () => {
-    const { send } = setUp({ network: 100, visitor: 1, link: 2 })
-    expect(await send(A, 'open', 5)).toEqual([200, 429, 429, 429, 429])
-    expect(await send(B)).toEqual([200])
+test('eleven networks at their limit do not stop the twelfth', async () => {
+    const { send } = setUp({ network: 100, visitor: 2 })
+    // One /56 has them all, and one customer of a provider can have a /56
+    for (let network = 1; network <= 11; network++) {
+        const statuses = await send(`2001:db8:1:${network.toString(16)}::1`, 'open', 3)
+        expect(statuses, `network ${network}`).toEqual([200, 200, 429])
+    }
+    expect(await send('2001:db8:1:c::1', 'open', 2)).toEqual([200, 200])
 })
 
 test('a flood of wrong tokens stops before the check of the link, for this network only', async () => {
-    const { send } = setUp({ network: 3, visitor: 100, link: 100 })
+    const { send } = setUp({ network: 3, visitor: 100 })
     expect(await send(A, 'wrong', 2)).toEqual([404, 404])
     // The control: this token makes the check throw, so a 500 says that the check ran
     expect(await send(A, 'fails')).toEqual([500])
@@ -146,14 +145,14 @@ test('a flood of wrong tokens stops before the check of the link, for this netwo
 })
 
 test('the addresses of one IPv6 network share the counts, and another network does not', async () => {
-    const { send } = setUp({ network: 100, visitor: 2, link: 100 })
+    const { send } = setUp({ network: 100, visitor: 2 })
     expect(await send('2001:db8:1:2::1', 'open')).toEqual([200])
     expect(await send('2001:db8:1:2:ffff::9', 'open', 2)).toEqual([200, 429])
     expect(await send('2001:db8:1:3::1', 'open')).toEqual([200])
 })
 
 test('with no known network, all visitors share the limit of one visitor', async () => {
-    const { send } = setUp({ network: 1, visitor: 2, link: 100 })
+    const { send } = setUp({ network: 1, visitor: 2 })
     expect(await send(A, 'open', 2, true)).toEqual([200, 200])
     expect(await send(B, 'open', 1, true)).toEqual([429])
     // Not the count of a visitor with a network

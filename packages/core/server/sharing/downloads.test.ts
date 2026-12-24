@@ -15,19 +15,16 @@ const fresh: DownloadCounters = { count: 0, dayCount: 0, day: '' }
 test('a visitor has the limits of the old server, and each rule has a name of its own', () => {
     const minute = { windowMs: 60_000 }
     const { link, attachment, code } = SHARE_LIMITS
-    expect(link).toMatchObject({
-        network: { limit: 120, ...minute },
-        visitor: { limit: 60, ...minute },
-        link: { limit: 600, ...minute },
+    // No limit for one link over all networks: a few networks could then close it for each other visitor
+    expect(link).toEqual({
+        network: { name: 'share-link-network', limit: 120, ...minute },
+        visitor: { name: 'share-link', limit: 60, ...minute },
     })
-    expect(attachment).toMatchObject({
-        network: { limit: 1_200, ...minute },
-        visitor: { limit: 600, ...minute },
-        link: { limit: 6_000, ...minute },
+    expect(attachment).toEqual({
+        network: { name: 'share-attachment-network', limit: 1_200, ...minute },
+        visitor: { name: 'share-attachment', limit: 600, ...minute },
     })
-    expect(code).toMatchObject({ limit: 10, ...minute })
-    const rules = [...Object.values(link), ...Object.values(attachment), code]
-    expect(new Set(rules.map(({ name }) => name)).size).toBe(7)
+    expect(code).toEqual({ name: 'share-code', limit: 10, ...minute })
 })
 
 describe('`countDownload`', () => {
