@@ -13,10 +13,8 @@ import { activeUsers } from '@tinycld/core/server/internal/classifier/members'
 import type { ClassifyResult } from '@tinycld/core/server/internal/classifier/steps'
 
 export const LOST_JOB = 'classifier-lost-requests'
-/** Half of the time of a job: the last transaction must still come to its end. */
-const JOB_TIME_MS = 5_000
-/** Each record of a page has a transaction of its own. */
-const PAGE = 50
+/** The requests of one job, which has 10 s. Each record has a transaction of its own, and one of them can take 1 s. */
+const PAGE = 20
 
 export interface LostPayload {
     /** The requests up to this id are done. */
@@ -73,32 +71,20 @@ async function endPage(db: Db, rows: readonly Request[]) {
     return count
 }
 
-/** A job with more to do than fits in its time starts the next one, which goes on after `after`. */
+/** Ends one page. After a full one it starts the next job, which goes on after `after`. */
 export async function endLostRequests({ payload, db }: JobContext<LostPayload>): Promise<void> {
-    const end = Date.now() + JOB_TIME_MS
-    let { after } = payload
-    let count = 0
-    for (;;) {
-        const rows = await db.find('core/classifier_requests', {
-            where: {
-                created: { _lt: Date.now() - LONGEST_WAIT_MS },
-                ...(after && { id: { _gt: after } }),
-            },
-            orderBy: [{ field: 'id', direction: 'asc' }],
-            limit: PAGE,
-        })
-        count += await endPage(db, rows)
-        after = rows.at(-1)?.id
-        if (rows.length < PAGE || Date.now() >= end) {
-            if (count > 0) {
-                log.warn('classifier.lost', 'classifications had no end', { requests: count })
-            }
-            if (rows.length < PAGE) return
-            const next = { after } satisfies LostPayload
-            await db.transaction(() => jobs.enqueue(LOST_JOB, next), {
-                key: 'classifier-lost-next-job',
-            })
-            return
-        }
-    }
+    const { after } = payload
+    const rows = await db.find('core/classifier_requests', {
+        where: {
+            created: { _lt: Date.now() - LONGEST_WAIT_MS },
+            ...(after && { id: { _gt: after } }),
+        },
+        orderBy: [{ field: 'id', direction: 'asc' }],
+        limit: PAGE,
+    })
+    const count = await endPage(db, rows)
+    if (count > 0) log.warn('classifier.lost', 'classifications had no end', { requests: count })
+    if (rows.length < PAGE) return
+    const next = { after: rows.at(-1)?.id } satisfies LostPayload
+    await db.transaction(() => jobs.enqueue(LOST_JOB, next), { key: 'classifier-lost-next-job' })
 }
