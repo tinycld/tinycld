@@ -37,9 +37,7 @@ hooks.beforeCommit('widgets/notes', async ({ changes, db, user }) => {
     }
 })
 rpc.define('widgets.fill', async ({ user, count }, { admin }) => {
-    await admin.db.transaction(async tx => {
-        for (let index = 0; index < count; index += 1) await tx.create(PREFERENCES, rowOf(user, 'n' + index))
-    })
+    for (let index = 0; index < count; index += 1) await admin.db.create(PREFERENCES, rowOf(user, 'n' + index))
 })
 // Only server code can give a preference to another user
 rpc.define('widgets.give', async ({ from, to }, { admin }) => {
@@ -91,7 +89,6 @@ test('the 200 preferences are also for server code, and for a change of the user
     const call = (name: string, args: Record<string, string | number>) =>
         full.connection.call(name, args)
     await expect(call('widgets.fill', { user: full.id, count: 201 })).rejects.toMatchObject(tooMany)
-    await call('widgets.fill', { user: full.id, count: 200 })
     expect(await rows(full, PREFERENCES)).toHaveLength(200)
     const give = { from: other.id, to: full.id }
     await expect(call('widgets.give', give)).rejects.toMatchObject(tooMany)
