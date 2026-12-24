@@ -2969,6 +2969,26 @@ hooks.offboard(async ({ user, to, db }) => ({
 - **A `before` hook that keeps the owner of a row** sees the write of an offboard with `user` null, `authority` `full` and `origin` `hook`. The own write of a job has the origin `server`. A write of a `before` or `beforeCommit` hook looks the same as an offboard when no user made the first write. So also check the new owner, as `checkNewOwner` in `rules-guard.ts` does.
 - **Work that acts as a user can be at work during the delete.** `db.as(user)` does not look if the user is deleted. Read the user again in the transaction of the write, as `markedTransaction` in `marked-tx.ts` does.
 
+**The unread notifications of the leaver** (lane 1a). The hook of core also calls the function of lane 1e. It makes a job in the transaction of the delete: a stop of the server does not lose it, and a refusal or a dry run drops it. It gives no counts:
+
+```ts
+import { hooks } from 'ferrobase:server'
+import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
+
+hooks.offboard(async ({ user }) => {
+    await offboardNotifications({ user })
+})
+```
+
+Put the hook in `packages/core/server/internal/<area>/`, and import that area in `packages/core/server/index.ts`: a hook that this file does not reach never runs.
+
+In the same PR:
+
+- In `deleted-user.ts`, remove the `after` hook on `users` at the end, with its comment and the import of `hooks`.
+- In `deleted-user.test.ts`, remove `removeAfterHook`, the probe, and the call of `offboardNotifications` in `widgets`. If the call stays, the test is green when the hook of core forgets it. Keep the `hooks.offboard` of `widgets` with only its `reject`: core runs before `widgets`, by name, so the refusal still comes after the call. Correct the comment at the start of the test.
+
+With both hooks nothing breaks: the job has one key for each user, and a second run finds nothing. A feature package has nothing to do here.
+
 **The calls**
 
 | Who | Client | HTTP |
