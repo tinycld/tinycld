@@ -24,11 +24,10 @@ test('a deep link keeps its parameters through the sign-in', async ({ page }) =>
     await expect(page.getByTestId('settings-index')).toBeVisible()
 })
 
-// With no package in the navigation, the default page is the settings
+// The default package is the first one of the rail: in an e2e run, the fixture `shortcutstub`
 test('signing in at the root still lands on the default package', async ({ page }) => {
-    await login(page)
+    await login(page, { startAt: '/' })
 
-    await expect(appShell(page)).toBeVisible()
-    await expect(page).toHaveURL(/\/a\/.+/)
-    await expect(page).not.toHaveURL(/\/a\/?$/)
+    await expect(page.getByTestId('shortcutstub-landing')).toBeVisible()
+    await expect(page).toHaveURL(/\/shortcutstub$/)
 })
