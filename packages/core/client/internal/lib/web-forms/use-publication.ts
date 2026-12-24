@@ -16,7 +16,7 @@ import {
     publicationSchema,
 } from '@tinycld/core/shared/internal/lib/web-forms/publication-schema'
 import { One } from 'one'
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 const COPIED_MS = 2000
 
@@ -104,6 +104,14 @@ export function usePublication(formId: string, formName: string) {
         setSeen({ values: live, isChanged })
     }
     const forgetChange = () => setSeen(s => ({ ...s, isChanged: false }))
+    // The record as it is now, for the answer to a save, which comes after later renders
+    const liveRef = useRef(live)
+    useLayoutEffect(() => {
+        liveRef.current = live
+    })
+    // Drops each change of the user. `reset` also takes the `resetOptions`, which would keep the typed values as changes
+    // for all time: no later save of another person would show, and the next Save would write over it
+    const show = (values: PublicationValues) => form.reset(values, { keepDirtyValues: false })
     const regenerate = useMutation({
         mutationFn: function* (id: string) {
             // Empty asks the server for a new one
@@ -127,18 +135,21 @@ export function usePublication(formId: string, formName: string) {
         isDirty,
         isChangedElsewhere: isDirty && !save.isPending && seen.isChanged,
         reload: () => {
-            form.reset(live)
+            show(live)
             forgetChange()
         },
         save: () => {
             void form.handleSubmit(v => {
                 // The user can go on with the form while the save runs
-                const submitted = JSON.stringify(form.getValues())
+                const submitted = form.getValues()
                 save.mutate(v, {
                     onSuccess: () => {
-                        const saved = { ...v, allowedDomains: v.allowedDomains.trim() }
-                        const isUntouched = JSON.stringify(form.getValues()) === submitted
-                        form.reset(saved, { keepValues: !isUntouched })
+                        const now = form.getValues()
+                        show(liveRef.current)
+                        for (const key of Object.keys(now) as (keyof PublicationValues)[]) {
+                            if (sameValue(now[key], submitted[key])) continue
+                            form.setValue(key, now[key], { shouldDirty: true })
+                        }
                         forgetChange()
                     },
                 })

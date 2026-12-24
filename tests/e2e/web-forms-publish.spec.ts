@@ -34,6 +34,48 @@ test('text that is typed stays when another tab saves', async ({ page }) => {
     await expect(other.getByTestId('web-form-retention')).toHaveValue('30')
 })
 
+test('a save writes only what its admin changed, after both saved', async ({ page }) => {
+    await openPublishTab(page)
+    await savePublication(page)
+    const other = await page.context().newPage()
+    // The one legitimate goto: the first load of a new tab
+    await other.goto(page.url())
+    await other.getByTestId('form-tab-publish').click()
+    const message = (tab: typeof page) => tab.getByTestId('web-form-confirmation-input')
+    const days = (tab: typeof page) => tab.getByTestId('web-form-retention')
+
+    await message(other).fill('First message')
+    await savePublication(other)
+    await expect(message(page)).toHaveValue('First message')
+    await message(page).fill('The newest message')
+    await savePublication(page)
+    // A save does not hide what another admin saves after it
+    await expect(message(other)).toHaveValue('The newest message')
+
+    await days(other).fill('30')
+    await savePublication(other)
+    await expect(days(page)).toHaveValue('30')
+    await expect(message(page)).toHaveValue('The newest message')
+    await expect(message(other)).toHaveValue('The newest message')
+})
+
+test('Reload drops what is typed, and takes what the other admin saved', async ({ page }) => {
+    await openPublishTab(page)
+    await savePublication(page)
+    const confirmation = page.getByTestId('web-form-confirmation-input')
+    await confirmation.fill('My own words')
+    const other = await page.context().newPage()
+    // The one legitimate goto: the first load of a new tab
+    await other.goto(page.url())
+    await other.getByTestId('form-tab-publish').click()
+    await other.getByTestId('web-form-confirmation-input').fill('Their words')
+    await savePublication(other)
+    await page.getByTestId('form-reload').click()
+    await expect(confirmation).toHaveValue('Their words')
+    await expect(page.getByTestId('form-changed-elsewhere')).toHaveCount(0)
+    await expect(page.getByTestId('web-form-save')).toBeDisabled()
+})
+
 test('the draft stays over a change of tab, and leaving the editor asks', async ({ page }) => {
     await openPublishTab(page)
     const domains = page.getByTestId('web-form-domains')
