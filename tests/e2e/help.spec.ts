@@ -52,7 +52,7 @@ for (const { layout, options, isPhone } of LAYOUTS) {
 
             // Only the text of this topic has the words
             await hubField(page).fill('QR code')
-            await expect(topicLink(page, 'signing-in')).toBeVisible()
+            await expect(topicLink(page, 'signing-in')).toContainText('Signing in')
             await expect(topicLink(page, 'servers')).toHaveCount(0)
             await hubField(page).fill('zebra')
             await expect(page.getByText('No topics match “zebra”.')).toBeVisible()
@@ -121,6 +121,7 @@ for (const { layout, options, isPhone } of LAYOUTS) {
 
             await searchField(page).fill('QR code')
             await expect(option(page, 'signing-in')).toHaveAttribute('aria-selected', 'true')
+            await expect(option(page, 'signing-in')).toContainText('Signing in')
             await page.keyboard.press('Enter')
             await expect(search(page)).toHaveCount(0)
             const topic = drawer(page, 'Signing in')

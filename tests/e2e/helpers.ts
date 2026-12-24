@@ -181,7 +181,7 @@ export async function openSettingsItem(page: Page, label: string, pkg = 'core'):
 export const helpTopicLink = (page: Page, id: string) =>
     page.getByTestId('help-topics').locator(`a[href$="/a/help/core/${id}"]`)
 
-/** Opens the list of members.Only an owner or an admin gets it. */
+/** Opens the list of members. Only an owner or an admin gets it. */
 export async function openMembers(page: Page): Promise<void> {
     await openSettingsItem(page, 'Members')
     await expect(page.getByTestId('members-invite')).toBeVisible()
