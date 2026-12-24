@@ -1007,13 +1007,18 @@ To run it: start `ferrobase dev` with `--seed --env test-rules`, sign in, and op
 | With a typed name, open another page with a link: the builder hides with no question. On the way back, it shows with the text | works, with `simctl openurl` | owed |
 | The same with a push | owed | owed |
 | With a typed name, "Cancel", a swipe down, or a swipe back: asks "Discard changes?" | works | owed |
+| Change and delete a rule | works, at `cfa6f47d`: see the next section | owed |
+| Change the order of the rules, with a drag and with the arrows | owed | owed |
+| "Run now" in the menu of a rule: its actions run | owed | owed |
+| "Run history" in the menu of a rule: the newest run is at the top | owed | owed |
+| The picker of a record, with its search field and the keyboard open: the rows are above the keyboard, and one press picks a row | owed | owed |
 
 - At `b2088dee`, a menu that hangs from the top edge above the sheet was not in the accessibility tree on iOS. At `cfa6f47d` it is: see the next section.
 - Not run: a real phone, a release bundle.
 
 ### The second iOS run, with the software keyboard
 
-The dates of this run are 2026-12-23 and 2026-12-24, at `cfa6f47d`, on the same simulator. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. **Android was not run.**
+The dates of this run are 2026-12-23 and 2026-12-24, at `cfa6f47d`, on the same simulator. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. **Android was not run:** each step of this table is owed there.
 
 To turn the simulator of Xcode 27.2: `xcrun devicectl device orientation set --device <udid> landscapeLeft` (or `portrait`). The step `setOrientation` of Maestro does nothing.
 

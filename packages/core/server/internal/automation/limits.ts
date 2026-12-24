@@ -36,8 +36,8 @@ export const MAX_EVENTS_OF_WRITE = 2_000
 
 /**
  * What the person who writes gets above `MAX_EVENTS_OF_WRITE`. A rule can be of another person, so the text names none.
- * It is true for one rule and for more. `operations` has the one of each trigger with a rule. With more than one trigger, `events` is not the number of
- * the records.
+ * It is true for one rule and for more. `operations` has the one of each trigger with a rule. With more than one trigger,
+ * `events` is not the number of the records.
  */
 export function tooManyRecords(
     collection: string,

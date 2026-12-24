@@ -27,7 +27,7 @@ The run was for 5 rounds. It stopped in round 3: a call of the script to its ser
 
 ## Result of the TypeScript code at `b2088dee`
 
-These numbers are for the comparison. The runs were on 2026-12-23, on a busy machine. Each number names its form:
+These numbers are for the comparison. The runs were on 2026-12-23, on the machine in "Machine" below, which was busy. The commit of the app was not written down at the runs. By the time of each run and the log of git, the first run was at `dcde176d`, and the second at `9defbb6c`. Each number names its form:
 
 - **New runtime:** each call of a route or a job starts in a new runtime. This is the default at `b2088dee`.
 - **Kept runtime:** a shared thread keeps idle runtimes for the next call (`FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES`).
@@ -62,15 +62,15 @@ The second run had the two forms in turns, with 3 kept runtimes and `FERROBASE_S
 
 **The setting has its effect.** A probe route adds 1 to a counter in a module. With new runtimes, each call gives 1. With kept runtimes, the number goes up. In the second run, the script checked this before each case. For the first run, it was a run of its own.
 
-**Where the time goes.** A new runtime loads all the server code of core, 630 KB. With only the probe in the bundle, an empty route took 22 to 23 ms and not 50 to 52 ms, in the same minutes. An event with 10 rules needs three jobs one after the other.
+**Where the time goes.** A new runtime loads all the server code of core, 630 KB. With only the probe in the bundle, an empty route took 22 to 23 ms and not 50 to 52 ms, in the same minutes (load not recorded). An event with 10 rules needs three jobs one after the other.
 
 **100 rules.** All 100 rules of an event run, and no job failed: 523 ms to the end of the last run with new runtimes (load 118 to 13), and 139 ms with 1 kept runtime (load 10 to 11). At a load of 101, with 3 kept runtimes, it took 558 ms.
 
-**What a user sees.** The write does not wait for the rules: its answer came after 1.0 ms with 10 rules and with 100 rules. So a miss of the second target makes a notification late, and no screen slow.
+**What a user sees.** The write does not wait for the rules: its answer came after 1.0 ms with 10 rules and with 100 rules (first run, new runtimes, load 118 to 13). So a miss of the second target makes a notification late, and no screen slow.
 
 ## The save of a rule
 
-The hooks of `core/rules` read the rules of the owner. This is the save of rule 100, with 99 rules there. The times are wall time, from the log of the server, for 5 rounds with new runtimes at a load of 118 to 13. All the hooks of one kind are added for each save.
+The hooks of `core/rules` read the rules of the owner. This is the save of rule 100, with 99 rules there, in the first run at `b2088dee`. The times are wall time, from the log of the server, for 5 rounds with new runtimes at a load of 118 to 13. All the hooks of one kind are added for each save.
 
 | Hooks | Limit | Median | Longest in a round: median (highest) |
 |---|---|---|---|

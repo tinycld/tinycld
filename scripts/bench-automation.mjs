@@ -53,7 +53,8 @@ const SERVER = `
 import { db, hooks, rpc } from 'ferrobase:server'
 globalThis.provideWidgets({ db, hooks, rpc })
 `
-// A package cannot import core yet (G25), so a file of core in the copy registers for it
+// A file of core in the copy registers for the package. This is from before a package could import core: see G25 in
+// "FERROBASE-GAPS.md"
 const PROBE = `
 import { jobs, routes } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'
