@@ -32,8 +32,25 @@ export interface PlacementResult {
     side: Side
 }
 
+/** What the system bars and the camera take from each edge of the viewport. */
+interface Insets {
+    top: number
+    right: number
+    bottom: number
+    left: number
+}
+
 const GAP = 4
 const MARGIN = 8
+const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 }
+
+/** The space to keep at each edge. */
+const edgesOf = (margin: number, insets: Insets): Insets => ({
+    top: margin + insets.top,
+    right: margin + insets.right,
+    bottom: margin + insets.bottom,
+    left: margin + insets.left,
+})
 
 export function parsePlacement(placement: Placement): { side: Side; align: Align } {
     const [side, align] = placement.split('-') as [Side, Align | undefined]
@@ -48,8 +65,9 @@ interface PlacePopoverArgs {
     placement?: Placement
     /** Space between anchor and surface. */
     gap?: number
-    /** Space kept between the surface and the viewport edge. */
+    /** Space kept between the surface and the viewport edge, or the system bar at that edge. */
     margin?: number
+    insets?: Insets
 }
 
 /**
@@ -65,16 +83,18 @@ export function placePopover({
     placement = 'bottom',
     gap = GAP,
     margin = MARGIN,
+    insets = NO_INSETS,
 }: PlacePopoverArgs): PlacementResult {
     const { side: wanted, align } = parsePlacement(placement)
     const width = size?.width ?? 0
     const height = size?.height ?? 0
+    const edges = edgesOf(margin, insets)
 
     const room = {
-        top: anchor.y - gap - margin,
-        bottom: viewport.height - (anchor.y + anchor.height) - gap - margin,
-        left: anchor.x - gap - margin,
-        right: viewport.width - (anchor.x + anchor.width) - gap - margin,
+        top: anchor.y - gap - edges.top,
+        bottom: viewport.height - (anchor.y + anchor.height) - gap - edges.bottom,
+        left: anchor.x - gap - edges.left,
+        right: viewport.width - (anchor.x + anchor.width) - gap - edges.right,
     }
     const side = resolveSide(wanted, room, side => (isVertical(side) ? height : width))
 
@@ -88,15 +108,17 @@ export function placePopover({
         left = side === 'right' ? anchor.x + anchor.width + gap : anchor.x - gap - width
     }
 
-    const maxHeight = isVertical(side) ? room[side] : viewport.height - 2 * margin
-    const maxWidth = isVertical(side) ? viewport.width - 2 * margin : room[side]
+    const maxHeight = isVertical(side) ? room[side] : viewport.height - edges.top - edges.bottom
+    const maxWidth = isVertical(side) ? viewport.width - edges.left - edges.right : room[side]
 
     // Clamp into the viewport; a surface taller than its room is capped, so
     // clamping only ever moves it, never hides an edge.
     const shownHeight = Math.min(height, maxHeight)
     const shownWidth = Math.min(width, maxWidth)
-    left = clamp(left, margin, Math.max(margin, viewport.width - shownWidth - margin))
-    top = clamp(top, margin, Math.max(margin, viewport.height - shownHeight - margin))
+    const lastLeft = viewport.width - shownWidth - edges.right
+    const lastTop = viewport.height - shownHeight - edges.bottom
+    left = clamp(left, edges.left, Math.max(edges.left, lastLeft))
+    top = clamp(top, edges.top, Math.max(edges.top, lastTop))
 
     return { top, left, maxHeight, maxWidth, side }
 }
@@ -140,6 +162,7 @@ interface PlaceSubmenuArgs {
     /** The parent's top padding: lifts the submenu so its first row sits level with the trigger row. */
     lift?: number
     margin?: number
+    insets?: Insets
 }
 
 /**
@@ -155,21 +178,19 @@ export function placeSubmenu({
     overlap = 4,
     lift = 4,
     margin = MARGIN,
+    insets = NO_INSETS,
 }: PlaceSubmenuArgs): { top: number; left: number } {
     const width = size?.width ?? 0
     const height = size?.height ?? 0
+    const edges = edgesOf(margin, insets)
 
     let left = parent.x + parent.width - overlap
-    if (left + width > viewport.width - margin) left = parent.x - width + overlap
-    if (left < margin) left = margin
+    if (left + width > viewport.width - edges.right) left = parent.x - width + overlap
+    if (left < edges.left) left = edges.left
 
-    let top = row.y - lift
-    if (top + height > viewport.height - margin) {
-        top = Math.max(margin, viewport.height - height - margin)
-    }
-    if (top < margin) top = margin
+    const top = Math.min(row.y - lift, viewport.height - height - edges.bottom)
 
-    return { top, left }
+    return { top: Math.max(edges.top, top), left }
 }
 
 /**

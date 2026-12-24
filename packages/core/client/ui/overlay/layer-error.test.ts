@@ -93,7 +93,7 @@ describe.each(['web', 'ios', 'android'] as const)('on %s', os => {
         expect(screen.getByTestId('layer-error')).toBeTruthy()
     })
 
-    test('an error in a message shows a notice, and the next try shows the messages again', () => {
+    test('an error in a message shows a notice, and the next try shows the messages again', async () => {
         const toast: Toast = {
             id: 'broken',
             variant: 'success',
@@ -110,6 +110,8 @@ describe.each(['web', 'ios', 'android'] as const)('on %s', os => {
 
         act(() => useToastStore.setState({ toasts: [] }))
         fireEvent.click(screen.getByTestId('overlay-error-retry'))
+        // On Android, a removed layer goes one frame later
+        await act(() => new Promise<void>(done => requestAnimationFrame(() => done())))
         expect(screen.queryByTestId('overlay-error')).toBeNull()
         expect(screen.getByTestId('toast-stack')).toBeTruthy()
     })

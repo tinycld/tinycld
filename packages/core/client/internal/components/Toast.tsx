@@ -111,6 +111,9 @@ const VARIANT_ICONS = {
     error: XCircle,
 } as const
 
+/** For a view around each text and the icon: on Android a `Text` has no `pointerEvents`, and it takes the press. */
+const NO_PRESS = { pointerEvents: 'none' } as const
+
 function entranceOffset(edge: ToastEdge, isReducedMotion: boolean) {
     if (isReducedMotion) return 0
     return edge === 'top' ? -20 : 20
@@ -204,7 +207,9 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
                 ...shadow,
             }}
         >
-            <Icon size={18} color={variantColor} style={{ marginTop: 1 }} />
+            <View style={NO_PRESS}>
+                <Icon size={18} color={variantColor} style={{ marginTop: 1 }} />
+            </View>
 
             {/* The variant otherwise shows only as a colour; the testID lets e2e assert it. */}
             <View
@@ -212,9 +217,9 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
                 pointerEvents="box-none"
                 testID={`toast-variant-${toast.variant}`}
             >
-                <Text className="text-sm font-semibold text-foreground" pointerEvents="none">
-                    {toast.title}
-                </Text>
+                <View style={NO_PRESS}>
+                    <Text className="text-sm font-semibold text-foreground">{toast.title}</Text>
+                </View>
                 <ToastBody isVisible={!!toast.body} body={toast.body} color={mutedColor} />
                 <ToastAction action={toast.action} color={variantColor} />
             </View>
@@ -252,9 +257,9 @@ function ToastBody({
 }) {
     if (!isVisible) return null
     return (
-        <Text style={{ fontSize: 13, color }} pointerEvents="none">
-            {body}
-        </Text>
+        <View style={NO_PRESS}>
+            <Text style={{ fontSize: 13, color }}>{body}</Text>
+        </View>
     )
 }
 

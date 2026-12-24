@@ -30,7 +30,7 @@ function hashString(value: string): number {
 
 /**
  * The color of a person: the `chosen` one, or else always the same one for `key`. Pass an id as the key and not a name,
- * so that a new name does not change the color. The server takes each text as a color, so an unknown one counts as none.
+ * so that a new name does not change the color. An unknown color counts as none.
  */
 export function avatarColor(key: string, chosen?: string | null): AvatarColor {
     if (isAvatarColor(chosen)) return chosen
@@ -130,7 +130,7 @@ export function readCrop(raw: string): CropRect | null {
     }
 }
 
-/** The crop in `users.avatar_crop`. The server takes each text there, so a bad one gives the center of the picture. */
+/** The crop in `users.avatar_crop`. A bad text gives the center of the picture. */
 export function parseCrop(raw: string | null | undefined): CropRect {
     return (raw && readCrop(raw)) || DEFAULT_CROP
 }
@@ -170,11 +170,24 @@ export function cropToTransform(
 }
 
 /**
- * The rules of a form for the three texts of an avatar. Null clears a field. The server checks no length: a text field of
- * Ferrobase has no maximum. The limits are in UTF-16 units and not in characters: one emoji can have 15 of them.
+ * The longest texts of an avatar, for the form and for the server. In UTF-16 units and not in characters: one emoji can
+ * have 15 of them.
  */
+const AVATAR_TEXT_LENGTHS = { avatar_crop: 200, avatar_color: 20, avatar_emoji: 16 } as const
+
+export type AvatarTextField = keyof typeof AVATAR_TEXT_LENGTHS
+
+/** The rules of a form for the three texts of an avatar. Null clears a field. */
 export const avatarTextsSchema = z.object({
-    avatar_crop: z.string().max(200).nullable(),
-    avatar_color: z.string().max(20).nullable(),
-    avatar_emoji: z.string().max(16).nullable(),
+    avatar_crop: z.string().max(AVATAR_TEXT_LENGTHS.avatar_crop).nullable(),
+    avatar_color: z.string().max(AVATAR_TEXT_LENGTHS.avatar_color).nullable(),
+    avatar_emoji: z.string().max(AVATAR_TEXT_LENGTHS.avatar_emoji).nullable(),
 })
+
+/** Whether the server stores `text` in the field: it is not too long, and it is a crop or the name of a color. */
+export function isAvatarText(field: AvatarTextField, text: string): boolean {
+    // First, so that nothing reads a very long text
+    if (text.length > AVATAR_TEXT_LENGTHS[field]) return false
+    if (text === '' || field === 'avatar_emoji') return true
+    return field === 'avatar_crop' ? readCrop(text) !== null : isAvatarColor(text)
+}
