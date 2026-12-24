@@ -35,9 +35,13 @@ export const copyValues = (values: FormValues): FormValues =>
 const filled = (values: FormValues, fields: readonly string[]): FormValues =>
     fillMissing(copyValues(values), [...Object.keys(values), ...fields])
 
-/** The base does not have the value of a save on its way, and a null over that value is of the user. */
+/**
+ * The base does not have the value of a save on its way, and a null over that value is of the user. An expired save says
+ * nothing more: another person can have taken its value away.
+ */
 function valuesIn(form: Form, { base, saves }: LiveDraft) {
-    const changed = saves.flatMap(save => save.changes.map(({ field }) => [field, true]))
+    const open = saves.filter(({ state }) => state !== 'expired')
+    const changed = open.flatMap(save => save.changes.map(({ field }) => [field, true]))
     return withoutFilled(form.getValues(), { ...base, ...Object.fromEntries(changed) })
 }
 
