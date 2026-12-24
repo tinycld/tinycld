@@ -21,7 +21,17 @@ import {
     startWithJobs,
 } from '@tinycld/core/server/internal/test-server'
 import { offName, SWITCHES_APP } from '@tinycld/core/shared/internal/lib/notify/switches'
-import { afterAll, aroundEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import {
+    afterAll,
+    aroundEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    onTestFinished,
+    test,
+    vi,
+} from 'vitest'
 
 // The delivery in a real server, for a package that has its own jobs.
 //
@@ -342,6 +352,11 @@ async function ask<Result>(request: () => Promise<Result>): Promise<Result> {
 /** The database file. A write there passes no rule and no hook. */
 function withDatabase<Result>(run: (database: DatabaseSync) => Result): Result {
     checkTime()
+    return cleanDatabase(run)
+}
+
+/** Also after the time of the test, for its clean-up. */
+function cleanDatabase<Result>(run: (database: DatabaseSync) => Result): Result {
     const [path = ''] = globSync(join(directory, '*/*/db/data.sqlite'))
     const database = new DatabaseSync(path)
     try {
@@ -391,14 +406,21 @@ const copyDevices = (users: User[], count: number) =>
         database.exec('COMMIT')
     })
 
-/** Copies whose push did not go out. */
-const copyNotification = (row: Notification, count: number) =>
+/**
+ * Copies whose push did not go out. The rows with the title of `row` go away with the test, also when it fails: a later
+ * test that reads the rows of the same user would have too many.
+ */
+function copyNotification({ id, title, user }: Notification, count: number) {
+    onTestFinished(() =>
+        cleanDatabase(database => {
+            const remove = 'DELETE FROM core_notifications WHERE title = ? AND user = ?'
+            database.prepare(remove).run(title, user)
+        })
+    )
     withDatabase(database => {
         database.exec('CREATE TEMP TABLE one AS SELECT * FROM core_notifications WHERE false')
         database.exec('BEGIN IMMEDIATE')
-        database
-            .prepare('INSERT INTO one SELECT * FROM core_notifications WHERE id = ?')
-            .run(row.id)
+        database.prepare('INSERT INTO one SELECT * FROM core_notifications WHERE id = ?').run(id)
         const change = database.prepare("UPDATE one SET id = ?, push_state = 'waiting'")
         const copy = database.prepare('INSERT INTO core_notifications SELECT * FROM one')
         for (let made = 0; made < count; made += 1) {
@@ -407,6 +429,7 @@ const copyNotification = (row: Notification, count: number) =>
         }
         database.exec('COMMIT')
     })
+}
 
 /** With these details, each read and each write that gives the whole row ends the call (G121). */
 const LARGE_DETAILS = JSON.stringify(Array(400_000).fill({}))
@@ -522,6 +545,19 @@ const rowsOf = (user: User) =>
 const titled = (title: string, user: User) =>
     post<Notification[]>('widgets/rows', {
         where: { title: { _eq: title }, user: { _eq: user.id } },
+    })
+/** Those with no text, which say that a delivery was lost. */
+const lostOf = (user: User) =>
+    post<Notification[]>('widgets/rows', {
+        where: { user: { _eq: user.id }, push_state: { _eq: 'not_delivered' } },
+    })
+/** For thousands of rows. 5,000 whole rows take more than half of the 16 MiB of a call, and the server code takes 6 more. */
+const countOf = (title: string, user: User) =>
+    withDatabase(database => {
+        const count = database.prepare(
+            'SELECT count(*) AS count FROM core_notifications WHERE title = ? AND user = ?'
+        )
+        return count.get(title, user.id)?.count
     })
 
 function pushes(): Push[] {
@@ -679,10 +715,10 @@ describe('withdraw', () => {
         await jobsDone()
         const [row] = await titled('Very known', stranger)
         copyNotification(row, 4999)
-        expect(await titled('Very known', stranger)).toHaveLength(5000)
+        expect(countOf('Very known', stranger)).toBe(5000)
         await post('widgets/delete', { address: 'widgets/notes', id: note.id })
         await jobsDone()
-        expect(await titled('Very known', stranger)).toEqual([])
+        expect(countOf('Very known', stranger)).toBe(0)
         // A hook has 100 ms, and the delete of these rows needs more
         expect(testLog()).toContain(`the jobs of the hook: 1 for delete ${note.id}`)
     })
@@ -717,7 +753,7 @@ describe('withdraw', () => {
             enqueue('widgets.notify.withdraw', payload),
         ])
         await jobsDone()
-        expect(await titled('Two times', stranger)).toEqual([])
+        expect(countOf('Two times', stranger)).toBe(0)
     })
 
     test('the row of a later job stays', async () => {
@@ -1559,11 +1595,8 @@ describe('a push that fails', () => {
         expect(rows).toHaveLength(1)
         expect(rows.flatMap(pushesOf)).toHaveLength(1)
         // With no text: see "a delivery that fails at each try"
-        const ofStranger = await rowsOf(stranger)
-        expect(ofStranger.filter(({ title }) => title === 'Breaks')).toEqual([])
-        expect(ofStranger.filter(({ push_state }) => push_state === 'not_delivered')).toHaveLength(
-            1
-        )
+        expect(await titled('Breaks', stranger)).toEqual([])
+        expect(await lostOf(stranger)).toHaveLength(1)
     })
 
     // Also when the push of another user of the job fails, and the job runs again
@@ -1656,8 +1689,6 @@ describe('a delivery that fails at each try', () => {
         path: '/a/widgets/1',
         record: { collection: 'widgets/notes', id: user.id },
     })
-    const lostOf = async (user: User) =>
-        (await rowsOf(user)).filter(({ push_state }) => push_state === 'not_delivered')
     const LOST = 'core.notification.delivery_failed'
 
     // The others of a group get their rows: see "no answer about the access of one user"
