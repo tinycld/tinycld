@@ -675,7 +675,12 @@ export function useCreateOrder(close: () => void) {
             collection: 'widgets/orders',
         }),
     })
-    return { control, isBusy: create.isPending, submit: handleSubmit(v => create.mutate(v)) }
+    const submit = handleSubmit(values => {
+        // A second press after the first save ended would make a second record
+        if (!create.isPending) create.mutate(values)
+    })
+    // Disable the button while `isBusy`
+    return { control, isBusy: create.isPending, submit }
 }
 ```
 
@@ -683,7 +688,7 @@ export function useCreateOrder(close: () => void) {
 - Import `useForm` from `@tinycld/core/client/ui/form`, and give `handleMutationErrorsWithForm` its own `setError`, not a wrapper of it. Then a refusal that comes after the form left the screen shows as a message. Put this handler in the options of `useMutation`: an `onError` of `mutate(values, { onError })` does not run after the form is gone.
 - **A create form uses one id for its record at each try.** The answer of a save can get lost (`unknown_outcome`): the server can have the record, and the form stays open. With a new id for each try, the second save makes a second record.
     - `useNewRecordId()` gives the record of the form, and `saveNewRecord(collection, record, { insert, change })` does the save. After a lost answer, the next save first looks if the server has the record. If the record is there, it runs `change`, so the newest text wins. If not, it runs `insert`. With no lost answer before it, a save shows a clash of a unique index at once. Both are in `@tinycld/core/client/lib/new-record`. `packages/core/client/internal/components/labels/LabelFormDialog.tsx` with `createLabel` of `client/lib/labels/use-label-mutations.ts` is a full example.
-    - **The collection needs an `update` rule for the person who creates.** Without it, the server refuses each save after a lost answer that stored the record.
+    - **The collection needs a `read` rule and an `update` rule for the person who creates.** Without `read`, the look never finds the record, and the save ends with a `conflict`. Without `update`, the server refuses each save after a lost answer that stored the record.
     - `change` writes each field that the form can change. It replaces a change that another person made after the lost save. When `record.isMaybeSaved` is true, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
     - After a save that succeeds, the record gets a new id. So a form that stays open makes a second record with the next save. Give a form that the user can cancel a new `key` at each open: after a lost answer and a cancel, the next draft would else change the first record.
     - Put the rows that belong together in one `atomic` in `insert`. With one `yield` for each row, a lost answer can leave the first row with no second one, and the next save then only changes the first row.
@@ -2701,7 +2706,10 @@ function usePhotoForm(onSaved: () => void) {
         sent,
         isBusy: save.isPending,
         choose: () => pick.mutate(),
-        submit: handleSubmit(values => save.mutate(values)),
+        submit: handleSubmit(values => {
+            // A second press during a slow upload would make a second record
+            if (!save.isPending) save.mutate(values)
+        }),
         cancel: () => running.current?.abort(),
     }
 }
