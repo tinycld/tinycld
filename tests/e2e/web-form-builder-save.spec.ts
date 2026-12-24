@@ -94,6 +94,8 @@ test('keeps the edits that are made while a save runs', async ({ page }) => {
     // The next save sends it
     await save.click()
     await writes.accept()
+    // The button is also disabled while the save runs, and then it says "Saving…"
+    await expect(save).toContainText('Save')
     await expect(save).toBeDisabled()
     await page.getByTestId('form-back').click()
     await page.locator('[data-testid^="forms-open-"]').filter({ hasText: name }).click()
@@ -118,6 +120,7 @@ test('is clean after a save during which nothing changes', async ({ page }) => {
     const { writes } = await dirtyForm(page)
     await page.getByTestId('form-save').click()
     await writes.accept()
+    await expect(page.getByTestId('form-save')).toContainText('Save')
     await expect(page.getByTestId('form-save')).toBeDisabled()
     await expect(page.getByTestId('form-changed-elsewhere')).toHaveCount(0)
     await page.getByTestId('form-back').click()
