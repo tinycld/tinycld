@@ -17,6 +17,9 @@ import {
 import {
     recordTestIds,
     STUB_PARTS,
+    searchField,
+    searchRows,
+    stubChip,
     stubNav,
     TERMS_STUB,
     termsReview,
@@ -115,6 +118,22 @@ test('the settings and the help do not show the package', async ({ page }) => {
     const search = page.getByPlaceholder('Search help topics')
     await search.fill(TERMS_STUB.helpTopic)
     await expect(page.getByText(`No topics match “${TERMS_STUB.helpTopic}”.`)).toBeVisible()
+})
+
+test('the search has no filter and no row of the package', async ({ page }) => {
+    await loginWithKnownTerms(page)
+    await navigateToPackage(page, 'automationstub')
+    await page.keyboard.press('/')
+    const field = searchField(page)
+    await expect(field).toBeFocused()
+    await page.keyboard.type(`${TERMS_STUB.name}: `)
+    await expect(field).toHaveValue(`${TERMS_STUB.name}: `)
+    await expect(stubChip(page)).toHaveCount(0)
+    // Two other packages have a row for this word, and the closed one has a row for each word
+    await field.fill('onboarding')
+    await expect(searchRows(page).filter({ hasText: 'Alpha onboarding subtitle' })).toBeVisible()
+    await expect(searchRows(page).filter({ hasText: 'Beta onboarding subtitle' })).toBeVisible()
+    await expect(searchRows(page).filter({ hasText: 'Terms stub row' })).toHaveCount(0)
 })
 
 test('at the address of its settings screen, the owner gets the terms and a member waits', async ({

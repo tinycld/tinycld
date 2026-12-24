@@ -14,6 +14,7 @@ export default defineManifest({
             'core.terms': 'terms',
             'core.sidebarAfterNavigation': 'sidebar/feeding',
             'core.setupSteps': 'setup/step',
+            'core.search': 'client/search',
         },
     },
 })

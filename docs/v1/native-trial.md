@@ -449,14 +449,14 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
 ### Two corrections after the run on iOS
 
-**Run on iOS after the correction** (2026-12-24, `3d7bfe72`, simulator iPhone 17, iOS 26.5, debug binary). Step 1 works: three changes from the open drawer, one from **App terms** and two from the page of an app, and no `Live Query Error`. Step 2 works with eight servers. Its point about the keyboard was not looked at. **By hand on Android,** and for the keyboard of step 2 on both:
+**Run on iOS after the correction** (2026-12-24, `3d7bfe72`, simulator iPhone 17, iOS 26.5, debug binary). Step 1 works: three changes from the open drawer, one from **App terms** and two from the page of an app, and no `Live Query Error`. Step 2 works with eight servers. **Not run:** Android, and the keyboard point of step 2 on iOS. The steps:
 
 1. Install a package that has terms: see "The terms of a package" in `CONVERSION.md`. Sign in to two servers. Open **Settings**, **App terms**, then **More**, and touch the other server. The other server opens, and the log has no line with `Live Query Error`. Do the same from the page of an app, and back to the first server. The cause: the host of the sheets of the new server drew the open sheet of the old one again, and its reads started on the closed connection. `change-of-user.test.ts` proves it with a small sheet and the code for native, in a browser document. That the five lines of the log are the five reads of the drawer is from the code.
 2. Save about ten servers. Open **Change server**, and scroll, in light and in dark. No text and no card shows behind the clock, and the area behind the clock has the color of the page. Touch the field: "Connect" still comes above the keyboard. Do the last point on Android too.
 
 ### The setup steps
 
-`tests/e2e/setup-steps.spec.ts` covers the web. **iOS** (2026-12-24, `3d7bfe72`, the same simulator): step 1 works. In step 2, the list of the accessibility elements is correct for "present step", "done" and "not done"; "skipped" and VoiceOver were not run. The terms and a hidden app in the step **Apps**, the end page and a new start of the app work too. **By hand on Android,** and with VoiceOver. Use a new server, as its owner:
+`tests/e2e/setup-steps.spec.ts` covers the web. **iOS** (2026-12-24, `3d7bfe72`, the same simulator): step 1 works. In step 2, the list of the accessibility elements is correct for "present step", "done" and "not done". The terms and a hidden app in the step **Apps**, the end page and a new start of the app work too. After this run, the moves between the steps changed to `openPage`, and the address of a step changed. **Not run:** Android, VoiceOver, the state "skipped", and these changes on a device. Use a new server, as its owner:
 
 1. In the first step, touch the field for the name. The keyboard opens. Can you scroll to **Continue**, and does one touch on it save the name and open the next step while the keyboard is open?
 2. Read the list of the steps with VoiceOver and with TalkBack, or in the list of the accessibility elements. The present step is one element, with its name and "present step". Each other step has its name and "done", "skipped" or "not done".

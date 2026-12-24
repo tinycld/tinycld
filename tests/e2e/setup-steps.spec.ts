@@ -3,12 +3,14 @@
 import type { Page } from '@playwright/test'
 import { newMemberOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
-import { watchSaves } from './held-writes'
+import { holdFile } from './held-files'
+import { holdWrites, watchSaves } from './held-writes'
 import {
     appShell,
     clearSession,
     login,
     loginAs,
+    openUserMenu,
     PHONE,
     packageScreen,
     signInAsCollaborator,
@@ -21,6 +23,7 @@ import {
     continueSetupStep,
     expectSetupStep,
     openAppFromSetup,
+    SETUP_SKIP_TEST_ID,
     setupDone,
     setupStep,
     setupWorkspaceName,
@@ -56,6 +59,29 @@ const stepLink = (page: Page, stepId: string) => page.getByTestId(`setup-step-li
 
 const openSetup = (page: Page, server: TestServer, landed: string = WORKSPACE) =>
     login(page, { startAt: `${server.url}/`, landed: setupStep(page, landed) })
+
+test('a step that the user opens during a save wins over the next one', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await breakStep(page, 'screen')
+    const writes = await holdWrites(page)
+    const file = await holdFile(page, /a_setup_stepstub[^/]*_preload\.js/)
+    await openSetup(page, server)
+    writes.start()
+    await skipSetupStep(page, WORKSPACE)
+    await writes.arrived()
+    await stepLink(page, BAD).click()
+    await file.arrived
+    writes.stop()
+    await writes.accept()
+    // The save ended, and with it the wish to go to the next step
+    const skip = setupStep(page, WORKSPACE).getByTestId(SETUP_SKIP_TEST_ID)
+    await expect(skip).toBeEnabled()
+    await file.release()
+    await expectSetupStep(page, BAD)
+})
 
 test('the owner hides an app in the Apps step', async ({ page, startSecondServer }) => {
     const server = await startSecondServer()
@@ -102,9 +128,9 @@ test('an app that the owner hides in the setup goes for a member with no new loa
     await member.close()
 })
 
-for (const { layout, options } of [
-    { layout: 'in a wide window', options: {} },
-    { layout: 'on a phone', options: { viewport: PHONE } },
+for (const { layout, options, isPhone } of [
+    { layout: 'in a wide window', options: {}, isPhone: false },
+    { layout: 'on a phone', options: { viewport: PHONE }, isPhone: true },
 ]) {
     test.describe(layout, () => {
         test.use(options)
@@ -148,6 +174,7 @@ for (const { layout, options } of [
             await continueSetupStep(page, FEEDING)
             await openAppFromSetup(page)
             await expect(packageScreen(page, 'shortcutstub')).toBeVisible()
+            if (isPhone) await openUserMenu(page)
             await expect(stubNav(page)).toBeVisible()
         })
     })

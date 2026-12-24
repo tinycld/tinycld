@@ -34,6 +34,13 @@ export const stubState = (page: Page) => page.getByTestId('pkg-terms-state-terms
 export const stubTerms = (page: Page) => page.getByTestId('pkg-terms-open-termsstub')
 export const termsDialog = (page: Page) => page.getByTestId('pkg-terms-dialog')
 
+/** The search of the app, and what it shows of the package. The server gives the row for each search. */
+export const searchField = (page: Page) =>
+    page.getByRole('combobox', { name: 'Search across packages' })
+export const stubChip = (page: Page) => page.getByTestId('search-chip-termsstub')
+export const searchRows = (page: Page) =>
+    page.getByRole('dialog', { name: 'Search', exact: true }).getByRole('option')
+
 export const openTermsList = (page: Page) => openSettingsItem(page, 'App terms')
 
 /** Records each test id that the page draws, from its first paint on. Call it before the page loads. */

@@ -138,7 +138,7 @@ describe('isPublicPath', () => {
 describe('isSetupStepPath', () => {
     it('is true for the steps only, and not for the page of the setup token', () => {
         expect(isSetupStepPath('/a/setup/next')).toBe(true)
-        expect(isSetupStepPath('/a/setup/core.workspace')).toBe(true)
+        expect(isSetupStepPath('/a/setup/core~workspace')).toBe(true)
         for (const path of ['/a/setup', '/a/settings', '/a/setups/next', '/setup/next']) {
             expect(isSetupStepPath(path)).toBe(false)
         }

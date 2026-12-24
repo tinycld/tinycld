@@ -98,7 +98,7 @@ test('a tab that is behind does not open the steps again', async ({ page, startS
     await expect(appShell(behind)).toBeVisible()
     // The name, and then the state
     await expect.poll(() => saves).toHaveLength(2)
-    await behind.goto(`${server.url}/a/setup/core.workspace`)
+    await behind.goto(`${server.url}/a/setup/core~workspace`)
     await expect(appShell(behind)).toBeVisible()
     await expect(anySetupStep(behind)).toHaveCount(0)
 })
@@ -118,7 +118,7 @@ test('a member never gets the steps', async ({ page, newMember }) => {
     await loginAs(page, email, password, { startAt: '/' })
     await expect(page.getByTestId('settings-index')).toBeVisible()
     expect(await hasSeenSetup()).toBe(false)
-    for (const step of ['next', 'core.workspace', 'done']) {
+    for (const step of ['next', 'core~workspace', 'done']) {
         await page.goto(`/a/setup/${step}`)
         await expect(appShell(page)).toBeVisible()
         expect(await hasSeenSetup()).toBe(false)
@@ -132,7 +132,7 @@ test('an admin gets the steps, and a step that is not there leads to the next on
     const server = await startSecondServer()
     const { email, password } = await newMemberOf(server, 'admin')
     const landed = setupStep(page, WORKSPACE)
-    await loginAs(page, email, password, { startAt: `${server.url}/a/setup/core.none`, landed })
+    await loginAs(page, email, password, { startAt: `${server.url}/a/setup/core~none`, landed })
     await completeSetupBySkipping(page)
 })
 

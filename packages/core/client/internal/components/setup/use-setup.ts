@@ -1,3 +1,4 @@
+import { addressOf } from '@tinycld/core/client/internal/lib/page-moves'
 import { stepIdToParam } from '@tinycld/core/client/internal/lib/setup/registry'
 import { useSetupSteps } from '@tinycld/core/client/internal/lib/setup/use-setup-steps'
 import { useSetupWizardState } from '@tinycld/core/client/internal/lib/setup/use-setup-wizard-state'
@@ -8,10 +9,10 @@ import {
     summarizeWizard,
 } from '@tinycld/core/client/internal/lib/setup/wizard-logic'
 import { useStepAnswersStore } from '@tinycld/core/client/internal/lib/stores/step-answers-store'
+import { useOpenAfterSave } from '@tinycld/core/client/internal/lib/use-open-after-save'
 import { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-branding'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
-import { useReadCommittedUrl } from '@tinycld/core/client/lib/use-url'
 import type { WizardState } from '@tinycld/core/shared/internal/lib/setup-wizard'
 import { useRef, useState } from 'react'
 
@@ -81,12 +82,10 @@ export function useSetupAction(update: Setup['update']) {
     return { run, isBusy }
 }
 
-/** Opens the next page of the setup, if the user is still on the page of `param`. */
+/**
+ * Opens the next page of the setup after a save. The page of `param` and not the one at the call: a step can save its own
+ * values before that. Pushed and not replaced, so that Back of the browser opens the last step again.
+ */
 export function useGoOn(param: string) {
-    const readUrl = useReadCommittedUrl()
-    return () => {
-        const here = readUrl()?.pathname
-        // Pushed and not replaced, so that Back of the browser opens the last step again
-        if (here === undefined || here === setupHref(param)) openPage(setupHref('next'))
-    }
+    return useOpenAfterSave()(setupHref('next'), addressOf(setupHref(param)))
 }

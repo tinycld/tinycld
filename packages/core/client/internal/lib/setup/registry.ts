@@ -37,11 +37,12 @@ export const setupStepEntries: readonly SetupStepEntry[] = [
 /** The entries of the packages, also of the closed ones. The id and the place of a step are known only after its load. */
 export const packageSteps = (): readonly SlotEntry<SetupStep>[] => slot('core.setupSteps')
 
-// A `:` in a path can look like the end of a scheme. No name of a package and no id of a step has a `.`.
+// A `:` in a path can look like the end of a scheme. And One takes a short text after a `.` for the end of a file name, as in
+// `core.apps`: it then loads a new document. No name of a package and no id of a step has a `~`.
 export function stepIdToParam(id: string): string {
-    return id.replace(':', '.')
+    return id.replace(':', '~')
 }
 
 export function paramToStepId(param: string): string {
-    return param.replace('.', ':')
+    return param.replace('~', ':')
 }

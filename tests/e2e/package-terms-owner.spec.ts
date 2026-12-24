@@ -2,8 +2,9 @@
 // package. The Apps step of the setup is in `setup-steps.spec.ts`. In this environment nobody decided yet. An acceptance
 // is final, so a test that decides has a server of its own.
 // The gate is only in the client: the server refuses nothing because of terms, and no test here says that it does.
-import type { Page, Route } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import { expect, test } from './harness/test'
+import { holdFile } from './held-files'
 import { holdWrites, watchSaves } from './held-writes'
 import {
     clickSidebarItem,
@@ -11,6 +12,7 @@ import {
     login,
     navigateToPackage,
     openSettings,
+    openUserMenu,
     PHONE,
     packageScreen,
     settingsLink,
@@ -20,6 +22,9 @@ import {
     openTermsList,
     recordTestIds,
     STUB_PARTS,
+    searchField,
+    searchRows,
+    stubChip,
     stubLanding,
     stubNav,
     stubState,
@@ -35,8 +40,8 @@ import { serverSwitch } from './server-switch'
 test.use({ seedEnv: 'test-terms' })
 
 const LAYOUTS = [
-    { layout: 'in a wide window', options: {} },
-    { layout: 'on a phone', options: { viewport: PHONE } },
+    { layout: 'in a wide window', options: {}, isPhone: false },
+    { layout: 'on a phone', options: { viewport: PHONE }, isPhone: true },
 ]
 
 const input = (page: Page) => page.getByTestId('termsstub-input')
@@ -57,7 +62,7 @@ async function acceptInList(page: Page) {
     await expect(termsDialog(page)).toHaveCount(0)
 }
 
-for (const { layout, options } of LAYOUTS) {
+for (const { layout, options, isPhone } of LAYOUTS) {
     test.describe(layout, () => {
         test.use(options)
 
@@ -98,6 +103,7 @@ for (const { layout, options } of LAYOUTS) {
 
             await startAgain(page, url)
             await expect(packageScreen(page, 'shortcutstub')).toBeVisible()
+            if (isPhone) await openUserMenu(page)
             await expect(stubNav(page)).toHaveCount(0)
 
             await page.goto(`${url}${TERMS_STUB.path}`)
@@ -106,6 +112,7 @@ for (const { layout, options } of LAYOUTS) {
             await review.getByTestId('pkg-terms-agree').click()
             await expect(stubLanding(page)).toBeVisible()
             await expect(review).toHaveCount(0)
+            if (isPhone) await openUserMenu(page)
             await expect(stubNav(page)).toBeVisible()
         })
 
@@ -158,6 +165,13 @@ test('the owner accepts in the settings, and each part of the package shows', as
     await page.getByPlaceholder('Search help topics').fill(TERMS_STUB.helpTopic)
     await expect(page.getByRole('link', { name: TERMS_STUB.helpTopic })).toBeVisible()
     await navigateToPackage(page, 'automationstub', { waitFor: slotItem })
+    await page.keyboard.press('/')
+    await expect(searchField(page)).toBeFocused()
+    await page.keyboard.type(`${TERMS_STUB.name}: stub`)
+    await expect(stubChip(page)).toBeVisible()
+    await expect(searchRows(page)).toHaveText([/Terms stub row/])
+    await page.keyboard.press('Escape')
+    await expect(searchField(page)).toHaveCount(0)
 
     await navigateToPackage(page, TERMS_STUB.name, { waitFor: stubLanding(page) })
     await clickSidebarItem(page, 'Terms stub sidebar')
@@ -281,6 +295,47 @@ test('without the server the owner cannot agree and reads why, and can when it i
     await expect(stubState(page)).toHaveText('Accepted')
 })
 
+test('a page that the owner opens during a decline stays', async ({ page, startSecondServer }) => {
+    const { url } = await startSecondServer()
+    const writes = await holdWrites(page)
+    const file = await holdFile(page, /a_help_\d+_preload\.js/)
+    await login(page, { startAt: `${url}${TERMS_STUB.path}`, landed: termsReview(page) })
+    writes.start()
+    await termsReview(page).getByTestId('pkg-terms-decline').click()
+    await writes.arrived()
+    await page.getByTestId('nav-help').click()
+    await file.arrived
+    writes.stop()
+    await writes.accept()
+    await expect(termsReview(page).getByTestId('pkg-terms-declined')).toBeVisible()
+    await file.release()
+    await expect(page.getByTestId('help-topics')).toBeVisible()
+})
+
+test('a decline that ends behind another app does not move the owner', async ({
+    page,
+    startSecondServer,
+}) => {
+    const { url } = await startSecondServer()
+    const saves = watchSaves(page)
+    const writes = await holdWrites(page)
+    await login(page, { startAt: `${url}${TERMS_STUB.path}`, landed: termsReview(page) })
+    writes.start()
+    await termsReview(page).getByTestId('pkg-terms-decline').click()
+    await writes.arrived()
+    await navigateToPackage(page, 'notestub')
+    writes.stop()
+    await writes.accept()
+    await expect.poll(() => saves).toHaveLength(1)
+    // A move of the app would come in this load of the next page at the latest
+    await openTermsList(page)
+    await expect(stubState(page)).toHaveText('Declined')
+    await page.goBack()
+    await expect(page).toHaveURL(`${url}/a/settings`)
+    await page.goBack()
+    await expect(packageScreen(page, 'notestub')).toBeVisible()
+})
+
 test('a refused acceptance leaves the package closed, and a second press sends nothing', async ({
     page,
 }) => {
@@ -303,37 +358,53 @@ test('a refused acceptance leaves the package closed, and a second press sends n
     await expect(stubNav(page)).toHaveCount(0)
 })
 
+/** An app of an old build sends an old version. No screen of this build can, so the version changes on the way. */
+const sendOldVersion = (page: Page) =>
+    page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(message => {
+            const frame = JSON.parse(String(message))
+            const isDecision = frame.t === 'write' && String(message).includes('terms_version')
+            if (isDecision) frame.ops[0].row.terms_version = '0'
+            server.send(isDecision ? JSON.stringify(frame) : message)
+        })
+    })
+
+/** Agrees to an old version, which the server refuses. Gives the button of the notice. */
+async function agreeToOldVersion(page: Page) {
+    await sendOldVersion(page)
+    await login(page, { startAt: TERMS_STUB.path, landed: termsReview(page) })
+    await page.getByTestId('pkg-terms-agree').click()
+    const notice = page.getByTestId('toast-card')
+    await expect(notice).toContainText('This app is not up to date')
+    await expect(notice).toContainText('The terms of this app changed.')
+    await expect(termsReview(page)).toBeVisible()
+    await expect(stubNav(page)).toHaveCount(0)
+    return notice.getByRole('button', { name: 'Load again', exact: true })
+}
+
+async function loadAgainWith(page: Page, loadAgain: Locator) {
+    const loaded = page.waitForEvent('load')
+    await loadAgain.click()
+    await loaded
+    await expect(termsReview(page)).toBeVisible()
+}
+
+test('the server refuses another version of the terms, and the owner reads what to do', async ({
+    page,
+}) => {
+    await loadAgainWith(page, await agreeToOldVersion(page))
+})
+
 // No other spec shows the action of a notice, so its size for a finger is tested here too
 test.describe('with a finger', () => {
     test.use({ viewport: PHONE, hasTouch: true })
 
-    test('the server refuses another version of the terms, and the owner reads what to do', async ({
-        page,
-    }) => {
-        // An app of an old build sends an old version. No screen of this build can, so the test changes the version on the way.
-        await page.routeWebSocket('**/ws', socket => {
-            const server = socket.connectToServer()
-            socket.onMessage(message => {
-                const frame = JSON.parse(String(message))
-                const isDecision = frame.t === 'write' && String(message).includes('terms_version')
-                if (isDecision) frame.ops[0].row.terms_version = '0'
-                server.send(isDecision ? JSON.stringify(frame) : message)
-            })
-        })
-        await login(page, { startAt: TERMS_STUB.path, landed: termsReview(page) })
-        await page.getByTestId('pkg-terms-agree').click()
-        const notice = page.getByTestId('toast-card')
-        await expect(notice).toContainText('This app is not up to date')
-        await expect(notice).toContainText('The terms of this app changed.')
-        await expect(termsReview(page)).toBeVisible()
-        await expect(stubNav(page)).toHaveCount(0)
-        const loadAgain = notice.getByRole('button', { name: 'Load again', exact: true })
+    test('the notice about another version has a button that is large enough', async ({ page }) => {
+        const loadAgain = await agreeToOldVersion(page)
         const size = await layoutSizeOf(loadAgain)
         expect(size.width).toBeGreaterThanOrEqual(44)
         expect(size.height).toBeGreaterThanOrEqual(44)
-        const loaded = page.waitForEvent('load')
-        await loadAgain.click()
-        await loaded
-        await expect(termsReview(page)).toBeVisible()
+        await loadAgainWith(page, loadAgain)
     })
 })

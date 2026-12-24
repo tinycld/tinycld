@@ -114,7 +114,7 @@ describe('the next step', () => {
     it('is the first one that is open, also with no row of the setup', () => {
         setup.steps = [step('plan', { useIsStepDone: () => true }), step('stock')]
         render(open('next'))
-        expect(setup.target).toBe('/a/setup/shop.stock')
+        expect(setup.target).toBe('/a/setup/shop~stock')
     })
 
     it('is the end when no step is open, and the app when the setup is over', () => {
@@ -132,7 +132,7 @@ describe('the next step', () => {
         setup.steps = [step('plan', { useIsStepVisible: throws }), step('stock')]
         const { rerender } = render(open('next'))
         rerender(open('next'))
-        expect(setup.target).toBe('/a/setup/shop.stock')
+        expect(setup.target).toBe('/a/setup/shop~stock')
         expect(logged).toHaveBeenCalledTimes(1)
     })
 
@@ -142,13 +142,13 @@ describe('the next step', () => {
         render(open('next'))
         expect(setup.target).toBeNull()
         act(() => vi.advanceTimersByTime(10_000))
-        expect(setup.target).toBe('/a/setup/shop.stock')
+        expect(setup.target).toBe('/a/setup/shop~stock')
     })
 })
 
 it.each([
-    ['next', '/a/setup/shop.stock'],
-    ['shop.plan', '/a/setup/next'],
+    ['next', '/a/setup/shop~stock'],
+    ['shop~plan', '/a/setup/next'],
 ])('the time for an answer on the page "%s" starts when the files of the steps are there', (param, target) => {
     vi.useFakeTimers()
     setup.areStepsReady = false
@@ -168,7 +168,7 @@ describe('a server with a branding and no row needs no setup', () => {
         setup.steps = [step('plan')]
     })
 
-    it.each(['next', 'done', 'shop.plan'])('so "%s" leads to the app', param => {
+    it.each(['next', 'done', 'shop~plan'])('so "%s" leads to the app', param => {
         setup.branding.branding = { name: 'Harbor' }
         render(open(param))
         expect(setup.target).toBe('/a')
@@ -178,24 +178,24 @@ describe('a server with a branding and no row needs no setup', () => {
 
     it('and no step shows until the branding is known', () => {
         setup.branding.isReady = false
-        const { rerender } = render(open('shop.plan'))
+        const { rerender } = render(open('shop~plan'))
         expect(shown('plan')).toBeNull()
         setup.branding.isReady = true
-        rerender(open('shop.plan'))
+        rerender(open('shop~plan'))
         expect(shown('plan')).not.toBeNull()
     })
 
     it('but a branding that comes later does not close the open step', () => {
-        const { rerender } = render(open('shop.plan'))
+        const { rerender } = render(open('shop~plan'))
         setup.branding.branding = { name: 'Harbor' }
-        rerender(open('shop.plan'))
+        rerender(open('shop~plan'))
         expect(shown('plan')).not.toBeNull()
     })
 
     it('and with a row, a failure of the branding stops nothing', () => {
         setup.state = newWizardState('now')
         Object.assign(setup.branding, { isReady: false, isError: true })
-        render(open('shop.plan'))
+        render(open('shop~plan'))
         expect(shown('plan')).not.toBeNull()
     })
 })
@@ -253,7 +253,7 @@ describe('a page that did not load', () => {
 describe('a step', () => {
     it('that throws shows a message, and Skip leads on', async () => {
         setup.steps = [step('plan', { Component: throws }), step('stock')]
-        render(open('shop.plan'))
+        render(open('shop~plan'))
         screen.getByTestId('setup-step-failure')
         const heading = screen.getByRole('heading', { level: 1, name: 'plan' })
         expect(document.activeElement).toBe(heading)
@@ -267,30 +267,30 @@ describe('a step', () => {
         let isVisible: boolean | undefined = true
         const plan = step('plan', { useIsStepVisible: () => isVisible })
         setup.steps = [plan]
-        const { rerender } = render(open('shop.plan'))
+        const { rerender } = render(open('shop~plan'))
         fireEvent.change(screen.getByTestId('text'), { target: { value: 'Harbor' } })
         setup.steps = [step('first'), plan]
-        rerender(open('shop.plan'))
+        rerender(open('shop~plan'))
         isVisible = undefined
-        rerender(open('shop.plan'))
+        rerender(open('shop~plan'))
         expect(screen.getByTestId('text')).toHaveProperty('value', 'Harbor')
     })
 
     it('stays when another tab ends the setup, and does not open after the end', () => {
         setup.steps = [step('plan')]
-        const { rerender, unmount } = render(open('shop.plan'))
+        const { rerender, unmount } = render(open('shop~plan'))
         setup.state = { ...newWizardState('now'), completedAt: 'later' }
-        rerender(open('shop.plan'))
+        rerender(open('shop~plan'))
         expect(shown('plan')).not.toBeNull()
         unmount()
-        render(open('shop.plan'))
+        render(open('shop~plan'))
         expect(shown('plan')).toBeNull()
         expect(setup.target).toBe('/a')
     })
 
     it('that is not there leads to the next one', () => {
         setup.steps = [step('plan', { useIsStepVisible: () => false }), step('stock')]
-        render(open('shop.plan'))
+        render(open('shop~plan'))
         expect(shown('plan')).toBeNull()
         expect(setup.target).toBe('/a/setup/next')
     })
@@ -299,7 +299,7 @@ describe('a step', () => {
         const { promise, reject } = Promise.withResolvers<void>()
         setup.update.mockReturnValueOnce(promise)
         setup.steps = [step('plan')]
-        render(open('shop.plan'))
+        render(open('shop~plan'))
         const press = (id: string) => fireEvent.click(screen.getByTestId(id))
         press(SETUP_CONTINUE_TEST_ID)
         press(SETUP_CONTINUE_TEST_ID)
@@ -323,7 +323,7 @@ it('a step that did not load does not hide the end, and the user can load it aga
 it('a member goes to the app', () => {
     setup.role.isAdmin = false
     setup.steps = [step('plan')]
-    for (const param of ['next', 'done', 'shop.plan']) {
+    for (const param of ['next', 'done', 'shop~plan']) {
         setup.target = undefined
         const { unmount } = render(open(param))
         expect(setup.target).toBe('/a')
