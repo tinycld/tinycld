@@ -4,6 +4,7 @@ import {
     newShareToken,
     resolveShareLink,
     type ShareLink,
+    type ShareLinkKey,
     type ShareRole,
     shareRoleAtMost,
 } from '@tinycld/core/server/sharing/link'
@@ -12,6 +13,7 @@ import { describe, expect, expectTypeOf, test } from 'vitest'
 
 const token = `${'aB3'.repeat(21)}z`
 const link: ShareLink = {
+    id: 'link-1',
     token,
     role: 'editor',
     isActive: true,
@@ -75,8 +77,14 @@ test('a new token has 64 letters and digits, and is new each time', () => {
 })
 
 describe('`resolveShareLink`', () => {
-    test('gives a link with no end', async () => {
-        await expect(resolveShareLink(token, find({}))).resolves.toEqual(link)
+    test('looks for the token one time, and gives a link with no end', async () => {
+        const keys: ShareLinkKey[] = []
+        const lookup = async (key: ShareLinkKey) => {
+            keys.push(key)
+            return link
+        }
+        await expect(resolveShareLink(token, lookup)).resolves.toEqual(link)
+        expect(keys).toEqual([{ token }])
     })
 
     test('a link ends at the instant `expiresAt`', async () => {

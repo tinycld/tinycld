@@ -1,0 +1,190 @@
+// The public routes of the recipe "Share links" of CONVERSION.md, which `recipe.test.ts` of core runs.
+
+import {
+    type Db,
+    files,
+    kv,
+    type ReadDb,
+    type RouteContext,
+    routes,
+    tokens,
+} from 'ferrobase:server'
+import { eq } from '@ferrobase/client/filter'
+import {
+    countDownload,
+    downloadLimitReached,
+    SHARE_LIMITS,
+} from '@tinycld/core/server/sharing/downloads'
+import {
+    checkShareFile,
+    type FindSharedFile,
+    type ShareFileUse,
+    signShareFiles,
+} from '@tinycld/core/server/sharing/file-ticket'
+import {
+    type CheckedShareLink,
+    type FindShareLink,
+    resolveShareLink,
+    type ShareLinkKey,
+} from '@tinycld/core/server/sharing/link'
+import { answerShareRequest, answerTicketRequest } from '@tinycld/core/server/sharing/request'
+import {
+    checkShareSession,
+    openShareSession,
+    shareTokenOf,
+} from '@tinycld/core/server/sharing/session'
+import { sharedFileResponse } from '@tinycld/core/server/sharing/shared-file'
+import { z } from 'zod'
+import { fields } from './ferrobase-fields'
+
+const SCOPE = 'sharestub'
+const links = fields['sharestub/share_links']
+/** A spec reaches it with a few presses. */
+const DOWNLOAD_LIMITS = { lifetime: 2, perDay: 0 }
+const notFound = () => new Response('Not found', { status: 404 })
+
+async function rowOf(db: ReadDb, key: ShareLinkKey) {
+    const where = 'token' in key ? eq(links.token, key.token) : eq(links.id, key.id)
+    const [row] = await db.find('sharestub/share_links', { where, limit: 1 })
+    return row ?? null
+}
+
+const findIn =
+    (db: ReadDb): FindShareLink =>
+    async key => {
+        const row = await rowOf(db, key)
+        if (row === null) return null
+        return {
+            id: row.id,
+            token: row.token,
+            role: row.role,
+            isActive: row.is_active,
+            expiresAt: row.expires_at,
+            target: row.document,
+        }
+    }
+
+const findFileIn =
+    (db: ReadDb): FindSharedFile =>
+    async (link, record) => {
+        if (record !== link.target) return null
+        const document = await db.get('sharestub/documents', record)
+        return document && { id: document.content, name: document.title }
+    }
+
+const countOne = (db: Db, id: string) =>
+    db.transaction(async tx => {
+        const row = await rowOf(tx, { id })
+        if (row === null) return false
+        const counters = {
+            count: row.downloads,
+            dayCount: row.day_downloads,
+            day: row.download_day ?? '',
+        }
+        const next = countDownload(counters, DOWNLOAD_LIMITS, Date.now())
+        if (next === null) return false
+        await tx.update('sharestub/share_links', row.id, {
+            downloads: next.count,
+            day_downloads: next.dayCount,
+            download_day: next.day,
+        })
+        return true
+    })
+
+type PublicContext = RouteContext<true>
+
+const serverOf = (ctx: PublicContext) => ({ db: ctx.admin.db, kv, client: ctx.client })
+
+/** The address of the one file of the link, or null when it is gone. */
+async function addressOf(db: ReadDb, link: CheckedShareLink, use: ShareFileUse) {
+    const what = { records: [link.target], use }
+    const [signed] = await signShareFiles({ tokens }, SCOPE, link, what, findFileIn(db))
+    if (!signed) return null
+    const { fileToken, endsAt } = signed
+    return { url: `/api/${SCOPE}/share/file?fileToken=${fileToken}`, endsAt }
+}
+
+/** Runs `run` for an open session. */
+const withSession = (
+    request: Request,
+    ctx: PublicContext,
+    run: (link: CheckedShareLink) => Promise<Response>
+) => {
+    const session = shareTokenOf(request) ?? ''
+    const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(ctx.admin.db))
+    return answerShareRequest(serverOf(ctx), SHARE_LIMITS.link, check, ({ link }) => run(link))
+}
+
+const openArgs = z.object({ token: z.string(), visitorId: z.string().optional() })
+
+routes.post(
+    '/share/open',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const check = async () => {
+            const { data } = openArgs.safeParse(await request.json().catch(() => null))
+            const link = await resolveShareLink(data?.token ?? '', findIn(db))
+            return { link, visitorId: data?.visitorId }
+        }
+        return answerShareRequest(serverOf(ctx), SHARE_LIMITS.link, check, async opened => {
+            const document = await db.get('sharestub/documents', opened.link.target)
+            if (document === null) return notFound()
+            const { link, visitorId } = opened
+            const session = await openShareSession({ tokens }, SCOPE, link, visitorId)
+            return Response.json({ ...session, name: document.title })
+        })
+    },
+    { public: true }
+)
+
+routes.get(
+    '/share/document',
+    (request, ctx) =>
+        withSession(request, ctx, async link => {
+            const { db } = ctx.admin
+            const document = await db.get('sharestub/documents', link.target)
+            const address = await addressOf(db, link, 'view')
+            if (document === null || address === null) return notFound()
+            const { file, body } = await files.get(document.content)
+            await body.cancel()
+            return Response.json({
+                name: document.title,
+                mimeType: file.type,
+                size: file.size,
+                fileUrl: address.url,
+                fileUrlEndsAt: address.endsAt,
+                orgName: 'Harbor Dental',
+                expiresAt: link.expiresAt,
+            })
+        }),
+    { public: true }
+)
+
+routes.post(
+    '/share/download',
+    (request, ctx) =>
+        withSession(request, ctx, async link => {
+            const { db } = ctx.admin
+            const address = await addressOf(db, link, 'download')
+            if (address === null) return notFound()
+            if (!(await countOne(db, link.id))) return downloadLimitReached()
+            return Response.json({ fileUrl: address.url })
+        }),
+    { public: true }
+)
+
+routes.get(
+    '/share/file',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const check = () => checkShareFile({ tokens }, SCOPE, request, findIn(db), findFileIn(db))
+        return answerTicketRequest(serverOf(ctx), SHARE_LIMITS.ticket, check, ({ file, use }) =>
+            sharedFileResponse({ files }, file.id, {
+                inline: use === 'view',
+                name: file.name,
+                request,
+            })
+        )
+    },
+    { public: true, stream: true }
+)
