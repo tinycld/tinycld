@@ -225,6 +225,39 @@ describe('useFormEdit', () => {
         // The form keeps what the user typed
         expect(result.current.edit.form.getValues('count')).toBe(20)
     })
+    it('does not send a choice that a rule hides and whose options do not have the value', async () => {
+        const options = ['x', 'y'].map(value => ({ value, label: value }))
+        const size = { key: 'size', kind: 'select', page: 'main', label: 'Size', options }
+        const base = defaultDefinitionFor(widgetHost)
+        const definition = definitionSchema.parse({
+            ...base,
+            fields: [...base.fields, size],
+            rules: [
+                {
+                    key: 'r1',
+                    when: [{ field: 'name', op: 'eq', value: 'Small' }],
+                    actions: [
+                        { action: 'set_options', field: 'size', options: [options[0]] },
+                        { action: 'hide', field: 'size' },
+                    ],
+                },
+            ],
+        })
+        const form = { id: 'f2', definition }
+        const choices = { forms: [form], defaultForm: form, isReady: true }
+        const old = { ...record, fields: { size: 'x' } }
+        const { result } = renderHook(() => useWidgetEdit(host, old, ctx, choices))
+        act(() => {
+            result.current.form.setValue('size', 'y', { shouldDirty: true })
+            result.current.form.setValue('name', 'Small', { shouldDirty: true })
+        })
+        let split: Awaited<ReturnType<typeof result.current.patch>> = null
+        await act(async () => {
+            split = await result.current.patch()
+        })
+        expect(split).toMatchObject({ columns: { name: 'Small' } })
+        expect(split).toHaveProperty('fields', {})
+    })
     it('keeps a key the form does not declare in the returned fields', async () => {
         const withOrphan = { ...record, fields: { severity: 'low', count: 2, legacy: 'kept' } }
         const { result } = renderHook(() => useWidgetEdit(host, withOrphan, ctx))

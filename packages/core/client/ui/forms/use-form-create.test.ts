@@ -142,6 +142,39 @@ describe('useFormCreate', () => {
         })
         expect(checked.errors).toEqual({})
     })
+    it('leaves out a choice that a rule hides and whose options do not have the value', async () => {
+        const options = ['x', 'y'].map(value => ({ value, label: value }))
+        const size = { key: 'size', kind: 'select', page: 'main', label: 'Size', options }
+        const when = [{ field: 'name', op: 'eq', value: 'Small' }]
+        const definition = definitionSchema.parse({
+            ...plain.definition,
+            fields: [...plain.definition.fields, size],
+            rules: [
+                {
+                    key: 'r1',
+                    when,
+                    actions: [
+                        { action: 'set_options', field: 'size', options: [options[0]] },
+                        { action: 'hide', field: 'size' },
+                    ],
+                },
+            ],
+        })
+        const form = { id: 'f4', definition }
+        const choices = { forms: [form], defaultForm: form, isReady: true }
+        const { result } = renderCreate('f4', { name: 'Small', size: 'y' }, gizmos, choices)
+        const sent = await result.current.submit()
+        const checked = await checkHostRecord({
+            host: widgetHost,
+            definition,
+            siblings: async () => [],
+            record: { ...sent?.columns, fields: sent?.fields },
+            old: null,
+            client: { oldForm: null },
+        })
+        expect(checked.errors).toEqual({})
+        expect(sent?.fields).toEqual({})
+    })
     it('leaves out a hidden choice that the options of the moment do not have', async () => {
         const options = ['x', 'y'].map(value => ({ value, label: value }))
         const size = { key: 'size', kind: 'select', page: 'main', label: 'Size', options }

@@ -450,7 +450,7 @@ export function withoutHiddenWrongValues(
 
 /**
  * True for a value of a field that is not shown, when the field refuses it: a text or a number outside the limits in a
- * number field, and in a choice list with Hidden on a value that a rule took out of the options. Nobody can correct it.
+ * number field, and in a choice list a value that the options of the moment do not have. Nobody can correct it.
  */
 export function isWrongHidden(
     host: FormHostDef,
@@ -458,8 +458,8 @@ export function isWrongHidden(
     state: FormState,
     value: unknown
 ): boolean {
-    const isChoiceOfOwner = field.kind === 'select' && field.hidden
-    if (!isChoiceOfOwner && resolveKind(host, field).kind !== 'number') return false
+    const { kind } = resolveKind(host, field)
+    if (kind !== 'number' && kind !== 'select') return false
     const options = state.fields[field.key]?.options
     return !schemaFor(host, field, false, options).safeParse(value).success
 }

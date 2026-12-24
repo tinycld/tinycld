@@ -52,14 +52,13 @@ const isComputed = (host: FormHostDef, field: FormField) =>
 
 /**
  * The fields that each field reads: a computed value its operands, any other field the conditions that show or hide it.
- * The value of a choice list with Hidden on also depends on its options.
+ * The value of a choice list that is not shown also depends on its options.
  */
 export function ruleReads({ def, host }: Omit<RuledForm, 'ctx'>): Map<string, Set<string>> {
     const reads = new Map(def.fields.map(f => [f.key as string, new Set<string>()]))
-    const isHidden = new Set(def.fields.filter(f => f.hidden).map(f => f.key as string))
     for (const rule of def.rules) {
         for (const action of rule.actions) {
-            if (action.action === 'set_options' && isHidden.has(action.field))
+            if (action.action === 'set_options')
                 for (const condition of rule.when) reads.get(action.field)?.add(condition.field)
             if (action.action !== 'show' && action.action !== 'hide') continue
             const targets = action.page
