@@ -1,6 +1,8 @@
 // Valid definitions of many small parts, each form of them a different load for the checks.
-import type { Row } from '@ferrobase/client'
 import { utf8Size } from '@tinycld/core/shared/internal/lib/utf8-size'
+
+type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
+type Row = Record<string, Json>
 
 const field = { page: 'main', label: 'a', width: 'full', required: false, hidden: false }
 const select = { ...field, kind: 'select', display: 'dropdown', multiple: false }
