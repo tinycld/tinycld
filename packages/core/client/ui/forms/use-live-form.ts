@@ -9,6 +9,7 @@ import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import type { DefaultValues, FieldValues, Path, UseFormReturn } from 'react-hook-form'
 import type { ZodType } from 'zod'
+import { unseenErrors } from './unseen-errors'
 import { useLiveDraft } from './use-live-draft'
 
 export interface LiveFormInput<T extends FieldValues>
@@ -75,7 +76,9 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
         computedOf: () => NOTHING_COMPUTED,
         complete: given => given,
     })
-    const { isDirty } = form.formState
+    const { isDirty, defaultValues } = form.formState
+    // While a row loads, each input has a value that is not there, and react-hook-form calls that a change
+    const hasRow = Object.keys(defaultValues ?? {}).length > 0
     const isLoaded = () => Object.keys(live.draft().state.live).length > 0
     const options = { operation: 'save form', collection, rootMessage }
     const showError = handleMutationErrorsWithForm({
@@ -99,14 +102,21 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
         const typed: T = { ...form.getValues() }
         const known = live.expected()
         let checked: T | undefined
-        await form.handleSubmit(result => {
-            checked = result
-        })()
+        let unseen: string[] = []
+        await form.handleSubmit(
+            result => {
+                checked = result
+            },
+            errors => {
+                unseen = unseenErrors(errors, form.control)
+            }
+        )()
         if (live.hasLeft()) {
             // The errors are of the row before
             form.clearErrors()
             return null
         }
+        if (unseen.length > 0) showError(new UserError(unseen.join('\n')))
         if (!checked) return null
         const changes: Partial<T> = {}
         for (const key of Object.keys(known) as Path<T>[]) {
@@ -126,17 +136,25 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
     return {
         form,
         /** True while a save would write something. The question of `useLeaveGuard` and the Save button read it. */
-        isDirty,
+        isDirty: isDirty && hasRow,
         /**
          * Checks the form, and gives the fields that the user changed: `{}` for none. Null when the save cannot go on,
          * and then the user sees why. A second call at the same time waits for the first.
          */
         changes: () => live.inTurn(plan),
-        /** The row has `changes`. Give the same object that `changes()` gave. */
-        markSaved: (changes: Partial<T>) => {
+        /**
+         * The row has `changes`. Give the same object that `changes()` gave. A dialog closes only when `isClean` is
+         * true: the user can have typed more during the save. `isDirty` of the last render does not know that yet.
+         * `isClean` is false too when the form is gone or has another row, because there is nothing to close.
+         */
+        markSaved: (changes: Partial<T>): { isClean: boolean } => {
             const written = writtenOf(changes)
             if (!written) throw new Error('markSaved needs the same object that changes() gave')
             live.noteSaved(written)
+            if (live.hasLeft() || live.isOfLeftRecord(written)) return { isClean: false }
+            const typed = live.typed()
+            const saved = Object.entries(live.draft().state.base)
+            return { isClean: saved.every(([key, value]) => sameValue(typed[key], value)) }
         },
         /** The server refused the save: its values are changes again. The user sees the error. */
         onError: (error: unknown, changes?: unknown) => {

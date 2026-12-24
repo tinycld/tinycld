@@ -3,13 +3,13 @@ import { FerrobaseError } from '@ferrobase/client'
 import { act, renderHook } from '@testing-library/react'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { fieldNotesOf } from '@tinycld/core/client/internal/lib/forms/live-notes'
-import { z } from '@tinycld/core/client/ui/form'
+import { useController, z } from '@tinycld/core/client/ui/form'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { useLiveForm } from './use-live-form'
 
 const schema = z.object({
     name: z.string().trim().min(1, 'Enter a name'),
-    about: z.string(),
+    about: z.string().max(20, 'This is too long'),
     days: z.number(),
 })
 type Values = z.infer<typeof schema>
@@ -34,6 +34,9 @@ function open(first: Props = { name: 'row-1', values: ROW }) {
     const hook = renderHook(
         ({ name, values }: Props) => {
             const live = useLiveForm({ schema, name, values })
+            // As an input does; `about` has none
+            live.form.register('name')
+            live.form.register('days')
             // As a field on the screen: react-hook-form tells only what is read
             return { ...live, errors: live.form.formState.errors }
         },
@@ -232,6 +235,62 @@ it('a wrong value stops the save, and the field has the error', async () => {
     expect(page.now().errors.name?.message).toBe('Enter a name')
     expect(page.shown().name).toBe(' ')
     expect(page.now().isDirty).toBe(true)
+    expect(notices).toEqual([])
+})
+
+it('a wrong value of a field with no input stops the save with a message', async () => {
+    const about = 'A stored text that is too long'
+    const page = open({ name: 'row-1', values: { ...ROW, about } })
+    page.type('days', 7)
+    expect(await page.changes()).toBeNull()
+    expect(notices.map(({ body }) => body)).toEqual(['About: This is too long'])
+    // An input that went off the screen shows nothing either
+    const { control } = page.now().form
+    const input = renderHook(() => useController({ control, name: 'about' }))
+    expect(await page.changes()).toBeNull()
+    expect(notices).toHaveLength(1)
+    input.unmount()
+    expect(await page.changes()).toBeNull()
+    expect(notices).toHaveLength(2)
+})
+
+it('the end of a save tells if a dialog can close', async () => {
+    const page = open()
+    /** Read in the same moment, before a render: a caller has no other time. */
+    const end = (changes: Partial<Values>) => {
+        let isClean: boolean | undefined
+        act(() => {
+            isClean = page.now().markSaved(changes).isClean
+        })
+        expect(isClean).toBe(!page.now().isDirty)
+        return isClean
+    }
+    page.type('name', 'Cogs')
+    const first = await changesOf(page)
+    page.row(first)
+    page.type('about', 'During the save')
+    expect(end(first)).toBe(false)
+    const second = await changesOf(page)
+    expect(second).toEqual({ about: 'During the save' })
+    // The answer can come before the row
+    expect(end(second)).toBe(true)
+    expect(end(await changesOf(page))).toBe(true)
+})
+
+it('the end of a save of the row before does not close the dialog of the next row', async () => {
+    const page = open()
+    page.type('name', 'Cogs')
+    const changes = await changesOf(page)
+    page.props({ name: 'row-2', values: { name: 'Bolts', about: '', days: 1 } })
+    expect(page.now().markSaved(changes).isClean).toBe(false)
+})
+
+it('the end of a save after the dialog is gone closes nothing', async () => {
+    const page = open()
+    page.type('name', 'Cogs')
+    const changes = await changesOf(page)
+    page.unmount()
+    expect(page.now().markSaved(changes).isClean).toBe(false)
 })
 
 it('an object that is not from changes() is a defect of the caller', async () => {

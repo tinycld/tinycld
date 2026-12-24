@@ -126,10 +126,13 @@ function startPerson(name: string, first: Values, { isOptimistic }: Kind) {
                     live = row
                     known = row
                 }
+                let isClean = false
                 act(() => {
-                    hook.result.current.markSaved(changes)
+                    isClean = hook.result.current.markSaved(changes).isClean
                     if (isOptimistic) hook.rerender({ values: store() })
                 })
+                // A dialog closes then, and drops what the form still has
+                if (isClean) expect(hook.result.current.isDirty, `${name} closes`).toBe(false)
             }
             forget()
         },
