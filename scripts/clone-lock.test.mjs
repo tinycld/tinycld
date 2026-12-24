@@ -213,10 +213,14 @@ test('`withLock` releases after a signal, and then lets the signal end the proce
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
         const app = makeApp()
         const run = start(
-            `await withLock(app, async () => {
+            `await withLock(app, () => new Promise(done => {
+    const alive = setInterval(() => {}, 1000)
+    process.once('${signal}', () => {
+        clearInterval(alive)
+        done()
+    })
     console.log('held')
-    await new Promise(done => setTimeout(done, 300))
-})
+}))
 console.log('not reached')
 setInterval(() => {}, 1000)`,
             app

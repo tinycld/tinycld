@@ -111,7 +111,7 @@ pnpm install
 
 | Task | Command (in `$L/tinycld`) |
 |---|---|
-| Dev server | `pnpm run dev --port 0 --seed`: `ferrobase dev` with `--app . --data ../data`, and its process id in `.ferrobase/dev.pid`, which the e2e run reads |
+| Dev server | `pnpm run dev --port 0 --seed`: `ferrobase dev` with `--app . --data ../data`, and its process id in `.ferrobase/dev.pid`, which the e2e run reads. It cannot start during a `check` or an e2e run of the same clone (the clone lock: `test-harness.md`, "Stub packages") |
 | Test server | `../ferrobase/ferrobase test-server --app . --prebuilt ../build` |
 | Server tests | `FERROBASE_BIN="$PWD/../ferrobase/ferrobase" pnpm exec vitest run` |
 | Commit in a feature | `git -C packages/mail commit ...` |

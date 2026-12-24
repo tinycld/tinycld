@@ -94,7 +94,6 @@ function featureTypes() {
 }
 
 // The fixture packages are features for this step: it links them, so their types are those that a feature gets
-// With a dev server on the app it fails: no other step proves the types that a feature gets
 async function fixtureTypes() {
     if (only !== undefined) return skipped('--package names one feature')
     const links = () => {

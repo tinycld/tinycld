@@ -22,7 +22,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { addPage, makeScratchApp } from '../packages/core/server/internal/scratch-app.ts'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
-import { stopIfSignalled, unlessStopped, withLock } from './clone-lock.mjs'
+import { assertHolderLives, stopIfSignalled, unlessStopped, withLock } from './clone-lock.mjs'
 import { linksProblem } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 
@@ -205,6 +205,8 @@ export async function withTemporaryFiles(appDir, prove) {
     const run = (command, args) =>
         new Promise((done, fail) => {
             if (stoppedBy) return fail(new Error(`stopped by ${stoppedBy}`))
+            // Each tool is a build of minutes: none starts when the holder of the lock is gone
+            assertHolderLives()
             let stdout = ''
             let stderr = ''
             child = spawn(command, args, { cwd: appDir, env: { ...process.env, RUST_LOG: 'warn' } })
@@ -351,11 +353,12 @@ export function main(
     return withLock(appDir, stopped => prove({ appDir, texts, mode, phases, stopped }))
 }
 
-// A signal stops the proof at each part: none starts after it
+// A signal, or the end of the `check` that started it, stops the proof at each part: none starts after it
 async function prove({ appDir, texts, mode, phases, stopped }) {
     const problem = phases.problemOf(appDir)
     if (problem) throw new Error(problem)
     await unlessStopped(stopped, phases.buildPage())
+    await stopIfSignalled(stopped)
 
     const outDir = mkdtempSync(join(tmpdir(), 'tinycld-import-proof-'))
     let serverApp

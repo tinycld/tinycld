@@ -53,7 +53,7 @@ export function devProblem(appDir) {
     // A file of a process that is gone does not count
     const pid = Number(readFileSync(file, 'utf8'))
     if (!Number.isInteger(pid) || pid <= 0 || !runs(pid)) return undefined
-    return `a dev server runs on this app (process ${pid}, ${DEV_PID_FILE}). Stop it, or run the specs in another lane.`
+    return `a dev server runs on this app (process ${pid}, ${DEV_PID_FILE}). Stop the dev server, or run this in another lane.`
 }
 
 /** Why a build that did not link the fixtures itself must not start: it would hold them. */

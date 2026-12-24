@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { runSteps } from './check-run.mjs'
 import { LOCK_FILE, takeLock } from './clone-lock.mjs'
-import { holdFixtures, linkedFixtures } from './fixture-links.mjs'
+import { DEV_PID_FILE, holdFixtures, linkedFixtures } from './fixture-links.mjs'
 import { tempApp } from './temp-app.mjs'
 
 const ok = () => ({ status: 'ok' })
@@ -65,14 +65,30 @@ test('removes the links of a run that was killed, before the first step', async 
     assert.deepEqual(seen, [])
 })
 
+test('`check` is refused at its start while a dev server runs, and runs no step', async t => {
+    const app = tempApp(t)
+    mkdirSync(join(app, '.ferrobase'))
+    writeFileSync(join(app, DEV_PID_FILE), `${process.pid}\n`)
+    const step = () => assert.fail('no step can run')
+    await assert.rejects(runSteps(app, [['types', step]], quiet), {
+        message: /a dev server runs.*Stop the dev server, or run this in another lane\./,
+    })
+    assert.ok(!existsSync(join(app, LOCK_FILE)))
+})
+
 test('a signal ends `check` after the step that runs, and it lets go of the clone', async t => {
     const app = tempApp(t)
     const source = `import { runSteps } from ${JSON.stringify(import.meta.resolve('./check-run.mjs'))}
-const slow = async () => {
-    console.log('in step')
-    await new Promise(done => setTimeout(done, 300))
-    return { status: 'ok' }
-}
+// The step ends when the signal is there, however late it comes
+const slow = () =>
+    new Promise(done => {
+        const alive = setInterval(() => {}, 1000)
+        process.once('SIGTERM', () => {
+            clearInterval(alive)
+            done({ status: 'ok' })
+        })
+        console.log('in step')
+    })
 const next = () => {
     console.log('next step')
     return { status: 'ok' }

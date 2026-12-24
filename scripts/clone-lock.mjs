@@ -160,20 +160,38 @@ export async function throughSignals(use) {
     try {
         return await use(abort.signal)
     } finally {
-        // A signal that waits arrives now, while the handler is still there
-        await setImmediate()
+        // While the handler is still there
+        await signalsArrive()
         for (const name of signals) process.off(name, stop)
         if (signal) process.kill(process.pid, signal)
     }
 }
 
+// Node reads a signal when it polls. One turn can end with no poll, after work that itself ended in a poll; the
+// second turn has one before it.
+async function signalsArrive() {
+    await setImmediate()
+    await setImmediate()
+}
+
 /**
- * A signal that waits arrives here, so that no work starts after it. Call it between two parts of the work of
- * `throughSignals`.
+ * Throws when the process that passed its hold to this one is gone: it was killed, so the lock looks stale and another
+ * run can take it.
+ */
+export function assertHolderLives() {
+    const passed = process.env[HOLD_VARIABLE]
+    if (passed === undefined || process.ppid === Number(passed)) return
+    throw new Error(`process ${passed}, which held the lock for this run, is gone: this run stops`)
+}
+
+/**
+ * A signal that waits arrives here, so that no work starts after it or after the holder of a passed hold. Call it
+ * between two parts of the work of `throughSignals`.
  */
 export async function stopIfSignalled(stopped) {
-    await setImmediate()
+    await signalsArrive()
     stopped.throwIfAborted()
+    assertHolderLives()
 }
 
 /** Ends the wait for `work` at a signal: the process then ends, and `work` with it. */
