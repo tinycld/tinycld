@@ -6,17 +6,10 @@ import { OrgLogoSection } from '@tinycld/core/client/internal/components/setting
 import { SETUP_WORKSPACE_NAME_TEST_ID } from '@tinycld/core/client/internal/lib/setup/step-ids'
 import { useSetupWizardState } from '@tinycld/core/client/internal/lib/setup/use-setup-wizard-state'
 import { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-branding'
-import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import type { SetupStepProps } from '@tinycld/core/client/lib/setup/types'
-import {
-    FormErrorSummary,
-    TextInput,
-    useForm,
-    useWatch,
-    z,
-    zodResolver,
-} from '@tinycld/core/client/ui/form'
+import { FormErrorSummary, TextInput, useWatch, z } from '@tinycld/core/client/ui/form'
+import { useLiveForm } from '@tinycld/core/client/ui/forms'
 import type { BrandingRow } from '@tinycld/core/shared/internal/lib/branding'
 import { brandColorSchema, orgNameSchema } from '@tinycld/core/shared/internal/lib/branding-schemas'
 import { useFormState } from 'react-hook-form'
@@ -68,32 +61,32 @@ interface WorkspaceFormProps extends SetupStepProps {
 }
 
 function useWorkspaceForm({ branding: { branding, save }, next }: WorkspaceFormProps) {
-    const stored = { name: branding?.name ?? '', brand_color: branding?.brand_color ?? '' }
-    const form = useForm<Workspace>({
-        resolver: zodResolver(workspaceSchema),
-        values: stored,
-        // The logo and another manager change the row too, and that must not take away what the user typed
-        resetOptions: { keepDirtyValues: true, keepErrors: true },
+    const live = useLiveForm<Workspace>({
+        schema: workspaceSchema,
+        name: 'core.setup.workspace',
+        values: { name: branding?.name ?? '', brand_color: branding?.brand_color ?? '' },
+        rootMessage: true,
     })
-    const { control, handleSubmit, setValue, setError, clearErrors, getValues } = form
+    const { control, setValue, clearErrors } = live.form
     const { errors } = useFormState({ control })
     const send = useMutation({
-        mutationFn: async ({ name, brand_color }: Workspace) => {
+        mutationFn: async ({ name, brand_color }: Partial<Workspace>) => {
             const patch: BrandingRow = {
-                ...(name !== stored.name && { name }),
-                ...(brand_color !== stored.brand_color && { brand_color: brand_color || null }),
+                ...(name !== undefined && { name }),
+                ...(brand_color !== undefined && { brand_color: brand_color || null }),
             }
             if (Object.keys(patch).length > 0) await save(patch)
         },
-        onSuccess: next,
-        onError: handleMutationErrorsWithForm({
-            setError,
-            getValues,
-            operation: 'setup.workspace',
-            rootMessage: true,
-        }),
+        onSuccess: (_saved, changes) => {
+            // The user can have typed more during the save
+            if (live.markSaved(changes).isClean) next()
+        },
+        onError: live.onError,
     })
-    const sendValues = handleSubmit(values => send.mutate(values))
+    const sendChanges = async () => {
+        const changes = await live.changes()
+        if (changes) send.mutate(changes)
+    }
     return {
         control,
         color: useWatch({ control, name: 'brand_color' }),
@@ -107,7 +100,7 @@ function useWorkspaceForm({ branding: { branding, save }, next }: WorkspaceFormP
         },
         submit: () => {
             // The button disables itself. This also stops the Enter key.
-            if (!send.isPending) void sendValues()
+            if (!send.isPending) void sendChanges()
         },
     }
 }

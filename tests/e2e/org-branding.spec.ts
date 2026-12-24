@@ -153,7 +153,11 @@ test('two managers at the same time do not lose the text or the value of the oth
     // The field that the owner did not touch follows, and the text that the owner types stays
     await expect(colorInput(page)).toHaveValue('#1e40af')
     await expect(nameInput(page)).toHaveValue('Harbor')
+    const nameNote = page.getByTestId('org-name-input-note')
+    await expect(nameNote).toHaveText('Another person changed this to Acme')
+    await expect(page.getByTestId('brand-color-input-note')).toHaveCount(0)
     await nameSave(page).click()
+    await expect(nameNote).toHaveCount(0)
     await expect(nameInput(admin)).toHaveValue('Harbor')
     await expect(colorInput(admin)).toHaveValue('#1e40af')
 

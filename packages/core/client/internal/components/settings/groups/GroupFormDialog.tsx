@@ -1,3 +1,4 @@
+import { newId } from '@ferrobase/client'
 import {
     type GroupValues,
     groupSchema,
@@ -9,7 +10,9 @@ import {
 import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
-import { TextInput, useForm, zodResolver } from '@tinycld/core/client/ui/form'
+import { TextInput } from '@tinycld/core/client/ui/form'
+import { useLiveForm } from '@tinycld/core/client/ui/forms'
+import { useState } from 'react'
 
 interface GroupFormDialogProps {
     title: string
@@ -61,17 +64,35 @@ export function GroupFormDialog({ title, isOpen, onClose, ...form }: GroupFormDi
 }
 
 function useGroupForm({ group, onSaved }: Pick<GroupFormDialogProps, 'group' | 'onSaved'>) {
-    const { control, handleSubmit, setError, getValues, formState } = useForm<GroupValues>({
-        resolver: zodResolver(groupSchema),
-        defaultValues: { name: group?.name ?? '', description: group?.description ?? '' },
+    // A name of its own for each new group: the form takes the text of a save with the same name that still runs
+    const [newName] = useState(newId)
+    const live = useLiveForm<GroupValues>({
+        schema: groupSchema,
+        name: group?.id ?? newName,
+        values: { name: group?.name ?? '', description: group?.description ?? '' },
+        rootMessage: true,
     })
-    const saveGroup = useSaveGroup(group?.id, { setError, getValues, rootMessage: true })
+    const saveGroup = useSaveGroup(group?.id, {
+        onSuccess: (groupId, changes) => {
+            const { isClean } = live.markSaved(changes)
+            // The user can have typed more during the save. For a new group, a second save would make another one.
+            if (isClean || group === undefined) onSaved(groupId)
+        },
+        onError: live.onError,
+    })
     const isSaving = saveGroup.isPending
     // The button disables itself; this also stops the Enter key
     const canSave = useWritesAvailable().available && !isSaving
-    const save = handleSubmit(values => {
-        if (canSave) saveGroup.mutate(values, { onSuccess: onSaved })
-    })
-    const refusal = formState.errors.root?.message
-    return { control, refusal, isSaving, save: () => void save() }
+    const saveChanges = async () => {
+        const changes = await live.changes()
+        if (changes) saveGroup.mutate(changes)
+    }
+    return {
+        control: live.form.control,
+        refusal: live.form.formState.errors.root?.message,
+        isSaving,
+        save: () => {
+            if (canSave) void saveChanges()
+        },
+    }
 }

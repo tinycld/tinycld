@@ -1,11 +1,11 @@
 import type { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-branding'
-import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
-import { useForm, useWatch, type z, zodResolver } from '@tinycld/core/client/ui/form'
-import { useFormState } from 'react-hook-form'
+import { useWatch, type z } from '@tinycld/core/client/ui/form'
+import { useLiveForm } from '@tinycld/core/client/ui/forms'
+import { type Path, type PathValue, useFormState } from 'react-hook-form'
 
 type Field = 'name' | 'brand_color'
-type Values = { [F in Field]?: string }
+type Values<F extends Field> = Record<F, string>
 
 export interface BrandingSectionProps {
     /** The value on the server. Empty for none. */
@@ -13,44 +13,38 @@ export interface BrandingSectionProps {
     save: ReturnType<typeof useOrgBranding>['save']
 }
 
-/**
- * The form for one text of the branding. The field follows the server until the user changes it. Then it keeps the text
- * of the user until a save.
- */
-export function useBrandingForm(
-    field: Field,
-    schema: z.ZodType<Values, Values>,
+/** The form for one text of the branding. */
+export function useBrandingForm<F extends Field>(
+    field: F,
+    schema: z.ZodType<Values<F>, Values<F>>,
     { stored, save }: BrandingSectionProps
 ) {
-    const form = useForm<Values>({
-        resolver: zodResolver(schema),
-        values: { [field]: stored },
-        // The row changes back after a refusal, and that must not take the message away
-        resetOptions: { keepDirtyValues: true, keepErrors: true },
+    const live = useLiveForm<Values<F>>({
+        schema,
+        name: `core.branding.${field}`,
+        values: { [field]: stored } as Values<F>,
+        rootMessage: true,
     })
-    const { control, handleSubmit, setValue, setError, clearErrors, getValues, resetField } = form
+    const { control, setValue, clearErrors } = live.form
+    // tsc does not know the paths of a generic record
+    const path = field as string as Path<Values<F>>
     // Not the `formState` of the form: its object changes and the form does not, so compiled code can keep an old one
     const { errors } = useFormState({ control })
-    const text = useWatch({ control, name: field }) ?? ''
+    const text = useWatch({ control, name: path }) ?? ''
 
     const send = useMutation({
-        mutationFn: ({ value }: { value: string; typed: string | undefined }) =>
-            save({ [field]: value || null }),
-        onSuccess: (_, { typed }) => {
-            // The user can type during the save. If not, the field follows the server again.
-            if (getValues(field) === typed) resetField(field, { defaultValue: stored })
+        mutationFn: async (changes: Partial<Values<F>>) => {
+            const value = changes[field]
+            if (value !== undefined) await save({ [field]: value || null })
         },
-        onError: handleMutationErrorsWithForm({
-            setError,
-            getValues,
-            operation: `settings.${field}`,
-            rootMessage: true,
-        }),
+        onSuccess: (_saved, changes) => live.markSaved(changes),
+        onError: live.onError,
     })
-    const canSave = text !== stored && !send.isPending
-    const sendValues = handleSubmit(values =>
-        send.mutate({ value: values[field] ?? '', typed: getValues(field) })
-    )
+    const canSave = live.isDirty && !send.isPending
+    const sendChanges = async () => {
+        const changes = await live.changes()
+        if (changes) send.mutate(changes)
+    }
 
     return {
         control,
@@ -65,11 +59,14 @@ export function useBrandingForm(
         clearRefusal: () => clearErrors(),
         setText: (value: string) => {
             clearErrors()
-            setValue(field, value, { shouldDirty: true, shouldValidate: true })
+            setValue(path, value as PathValue<Values<F>, Path<Values<F>>>, {
+                shouldDirty: true,
+                shouldValidate: true,
+            })
         },
         // The button disables itself. This also stops the Enter key.
         submit: () => {
-            if (canSave) void sendValues()
+            if (canSave) void sendChanges()
         },
     }
 }

@@ -195,6 +195,42 @@ test('a group that another manager deletes closes its drawer', async ({
     await context.close()
 })
 
+test('of two managers who change a group, each keeps the text of the other', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    await login(page)
+    await openGroups(page)
+    await makeGroup(page, 'Pair', 'Day team')
+    const { email, password } = await newMember('admin')
+    const context = await browser.newContext()
+    const other = await context.newPage()
+    await loginAs(other, email, password)
+    await openGroups(other)
+    await row(other, 'Pair').click()
+
+    await button(page, 'Edit group').click()
+    await field(page, 'Name').fill('Pair of two')
+    await button(other, 'Edit group').click()
+    await field(other, 'Description').fill('Night team')
+    await button(other, 'Save').click()
+    // The open dialog follows where this manager typed nothing
+    await expect(field(page, 'Description')).toHaveValue('Night team')
+    await expect(field(page, 'Name')).toHaveValue('Pair of two')
+
+    await button(other, 'Edit group').click()
+    await field(other, 'Name').fill('Couple')
+    await button(other, 'Save').click()
+    await expect(page.getByText('Another person changed this to Couple')).toBeVisible()
+    await expect(field(page, 'Name')).toHaveValue('Pair of two')
+    await button(page, 'Save').click()
+    await expect(dialog(page, 'Edit group')).toHaveCount(0)
+    await expect(dialog(other, 'Pair of two')).toContainText('Night team')
+    await deleteOpenGroup(page, 'Pair of two')
+    await context.close()
+})
+
 test('a save on its way keeps its dialog open, and a refusal shows there', async ({ page }) => {
     const writes = await holdWrites(page)
     await login(page)
