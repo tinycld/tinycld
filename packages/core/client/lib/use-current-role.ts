@@ -42,6 +42,8 @@ export function useCurrentRole() {
         isAdmin,
         isMember: role === 'member',
         isGuest: role === 'guest',
+        /** The user also manages the server: a few settings are for this person only. An owner can be none. */
+        isSuperuser: data?.[0]?.superuser === true,
         canManageOrg: isAdmin,
         canManageMembers: isAdmin,
     }
