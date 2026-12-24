@@ -1310,7 +1310,9 @@ describe('a push that fails', () => {
         for (const row of large) {
             // One of the first job, and at most one more: a run after a cut writes before it sends
             expect(await sendsOf(row)).toBeLessThanOrEqual(2)
-            expect(linesOf(directory, row.id, 'core does not try again')).toHaveLength(1)
+            // The large answer ends the run, or is an error that core catches. Then the state is there, and nothing is lost
+            const lines = storedStatesOf([row])[0] === 'sent' ? 0 : 1
+            expect(linesOf(directory, row.id, 'core does not try again')).toHaveLength(lines)
         }
     })
 

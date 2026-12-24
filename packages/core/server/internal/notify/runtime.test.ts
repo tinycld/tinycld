@@ -24,6 +24,7 @@ import { routes } from 'ferrobase:server'
 import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
 import { FIT_TEXT_CASES } from '@tinycld/core/server/internal/notify/fit-text-cases'
 import { activeUsers } from '@tinycld/core/server/internal/notify/people'
+import { decideFor } from '@tinycld/core/server/internal/notify/recipient'
 import { safePath } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 
 routes.get('/probe-texts', () => Response.json(
@@ -38,6 +39,11 @@ routes.post('/probe-users', async (request, ctx) => Response.json(
 routes.post('/probe-crowd', async (_request, ctx) => Response.json(
     await activeUsers(ctx.admin.db, { roles: ['guest'] })
 ), { public: true })
+routes.post('/probe-decisions', async (request, ctx) => {
+    const question = { type: 'automation', userIds: await request.json(), record: null }
+    const answer = decideFor(ctx.admin.db, 'core', question)
+    return Response.json(await answer.then(({ size }) => size, ({ message }) => message))
+}, { public: true })
 `
 
 let app: ScratchApp
@@ -137,6 +143,12 @@ test('fits each text as in the unit test', async () => {
 test('checks a path as in the unit test', async () => {
     const paths = ['/a/widgets/1?thread=2', '/a/%2e%2e/api', '/a/x\u0085', '/a\\x', '/abc']
     expect(await post('probe-paths', paths)).toEqual([paths[0], null, null, null, null])
+})
+
+test('decides for at most 100 users at one time', async () => {
+    const ids = Array.from({ length: 101 }, () => newId())
+    expect(await post('probe-decisions', ids.slice(1))).toBe(100)
+    expect(await post('probe-decisions', ids)).toContain('at most 100')
 })
 
 describe('activeUsers', () => {
