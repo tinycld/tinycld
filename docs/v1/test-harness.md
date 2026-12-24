@@ -54,6 +54,21 @@ This document lists each part of the test harness of today and gives its replace
      The first trace of a browser gives nothing of a page that hangs (measured on macOS, also with a wait of 12 s). So the harness takes one empty trace at the start of the browser of each worker. It takes less than 0.1 s, and no test waits for it. When it fails, the log has one line with `A freeze in this worker can have no trace`. A browser that a spec starts itself gets no empty trace.
    - **Open: Linux.** A freeze in CI has no native record yet. There, look at the state and the time "ready with no CPU" of the main thread and of `ThreadPoolBackgro…`. The stack of a thread from `/proc/<pid>/task/<tid>/` and `/proc/<pid>/mem` needs `sudo`, and a test of it on Linux: a machine, or a CI job on a branch that freezes one page. It is not built.
    - **Two freezes in CI** (runs 51418787873 and 51582857733) were real, and never ended. In the second, no thread waited for a CPU and there was no thread `ThreadPoolBackg…`, so it is not the cause on macOS. Both have the same picture: a `fill` on a field of a sheet that had just opened, about 0.2 s before. The cause is not known.
+9. **The browser draws nothing in advance** (`tests/e2e/harness/browser-args.ts`). `playwright.config.ts` gives the browser of the specs the switch `SmallerInterestArea:size_in_pixels/0`. Chromium then draws only the parts of a page that are in view. Without it, Chromium also draws 3000 px around the view.
+   - **Why.** On macOS, Chromium draws these other parts on a thread of the lowest priority. The main thread can wait for that thread, and on a busy machine the thread gets no CPU. The page then hangs, also when the test does nothing wrong. A freeze with native stacks had this cause.
+   - **What it does not do.** It goes around the wait and does not correct it. **The cause of the freezes in CI, on Linux, is not found.** The second freeze of the point above had no such thread, so the switch possibly does not help there. The watch and the trace stay on: a freeze with the switch still gives a record.
+   - **The browser of a user has no such switch.** Nothing changes there, and a very busy Mac can still show the wait.
+   - **Measured** on macOS, with a made load that came and went, and a small page with a panel that slides in. The number of stops over 0.5 s, without and with the switch:
+
+     | Load in each period, time | Without | With |
+     |---|---|---|
+     | 2.5 of 3 s, 200 s | 33 | 0 |
+     | 6 of 7 s, 200 s | 26 | 0 |
+     | 2.5 of 3 s, 100 s | 4 or more | 0 |
+
+     Limits: three pages for each side, and pages under one load stop together, so the stops are not independent. Not measured: our own specs, and Linux. In the two runs of 200 s, the side with the switch did not have the feature that Playwright sets. In the run of 100 s, both sides had it.
+   - **The features of Playwright.** The last `--enable-features` replaces the earlier ones, so ours has a copy of the list of Playwright. `browser-args.spec.ts` compares the copy with the installed Playwright, and counts the parts that the browser draws. When it fails after an update, correct `PLAYWRIGHT_FEATURES`, or look for a new name of the switch in Chromium.
+   - A `launchOptions` with `args` in a spec, or in the config of a feature, replaces the switch. Put `BROWSER_ARGS` of `@tinycld/core/e2e-helpers` in it too.
 
 ## How the uses were counted
 
