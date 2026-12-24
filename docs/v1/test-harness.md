@@ -206,18 +206,18 @@ The `tinycld` repo has more stubs of the same kind in `tests/*-stub.*`. The same
 
 A linked fixture package is outside `packages/`, but it is inside the app, so its imports find the `node_modules` of the app. A small package `fixt` with one route, linked in this way in the copy of `workspace.md`, gave exit 0 for `ferrobase build`, and its route was in the output.
 
-**A link in `packages/` changes the base set of that directory for each command, also for `dev`.** A running `dev` finds a new link with no restart (`README.md:2169`), and its database then records the stub packages. When the links are gone, the next start on that database stops with `package_removed` (`README.md:1173`). So these rules apply. **Not built yet (Task 21):** `scripts/e2e.mjs` makes no link and removes none.
+**A link in `packages/` changes the base set of that directory for each command, also for `dev`.** A running `dev` finds a new link with no restart (`README.md:2169`), and its database then records the stub packages. When the links are gone, the next start on that database stops with `package_removed` (`README.md:1173`). So these rules apply. `scripts/link-fixtures.mjs` has them. The first fixture package is `automationstub`: triggers, actions, a webhook source, a classification and a settings screen. A server test uses the same package with `makeFixtureApp` of `packages/core/server/internal/scratch-app.ts`.
 
 - The e2e command makes the links at its start and removes them at its end, also after a failure or an interrupt. At its start it also removes links that a stopped run left.
 - The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone.
 - The command refuses to start while a `dev` server runs on the same app directory. To do both at one time, use a second lane directory for the e2e run.
 - Only the specs of core need the fixtures. The e2e run of a feature makes no link.
-- An option of `scripts/e2e.mjs` makes the links before the one build. There is no second build.
+- `scripts/e2e.mjs` makes the links before the one build. There is no second build.
+- `pnpm run check` makes no link, so it also proves that core works alone. The tests that need a fixture copy it to a scratch app.
 
-These cases wait for the fixture packages, because core has no package with a page:
+A real settings screen of a package in `PackageSettingsScreen` is in `tests/e2e/automation-package.spec.ts`, which also opens it with `openSettingsItem`. These cases wait for a fixture package with a page (G33), because `automationstub` has none:
 
-- A spec for each of `navigateToPackage`, `packageScreen`, `clickSidebarItem` and `openSettingsItem`.
-- A real settings screen of a package in `PackageSettingsScreen`.
+- A spec for each of `navigateToPackage`, `packageScreen` and `clickSidebarItem`.
 - The order of the apps on the Appearance screen, which shows only with two or more apps: a drag, and the steps by keyboard only (the order of the rail, the focus after each step, the order after a reload), at both sizes.
 - "Back" from `/a/connect` to a private page that is not the landing target. In `public-page-back.spec.ts` the page before is `/a/settings`, which is also the landing target, so that spec looks at each address.
 

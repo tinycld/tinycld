@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { once } from 'node:events'
-import { appendFileSync, cpSync, globSync, mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
@@ -21,11 +21,14 @@ import { startWithLog } from '@tinycld/core/server/internal/server-log'
 import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
 import type { DryRunResponse } from '@tinycld/core/shared/internal/lib/automation/api'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import stubSchema from '../../../../tests/fixtures/packages/automationstub/schema'
+import { shape } from '../../../../tests/fixtures/packages/automationstub/server/shape'
 
 // The package `tests/fixtures/packages/automationstub` runs here as it is written. It imports only public modules of
 // core, and core has no line about it.
 
 const root = resolve(import.meta.dirname, '../../../..')
+const FIXTURE = join(root, 'tests/fixtures/packages/automationstub')
 const GIZMOS = 'automationstub/gizmos'
 const PROBE_SECRET = 'the secret of the webhook source'
 
@@ -155,6 +158,23 @@ test.each([
     // `tsc` looked at the file, and each line is the path of a file and not an error
     expect(lines.filter(line => line.endsWith(`/${project}/${file}`))).toHaveLength(1)
     expect(lines.filter(line => !line.startsWith('/'))).toEqual([])
+})
+
+test('the shape of the fields agrees with the schema', () => {
+    const { fields } = stubSchema.compiled.collections.gizmos ?? {}
+    for (const [name, given] of Object.entries(shape[GIZMOS]?.fields ?? {})) {
+        const field = fields?.[name]
+        const target = field?.type === 'relation' ? { target: field.target } : {}
+        const rule = field?.read === undefined ? {} : { hasReadRule: true }
+        expect(given, name).toEqual({ type: field?.type, ...target, ...rule })
+    }
+})
+
+// The lanes of the features copy the example
+test.each(['automation.ts', 'shape.ts'])('docs/automation.md has %s as it is', file => {
+    const code = readFileSync(join(FIXTURE, 'server', file), 'utf8')
+    const docs = readFileSync(join(root, 'docs/automation.md'), 'utf8')
+    expect(docs).toContain(`\`\`\`ts\n${code}\`\`\``)
 })
 
 describe('a package gives core', () => {
@@ -388,6 +408,18 @@ describe('a rule sees what its owner sees', () => {
             { results: [{ ref: add.ref, status: 'error', message: DENIED }] },
         ])
         expect((await gizmosOf(other)).filter(({ title }) => title === 'forced')).toEqual([])
+    })
+
+    test('an action of a member who may only read the package cannot write', async () => {
+        const add = action('automationstub:add-gizmo', { title: 'refused', owner: member.id })
+        const rule = await makeRule(member, 'gizmo-added', { actions: [add] })
+        const access = { user: member.id, pkg: 'automationstub', access: 'readonly' }
+        await insert(boss, 'core/org_pkg_access', { id: newId(), ...access })
+        await addSecret({ watcher: member.id })
+        expect(await runsOf(member, rule)).toMatchObject([
+            { results: [{ ref: add.ref, status: 'error' }] },
+        ])
+        expect((await gizmosOf(member)).filter(({ title }) => title === 'refused')).toEqual([])
     })
 
     test('a deleted gizmo is an event of its last owner only, with no private field', async () => {

@@ -1,6 +1,7 @@
 import { db, hooks, rpc } from 'ferrobase:server'
-import { provideAutomation, type SchemaShape } from '@tinycld/core/server/automation/registry'
+import { provideAutomation } from '@tinycld/core/server/automation/registry'
 import type { AutomationDefinitions } from '@tinycld/core/shared/lib/automation/types'
+import { shape } from './shape'
 
 const GIZMOS = 'automationstub/gizmos'
 
@@ -51,24 +52,11 @@ const definitions: AutomationDefinitions = {
     ],
 }
 
-// Server code cannot import the value of `schema.ts`
-const schema: SchemaShape = {
-    [GIZMOS]: {
-        fields: {
-            title: { type: 'text' },
-            private_note: { type: 'text', hasReadRule: true },
-            owner: { type: 'relation', target: 'users' },
-            watcher: { type: 'relation', target: 'users' },
-        },
-    },
-    users: { fields: { name: { type: 'text' } } },
-}
-
 const isId = (value: unknown) => typeof value === 'string'
 
 provideAutomation('automationstub', definitions, {
     server: { db, hooks, rpc },
-    schema,
+    schema: shape,
     triggers: {
         // The two other triggers belong to the user in the field `owner`
         'gizmo-added': {
