@@ -71,8 +71,25 @@ export function openLink(href: string, onLinkPress?: LinkPressHandler): void {
     } else if ('page' in target) {
         router.push(target.page as Href)
     } else {
-        Linking.openURL(target.url).catch(() =>
-            log.info('core.markdown.link', 'the device did not open a link')
-        )
+        openOutside(target.url)
     }
+}
+
+const openOutside = (url: string): void => {
+    Linking.openURL(url).catch(() =>
+        log.info('core.markdown.link', 'the device did not open a link')
+    )
+}
+
+/**
+ * A handler of a link press for a text that must not move the user in the app, such as the terms of a package. Each web
+ * address opens outside, also a page of this server. A help topic and each other scheme do nothing.
+ */
+export function openLinkOutside(href: string): true {
+    const server = getResolvedAddress()
+    const target = linkTarget(href, server)
+    if (target !== null && 'url' in target) openOutside(target.url)
+    else if (target !== null && server !== null) openOutside(server + target.page)
+    else log.debug('core.markdown.link', 'did not open a link that is no web address')
+    return true
 }

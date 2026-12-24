@@ -1,34 +1,23 @@
-import { LoadingState } from '@tinycld/core/client/components/LoadingState'
-import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
+import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
 import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { useHiddenApps } from '@tinycld/core/client/internal/lib/use-hidden-apps'
-import { useIsAfter } from '@tinycld/core/client/internal/lib/use-is-after'
 import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
 import { type NavPackage, useSortedPackages } from '@tinycld/core/client/lib/packages'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Square, SquareCheckBig } from 'lucide-react-native'
-import { useState } from 'react'
 import { Pressable, type PressableProps, Text, View } from 'react-native'
-
-/** With no answer from the server there is no error for a long time, so the list says it itself. */
-const LATE_MS = 5_000
 
 /** One card for each installed app: a checked one shows. Only for the owner, whom the server lets change it. */
 export function AppList() {
     const apps = useSortedPackages()
     const { hidden, isReady, isError, retry, setHidden } = useHiddenApps()
-    const [tries, setTries] = useState(0)
-    const tryAgain = () => {
-        setTries(tries + 1)
-        void retry()
-    }
     if (apps.length === 0) return <ListMessage text="No apps are installed." />
     // No cards: a card would say that a hidden app shows
-    if (isError) return <Failure onRetry={tryAgain} />
-    // The key gives each try its own time to wait
-    if (!isReady) return <Loading key={tries} onRetry={tryAgain} />
+    if (isError || !isReady) {
+        return <LoadingOrFailure testID="app-list-failure" isError={isError} onRetry={retry} />
+    }
     const cards = apps.map(app => {
         const isShown = !hidden.has(app.package)
         return (
@@ -46,19 +35,6 @@ export function AppList() {
         </View>
     )
 }
-
-interface RetryProps {
-    onRetry: () => void
-}
-
-function Loading({ onRetry }: RetryProps) {
-    const isLate = useIsAfter(LATE_MS)
-    return isLate ? <Failure onRetry={onRetry} /> : <LoadingState />
-}
-
-const Failure = ({ onRetry }: RetryProps) => (
-    <LoadFailure testID="app-list-failure" isVisible onRetry={onRetry} />
-)
 
 interface AppCardProps {
     app: NavPackage

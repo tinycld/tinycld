@@ -6,8 +6,11 @@ export const SETTLE_MS = 50
 interface PageFocusOptions {
     /** The place of the editor in the window, or null when it cannot be measured. */
     place: () => Promise<{ x: number; y: number } | null>
-    /** The web view takes the focus of the app, and the page then puts the caret in the text. */
-    give: (position: FocusPosition) => void
+    /**
+     * The web view takes the focus of the app, and the page then puts the caret in the text. `isFirst` until the page
+     * had the focus in this edit. After that, the user can be typing.
+     */
+    give: (position: FocusPosition, isFirst: boolean) => void
 }
 
 /**
@@ -22,6 +25,9 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
     let isGiven = false
     let isFocused = false
     let hadFocus = false
+    let isFirst = true
+    // This edit gave the focus. A page can keep the focus of the last edit, and it says so before that.
+    let wasGiven = false
     let places = 0
     let isMoving = false
     let isSettled = false
@@ -30,7 +36,9 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
     function giveNow(position: FocusPosition) {
         // A page that has the focus already says nothing about it, so nothing would end the wait
         isGiven = !isFocused
-        give(position)
+        give(position, isFirst)
+        wasGiven = true
+        if (isFocused) isFirst = false
     }
 
     async function run() {
@@ -94,7 +102,9 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
         /** What the page says. */
         note(next: boolean) {
             isFocused = next
-            if (next) isGiven = false
+            if (!next) return
+            isGiven = false
+            if (wasGiven) isFirst = false
         },
         /** Another edit begins: it asks for the focus itself. */
         reset() {
@@ -103,6 +113,8 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
             isGiven = false
             isFocused = false
             hadFocus = false
+            isFirst = true
+            wasGiven = false
         },
     }
 }

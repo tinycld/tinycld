@@ -1,6 +1,11 @@
 import type { UpdateState } from '@ferrobase/client/updates'
-import { startAppUpdates, tryUpdateAgain } from '@tinycld/core/client/internal/lib/app-updates'
+import {
+    loadAppAgain,
+    startAppUpdates,
+    tryUpdateAgain,
+} from '@tinycld/core/client/internal/lib/app-updates'
 import { clientBuild } from '@tinycld/core/client/internal/lib/client-build'
+import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { useUpdateStateStore } from '@tinycld/core/client/internal/lib/stores/update-state-store'
 import { log } from '@tinycld/core/client/lib/logger'
 import { setActiveServer, useServersStore } from '@tinycld/core/client/lib/servers'
@@ -30,6 +35,8 @@ const fake = vi.hoisted(() => ({
     /** The last state of the module. */
     last: undefined as unknown,
     line: undefined as ((line: string) => void) | undefined,
+    /** The answer to `checkUpdates`. */
+    checked: (): unknown => undefined,
 }))
 
 /** As the module: it tells its listeners nothing when the state is equal to the last one. */
@@ -74,7 +81,10 @@ vi.mock('@ferrobase/client/updates', () => ({
     setUpdatesLog: (line: (text: string) => void) => {
         fake.line = line
     },
-    applyUpdate: async () => {},
+    checkUpdates: async () => fake.checked(),
+    applyUpdate: async () => {
+        fake.calls.push('apply')
+    },
     running: { updateId: 'a' },
 }))
 vi.mock('one', () => ({ One: { Storage: localStorage } }))
@@ -269,6 +279,38 @@ test('after a failed connect it shows no result, which can be the one of the old
     fake.gates[1]?.(TOO_OLD)
     await turn()
     expect(shown()).toBeNull()
+})
+
+describe('a user who asks for the new version', () => {
+    const notices: ErrorNotice[] = []
+    beforeEach(() => {
+        notices.length = 0
+        onTestFinished(onErrorNotice(notice => notices.push(notice)))
+    })
+
+    test('gets it when the server has one', async () => {
+        fake.checked = () => ({ status: 'staged', updateId: 'b' })
+        await loadAppAgain()
+        expect(fake.calls).toEqual(['apply'])
+        expect(notices).toEqual([])
+    })
+
+    test.each([
+        ['has none', () => CURRENT],
+        ['does not answer', () => FAILED],
+        [
+            'gives an error',
+            () => {
+                throw new Error('no space')
+            },
+        ],
+    ])('reads that it is not here yet when the server %s', async (_, checked) => {
+        vi.spyOn(log, 'error').mockImplementation(() => {})
+        fake.checked = checked
+        await loadAppAgain()
+        expect(fake.calls).toEqual([])
+        expect(notices).toMatchObject([{ title: 'The new version is not here yet' }])
+    })
 })
 
 test('the end stops the watch and follows no server', () => {
