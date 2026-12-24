@@ -7,6 +7,7 @@
 @tinycld/core/client/components/members/InviteForm
 @tinycld/core/client/components/members/InviteLinkPanel
 @tinycld/core/client/components/settings/SectionCard
+@tinycld/core/client/lib/audit-log-page
 @tinycld/core/client/lib/avatar-upload
 @tinycld/core/client/lib/groups/types
 @tinycld/core/client/lib/groups/use-group-grants
