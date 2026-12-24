@@ -3141,9 +3141,9 @@ async function send(id: string, file: UploadFile) {
 | `file-viewer/upload-store` | `@tinycld/core/client/file-viewer/upload-store`, with the same functions |
 
 - **Put a button for the same action beside each zone,** for example one that calls `pickFiles`. A drop needs a pointer: a keyboard, a screen reader and a phone have none. On native, a zone only shows its children.
-- A disabled zone shows nothing and gives no files. While a zone is on the page, enabled or not, the page refuses a file that nobody takes, also outside the zone. Without a zone, the browser opens such a file in the place of the app.
+- A disabled zone shows nothing and gives no files. While a zone is on the page, enabled or not, the page refuses a file that nobody takes, also outside the zone. Without a zone, the browser opens such a file in the place of the app, but not over the editor of core.
 - The innermost zone gets the drag. A part that calls `preventDefault()` on `dragover` and `drop` keeps it, and the zones around it show nothing. An `<input type="file">` also keeps its own drop.
-- The editor of core keeps a drag of text, and a drag of images when it has `onImageDrop`. The zone around it gets each other file. When the browser does not tell the type during the drag (Firefox, or a file type that it does not know), an editor with `onImageDrop` hides the overlay, but the zone still gets the file.
+- The editor of core keeps a drag of text, and a drag of images when it has `onImageDrop`. The zone around it gets each other file. When the browser does not tell the type during the drag (Firefox, or a file type that it does not know), an editor with `onImageDrop` hides the overlay, but the zone still gets the file. See "Files on the editor" in "Text editor".
 - A folder gives no file: the user gets a message, and the files beside it come. An `.app` or an `.rtfd` of macOS is a folder too.
 - `drive` keeps its own zone, because it takes the tree of a folder. Its zone must call `preventDefault()` on `dragover` and on `drop`. Without that, a zone of core on the same page refuses the drag.
 - Call `add` in the drop itself, and not after a request. At a change of the user, `uploadFile` stops with `other_user` and the list is empty. An `update` of a row that is gone does nothing. An `add` that comes later shows the names of the files to the next user.
@@ -3641,6 +3641,12 @@ onCommit={text => {
 - **Escape** drops what the user typed in this edit. A text that the server refused before stays for the next edit. The open list of a trigger closes first, and so does a dialog around the editor. Return true from `editorOptions.onEscape` to keep the edit open.
 - **The toolbar must not move the text.** When the text moves at the start of the edit, the caret does not go where the user pressed. Put the toolbar below the text, or use `renderHeader` of `useLazyEditor` with a row that has the same height in both states. Give the read view the font size and the line height of the editor: `editorScaleFor`.
 - **`accessibilityLabel`** names the editor and the button that starts the edit.
+- **Files on the editor.** No file of a drop or a paste is lost without a message:
+    - With `onImageDrop` in `editorOptions`, the editor gives you the images. The other files of the same drop go to the `DropZone` around the editor, and the images do not. With no enabled zone, a message names the files.
+    - No zone takes a paste, so the message names each file that the editor does not take.
+    - A text beside the files goes in the editor, and an image beside it is only a picture of that text: an office program gives both. The names of the files are not a text.
+    - The editor stops a drop that it takes a part of. A page with a drop handler of its own then gets nothing, and the message names the rest. A drop with nothing for the editor goes to that handler.
+    - On native, `onImageDrop` never runs, because the page of the editor cannot send a file. The message names each file.
 - **A test** finds the editor with the role `textbox` and that name. A press on the read view, or the button `Edit: <name>` with the keyboard, starts the edit.
 
 | Old | New |

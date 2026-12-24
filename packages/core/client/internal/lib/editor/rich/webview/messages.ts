@@ -107,6 +107,14 @@ export const keySchema = z.object({ generation, key: z.enum(['submit', 'link', '
 export const APP_LINK = 'link'
 export const linkPressSchema = z.object({ address: z.string() })
 
+/** Page to host: the files of a paste or a drop that the page does not take. */
+export const APP_FILES_LEFT = 'files-left'
+export const filesLeftSchema = z.object({
+    files: z.array(z.object({ name: z.string() })),
+    hasFolder: z.boolean(),
+})
+export type FilesLeft = z.infer<typeof filesLeftSchema>
+
 /**
  * Page to host: an error in the page, which nobody would see there. `doing` is a fixed text, and `name` is the type of
  * the error. The message and the stack of an error can have a part of the text of the user, so they stay in the page.

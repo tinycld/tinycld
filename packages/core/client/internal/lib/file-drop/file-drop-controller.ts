@@ -1,14 +1,11 @@
 // The drop targets of the page. One set of listeners on the window decides for all of them, and not one set on each
 // element: React runs its handlers on the document, so only the window knows if an inner part already took the drag.
 // While there is a target, a drag of files that nobody takes is refused: a browser opens it in the place of the app.
+// Over an editor of core it is refused also with no target.
 // One gap stays: over a part that stops the events, only the second `dragover` shows that nobody takes the drag, so a drop
 // between the first and the second one can still open the file.
-
-export interface DroppedFiles {
-    /** With no folder: a browser gives a `File` for a folder too, and nothing can read it. */
-    files: File[]
-    hasFolder: boolean
-}
+import { tellNotAdded } from './drop-messages'
+import { type DroppedFiles, droppedFiles } from './dropped-files'
 
 export interface DropTarget {
     isEnabled: () => boolean
@@ -17,6 +14,7 @@ export interface DropTarget {
 }
 
 const targets = new Map<EventTarget, DropTarget>()
+const editors = new Set<EventTarget>()
 let shown: DropTarget | null = null
 /** The element that the drag entered last. */
 let entered: EventTarget | null = null
@@ -33,9 +31,13 @@ function show(next: DropTarget | null): void {
 
 const hide = () => show(null)
 
+const isOverEditor = (event: DragEvent) => event.composedPath().some(node => editors.has(node))
+
 /** A drag of files that the page must answer. An input for files takes them itself, with no code. */
-function isForPage({ defaultPrevented, dataTransfer, target }: DragEvent): boolean {
+function isForPage(event: DragEvent): boolean {
+    const { defaultPrevented, dataTransfer, target } = event
     if (defaultPrevented || !dataTransfer?.types.includes('Files')) return false
+    if (targets.size === 0 && !isOverEditor(event)) return false
     return !(target instanceof HTMLInputElement && target.type === 'file' && !target.disabled)
 }
 
@@ -88,18 +90,23 @@ function onLeave(event: DragEvent): void {
 }
 
 function onDrop(event: DragEvent): void {
+    if (!isForPage(event) || !event.dataTransfer) return
     const target = takeDrag(event)
-    if (target && event.dataTransfer) target.onDrop(droppedFiles(event.dataTransfer))
+    const dropped = droppedFiles(event.dataTransfer)
+    if (target) target.onDrop(dropped)
+    // Elsewhere the pointer showed that nobody takes the files. An editor can keep the drag until the drop.
+    else if (isOverEditor(event)) tellNotAdded(dropped)
 }
 
-function droppedFiles({ items }: DataTransfer): DroppedFiles {
-    const dropped = Array.from(items)
-    const notFolders = dropped.filter(item => !item.webkitGetAsEntry()?.isDirectory)
-    return {
-        // Null for a text, which some browsers give beside the files
-        files: notFolders.map(item => item.getAsFile()).filter(file => file !== null),
-        hasFolder: notFolders.length < dropped.length,
-    }
+/**
+ * For a part that takes only some files of a drop, and stops the event so that the page does not take these too. Call it
+ * in the handler of the drop. The target around the part gets the other files. With none, the user gets a message.
+ */
+export function passOnFiles(event: DragEvent, rest: DroppedFiles): void {
+    if (rest.files.length === 0 && !rest.hasFolder) return
+    const target = openTargetOf(event)
+    if (target) target.onDrop(rest)
+    else tellNotAdded(rest)
 }
 
 function listen(signal: AbortSignal): void {
@@ -118,19 +125,39 @@ function listen(signal: AbortSignal): void {
 
 let listening: AbortController | null = null
 
+function startListening(): void {
+    if (listening !== null) return
+    listening = new AbortController()
+    listen(listening.signal)
+}
+
+function stopWhenUnused(): void {
+    if (targets.size + editors.size > 0) return
+    listening?.abort()
+    listening = null
+    pending = null
+}
+
 /** Makes an element a target for files, until the call of the function that it gives. For web only. */
 export function addDropTarget(element: HTMLElement, target: DropTarget): () => void {
     targets.set(element, target)
-    if (listening === null) {
-        listening = new AbortController()
-        listen(listening.signal)
-    }
+    startListening()
     return () => {
         if (targets.get(element) === target) targets.delete(element)
         if (shown === target) hide()
-        if (targets.size > 0) return
-        listening?.abort()
-        listening = null
-        pending = null
+        stopWhenUnused()
+    }
+}
+
+/**
+ * Marks the element of an editor, until the call of the function that it gives. Files that the editor leaves go to the
+ * target around it. With none, the browser does not open them, and a drop gives a message. For web only.
+ */
+export function addDropEditor(element: HTMLElement): () => void {
+    editors.add(element)
+    startListening()
+    return () => {
+        editors.delete(element)
+        stopWhenUnused()
     }
 }

@@ -78,9 +78,14 @@ export interface UseRichEditorOptions {
      * Receives image files dropped or pasted onto the editor, with the
      * ProseMirror position they should land at (the drop point, or the caret
      * for a paste). The caller owns upload + insertion — this hook must not
-     * know where files go. Web only: OS drops don't exist on native, and the
-     * WebView intercepts its own paste. Non-image drops are left to bubble so
-     * a surrounding DropZone can attach them.
+     * know where files go.
+     *
+     * The other files of a drop go to the DropZone around the editor. With no
+     * zone, and for a paste, a message names them. An image beside a pasted
+     * text is only a picture of that text, so it does not come here.
+     *
+     * Web only: the page of the native editor cannot send a file, so there a
+     * message names each file of a paste or a drop.
      */
     onImageDrop?: (files: File[], pos: number) => void
     /** Native WebView chrome color. Web themes through CSS custom properties. */

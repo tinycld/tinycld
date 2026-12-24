@@ -16,6 +16,7 @@ import type { EditorContentFormat } from './options'
 import {
     APP_CONFIGURE,
     APP_EDITOR_MOUNTED,
+    APP_FILES_LEFT,
     APP_IMAGE_ADDRESS,
     APP_IMAGE_WANTED,
     APP_KEY,
@@ -29,6 +30,8 @@ import {
     DOCUMENT_SELECTION,
     DOCUMENT_SET,
     decode,
+    type FilesLeft,
+    filesLeftSchema,
     imageWantedSchema,
     keySchema,
     type LastText,
@@ -70,6 +73,8 @@ export interface RichPageHostOptions {
     onKey: (key: PageKey) => void
     /** The user pressed a link in a text that nobody edits. */
     onLink: (address: string) => void
+    /** The user pasted or dropped files, and the page does not take them. */
+    onFilesLeft: (left: FilesLeft) => void
 }
 
 interface Waiting {
@@ -95,7 +100,7 @@ export type RichPageHost = ReturnType<typeof createRichPageHost>
  * At a change of the surface, the messages of the old editor still come until the page says that the new one is there.
  */
 export function createRichPageHost(options: RichPageHostOptions) {
-    const { post, focus, fileUrl, onKey, onLink } = options
+    const { post, focus, fileUrl, onKey, onLink, onFilesLeft } = options
     let surface: PageSurface | null = null
     /** The generation that the page was told to build, and the one that it has. */
     let asked: number | null = null
@@ -332,6 +337,9 @@ export function createRichPageHost(options: RichPageHostOptions) {
         } else if (type === APP_LINK) {
             const message = decode(linkPressSchema, payload)
             if (message) onLink(message.address)
+        } else if (type === APP_FILES_LEFT) {
+            const message = decode(filesLeftSchema, payload)
+            if (message) onFilesLeft(message)
         }
     }
 

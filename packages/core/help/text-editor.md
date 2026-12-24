@@ -1,7 +1,7 @@
 ---
 title: Write in the text editor
 summary: Start and end an edit, format the text, and get back text that is not saved
-tags: [editor, text, format, bold, list, link, image, draft, unsaved, reload, shortcut]
+tags: [editor, text, format, bold, list, link, image, file, drop, paste, draft, unsaved, reload, shortcut]
 order: 40
 ---
 
@@ -45,3 +45,9 @@ When your text becomes very long, or the device has no room for more, the app ca
 ## Images
 
 An image is always on its own line. When you save an older text that has an image inside a line, the image moves to its own line.
+
+## Files that you drop or paste
+
+Some editors take images. To add one on a computer, drag the image to the text, or paste it. When the page around the editor takes files too, drop all the files on the text at the same time: the images go in the text, and the page gets the others.
+
+If you see **This file cannot be added here**, nothing took the file that the message names. Add it at a place for files, for example with a button to attach files. In the app on a phone or a tablet, the text editor takes no files.

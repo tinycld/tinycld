@@ -1,14 +1,20 @@
+import { tellNotAdded } from '@tinycld/core/client/internal/lib/file-drop/drop-messages'
+import {
+    addDropEditor,
+    passOnFiles,
+} from '@tinycld/core/client/internal/lib/file-drop/file-drop-controller'
 import { subscribeDb } from '@tinycld/core/client/lib/data'
 import type { TriggerConfig } from '@tinycld/core/client/lib/editor/rich/triggers'
 import { focusEditor } from '@tinycld/core/client/lib/editor/rich/webview/host-commands'
 import type { EditorCommands } from '@tinycld/core/client/lib/editor/types'
 import { log } from '@tinycld/core/client/lib/logger'
 import { editorScaleVars } from '@tinycld/core/shared/lib/editor/rich/editor-scale'
+import type { Slice } from '@tiptap/pm/model'
 import type { EditorState } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { type Editor, EditorContent, ReactNodeViewRenderer, useEditor } from '@tiptap/react'
-import { useEffect, useInsertionEffect, useMemo } from 'react'
-import { View } from 'react-native'
+import { useEffect, useInsertionEffect, useMemo, useRef } from 'react'
+import { View, type ViewInstance } from 'react-native'
 import { AuthedImageView } from './AuthedImageView'
 import { createDocumentSteps, type StartMemory } from './document-steps'
 import { EDITOR_COLORS } from './editor-colors'
@@ -20,11 +26,7 @@ import {
 } from './editor-content-styles'
 import { EscapeKey } from './escape-key'
 import { buildRichEditorExtensions } from './extensions'
-import {
-    extractImageFilesFromDrop,
-    extractImageFilesFromPaste,
-    isDragOfOtherFiles,
-} from './extract-image-files'
+import { isDragOfOtherFiles, shareFiles } from './extract-image-files'
 import type { RichEditorHandle, RichEditorResult } from './handle'
 import { useLinkShortcutListeners } from './link-shortcut-listeners'
 import { mentionsAsText, resetMentionLabels, setMentionLabels } from './mention-node'
@@ -106,25 +108,35 @@ const nameOf = ({ accessibilityLabel }: UseRichEditorOptions): Record<string, st
 
 const takesImages = ({ options }: Live) => options.onImageDrop !== undefined
 
-function dropImages(live: Live, view: EditorView, event: DragEvent): boolean {
-    const { onImageDrop } = live.options
-    const files = onImageDrop ? extractImageFilesFromDrop(event) : []
-    // Another file goes up to the page, which can attach it
-    if (!onImageDrop || files.length === 0) return false
+/** True when the editor must put nothing in its text itself. */
+function dropFiles(live: Live, view: EditorView, event: DragEvent, slice: Slice): boolean {
+    // A browser gives a file for an image that the user moves in the text
+    if (view.dragging || !event.dataTransfer) return false
+    const share = shareFiles(event.dataTransfer, slice, takesImages(live))
+    if (!share) return false
+    const { images, rest, keepsContent } = share
+    // Nothing here is for the editor, so the page gets the event itself. `addDropEditor` has the message.
+    if (images.length === 0 && slice.size === 0) return false
     event.preventDefault()
     // The page would attach the image too
     event.stopPropagation()
-    const at = view.posAtCoords({ left: event.clientX, top: event.clientY })
-    onImageDrop(files, at?.pos ?? view.state.selection.from)
-    return true
+    if (images.length > 0) {
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY })
+        live.options.onImageDrop?.(images, at?.pos ?? view.state.selection.from)
+    }
+    passOnFiles(event, rest)
+    return !keepsContent
 }
 
-function pasteImages(live: Live, view: EditorView, event: ClipboardEvent): boolean {
-    const { onImageDrop } = live.options
-    const files = onImageDrop ? extractImageFilesFromPaste(event) : []
-    if (!onImageDrop || files.length === 0) return false
-    onImageDrop(files, view.state.selection.from)
-    return true
+/** True when the editor must put nothing in its text itself. */
+function pasteFiles(live: Live, view: EditorView, event: ClipboardEvent, slice: Slice): boolean {
+    const share = event.clipboardData && shareFiles(event.clipboardData, slice, takesImages(live))
+    if (!share) return false
+    const { images, rest, keepsContent } = share
+    if (images.length > 0) live.options.onImageDrop?.(images, view.state.selection.from)
+    // No zone takes a paste
+    tellNotAdded(rest)
+    return !keepsContent
 }
 
 /**
@@ -246,8 +258,8 @@ export function useRichEditor(options: UseRichEditorOptions = {}): RichEditorRes
                     dragenter: (_, event) => isDragOfOtherFiles(event, takesImages(live)),
                     dragover: (_, event) => isDragOfOtherFiles(event, takesImages(live)),
                 },
-                handleDrop: (view, event) => dropImages(live, view, event),
-                handlePaste: (view, event) => pasteImages(live, view, event),
+                handleDrop: (view, event, slice) => dropFiles(live, view, event, slice),
+                handlePaste: (view, event, slice) => pasteFiles(live, view, event, slice),
             },
         },
         // A new generation is a new editor: the next surface gets no text, no undo history and no caret of this one.
@@ -392,6 +404,12 @@ function RichEditorContent({ editor, live }: { editor: Editor; live: Live }) {
     const { containerClassName, minHeight, scale } = live.options
     useInsertionEffect(addContentStyles, [])
     useEffect(() => takeOverCaret(editor, live), [editor, live])
+    const box = useRef<ViewInstance>(null)
+    useEffect(() => {
+        // On the web, a `View` is an element of the page
+        const element: unknown = box.current
+        return element instanceof HTMLElement ? addDropEditor(element) : undefined
+    }, [])
 
     const style = {
         ...COLOR_VARIABLES,
@@ -399,7 +417,11 @@ function RichEditorContent({ editor, live }: { editor: Editor; live: Live }) {
         ...(minHeight === undefined ? {} : { minHeight }),
     }
     return (
-        <View className={`${EDITOR_SCOPE_CLASS} ${containerClassName ?? ''}`} style={style}>
+        <View
+            ref={box}
+            className={`${EDITOR_SCOPE_CLASS} ${containerClassName ?? ''}`}
+            style={style}
+        >
             <EditorContent editor={editor} />
         </View>
     )
