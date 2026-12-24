@@ -39,6 +39,18 @@ const BAD = 'stepstub:bad'
 const breakStep = (page: Page, fault: 'screen' | 'hook' | 'silent') =>
     page.addInitScript(value => localStorage.setItem('stepstub', value), fault)
 
+/** Records the clock of the page when it draws `testId` for the first time. Call it before the page loads. */
+async function recordFirstShow(page: Page, testId: string): Promise<() => Promise<number>> {
+    await page.addInitScript(id => {
+        const look = () => {
+            if ('firstShow' in window || !document.querySelector(`[data-testid="${id}"]`)) return
+            Object.assign(window, { firstShow: performance.now() })
+        }
+        new MutationObserver(look).observe(document, { childList: true, subtree: true })
+    }, testId)
+    return () => page.evaluate(() => (window as unknown as { firstShow: number }).firstShow)
+}
+
 /** The step in the list beside the page. */
 const stepLink = (page: Page, stepId: string) => page.getByTestId(`setup-step-link-${stepId}`)
 
@@ -193,18 +205,23 @@ test('the setup goes on without a step that gives no answer in 10 seconds', asyn
 }) => {
     const server = await startSecondServer()
     await breakStep(page, 'silent')
-    // The test does not wait the real time
     await page.clock.install()
+    const readShownAt = await recordFirstShow(page, `setup-step-${WORKSPACE}`)
     await login(page, { startAt: `${server.url}/`, landed: page.getByRole('progressbar').first() })
-    const first = setupStep(page, WORKSPACE)
-    let waited = 0
+    // The clock of the page at the first question to the step: the wait starts then, and not before
+    const readAskedAt = () => page.evaluate(() => localStorage.getItem('stepstub.asked'))
+    await expect.poll(readAskedAt).not.toBeNull()
+    const askedAt = Number(await readAskedAt())
+    // From here on the clock moves only by `fastForward`, so the time that the test itself takes does not count
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000)
+    const now = await page.evaluate(() => performance.now())
+    await page.clock.fastForward(Math.max(0, Math.floor(askedAt + 9_900 - now)))
     await expect(async () => {
-        await page.clock.fastForward(1_000)
-        waited += 1
-        await expect(first).toBeVisible({ timeout: 100 })
+        await page.clock.fastForward(100)
+        await expect(setupStep(page, WORKSPACE)).toBeVisible({ timeout: 100 })
     }).toPass({ intervals: [50] })
-    // Not at once: the answer could still come
-    expect(waited).toBeGreaterThanOrEqual(10)
+    // Not earlier: the answer could still come
+    expect(await readShownAt()).toBeGreaterThanOrEqual(askedAt + 10_000)
     await expect(stepLink(page, APPS)).toBeVisible()
     await expect(stepLink(page, BAD)).toHaveCount(0)
 })

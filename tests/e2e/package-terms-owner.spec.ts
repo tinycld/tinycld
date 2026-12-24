@@ -289,6 +289,8 @@ test('a refused acceptance leaves the package closed, and a second press sends n
     writes.start()
     await agree.click()
     await writes.arrived()
+    // The second press of an owner who sees no result yet. With no `force`, Playwright waits until the button is enabled.
+    await agree.click({ force: true })
     await expect(agree).toBeDisabled()
     await expect(stubLanding(page)).toHaveCount(0)
     await writes.refuse('rule_denied')
@@ -296,6 +298,7 @@ test('a refused acceptance leaves the package closed, and a second press sends n
         'Only the owner can accept or decline the terms of an app.'
     )
     await expect(agree).toBeEnabled()
+    expect(writes.count()).toBe(1)
     await expect(stubNav(page)).toHaveCount(0)
 })
 
@@ -320,8 +323,7 @@ test('the server refuses another version of the terms, and the owner reads what 
     await expect(termsReview(page)).toBeVisible()
     await expect(stubNav(page)).toHaveCount(0)
     const loaded = page.waitForEvent('load')
-    // By text: the action of a notice has no role
-    await notice.getByText('Load again', { exact: true }).click()
+    await notice.getByRole('button', { name: 'Load again', exact: true }).click()
     await loaded
     await expect(termsReview(page)).toBeVisible()
 })

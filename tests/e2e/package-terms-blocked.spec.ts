@@ -31,6 +31,15 @@ const LAYOUTS = [
 const loginAsMember = (page: Page, startAt?: string) =>
     loginAs(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD, { startAt })
 
+/**
+ * Signs the owner in and waits until the page has the decision. Before that, each list leaves the package out in any case,
+ * so an absence tells nothing. Go on with no new load.
+ */
+async function loginWithKnownTerms(page: Page) {
+    await login(page, { startAt: TERMS_STUB.path })
+    await expect(termsReview(page).getByTestId('pkg-terms-declined')).toBeVisible()
+}
+
 /** Another package is in the rail or the tab bar, so the list of the packages is there. */
 const expectOtherApps = (page: Page) => expect(page.getByTestId('nav-shortcutstub')).toBeVisible()
 
@@ -79,7 +88,7 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             page,
         }) => {
             const seenTestIds = await recordTestIds(page)
-            await login(page)
+            await loginWithKnownTerms(page)
             await navigateToPackage(page, 'automationstub')
             if (isPhone) await page.getByTestId('automationstub-open-sidebar').click()
             // The slot draws: an open package has an entry in it
@@ -96,7 +105,7 @@ for (const { layout, options, isPhone } of LAYOUTS) {
 }
 
 test('the settings and the help do not show the package', async ({ page }) => {
-    await login(page)
+    await loginWithKnownTerms(page)
     await openSettings(page)
     // Another package has a row there
     await expect(page.getByTestId('settings-account-automationstub-account-taxonomy')).toBeVisible()
