@@ -2,7 +2,7 @@
 // and the public routes call these functions with what they have.
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { computeValues } from '@tinycld/core/shared/internal/lib/forms/compute'
-import { shortName, shown } from '@tinycld/core/shared/internal/lib/forms/messages'
+import { notInFormText, shown } from '@tinycld/core/shared/internal/lib/forms/messages'
 import { recordSizeProblem } from '@tinycld/core/shared/internal/lib/forms/record-size'
 import { PROBLEM_BY_KIND, textProblem } from '@tinycld/core/shared/internal/lib/forms/value-problem'
 import type {
@@ -64,6 +64,8 @@ export interface Checked {
     people: People[]
     /** The custom keys that keep their stored value, because the form does not have them and the write left them out. */
     missing: string[]
+    /** The key of the one error of `errors`, when a client changes a value that the form of the record does not have. */
+    notInForm?: string
 }
 
 const UNREADABLE = 'The form of this record cannot be read.'
@@ -230,12 +232,6 @@ function clientFields(input: CheckInput, custom: Custom): ClientWrite {
     )
     const kept = keepStored(fields, stored, [...ofServer, ...missing], changed)
     return { fields: kept, missing, refused }
-}
-
-/** The person can see no field for this, so it is a message about the form. */
-function formChangedText({ client }: CheckInput, key: string) {
-    const label = client?.oldForm?.fields.find(f => f.key === key)?.label ?? key
-    return `Nothing was saved. This form changed: "${shortName(label)}" is not in it any more. Save again to keep your other changes.`
 }
 
 /** The size of what the write stores. Before the other checks, which have no time for a larger record. */
@@ -539,8 +535,12 @@ export async function checkHostRecord(input: CheckInput): Promise<Checked> {
         changed: changeTest(stored),
     }
     const { fields: sent, missing, refused } = clientFields(input, custom)
-    if (refused !== undefined)
-        return refusal({ [host.formColumn]: formChangedText(input, refused) })
+    if (refused !== undefined) {
+        // The app puts its own label in the text: after a change of the form, only the app knows it
+        const label = input.client?.oldForm?.fields.find(f => f.key === refused)?.label
+        const errors = { [`${host.fieldsColumn}.${refused}`]: notInFormText(label ?? refused) }
+        return { ...refusal(errors), notInForm: refused }
+    }
     const written = withFields(host, record, fields, sent)
     const tooLarge = sizeErrors(input, sent, stored)
     if (tooLarge !== null) return refusal(tooLarge)

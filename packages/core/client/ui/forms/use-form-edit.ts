@@ -37,6 +37,7 @@ import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
 import { copyValues, useLiveDraft } from './use-live-draft'
+import { useLostField } from './use-lost-field'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 import { hiddenKeysOf, useSizeError } from './use-size-error'
 import { useTableErrors } from './use-table-errors'
@@ -224,8 +225,9 @@ export function useEditFromChoices(
         computedOf: key => computedCellsIn(host, definition, key),
         complete,
     })
-    const showError = formErrorHandler(host, form, 'update record')
-    const showErrorOfLeft = formErrorHandler(host, NO_FORM, 'update record')
+    const lostField = useLostField(form, definition, record[host.fieldsColumn])
+    const showError = formErrorHandler(host, form, 'update record', lostField)
+    const showErrorOfLeft = formErrorHandler(host, NO_FORM, 'update record', lostField)
 
     /** What a save of `typed` writes. */
     const writeOf = (def: FormDefinition, typed: FormValues) => {

@@ -8,6 +8,7 @@ import {
 } from '@tinycld/core/server/internal/forms/check-record'
 import { ensureDefaultForm } from '@tinycld/core/server/internal/forms/default-form'
 import { storedDefinition } from '@tinycld/core/server/internal/forms/stored-definition'
+import { NOT_IN_FORM } from '@tinycld/core/shared/internal/lib/forms/messages'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
 
@@ -143,7 +144,8 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
         const [problem] = Object.entries(checked.errors)
         if (problem !== undefined) {
             const [field, message] = problem
-            throw reject('invalid_record', message, { field })
+            const reason = checked.notInForm === undefined ? 'invalid_record' : NOT_IN_FORM
+            throw reject(reason, message, { field })
         }
         await checkPeople(db, checked.people)
         const { missing } = checked

@@ -3,6 +3,7 @@ import { FerrobaseError } from '@ferrobase/client'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { forgetSaves } from '@tinycld/core/client/internal/lib/forms/record-saves'
 import { checkHostRecord } from '@tinycld/core/server/internal/forms/check-record'
+import { NOT_IN_FORM } from '@tinycld/core/shared/internal/lib/forms/messages'
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import { createElement } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -105,7 +106,7 @@ async function refusalOf(result: PatchResult | null, live: Gadget, forms: Forms)
     if (!formNow) throw new Error('No such form')
     const { definition } = formNow
     const sentFields = Object.keys(result.fields).length > 0 ? { fields: result.fields } : {}
-    const { errors } = await checkHostRecord({
+    const { errors, notInForm } = await checkHostRecord({
         host: hostDef,
         definition,
         siblings: () => [],
@@ -118,7 +119,7 @@ async function refusalOf(result: PatchResult | null, live: Gadget, forms: Forms)
     if (!first) return null
     const [at, message] = first
     return new FerrobaseError('rejected', message, undefined, {
-        reason: 'invalid_record',
+        reason: notInForm === undefined ? 'invalid_record' : NOT_IN_FORM,
         field: at,
     })
 }
@@ -261,6 +262,8 @@ describe('a stored value above the limit of its field', () => {
 })
 
 describe('a form that changes while a person types', () => {
+    const LOST_SIZE =
+        '"The size" is not a field of the form of this record now, so these changes were not saved.'
     const size = field('size', 'number')
     const wide = formOf('f', [note, size])
     const narrow = formOf('f', [note])
@@ -286,10 +289,13 @@ describe('a form that changes while a person types', () => {
         const refusal = await refusalOf(early, stored, formsNow)
         expect(refusal).not.toBeNull()
         await act(async () => now().onError(refusal, early))
-        expect(aboveForm(page)).toContain('This form changed: "size" is not in it any more.')
+        // The server knows only the key
+        expect(refusal?.message).toContain('"size"')
+        expect(aboveForm(page)).toContain(LOST_SIZE)
         expect(inputOf(page, 'note').value).toBe('typed')
 
         await act(async () => show(change))
+        expect(aboveForm(page)).toBeNull()
         expect(page.queryByTestId('form-field-size')).toBeNull()
         expect(inputOf(page, 'note').value).toBe('typed')
         expect(inputOf(page, 'title').value).toBe('New')
@@ -298,6 +304,57 @@ describe('a form that changes while a person types', () => {
         expect(second?.columns).toEqual({ title: 'New' })
         expect(second?.fields).toEqual({ note: 'typed', size: 1 })
         expect(await refusalOf(second, stored, formsNow)).toBeNull()
+    })
+
+    it('shows the message until the next save when the change came before the refusal', async () => {
+        const { page, now, show, patch } = start([wide], live.fields)
+        await type(page, 'size', '42')
+        await type(page, 'note', 'typed')
+        const early = await patch()
+        await act(async () => show({ forms: [narrow] }))
+        const refusal = await refusalOf(early, live, [narrow])
+        await act(async () => now().onError(refusal, early))
+        expect(aboveForm(page)).toContain(LOST_SIZE)
+        await type(page, 'note', 'typed more')
+        expect(aboveForm(page)).toContain(LOST_SIZE)
+        expect((await patch())?.fields).toEqual({ note: 'typed more', size: 1 })
+        expect(aboveForm(page)).toBeNull()
+    })
+
+    it('takes the message away when the live record has the value that the save lacked', async () => {
+        const { page, now, show, patch } = start([narrow], live.fields)
+        await type(page, 'note', 'typed')
+        const early = await patch()
+        const newer = { ...live, fields: { note: 'a', size: 2 } }
+        const refusal = await refusalOf(early, newer, [narrow])
+        await act(async () => now().onError(refusal, early))
+        // No form of this page had the field, so there is only the key
+        expect(aboveForm(page)).toContain('"size" is not a field of the form of this record now')
+        await act(async () => show({ record: newer }))
+        expect(aboveForm(page)).toBeNull()
+        const second = await patch()
+        expect(second?.fields).toEqual({ note: 'typed', size: 2 })
+        expect(await refusalOf(second, newer, [narrow])).toBeNull()
+    })
+
+    it('says the same of a new record, until the live form comes', async () => {
+        let create: Create | undefined
+        const element = (forms: Forms) =>
+            createElement(CreatePage, {
+                forms,
+                onRender: now => {
+                    create = now
+                },
+            })
+        const page = render(element([wide]))
+        const refusal = new FerrobaseError('rejected', 'text of the server', undefined, {
+            reason: NOT_IN_FORM,
+            field: 'fields.size',
+        })
+        await act(async () => create?.onError(refusal))
+        expect(create?.form.getFieldState('root').error?.message).toContain(LOST_SIZE)
+        await act(async () => page.rerender(element([narrow])))
+        expect(create?.form.getFieldState('root').error).toBeUndefined()
     })
 
     it('sends no value of the field when the change came first', async () => {

@@ -660,13 +660,16 @@ describe('what a client cannot set', () => {
         expect(checked.record.fields).toEqual({ twice: 8, body: 'room', size: 2 })
     })
 
-    const formChanged = (name: string) => ({
-        form: expect.stringContaining(`This form changed: "${name}" is not in it any more.`),
+    const notInForm = (key: string, label = key) => ({
+        notInForm: key,
+        errors: {
+            [`fields.${key}`]: `"${label}" is not a field of the form of this record now, so these changes were not saved.`,
+        },
     })
 
     test('a stored key that the form does not have: a change is refused, no value keeps it', async () => {
         const changed = await write({ definition: without, fields: { twice: 8, body: 'stale' } })
-        expect(changed.errors).toEqual(formChanged('body'))
+        expect(changed).toMatchObject(notInForm('body'))
         expect(changed.missing).toEqual([])
         const left = await write({ definition: without, fields: { twice: 8, size: 2 } })
         expect(left.errors).toEqual({})
@@ -683,7 +686,7 @@ describe('what a client cannot set', () => {
             stored: { fields: { height: 1 } },
             fields: { height: 2 },
         })
-        expect(checked.errors).toEqual(formChanged('Height of it'))
+        expect(checked).toMatchObject(notInForm('height', 'Height of it'))
     })
 
     test('the size counts what the write stores, with the computed cells', async () => {
@@ -725,7 +728,7 @@ describe('what a client cannot set', () => {
                 old: stored,
                 client: { oldForm: without },
             })
-            expect(checked.errors).toEqual(formChanged('body'))
+            expect(checked).toMatchObject(notInForm('body'))
         }
     })
 

@@ -17,6 +17,13 @@ export function shortName(name: string): string {
     return `${characters.slice(0, MAX_VALUE_LENGTH).join('')}…`
 }
 
+/** The reason of a refusal of `notInFormText`. Its field is `<fieldsColumn>.<key>`. */
+export const NOT_IN_FORM = 'field_not_in_form'
+
+/** It must be true for a new record too, for a form that saves by itself, and after the form of the person is new. */
+export const notInFormText = (name: string) =>
+    `"${shortName(name)}" is not a field of the form of this record now, so these changes were not saved.`
+
 /** 10000 as `10,000`. The engine of the server has no `Intl`. */
 export const grouped = (count: number) => String(count).replace(/\B(?=(\d{3})+$)/g, ',')
 

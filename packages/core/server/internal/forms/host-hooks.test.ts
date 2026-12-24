@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
@@ -18,12 +19,13 @@ import {
     makeScratchApp,
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import {
     settleJobs,
     startWithJobs,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // The server code of core in the copy of the app is the package `formsstub` here, with the imports that a package has: its collections are in the schema of core, and it binds the hooks to them.
 const SCHEMA = `
@@ -152,6 +154,7 @@ rpc.define('core.probeRead',async ({ form, record }, ctx) => ({
 const HOST = 'formsstub:widget'
 const WIDGETS = 'core/formsstub_widgets'
 
+const logs = mkdtempSync(join(tmpdir(), 'host-hooks-log-'))
 let app: ScratchApp
 let server: TestServer
 let clients: ReturnType<typeof testClients>
@@ -179,9 +182,12 @@ beforeAll(async () => {
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     edit('server/index.ts', text => `${text}import './probe'\n`)
     allowSql(app)
+    // Without it, a test server writes only the warnings
+    vi.stubEnv('RUST_LOG', 'debug')
     server = await startWithJobs(() =>
-        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+        startWithLog(logs, binary => startServer({ app: app.dir, binary, env: 'test' }))
     )
+    vi.unstubAllEnvs()
     clients = testClients(server)
     owner = await clients.signIn('owner')
     member = await clients.signIn('member')
@@ -191,6 +197,7 @@ afterAll(async () => {
     clients?.close()
     await server?.stop()
     app?.remove()
+    rmSync(logs, { recursive: true, force: true })
 })
 
 const field = (key: string, kind: string, more: Row = {}) => ({
@@ -269,6 +276,7 @@ const store = (id: string, value: unknown) =>
     call('core.probeStore', { id, definition: JSON.stringify(value) })
 
 const refused = (reason: string, fieldName: string) => ({ reason, field: fieldName })
+const notInForm = (key: string) => refused('field_not_in_form', `fields.${key}`)
 
 let form: string
 
@@ -368,14 +376,10 @@ describe('the text of an editor room', () => {
         await serverChange(id, { form })
         await change(id, { name: 'x' })
         // A client writes only keys of the form of the record, so no other form is read
-        await expect(change(id, { fields: { ghost: 1 } })).rejects.toMatchObject(
-            refused('invalid_record', 'form')
-        )
+        await expect(change(id, { fields: { ghost: 1 } })).rejects.toMatchObject(notInForm('ghost'))
         await change(id, { fields: { size: 4 } })
         await store(broken, definition)
-        await expect(change(id, { fields: { ghost: 1 } })).rejects.toMatchObject(
-            refused('invalid_record', 'form')
-        )
+        await expect(change(id, { fields: { ghost: 1 } })).rejects.toMatchObject(notInForm('ghost'))
     })
 })
 
@@ -392,14 +396,14 @@ describe('a value of the server and another form', () => {
         // Now the record has a form without them, so this is no old copy of a text of a room
         await expect(
             change(id, { fields: { body: 'stale', twice: 999, size: 1 } })
-        ).rejects.toMatchObject(refused('invalid_record', 'form'))
+        ).rejects.toMatchObject(notInForm('body'))
         expect((await widgetOf(id))?.fields).toEqual(kept)
         // The form does not have these keys, so the write can leave them out
         await change(id, { fields: null })
         expect((await widgetOf(id))?.fields).toEqual({ body: 'room', twice: 1600 })
         await expect(
             create({ form: other, fields: { body: 'late', twice: 9 } })
-        ).rejects.toMatchObject(refused('invalid_record', 'form'))
+        ).rejects.toMatchObject(notInForm('body'))
     })
 })
 
@@ -471,7 +475,7 @@ describe('a form from before an update of the package', () => {
         const id = await create({ form })
         // `margin` went with `price`, so no form has it
         await expect(change(id, { fields: { margin: 1 } })).rejects.toMatchObject(
-            refused('invalid_record', 'form')
+            notInForm('margin')
         )
     })
 })
@@ -529,9 +533,7 @@ describe('a key of another form', () => {
             position: 2,
             definition: { ...definition, fields: [...builtins, field('far', 'number')] },
         })
-        await expect(change(id, { fields: { far: 3 } })).rejects.toMatchObject(
-            refused('invalid_record', 'form')
-        )
+        await expect(change(id, { fields: { far: 3 } })).rejects.toMatchObject(notInForm('far'))
         await serverChange(id, { fields: { far: 3 } })
         expect((await widgetOf(id))?.fields).toEqual({ far: 3 })
     })
@@ -549,7 +551,7 @@ describe('a key of another form', () => {
         }
         const all = (value: Row[string]) =>
             Object.fromEntries(Object.keys(lost).map(k => [k, value]))
-        const formChanged = refused('invalid_record', 'form')
+        const [noteLost, sizeLost] = ['note', 'size'].map(notInForm)
         const noObject = refused('invalid_record', 'fields')
         const forms: Record<string, string> = {}
 
@@ -568,12 +570,12 @@ describe('a key of another form', () => {
 
         // What the write sends, what `size` is after it, or the refusal
         const writes: [string, Row[string], unknown, unknown][] = [
-            ['other values', { ...all('changed'), size: 5 }, formChanged, formChanged],
-            ['nulls', { ...all(null), size: 5 }, formChanged, formChanged],
-            ['empty objects', { ...all({}), size: 5 }, formChanged, formChanged],
-            ['empty lists', { ...all([]), size: 5 }, formChanged, formChanged],
-            ['the stored values', { size: 5, ...lost }, 5, formChanged],
-            ['no such key', { size: 5 }, 5, formChanged],
+            ['other values', { ...all('changed'), size: 5 }, noteLost, noteLost],
+            ['nulls', { ...all(null), size: 5 }, noteLost, noteLost],
+            ['empty objects', { ...all({}), size: 5 }, noteLost, noteLost],
+            ['empty lists', { ...all([]), size: 5 }, noteLost, noteLost],
+            ['the stored values', { size: 5, ...lost }, 5, sizeLost],
+            ['no such key', { size: 5 }, 5, sizeLost],
             ['an empty column', {}, undefined, 1],
             ['a null column', null, undefined, 1],
             ['a list', [], noObject, noObject],
@@ -611,18 +613,30 @@ describe('a key of another form', () => {
                 definition: { ...definition, fields: builtins },
             })
             await expect(change(id, { fields: { size: 42 } })).rejects.toMatchObject({
-                ...formChanged,
-                message: expect.stringContaining(
-                    'This form changed: "size" is not in it any more.'
-                ),
+                ...notInForm('size'),
+                message: expect.stringContaining('"size" is not a field of the form'),
             })
         })
 
         test('another person moves the record to another form', async () => {
             const id = await create({ form: forms.same, fields: { size: 1 } })
             await change(id, { form: forms[places[2]] })
-            await expect(change(id, { fields: { size: 42 } })).rejects.toMatchObject(formChanged)
+            await expect(change(id, { fields: { size: 42 } })).rejects.toMatchObject(
+                notInForm('size')
+            )
             expect((await widgetOf(id))?.fields).toEqual({ size: 1 })
+        })
+
+        test('the log has the keys that a write left out, and no value', async () => {
+            const id = await create({ form: forms.same, fields: { size: 1 } })
+            const stored = JSON.stringify({ size: 1, left_out_key: 'left out value' })
+            await call('core.probeFields', { id, fields: stored })
+            await change(id, { fields: { size: 2 } })
+            const [line, ...others] = linesOf(logs, 'kept the values of fields', 'left_out_key')
+            expect(others).toEqual([])
+            expect(line).toContain('DEBUG')
+            expect(line).toContain(id)
+            expect(line).not.toContain('left out value')
         })
     })
 })
