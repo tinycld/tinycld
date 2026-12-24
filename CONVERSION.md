@@ -1072,8 +1072,9 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 **The push.** It is not certain, and the row is what counts.
 
-- One job sends the pushes of up to 40 users. It writes the result of each one in its row, in `push_state`. A run sends only the rows with no end, so a run that stops in the middle does not send the others again.
-- When no device of a user got the push, or when there is no answer in 8 s, the job runs again after 10, 20, 40 and 80 s: 5 tries. Before each try, core asks for the access again. A row that the user read or dismissed in the meantime gets no push.
+- One job sends the pushes of up to 8 users, all at one time, so a user with no answer does not stop the others. It writes the result of each one in its row, in `push_state`. A run sends only the rows with no end, so a run that stops in the middle does not send the others again.
+- When no device of a user got the push, or when there is no answer in 8 s, it is sent again after 10, 20, 40 and 80 s: 5 tries for each user. Before each try, core asks for the access again. A row that the user read or dismissed in the meantime gets no push.
+- When another push of the job waits for its turn (the next point), the next try is 30 to 120 s later. The count of tries goes on.
 - When one device has it, it is not sent again.
 - It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. After one hour, also after a stop of the server, it does not go out.
 
@@ -1087,25 +1088,28 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 | `push_state` | Meaning | Is it a failure? |
 |---|---|---|
 | `null` | No push is owed: the user read or dismissed the row, lost the access, or switched the type off | No |
-| `waiting` | No send has a result. It stays when no package gives the type at the time of the push: the log says so | No |
+| `waiting` | No send has a result yet | No |
 | `sent` | At least one device has it | No |
 | `no_device` | The user has no device that takes a push | No |
-| `refused` | The service refused it for all devices, or the message is wrong | Yes |
-| `no_answer` | The last try had no result. A device can have the push | Yes |
+| `refused` | The service refused it for all devices. After the fifth try this is the end | Yes |
+| `invalid` | Ferrobase refuses the message, or no package gives the type at the time of the push. Core does not try again. The log says which | Yes |
+| `no_answer` | The last try has no result. A device can have the push. It can also be that `canRead` threw, and core sent nothing | Yes |
 | `expired` | It waited more than one hour | Yes |
 | `not_delivered` | The notification itself is lost. The row has no title, no text and no record | Yes |
 
-- After the fifth try, the log has one line with the ids. When the last run itself stops in the middle, only the `job_failed` of Ferrobase is there, and the state is `no_answer`.
+- After the fifth try, the log has one line with the ids. When the fifth run itself stops in the middle, the state is `no_answer` and core writes no line. After an error or the limit of 10 s, Ferrobase writes `job_failed`. After a stop of the server it writes nothing.
 - **Who sees it:** the user has the field in the own row, and an administrator of the server sees it in the database. No screen shows it now. A screen that lists notifications must show a fixed text for `not_delivered`, because its title is empty.
 
-**A delivery that is lost.** The delivery has 5 tries too. They fail when `canRead` throws each time, or when the server is too busy. Then a sixth run does this:
+**A delivery that is lost.** The delivery has 5 tries too. They fail when `canRead` throws each time, or when the server is too busy. A group of users that fails goes on as two halves, so one user with an error does not stop the others. After the fifth try, the next run does this. When the database refuses it, up to 4 more runs try it, for more than an hour:
 
 - Each user who has no row gets one with `not_delivered`. Core could not ask for the access, so the row says nothing of the record. A disabled user and a user who switched the type off get none.
 - The owner and the admins get one notification for all losses of an hour: `core.notification.delivery_failed`. It has the type, the package and the record id of the first loss, and no text. The log has one line for each loss, with the ids of the users.
 
 **What can still go wrong:**
 
-- The database refuses all writes until the last run ends. Then the row, the mark or the notice is not there. The log has `job_failed`.
+- The database refuses all writes until the last run ends. Then the row, the mark or the notice is not there. The log has `job_failed`, but not when a stop of the server ended the last run.
+- A push service gives no answer. Then the push jobs of a crowd hold the places for jobs, and other jobs wait. See "The push of a crowd" in `docs/v1/notify-speed.md`.
+- A burst of losses over the end of an hour gives two notices, because the hour is that of the clock.
 - The run stops after a device has the push and before the state is in the row. The next try sends it again. Core tries that write again until 8 s are over.
 - One device of a user is slow and the others are not. Ferrobase gives no result for each device, so all get the second push.
 - A call outside a transaction, to more than 5,000 users, stops between two jobs. The later users get nothing. Call it in a transaction, or call it again with the same `key`.
