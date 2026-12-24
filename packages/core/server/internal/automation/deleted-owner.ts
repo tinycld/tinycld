@@ -10,6 +10,7 @@ import type { EngineServer } from '@tinycld/core/server/internal/automation/on-c
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
 import { idPartsOf, idsOf } from '@tinycld/core/server/internal/ids'
 import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
+import type { OffboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
 
 export const DELETED_OWNER_JOB = 'automation-deleted-owner'
 const HOUR = 60 * 60 * 1000
@@ -18,9 +19,10 @@ const DAY = 24 * HOUR
 const PART = 100
 /**
  * What the transaction of the delete does itself: enough for almost each person, and then no secret stays after the
- * delete. All offboard hooks have 5 s together, so the rest is for the job.
+ * delete. The rest is for the job. `time` is the most, in ms. With less than `least`, all of it is for the job: the first
+ * part of the work, which has no limit of its own, would then take the time of the other parts of core.
  */
-const IN_DELETE = { secrets: 1_000, time: 500 }
+const IN_DELETE = { secrets: 1_000, time: 500, least: 100 }
 // The name must not push the end of the text over the limit of the delivery
 const NAME = { characters: 200, bytes: 800 }
 /** The longest that `kv` keeps a value. The check comes after one hour. */
@@ -92,18 +94,28 @@ const deleteAll = (ids: string[]) => ids.map(id => ({ delete: 'core/rule_secrets
  *
  * The second job is the check. It is there before the work starts, so also a stop of the server in the last attempt of
  * the first job leaves a trace.
+ *
+ * It uses at most half of the time that all parts of core still have: this work can wait, so it must not be the reason of
+ * a refusal.
  */
-export async function startCleanUp(db: Tx, user: string, { jobs }: Pick<EngineServer, 'jobs'>) {
-    const end = Date.now() + IN_DELETE.time
+export async function startCleanUp(
+    db: Tx,
+    user: string,
+    { jobs, deadline }: Pick<EngineServer, 'jobs'> & { deadline: Pick<OffboardDeadline, 'left'> }
+) {
+    const time = Math.min(IN_DELETE.time, deadline.left() / 2)
+    const end = Date.now() + time
     let count = 0
-    await deleteSecrets(db, {
-        user,
-        isLate: () => count >= IN_DELETE.secrets || Date.now() >= end,
-        async remove(ids) {
-            await db.batch(deleteAll(ids))
-            count += ids.length
-        },
-    })
+    if (time >= IN_DELETE.least) {
+        await deleteSecrets(db, {
+            user,
+            isLate: () => count >= IN_DELETE.secrets || Date.now() >= end,
+            async remove(ids) {
+                await db.batch(deleteAll(ids))
+                count += ids.length
+            },
+        })
+    }
     const work: DeletedOwnerPayload = { user }
     const check: DeletedOwnerPayload = { user, check: 1 }
     await jobs.enqueue(DELETED_OWNER_JOB, work, { key: user })
