@@ -2956,7 +2956,7 @@ Put the hook in `packages/core/server/internal/<area>/`, and import that area in
 In the same PR:
 
 - In `deleted-user.ts`, remove the `after` hook on `users` at the end, with its comment and the import of `hooks`.
-- In `deleted-user.test.ts`, remove `removeAfterHook`, the probe, and the call of `offboardNotifications` in `widgets`. If the call stays, the test is green when the hook of core forgets it. Keep the `hooks.offboard` of `widgets` with only its `reject`: core runs before `widgets`, by name, so the refusal still comes after the call.
+- In `deleted-user.test.ts`, remove `removeAfterHook`, the probe, and the call of `offboardNotifications` in `widgets`. If the call stays, the test is green when the hook of core forgets it. Keep the `hooks.offboard` of `widgets` with only its `reject`: core runs before `widgets`, by name, so the refusal still comes after the call. Correct the comment at the start of the test.
 
 With both hooks nothing breaks: the job has one key for each user, and a second run finds nothing. A feature package has nothing to do here.
 
