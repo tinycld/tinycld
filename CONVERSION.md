@@ -814,7 +814,7 @@ What the hook does when another person saves:
 
 - A field that the user did not change follows the row. A changed field stays as typed, and its input shows a note with the other value. A typed value that is equal to that of the row is no change.
 - `changes()` gives only the fields that the user changed. A save writes only these.
-- A text that the user types during a save stays a change. After a refused save, each typed value is still a change.
+- A text that the user types during a save stays a change. After a refused save, each typed value is still a change. After a lost answer (`unknown_outcome`) too, until the row comes with the same value: the server has it then.
 - With another `name`, the form drops all of the row before.
 
 The hook is for a flat form. It is not for a list of rows with inputs of their own, which move by index: a row that lacks a value can take that of the row that had its place.

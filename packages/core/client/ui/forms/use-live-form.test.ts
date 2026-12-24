@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { FerrobaseError } from '@ferrobase/client'
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { fieldNotesOf } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { useController, z } from '@tinycld/core/client/ui/form'
@@ -150,6 +150,36 @@ it('after a refused save each typed value is still a change', async () => {
     expect(page.note('name')).toBeUndefined()
     expect(notices.map(({ body }) => body)).toEqual(['You cannot change this'])
     expect(await page.changes()).toEqual({ name: 'Cogs' })
+})
+
+const noAnswer = () => new FerrobaseError('unknown_outcome', 'the write may or may not be stored')
+
+it('after a lost answer, a row that keeps the saved value has it: the old value is a change again', async () => {
+    const page = open()
+    page.type('days', 7)
+    const changes = await changesOf(page)
+    page.row({ days: 7 })
+    act(() => page.now().onError(noAnswer(), changes))
+    await waitFor(() => expect(page.now().isDirty).toBe(false))
+    page.type('days', 30)
+    expect(page.now().isDirty).toBe(true)
+    expect(await page.changes()).toEqual({ days: 30 })
+})
+
+it('after a lost answer, the typed value stays a change when the store takes it back', async () => {
+    const page = open()
+    page.type('name', 'Cogs')
+    const changes = await changesOf(page)
+    page.row({ name: 'Cogs' })
+    act(() => page.now().onError(noAnswer(), changes))
+    page.row({ name: 'Gears' })
+    expect(page.shown().name).toBe('Cogs')
+    expect(page.now().isDirty).toBe(true)
+    // The row comes later
+    page.row({ name: 'Cogs' })
+    expect(page.now().isDirty).toBe(false)
+    page.type('name', 'Gears')
+    expect(await page.changes()).toEqual({ name: 'Gears' })
 })
 
 it('the row goes away: the text stays, and a save says so', async () => {

@@ -1,5 +1,6 @@
 import { fillMissing } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { markFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
+import { hasCode } from '@tinycld/core/client/internal/lib/refusals'
 import {
     type FormErrorHandler,
     handleMutationErrorsWithForm,
@@ -166,10 +167,13 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
             const saved = Object.entries(live.draft().state.base)
             return { isClean: saved.every(([key, value]) => sameValue(typed[key], value)) }
         },
-        /** The server refused the save: its values are changes again. The user sees the error. */
+        /**
+         * The server refused the save, or did not answer: its values are changes again, but for those that the row
+         * keeps after a lost answer. The user sees the error.
+         */
         onError: (error: unknown, changes?: unknown) => {
             const written = writtenOf(changes)
-            live.noteFailed(written)
+            live.noteFailed(written, { isUnknown: hasCode('unknown_outcome')(error) })
             if (written && live.isOfLeftRecord(written)) showErrorOfLeft(error)
             else showError(error)
         },

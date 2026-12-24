@@ -321,13 +321,16 @@ export function useLiveDraft(input: Input) {
                 noteSaved(state, draft, written, computedOf, now)
             )
         },
-        /** With no `written`, each save of this record that is on its way failed. */
-        noteFailed: (written?: FormValues) => {
+        /**
+         * With no `written`, each save of this record that is on its way failed. `isUnknown`: no answer came, so the
+         * server can have the save.
+         */
+        noteFailed: (written?: FormValues, { isUnknown = false } = {}) => {
             const sender = written ? senders.get(written) : visit.draft
             if (!sender) return
             const save = sender.state.saves.find(s => s.written === written && s.state !== 'saved')
             change(sender, (state, draft, computedOf, now) =>
-                noteFailed(state, draft, written, computedOf, now)
+                noteFailed(state, draft, written, computedOf, now, isUnknown)
             )
             const current = shown.current
             if (!save || !current || current.draft === sender) return

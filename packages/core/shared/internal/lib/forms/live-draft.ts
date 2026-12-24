@@ -440,23 +440,30 @@ function reopened(state: LiveDraft, draft: FormValues, save: Save, now: number):
     }
 }
 
-/** The server refused `written`, or each save on its way. The changes are still in the form. */
+/**
+ * The server refused `written`, or each save on its way. The changes are still in the form.
+ *
+ * With `isUnknown`, no answer came, so the server can have the save. Its limit is then over with the next change of the
+ * live values, or a moment later: by then the store took the save back, and what it still shows is what the server has.
+ */
 export function noteFailed(
     state: LiveDraft,
     draft: FormValues,
     written: FormValues | undefined,
     computedOf: ComputedCells,
-    now: number
+    now: number,
+    isUnknown = false
 ): Merged {
     const named = written && state.saves.find(save => save.written === written)
     if (written && !named) return { state, draft }
     if (named?.state === 'expired') {
         const again = reopened(state, draft, named, now)
-        return noteFailed(again.state, again.draft, written, computedOf, now)
+        return noteFailed(again.state, again.draft, written, computedOf, now, isUnknown)
     }
     // The server has no row of a failed insert, so each later change of such a row fails with it. The store can still
     // show the change, so the failed save has it from now on.
     const missing = new Map<string, SentChange[]>()
+    const at = isUnknown ? now - ANSWERED_SAVE_MS : now
     const answered = state.saves.map(save => {
         const changes = save.changes.filter(change => {
             const lost = missing.get(rowKeyOf(change))
@@ -466,7 +473,7 @@ export function noteFailed(
         const isFailed = save.state === 'sent' && (!written || save.written === written)
         if (!isFailed) return { ...save, changes }
         for (const c of changes) if (c.kind === 'insert') missing.set(rowKeyOf(c), [])
-        return { ...save, changes, state: 'failed' as const, at: now }
+        return { ...save, changes, state: 'failed' as const, at }
     })
     const withLost = (change: SentChange) =>
         change.kind === 'insert' ? [change, ...(missing.get(rowKeyOf(change)) ?? [])] : [change]
