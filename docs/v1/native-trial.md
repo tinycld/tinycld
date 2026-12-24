@@ -1262,7 +1262,7 @@ The date of this run is 2026-12-24, at `7e7ab59c` of `v1`, on a simulator iPhone
 | A new rule and a new label whose save gets no answer, then a second save | works. The text is "The server did not answer. Your change may be saved: look before you try again." The second save is an update of the same id, and there is one record |
 | A swipe back during a slow save | no question, as in the second run. The page stays |
 
-Faults A and B are open; to prove again on a binary with PR 629. That PR of lane 1a changes `ui/sheet/index.tsx` and `ui/dialog/index.tsx`, and probably corrects both. Lane 1a proves them on the simulator.
+PR 629 of lane 1a corrects faults A and B in `ui/sheet/index.tsx` and `ui/dialog/index.tsx`. Lane 1a proved both on the simulator with its own surfaces. The rule form and the label form were not run again. One gap stays for lane 1a: in a `full` dialog with fields, such as the preview of a web form, the keyboard covers the buttons.
 
 - **A. In `landscapeRight`, the buttons at the right edge of a sheet do nothing.**
     - Steps: in portrait, open "New rule" or the preview of a web form, and fill it. Turn to `landscapeRight`. Press Save, or Close.
@@ -1281,8 +1281,8 @@ Small:
 
 Owed on iOS:
 
-- Fault A: Save of a rule, and Close of the preview, in a sheet that turned to `landscapeRight`. On a binary with PR 629.
-- Fault B: Save, and the two buttons of "Discard changes?", in the rule builder opened in landscape with the keyboard. On a binary with PR 629.
+- Fault A: Save of a rule, and Close of the preview, in a sheet that turned to `landscapeRight`. On a build with PR 629.
+- Fault B: Save, and the two buttons of "Discard changes?", in the rule builder opened in landscape with the keyboard. On a build with PR 629.
 - The question "Leave during the save?": not seen in two runs.
 - The save of a number in a condition: not possible yet, because `core:form-submitted` is not offered, and no other trigger has a number.
 - "New label", opened in landscape.
