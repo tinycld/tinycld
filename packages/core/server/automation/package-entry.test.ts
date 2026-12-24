@@ -425,7 +425,7 @@ describe('a rule sees what its owner sees', () => {
         const gone = await makeRule(other, 'gizmo-deleted')
         // The old owner can still read it, and it is not an event of the old owner
         const { id } = await addSecret({ shared: true })
-        const gift= { gizmo: id, user: member.id, title: 'a gift' }
+        const gift = { gizmo: id, user: member.id, title: 'a gift' }
         await call(other, 'automationstub.giveGizmo', gift)
         const [run, ...more] = await runsOf(member, after)
         expect(run?.trigger_summary).toEqual({ title: 'a gift' })
