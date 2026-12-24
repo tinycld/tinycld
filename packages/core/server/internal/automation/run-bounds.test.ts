@@ -1,8 +1,8 @@
 import { evaluate, type Subject } from '@tinycld/core/server/internal/automation/evaluate-rule'
+import { MAX_PLAN_COST, memoryCost } from '@tinycld/core/server/internal/automation/memory-cost'
 import {
     boundedResult,
     isTooLarge,
-    MAX_PLAN_BYTES,
     shortSummary,
 } from '@tinycld/core/server/internal/automation/run-bounds'
 import type { ActionResult, Rule, RunPlan } from '@tinycld/core/server/internal/automation/runs'
@@ -76,11 +76,32 @@ describe('the plan of a run', () => {
         fields: [{ key: 'body', label: 'Body', type: 'text', value: text }],
     })
 
-    test('is too large by its bytes', () => {
-        const rest = bytesOf(planWith(''))
-        expect(isTooLarge(planWith('x'.repeat(MAX_PLAN_BYTES - rest)))).toBe(false)
-        expect(isTooLarge(planWith('x'.repeat(MAX_PLAN_BYTES - rest + 1)))).toBe(true)
-        expect(isTooLarge(planWith('漢'.repeat(MAX_PLAN_BYTES / 3)))).toBe(true)
+    test.each(['x', '漢'])('is too large by its text of %s', char => {
+        const most = (MAX_PLAN_COST - memoryCost(planWith(''))) / 2
+        expect(isTooLarge(planWith(char.repeat(most)))).toBe(false)
+        expect(isTooLarge(planWith(char.repeat(most + 1)))).toBe(true)
+    })
+
+    test('is too large by the length that a text has in JSON', () => {
+        // It is `\u0001` there
+        expect(isTooLarge(planWith('\u0001'.repeat(50_000)))).toBe(false)
+        expect(isTooLarge(planWith('\u0001'.repeat(60_000)))).toBe(true)
+    })
+
+    test('is too large by the number of its small actions or values', () => {
+        const withActions = (count: number): RunPlan => ({
+            ...planWith(''),
+            actions: Array(count).fill({ uid: 'a', ref: 'core:notify', params: { title: 'x' } }),
+        })
+        expect(isTooLarge(withActions(1_000))).toBe(false)
+        // These took 3,750 actions to fill the memory of a step
+        expect(isTooLarge(withActions(1_250))).toBe(true)
+        const withValues = (count: number): RunPlan => ({
+            ...planWith(''),
+            fields: [{ key: 'fields.x', label: 'X', type: 'text', value: Array(count).fill('v') }],
+        })
+        expect(isTooLarge(withValues(5_000))).toBe(false)
+        expect(isTooLarge(withValues(12_000))).toBe(true)
     })
 
     /** A rule of the organization, for a record with this text. */
@@ -128,10 +149,11 @@ describe('the plan of a run', () => {
     })
 
     test('ends the run with an error that says why when it is too large', async () => {
-        const run = await evaluated('x'.repeat(MAX_PLAN_BYTES))
+        const run = await evaluated('x'.repeat(MAX_PLAN_COST))
         expect(run).toMatchObject({
             matched: true,
             plan: null,
+            isFailure: true,
             error: 'The values of this record and the actions of this rule are too large together. No action was done.',
             summary: { body: `${'x'.repeat(499)}…` },
         })

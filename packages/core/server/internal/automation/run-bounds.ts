@@ -1,15 +1,14 @@
 // The most that the row of a run has. Each step reads the row, and the jobs of each day write to it: a row that does not
 // fit in the memory of a job stops them, with no error that code can catch.
 
-import type { ActionResult, RunPlan } from '@tinycld/core/server/internal/automation/runs'
+import { MAX_PLAN_COST, memoryCost } from '@tinycld/core/server/internal/automation/memory-cost'
+import type { ActionResult, Rule, RunPlan } from '@tinycld/core/server/internal/automation/runs'
 import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
 
 const TEXT_LENGTH = 500
 const MAX_SUMMARY_BYTES = 8 * 1024
 const MAX_ITEMS = 50
 const MAX_MESSAGES_LENGTH = 64 * 1024
-/** A step has some copies of the plan in its memory of 16 MiB, and a text can take two bytes there for each character. */
-export const MAX_PLAN_BYTES = 512 * 1024
 const CUT = '…'
 
 const bytesOf = (text: string) => new TextEncoder().encode(text).length
@@ -56,11 +55,8 @@ export function boundedResult(
 }
 
 /** The plan is what the actions do, so it is never cut: a run with a plan that is too large ends with an error. */
-export function isTooLarge(plan: RunPlan): boolean {
-    // First without a copy of the texts, which can be some MiB
-    const texts = (plan.fields ?? []).map(({ value }) =>
-        typeof value === 'string' ? value.length : 0
-    )
-    if (texts.reduce((sum, length) => sum + length, 0) > MAX_PLAN_BYTES) return true
-    return bytesOf(JSON.stringify(plan)) > MAX_PLAN_BYTES
-}
+export const isTooLarge = (plan: RunPlan) => memoryCost(plan) > MAX_PLAN_COST
+
+/** For the actions as they are stored, before the copies that a plan needs: many of them fill the memory with these. */
+export const hasTooLargeActions = ({ actions }: Pick<Rule, 'actions'>) =>
+    memoryCost(actions) > MAX_PLAN_COST

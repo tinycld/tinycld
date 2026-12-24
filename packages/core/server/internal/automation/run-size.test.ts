@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
-import { MAX_PLAN_BYTES } from '@tinycld/core/server/internal/automation/run-bounds'
+import { MAX_PLAN_COST, memoryCost } from '@tinycld/core/server/internal/automation/memory-cost'
 import { type SignedInClient, testClients } from '@tinycld/core/server/internal/schema-client'
 import {
     addPage,
@@ -23,13 +23,21 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 // the first one has two bytes in the memory, so each other one has too.
 const PROBE = `
 import { jobs, rpc } from 'ferrobase:server'
+import { startRun } from '@tinycld/core/server/internal/automation/engine'
 
 rpc.define('core.probeSize', async ({ op, name, payload, rule, count, size, at, ended }, { admin: { db } }) => {
     if (op === 'job') return jobs.enqueue(name, payload)
-    if (op === 'rule') return db.create('core/rules', payload)
+    if (op === 'rule') return void (await db.create('core/rules', payload))
+    if (op === 'start') return db.transaction(tx => startRun(tx, { ruleId: rule, record: null, depth: 0 }))
+    if (op === 'failures') return db.sql\`SELECT enabled, failed_runs AS failed FROM core_rules WHERE id = \${rule}\`
     if (op === 'runs') return db.sql\`
         SELECT id, error, finished_at IS NOT NULL AS ended, run_plan IS NULL AS done, json_array_length(results) AS results
         FROM core_rule_runs WHERE rule = \${rule} ORDER BY id\`
+    if (op === 'done') return void (await db.sql\`
+        UPDATE core_rule_runs SET results = (
+            WITH RECURSIVE one(n) AS (SELECT 1 WHERE \${count} > 0 UNION ALL SELECT n + 1 FROM one WHERE n < \${count})
+            SELECT json_group_array(json_object('ref', 'core:notify', 'status', 'ok')) FROM one
+        ) WHERE rule = \${rule}\`)
     if (op === 'bodies') return db.sql\`
         INSERT INTO core_webhook_deliveries (id, source, delivery_id, received_at, body)
         WITH RECURSIVE one(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM one WHERE n < \${count})
@@ -82,7 +90,7 @@ const probe = (args: Row) => boss.connection.call('core.probeSize', args) as Pro
 const runsOf = async (rule: string) => (await probe({ op: 'runs', rule })) as StoredRun[]
 
 /** The letter gives the order of the rules: a job takes them by their id. */
-async function addRule(letter: string) {
+async function addRule(letter: string, values: Row = {}) {
     const id = `0000000000${letter}${'0'.repeat(15)}`
     const payload = {
         id,
@@ -91,10 +99,23 @@ async function addRule(letter: string) {
         owner: boss.id,
         trigger_ref: 'core:manual',
         conditions: { match: 'all', groups: [] },
-        actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'Time' } }],
+        actions: smallActions(1),
+        ...values,
     }
     await probe({ op: 'rule', payload })
     return id
+}
+
+const smallActions = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+        uid: `${index}`,
+        ref: 'core:notify',
+        params: { title: 'Time' },
+    }))
+
+const failuresOf = async (rule: string) => {
+    const [state] = (await probe({ op: 'failures', rule })) as { enabled: number; failed: number }[]
+    return state
 }
 
 const addRuns = (
@@ -118,8 +139,37 @@ async function job(name: string, payload: Row) {
     return [...errors]
 }
 
-test('a run that no try can read ends, and the next run of its event starts', async () => {
-    const [large, next] = [await addRule('A'), await addRule('B')]
+/** Starts a run as a schedule does, and gives the errors of its jobs. */
+async function start(rule: string) {
+    const errors = new Set<string>()
+    await probe({ op: 'start', rule })
+    await settleJobs(server, {
+        expected(error) {
+            errors.add(error)
+            return true
+        },
+    })
+    return [...errors]
+}
+
+test('a rule with too many small actions does nothing, and goes off after 20 runs', async () => {
+    const rule = await addRule('J', { actions: smallActions(5_000), failed_runs: 18 })
+    expect(await start(rule)).toEqual([])
+    expect(await failuresOf(rule)).toEqual({ enabled: 1, failed: 19 })
+    expect(await start(rule)).toEqual([])
+    expect(await failuresOf(rule)).toEqual({ enabled: 0, failed: 20 })
+    const refused = {
+        ended: 1,
+        done: 1,
+        results: 0,
+        error: 'The values of this record and the actions of this rule are too large together. No action was done.',
+    }
+    expect(await runsOf(rule)).toMatchObject([refused, refused])
+})
+
+test('a run that no try can read ends and counts, and the next run of its event starts', async () => {
+    const large = await addRule('A', { failed_runs: 19 })
+    const next = await addRule('B')
     await addRuns(large, 1, 7_000_000)
     await addRuns(next, 1, 2)
     const runIds = [...(await runsOf(large)), ...(await runsOf(next))].map(({ id }) => id)
@@ -134,14 +184,21 @@ test('a run that no try can read ends, and the next run of its event starts', as
         },
     ])
     expect(await runsOf(next)).toMatchObject([{ ended: 1, done: 1, results: 1, error: null }])
+    // Else each event would take all the tries again, for ever
+    expect(await failuresOf(large)).toEqual({ enabled: 0, failed: 20 })
 })
 
-test('a run with the largest plan does its action', async () => {
-    const rule = await addRule('C')
-    await addRuns(rule, 1, MAX_PLAN_BYTES - 1000)
+// The margin of `MAX_PLAN_COST`: these plans are two times as large
+test.each([
+    ['C', 'text', 1, MAX_PLAN_COST],
+    ['K', 'small actions', Math.floor((2 * MAX_PLAN_COST) / memoryCost(smallActions(1))), 2],
+])('a run with two times the largest plan does its last action (%s, %s)', async (letter, _what, actions, size) => {
+    const rule = await addRule(letter, { actions: smallActions(actions) })
+    await addRuns(rule, 1, size)
+    await probe({ op: 'done', rule, count: actions - 1 })
     const runIds = (await runsOf(rule)).map(({ id }) => id)
-    expect(await job('automation-step', { runIds, action: 0 })).toEqual([])
-    expect(await runsOf(rule)).toMatchObject([{ ended: 1, results: 1, error: null }])
+    expect(await job('automation-step', { runIds, action: actions - 1 })).toEqual([])
+    expect(await runsOf(rule)).toMatchObject([{ ended: 1, results: actions, error: null }])
 })
 
 test('the prune reads no values, so the rules after a large one are pruned too', async () => {

@@ -1668,8 +1668,8 @@ provideAutomation('widgets', definitions, {
 - **The row of a run has limits,** in `packages/core/server/internal/automation/run-bounds.ts`: a job has 16 MiB of memory, and code cannot catch `out_of_memory`.
     - The values in the history: 500 characters for each text, and 8 KiB together. A cut has `…`.
     - The texts of the results: 500 characters for each one, and about 64,000 together. A cut has `…`. Each action keeps its result.
-    - The plan, which has the full values and the actions: 512 KiB. It is never cut. Above the limit, the run ends with an error in the history, and no action runs.
-- **A step has 6 attempts.** Attempt 5 does not run the action: it writes an error for it, and the run goes on. Attempt 6 is for a run that no attempt could read or write. It ends the run with an error, does not call `onRun`, does not count a failure of the rule, and starts the next run of the event.
+    - The plan, which has the full values and the actions: a cost of 640 KiB of memory, in `memory-cost.ts` beside that file. Each value costs 100 bytes, and each character of a text costs 2 bytes. So the limit is about 300,000 characters, 1,000 small actions, or 1,000 answers of a form. The plan is never cut. Above the limit, the run ends with an error in the history, and no action runs. This counts as a failure of the rule.
+- **A step has 6 attempts.** Attempt 5 does not run the action: it writes an error for it, and the run goes on. Attempt 6 is for a run that no attempt could read or write. It ends the run with an error, does not call `onRun`, and starts the next run of the event. It counts as a failure of the rule when attempt 5 left no error, as when the memory is full. After an error of the server, such as a full disk, it does not count.
 - **These stop the load.** The old code showed such an action as not available, or ignored the error.
     - A native action with no `run`, or a record action with one.
     - A relation param with no `mayUseRecord`.

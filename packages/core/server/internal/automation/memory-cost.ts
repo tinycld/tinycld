@@ -1,0 +1,39 @@
+// How much of the 16 MiB of a job a JSON value takes. The bytes of its text do not say it: many small values take much more
+// memory than one long text with as many bytes.
+//
+// All the numbers are here, so that another formula replaces only this file. Measured at `6fcd7676`, with a run whose
+// step reads its plan and its rule, and writes its result. The plan that filled the memory had:
+// - 3,750 small actions, in the last step (3,594 passed). Its cost is 2.1 MiB;
+// - a text of 1,075,000 characters, in the first of two steps (962,500 passed). Its cost is 2.1 MiB too. A Latin text
+//   alone had 3.7 million, but with one other character in the plan, each character of its JSON takes two bytes;
+// - 6,625 answers with a short text, in the first of two steps (6,157 passed);
+// - a list of 46,563 short texts, in the last step (34,375 passed).
+
+/** An object, a list, a text, a number and so on. */
+const COST_OF_VALUE = 100
+const COST_OF_CHARACTER = 2
+
+/**
+ * The most that a plan costs. The smallest plan that filled the memory cost three times as much: a step also has the full
+ * record in its memory, and what the action does.
+ */
+export const MAX_PLAN_COST = 640 * 1024
+
+/** With the escapes: a control character has six characters in JSON. Some MiB of text get no copy for it. */
+const lengthInJson = (text: string) =>
+    text.length > MAX_PLAN_COST ? text.length : JSON.stringify(text).length
+
+/** The cost of a JSON value, about in bytes. */
+export function memoryCost(value: unknown): number {
+    if (typeof value === 'string') return COST_OF_VALUE + COST_OF_CHARACTER * lengthInJson(value)
+    if (typeof value !== 'object' || value === null) return COST_OF_VALUE
+    let cost = COST_OF_VALUE
+    if (Array.isArray(value)) {
+        for (const item of value) cost += memoryCost(item)
+        return cost
+    }
+    for (const [key, item] of Object.entries(value)) {
+        cost += COST_OF_CHARACTER * key.length + memoryCost(item)
+    }
+    return cost
+}

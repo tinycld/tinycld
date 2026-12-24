@@ -23,7 +23,11 @@ import type {
     FieldsContext,
     Row,
 } from '@tinycld/core/server/internal/automation/parts'
-import { isTooLarge, shortSummary } from '@tinycld/core/server/internal/automation/run-bounds'
+import {
+    hasTooLargeActions,
+    isTooLarge,
+    shortSummary,
+} from '@tinycld/core/server/internal/automation/run-bounds'
 import type {
     PlannedField,
     Rule,
@@ -64,7 +68,7 @@ export interface Evaluated {
     summary: Record<string, unknown>
     /** Null for a run that ends here. */
     plan: RunPlan | null
-    /** The rule took too long. It is a failure of the rule: `countFailedEvaluation`. */
+    /** The rule took too long or is too large. It is a failure of the rule: `countFailedEvaluation`. */
     isFailure?: true
 }
 
@@ -250,6 +254,9 @@ export async function evaluate(
         return ended({ error: TOO_LONG, summary, isFailure: true })
     }
 
+    // It counts: else a rule that never runs stays on, and tells its owner nothing
+    const tooLarge = () => ended({ matched: true, error: TOO_LARGE, summary, isFailure: true })
+    if (hasTooLargeActions(rule)) return tooLarge()
     const actions = ruleActionsSchema.safeParse(rule.actions)
     if (!actions.success) return ended({ matched: true, error: BAD_ACTIONS, summary })
     const plan: RunPlan = {
@@ -260,7 +267,7 @@ export async function evaluate(
         actions: actions.data.map(withoutSecret),
         fields: record && fields,
     }
-    if (isTooLarge(plan)) return ended({ matched: true, error: TOO_LARGE, summary })
+    if (isTooLarge(plan)) return tooLarge()
     return ended({ matched: true, summary, plan })
 }
 

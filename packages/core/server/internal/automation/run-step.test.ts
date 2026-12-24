@@ -12,6 +12,8 @@ function fakeDb() {
     let tables: Tables = new Map()
     /** The values of `kv`, which are a part of a transaction too. */
     let stored = new Map<string, unknown>()
+    /** How long `kv` keeps each value, in ms. */
+    const lives = new Map<string, number>()
     let isNextRefused = false
     let made = 0
     let isRefused = (_name: string, _set: object) => false
@@ -41,10 +43,10 @@ function fakeDb() {
             async delete(name: string, id: string) {
                 tableOf(given, name).delete(id)
             },
-            /** The one query of a step: the end of one run. */
+            /** The one query of a step: the end of one run, and its rule. */
             async aggregate(name: string, { where }: { where: { id: { _eq: string } } }) {
                 const row = tableOf(given, name).get(where.id._eq)
-                return row === undefined ? [] : [{ group: [row.finished_at ?? null] }]
+                return row === undefined ? [] : [{ group: [row.finished_at ?? null, row.rule] }]
             },
             as: () => access,
         }
@@ -78,15 +80,17 @@ function fakeDb() {
     }
     const kv = {
         get: async (key: string) => stored.get(key) ?? null,
-        async set(key: string, value: unknown, { ifAbsent = false } = {}) {
+        async set(key: string, value: unknown, { ifAbsent = false, ttl = 0 } = {}) {
             if (ifAbsent && stored.has(key)) return false
             stored.set(key, value)
+            lives.set(key, ttl)
             return true
         },
         delete: async (key: string) => stored.delete(key),
     }
     return {
         kv,
+        lives,
         db: { ...now, as: () => now, transaction } as unknown as Db,
         put: (name: string, row: Row) => void tableOf(tables, name).set(row.id, row),
         rows: (name: string) => [...tableOf(tables, name).values()],
@@ -232,26 +236,65 @@ describe('a run that no attempt can go on with', () => {
             { error: NOT_FINISHED, run_plan: null, finished_at: expect.any(Number) },
         ])
         expect(enqueue.mock.calls).toEqual([startsNext])
+        // The server gave an error, so it is not the size of the rule
         expect(rows('core/rules')).toMatchObject([{ enabled: true }])
+        expect(rows('core/rules')[0]?.failed_runs).toBeUndefined()
+    })
+
+    // The attempts before it had no memory, which leaves nothing
+    test('counts as a failure of the rule when no attempt gave an error', async () => {
+        const { step, attempts, put, rows, server } = await prepareRun([NOTIFY])
+        const [rule] = rows('core/rules')
+        put('core/rules', { ...rule, id: 'rule', failed_runs: 19 })
+        await step(attempts)
+        await step(attempts)
+        expect(rows('core/rules')).toMatchObject([{ enabled: false, failed_runs: 20 }])
+        expect(server.notify.notifyUsers).toHaveBeenCalledTimes(1)
+        expect(server.log.error).toHaveBeenCalledTimes(1)
+    })
+
+    test('ends also when its rule cannot be counted', async () => {
+        const { step, attempts, rows, refuseUpdates, enqueue } = await prepareRun([NOTIFY])
+        refuseUpdates(name => name === 'core/rules')
+        await expect(step(attempts, ['run', 'next'])).rejects.toThrow('out of memory')
+        expect(rows('core/rule_runs')).toMatchObject([{ error: NOT_FINISHED, run_plan: null }])
+        expect(enqueue.mock.calls).toEqual([startsNext])
     })
 
     test('stays as it is when the step has its result', async () => {
-        const { step, attempts, rows, enqueue } = await prepareRun([NOTIFY, NOTIFY])
+        const { step, attempts, rows, enqueue, server, lives } = await prepareRun([NOTIFY, NOTIFY])
         await step(1, ['run', 'next'])
         const before = rows('core/rule_runs')
         enqueue.mockClear()
         await step(attempts, ['run', 'next'])
         expect(rows('core/rule_runs')).toEqual(before)
         expect(enqueue).not.toHaveBeenCalled()
+        expect(server.log.error).not.toHaveBeenCalled()
+        // The server can be off for days before the last attempt
+        expect(lives.get('step-done:run:0')).toBe(30 * 24 * 60 * 60 * 1000)
     })
 
     test('stays as it is when it has its end, and starts the next one only one time', async () => {
-        const { step, attempts, rows, enqueue } = await prepareRun([NOTIFY])
+        const { step, attempts, rows, enqueue, server, lives } = await prepareRun([NOTIFY])
         await step(1, ['run', 'next'])
         const before = rows('core/rule_runs')
         await step(attempts, ['run', 'next'])
         expect(rows('core/rule_runs')).toEqual(before)
         expect(enqueue.mock.calls).toEqual([startsNext])
+        expect(server.log.error).not.toHaveBeenCalled()
+        expect(lives.get('after-run:run')).toBe(30 * 24 * 60 * 60 * 1000)
+    })
+
+    test.each(['update', 'commit'])('is in the log when the %s of its end fails', async what => {
+        const { step, attempts, refuseUpdates, refuseNextCommit, server } = await prepareRun([
+            NOTIFY,
+        ])
+        if (what === 'commit') refuseNextCommit()
+        else refuseUpdates(() => true)
+        await expect(step(attempts)).rejects.toThrow()
+        expect(vi.mocked(server.log.error).mock.calls).toEqual([
+            ['automation.step', 'a run could not go on', { runId: 'run', action: 0 }],
+        ])
     })
 
     test('starts the next one when it went away with its rule', async () => {
