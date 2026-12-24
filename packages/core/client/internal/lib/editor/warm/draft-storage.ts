@@ -47,7 +47,7 @@ export interface DeviceDraft extends DraftPlace {
 }
 
 // Raise it when the form of a stored draft changes: a value of another form is removed
-const FORM = 2
+const FORM = 3
 const PREFIX = 'tinycld_draft '
 const USER_PREFIX = 'tinycld_draft_user '
 const LONGEST_LIFE_MS = 30 * 24 * 60 * 60 * 1000
@@ -67,7 +67,19 @@ const keyOf = (owner: DraftOwner, { kind, id, surfaceId }: DraftPlace) =>
 const isText = (value: unknown): value is string => typeof value === 'string'
 const isTextOrNull = (value: unknown): value is string | null => value === null || isText(value)
 
-function parse(raw: string): Omit<DeviceDraft, 'kind' | 'surfaceId'> | null {
+interface Entry extends Omit<DeviceDraft, 'kind' | 'surfaceId'> {
+    /**
+     * The number of the write: each one is higher than all that the user has. It gives the order of the drafts, and not
+     * `at`: two writes can be in one millisecond, and the clock of a device can go back.
+     */
+    order: number
+}
+
+const byOrder = (a: { order: number; key: string }, b: { order: number; key: string }) =>
+    // Two tabs can write at the same moment. The order is then the same at each read
+    a.order - b.order || (a.key < b.key ? -1 : 1)
+
+function parse(raw: string): Entry | null {
     let value: unknown
     try {
         value = JSON.parse(raw)
@@ -76,9 +88,10 @@ function parse(raw: string): Omit<DeviceDraft, 'kind' | 'surfaceId'> | null {
     }
     if (typeof value !== 'object' || value === null) return null
     const entry = value as Record<string, unknown>
-    const { form, older, id, html, text, value: before, written, at } = entry
+    const { form, order, older, id, html, text, value: before, written, at } = entry
     const isKnown =
         form === FORM &&
+        typeof order === 'number' &&
         (older === 0 || older === 1) &&
         isText(id) &&
         isText(html) &&
@@ -87,14 +100,22 @@ function parse(raw: string): Omit<DeviceDraft, 'kind' | 'surfaceId'> | null {
         isTextOrNull(written) &&
         typeof at === 'number'
     if (!isKnown) return null
-    return { id, html, text, began: { value: before, written }, at, isOlder: older === 1 }
+    return { id, html, text, began: { value: before, written }, at, order, isOlder: older === 1 }
 }
 
-function write({ id, html, text, began: { value, written }, at, isOlder }: DeviceDraft): string {
+function write(draft: DeviceDraft, order: number): string {
+    const { id, html, text, began, at, isOlder } = draft
+    const { value, written } = began
     // One digit for both: a full `localStorage` still takes a value of the same length
     const older = isOlder ? 1 : 0
-    return JSON.stringify({ form: FORM, older, id, html, text, value, written, at })
+    // `orderOf` needs these two at the start
+    return JSON.stringify({ form: FORM, order, older, id, html, text, value, written, at })
 }
+
+const ORDER = new RegExp(`^\\{"form":${FORM},"order":(\\d+),`)
+
+/** Not with `parse`: each write asks for the order of all drafts, and they can be long. */
+const orderOf = (raw: string): number => Number(ORDER.exec(raw)?.[1] ?? 0)
 
 const isOld = (at: number) => Date.now() - at > LONGEST_LIFE_MS
 
@@ -141,10 +162,13 @@ export function createDraftStorage(open: () => KeyValues, onFailure: (name: stri
         return kind ? { kind: kind as DraftKind, id, surfaceId } : null
     }
 
-    function readKey(store: KeyValues, owner: DraftOwner, key: string): DeviceDraft | null {
+    function readKey(store: KeyValues, owner: DraftOwner, key: string) {
         const place = placeOf(owner, key)
-        const draft = place && parse(store.getItem(key) ?? '')
-        return draft && !isOld(draft.at) ? { ...draft, ...place, id: draft.id } : null
+        const entry = place && parse(store.getItem(key) ?? '')
+        if (!entry || isOld(entry.at)) return null
+        const { order, ...rest } = entry
+        const draft: DeviceDraft = { ...rest, kind: place.kind, surfaceId: place.surfaceId }
+        return { key, order, draft }
     }
 
     /**
@@ -155,30 +179,31 @@ export function createDraftStorage(open: () => KeyValues, onFailure: (name: stri
         // Both: the kind of a reply changes with its text
         for (const kind of ['text', 'reply'] as const) {
             const key = keyOf(owner, { kind, surfaceId, id })
-            const draft = readKey(store, owner, key)
-            if (draft?.id !== id || draft.isOlder) continue
+            const stored = readKey(store, owner, key)
+            if (stored?.draft.id !== id || stored.draft.isOlder) continue
             try {
-                store.setItem(key, write({ ...draft, isOlder: true }))
+                store.setItem(key, write({ ...stored.draft, isOlder: true }, stored.order))
             } catch {
                 // The copy with no mark is better than none. The caller tells about the failure
             }
         }
     }
 
+    /** The length and the order of each entry of a user. */
+    const sizesOf = (store: KeyValues, owner: DraftOwner) =>
+        keysOf(store, ownerPrefix(owner)).map(key => {
+            const raw = store.getItem(key) ?? ''
+            return { key, length: raw.length, order: orderOf(raw) }
+        })
+
     /** Removes the oldest drafts when all of them are too long, with `length` characters for the one of `ownKey`. */
     function removeOldest(store: KeyValues, owner: DraftOwner, ownKey: string, length: number) {
-        const others = keysOf(store, ownerPrefix(owner))
-            .filter(key => key !== ownKey)
-            .map(key => ({ key, raw: store.getItem(key) ?? '' }))
-        let total = others.reduce((sum, { raw }) => sum + raw.length, length)
-        if (total <= MAX_TOTAL_LENGTH) return
-        const byAge = others
-            .map(other => ({ ...other, at: parse(other.raw)?.at ?? 0 }))
-            .sort((a, b) => a.at - b.at)
-        for (const { key, raw } of byAge) {
+        const others = sizesOf(store, owner).filter(({ key }) => key !== ownKey)
+        let total = others.reduce((sum, other) => sum + other.length, length)
+        for (const other of others.sort(byOrder)) {
             if (total <= MAX_TOTAL_LENGTH) return
-            store.removeItem(key)
-            total -= raw.length
+            store.removeItem(other.key)
+            total -= other.length
         }
     }
 
@@ -205,7 +230,8 @@ export function createDraftStorage(open: () => KeyValues, onFailure: (name: stri
             return guarded(store => {
                 if (!isUser(store, owner)) return false
                 const key = keyOf(owner, draft)
-                const raw = write(draft)
+                const orders = sizesOf(store, owner).map(({ order }) => order)
+                const raw = write(draft, Math.max(0, ...orders) + 1)
                 // A message has a place of its own, with nothing older in it
                 const keepOlder = () => draft.kind !== 'sent' && markOlder(store, owner, draft)
                 if (draft.html.length > MAX_DRAFT_LENGTH || raw.length > MAX_TOTAL_LENGTH) {
@@ -225,19 +251,23 @@ export function createDraftStorage(open: () => KeyValues, onFailure: (name: stri
                 return true
             }, false)
         },
-        /** Oldest first. */
+        /** In the order of the writes: the last one is the newest. */
         list(owner: DraftOwner): DeviceDraft[] {
             return guarded<DeviceDraft[]>(store => {
                 if (!isUser(store, owner)) return []
                 return keysOf(store, ownerPrefix(owner))
                     .flatMap(key => readKey(store, owner, key) ?? [])
-                    .sort((a, b) => a.at - b.at)
+                    .sort(byOrder)
+                    .map(({ draft }) => draft)
             }, [])
         },
         /** The draft at a place. It can be of another edit, except for a message. */
         read(owner: DraftOwner, place: DraftPlace): DeviceDraft | null {
             return guarded<DeviceDraft | null>(
-                store => (isUser(store, owner) ? readKey(store, owner, keyOf(owner, place)) : null),
+                store =>
+                    isUser(store, owner)
+                        ? (readKey(store, owner, keyOf(owner, place))?.draft ?? null)
+                        : null,
                 null
             )
         },

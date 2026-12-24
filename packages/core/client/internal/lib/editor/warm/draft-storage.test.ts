@@ -47,6 +47,8 @@ const openTab = () => createDraftStorage(() => device.store, onFailure)
 beforeEach(() => {
     device = newDevice()
     onFailure = vi.fn()
+    // The clock stands, so each write of a test is in the same millisecond
+    vi.useFakeTimers({ toFake: ['Date'] })
 })
 afterEach(() => vi.useRealTimers())
 
@@ -67,10 +69,36 @@ test('each draft has an entry of its own, and the last one that writes wins', ()
     one.write(ada, draft('a'))
     two.write(ada, draft('b'))
     two.write(ada, draft('a', { id: 'second', text: 'newer' }))
+    // Oldest first: the last write is the one of "a"
     expect(one.list(ada).map(({ surfaceId, text }) => [surfaceId, text])).toEqual([
-        ['a', 'newer'],
         ['b', 'typed'],
+        ['a', 'newer'],
     ])
+})
+
+/** Writes three messages and gives the order in which another tab lists them. */
+function orderOfMessages(beforeEachWrite: () => void) {
+    const tab = openTab()
+    tab.setUser(ada.url, ada.userId)
+    // Not in the order of the names
+    for (const id of ['m2', 'm3', 'm1']) {
+        beforeEachWrite()
+        tab.write(ada, draft('a', { kind: 'sent', id }))
+    }
+    return openTab()
+        .list(ada)
+        .map(({ id }) => id)
+}
+
+test('drafts of one millisecond are in the order of their writes', () => {
+    // A browser gives the keys in an order of its own
+    const { keys } = device.store
+    device.store.keys = () => keys().sort()
+    expect(orderOfMessages(() => {})).toEqual(['m2', 'm3', 'm1'])
+})
+
+test('a clock that goes back changes no order: the last write is the last draft', () => {
+    expect(orderOfMessages(() => vi.setSystemTime(Date.now() - DAY))).toEqual(['m2', 'm3', 'm1'])
 })
 
 test('the end of an older edit does not remove the text of a newer one', () => {
@@ -131,7 +159,6 @@ test('the end of a session on one server keeps the drafts of another server', ()
 })
 
 test('the start removes what is older than 30 days, and what has another form', () => {
-    vi.useFakeTimers()
     const tab = openTab()
     tab.setUser(ada.url, ada.userId)
     tab.write(ada, draft('old'))
@@ -254,10 +281,10 @@ test('all drafts of a user have a limit, and the oldest goes first', () => {
     tab.setUser(ada.url, ada.userId)
     const html = 'x'.repeat(MAX_DRAFT_LENGTH)
     const count = Math.floor(MAX_TOTAL_LENGTH / MAX_DRAFT_LENGTH) + 1
-    for (let at = 1; at <= count; at++) {
-        // Not in the order of the names
-        const surfaceId = `surface ${count - at}`
-        expect(tab.write(ada, draft(surfaceId, { html, at: Date.now() + at }))).toBe(true)
+    for (let nth = 1; nth <= count; nth++) {
+        // Not in the order of the names, and the clock goes back
+        const draftOfNow = draft(`surface ${count - nth}`, { html, at: Date.now() - nth })
+        expect(tab.write(ada, draftOfNow)).toBe(true)
     }
     const names = tab.list(ada).map(({ surfaceId }) => surfaceId)
     expect(names).not.toContain(`surface ${count - 1}`)
