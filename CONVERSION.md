@@ -633,7 +633,8 @@ import { newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
-import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { atomic, useMutation } from '@tinycld/core/client/lib/mutations'
+import { saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useForm, z, zodResolver } from '@tinycld/core/client/ui/form'
 import schema from '../schema'
 
@@ -651,12 +652,21 @@ export function useCreateOrder(close: () => void) {
         resolver: zodResolver(orderSchema),
         defaultValues: { title: '', due: '' },
     })
+    const { id } = useNewRecordId()
     const create = useMutation({
-        mutationFn: function* ({ title, due }: OrderValues) {
-            const id = newId()
-            yield orders.insert({ id, title, due, status: 'open', author: user.id })
-            yield lines.insert({ id: newId(), order_id: id })
-        },
+        mutationFn: ({ title, due }: OrderValues) =>
+            saveNewRecord(orders, id, {
+                insert: () =>
+                    atomic(() => {
+                        orders.insert({ id, title, due, status: 'open', author: user.id })
+                        lines.insert({ id: newId(), order_id: id })
+                    }),
+                change: () =>
+                    orders.update(id, draft => {
+                        draft.title = title
+                        draft.due = due
+                    }),
+            }),
         onSuccess: close,
         onError: handleMutationErrorsWithForm({
             setError,
@@ -670,11 +680,16 @@ export function useCreateOrder(close: () => void) {
 
 - "File field" has a full form with its inputs.
 - Import `useForm` from `@tinycld/core/client/ui/form`, and give `handleMutationErrorsWithForm` its own `setError`, not a wrapper of it. Then a refusal that comes after the form left the screen shows as a message. Put this handler in the options of `useMutation`: an `onError` of `mutate(values, { onError })` does not run after the form is gone.
-- When the second `yield` fails, the order stays saved. When that is a defect, use `atomic`.
+- **A create form makes the id of its record ONE time, when the form opens, and uses it again at each try.** The answer of a save can get lost (`unknown_outcome`): the server can have the record, and the form stays open. With a new id for each try, the second save makes a second record. With the same id, the server refuses the second insert with `conflict`, or takes it when it does not have the record.
+    - `useNewRecordId()` keeps the id, and `saveNewRecord(collection, id, { insert, change })` does the save. When the server has the record already, it runs `change`, so the newest text wins. Both are in `@tinycld/core/client/lib/new-record`. `packages/core/client/internal/components/labels/LabelFormDialog.tsx` with `createLabel` of `client/lib/labels/use-label-mutations.ts` is a full example.
+    - `change` writes each field that the form can change. After `unknown_outcome`, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
+    - The id is for one record. Give the form a new `key` at each open. A form that stays open for the next record calls `renew()` of `useNewRecordId()` in `onSuccess`: without it, the next save changes the record before it.
+    - Put the rows that belong together in one `atomic` in `insert`. With one `yield` for each row, a lost answer can leave the first row with no second one, and `conflict` does not say so.
+    - The form shows its own text for `unknown_outcome` through `handleMutationErrorsWithForm`. Do not write one.
 
 | Old | New |
 |---|---|
-| `newRecordId()` | `newId()` from `@ferrobase/client` |
+| `newRecordId()` | `newId()` from `@ferrobase/client`. In a create form: `useNewRecordId()`, see above |
 | `yield <Promise>` in a generator | Not possible. A generator yields a transaction or an array of them. For other work, use an `async` `mutationFn` |
 | `await atomic(fn)` | `await atomic(fn).when('settled')`, or give `atomic(fn)` back from `mutationFn`. A plain `await` does not wait |
 | `collection: 'orders'` in `handleMutationErrorsWithForm` | `collection: 'widgets/orders'` |
@@ -2604,11 +2619,11 @@ export type PhotoValues = z.infer<typeof photoSchema>
 **4. The form,** `components/PhotoForm.tsx`:
 
 ```tsx
-import { newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
 import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { throttleProgress, type UploadFile } from '@tinycld/core/client/lib/upload-file'
 import { useFiles } from '@tinycld/core/client/lib/use-files'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
@@ -2650,15 +2665,24 @@ function usePhotoForm(onSaved: () => void) {
         return id
     }
 
+    const { id, renew } = useNewRecordId()
     const save = useMutation({
         mutationFn: async ({ title, image }: PhotoValues) => {
             setSent(0)
             running.current = new AbortController()
             const fileId = await idOf(image, running.current.signal)
-            return photos.insert({ id: newId(), title, image: fileId })
+            await saveNewRecord(photos, id, {
+                insert: () => photos.insert({ id, title, image: fileId }),
+                change: () =>
+                    photos.update(id, draft => {
+                        draft.title = title
+                        draft.image = fileId
+                    }),
+            })
         },
         onSuccess: () => {
-            // A second record needs an upload of its own
+            // A second record needs an id and an upload of its own
+            renew()
             uploadedId.current = null
             onSaved()
         },
@@ -3389,6 +3413,7 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 | `newRecordId()` of `pbtsdb/core` | `newId()` of `@ferrobase/client` |
 
 - An id is a ULID: 26 characters in upper case. The server refuses another text with `invalid_row`, also an old id of 15 characters. An insert with no id is refused.
+- A create form uses one id for all its tries: `useNewRecordId()`, see "Mutation".
 - Ids sort by the time of creation, and an id shows that time to each user who sees it.
 
 ## Open items
