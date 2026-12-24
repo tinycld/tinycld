@@ -9,7 +9,7 @@ import {
     useCreateAppPassword,
     useRevokeAppPassword,
 } from '@tinycld/core/client/internal/components/settings/security/use-app-passwords'
-import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
+import { useSecretDialogs } from '@tinycld/core/client/internal/components/settings/use-secret-dialogs'
 import { WhenGone } from '@tinycld/core/client/internal/components/settings/WhenGone'
 import { copyText } from '@tinycld/core/client/internal/lib/copy-text'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
@@ -24,31 +24,24 @@ import { Check, Copy, Trash2 } from 'lucide-react-native'
 import { type Ref, useRef } from 'react'
 import { Text, View, type ViewInstance } from 'react-native'
 
-/** What a dialog is about: the password that the server just gave, or the row to revoke. */
-type Opened = { created: CreatedAppPassword } | { revoked: AppPasswordRow }
-
 export function AppPasswordsSection() {
     const { rows, isError } = useAppPasswords()
     const revoke = useRevokeAppPassword()
-    const { dialog, open, close, dropRow } = useDialogs<'create' | 'created' | 'revoke', Opened>(
-        'create'
-    )
+    const { dialog, open, close, secret, openSecret, dropSecret } = useSecretDialogs<
+        'create' | 'created' | 'revoke',
+        AppPasswordRow,
+        CreatedAppPassword
+    >('create')
     const createButton = useRef<ViewInstance>(null)
     const touchTarget = useTouchTarget()
 
-    const row = dialog.row
-    const created = row && 'created' in row ? row.created : undefined
-    const revoked = row && 'revoked' in row ? row.revoked : undefined
+    const revoked = dialog.row
     const isOpen = (kind: typeof dialog.kind) => dialog.isOpen && dialog.kind === kind
     const focusCreate = () => {
         if (createButton.current) moveFocus(createButton.current)
     }
     const items = rows.map(item => (
-        <AppPasswordItem
-            key={item.id}
-            row={item}
-            onRevoke={() => open('revoke', { revoked: item })}
-        />
+        <AppPasswordItem key={item.id} row={item} onRevoke={() => open('revoke', item)} />
     ))
     return (
         <SettingsGroup title="App passwords">
@@ -78,14 +71,14 @@ export function AppPasswordsSection() {
                 key={`create-${dialog.id}`}
                 isOpen={isOpen('create')}
                 onClose={close}
-                onCreated={made => open('created', { created: made })}
+                onCreated={made => openSecret('created', made)}
             />
             <CreatedDialog
                 key={`created-${dialog.id}`}
-                created={created}
+                created={secret}
                 isOpen={isOpen('created')}
                 onClose={close}
-                onGone={dropRow}
+                onGone={dropSecret}
                 // The form that opened it is gone
                 onRestoreFocus={focusCreate}
             />
@@ -183,7 +176,7 @@ function CreateDialog({ isOpen, onClose, onCreated }: CreateDialogProps) {
 }
 
 interface CreatedDialogProps {
-    created: CreatedAppPassword | undefined
+    created: CreatedAppPassword | null
     isOpen: boolean
     onClose: () => void
     /** The dialog is closed and off the screen. The caller must forget the password then. */
@@ -192,7 +185,7 @@ interface CreatedDialogProps {
 }
 
 function CreatedDialog({ created, isOpen, onClose, onGone, onRestoreFocus }: CreatedDialogProps) {
-    if (created === undefined) return null
+    if (created === null) return null
     return (
         <Dialog
             isOpen={isOpen}

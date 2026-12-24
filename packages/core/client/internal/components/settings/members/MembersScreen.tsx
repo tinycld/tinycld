@@ -10,7 +10,7 @@ import {
 import { LimitReachedNotice } from '@tinycld/core/client/internal/components/settings/members/LimitReachedNotice'
 import { MemberDrawer } from '@tinycld/core/client/internal/components/settings/members/MemberDrawer'
 import { MemberList } from '@tinycld/core/client/internal/components/settings/members/MemberList'
-import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
+import { useSecretDialogs } from '@tinycld/core/client/internal/components/settings/use-secret-dialogs'
 import {
     actionsOn,
     type Member,
@@ -37,9 +37,6 @@ export function MembersScreen() {
 
 const INVITE_SHORTCUT: ButtonShortcut = { keys: 'i', scope: 'list', group: 'Members' }
 
-/** What a dialog is about: the id of a member, or the invite that the form just sent. */
-type Opened = { memberId: string } | { invite: NewInvite }
-
 function findMembers(members: Member[], search: string) {
     const text = search.trim().toLowerCase()
     if (text === '') return members
@@ -52,23 +49,23 @@ function MemberManager() {
     const { members, isReady, isError, hasStates, statesFailed, retry } = useMembers()
     const refreshStates = useRefreshMemberStates()
     const seats = useSeatUsage()
-    const { dialog, open, close, dropRow } = useDialogs<'invite' | 'link' | 'member', Opened>(
-        'invite'
-    )
+    const { dialog, open, close, secret, openSecret, dropSecret } = useSecretDialogs<
+        'invite' | 'link' | 'member',
+        string,
+        NewInvite
+    >('invite')
     const [search, setSearch] = useState('')
     const inviteButton = useRef<ViewInstance>(null)
     const found = findMembers(members, useDeferredValue(search))
 
-    const row = dialog.row
-    const invite = row && 'invite' in row ? row.invite : undefined
-    const memberId = dialog.isOpen && row && 'memberId' in row ? row.memberId : undefined
+    const memberId = dialog.isOpen && dialog.kind === 'member' ? dialog.row : undefined
     // From the live rows: the drawer closes when another manager removes the member
     const member = members.find(({ id }) => id === memberId)
     const isAlone = members.length === 1
     const openMember = ({ id }: Member) => {
         // The person can have accepted the invite or changed the second factor a moment ago
         void refreshStates()
-        open('member', { memberId: id })
+        open('member', id)
     }
 
     const header = (
@@ -102,14 +99,14 @@ function MemberManager() {
                 isOpen={dialog.isOpen && dialog.kind === 'invite'}
                 onClose={close}
                 isAtLimit={seats.isAtLimit}
-                onInvited={made => open('link', { invite: made })}
+                onInvited={made => openSecret('link', made)}
             />
             <NewLinkDialog
                 key={`link-${dialog.id}`}
-                invite={invite}
+                invite={secret ?? undefined}
                 isOpen={dialog.isOpen && dialog.kind === 'link'}
                 onClose={close}
-                onGone={dropRow}
+                onGone={dropSecret}
                 // The form that opened it is gone
                 onRestoreFocus={() => inviteButton.current?.focus()}
             />

@@ -17,8 +17,10 @@ export function useShownSecret<Secret>() {
     }, [])
     return {
         secret,
-        show: (next: Secret) => {
+        /** False when the user left the page, so nothing shows. */
+        show: (next: Secret): boolean => {
             if (isInFront.current) setSecret(() => next)
+            return isInFront.current
         },
         hide: () => setSecret(null),
     }
