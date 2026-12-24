@@ -89,8 +89,11 @@ export function useBlurOnOpen(isOpen: boolean): void {
  * away. A press on a button leaves the focus in the field, and React Native takes it only when the field unmounts: on
  * Android the keyboard stayed open. The cleanup of a layout effect runs before the field goes.
  *
- * It must run before the field goes: when a view with the focus goes away, Android gives the focus to the first view of the
- * window that takes it. An input would then keep the keyboard open. The runs on a device are in `docs/v1/native-trial.md`.
+ * It must arrive before the field goes: when a view with the focus goes away, Android gives the focus to the first view of
+ * the window that takes it. An input would then keep the keyboard open. The order of the calls is not sufficient: React
+ * Native sends the blur at the end of the JS task, and a layout animation of Reanimated that runs at that time can send
+ * the removal earlier. So on Android a removed view must stay one frame more: the overlay hosts do this (`host.tsx`), and
+ * the exit animation of the Drawer does it when the system does not reduce motion.
  *
  * An inline Drawer does not have this: it is not a layer, and it gives no container.
  */
