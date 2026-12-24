@@ -22,6 +22,8 @@ Each person puts labels on items for themselves. When you put a shared label on 
 4. An owner or an admin can switch on **For everybody** to make a shared label. You cannot change this later.
 5. Select **Save**, or press `Enter` in the name.
 
+**If the server does not answer,** the label may be saved already. Your text stays, so select **Save** again. You get one label, with your newest name and color. You cannot change **For everybody** any more: cancel, and look in the list first.
+
 ## To change a label
 
 Select the pencil beside the label. The new name and color show on each item that has the label.
