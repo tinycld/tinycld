@@ -76,6 +76,8 @@ const readOnly = {
     message: 'Your access to the widgets package is read-only.',
 }
 
+const textOf = (path: string) => readFileSync(resolve(import.meta.dirname, path), 'utf8')
+
 function makeWidgets(entry: string): ScratchApp {
     const widgets = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': entry })
     addPage(widgets)

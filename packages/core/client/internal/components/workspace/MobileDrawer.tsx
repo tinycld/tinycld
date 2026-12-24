@@ -3,6 +3,7 @@ import { useHasPageBehind } from '@tinycld/core/client/internal/lib/use-has-page
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useOverlayLayer, wasConsumedByLayerDismissal } from '@tinycld/core/client/ui/overlay'
+import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { type ReactNode, useEffect, useState } from 'react'
 import { type GestureResponderEvent, Pressable, StyleSheet, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
@@ -87,6 +88,7 @@ function DrawerPanel({ children }: { children: ReactNode }) {
     const hasPageBehind = useHasPageBehind()
     const { position, openGesture, closeGesture } = useDrawerMotion(isOpen)
     const pressBackdrop = useDrawerLayer(isOpen, () => setDrawerOpen(false))
+    const frontLayer = useFrontLayer(isOpen, 'page')
     const wasOpened = useWasOpened(isOpen)
     const { left } = useDeviceInsets()
     const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: position.value }] }))
@@ -108,6 +110,7 @@ function DrawerPanel({ children }: { children: ReactNode }) {
                     style={[StyleSheet.absoluteFill, { zIndex: 201 }]}
                     pointerEvents={isOpen ? 'auto' : 'none'}
                     aria-hidden={!isOpen}
+                    {...frontLayer}
                 >
                     <Backdrop position={position} onPress={pressBackdrop} />
                     <Animated.View

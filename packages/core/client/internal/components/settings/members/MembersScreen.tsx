@@ -12,6 +12,7 @@ import { MemberDrawer } from '@tinycld/core/client/internal/components/settings/
 import { MemberList } from '@tinycld/core/client/internal/components/settings/members/MemberList'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import {
+    actionsOn,
     type Member,
     useMembers,
     useRefreshMemberStates,
@@ -64,9 +65,9 @@ function MemberManager() {
     // From the live rows: the drawer closes when another manager removes the member
     const member = members.find(({ id }) => id === memberId)
     const isAlone = members.length === 1
-    const openMember = ({ id, state }: Member) => {
-        // The person can have accepted a moment ago, and the drawer has the actions on an open invite
-        if (state === 'invited') refreshStates()
+    const openMember = ({ id }: Member) => {
+        // The person can have accepted the invite or changed the second factor a moment ago
+        void refreshStates()
         open('member', { memberId: id })
     }
 
@@ -112,7 +113,13 @@ function MemberManager() {
                 // The form that opened it is gone
                 onRestoreFocus={() => inviteButton.current?.focus()}
             />
-            <MemberDrawer member={member} onClose={close} />
+            <MemberDrawer
+                member={member}
+                actions={member ? actionsOn(member, members) : null}
+                hasFailed={statesFailed}
+                onRetry={retry}
+                onClose={close}
+            />
         </View>
     )
 }

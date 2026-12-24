@@ -2,6 +2,7 @@
 // avatar is in avatar.spec.ts. The link in the mail waits for G27, because no spec can read a mail: email-links.spec.ts
 // has the pages that it opens.
 import type { Page, Request } from '@playwright/test'
+import { askForProof } from './ask-for-proof'
 import { changeAnswers } from './changed-answers'
 import { addTotp, newUserId, renameElsewhere } from './harness/accounts'
 import { readableStores, recordPage } from './harness/readable'
@@ -43,21 +44,6 @@ async function openProfile(page: Page, { email, password: secret }: Member): Pro
     await loginAs(page, email, secret)
     await openSettingsItem(page, 'Profile')
     await expect(nameField(page)).toBeVisible()
-}
-
-/**
- * Answers the first request with the refusal that the server gives for an old proof. A sign-in is a proof for 1 minute
- * or more, and a test server has no way to make it older. Each later request goes to the real server, and also each proof.
- * "with a second factor" below has the refusal of the server itself.
- */
-async function askForProof(page: Page, path: string): Promise<void> {
-    let isFirst = true
-    await page.route(`**${path}`, route => {
-        if (!isFirst) return route.continue()
-        isFirst = false
-        const error = { code: 'reauth_required', message: 'text of the server' }
-        return route.fulfill({ status: 403, json: { error } })
-    })
 }
 
 function countRequests(page: Page, path: string) {

@@ -1,0 +1,640 @@
+// The drawer of a member: what a manager does with the account of another person. `org-roles.test.ts` covers which roles the
+// server permits, `members.spec.ts` the list, and `invite-flow.spec.ts` the invites. The mail of a reset link waits for G27.
+// The access to a package waits for a fixture package: `use-package-access.test.ts` has its data.
+import type { Browser, Page } from '@playwright/test'
+import { askForProof } from './ask-for-proof'
+import {
+    addTotp,
+    disableUser,
+    type Invite,
+    inviteAsOwner,
+    type NewMember,
+    ownerOf,
+    setPassword,
+} from './harness/accounts'
+import { reactStatesWith, readableStores, recordPage } from './harness/readable'
+import { expect, type TestServer, test } from './harness/test'
+import {
+    appShell,
+    login,
+    loginAs,
+    openMembers,
+    openSettings,
+    openSettingsItem,
+    PHONE,
+    shellUser,
+    signInWith,
+    TEST_USER_EMAIL,
+    TEST_USER_NAME,
+} from './helpers'
+
+type Account = Pick<NewMember, 'email' | 'password'>
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
+const row = (page: Page, email: string) => page.getByTestId(`member-row-${email}`)
+const role = (page: Page, name: string) => page.getByTestId(`role-option-${name}`)
+const membersLink = (page: Page) =>
+    page.getByTestId('settings-index').getByRole('link', { name: 'Members', exact: true })
+const mfaStatus = (page: Page) => page.getByTestId('member-mfa-status')
+const linkUrl = (page: Page) => page.getByTestId('reset-link-url')
+const proof = (page: Page) => page.getByRole('dialog', { name: 'Confirm it is you' })
+const toast = (page: Page) => page.getByTestId('toast-card')
+
+/** Opens the drawer of a person in the open list. */
+async function openMember(page: Page, email: string, name = 'New User') {
+    // The drawer of another person can have the same name, and it stays while it slides out
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('textbox', { name: 'Search members', exact: true }).fill(email)
+    await row(page, email).click()
+    const drawer = dialog(page, name)
+    await expect(drawer).toContainText(email)
+    return drawer
+}
+
+/** A browser of its own, signed in as `account`. */
+async function openAs(browser: Browser, { email, password }: Account, startAt = '/') {
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    await loginAs(page, email, password, { startAt })
+    return { page, close: () => context.close() }
+}
+
+/** The path of the page of the app for the link on the screen. The link itself has no port (`global-setup.ts`). */
+async function shownResetPath(page: Page) {
+    await expect(linkUrl(page)).toBeVisible()
+    return `/a/reset-password${new URL((await linkUrl(page).textContent()) ?? '').hash}`
+}
+
+for (const { layout, viewport } of [
+    { layout: 'wide', viewport: { width: 1280, height: 720 } },
+    { layout: 'phone', viewport: PHONE },
+]) {
+    test(`an owner makes a member an admin, and the open page of the member follows, ${layout}`, async ({
+        page,
+        browser,
+        newMember,
+    }) => {
+        const account = await newMember()
+        const member = await openAs(browser, account)
+        await openSettings(member.page)
+        await expect(membersLink(member.page)).toHaveCount(0)
+
+        await page.setViewportSize(viewport)
+        await login(page)
+        await openMembers(page)
+        const drawer = await openMember(page, account.email)
+        await expect(role(page, 'member')).toBeChecked()
+        await expect(role(page, 'owner')).toHaveCount(0)
+        await role(page, 'admin').click()
+        await expect(role(page, 'admin')).toBeChecked()
+        await expect(membersLink(member.page)).toBeVisible()
+
+        await role(page, 'guest').click()
+        await expect(role(page, 'guest')).toBeChecked()
+        await expect(membersLink(member.page)).toHaveCount(0)
+
+        // The role moves the person to another place in the list
+        await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+        await expect(drawer).toHaveCount(0)
+        await expect(row(page, account.email)).toContainText('Guest')
+        await expect(row(page, account.email)).toBeFocused()
+        await member.close()
+    })
+
+    test(`a reset link lets a member choose a new password, ${layout}`, async ({
+        page,
+        browser,
+        newMember,
+    }) => {
+        const account = await newMember()
+        const member = await openAs(browser, account)
+        await page.setViewportSize(viewport)
+        const lines = recordPage(page)
+        await login(page)
+        await openMembers(page)
+        const drawer = await openMember(page, account.email)
+        await askForProof(page, '/api/auth/admin/users/*/password-reset')
+        await page.getByTestId('member-make-reset').click()
+        await page.getByTestId('reauth-password').fill('TestUser1234!')
+        await page.getByTestId('reauth-submit').click()
+        const path = await shownResetPath(page)
+        await expect(drawer).toContainText('Works until')
+        await expect(drawer).toContainText('app passwords stop')
+
+        const token = path.split('=')[1]
+        expect(token.length).toBeGreaterThan(20)
+        const readable = [await readableStores(page), lines, page.url()]
+        expect(JSON.stringify(readable)).not.toContain(token)
+        expect(await reactStatesWith(page, token)).toBeGreaterThan(0)
+        await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+        await expect.poll(() => reactStatesWith(page, token)).toBe(0)
+
+        const context = await browser.newContext()
+        const fresh = await context.newPage()
+        await fresh.goto(path)
+        await setPassword(fresh, 'ChosenByMember123!')
+        // The sessions of the member end with the old password
+        await expect(member.page.getByTestId('identifier')).toBeVisible()
+        await signInWith(member.page, account.email, account.password)
+        await expect(member.page.getByText('Failed to authenticate.')).toBeVisible()
+        await signInWith(member.page, account.email, 'ChosenByMember123!')
+        await expect(appShell(member.page)).toBeVisible()
+        await context.close()
+        await member.close()
+    })
+}
+
+test('a disabled member cannot sign in, an enabled one can', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const account = await newMember()
+    const member = await openAs(browser, account)
+    await login(page)
+    await openMembers(page)
+    const drawer = await openMember(page, account.email)
+
+    await page.getByTestId('member-disable').click()
+    const confirm = dialog(page, 'Disable the account')
+    await expect(confirm).toContainText('signed out at once')
+    await expect(confirm).toContainText('stay')
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(page.getByTestId('member-disable')).toBeFocused()
+    await expect(appShell(member.page)).toBeVisible()
+
+    await page.getByTestId('member-disable').click()
+    await confirm.getByRole('button', { name: /^Disable/ }).click()
+    await expect(drawer).toContainText('Disabled')
+    await expect(page.getByTestId('member-enable')).toBeFocused()
+    await expect(page.getByTestId('member-disable')).toHaveCount(0)
+    await expect(page.getByTestId('member-send-reset')).toHaveCount(0)
+    await expect(member.page.getByTestId('identifier')).toBeVisible()
+    await signInWith(member.page, account.email, account.password)
+    await expect(member.page.getByText('This account is disabled.')).toBeVisible()
+
+    await page.getByTestId('member-enable').click()
+    await expect(page.getByTestId('member-disable')).toBeVisible()
+    await expect(page.getByTestId('member-send-reset')).toBeVisible()
+    await signInWith(member.page, account.email, account.password)
+    await expect(shellUser(member.page)).toHaveText(account.email)
+    await member.close()
+})
+
+test('a cancelled proof makes no link and shows no error', async ({ page, newMember }) => {
+    const account = await newMember()
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    await askForProof(page, '/api/auth/admin/users/*/password-reset')
+    await page.getByTestId('member-make-reset').click()
+    await expect(proof(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(proof(page)).toHaveCount(0)
+    await expect(page.getByTestId('member-make-reset')).toBeFocused()
+    await expect(linkUrl(page)).toHaveCount(0)
+    await expect(toast(page)).toHaveCount(0)
+    await page.getByTestId('member-make-reset').click()
+    await expect(linkUrl(page)).toBeVisible()
+})
+
+test('a reset link goes to another address, after a proof', async ({ page, newMember }) => {
+    const account = await newMember()
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    await askForProof(page, '/api/auth/admin/users/*/password-reset')
+    await page.getByTestId('member-send-reset').click()
+    const form = dialog(page, 'Email a reset link')
+    await expect(page.getByTestId('reset-link-email')).toHaveValue(account.email)
+    await expect(page.getByTestId('reset-link-email')).toBeFocused()
+    await page.getByTestId('reset-link-email').fill('no address')
+    await page.keyboard.press('ControlOrMeta+Enter')
+    await expect(form.getByText('Enter a valid email address', { exact: true })).toBeVisible()
+
+    const request = page.waitForRequest(
+        sent => sent.url().endsWith('/password-reset') && sent.method() === 'POST'
+    )
+    await page.getByTestId('reset-link-email').fill('home@example.com')
+    await page.keyboard.press('ControlOrMeta+Enter')
+    expect((await request).postDataJSON()).toEqual({ sendMail: true, sendTo: 'home@example.com' })
+    await page.getByTestId('reauth-password').fill('TestUser1234!')
+    await page.getByTestId('reauth-submit').click()
+    await expect(form).toHaveCount(0)
+    await expect(page.getByTestId('reset-link-mailed')).toContainText('home@example.com')
+    await expect(linkUrl(page)).toBeVisible()
+})
+
+test('the reset of two-step verification signs the member out, and the next sign-in asks for no code', async ({
+    page,
+    browser,
+    server,
+    newMember,
+}) => {
+    const account = await newMember()
+    // This page keeps its session when the second factor comes
+    const signedIn = await openAs(browser, account)
+    await addTotp(server, account)
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    await expect(mfaStatus(page)).toHaveText('Two-step verification is on.')
+    await page.getByTestId('member-make-reset').click()
+    await expect(linkUrl(page)).toBeVisible()
+    await page.getByTestId('member-mfa-reset').click()
+    const confirm = dialog(page, 'Reset two-step verification')
+    await expect(confirm).toContainText('app passwords')
+    await expect(confirm).toContainText('A reset link that was sent stops')
+    await expect(appShell(signedIn.page)).toBeVisible()
+    await confirm.getByRole('button', { name: /^Reset/ }).click()
+    await expect(confirm).toHaveCount(0)
+    await expect(signedIn.page.getByTestId('identifier')).toBeVisible()
+    await signedIn.close()
+    await expectEndedLink(page)
+    await expect(mfaStatus(page)).toHaveText('Two-step verification is off.')
+    await expect(page.getByTestId('member-mfa-reset')).toHaveCount(0)
+    // The button that opened the dialog is gone
+    await expect(page.getByTestId('member-send-reset')).toBeFocused()
+
+    const member = await openAs(browser, account)
+    await expect(shellUser(member.page)).toHaveText(account.email)
+    await member.close()
+})
+
+async function expectEndedLink(page: Page) {
+    await expect(linkUrl(page)).toHaveCount(0)
+    await expect(page.getByTestId('reset-link-ended')).toContainText('does not work now')
+}
+
+/** The server gives three links in an hour for one address, and the invite of `newMember` is the first. */
+async function makeResetLink(page: Page) {
+    await page.getByTestId('member-make-reset').click()
+    await expect(linkUrl(page)).toBeVisible()
+    await expect(page.getByTestId('reset-link-ended')).toHaveCount(0)
+}
+
+test('a sign-out and a new role take the reset link off the screen', async ({
+    page,
+    newMember,
+}) => {
+    const account = await newMember()
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+
+    await makeResetLink(page)
+    await page.getByTestId('member-sign-out').click()
+    const signOut = dialog(page, 'Sign out everywhere')
+    await expect(signOut).toContainText('A reset link that was sent stops')
+    await signOut.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(linkUrl(page)).toBeVisible()
+    await page.getByTestId('member-sign-out').click()
+    await signOut.getByRole('button', { name: /^Sign out/ }).click()
+    await expectEndedLink(page)
+
+    await makeResetLink(page)
+    await role(page, 'guest').click()
+    await expect(role(page, 'guest')).toBeChecked()
+    await expectEndedLink(page)
+    // The first role does not bring the link back
+    await role(page, 'member').click()
+    await expect(role(page, 'member')).toBeChecked()
+    await expectEndedLink(page)
+})
+
+test('a reset link does not come back after a disable and an enable', async ({
+    page,
+    newMember,
+}) => {
+    const account = await newMember()
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    await makeResetLink(page)
+    await page.getByTestId('member-disable').click()
+    const disable = dialog(page, 'Disable the account')
+    await expect(disable).toContainText('A reset link that was sent stops')
+    await disable.getByRole('button', { name: /^Disable/ }).click()
+    await page.getByTestId('member-enable').click()
+    await expect(page.getByTestId('member-make-reset')).toBeVisible()
+    await expect(linkUrl(page)).toHaveCount(0)
+})
+
+test('a reset that ends after its dialog closed also takes the link away', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    const account = await newMember()
+    await addTotp(server, account)
+    const arrived = Promise.withResolvers<void>()
+    const released = Promise.withResolvers<void>()
+    await page.route('**/api/auth/admin/users/*/mfa-reset', async route => {
+        arrived.resolve()
+        await released.promise
+        await route.continue()
+    })
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    await makeResetLink(page)
+    await page.getByTestId('member-mfa-reset').click()
+    const confirm = dialog(page, 'Reset two-step verification')
+    await confirm.getByRole('button', { name: /^Reset/ }).click()
+    await arrived.promise
+    await page.keyboard.press('Escape')
+    await expect(confirm).toHaveCount(0)
+    await page.getByTestId('member-send-reset').click()
+    await expect(page.getByTestId('reset-link-email')).toBeFocused()
+    released.resolve()
+    await expectEndedLink(page)
+    await expect(page.getByTestId('reset-link-email')).toBeVisible()
+})
+
+/** What another manager does with the account of an invited person, who has no name. */
+async function changeElsewhere(
+    server: TestServer,
+    { id }: Pick<Invite, 'id'>,
+    patch: { role: string }
+) {
+    await (await ownerOf(server)).admin.update(id, patch)
+}
+
+test('a role change asks first when it is not known if the person joined', async ({
+    page,
+    server,
+}) => {
+    const invite = await inviteAsOwner(server, 'member')
+    await disableUser(server, invite.id)
+    let isRefused = false
+    await page.route('**/api/auth/admin/users?*', route =>
+        isRefused ? route.abort() : route.fallback()
+    )
+    await login(page)
+    await openMembers(page)
+    await openMember(page, invite.email, invite.email)
+    await expect(page.getByTestId('member-enable')).toBeVisible()
+    // The last answer says "disabled", so the state after the enable is not known
+    isRefused = true
+    await page.getByTestId('member-enable').click()
+    await expect(page.getByTestId('member-disable')).toBeVisible()
+    await role(page, 'guest').click()
+    const confirm = dialog(page, 'Change the role')
+    await expect(confirm).toContainText('did not join yet')
+    await expect(role(page, 'member')).toBeChecked()
+    await confirm.getByRole('button', { name: /^Change role/ }).click()
+    await expect(role(page, 'guest')).toBeChecked()
+})
+
+test('a question about a role does not come back by itself', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    const invite = await inviteAsOwner(server, 'member')
+    const { email, password } = await newMember('admin')
+    await loginAs(page, email, password)
+    await openMembers(page)
+    const drawer = await openMember(page, invite.email, invite.email)
+    await role(page, 'guest').click()
+    const confirm = dialog(page, 'Change the role')
+    await expect(confirm).toBeVisible()
+    await changeElsewhere(server, invite, { role: 'admin' })
+    await expect(drawer).toContainText('does not permit changes')
+    await expect(confirm).toHaveCount(0)
+    await changeElsewhere(server, invite, { role: 'member' })
+    await expect(role(page, 'member')).toBeChecked()
+    await expect(confirm).toHaveCount(0)
+
+    await page.getByTestId('member-disable').click()
+    const disable = dialog(page, 'Disable the account')
+    await expect(disable).toBeVisible()
+    await changeElsewhere(server, invite, { role: 'admin' })
+    await expect(drawer).toContainText('does not permit changes')
+    await changeElsewhere(server, invite, { role: 'member' })
+    await expect(page.getByTestId('member-disable')).toBeVisible()
+    await expect(disable).toHaveCount(0)
+})
+
+test('a change by another manager keeps the address in an open form', async ({ page, server }) => {
+    const invite = await inviteAsOwner(server, 'member')
+    await login(page)
+    await openMembers(page)
+    await openMember(page, invite.email, invite.email)
+    await button(page, 'Make a new link').click()
+    await expect(page.getByTestId('invite-link-url')).toBeVisible()
+    await button(page, 'Email a new link').click()
+    await page.getByTestId('invite-link-email').fill('home@example.com')
+    await changeElsewhere(server, invite, { role: 'guest' })
+    await expect(page.getByTestId('invite-link-url')).toHaveCount(0)
+    await expect(page.getByTestId('invite-link-email')).toHaveValue('home@example.com')
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('invite-link-status')).toContainText('does not work now')
+})
+
+test('a failed read never shows an old state of two-step verification', async ({
+    page,
+    newMember,
+}) => {
+    const { email } = await newMember()
+    let isRefused = false
+    await page.route('**/api/auth/admin/users?*', route =>
+        isRefused ? route.abort() : route.fallback()
+    )
+    await login(page)
+    await openMembers(page)
+    await openMember(page, email)
+    await expect(mfaStatus(page)).toHaveText('Two-step verification is off.')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    isRefused = true
+    await openMember(page, email)
+    const unknown = page.getByTestId('member-mfa-unknown')
+    await expect(unknown).toContainText('did not load')
+    await expect(mfaStatus(page)).toHaveCount(0)
+    isRefused = false
+    await unknown.getByRole('button', { name: 'Try again' }).click()
+    await expect(mfaStatus(page)).toHaveText('Two-step verification is off.')
+    await expect(unknown).toHaveCount(0)
+})
+
+test('without a network, the roles are off and the drawer says why', async ({
+    page,
+    context,
+    newMember,
+}) => {
+    const { email } = await newMember()
+    await login(page)
+    await openMembers(page)
+    await openMember(page, email)
+    const reason = page.getByTestId('role-unavailable')
+    await expect(role(page, 'guest')).toBeEnabled()
+    await expect(reason).toHaveCount(0)
+    await context.setOffline(true)
+    await expect(role(page, 'guest')).toBeDisabled()
+    await expect(role(page, 'guest')).toHaveCSS('opacity', '0.6')
+    await expect(reason).toContainText("You're offline")
+    await context.setOffline(false)
+    await expect(role(page, 'guest')).toBeEnabled()
+    await expect(reason).toHaveCount(0)
+})
+
+test('a sign-out everywhere ends the open page of the member', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const account = await newMember()
+    const member = await openAs(browser, account)
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    await page.getByTestId('member-sign-out').click()
+    const confirm = dialog(page, 'Sign out everywhere')
+    await confirm.getByRole('button', { name: /^Sign out/ }).click()
+    await expect(page.getByTestId('member-signed-out')).toBeVisible()
+    await expect(member.page.getByTestId('identifier')).toBeVisible()
+    await signInWith(member.page, account.email, account.password)
+    await expect(appShell(member.page)).toBeVisible()
+    await member.close()
+})
+
+test('without the state of the account, the drawer shows no action and a way to try again', async ({
+    page,
+    newMember,
+}) => {
+    const { email } = await newMember()
+    let isRefused = true
+    await page.route('**/api/auth/admin/users?*', route =>
+        isRefused ? route.abort() : route.fallback()
+    )
+    await login(page)
+    await openMembers(page)
+    await openMember(page, email)
+    const failure = page.getByTestId('member-actions-failure')
+    await expect(failure.getByRole('alert')).toContainText('did not load')
+    await expectNoAction(page)
+    isRefused = false
+    await failure.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByTestId('member-disable')).toBeVisible()
+    await expect(failure).toHaveCount(0)
+})
+
+async function expectNoAction(page: Page) {
+    for (const id of [
+        'member-disable',
+        'member-enable',
+        'member-send-reset',
+        'member-make-reset',
+        'member-mfa-reset',
+        'member-sign-out',
+    ]) {
+        await expect(page.getByTestId(id), id).toHaveCount(0)
+    }
+    await expect(page.getByTestId(/^role-option-/)).toHaveCount(0)
+}
+
+test('an admin sees no action on an owner, and nobody sees one on the own account', async ({
+    page,
+    newMember,
+}) => {
+    const { email, password } = await newMember('admin')
+    const person = await newMember()
+    await loginAs(page, email, password)
+    await openMembers(page)
+    // The states are here now, so an absent action is not one that still loads
+    await openMember(page, person.email)
+    await expect(page.getByTestId('member-send-reset')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    const owner = await openMember(page, TEST_USER_EMAIL, TEST_USER_NAME)
+    await expect(owner).toContainText('Your role does not permit changes to this account.')
+    await expectNoAction(page)
+    await page.keyboard.press('Escape')
+
+    const own = await openMember(page, email)
+    await expect(own).toContainText('This is your account.')
+    await expectNoAction(page)
+})
+
+test('the controls go away with a role that changes while the drawer is open', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const manager = await newMember('admin')
+    const [first, second] = [await newMember(), await newMember()]
+    const admin = await openAs(browser, manager)
+    await openMembers(admin.page)
+    await openMember(admin.page, first.email)
+    await expect(role(admin.page, 'guest')).toBeVisible()
+
+    // The person gets the role of the admin
+    await login(page)
+    await openMembers(page)
+    await openMember(page, first.email)
+    await role(page, 'admin').click()
+    await expect(role(page, 'admin')).toBeChecked()
+    await expect(dialog(admin.page, 'New User')).toContainText('does not permit changes')
+    await expectNoAction(admin.page)
+    await page.keyboard.press('Escape')
+    await admin.page.keyboard.press('Escape')
+
+    // The admin loses the own role, with a question open
+    await openMember(admin.page, second.email)
+    await admin.page.getByTestId('member-disable').click()
+    await expect(dialog(admin.page, 'Disable the account')).toBeVisible()
+    await openMember(page, manager.email)
+    await role(page, 'member').click()
+    await expect(admin.page.getByText('Only an owner or admin can change this.')).toBeVisible()
+    await expect(admin.page.getByRole('dialog')).toHaveCount(0)
+    await admin.close()
+})
+
+test('a refused change shows why, and the role stays', async ({ page, newMember }) => {
+    const account = await newMember()
+    // Another manager can make the change impossible a moment before
+    await page.route('**/api/auth/admin/users/*', route =>
+        route.request().method() === 'PATCH'
+            ? route.fulfill({
+                  status: 403,
+                  json: { error: { code: 'forbidden', message: 'text of the server' } },
+              })
+            : route.fallback()
+    )
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    await role(page, 'admin').click()
+    await expect(toast(page)).toContainText('Your role does not permit this change.')
+    await expect(role(page, 'member')).toBeChecked()
+    await expect(role(page, 'admin')).toBeEnabled()
+})
+
+test('the drawer shows the groups of the member, and says that no app is installed', async ({
+    page,
+    newMember,
+}) => {
+    const account = await newMember()
+    const group = `Crew ${account.id.slice(-6)}`
+    await login(page)
+    await openMembers(page)
+    const drawer = await openMember(page, account.email)
+    await expect(drawer).toContainText('No apps are installed.')
+    await expect(drawer).not.toContainText('Groups')
+    await page.keyboard.press('Escape')
+
+    await openSettingsItem(page, 'Groups')
+    await button(page, 'New group').click()
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(group)
+    await button(page, 'Save').click()
+    await page.getByRole('textbox', { name: 'Add a person', exact: true }).fill(account.email)
+    await page.getByTestId(`group-candidate-${account.email}`).getByRole('button').click()
+    await expect(page.getByTestId(`group-member-${account.email}`)).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await openMembers(page)
+    await openMember(page, account.email)
+    await expect(page.getByTestId(`member-group-${group}`)).toBeVisible()
+})
