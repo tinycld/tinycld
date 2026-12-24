@@ -211,7 +211,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   inside the closing dialog (a Sheet sliding out), and also when the opener is gone.
   When one answer closes a question and the layer below it, the `onRestoreFocus`
   of the lower layer runs, one time; without one, the opener of the lower layer
-  gets the focus. When both have one, do not rely on which of the two runs: let
+  gets the focus. This is also true when the lower layer closes first and its
+  content goes later, with the question in it. When both have one, do not rely on which of the two runs: let
   both go to the same place.
   Native has no default restore, and there it always runs. A change of
   `initialFocusRef` while the dialog stays open does not call it. It also runs
