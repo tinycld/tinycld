@@ -4,7 +4,7 @@ import { applyComputed } from '@tinycld/core/shared/internal/lib/forms/compute'
 import { CORE_FORM_HOSTS } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
 import {
     applyAct,
-    newKept,
+    newPublic,
     ruleReads,
     settleHidden,
 } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
@@ -13,7 +13,7 @@ import { outgoingValues, sentValues } from '@tinycld/core/shared/internal/lib/we
 import { definitionSchema, type FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import { hostDefSchema } from '@tinycld/core/shared/lib/forms/host'
 import { applyDefaults, evaluate, type FormValues } from '@tinycld/core/shared/lib/forms/logic'
-import { buildSchema, prepareValues } from '@tinycld/core/shared/lib/forms/values'
+import { buildSchema, isWrongHidden, prepareValues } from '@tinycld/core/shared/lib/forms/values'
 
 const host = hostDefSchema.parse(CORE_FORM_HOSTS[0])
 const ctx = { today: '2026-12-24', userId: '' }
@@ -85,12 +85,11 @@ function randomForm({ below, pick }: Random): FormDefinition {
         return { field: field.key, op, ...(value === undefined ? {} : { value }) }
     }
     const action = () => {
-        const { key: field, kind, hidden } = pick(inputs)
+        const { key: field, kind } = pick(inputs)
         const type = pick(['hide', 'hide', 'hide', 'show', 'require', 'page', 'set', 'options'])
         if (type === 'page') return { action: 'hide', page: 'two' }
         if (type === 'set') return { action: 'set_value', field, value: pick(OWNER_VALUES[kind]) }
-        // Not for a field with Hidden on: the value of its owner can then be none of the options, and nobody can correct it
-        if (type === 'options' && kind === 'select' && !hidden)
+        if (type === 'options' && kind === 'select')
             return { action: 'set_options', field, options: [pick(OPTIONS)] }
         return { action: type === 'options' ? 'require' : type, field }
     }
@@ -192,8 +191,9 @@ export async function runRuleModel(first: number, count: number): Promise<ModelR
         const isRound = goesRound(def)
         if (isRound) result.round += 1
         const form = { def, host, ctx }
-        const kept = newKept()
-        const start = settleHidden(form, applyDefaults(def, ctx), 'public', kept)
+        const mode = newPublic()
+        const { aside } = mode.kept
+        const start = settleHidden(form, applyDefaults(def, ctx), mode)
         let { values, state } = start
         let active: ReadonlySet<string> = new Set(state.activeRules)
         for (let act = 0; act <= ACTS; act++) {
@@ -203,9 +203,9 @@ export async function runRuleModel(first: number, count: number): Promise<ModelR
                 )
                 if (inputs.length === 0) break
                 const { key, kind } = random.pick(inputs)
-                kept.aside.delete(key)
+                aside.delete(key)
                 const typed = { ...values, [key]: random.pick(VALUES[kind as Kind]) }
-                const after = applyAct(form, typed, 'public', kept, active)
+                const after = applyAct(form, typed, mode, active)
                 values = after.values
                 active = after.active
                 state = evaluate(def, prepareValues(def, host, values), ctx)
@@ -213,7 +213,13 @@ export async function runRuleModel(first: number, count: number): Promise<ModelR
             result.acts += 1
             for (const fault of await faultsOf(def, values))
                 result.faults.push({ seed, act, fault, def })
-            const back = def.fields.find(f => state.fields[f.key].visible && kept.aside.has(f.key))
+            // A choice of the owner that is no option of the moment stays aside also while its field shows
+            const back = def.fields.find(
+                f =>
+                    state.fields[f.key].visible &&
+                    aside.has(f.key) &&
+                    !isWrongHidden(host, f, state, aside.get(f.key))
+            )
             if (back && isRound) result.keptBack.round += 1
             else if (back)
                 result.keptBack.straight.push({ seed, act, fault: `${back.key} is empty`, def })

@@ -11,7 +11,7 @@ import {
     type FormState,
     type FormValues,
 } from '@tinycld/core/shared/lib/forms/logic'
-import { isWrongNumber, prepareValues } from '@tinycld/core/shared/lib/forms/values'
+import { isWrongHidden, prepareValues } from '@tinycld/core/shared/lib/forms/values'
 
 export interface RuledForm {
     def: FormDefinition
@@ -19,21 +19,30 @@ export interface RuledForm {
     ctx: EvalContext
 }
 
-/**
- * What a form does with a value that a rule hides: a `public` page sends none, a form of a new record leaves out a wrong
- * number, and a form of a stored record sends each value.
- */
-export type HiddenValues = 'public' | 'create' | 'edit'
-
 /** What a public page keeps between the acts of the visitor. */
 export interface Kept {
-    /** The values that are not in the form, because a rule hides their field. */
+    /** The values that are not in the form, because a rule hides their field or took them out of its options. */
     aside: Map<string, unknown>
     /** What a rule set in a field with Hidden on. It replaces the default of the owner. */
     setByRule: Map<string, unknown>
 }
 
-export const newKept = (): Kept => ({ aside: new Map(), setByRule: new Map() })
+/**
+ * Where the form is, which says what it sends of the values that are not shown. A public page sends none that a rule
+ * hides, and `kept` has them. The form of a record leaves out only a wrong one (`isWrongHidden`), so the server has the
+ * `stored` value there, and none for a new record.
+ */
+export type HiddenValues =
+    | { isPublic: true; kept: Kept }
+    | { isPublic: false; stored: Readonly<FormValues> }
+
+export const newPublic = () =>
+    ({ isPublic: true, kept: { aside: new Map(), setByRule: new Map() } }) as const
+
+/** The next value of a field. */
+interface Change {
+    value: unknown
+}
 
 const isBlank = (value: unknown) => value === null || value === undefined
 
@@ -41,11 +50,17 @@ const isComputed = (host: FormHostDef, field: FormField) =>
     field.kind === 'computed' ||
     (field.kind === 'builtin' && findBuiltin(host, field.key)?.kind === 'computed')
 
-/** The fields that each field reads: a computed value its operands, any other field the conditions that show or hide it. */
+/**
+ * The fields that each field reads: a computed value its operands, any other field the conditions that show or hide it.
+ * The value of a choice list with Hidden on also depends on its options.
+ */
 export function ruleReads({ def, host }: Omit<RuledForm, 'ctx'>): Map<string, Set<string>> {
     const reads = new Map(def.fields.map(f => [f.key as string, new Set<string>()]))
+    const isHidden = new Set(def.fields.filter(f => f.hidden).map(f => f.key as string))
     for (const rule of def.rules) {
         for (const action of rule.actions) {
+            if (action.action === 'set_options' && isHidden.has(action.field))
+                for (const condition of rule.when) reads.get(action.field)?.add(condition.field)
             if (action.action !== 'show' && action.action !== 'hide') continue
             const targets = action.page
                 ? def.fields.filter(f => f.page === action.page).map(f => f.key as string)
@@ -83,18 +98,20 @@ function inReadingOrder(form: RuledForm, reads: Map<string, Set<string>>): FormF
 }
 
 /**
- * The values with nothing in a field that a rule hides, and the state of the form with them. A value goes to
- * `kept.aside`, and it comes back when its field shows again.
+ * The values that the server will read, and the state of the form with them. On a public page, a value that a rule hides
+ * goes to `kept.aside`, and it comes back when its field shows again. In the form of a record, a wrong value that is not
+ * sent becomes the stored one.
  *
  * One field changes at a time, in reading order: a field is then decided after all that it reads, and never on a value
- * that is about to go. Rules that go round could change a field for ever, so each value comes back at most one time.
+ * that is about to go. Rules that go round could change a field for ever. So this ends because each value comes back at
+ * most one time, and a value can go only when it is there.
  */
-export function settleHidden(form: RuledForm, start: FormValues, mode: HiddenValues, kept: Kept) {
+export function settleHidden(form: RuledForm, start: FormValues, mode: HiddenValues) {
     const { def, host, ctx } = form
     const stateOf = (values: FormValues) => evaluate(def, prepareValues(def, host, values), ctx)
     let values = start
     let state = stateOf(values)
-    if (mode === 'edit' || def.rules.length === 0) return { values, state }
+    if (def.rules.length === 0) return { values, state }
 
     const defaults = applyDefaults(def, ctx)
     const reads = ruleReads(form)
@@ -104,30 +121,49 @@ export function settleHidden(form: RuledForm, start: FormValues, mode: HiddenVal
     for (const keys of reads.values()) for (const key of keys) isRead.add(key)
     const cameBack = new Set<string>()
 
-    /** The next value of the field, or null when it stays. */
-    const changeOf = (field: FormField): { value: unknown } | null => {
+    /** The next value of a field of a record, or null when it stays. */
+    const recordChange = (field: FormField, stored: Readonly<FormValues>): Change | null => {
+        const value = values[field.key]
+        if (state.fields[field.key]?.visible || sameValue(value, stored[field.key])) return null
+        return isWrongHidden(host, field, state, value)
+            ? { value: stored[field.key] ?? null }
+            : null
+    }
+    /**
+     * A field with Hidden on that is not shown holds the value of the owner, so that no text of the visitor stays in it
+     * when a rule hides it again. It is empty while its options do not have that value.
+     */
+    const ownerChange = (field: FormField, { aside, setByRule }: Kept): Change | null => {
+        const { key } = field
+        const owner = (setByRule.has(key) ? setByRule.get(key) : defaults[key]) ?? null
+        const isRefused = isWrongHidden(host, field, state, owner)
+        const next = isRefused || cameBack.has(key) ? null : owner
+        const value = values[key] ?? null
+        if (sameValue(value, owner) && !isRefused) return null
+        if (isRefused) aside.set(key, owner)
+        else aside.delete(key)
+        if (sameValue(value, next)) return null
+        if (next !== null) cameBack.add(key)
+        return { value: next }
+    }
+    const publicChange = (field: FormField, kept: Kept): Change | null => {
         const { key } = field
         const value = values[key]
-        const isShown = state.fields[key]?.visible === true
-        if (mode === 'create')
-            return isShown || !isWrongNumber(host, field, value) ? null : { value: null }
-        if (field.hidden) {
-            // It holds the value of the owner, so that no text of the visitor stays in it when a rule hides it again
-            if (isShown) return null
-            const owner = kept.setByRule.has(key) ? kept.setByRule.get(key) : defaults[key]
-            return sameValue(value ?? null, owner ?? null) ? null : { value: owner ?? null }
-        }
-        if (!isShown) {
+        if (!state.fields[key]?.visible) {
+            if (field.hidden) return ownerChange(field, kept)
             if (isBlank(value)) return null
             kept.aside.set(key, value)
             return { value: null }
         }
         if (!isBlank(value) || cameBack.has(key) || !kept.aside.has(key)) return null
-        cameBack.add(key)
         const back = kept.aside.get(key)
+        if (field.hidden && isWrongHidden(host, field, state, back)) return null
+        cameBack.add(key)
         kept.aside.delete(key)
         return { value: back }
     }
+    const changeOf = (field: FormField) =>
+        mode.isPublic ? publicChange(field, mode.kept) : recordChange(field, mode.stored)
     /** Changes the first field that must change, and each one before it that nothing reads. False when none is left. */
     const step = () => {
         for (const field of fields) {
@@ -144,23 +180,29 @@ export function settleHidden(form: RuledForm, start: FormValues, mode: HiddenVal
     return { values, state }
 }
 
-/** The state of the form of a new record, whose write leaves out a wrong number that the user cannot see. */
-export const stateOfCreate = (form: RuledForm, values: FormValues): FormState =>
-    settleHidden(form, values, 'create', newKept()).state
+/** The state of the form of a record. `stored` has the values of the server, and nothing for a new record. */
+export const stateOfRecord = (
+    form: RuledForm,
+    values: FormValues,
+    stored: Readonly<FormValues>
+): FormState => settleHidden(form, values, { isPublic: false, stored }).state
 
 /** The first values of a public page. The renderer finds the values that a rule hides by itself. */
 export const firstPublicValues = (form: RuledForm): FormValues =>
-    settleHidden(form, applyDefaults(form.def, form.ctx), 'public', newKept()).values
+    settleHidden(form, applyDefaults(form.def, form.ctx), newPublic()).values
 
 /**
- * The values after an act of the user: each rule that the act makes active sets its values. A rule acts one time for
- * each act, so two rules that work against each other end. `active` has the rules that were active before the act.
+ * The values after an act of the user: each rule that the act makes active sets its values. `active` has the rules that
+ * were active before the act.
+ *
+ * The hidden values settle before each group of rules that acts, so a value can come back one time for each group. It
+ * ends: a rule acts one time for each act, also when two work against each other, so the groups are not more than the
+ * rules, and `settleHidden` ends for each group.
  */
 export function applyAct(
     form: RuledForm,
     start: FormValues,
     mode: HiddenValues,
-    kept: Kept,
     active: ReadonlySet<string>
 ) {
     const { def } = form
@@ -170,9 +212,9 @@ export function applyAct(
     let values = start
     let before = active
     for (;;) {
-        // The values of a new record stay: only a public page empties a field
-        const settled = settleHidden(form, values, mode, kept)
-        if (mode === 'public') values = settled.values
+        // The form of a record keeps what the user typed: only a public page empties a field
+        const settled = settleHidden(form, values, mode)
+        if (mode.isPublic) values = settled.values
         const { activeRules, setValues } = settled.state
         const isActive = new Set(activeRules)
         const fresh = def.rules.filter(
@@ -186,8 +228,10 @@ export function applyAct(
             for (const a of actions) {
                 if (a.action !== 'set_value' || !(a.field in setValues)) continue
                 const value = setValues[a.field]
-                if (isHidden.has(a.field)) kept.setByRule.set(a.field, value)
-                kept.aside.delete(a.field)
+                if (mode.isPublic) {
+                    if (isHidden.has(a.field)) mode.kept.setByRule.set(a.field, value)
+                    mode.kept.aside.delete(a.field)
+                }
                 values[a.field] = value
                 written.add(a.field)
             }

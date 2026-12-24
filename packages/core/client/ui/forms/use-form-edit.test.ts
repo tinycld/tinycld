@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { FormChoices } from './form-choices'
 import { useEditFromChoices } from './use-form-edit'
+import { useFormState } from './use-form-state'
 
 const bug = {
     id: 'f2',
@@ -171,6 +172,58 @@ describe('useFormEdit', () => {
         const split = await result.current.patch()
         expect(split?.columns).toEqual({ name: 'M' })
         expect(split?.fields).toEqual({})
+    })
+    it('the rules read the stored number for a hidden wrong one, as the server does', async () => {
+        const base = defaultDefinitionFor(widgetHost)
+        const on = { page: 'main' }
+        const hides = (key: string, condition: object, field: string) => ({
+            key,
+            when: [condition],
+            actions: [{ action: 'hide', field }],
+        })
+        const definition = definitionSchema.parse({
+            ...base,
+            fields: [
+                ...base.fields,
+                { ...on, key: 'count', kind: 'number', label: 'Count', max: 10 },
+                { ...on, key: 'why', kind: 'text', label: 'Why', required: true },
+            ],
+            rules: [
+                hides('r1', { field: 'name', op: 'eq', value: 'Hide' }, 'count'),
+                hides('r2', { field: 'count', op: 'gte', value: 5 }, 'why'),
+            ],
+        })
+        const form = { id: 'f2', definition }
+        const choices = { forms: [form], defaultForm: form, isReady: true }
+        const old = { ...record, fields: { count: 1, why: 'was' } }
+        const { result } = renderHook(() => {
+            const edit = useWidgetEdit(host, old, ctx, choices)
+            const args = [true, undefined, undefined, true] as const
+            return { edit, state: useFormState(definition, gizmos, edit.form, ctx, ...args).state }
+        })
+        const set = (key: string, value: unknown) =>
+            act(() => result.current.edit.form.setValue(key, value, { shouldDirty: true }))
+        const patch = async () => {
+            let split: Awaited<ReturnType<typeof result.current.edit.patch>> = null
+            await act(async () => {
+                split = await result.current.edit.patch()
+            })
+            return split
+        }
+        set('why', '')
+        set('count', 20)
+        expect(result.current.state.fields.why.visible).toBe(false)
+        set('name', 'Hide')
+        expect(result.current.state.fields.why.visible).toBe(true)
+        expect(await patch()).toBeNull()
+        expect(result.current.edit.form.getFieldState('why').error?.message).toBe('Why is required')
+        set('why', 'new')
+        expect(await patch()).toMatchObject({
+            columns: { name: 'Hide' },
+            fields: { count: 1, why: 'new' },
+        })
+        // The form keeps what the user typed
+        expect(result.current.edit.form.getValues('count')).toBe(20)
     })
     it('keeps a key the form does not declare in the returned fields', async () => {
         const withOrphan = { ...record, fields: { severity: 'low', count: 2, legacy: 'kept' } }

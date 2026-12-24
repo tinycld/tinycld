@@ -1,7 +1,7 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { useForm } from '@tinycld/core/client/ui/form'
-import { stateOfCreate } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
+import { stateOfRecord } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import {
     applyDefaults,
@@ -19,7 +19,7 @@ import {
     splitValues,
     type TableRow,
     tableColumnsOf,
-    withoutHiddenWrongNumbers,
+    withoutHiddenWrongValues,
 } from '@tinycld/core/shared/lib/forms/values'
 import { useEffect, useRef, useState } from 'react'
 import type { ZodTypeAny } from 'zod'
@@ -128,11 +128,11 @@ export function useCreateFromChoices(
 
     const submit = async (): Promise<SplitValues | null> => {
         if (!definition) return null
-        const state = stateOfCreate({ def: definition, host, ctx: context }, form.getValues())
+        const state = stateOfRecord({ def: definition, host, ctx: context }, form.getValues(), {})
         schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
         let out: SplitValues | null = null
         await form.handleSubmit(values => {
-            const sent = withoutHiddenWrongNumbers(definition, host, state, values)
+            const sent = withoutHiddenWrongValues(definition, host, state, values)
             const split = splitValues(host, definition, prepareValues(definition, host, sent))
             out = withoutComputedColumns(host, split)
         })()

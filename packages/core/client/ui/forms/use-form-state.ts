@@ -3,10 +3,9 @@ import { applyComputed } from '@tinycld/core/shared/internal/lib/forms/compute'
 import {
     applyAct,
     type HiddenValues,
-    type Kept,
-    newKept,
+    newPublic,
     settleHidden,
-    stateOfCreate,
+    stateOfRecord,
 } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
 import { sentValues } from '@tinycld/core/shared/internal/lib/web-forms/sent-values'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
@@ -20,7 +19,7 @@ import {
     buildSchema,
     type HostSchemas,
     prepareValues,
-    withoutHiddenWrongNumbers,
+    withoutHiddenWrongValues,
 } from '@tinycld/core/shared/lib/forms/values'
 import { useEffect, useMemo, useRef } from 'react'
 import { type UseFormReturn, useFormState as useControlState, useWatch } from 'react-hook-form'
@@ -28,6 +27,9 @@ import type { ZodTypeAny } from 'zod'
 
 /** A stable empty default, so the schema memo does not rebuild on every render. */
 const NO_SCHEMAS: HostSchemas = {}
+
+/** What the server has of a new record. */
+const NOTHING_STORED: Readonly<FormValues> = {}
 
 type Form = Pick<UseFormReturn<FormValues>, 'control' | 'watch' | 'getValues' | 'setValue'>
 
@@ -44,23 +46,23 @@ function useActsOnRules(
     { watch, getValues, setValue }: Form,
     ctx: EvalContext,
     isEditable: boolean,
-    mode: HiddenValues
+    isPublic: boolean,
+    stored: Readonly<FormValues>
 ) {
     // It outlives a new subscription of the effect
-    const keptRef = useRef<Kept | null>(null)
+    const publicRef = useRef<ReturnType<typeof newPublic> | null>(null)
 
     // An effect, because an act of the user is an event of the form. A render cannot tell it from a live change
     useEffect(() => {
-        const isPublic = mode === 'public'
         const hasAction = def.rules.some(r => r.actions.some(a => a.action === 'set_value'))
         if (!isEditable || def.rules.length === 0 || (!hasAction && !isPublic)) return
         const form = { def, host, ctx }
-        if (keptRef.current === null) {
-            keptRef.current = newKept()
+        if (isPublic && publicRef.current === null) {
+            publicRef.current = newPublic()
             // The page starts without the defaults that a rule hides: they come back when their fields show
-            if (isPublic) settleHidden(form, applyDefaults(def, ctx), mode, keptRef.current)
+            settleHidden(form, applyDefaults(def, ctx), publicRef.current)
         }
-        const kept = keptRef.current
+        const mode: HiddenValues = publicRef.current ?? { isPublic: false, stored }
         let isApplying = false
 
         const write = (next: FormValues, written: ReadonlySet<string> = new Set()) => {
@@ -75,7 +77,7 @@ function useActsOnRules(
             }
         }
         const activeNow = () => {
-            const { values, state } = settleHidden(form, { ...getValues() }, mode, kept)
+            const { values, state } = settleHidden(form, { ...getValues() }, mode)
             if (isPublic) write(values)
             return new Set(state.activeRules)
         }
@@ -89,18 +91,13 @@ function useActsOnRules(
                 return
             }
             // What the user types replaces what the page kept for the field. A cell is `<field>.<row>.<column>`
-            kept.aside.delete(name.split('.')[0])
-            const result = applyAct(form, { ...getValues() }, mode, kept, active)
+            if (mode.isPublic) mode.kept.aside.delete(name.split('.')[0])
+            const result = applyAct(form, { ...getValues() }, mode, active)
             active = result.active
             write(result.values, result.written)
         })
         return unsubscribe
-    }, [def, host, ctx, isEditable, mode, watch, getValues, setValue])
-}
-
-function hiddenValuesOf(isStored: boolean, hiddenStaysOnDevice: boolean): HiddenValues {
-    if (hiddenStaysOnDevice) return 'public'
-    return isStored ? 'edit' : 'create'
+    }, [def, host, ctx, isEditable, isPublic, stored, watch, getValues, setValue])
 }
 
 /**
@@ -126,24 +123,26 @@ export function useFormState(
     const { control } = form
     const values = useWatch({ control }) as FormValues
     const { defaultValues } = useControlState({ control })
-    const mode = hiddenValuesOf(isStored, hiddenStaysOnDevice)
-    useActsOnRules(def, host, form, ctx, isEditable, mode)
+    const stored = useMemo(
+        (): Readonly<FormValues> => (isStored ? { ...defaultValues } : NOTHING_STORED),
+        [isStored, defaultValues]
+    )
+    useActsOnRules(def, host, form, ctx, isEditable, hiddenStaysOnDevice, stored)
     // Rules read the values as the server does: a cleared number is none, and a total has the rows of now. The values of
     // a public page have nothing in a field that a rule hides
     const state = useMemo(
         () =>
-            mode === 'create'
-                ? stateOfCreate({ def, host, ctx }, values)
-                : evaluate(def, prepareValues(def, host, values), ctx),
-        [def, host, ctx, values, mode]
+            hiddenStaysOnDevice
+                ? evaluate(def, prepareValues(def, host, values), ctx)
+                : stateOfRecord({ def, host, ctx }, values, stored),
+        [def, host, ctx, values, stored, hiddenStaysOnDevice]
     )
-    // The save leaves out a hidden wrong number, so a total on the screen leaves it out too
+    // The save leaves out a hidden wrong value, so a total on the screen leaves it out too
     const computed = useMemo(() => {
-        const stored: FormValues = isStored ? { ...defaultValues } : {}
-        const sent = withoutHiddenWrongNumbers(def, host, state, values, stored)
+        const sent = withoutHiddenWrongValues(def, host, state, values, stored)
         const shown = hiddenStaysOnDevice ? sentValues(def, state, sent) : sent
         return applyComputed(def, host, { ...stored, ...shown })
-    }, [def, host, state, values, isStored, defaultValues, hiddenStaysOnDevice])
+    }, [def, host, state, values, stored, hiddenStaysOnDevice])
     const schema = useMemo(
         () => buildSchema(def, host, state, schemas, recordSchema),
         [def, host, state, schemas, recordSchema]

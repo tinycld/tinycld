@@ -250,6 +250,37 @@ describe('a value that a rule hides is empty for the rules of a public page', ()
         expect(await form.send()).toMatchObject(REFUSED)
     })
 
+    it('sends no choice of the owner that the options of the moment do not have', async () => {
+        const options = ['x', 'y'].map(value => ({ value, label: value }))
+        const only = { action: 'set_options', field: 'size', options: [options[0]] }
+        const form = open(
+            [
+                field('t', 'toggle'),
+                field('shows', 'toggle'),
+                field('size', 'select', { options, hidden: true }),
+                field('c'),
+            ],
+            [
+                rule(isOn, only),
+                rule(when('shows', 'is_true'), { action: 'show', field: 'size' }),
+                rule(when('size', 'is_empty'), { action: 'require', field: 'c' }),
+            ],
+            { defaults: { size: 'y' } }
+        )
+        expect(await form.send()).toMatchObject({ ...TAKEN, stored: { size: 'y' } })
+        form.set('t', true)
+        // The rules read it as empty too
+        expect(form.isRequired('c')).toBe(true)
+        expect(await form.send()).toMatchObject(REFUSED)
+        form.set('c', 'text')
+        expect(await form.send()).toMatchObject({ ...TAKEN, stored: { size: null } })
+        // Shown, it is empty, as its value is no option
+        form.set('shows', true)
+        expect(form.valueOf('size')).toBe(null)
+        form.set('t', false)
+        expect(form.valueOf('size')).toBe('y')
+    })
+
     it('reads a cleared number as the server does', async () => {
         const zero = rule(when('n', 'eq', 0), hide('c'))
         const form = open([field('n', 'number'), field('c', 'text', NEEDED)], [zero])

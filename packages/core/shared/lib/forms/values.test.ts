@@ -11,7 +11,7 @@ import {
     mergeValues,
     prepareValues,
     splitValues,
-    withoutHiddenWrongNumbers,
+    withoutHiddenWrongValues,
 } from './values'
 
 const def = definitionSchema.parse({
@@ -345,7 +345,7 @@ describe('buildSchema messages', () => {
     })
 })
 
-describe('withoutHiddenWrongNumbers', () => {
+describe('withoutHiddenWrongValues', () => {
     const lines = {
         key: 'lines',
         kind: 'table',
@@ -365,15 +365,13 @@ describe('withoutHiddenWrongNumbers', () => {
 
     it.each(['1.2,5', 11])('leaves out the number field with %j only while it is hidden', count => {
         const values = { name: 'n', count }
-        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values)).toEqual({ name: 'n' })
-        expect(withoutHiddenWrongNumbers(form, widgetHost, shown, values)).toEqual(values)
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, values)).toEqual({ name: 'n' })
+        expect(withoutHiddenWrongValues(form, widgetHost, shown, values)).toEqual(values)
     })
     it('keeps a stored number that is above a limit that an admin made lower', () => {
         const values = { count: 40 }
-        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values, values)).toEqual(values)
-        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values, { count: 3 })).toEqual(
-            {}
-        )
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, values, values)).toEqual(values)
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, values, { count: 3 })).toEqual({})
     })
     it('refuses a text in a number cell of a hidden table, and names the table and the column', () => {
         const messagesFor = (values: FormValues) =>
@@ -396,7 +394,7 @@ describe('withoutHiddenWrongNumbers', () => {
         row('12 kg'),
         { lines: null },
     ])('keeps %j', values => {
-        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values)).toEqual(values)
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, values)).toEqual(values)
     })
 })
 

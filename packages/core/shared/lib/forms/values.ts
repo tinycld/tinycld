@@ -1,4 +1,5 @@
 import { applyComputed } from '@tinycld/core/shared/internal/lib/forms/compute'
+import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import type { ZodTypeAny } from 'zod'
 import {
@@ -414,12 +415,12 @@ export function computedKeysOf(def: FormDefinition, host: FormHostDef): string[]
 }
 
 /**
- * The values without each hidden number field that has a text or a number outside its limits. The schema does not check
- * a hidden field, but the server does: it would refuse the whole record for a number that the user cannot see. On an
- * update, the stored value stays. The server takes a stored number that did not change, so it is not wrong, also when
- * the limits changed later. A hidden table is sent as it is: its schema refuses a wrong cell.
+ * The values without each hidden one that `isWrongHidden` finds. The schema does not check a hidden field, but the
+ * server does: it would refuse the whole record for a value that the user cannot see. On an update, the stored value
+ * stays. The server takes a stored value that did not change, so it is not wrong, also when the limits changed later. A
+ * hidden table is sent as it is: its schema refuses a wrong cell.
  */
-export function withoutHiddenWrongNumbers(
+export function withoutHiddenWrongValues(
     def: FormDefinition,
     host: FormHostDef,
     state: FormState,
@@ -431,15 +432,27 @@ export function withoutHiddenWrongNumbers(
     for (const f of def.fields) {
         if (state.fields[f.key]?.visible) continue
         const value = values[f.key]
-        if (value !== stored[f.key] && isWrongNumber(host, f, value)) delete out[f.key]
+        if (!sameValue(value, stored[f.key]) && isWrongHidden(host, f, state, value))
+            delete out[f.key]
     }
     return out
 }
 
-/** True for a text or a number outside the limits in a number field. */
-export const isWrongNumber = (host: FormHostDef, field: FormField, value: unknown): boolean =>
-    resolveKind(host, field).kind === 'number' &&
-    !schemaFor(host, field, false).safeParse(value).success
+/**
+ * True for a value of a field that is not shown, when the field refuses it: a text or a number outside the limits in a
+ * number field, and in a choice list with Hidden on a value that a rule took out of the options. Nobody can correct it.
+ */
+export function isWrongHidden(
+    host: FormHostDef,
+    field: FormField,
+    state: FormState,
+    value: unknown
+): boolean {
+    const isChoiceOfOwner = field.kind === 'select' && field.hidden
+    if (!isChoiceOfOwner && resolveKind(host, field).kind !== 'number') return false
+    const options = state.fields[field.key]?.options
+    return !schemaFor(host, field, false, options).safeParse(value).success
+}
 
 /** The values with every table's rows completed and a cleared number as null. */
 export function completeTables(
