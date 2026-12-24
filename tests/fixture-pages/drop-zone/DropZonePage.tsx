@@ -14,7 +14,7 @@ import { Text, View } from 'react-native'
 const OUTER = 'outer'
 const INNER = 'inner'
 
-/** A zone in a zone, each with its uploads, two fields that take a drop themselves, and two editors. */
+/** A zone in a zone, each with its uploads, two fields that take a drop themselves, and editors in and beside a zone. */
 export default function DropZonePage() {
     const [isEnabled, setIsEnabled] = useState(true)
     const outer = useUploads(OUTER)
@@ -24,6 +24,7 @@ export default function DropZonePage() {
             <Button onPress={() => setIsEnabled(!isEnabled)}>
                 <ButtonText>{isEnabled ? 'Disable' : 'Enable'}</ButtonText>
             </Button>
+            <ImageEditor label="Loose editor" testID="loose-images" />
             <DropZone
                 testID="outer"
                 label="Drop on the outer zone"
@@ -75,17 +76,26 @@ function OwnDropField() {
 
 /** The editor of core, with images and without. */
 function Editors() {
-    const [images, setImages] = useState('')
     const plain = useRichEditor({ accessibilityLabel: 'Plain editor' })
-    const withImages = useRichEditor({
-        accessibilityLabel: 'Image editor',
-        onImageDrop: files => setImages(files.map(({ name }) => name).join(' ')),
-    })
     return (
         <View className="gap-3">
             <plain.EditorComponent />
-            <withImages.EditorComponent />
-            <Text testID="editor-images">{images}</Text>
+            <ImageEditor label="Image editor" testID="editor-images" />
+        </View>
+    )
+}
+
+/** Shows the names of the images that the editor got last. */
+function ImageEditor({ label, testID }: { label: string; testID: string }) {
+    const [images, setImages] = useState('')
+    const { EditorComponent } = useRichEditor({
+        accessibilityLabel: label,
+        onImageDrop: files => setImages(files.map(({ name }) => name).join(' ')),
+    })
+    return (
+        <View>
+            <EditorComponent />
+            <Text testID={testID}>{images}</Text>
         </View>
     )
 }

@@ -1,4 +1,9 @@
 // @vitest-environment happy-dom
+import {
+    eventWith,
+    fileOf,
+    type Given,
+} from '@tinycld/core/client/internal/lib/file-drop/test-transfer'
 import { type EditorMessage, makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
 import { decodeUpdate, encodeUpdate } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
 import type { Editor } from '@tiptap/core'
@@ -344,6 +349,32 @@ test('an error says what the page did, and not what the text is', () => {
     })
     send(makeMessage('document', 'set', { generation: 1, format: 'html', text: 'secret' }))
     expect(onError.mock.calls).toEqual([['document/set', expect.any(RangeError)]])
+})
+
+describe('a paste of files', () => {
+    const png = fileOf('a.png', 'image/png')
+    function paste(given: Given) {
+        const event = eventWith('paste', given)
+        editorNow().view.dom.dispatchEvent(event)
+        return event.defaultPrevented
+    }
+
+    test('sends their names to the host, because the page takes no file', () => {
+        start(1, markdown('a'))
+        expect(paste({ files: [png, fileOf('b.pdf')] })).toBe(true)
+        expect(lastOf('files-left')).toEqual({
+            files: [{ name: 'a.png' }, { name: 'b.pdf' }],
+            hasFolder: false,
+        })
+        expect(read(1, ['markdown'])).toEqual({ texts: ['a'] })
+    })
+
+    test('is only a text when the file is a picture of that text', () => {
+        start(1, markdown(''))
+        paste({ files: [png], plain: 'two', html: '<p>two</p>' })
+        expect(read(1, ['markdown'])).toEqual({ texts: ['two'] })
+        expect(ofType('files-left')).toEqual([])
+    })
 })
 
 describe('an image', () => {

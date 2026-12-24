@@ -14,6 +14,7 @@ let sent: { type: string; payload: unknown }[]
 const focus = vi.fn()
 const onKey = vi.fn()
 const onLink = vi.fn()
+const onFilesLeft = vi.fn()
 const fileUrl = vi.fn(async (id: string) => `https://s.example/${id}`)
 
 const DELAY = 5
@@ -100,7 +101,7 @@ beforeEach(() => {
     vi.useFakeTimers()
     vi.clearAllMocks()
     sent = []
-    host = createRichPageHost({ post, focus, fileUrl, onKey, onLink })
+    host = createRichPageHost({ post, focus, fileUrl, onKey, onLink, onFilesLeft })
     boot()
 })
 afterEach(() => {
@@ -380,6 +381,13 @@ test('a key counts only for the surface in which it was pressed', async () => {
     show(surface(2, 'b'))
     await pass()
     expect(onKey).toHaveBeenCalledOnce()
+})
+
+test('the files that the page does not take come to the app', () => {
+    const left = { files: [{ name: 'a.png' }], hasFolder: false }
+    host.receive(makeMessage('app', 'files-left', left))
+    host.receive(makeMessage('app', 'files-left', { files: ['a.png'] }))
+    expect(onFilesLeft.mock.calls).toEqual([[left]])
 })
 
 test('a link of a text that nobody edits, and an error of the page, come to the app', () => {
