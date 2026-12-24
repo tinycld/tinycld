@@ -416,7 +416,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 **A settings screen with a list,** such as the labels (`LabelManagerPanel.tsx` and `LabelFormDialog.tsx` in `packages/core/client/internal/components/labels/`, with the spec `tests/e2e/labels.spec.ts`):
 
 - The add button is above the list. "Edit" and "Delete" are buttons in the row, and their names have the name of the row (`Edit label Urgent`). A user who may not change a row gets no button.
-- A dialog makes or changes a row. Give the dialog a new `key` for each open: the form then starts from the saved row. Give the form `rootMessage: true`, and show the root error in the dialog.
+- A dialog makes or changes a row. Give the dialog a new `key` for each open: the form then starts from the saved row. A dialog that changes a row holds it with `useLiveForm` (see "Form over a stored row"). Give the form `rootMessage: true`, and show the root error in the dialog.
 - Do not close a form while it saves: its `onClose` does nothing while the mutation is pending (`LabelFormDialog`). A refusal shows only in the form, so a form that is gone gives a failed save with no word to the user. The cancel button of the footer is disabled then, but Escape, the X and the backdrop also call `onClose`.
 - A user can close a `ConfirmDialog` before the answer, and open another dialog. So the end of a delete closes only the dialog that asked for it (`useDialogs` in `client/internal/components/settings/use-dialogs.ts`).
 - A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`. It moves the focus to the delete button of the row when a refusal gave the row back, else to the add button.
@@ -767,6 +767,239 @@ export function useCreateOrder(close: () => void) {
 - After a change of the user, `onSuccess` does not run. Your own `onError` and `onSettled` still run, with the code `other_user`. When they do more than `handleMutationErrorsWithForm`, return first when `isSessionEnd(error)` is true (`@tinycld/core/client/lib/errors`).
 - An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. For a change of the own account, call it through `useAccountStep()` of `@tinycld/core/client/lib/auth`, which gives that error a text. It also binds the call to the user of the screen. `signInStep` has only the calls that need no signed-in user.
 - A mutation that waits (`scope`, `retry`) never starts after a change of the user. Work that you queue in another way does not have this: keep the `Db` of `useDb()` from the moment of the action, and stop when `db.isClosed` is true, or listen to `db.closed`.
+
+## Form over a stored row
+
+**A form that changes a stored row uses `useLiveForm`** of `@tinycld/core/client/ui/forms`: each settings form, and each dialog that edits a row. For a record of a form host, use `useFormEdit` (see "Edit form of a form host"). A form that makes a row uses `useForm` (see "Mutation"). Do not use the `values` or the `defaultValues` of `useForm` with a stored row, with or without `keepDirtyValues`: when another person saves while the form is open, the next save writes over it with no word.
+
+What the hook does when another person saves:
+
+- A field that the user did not change follows the row. A changed field stays as typed, and its input shows a note with the other value. A typed value that is equal to that of the row is no change.
+- `changes()` gives only the fields that the user changed. A save writes only these.
+- A text that the user types during a save stays a change. After a refused save, each typed value is still a change.
+- With another `name`, the form drops all of the row before.
+
+`packages/widgets/schema.ts`:
+
+```ts
+import { and, bool, collection, defineSchema, int, text } from '@ferrobase/client/schema'
+
+const signedIn = { read: () => and(), create: () => and(), update: () => and(), delete: () => and() }
+
+export default defineSchema({
+    workshops: collection({
+        fields: { title: text({ required: true }), days: int({ required: true, default: 5 }), open: bool() },
+        rules: signedIn,
+    }),
+    bins: collection({
+        fields: { name: text({ required: true }), note: text(), color: text() },
+        rules: signedIn,
+    }),
+})
+```
+
+A settings form, `packages/widgets/client/WorkshopForm.tsx`:
+
+```tsx
+import type { FerrobaseRow } from '@ferrobase/client'
+import { usePackage } from '@ferrobase/client/react'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useRecord } from '@tinycld/core/client/lib/use-record'
+import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
+import { NumberInput, TextInput, Toggle, z } from '@tinycld/core/client/ui/form'
+import { useLiveForm } from '@tinycld/core/client/ui/forms'
+import { View } from 'react-native'
+import schema from '../schema'
+
+const workshopSchema = z.object({
+    title: z.string().trim().min(1, 'Enter a title'),
+    days: z.number('Enter a number').int('Enter a whole number').min(1, 'Enter 1 or more'),
+    open: z.boolean(),
+})
+type WorkshopValues = z.infer<typeof workshopSchema>
+
+const valuesOf = (row: FerrobaseRow<typeof schema.workshops>): WorkshopValues => ({
+    title: row.title,
+    days: row.days,
+    open: row.open ?? false,
+})
+
+function useWorkshopForm(id: string) {
+    const workshops = usePackage('widgets').collection(schema.workshops)
+    const { record } = useRecord(workshops, id)
+    const live = useLiveForm({
+        schema: workshopSchema,
+        name: id,
+        values: record && valuesOf(record),
+        collection: 'widgets/workshops',
+    })
+    const save = useMutation({
+        mutationFn: (changes: Partial<WorkshopValues>) =>
+            workshops.update(id, draft => {
+                Object.assign(draft, changes)
+            }),
+        onSuccess: (_saved, changes) => live.markSaved(changes),
+        onError: live.onError,
+    })
+    const onSave = async () => {
+        const changes = await live.changes()
+        if (changes) save.mutate(changes)
+    }
+    return {
+        control: live.form.control,
+        canSave: live.isDirty && !save.isPending,
+        onSave: () => void onSave(),
+    }
+}
+
+export function WorkshopForm({ id }: { id: string }) {
+    const { control, canSave, onSave } = useWorkshopForm(id)
+    return (
+        <View className="gap-4">
+            <TextInput control={control} name="title" label="Title" />
+            <NumberInput control={control} name="days" label="Days" />
+            <Toggle control={control} name="open" label="Open to visitors" />
+            <ServerActionButton onPress={onSave} isDisabled={!canSave}>
+                <ButtonText>Save</ButtonText>
+            </ServerActionButton>
+        </View>
+    )
+}
+```
+
+A dialog, `packages/widgets/client/BinDialog.tsx`:
+
+```tsx
+import type { FerrobaseRow } from '@ferrobase/client'
+import { usePackage } from '@ferrobase/client/react'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useRecord } from '@tinycld/core/client/lib/use-record'
+import { ColorPickerGrid } from '@tinycld/core/client/ui/color-picker'
+import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
+import {
+    type Control,
+    FieldNote,
+    TextAreaInput,
+    TextInput,
+    useController,
+    z,
+} from '@tinycld/core/client/ui/form'
+import { useLiveForm } from '@tinycld/core/client/ui/forms'
+import { useId } from 'react'
+import { Text, View } from 'react-native'
+import schema from '../schema'
+
+const binSchema = z.object({
+    name: z.string().trim().min(1, 'Enter a name'),
+    note: z.string(),
+    color: z.string(),
+})
+type BinValues = z.infer<typeof binSchema>
+
+const valuesOf = (row: FerrobaseRow<typeof schema.bins>): BinValues => ({
+    name: row.name,
+    note: row.note ?? '',
+    color: row.color ?? '',
+})
+
+interface BinDialogProps {
+    id: string
+    isOpen: boolean
+    onClose: () => void
+}
+
+function useBinForm({ id, onClose }: Pick<BinDialogProps, 'id' | 'onClose'>) {
+    const bins = usePackage('widgets').collection(schema.bins)
+    // The live row, and not a copy from the list that opened the dialog
+    const { record } = useRecord(bins, id)
+    const live = useLiveForm({
+        schema: binSchema,
+        name: id,
+        values: record && valuesOf(record),
+        collection: 'widgets/bins',
+        rootMessage: true,
+    })
+    const save = useMutation({
+        mutationFn: (changes: Partial<BinValues>) =>
+            bins.update(id, draft => {
+                Object.assign(draft, changes)
+            }),
+        onSuccess: (_saved, changes) => {
+            live.markSaved(changes)
+            onClose()
+        },
+        onError: live.onError,
+    })
+    const onSave = async () => {
+        if (save.isPending) return
+        const changes = await live.changes()
+        if (changes) save.mutate(changes)
+    }
+    return {
+        control: live.form.control,
+        refusal: live.form.formState.errors.root?.message,
+        isSaving: save.isPending,
+        onSave: () => void onSave(),
+    }
+}
+
+/** Give it a new `key` for each open: the text of a dialog that the user cancelled is then gone. */
+export function BinDialog({ id, isOpen, onClose }: BinDialogProps) {
+    const { control, refusal, isSaving, onSave } = useBinForm({ id, onClose })
+    const close = () => {
+        if (!isSaving) onClose()
+    }
+    return (
+        <Dialog isOpen={isOpen} onClose={close} title="Edit bin">
+            <Dialog.Body>
+                <Refusal message={refusal} />
+                <TextInput control={control} name="name" label="Name" autoFocus />
+                <TextAreaInput control={control} name="note" label="Note" />
+                <ColorField control={control} />
+            </Dialog.Body>
+            <Dialog.Footer>
+                <Dialog.CancelButton onPress={close} isDisabled={isSaving} />
+                <Dialog.ActionButton
+                    label="Save"
+                    onPress={onSave}
+                    isDisabled={isSaving}
+                    shortcut={DIALOG_SUBMIT_SHORTCUT}
+                />
+            </Dialog.Footer>
+        </Dialog>
+    )
+}
+
+function Refusal({ message }: { message: string | undefined }) {
+    if (!message) return null
+    return (
+        <Text accessibilityRole="alert" className="text-sm text-destructive">
+            {message}
+        </Text>
+    )
+}
+
+/** A control that is not an input of the kit draws the note itself. */
+function ColorField({ control }: { control: Control<BinValues> }) {
+    const { field } = useController({ control, name: 'color' })
+    const noteId = useId()
+    return (
+        <View role="group" aria-label="Color" aria-describedby={noteId}>
+            <ColorPickerGrid selected={field.value} onSelect={field.onChange} />
+            <FieldNote control={control} name="color" id={noteId} />
+        </View>
+    )
+}
+```
+
+- **Give the live row at each render**, and `undefined` while it loads or when it is gone. When the row goes away while the form is open, the text stays on the screen, and a save says that another person deleted it. So do not close the dialog and do not take the form away when the row goes.
+- **`changes()`** checks the form. `null` means that the save cannot go on, and the user sees why. `{}` means that there is nothing to write.
+- **Give the result of `changes()` to `mutate` as it is.** `markSaved` and `onError` find the save by that object. `markSaved` throws for a copy. When the write needs more, such as an id, read it in `mutationFn`.
+- **Each save must end with `markSaved` or `onError`.** Put both in the options of `useMutation`.
+- **The schema gives the type that it takes** (`trim()` is right, `z.coerce` and a `transform` to another type are not): the form shows the checked values. Change the names or types of the columns in `valuesOf` and in `mutationFn`, and write there only the keys that `changes` has.
+- **The note** is in `TextInput`, `TextAreaInput`, `NumberInput`, `SelectInput`, `Toggle`, `RadioInput`, `ButtonGroup` and `MultiSelectInput`. For another control use `FieldNote`, as `ColorField`. An input with `hideError` shows no note: then draw it with `FieldNote` too.
+- For the question before the user leaves, give `isDirty` to `useLeaveGuard` of `@tinycld/core/client/lib/use-leave-guard`.
+- Tests: `packages/core/client/ui/forms/use-live-form.test.ts`, and with two people in the browser `tests/e2e/web-forms-publish.spec.ts`.
 
 ## Zustand store
 
