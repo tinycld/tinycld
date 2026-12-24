@@ -20,7 +20,11 @@ import {
 } from './editor-content-styles'
 import { EscapeKey } from './escape-key'
 import { buildRichEditorExtensions } from './extensions'
-import { extractImageFilesFromDrop, extractImageFilesFromPaste } from './extract-image-files'
+import {
+    extractImageFilesFromDrop,
+    extractImageFilesFromPaste,
+    isDragOfOtherFiles,
+} from './extract-image-files'
 import type { RichEditorHandle, RichEditorResult } from './handle'
 import { useLinkShortcutListeners } from './link-shortcut-listeners'
 import { mentionsAsText, resetMentionLabels, setMentionLabels } from './mention-node'
@@ -99,6 +103,8 @@ function firstContentOf(live: Live) {
 /** An editor has no visible label of its own, and its placeholder is not one. */
 const nameOf = ({ accessibilityLabel }: UseRichEditorOptions): Record<string, string> =>
     accessibilityLabel ? { 'aria-label': accessibilityLabel } : {}
+
+const takesImages = ({ options }: Live) => options.onImageDrop !== undefined
 
 function dropImages(live: Live, view: EditorView, event: DragEvent): boolean {
     const { onImageDrop } = live.options
@@ -234,6 +240,11 @@ export function useRichEditor(options: UseRichEditorOptions = {}): RichEditorRes
                     role: 'textbox',
                     'aria-multiline': 'true',
                     ...nameOf(options),
+                },
+                // ProseMirror takes each drag. "true" keeps it away from this one, and the event goes on to the page.
+                handleDOMEvents: {
+                    dragenter: (_, event) => isDragOfOtherFiles(event, takesImages(live)),
+                    dragover: (_, event) => isDragOfOtherFiles(event, takesImages(live)),
                 },
                 handleDrop: (view, event) => dropImages(live, view, event),
                 handlePaste: (view, event) => pasteImages(live, view, event),

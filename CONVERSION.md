@@ -431,7 +431,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -1874,6 +1874,7 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 - **After the fifth failure** the job is `failed`, and the log has the error `job_failed`. When the server stops during the fifth run, the job is also `failed`, but the log has only an `info` line. The counters that no part corrected stay as the writes made them, until the recount of the next day.
 - **To see each failure**, use the level `warn`: `ferrobase logs --data <dir> --level warn --grep recount`. It finds the lines of the job and those of the server.
 
+- **The list of Settings → Storage** comes from the function `core.storageUseByUser`, in pages of 50 users. The place of the last user (bytes, name, id) starts the next page. The answer is not live. One queue in the hook starts each read, so a next page and a change never stop each other. The open pages are read again when the total of a package changes, when a user changes, and when the screen gets the focus. At least 2 s are between two reads after such changes. A new owner of a file changes no total, so it shows only after the focus. Until the next pin raise, each call reads all counters and all users: with short names, 0.2 s with 10,000 users and 30,000 counters, and 0.5 s with 20,000 users and 100,000 counters, on a busy development machine. With names of 200 characters and 95,000 counters, a call took 1.0 to 1.7 s, and 4 to 5 s with ten calls at one time. Above 20,000 users or 100,000 counters it refuses with `too_many_users`, and the screen says so.
 - **A test that sends writes in parallel** waits for each one, also after a refusal (`Promise.allSettled`). `Promise.all` ends at the first refusal, and the other writes then land in the next test.
 
 ## Search
@@ -2780,7 +2781,7 @@ await downloadFile(source)
 |---|---|
 | `collectionId`, `recordId`, `fileName` of a source | `fileId`. For an action such as "Open": `record` |
 | `useAuthedFileURL(source)` | `useFileUrl(source.fileId)` |
-| `useAuthedThumbnailURL(source, size)` | `useThumbnailUrl(source)`, with the size in `thumbnailSize`. It gives null when the file has no picture: show an icon |
+| `useAuthedThumbnailURL(source, size)` | `useThumbnailUrl(source)`, with the size in `thumbnailSize`. It gives null when the file has no picture: show an icon. `Thumbnail` does it |
 | `triggerBlobDownload`, and a save of bytes | `saveFile({ bytes, fileName, mimeType })` of `@tinycld/core/client/lib/save-file`. There is no `uti`: the extension gives the type |
 | `getFileToken()`, and `?token=` in an address | Nothing. For a stored file: `downloadFile`, or `useFileUrl`. For a route of a package that took the file token (`drive`: `lib/item-file-url.ts`, `lib/save-to-drive.ts`): let the route save the last changes and answer with the `fileId`, call it with `useServerFetch()`, then give that `fileId` to `downloadFile`. For bytes that the route makes: `useServerFetch()`, then `saveFile` |
 | `cleanFilename` | Nothing: a download makes a safe name of each `displayName` |
@@ -2788,12 +2789,189 @@ await downloadFile(source)
 | `isImageFilename(name)` | `mimeFromFilename(name).startsWith('image/')`, of `@tinycld/core/shared/lib/file-naming`. For a stored file, use its type |
 | `unregisterPreviewAction` | Nothing: only a test of core called it. An action that is not always there has `isApplicable` |
 | `getFileIcon(category, neutralColor)` | `getFileIcon(category)`. `color` is a token for `useThemeColor` |
+| `getPreviewEntry(type)`, `getShareEditor(type)` | `usePreviews()` of `@tinycld/core/client/file-viewer/use-previews`. It is null until the packages gave their parts: show `LoadingState`. Then `previews.previewFor(type)` and `previews.shareEditorFor(type)`. Keep the result until the file changes, for example with `useState(() => …)` in a component with the file as its `key`: an entry that loads late gives another one, which would take the place of an open viewer or editor |
+| `getPreviewActionFactories().map(factory => factory())` | Nothing: the preview calls the hooks and shows the buttons |
+| `<PdfCanvasViewer url={…} />` of `file-viewer/previews/PdfCanvasViewer` | `<PdfCanvasViewer file={…} />` of `@tinycld/core/client/file-viewer/PdfCanvasViewer`. `file` is an address or a `Blob`. With the bytes in memory, give the `Blob`: the page policy refuses its `blob:` address |
 
 - `downloadFile` and `downloadFromUrl` never reject. They show a failure themselves, so do not show one more. `saveFile` rejects, and the mutation of the caller shows the error.
 - For a file that a visitor sees, `url` is the address of the public route. Then nothing asks for a signed URL.
 - On native, a download goes to the disk in parts of 8 MB, and then the share sheet opens. A route that does not know `Range` sends the full file. Then a fast network can put all of it in the memory of the app on iOS, and Android refuses a file over 8 MB.
 - On web, the browser takes the name in the answer of the server, which is the name at the upload, and not `displayName`. The bytes of `saveFile` have no answer, so they keep their name.
-- `registerPreview`, `registerShareEditor` and `registerPreviewAction` are for the top of a client module of a package. When two packages give the same type, the last one wins.
+
+**The viewer.** `PreviewModal` shows a file above the page:
+
+```tsx
+import { PreviewModal } from '@tinycld/core/client/file-viewer/PreviewModal'
+
+<PreviewModal
+    isVisible={isOpen}
+    source={source}
+    onClose={close}
+    onPrevious={previous}
+    onNext={next}
+/>
+```
+
+| File | Web | iOS and Android |
+|---|---|---|
+| Image | Yes | Yes |
+| SVG | As an image | As a text |
+| Text, HTML, CSV, JSON, XML | The first 100,000 bytes, as a text. HTML never runs | The same |
+| PDF | Yes | The card with the download (G38) |
+| Video, audio | Yes | The card with the download |
+| Other | The card with the download | The same |
+
+- The download button is always there, so remove a handler that only calls `downloadFile`. `onDownload` takes its place when the caller does something else. Give the promise back: the button is disabled until it ends. A download of the caller shows its own failure.
+- The buttons of `actions` show only in this place. An action that belongs to each file of a type goes in the slot, below.
+- The toolbar has 2 places for actions on a phone, 3 on a tablet and 4 on a wide screen. With more actions, the last place is the menu "More actions" with the rest. The actions of the place come first.
+- With no `onPrevious` at the first file, the button stays and is disabled. The left and right arrow keys do the same as the buttons. They do not while a video has the focus, a text of the file is selected, or a menu or a popover is open.
+- A file that does not load asks one time for a new address. Then the viewer says it, with "Try again" and the download. An open file keeps its address, so a video does not start again when a new one comes. When the address of a video or an audio ends, it goes on at the same place with the new one.
+- With no network, the viewer says that it could not show the file, and "Try again" works when the network is back. A browser knows its network, so there the sentence comes at once, and the file comes back by itself.
+- A PDF with a password asks for it in the viewer. After "Cancel", the viewer says that the PDF needs a password, with "Try again" and the download. `PdfCanvasViewer` alone shows only the sentence, or calls `onPasswordCancel`.
+- With `files.s3.redirect`, the browser loads each file from the address of the bucket. The page policy refuses that until the operator adds the bucket to `http.csp`: `img-src`, `media-src` and `connect-src`. This does not help the images in a document that the server makes (below).
+
+**A thumbnail.** `<Thumbnail source={source} size={40} />` of `@tinycld/core/client/file-viewer/Thumbnail` is a square with the small picture, or with the icon of the type. It asks one time for a new address when the picture does not load. A screen reader skips it, so show the name of the file beside it. A `source` with a `url` always has the icon.
+
+**Give a preview, an action or a share editor.** The provider that called `registerPreview` at the start becomes an entry of the slot `core.previews` (see "Client slot"). One entry has all three:
+
+```ts
+// manifest.ts
+peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
+client: { slots: { 'core.previews': 'client/previews' } },
+```
+
+```ts
+// client/previews.ts
+import type { PreviewContribution } from '@tinycld/core/client/file-viewer/types'
+import { useOpenOrder } from './use-open-order'
+
+const contribution: PreviewContribution = {
+    previews: { 'text/csv': { load: () => import('./CsvPreview') } },
+    shareEditors: { 'text/csv': { load: () => import('./SharedCsv') } },
+    actions: { 'widgets.open': useOpenOrder },
+}
+export default contribution
+```
+
+- `CsvPreview.tsx` has the viewer as its default export, with the props `PreviewProps`. `SharedCsv.tsx` has the editor, with the prop `mount`. Each one loads when a file needs it. After a failed load, the next mount loads it again.
+- The module of the entry loads before the first preview of any file. So keep it small: no static import of a viewer or of an editor.
+- An action is a hook that gives a `PreviewAction`. Its key has the name of the package. An action that is not for each file has `isApplicable`.
+- A viewer of a package wins over each one of core, also `image/*` over a full type. When two packages give the same type, the last one in the order of the slot wins.
+- An entry that does not load in 10 s, that throws or that has a wrong shape is reported, and the others stay. The next preview loads it again. An answer that comes later still counts.
+- A type is compared in lower case and with no parameters, so `Text/CSV; charset=utf-8` has the viewer of `text/csv`.
+- `registerPreview`, `registerShareEditor` and `registerPreviewAction` are still there, for code that surely loads. An entry of the slot wins over them.
+- Until G25, an entry of a feature cannot import a type or a component of core. Leave out the type: `ferrobase types` and `tsc` still compare the entry with the slot.
+
+**A document that the server makes, and the print.** For a file that no browser shows, a route of the package makes a fragment of HTML. The package gives the path of that route in its entry of `core.previews`, beside `previews`:
+
+```ts
+renderedHtml: {
+    'application/x-order': ({ record }, options) =>
+        `/api/pkg/widgets/render/${record?.id}?${new URLSearchParams(options)}`,
+},
+```
+
+```tsx
+import { HtmlSurface } from '@tinycld/core/client/file-viewer/HtmlSurface'
+import { fetchRenderedHtml, useRenderedHtml } from '@tinycld/core/client/file-viewer/rendered-html'
+import { canPrintHtml, printHtml } from '@tinycld/core/client/lib/print/print-html'
+import { renderPrintEnvelope } from '@tinycld/core/shared/lib/print/render-print-envelope'
+
+const { data, error, isLoading } = useRenderedHtml(source)
+const serverFetch = useServerFetch()
+const print = useMutation({
+    mutationFn: async () => {
+        const { html } = await fetchRenderedHtml(serverFetch, source, { images: 'embed' })
+        await printHtml(renderPrintEnvelope(html, printCss, source.displayName))
+    },
+})
+
+<ScrollView>
+    <HtmlSurface html={data.html} css={previewCss} ariaLabel={`Preview of ${source.displayName}`} />
+</ScrollView>
+```
+
+| Old | New |
+|---|---|
+| `fetchRenderedHtml(source, options)` of `file-viewer/fetch-rendered-html` | In a component that shows the document: `useRenderedHtml(source, options)`. In a mutation: `fetchRenderedHtml(serverFetch, source, options)`. Both are in `@tinycld/core/client/file-viewer/rendered-html` |
+| The two addresses in core, and the options `sheet`, `range`, `scope`, `images` | The function in `renderedHtml` of the package. Each option is a string, and core does not read it |
+| `commentMode`, `anchor` and `onAnchor` of `HtmlSurface` | Gone |
+| `renderPrintEnvelope(fragment, css)` | `renderPrintEnvelope(fragment, css, title)`. The title is a plain text. A browser offers it as the name of a PDF |
+| `handlePrint(page)` of the package | `printHtml(page)`. Show the button only when `canPrintHtml` is true |
+
+- **The fragment has the text of other users.** The route must still escape it. As a second protection, no script and no event handler of the fragment runs, a form sends nothing, and a `<meta>`, a `<link>`, an `<iframe>` or a `<template>` has no effect.
+- Images come from our server, or as `data:` or `blob:`. An image of another server is blocked, also in the print, because that server would see who reads the document. Above the document, the user reads "Some images are not shown." The frame sends no token and no cookie that you can rely on, so an image of a file needs a signed address, or comes as `data:`.
+- **An image that can come from a bucket.** With `files.s3.redirect`, the signed address of a file sends the browser to the bucket, and the document and the print block that image. No setting changes this: `http.csp` is for the page of the app, and the policy of a document is fixed. So the route gives such an image as `data:` (`images: 'embed'` is the option of the caller for it, and your route must read it), or the package answers it from its own route with no redirect.
+- A pressed link opens in a new tab, or in the browser of the device. Only `http`, `https` and `mailto` open, and at most one link in a second.
+- `HtmlSurface` is as high as its document, so put it in a `ScrollView`. Do not use `vh` in its CSS: the height of the frame follows the document. When the height goes on changing by itself, or is over 100,000 points, the frame keeps a height, and the rest scrolls in the frame. A change that no event tells, as one of `:hover`, comes after a second.
+- With no `color-scheme` in your CSS, the document is light, also when the app is dark. The old CSS of the previews has `color-scheme: light dark` and rules for `prefers-color-scheme: dark`. With these, the document can be dark, and it does not follow the theme that the user chose in the app. Remove both to keep it light.
+- The route gives an `ETag`. The hook sends it at the next request, and a 304 keeps the document. The user is in the key of the cache.
+- **A print that has only the id of an item** makes its own `source`: `{ fileId: '', record: { collection, id }, mimeType, displayName, size: 0 }`. `record` is the record that your `renderedHtml` function reads, so the collection of the item and its id, which were `collectionId` and `recordId`. `mimeType` is the type that you registered. `fetchRenderedHtml` does not read `fileId`, so an empty text is right, but only when your function does not read it. `displayName` is the name of the PDF, so read the real one. `useRenderedHtml` has `fileId` in its cache key: give it the real one.
+- `useRenderedHtml` needs a signed-in user. On the page of a share, call `fetchRenderedHtml` with a `serverFetch` for the visitor.
+- **A package that needs a click on a part of the document** (a cell, a comment) cannot give a script as a text: the page policy refuses it. Its script must be a file with an address on our server, and `HtmlSurface` must get a prop for that address, which puts it in the frame with the nonce. No lane needed it until now. Ask the owner of core first.
+- `printHtml` resolves when the print dialog closes, also when the user cancels it. On native, it rejects until G21.
+
+**A drop of files, and the list of the uploads.** `DropZone` takes files that the user drags from the computer, and `useUploadStore` has the uploads that run or failed:
+
+```tsx
+import { FerrobaseError, newId } from '@ferrobase/client'
+import { DropZone } from '@tinycld/core/client/components/DropZone'
+import { useUploadStore, useUploadsForScope } from '@tinycld/core/client/file-viewer/upload-store'
+import { errorToString } from '@tinycld/core/client/lib/errors'
+import { log } from '@tinycld/core/client/lib/logger'
+
+const { uploadFile } = useFiles()
+const uploads = useUploadsForScope(order.id)
+
+function upload(files: UploadFile[]) {
+    const { add, update } = useUploadStore.getState()
+    const rows = files.map(file => ({ id: newId(), file }))
+    add(
+        rows.map(({ id, file: { name, size } }) => ({
+            ...{ id, name, size, scopeId: order.id },
+            loaded: 0,
+            status: 'pending' as const,
+        }))
+    )
+    for (const { id, file } of rows) void send(id, file)
+}
+
+async function send(id: string, file: UploadFile) {
+    const { update, clearDoneById } = useUploadStore.getState()
+    update(id, { status: 'uploading' })
+    try {
+        const stored = await uploadFile(file, { onProgress: loaded => update(id, { loaded }) })
+        await saveRecord(id, stored)
+        update(id, { status: 'done' })
+        setTimeout(() => clearDoneById(id), 2500)
+    } catch (error) {
+        // The user changed: the row is gone, and the failure is not for the next user
+        if (error instanceof FerrobaseError && error.code === 'other_user') return
+        log.error('widgets.attach', error)
+        update(id, { status: 'error', errorMessage: errorToString(error) })
+    }
+}
+
+<DropZone isEnabled={canEdit} onDrop={upload} label="Drop files to attach">
+    …
+</DropZone>
+```
+
+| Old | New |
+|---|---|
+| `components/DropZone` | `@tinycld/core/client/components/DropZone`, with the same props. The attribute `data-enabled` is gone |
+| `lib/file-drop/use-file-drop` | `@tinycld/core/client/lib/file-drop/use-file-drop`, with the same props. `dropRef` is the `ref` of a `View` |
+| `file-viewer/upload-store` | `@tinycld/core/client/file-viewer/upload-store`, with the same functions |
+
+- **Put a button for the same action beside each zone,** for example one that calls `pickFiles`. A drop needs a pointer: a keyboard, a screen reader and a phone have none. On native, a zone only shows its children.
+- A disabled zone shows nothing and gives no files. While a zone is on the page, enabled or not, the page refuses a file that nobody takes, also outside the zone. Without a zone, the browser opens such a file in the place of the app.
+- The innermost zone gets the drag. A part that calls `preventDefault()` on `dragover` and `drop` keeps it, and the zones around it show nothing. An `<input type="file">` also keeps its own drop.
+- The editor of core keeps a drag of text, and a drag of images when it has `onImageDrop`. The zone around it gets each other file. When the browser does not tell the type during the drag (Firefox, or a file type that it does not know), an editor with `onImageDrop` hides the overlay, but the zone still gets the file.
+- A folder gives no file: the user gets a message, and the files beside it come. An `.app` or an `.rtfd` of macOS is a folder too.
+- `drive` keeps its own zone, because it takes the tree of a folder. Its zone must call `preventDefault()` on `dragover` and on `drop`. Without that, a zone of core on the same page refuses the drag.
+- Call `add` in the drop itself, and not after a request. At a change of the user, `uploadFile` stops with `other_user` and the list is empty. An `update` of a row that is gone does nothing. An `add` that comes later shows the names of the files to the next user.
+- To refuse a file before the upload, use `uploadRefusal` with `availableBytes` of `useStorageHeadroom()`. Subtract the size of each file of the batch, and call `refresh()` at its end.
+- `previewUri` is the address of an image, from `uploadFileUri(file)`. The store releases it when the row goes away, so never call `URL.revokeObjectURL` for it, and show it only from the row.
 
 **What the file storage lane must measure and test**
 
@@ -3404,6 +3582,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
+| `HtmlSurface` on an Android device. (1) With the JavaScript of the app busy for more than 250 ms, a pressed link must not load in the web view: `react-native-webview` permits the load then. A full block needs the document in a sandboxed `srcdoc` frame inside the web view. (2) A cut document scrolls to its end in a `ScrollView`, and then the page scrolls. (3) A pressed link opens the browser, and the document stays. (4) The height is right: the script gives its messages with the address `null` there | Before a package shows a document on Android |
+| `HtmlSurface` in Safari and Firefox: the policy of a `srcdoc` frame, and a link in MathML. Only Chromium ran | Before the switch |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
@@ -3414,6 +3594,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
 | A `tinycld://` link that comes while the app starts is lost (G49). The user gets the start page, and a second tap on the link works. A link that starts a stopped app works. The measurements are in "A link that does nothing on Android" in `docs/v1/native-trial.md` | Nobody: owner decision of 2026-12-23. A test or a hand step sends a link only to a stopped app, or to one whose first page shows |
 | Settings → Members: on a phone, the keyboard can cover the end of the list during a search. The list is a virtual list, so it does not have `KeyboardScrollView`. From the code, not tested on a device | Lane 1g, with its next native run |
+| The menu "More actions" of the file viewer is always a popover (`presentation="popover"` in `packages/core/client/internal/file-viewer/PreviewActions.tsx`). The overlay kit has a fault: on a phone, a sheet that opens from a Dialog with `presentation="dialog"` draws below that Dialog. The pin goes away when the kit is corrected | Lane 1f, after the correction of the overlay kit |
 | The report of G96 to the Reanimated project. The text is in "The text of the report" in `docs/v1/native-trial.md` | The owner files it |
 | **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Only a text of the text editor comes back (see "Text editor"). Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once. Decided by the owner: an update must never delete the local draft of the text editor, in each of the two ways | Open: the owner decides |
 | A change that the user makes just before a load of the page can be lost with no message: the server drops a write whose connection closes before its answer. Measured in Chromium with an old form of `tests/e2e/avatar.spec.ts` (2026-12-23): the page sent five colors, one after the other, and loaded again 11 ms after the last one, before any answer. The row then had the second color, so the last three writes were not done. The spec now waits for the answer to the last write. The app has no such wait: it does not hold the page while a write has no answer | Open: the owner decides if the app or Ferrobase corrects it |
@@ -3422,7 +3603,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Help: how the server sends mail, in `first-run-setup.md`, and whether an invite mail has the logo, in `organization-branding.md` | The lane that makes the mail settings |
 | Help: a screen that installs, upgrades or removes a package, in `installing-packages.md`. Today there is only the command | The lane that makes that screen |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
-| **Settings → Storage** loads all users and shows a row for each one, with no pages. Above 10,000 users the server refuses the query, and the list shows only an error. Owed: the server sorts and pages the list | Lane 1f, in its third part, before the lane ends |
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
 | The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |

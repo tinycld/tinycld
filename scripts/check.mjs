@@ -21,6 +21,7 @@ import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
 import { buildApp, MAPS_DIR } from './build-warnings.mjs'
 import { runSteps, typesWithLinks } from './check-run.mjs'
 import { holdOf } from './clone-lock.mjs'
+import { copyPdfAssets } from './copy-pdf-assets.mjs'
 import { featureNames } from './core-isolation.mjs'
 import { fixtureNames, withFixtures } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
@@ -185,6 +186,11 @@ function isolation() {
     return run(process.execPath, ['scripts/core-isolation.mjs'])
 }
 
+function pdfAssets() {
+    copyPdfAssets()
+    return { status: 'ok' }
+}
+
 let isBuilt = false
 
 function build() {
@@ -237,6 +243,7 @@ const steps = [
     ['ferrobase ota patch --check', () => ferrobase('ota', 'patch', '--check')],
     ['ferrobase migrate check', () => ferrobase('migrate', 'check')],
     ['page of the native editor', () => buildEditorPage(CORE_PAGE).then(() => ({ status: 'ok' }))],
+    ['files of the PDF viewer', pdfAssets],
     ['tsc --noEmit', () => bin('tsc', ['--noEmit'])],
     ['tsc of the features', featureTypes],
     ['biome check', biome],

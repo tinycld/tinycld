@@ -12,6 +12,7 @@ import { setImmediate } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
 import { buildApp, MAPS_DIR } from './build-warnings.mjs'
+import { copyPdfAssets } from './copy-pdf-assets.mjs'
 import { devProblem, holdFixtures, linkedFixtures, needsFixtures } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { startProjects } from './type-files.mjs'
@@ -80,6 +81,7 @@ function writeTypes() {
 
 async function build(project, hasFixtures) {
     await buildEditorPage(CORE_PAGE)
+    copyPdfAssets()
     if (!writeTypes()) return false
     const { status, output } = buildApp(APP_DIR, { ...BUILDS[project], hasFixtures })
     if (status === 'failed') console.error(output)
