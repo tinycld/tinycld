@@ -65,6 +65,9 @@ test('another refusal goes to the top, and a text for a developer becomes one fo
     expect(errorsOf(new FerrobaseError('rule_denied', 'update rule of core/rules'))).toEqual([
         ['root', 'You cannot change this rule.'],
     ])
+    expect(errorsOf(new FerrobaseError('unknown_outcome', 'the write timed out'))).toEqual([
+        ['root', 'The server did not answer, so the change may or may not be saved. Try again.'],
+    ])
     expect(errorsOf(new FerrobaseError('offline', 'no socket'))).toEqual([
         ['root', "Your change wasn't saved: the server could not be reached."],
     ])

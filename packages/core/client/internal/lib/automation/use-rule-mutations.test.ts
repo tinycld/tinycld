@@ -63,20 +63,47 @@ const savedNames = async () => (await savedRules()).map(({ name }) => name)
 
 const render = () => renderLiveHook(() => ({ ...useRuleMutations(), runs: useLastRuns() }), { db })
 
+const asNew = (draft: RuleDraft) => ({ id: newId(), isNew: true, draft })
+
 async function renderWith(...names: string[]) {
     const view = render()
     for (const name of names) {
-        await act(() => view.result.current.save.mutateAsync({ draft: draftWith(name) }))
+        await act(() => view.result.current.save.mutateAsync(asNew(draftWith(name))))
     }
     return view
 }
 
+/** Keeps the changes of the server from the rows of the page until `release`, as on a slow connection. */
+function holdChanges() {
+    const held: (() => void)[] = []
+    let isHolding = true
+    const later =
+        <A extends unknown[]>(run: (...args: A) => void) =>
+        (...args: A) => {
+            if (isHolding) held.push(() => run(...args))
+            else run(...args)
+        }
+    const { subscribe } = db.connection
+    vi.spyOn(db.connection, 'subscribe').mockImplementation((collection, query, handlers) =>
+        subscribe(collection, query, {
+            ...handlers,
+            onDelta: later(handlers.onDelta),
+            onInsert: later(handlers.onInsert),
+            onUpdate: later(handlers.onUpdate),
+        })
+    )
+    return () => {
+        isHolding = false
+        for (const run of held) run()
+    }
+}
+
+const NO_ANSWER = new FerrobaseError('unknown_outcome', 'the write may or may not be stored')
+
 describe('save', () => {
     test('a new rule is on, belongs to the user and comes last of its scope', async () => {
         const { result } = await renderWith('One', 'Two')
-        await act(() =>
-            result.current.save.mutateAsync({ draft: draftWith('Org', { scope: 'org' }) })
-        )
+        await act(() => result.current.save.mutateAsync(asNew(draftWith('Org', { scope: 'org' }))))
         expect(await savedRules()).toMatchObject([
             { name: 'One', position: 0, enabled: true, owner: db.userId },
             { name: 'Two', position: 1 },
@@ -99,13 +126,64 @@ describe('save', () => {
         const onSaveError = vi.fn()
         const { result } = renderLiveHook(() => useRuleMutations({ onSaveError }), { db })
         const action = { uid: 'a', ref: 'core:post-webhook', params: { url: 'no address' } }
-        const sent = { draft: draftWith('Hook', { actions: [action] }) }
+        const sent = asNew(draftWith('Hook', { actions: [action] }))
         await act(() => result.current.save.mutateAsync(sent).catch(() => {}))
         const [error, given] = onSaveError.mock.calls[0] ?? []
         expect(error).toMatchObject({ code: 'rejected', field: 'actions.0.params.url' })
         expect(given).toBe(sent)
         expect(notices).toEqual([])
         expect(await savedNames()).toEqual([])
+    })
+})
+
+describe('a second save of a new rule after a lost answer', () => {
+    const uid = newId()
+    const hook = (name: string, secret: string) =>
+        draftWith(name, {
+            actions: [
+                { uid, ref: 'core:post-webhook', params: { url: 'https://example.com', secret } },
+            ],
+        })
+
+    // The slow connection: the server refuses the id of the second save before the page has the row of the first one
+    test.each([
+        { isSlow: false, isStored: true },
+        { isSlow: true, isStored: true },
+        { isSlow: false, isStored: false },
+    ])('gives one rule with the newest text: %o', async ({ isSlow, isStored }) => {
+        const release = isSlow ? holdChanges() : () => {}
+        const { result, until } = render()
+        const id = newId()
+        const save = (draft: RuleDraft) =>
+            result.current.save.mutateAsync({ id, isNew: true, draft })
+        const { write } = db.connection
+        const writes = vi.spyOn(db.connection, 'write')
+        writes.mockImplementationOnce(async (...args) => {
+            if (isStored) await write(...args)
+            throw NO_ANSWER
+        })
+        await act(() => expect(save(hook('First', 'one'))).rejects.toBe(NO_ANSWER))
+        expect(notices).toMatchObject([
+            {
+                body: 'The server did not answer, so the change may or may not be saved. Try again.',
+            },
+        ])
+        expect(await savedNames()).toEqual(isStored ? ['First'] : [])
+
+        const second = save(hook('Newest', 'two'))
+        if (isSlow) {
+            // The insert, which the server refuses
+            await vi.waitFor(() => expect(writes).toHaveBeenCalledTimes(2))
+            await expect(writes.mock.results[1]?.value).rejects.toMatchObject({ code: 'conflict' })
+            release()
+        }
+        await act(() => second)
+        expect(await savedRules()).toMatchObject([
+            { id, name: 'Newest', enabled: true, position: 0, owner: db.userId },
+        ])
+        // The server puts the secret of the last write in place of the one before
+        expect(JSON.stringify(writes.mock.calls.at(-1))).toContain('"secret":"two"')
+        await until(({ save: { isPending } }) => expect(isPending).toBe(false))
     })
 })
 

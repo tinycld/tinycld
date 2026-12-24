@@ -102,7 +102,7 @@ export function RuleBuilderForm(props: RuleBuilderFormProps) {
                         onValueChange={form.check}
                         testID="rule-name"
                     />
-                    <ScopeField isVisible={isNew} form={form} />
+                    <ScopeField isVisible={session.canChangeScope} form={form} />
                 </View>
                 <TriggerCard
                     form={form}

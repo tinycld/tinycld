@@ -24,6 +24,8 @@ A rule waits for something that happens, and then does work for you. Each rule h
 
 If you pick another trigger, the conditions and the actions go away, because they belong to the fields of the trigger. After the first save, you cannot change the trigger. Make a new rule.
 
+**If the server does not answer,** the rule may or may not be saved. Your text stays, so choose **Save** again. You get one rule, with your newest text. You cannot change whose rule it is any more: cancel, and look in the list first.
+
 **Match all or any.** With **all**, each condition must match. With **any**, one is enough. **Add OR group** makes a second set of conditions.
 
 **Fields in a text.** The `{ }` button in a text of an action puts a field there, such as `{{ name }}`. When the rule runs, the value of the item takes its place.

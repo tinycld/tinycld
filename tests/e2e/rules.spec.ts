@@ -334,6 +334,53 @@ test.describe('Rules', () => {
         await expect(param(page, 'title')).toHaveValue('Hello')
     })
 
+    for (const { lost, isStored } of [
+        { lost: 'answer', isStored: true },
+        { lost: 'save', isStored: false },
+    ]) {
+        test(`a second save after a lost ${lost} makes one rule, with the newest text`, async ({
+            page,
+        }) => {
+            const writes = await holdWrites(page)
+            await openRulesAsOwner(page)
+            await newRule(page)
+            const first = `Lost ${lost}, first text`
+            const newest = `Lost ${lost}, newest text`
+            await nameInput(page).fill(first)
+            await pickTrigger(page, 'core:manual')
+            await addAction(page, 'core:post-webhook')
+            await param(page, 'url').fill('https://example.com/hook')
+            const secret = page.getByTestId('rule-param-secret').locator('input')
+            await secret.fill('the-first-secret')
+
+            writes.start()
+            await save(page).click()
+            if (isStored) await writes.loseAnswer()
+            else await writes.loseWrite()
+            // Soft: a wrong text must not hide a second rule
+            await expect
+                .soft(builder(page))
+                .toContainText(
+                    'The server did not answer, so the change may or may not be saved. Try again.'
+                )
+            await expect.soft(builder(page)).not.toContainText('timed out')
+            // The rule can be on the server already, and there it keeps its scope
+            await expect.soft(page.getByTestId('rule-scope-org')).toHaveCount(0)
+            writes.stop()
+
+            await nameInput(page).fill(newest)
+            await secret.fill('the-newest-secret')
+            await saveRule(page)
+            await expect(row(page, newest)).toHaveCount(1)
+            await expect(row(page, first)).toHaveCount(0)
+            await chooseInMenu(page, newest, 'Edit')
+            await expect(secret).toHaveAttribute(
+                'placeholder',
+                'Saved. Enter a new one to replace it.'
+            )
+        })
+    }
+
     test('a move during a save asks, and a refusal finds the text', async ({ page }) => {
         const writes = await holdWrites(page)
         await openRulesAsOwner(page)
