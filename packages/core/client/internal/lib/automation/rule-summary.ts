@@ -1,6 +1,7 @@
 // What the list says about a rule. Pure functions.
 
 import { actionsOf, type Rule } from '@tinycld/core/client/internal/lib/automation/draft'
+import type { PackageGate } from '@tinycld/core/client/internal/lib/closed-packages'
 import type { CatalogResponse } from '@tinycld/core/shared/internal/lib/automation/api'
 import { parseRefSafe } from '@tinycld/core/shared/internal/lib/automation/helpers'
 
@@ -12,12 +13,45 @@ function countConditions(stored: unknown): number {
     return groups.reduce((sum, group) => sum + (group.conditions?.length ?? 0), 0)
 }
 
+type References = Pick<Rule, 'trigger_ref' | 'actions'>
+
+const refsOf = ({ trigger_ref, actions }: References): string[] => [
+    trigger_ref,
+    ...actionsOf(actions).map(({ ref }) => ref),
+]
+
 /** The name of a package that the rule needs and the server does not have, or null. */
-export function needsPackage(rule: Parts, { triggers, actions }: CatalogResponse): string | null {
+export function needsPackage(
+    rule: References,
+    { triggers, actions }: CatalogResponse
+): string | null {
     const known = new Set([...triggers, ...actions].map(({ ref }) => ref))
-    const refs = [rule.trigger_ref, ...actionsOf(rule.actions).map(({ ref }) => ref)]
-    const missing = refs.find(ref => !known.has(ref))
+    const missing = refsOf(rule).find(ref => !known.has(ref))
     return missing === undefined ? null : parseRefSafe(missing).pkg || null
+}
+
+function closedCause(gates: ReadonlySet<PackageGate>): string | null {
+    // `loading` gives no text: the app does not know then if the package is closed
+    const isTurnedOff = gates.has('hidden')
+    if (!gates.has('terms')) return isTurnedOff ? 'An app of this rule is turned off.' : null
+    return isTurnedOff
+        ? 'An app of this rule is turned off, and the terms of another one are not accepted.'
+        : 'The terms of an app of this rule are not accepted.'
+}
+
+/**
+ * What the list says about a rule that uses a closed package, or null. It does not say that the rule runs: the server also
+ * refuses a rule because of its person. A rule that is off, or that needs a package that the server does not have, gets no
+ * text, because something else stops it or a part of it.
+ */
+export function closedAppText(
+    rule: References & Pick<Rule, 'enabled'>,
+    catalog: CatalogResponse,
+    gateOf: (name: string) => PackageGate
+): string | null {
+    if (!rule.enabled || needsPackage(rule, catalog) !== null) return null
+    const cause = closedCause(new Set(refsOf(rule).map(ref => gateOf(parseRefSafe(ref).pkg))))
+    return cause === null ? null : `${cause} This does not stop the rule.`
 }
 
 interface RuleOwner {
