@@ -4,7 +4,7 @@ The times of the Go code and of the TypeScript code.
 
 ## Result of the TypeScript code at `6fcd7676`
 
-The run was on 2026-12-24, at a load of 8 to 14 on 14 cores. Emulators of phones used some of the cores. The code was that of `v1` at `cfb1afde`, before the shorter events and the bound of a large write. These two change the work of a write of many records, and each case here writes one record, so the numbers were not measured again. The two forms are in turns. "New runtime" and "kept runtime" are explained in the next part.
+The run was on 2026-12-24, at a load of 8 to 14 on 14 cores. Emulators of phones used some of the cores. The code was that of `v1` at `cfb1afde`, before the shorter events and the bound of a large write. The numbers were not measured again: by reading, these two change almost nothing for a write of one record, as in each case here. The two forms are in turns. "New runtime" and "kept runtime" are explained in the next part.
 
 | Target | New runtime | 3 kept runtimes |
 |---|---|---|
