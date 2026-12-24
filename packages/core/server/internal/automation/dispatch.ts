@@ -64,6 +64,7 @@ import {
 } from '@tinycld/core/server/internal/automation/runs'
 import { mayRead } from '@tinycld/core/server/internal/automation/too-large'
 import { withinTime } from '@tinycld/core/server/internal/time-limit'
+import { LARGEST_SIZE } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 
 const MAX_CHANGES = 50
 export const DISPATCH_ATTEMPTS = 5
@@ -100,16 +101,19 @@ const OWNERS_KEY = 'owners-are-known'
 /** Its answer is the key in `kv` where the last try writes at which rule it is. */
 const TRIED_KEY = 'rule-of-last-try'
 const GIVE_UP_KEY = 'give-up-the-event'
+/** With its answer, the attempt ended with an error that this code saw, such as that of a slow write. */
+const errorKey = (attempt: number) => `error-of-attempt-${attempt}`
 /** The longest that `kv` keeps a value: the server can be off for days before the next attempt. */
 const TRIED_TTL = 30 * 24 * 60 * 60 * 1000
 
-/** Only in `evaluates` can the rule be what ended the try. After `done`, the rule has no run for the event. */
+/** Only in `evaluates` can the rule or its record be what ended the try. After `done`, the rule has no run for the event. */
 interface Tried {
     ruleId: string
     step: 'evaluates' | 'reads' | 'writes' | 'done'
 }
 
 interface Part {
+    /** The name of a rule is empty when no `onRun` gets it. */
     runs: { rule: Pick<Rule, 'id' | 'name'>; run: Evaluated }[]
     /** The place where a next job goes on, when rules remain. */
     handOverAfter?: Place
@@ -124,10 +128,25 @@ interface Part {
 const roomOf = ({ room = MAX_RUNS }: EventChange, attempt: number) =>
     Math.max(1, Math.floor(room / 4 ** (attempt - 1)))
 
-/** The room of the next job: larger again when a write of that size has time, from the time of the runs of this one. */
-function nextRoom(room: number, runs: number, ms: number) {
+/**
+ * The smallest number of rules with which the server ended an attempt before this code saw an error. The memory or the
+ * time of the evaluation can be the cause, and the time of a write says nothing about them.
+ */
+async function tooManyOf(change: EventChange, attempt: number, db: Db) {
+    for (let earlier = attempt - 1; earlier >= 1; earlier--) {
+        if ((await storedAnswer(db, errorKey(earlier))) === null) return roomOf(change, earlier)
+    }
+    return change.tooMany
+}
+
+/**
+ * The room of the next job: larger again when a write of that size has time, from the time of the runs of this one. But
+ * never again `tooMany`: else each next job would fail one time first.
+ */
+function nextRoom(room: number, runs: number, ms: number, tooMany = Number.POSITIVE_INFINITY) {
     const larger = Math.min(MAX_RUNS, room * 4)
-    return runs > 0 && (ms / runs) * larger <= WRITE_TIME ? larger : room
+    const hasTime = runs > 0 && (ms / runs) * larger <= WRITE_TIME
+    return hasTime && larger < tooMany ? larger : room
 }
 
 /** What the conditions of the person of the group used in an earlier job. */
@@ -144,7 +163,7 @@ async function noteOf(db: Db, { kv }: EngineServer) {
 
 /** Reads the full rule and evaluates it. Null when it has no run for the event. */
 async function evaluateHead(
-    { id }: RuleHead,
+    { id, size }: RuleHead,
     subject: Subject,
     db: Db,
     server: EngineServer,
@@ -154,13 +173,17 @@ async function evaluateHead(
     // A person can change it after the job read the list
     if (!rule?.enabled || rule.trigger_ref !== subject.trigger.ref) return null
     const run = await evaluate(rule, subject, db, server, sharedTime)
-    // Not the full rule: the memory of the job is not enough for all of them
-    const { name, stop_processing } = rule
-    return run && { rule: { id, name }, run, isStop: run.plan !== null && !!stop_processing }
+    if (run === null) return null
+    // The job keeps this for each run until its transaction. So the name, which can be long, is there only for `onRun`,
+    // and it counts also with no plan
+    const { entry, trigger } = subject.trigger
+    const name = entry.triggerParts.get(trigger.id)?.onRun === undefined ? '' : rule.name
+    const cost = run.plan === null ? 2 * name.length : (size ?? 0)
+    return { rule: { id, name }, run, cost, isStop: run.plan !== null && !!rule.stop_processing }
 }
 
 /**
- * Evaluates the groups until the job has no more time, the transaction has no more room, or the plans take too much
+ * Evaluates the groups until the job has no more time, the transaction has no more room, or the runs take too much
  * memory.
  */
 async function evaluatePart(
@@ -175,7 +198,7 @@ async function evaluatePart(
     const runs: Part['runs'] = []
     const note = attempt === LAST_TRY ? await noteOf(db, server) : undefined
     let last: Place | undefined
-    let plansCost = 0
+    let keptCost = 0
     for (const { place, rules } of groups) {
         const isFull = runs.length + rules.length > room
         // The first group always runs, so the jobs come to an end
@@ -189,7 +212,7 @@ async function evaluatePart(
         last = place
         let isStopped = false
         // The rules of a person share a time and a stop, and their actions go in one order. So the first attempt cuts
-        // them only when their plans are large (`RULES_OF_PERSON`), and a cut gives all three to the next job.
+        // them only when their runs are large (`RULES_OF_PERSON`), and a cut gives all three to the next job.
         const taken = rules.slice(0, room)
         for (const [index, head] of taken.entries()) {
             const { id: ruleId } = head
@@ -200,8 +223,9 @@ async function evaluatePart(
             }
             await note?.({ ruleId, step: 'evaluates' })
             const isReadable = await mayRead(db, head, server).catch(onError)
-            const cost = isReadable ? (head.size ?? 0) : 0
-            if (plansCost > 0 && plansCost + cost > PLANS_COST) {
+            // The most that its run can take
+            const most = isReadable ? (head.size ?? 0) : 0
+            if (keptCost > 0 && keptCost + most > PLANS_COST) {
                 const previous = taken[index - 1]
                 if (previous === undefined) return { runs, handOverAfter: before }
                 return { runs, handOverAfter: placeInGroup(place, previous), usedTime: spent.ms }
@@ -213,9 +237,9 @@ async function evaluatePart(
             // One more time: with the step before it, the rule would have the fault of a slow server
             await note?.(tried).catch(() => note(tried))
             if (found === null) continue
-            const { rule, run, isStop } = found
+            const { rule, run, cost, isStop } = found
             runs.push({ rule, run })
-            if (run.plan !== null) plansCost += cost
+            keptCost += cost
             if (!isStop) continue
             if (!isPersonal) return { runs }
             // One event can belong to many users, and nobody stops the rules of another one
@@ -272,10 +296,10 @@ async function subjectOf(
 
 /** What a next job gets, and the runs whose actions start now. */
 function nextOf(
-    { cut: before, room: _room, after: _after, ...event }: EventChange,
+    { cut: before, room: _room, tooMany: _tooMany, after: _after, ...event }: EventChange,
     { handOverAfter, usedTime }: Omit<Part, 'runs'>,
     runIds: readonly string[],
-    room: number
+    { room = MAX_RUNS, tooMany }: Pick<EventChange, 'room' | 'tooMany'> = {}
 ) {
     const waiting = [...(before?.runIds ?? []), ...runIds]
     const isCut = usedTime !== undefined
@@ -284,7 +308,7 @@ function nextOf(
               ...event,
               after: handOverAfter,
               // The size that worked, so that the next job does not fail first
-              ...(room < MAX_RUNS && { room }),
+              ...(room < MAX_RUNS && { room, tooMany }),
               ...(isCut && { cut: { runIds: waiting, usedTime } }),
           }
         : null
@@ -338,6 +362,7 @@ async function dispatchChange(
     // Also with no rule left, the runs that wait must start
     if (runs.length === 0 && handOverAfter === undefined && change.cut === undefined) return
 
+    const tooMany = await tooManyOf(change, attempt, db)
     let isWritten = false
     // The key is of this job: when it runs again, the transaction does not run a second time. The next job is in it too,
     // so also an attempt that is slower or faster makes no run two times, and leaves no group out.
@@ -356,8 +381,9 @@ async function dispatchChange(
             if (run.plan !== null) runIds.push(row.id)
             await countFailedEvaluation(tx, rule.id, run, server)
         }
-        const room = nextRoom(roomOf(change, attempt), runs.length, Date.now() - start)
-        await goOn(nextOf(change, part, runIds, room), payload, server)
+        const ms = Date.now() - start
+        const room = nextRoom(roomOf(change, attempt), runs.length, ms, tooMany)
+        await goOn(nextOf(change, part, runIds, { room, tooMany }), payload, server)
         isWritten = true
     }
     await db.transaction(write, { key: runsKey(index) })
@@ -409,8 +435,13 @@ async function giveUpRule(
     }
     if (tried?.step === 'done') return { next }
     const owner = place.scope === 'personal' ? place.owner : null
-    const error = tried?.step === 'evaluates' ? 'rule' : 'server'
-    return { next, failed: { ruleId: rule.id, owner, error } }
+    return { next, failed: { ruleId: rule.id, owner, error: errorOf(rule, tried) } }
+}
+
+/** A rule that is not larger than a save permits cannot end an evaluation alone, so what it got did that. */
+function errorOf({ size }: RuleHead, tried: Tried | null): FailedEventPayload['error'] {
+    if (tried?.step !== 'evaluates') return 'server'
+    return size !== null && size <= LARGEST_SIZE ? 'record' : 'rule'
 }
 
 /**
@@ -442,7 +473,7 @@ async function giveUp(
             await enqueueChanges([change], payload, server.jobs)
             return
         }
-        await goOn(nextOf(change, next, [], MAX_RUNS), payload, server)
+        await goOn(nextOf(change, next, []), payload, server)
         if (failed === undefined) return
         const ofRule: FailedEventPayload = {
             ...failed,
@@ -482,7 +513,7 @@ async function giveUpEvents(
     }
     const write = async () => {
         for (const change of changes) {
-            await goOn(nextOf(change, {}, [], MAX_RUNS), payload, server)
+            await goOn(nextOf(change, {}, []), payload, server)
         }
         await server.jobs.enqueue(BROKEN_TRIGGER_JOB, broken)
         const second: DispatchPayload = { ...payload, isSecond: true }
@@ -658,6 +689,9 @@ export async function dispatch(
                 waitingRuns: changes.flatMap(({ cut }) => cut?.runIds ?? []),
                 ...kindOfError(error),
             })
+        } else {
+            // Without it, the next jobs only stay smaller (`tooManyOf`)
+            await storeAnswer(db, errorKey(attempt), true).catch(() => {})
         }
         throw error
     }

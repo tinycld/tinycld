@@ -157,8 +157,8 @@ async function make(client: SignedInClient, values: Row = {}) {
     return row.id
 }
 
-/** At each of the three limits at one time. */
-function largestActions() {
+/** With these other values of the rule, at each of the three limits at one time. */
+function largestActions(others: Row = {}) {
     const { actions: count, values, characters } = RULE_LIMITS
     const actions = Array.from({ length: count }, (_, index) => ({
         uid: `${index}`,
@@ -167,11 +167,11 @@ function largestActions() {
     }))
     const partsOf = (rule: ReturnType<typeof ruleWith>) =>
         [rule.trigger_config, rule.conditions, rule.actions] as const
-    let left = values - countOf(...partsOf(ruleWith('', { actions }))).values
+    let left = values - countOf(...partsOf(ruleWith('', { ...others, actions }))).values
     for (const param of PARAMS) {
         for (const { params } of actions) if (left-- > 0) params[param] = ''
     }
-    const full = ruleWith('', { actions })
+    const full = ruleWith('', { ...others, actions })
     const length = JSON.stringify([full.name, ...partsOf(full)]).length
     const [first] = actions
     if (first) first.params.p0 = 'x'.repeat(characters - length)
@@ -220,6 +220,37 @@ describe('the largest rule', () => {
         })
         expect((await ruleOf(id)).size).toBeLessThan(size as number)
     })
+
+    test.each([
+        ['an event', { trigger_ref: 'gadgets:label-added' }],
+        ['a schedule', { trigger_ref: 'core:schedule', trigger_config: { cron: '0 0 1 1 *' } }],
+    ])(
+        'runs all its actions for %s',
+        async (what, trigger) => {
+            const member = await clients.signIn('member')
+            const values = { ...PERSONAL, ...trigger }
+            const actions = largestActions(values)
+            expect(problemOfSize(ruleWith('', { ...values, actions }))).toBeNull()
+            const id = await make(member, { ...values, actions })
+            if (what === 'an event') {
+                await probe({ op: 'label', value: member.id })
+            } else {
+                await probe({ op: 'on', id })
+                await probe({ op: 'enqueue', key: 'automation-schedules', value: {} })
+            }
+            await settleJobs(server, { rounds: 400 })
+            const [run, ...more] = await find('core/rule_runs', { rule: { _eq: id } })
+            expect(more).toEqual([])
+            expect(run).toMatchObject({
+                matched: true,
+                error: null,
+                finished_at: expect.any(Number),
+            })
+            const { results } = run as { results: { status: string }[] }
+            expect(results.map(({ status }) => status)).toEqual(actions.map(() => 'ok'))
+        },
+        120_000
+    )
 
     test('goes off after its owner is deleted', async () => {
         const leaver = await clients.signIn('admin')

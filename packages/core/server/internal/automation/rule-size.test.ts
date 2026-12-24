@@ -29,7 +29,7 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
-import { LARGEST_SIZE } from '@tinycld/core/shared/internal/lib/automation/rule-size'
+import { LARGEST_SIZE, sizeOfRule } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // No client reads the runs of another person, and no package can import the engine. So the server code of core in the copy
@@ -44,7 +44,10 @@ const outcomeOf = read => read.then(answer => (answer === null ? 'nothing' : 'a 
 provideAutomation(
     'gadgets',
     {
-        triggers: [{ id: 'label-added', label: 'Added', collection: 'core/labels', on: 'create', fields: FIELDS }],
+        triggers: [
+            { id: 'label-added', label: 'Added', collection: 'core/labels', on: 'create', fields: FIELDS },
+            { id: 'label-told', label: 'Told', collection: 'core/labels', on: 'create', fields: FIELDS },
+        ],
         actions: [
             { id: 'note', label: 'Note', kind: 'native' },
             { id: 'read-late', label: 'Read', kind: 'native' },
@@ -69,6 +72,16 @@ provideAutomation(
                     return (await kv.get('owners')) ?? []
                 },
                 files: async () => [{ field: 'f', name: 'n', fileId: 'x' }],
+            },
+            // The one with \`onRun\`
+            'label-told': {
+                owners: async () => (await kv.get('owners')) ?? [],
+                wantsRule: (_config, { name }) => {
+                    const kept = []
+                    while (name === 'fills the memory') kept.push(new Array(100_000).fill(kept.length))
+                    return true
+                },
+                onRun: ({ rule }) => kv.set('told:' + rule.id, rule.name.length),
             },
         },
         actions: {
@@ -295,10 +308,10 @@ async function makeMany(client: SignedInClient, count: number, values: object) {
 
 const belongsTo = (...people: { id: string }[]) =>
     probe({ op: 'set', key: 'owners', value: people.map(({ id }) => id) })
-const addLabel = () =>
+const addLabel = (name = 'x') =>
     insert(boss, 'core/labels', {
         id: newId(),
-        name: 'x',
+        name,
         color: 'red',
         // Each person can read it
         scope: 'shared',
@@ -362,6 +375,26 @@ describe('large rules of a member do not stop the rules of another person', () =
         for (const id of [...large, mine]) expect(await runsOf(id)).toHaveLength(1)
     }, 120_000)
 
+    // A run with no match has no plan. Its name takes two bytes for each character
+    test.each([
+        ['nobody gets their names', 'gadgets:label-added', null],
+        ['a package gets their names', 'gadgets:label-told', 60_000],
+    ])(
+        'for an event, when they do not match and %s',
+        async (_what, trigger_ref, told) => {
+            const mine = await make(other, { trigger_ref })
+            const values = { trigger_ref, conditions: NEVER, name: '漢'.repeat(60_000) }
+            const large = await makeMany(member, 100, values)
+            await addLabel()
+            await settleJobs(server)
+            for (const id of [...large, mine]) expect(await runsOf(id)).toHaveLength(1)
+            for (const id of large) {
+                expect(await probe({ op: 'get', key: `told:${id}` })).toBe(told)
+            }
+        },
+        120_000
+    )
+
     test.each(LARGE)('for a schedule, also in the next minutes: $what', async ({ values }) => {
         const mine = await make(other, DAILY)
         const large = await makeMany(member, 100, { ...DAILY, ...values, conditions: ALWAYS })
@@ -386,9 +419,25 @@ describe('large rules of a member do not stop the rules of another person', () =
     }, 120_000)
 })
 
-test('each rule that a save takes can run', () => {
+// `largest-rule.test.ts` runs a rule at this bound
+test('the engine takes a larger rule than a save', () => {
     expect(LARGEST_SIZE).toBeLessThan(RULE_COST)
 })
+
+test('20 records that fill the memory do not turn off a rule that a save takes', async () => {
+    const id = await make(member, { trigger_ref: 'gadgets:label-told' })
+    for (let record = 0; record < 20; record++) await addLabel('fills the memory')
+    await settleJobs(server, { expected: 'out_of_memory', rounds: 400 })
+    const error =
+        'The server could not run this rule for this item. The item can be too large. This does not count as a failure of the rule.'
+    const refused = { matched: 0, error }
+    expect(await runsOf(id)).toMatchObject(Array.from({ length: 20 }, () => refused))
+    const rule = { enabled: true, failed_runs: 0 }
+    expect(await find('core/rules', { id: { _eq: id } })).toMatchObject([rule])
+    await addLabel()
+    await settleJobs(server)
+    expect((await runsOf(id)).filter(({ matched }) => matched === 1)).toHaveLength(1)
+}, 120_000)
 
 test('an answer of `owners` that is no person takes the event from nobody', async () => {
     const mine = await make(other)
@@ -444,9 +493,12 @@ describe('a rule that is too large to run', () => {
         await expectOff(large)
     })
 
-    test('goes off alone when nobody knows its size', async () => {
+    test.each([
+        ['nobody knows its size', null],
+        ['its size is one byte over the bound', RULE_COST + 1],
+    ])('goes off alone when %s', async (_what, size) => {
         const mine = await make(other)
-        const id = await makeTooLarge(member, {}, { size: null })
+        const id = await makeTooLarge(member, {}, { size })
         await addLabel()
         await settleJobs(server)
         expect(await runsOf(mine)).toHaveLength(1)
@@ -560,19 +612,30 @@ describe('a rule that is too large to run', () => {
 })
 
 /** Past the save. A character that is not Latin makes each character of the text take two bytes in memory. */
-describe('three rules with 900,000 characters each do not stop the rule of another person', () => {
+describe('rules with 900,000 characters each do not stop the rule of another person', () => {
     const text = `漢${'x'.repeat(900_000)}`
     const largeActions = [{ uid: 'a', ref: 'core:notify', params: { title: 'x', body: text } }]
-    const makeThree = async (values: object = {}) => {
-        const ids = await makeMany(member, 3, values)
+    const makeLarge = async (count: number, size: number | null, values: object) => {
+        const ids = await makeMany(member, count, values)
         withDatabase(database => {
-            const set = database.prepare(
-                'UPDATE core_rules SET actions = ?, size = NULL WHERE id = ?'
-            )
-            for (const id of ids) set.run(JSON.stringify(largeActions), id)
+            const set = database.prepare('UPDATE core_rules SET actions = ?, size = ? WHERE id = ?')
+            for (const id of ids) set.run(JSON.stringify(largeActions), size, id)
         })
         return ids
     }
+    const makeThree = (values: object = {}) => makeLarge(3, null, values)
+
+    // Each one can run alone. The plans of all of them do not fit in the memory of one job
+    test('for an event, when the server knows their size and there are twelve', async () => {
+        await probe({ op: 'set', key: 'no-steps', value: true })
+        const mine = await make(other)
+        const size = sizeOfRule({ name: 'a rule', conditions: ALWAYS, actions: largeActions })
+        expect(size).toBeLessThan(RULE_COST)
+        const large = await makeLarge(12, size, {})
+        await addLabel()
+        await settleJobs(server)
+        for (const id of [mine, ...large]) expect(await runsOf(id)).toHaveLength(1)
+    })
 
     test('for an event', async () => {
         const mine = await make(other)

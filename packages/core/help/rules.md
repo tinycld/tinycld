@@ -92,3 +92,5 @@ The history keeps the last 200 runs of a rule.
 ## A rule that goes off by itself
 
 A rule that fails 20 times in a row goes off, and its owner gets a notification. Read the run history, correct the cause, and turn the rule on again in the list.
+
+Some errors are not the fault of the rule, and they do not count. For example, an item can be too large for the server. The run history says so, and the rule stays on.

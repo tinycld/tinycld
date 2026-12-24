@@ -398,7 +398,8 @@ yet. Each one gets the check when G10 closes.
 One job starts the rules for an event. It has five attempts, in about 150 s.
 
 - **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next
-  job does the rest, and its size grows again when the writes are fast. The
+  job does the rest, and its size grows again when the writes are fast. It stays
+  below a size with which the server ended an attempt, as for its memory. The
   rules and their actions keep their order.
 - **A slow record does not stop the others.** After a failure, each record of the
   job gets a job of its own. This needs one record for which `accepts` and
@@ -406,8 +407,12 @@ One job starts the rules for an event. It has five attempts, in about 150 s.
   records end. The other records of the job get one more job, one time only.
 - **The last attempt evaluates no rule.** It starts the rules that come next.
   The rule at which the attempts ended gets an error in its history:
-  - "The server could not finish this rule in time." The evaluation of the rule
-    ended the attempts. This counts as a failure of the rule.
+  - "The server could not run this rule for this item. The item can be too large.
+    This does not count as a failure of the rule." The evaluation of the rule
+    ended the attempts, and the rule is not larger than a save permits. So the
+    record is the cause, or a function of the package that got it.
+  - "The server could not finish this rule in time." The same, for a rule that is
+    larger than that. This counts as a failure of the rule.
   - "The server was too slow to run this rule. The rule did not cause this." The
     write of the run ended the attempts. This does not count.
 

@@ -110,8 +110,12 @@ export async function turnOff(
     }
     const runId = await db.transaction(
         async tx => {
-            // A person can delete it at each moment
-            if ((await headOf(tx, ruleId)) === null) return null
+            // A person can delete it, turn it off or make it smaller at each moment
+            const now = await headOfRuleOn(tx, ruleId)
+            if (now === null || !isTooLarge(now)) {
+                await kv.delete(markOf(ruleId))
+                return null
+            }
             if (!isLast) await tx.update('core/rules', ruleId, { enabled: false })
             const run = await tx.create('core/rule_runs', {
                 rule: ruleId,

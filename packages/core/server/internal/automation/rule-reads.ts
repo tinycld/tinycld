@@ -134,6 +134,9 @@ export interface DueRule extends Pick<Rule, 'id' | 'scope' | 'owner' | 'size'> {
 /**
  * The rules that are due and have an id after `after`, in the order of their ids, in parts of at most 1,000. The order is
  * not that of their times: the first ones of a time are known only after a read of all of them.
+ *
+ * A client chooses the ids, so a person can put rules first. `RULES_OF_PERSON` is for the trigger of the schedules too:
+ * so these are at most 100 personal rules of each person. An admin can put more rules of the organization first.
  */
 export async function* dueRules(
     db: AggregateDb,

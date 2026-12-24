@@ -13,10 +13,13 @@ import {
     rowsText,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import { type StepPayload, TOO_SLOW } from '@tinycld/core/server/internal/automation/runs'
+import { LARGEST_SIZE } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 const ATTEMPTS = 5
 const NOT_FINISHED = 'The server could not finish this rule in time.'
+const OF_RECORD =
+    'The server could not run this rule for this item. The item can be too large. This does not count as a failure of the rule.'
 const NOT_KNOWN = 'The server could not find out if this event is for this rule.'
 
 const ruleOf = (id: string, values: object) => ({
@@ -85,6 +88,7 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         /** The server is too busy to read a user, which is a part of each evaluation. */
         isBusy: false,
         card: { id: 'c', title: 'now' } as object | null,
+        beforeAttempt: () => {},
         /** Called before each transaction. An error in it is a stop of the server. */
         beforeTransaction: (_key: string, _attempt: number) => {},
         /** Called after each commit. An error in it is a stop of the server too. */
@@ -202,6 +206,7 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         const answers = new Map<string, unknown>()
         const refusals = new Map<string, unknown>()
         for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+            world.beforeAttempt()
             const commit = async (
                 body: (given: typeof tx) => unknown,
                 { key }: { key: string }
@@ -441,10 +446,49 @@ test('only the rule at which the tries end gets the error', async () => {
     })
     await runAll()
     expect(runs.filter(({ error }) => error !== null)).toMatchObject([
-        { rule: 'org-2', error: NOT_FINISHED },
+        { rule: 'org-2', error: OF_RECORD },
     ])
     expect(runs.map(({ rule }) => rule).sort()).toEqual(['ada-1', 'org-2', 'org-3'])
-    expect(world.rules.map(({ failed_runs }) => failed_runs)).toEqual([0, 1, 0, 0])
+    expect(world.rules.map(({ failed_runs }) => failed_runs)).toEqual([0, 0, 0, 0])
+})
+
+// The engine evaluates no rule with an unknown size, but the rule can change between two attempts
+test.each([
+    [LARGEST_SIZE, OF_RECORD, 0],
+    [LARGEST_SIZE + 1, NOT_FINISHED, 1],
+])('with the size %i, a rule that ends the tries gets its error', async (size, error, count) => {
+    const { runAll, runs, world } = await start([ofOrg('org-1', { size })], { fields: hang })
+    await runAll()
+    expect(runs).toMatchObject([{ rule: 'org-1', error }])
+    expect(world.rules).toMatchObject([{ failed_runs: count }])
+})
+
+test('a rule whose size is unknown at the end of the tries has a failure', async () => {
+    const { runAll, runs, world } = await start([ofOrg('org-1', { size: 1 })], { fields: hang })
+    world.beforeTransaction = (_key, attempt) => {
+        if (attempt === ATTEMPTS) Object.assign(world.rules[0] ?? {}, { size: null })
+    }
+    await runAll()
+    expect(runs).toMatchObject([{ rule: 'org-1', error: NOT_FINISHED }])
+    expect(world.rules).toMatchObject([{ failed_runs: 1 }])
+})
+
+test('no job goes back to a number of rules with which the server ended an earlier one', async () => {
+    let inAttempt = 0
+    const { world, runAll, parted, ran } = await start(ofAda(100), {
+        // More than 30 rules in one attempt fill the memory of the server
+        fields: () => {
+            inAttempt += 1
+            return inAttempt > 30 ? hang() : []
+        },
+    })
+    vi.spyOn(Date, 'now').mockImplementation(() => 0)
+    world.beforeAttempt = () => {
+        inAttempt = 0
+    }
+    expect(await runAll()).toEqual([2, 1, 1, 1])
+    expect(parted).toEqual([25, 25, 25, 25])
+    expect(ran()).toEqual(idsOf(ofAda(100)))
 })
 
 /** The server stops at this rule in the last try, before the evaluation. */
@@ -892,7 +936,8 @@ describe('when the error cannot be written', () => {
     })
 
     test.each(['before', 'after'])('a stop %s the write gives it one time', async at => {
-        const { world, runAll, runs } = await start([ofOrg('org-1')], { fields: hang })
+        const above = ofOrg('org-1', { size: LARGEST_SIZE + 1 })
+        const { world, runAll, runs } = await start([above], { fields: hang })
         const stop = (key: string, attempt: number) => {
             if (!key.startsWith('write-the-failed-run')) return
             if (attempt < ATTEMPTS) throw new Error('a stop')
@@ -901,6 +946,7 @@ describe('when the error cannot be written', () => {
         else world.afterTransaction = stop
         await runAll()
         expect(runs).toMatchObject([{ rule: 'org-1', error: NOT_FINISHED }])
+        // One time, also with more than one attempt
         expect(world.rules).toMatchObject([{ failed_runs: 1 }])
     })
 

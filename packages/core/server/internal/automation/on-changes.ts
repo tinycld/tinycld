@@ -44,12 +44,14 @@ export interface ChangeContext {
     readonly commit?: { readonly seq: number; readonly db: Pick<Db, 'transaction'> }
 }
 
-/** What the earlier jobs did for a change. `room` and `cut` are there only with `after`. */
+/** What the earlier jobs did for a change. `room`, `tooMany` and `cut` are there only with `after`. */
 interface Progress {
     /** The last group of rules that an earlier job took for this change. This job goes on after it. */
     after?: Place
     /** The most rules that fit in one transaction, when an earlier job could not write more. */
     room?: number
+    /** With so many rules, the server ended an earlier job, as for its memory. `room` stays below it. */
+    tooMany?: number
     /** Only when `after` is inside the rules of a person. */
     cut?: {
         /** The runs that wait: the actions of a person go in the order of the rules, so one list starts them all. */
@@ -119,10 +121,10 @@ const eventRow = (id: string, values: unknown[] | null, changed: string[]): Even
 
 /** The `changes` of a next job, for events that `eventsOf` gave with the same facts. */
 export function rowsText(events: readonly EventChange[], { keys }: EventFacts): string {
-    const rows = events.map(({ id, snapshot, changed, after, room, cut }): EventRow => {
+    const rows = events.map(({ id, snapshot, changed, after, room, tooMany, cut }): EventRow => {
         const values = snapshot && keys.map(key => snapshot[key])
         if (after === undefined) return eventRow(id, values, changed)
-        return [id, values, changed, { after, room, cut }]
+        return [id, values, changed, { after, room, tooMany, cut }]
     })
     return JSON.stringify(rows)
 }

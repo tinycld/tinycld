@@ -77,7 +77,10 @@ export const RULES_OF_PERSON: Limit = {
  */
 export const RULE_COST = 2 * 1024 * 1024
 
-/** The plans that one job of an event keeps until its transaction, in the same bytes. A next job goes on after them. */
+/**
+ * The plans and the names that one job of an event keeps until its transaction, in the same bytes. A next job goes on
+ * after them.
+ */
 export const PLANS_COST = 4 * 1024 * 1024
 
 const MOST_ORG = 5_000
