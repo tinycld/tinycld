@@ -579,7 +579,7 @@ const SAMPLE_CONTEXT = { today: '2000-01-01', userId: 'user' }
 /** What a value of the field must be. Of the built-ins, a record checks only a text and a number. */
 function specOf(
     f: FormField | UnreadField,
-    def: CheckedDefinition,
+    givenOptions: ReadonlyMap<string, SelectOption[]>,
     builtins: Map<string, FormHostBuiltin>
 ): ValueSpec | null {
     if (f.kind === 'unread') return null
@@ -589,11 +589,25 @@ function specOf(
         return { kind: b.kind, label: f.label, maxLength: b.maxLength }
     }
     if (f.kind !== 'select') return f
-    // A rule can give the field other options at the time that the value is in it
-    const given = def.rules.flatMap(r =>
-        r.actions.flatMap(a => (a?.action === 'set_options' && a.field === f.key ? a.options : []))
-    )
-    return { ...f, options: [...f.options, ...given] }
+    return { ...f, options: [...f.options, ...(givenOptions.get(f.key) ?? [])] }
+}
+
+/**
+ * The options that rules give each field: a rule can give the field other options at the time that the value is in it.
+ * One pass over the rules for all fields: a pass for each field takes too long for a large definition.
+ */
+function givenOptionsOf(rules: CheckedDefinition['rules']): Map<string, SelectOption[]> {
+    const given = new Map<string, SelectOption[]>()
+    for (const rule of rules) {
+        for (const action of rule.actions) {
+            if (action?.action !== 'set_options') continue
+            const options = given.get(action.field) ?? []
+            // Not spread into push: an action can have more options than a call takes arguments
+            for (const option of action.options) options.push(option)
+            given.set(action.field, options)
+        }
+    }
+    return given
 }
 
 /**
@@ -605,7 +619,8 @@ function ownerValueIssues(
     builtins: Map<string, FormHostBuiltin>
 ): DefinitionIssue[] {
     const issues: DefinitionIssue[] = []
-    const specs = new Map(def.fields.map(f => [f.key, specOf(f, def, builtins)]))
+    const givenOptions = givenOptionsOf(def.rules)
+    const specs = new Map(def.fields.map(f => [f.key, specOf(f, givenOptions, builtins)]))
     const check = (key: string, raw: unknown, path: (string | number)[], suffix = '') => {
         const spec = specs.get(key)
         // An expression that cannot be read has its own problem
