@@ -1,6 +1,6 @@
 // The drawer of a member: what a manager does with the account of another person. `org-roles.test.ts` covers which roles the
 // server permits, `members.spec.ts` the list, and `invite-flow.spec.ts` the invites. The mail of a reset link waits for G27.
-// The access to a package waits for a fixture package: `use-package-access.test.ts` has its data.
+// The access to a package uses the fixture package `automationstub`: `use-package-access.test.ts` has the data.
 import type { Browser, Page } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
 import {
@@ -612,7 +612,7 @@ test('a refused change shows why, and the role stays', async ({ page, newMember 
     await expect(role(page, 'admin')).toBeEnabled()
 })
 
-test('the drawer shows the groups of the member, and says that no app is installed', async ({
+test('the drawer shows the groups of the member, and sets the access to an app', async ({
     page,
     newMember,
 }) => {
@@ -621,7 +621,11 @@ test('the drawer shows the groups of the member, and says that no app is install
     await login(page)
     await openMembers(page)
     const drawer = await openMember(page, account.email)
-    await expect(drawer).toContainText('No apps are installed.')
+    const level = (name: string) => page.getByTestId(`package-access-automationstub-${name}`)
+    await expect(level('default')).toHaveText('Default (Full)')
+    await expect(level('default')).toBeChecked()
+    await level('readonly').click()
+    await expect(level('readonly')).toBeChecked()
     await expect(drawer).not.toContainText('Groups')
     await page.keyboard.press('Escape')
 
@@ -637,4 +641,5 @@ test('the drawer shows the groups of the member, and says that no app is install
     await openMembers(page)
     await openMember(page, account.email)
     await expect(page.getByTestId(`member-group-${group}`)).toBeVisible()
+    await expect(level('readonly')).toBeChecked()
 })

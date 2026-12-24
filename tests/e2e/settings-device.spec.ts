@@ -1,5 +1,5 @@
 // The settings screens Appearance and Servers, and the links of About. The order of the apps has no case here: it needs
-// two packages with a place in the rail, and the fixture packages are not here yet. `package-order.test.ts` and `packages.test.ts` cover the order itself.
+// two packages with a place in the rail, and the fixture package has none (G33). `package-order.test.ts` and `packages.test.ts` cover the order itself.
 import type { Page } from '@playwright/test'
 import { withSettings } from './harness/operator-settings'
 import { expect, test } from './harness/test'

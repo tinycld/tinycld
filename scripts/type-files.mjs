@@ -10,7 +10,11 @@ const GENERATED_PROJECT = 'tsconfig.ferrobase.json'
  * but in a new clone it stops because the file is not there. So it starts from an empty one.
  */
 export function startProjects(appDir) {
-    for (const config of globSync('packages/*/tsconfig.json', { cwd: appDir })) {
+    // Not `packages/*/tsconfig.json`: `globSync` does not go through a link, and a fixture package is one
+    const configs = globSync('packages/*', { cwd: appDir })
+        .map(dir => join(dir, 'tsconfig.json'))
+        .filter(config => existsSync(join(appDir, config)))
+    for (const config of configs) {
         const file = join(appDir, dirname(config), GENERATED_PROJECT)
         const isUsed = readFileSync(join(appDir, config), 'utf8').includes(GENERATED_PROJECT)
         if (isUsed && !existsSync(file)) writeFileSync(file, '{}\n')

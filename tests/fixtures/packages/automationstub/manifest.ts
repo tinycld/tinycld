@@ -7,5 +7,11 @@ export default defineManifest({
     description: 'A package of the tests, for the automation of core',
     peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
     server: 'server/index.ts',
+    client: {
+        // `account-`: the screen is for each user
+        settings: [
+            { id: 'account-taxonomy', label: 'Gizmo labels', component: 'settings/taxonomy' },
+        ],
+    },
     secrets: { probe: { description: 'The secret of the webhook source `probe`' } },
 })

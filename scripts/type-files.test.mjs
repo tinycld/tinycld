@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+    globSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -21,7 +29,12 @@ test('a new clone of a feature gets the empty file that its project extends', t 
         mkdirSync(join(app, 'packages', file, '..'), { recursive: true })
         writeFileSync(join(app, 'packages', file), text)
     }
+    // The e2e run links the fixture packages, which are outside packages/
+    mkdirSync(join(app, 'fixtures/linked'), { recursive: true })
+    writeFileSync(join(app, 'fixtures/linked/tsconfig.json'), project)
+    symlinkSync(join(app, 'fixtures/linked'), join(app, 'packages/linked'))
     startProjects(app)
+    assert.equal(readFileSync(join(app, 'fixtures/linked/tsconfig.ferrobase.json'), 'utf8'), '{}\n')
     const made = globSync('packages/*/tsconfig.ferrobase.json', { cwd: app }).sort()
     assert.deepEqual(
         made.map(file => [file, readFileSync(join(app, file), 'utf8')]),

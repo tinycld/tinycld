@@ -1,12 +1,14 @@
 // The e2e run: one web build, then Playwright, which starts a Ferrobase test server for each worker.
 //   pnpm run e2e [files…] [--skip-build] [-- playwright args]
 import './node-version.mjs'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
 import { buildApp } from './build-warnings.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
+import { devServerOf, linkFixtures, needsFixtures, unlinkFixtures } from './link-fixtures.mjs'
+import { startProjects } from './type-files.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FERROBASE = resolve(APP_DIR, '../ferrobase/ferrobase')
@@ -22,6 +24,45 @@ if (problem) {
 const args = process.argv.slice(2)
 const playwrightArgs = args.filter(arg => arg !== '--' && arg !== SKIP_BUILD)
 
+// A signal that reaches only this process must still stop the workers and their servers: this process waits for
+// Playwright to end them. Playwright takes the second SIGINT of one Ctrl-C as the same one. Before Playwright, the handler
+// keeps this process alive until the step ends, which the same Ctrl-C stops, so that the links go away.
+let playwright
+let isStopped = false
+for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, () => {
+        isStopped = true
+        playwright?.kill(signal)
+    })
+}
+
+function writeTypes() {
+    startProjects(APP_DIR)
+    const { status, stderr, error } = spawnSync(FERROBASE, ['types', '--app', '.'], {
+        cwd: APP_DIR,
+        encoding: 'utf8',
+    })
+    if (status !== 0) throw new Error(error?.message ?? stderr)
+}
+
+if (needsFixtures(playwrightArgs)) {
+    const dev = devServerOf(APP_DIR)
+    if (dev !== undefined) {
+        console.error(
+            `The process ${dev} is \`ferrobase dev\` on this app. Stop it, or use another lane directory: the run puts packages of the tests in packages/, and the database of \`dev\` would keep them.`
+        )
+        process.exit(1)
+    }
+    // On each way out, also after an error
+    process.on('exit', () => {
+        unlinkFixtures(APP_DIR)
+        // The type files name the packages that are there
+        writeTypes()
+    })
+    linkFixtures(APP_DIR)
+    writeTypes()
+}
+
 if (!args.includes(SKIP_BUILD)) {
     await buildEditorPage(CORE_PAGE)
     const { status, output } = buildApp(APP_DIR)
@@ -31,17 +72,17 @@ if (!args.includes(SKIP_BUILD)) {
     }
 }
 
-const playwright = spawn(
-    join(APP_DIR, 'node_modules/.bin/playwright'),
-    ['test', ...playwrightArgs],
-    { cwd: APP_DIR, stdio: 'inherit', env: { ...process.env, FERROBASE_BIN: FERROBASE } }
-)
+// The handler of a signal that came during the build runs only now
+await new Promise(resolve => {
+    setImmediate(resolve)
+})
+if (isStopped) process.exit(1)
 
-// A signal that reaches only this process must still stop the workers and their servers: this process waits for
-// Playwright to end them. Playwright takes the second SIGINT of one Ctrl-C as the same one.
-for (const signal of ['SIGINT', 'SIGTERM']) {
-    process.on(signal, () => playwright.kill(signal))
-}
+playwright = spawn(join(APP_DIR, 'node_modules/.bin/playwright'), ['test', ...playwrightArgs], {
+    cwd: APP_DIR,
+    stdio: 'inherit',
+    env: { ...process.env, FERROBASE_BIN: FERROBASE },
+})
 
 playwright.on('error', error => {
     console.error(`cannot run Playwright: ${error.message}`)
