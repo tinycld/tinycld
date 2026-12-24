@@ -799,6 +799,125 @@ Also look for two faults that a test cannot show:
 | "New group", then a link of a notification that opens another page | the sheet and the keyboard close | passed with a `tinycld://` link. No notification ran | not done |
 | A drawer with a field, a question above it, then Cancel in the question | the drawer stays, and its field keeps its text | passed | not done |
 
+### The corrections of 2026-12-24, on a device
+
+**Not done.** No device ran these corrections. Do each step on iOS and on Android, but for the steps that name one. The phone is upright, unless a step says "on its side". On its side, a phone gets the layout of a tablet, and a dialog is in the center.
+
+"Trial page" is the temporary page below. Put it in `app/a/(app)/overlay-trial.tsx`, use the bundle of `ferrobase dev`, sign in, and open `tinycld://a/overlay-trial`. Delete it after the run. For step 11, the organization must have 12 groups or more.
+
+| Step | Correct result | iOS | Android |
+|---|---|---|---|
+| 1. **Settings**, **Profile**. Touch **Name**, then **Choose emoji**. Press keys of a hardware keyboard, then **Close** | the keyboard closes with the open. The name has no new letter, and the keyboard stays closed | not done | not done |
+| 2. Trial page: touch "Page field", then **Sheet**. Type a letter | the keyboard stays open, and the letter is in "Sheet field". **Most important on Android:** a late blur would close the keyboard | not done | not done |
+| 3. Trial page: touch "Page field", then **Sidebar** | the keyboard closes | not done | not done |
+| 4. Trial page: touch "Edit", write `@` and `A` | the list with "Ann" shows, the keyboard stays, and the next letter goes to the editor | not done | not done |
+| 5. Trial page: touch "Edit", type a word, then touch **Sheet**. Type a letter, close the sheet, and type again | write down where each letter goes, and if the keyboard stays. The kit takes no focus from an editor, because the editor is a web view (`docs/overlays.md`) | not done | not done |
+| 6. The same with **Drawer**, which has no field. Type a letter while it is open | write down if the letter goes to the hidden editor. This is the known limit | not done | not done |
+| 7. On its side, one time turned left and one time turned right: open the user menu of the rail. Then **Settings**, **Rules**, **New rule**, and touch the trigger | the app does not turn, the menu is beside its trigger, and a row takes the press | not done | not done |
+| 8. On its side: **Settings**, **Labels**, **New label**, type a name. Stop the server and wait for the notice of the connection. Touch the notice, then close the options | the notice is above the dialog, the options open, and "New label" is still there with its name | not done | not done |
+| 9. Trial page: open **Dialog**, touch **Message** in it. Touch the text "Trial", then **Dismiss notification**. Do the same with **Drawer** and with **Sheet** | the message is above each surface. The first touch closes nothing, the second one only the message. **On Android,** the shadow of the drawer (elevation) must not cover the message | not done | not done |
+| 10. Trial page: touch **Message** on the page. While it shows, touch a button of the page below its text | the button takes the press | not done | not done |
+| 11. On its side, trial page: **Groups**. The keyboard is open. Scroll, and touch **Add** in the last row | the search stays, the roles scroll away, two rows or more show above the keyboard, and one press on **Add** works | not done | not done |
+| 12. On its side: **Settings**, **Groups**, **New group**, touch **Description**. Then **Save** with a name, and again with the keyboard closed first | **Cancel** and **Save** are above the keyboard, the title is below the status bar, and **Save** takes one press. With the keyboard closed, the dialog is in the middle | not done | not done |
+| 13. On its side, trial page: **Dialog**, which is higher than the room. Touch "Dialog field 1", scroll, touch "Dialog field 12" | the title and **Cancel** stay on the screen with and without the keyboard, and only the fields scroll. Write down if field 12 comes above the keyboard by itself: the kit does not do it | not done | not done |
+| 14. On its side: press ⌘/ on a hardware keyboard, or open the search from a page with `HelpSearchButton`. Open the soft keyboard | the dialog stays at the top, and its list ends above the keyboard | not done | not done |
+| 15. `ferrobase dev`: sign in and wait 11 minutes. **Settings**, **Security**, **Change password**. Type a new password two times, with the focus in the second field, then touch **Change password** | the question for the proof opens, its field has the focus, and the keys go there | not done | not done |
+| 16. On its side, with the camera at the left and then at the right, trial page: **Dialog**, then **Sheet** in it | nothing in the sheet is below the camera | not done | not done |
+| 17. Trial page, upright: **Sheet**. Turn the phone to its side | the sheet has no empty strip between the rail and its content | not done | not done |
+| 18. Touch **More** in the tab bar, turn the phone to its side and back. Then the same on the trial page with **Sidebar** | the drawer is closed after the turn back | not done | not done |
+| 19. VoiceOver and TalkBack: a row of **Settings**, **Members**, and a row of a member in a group | the reader says the name one time | not done | not done |
+| 20. **Settings**, **Members**, touch a member | on iOS the content goes to about 34 pt above the lower edge, with no empty strip | not done | not done |
+| 21. Trial page: touch **Error**. Then go to **Settings** with the tab bar | the page shows its error in the place of the content. The tab bar and the rest of the app work | not done | not done |
+
+```tsx
+import { LazyEditor } from '@tinycld/core/client/components/editor/LazyEditor'
+import { GroupPicker } from '@tinycld/core/client/components/groups/GroupPicker'
+import { PackageSidebar } from '@tinycld/core/client/components/workspace/PackageSidebar'
+import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
+import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
+import { Dialog } from '@tinycld/core/client/ui/dialog'
+import { Drawer, DrawerBackdrop, DrawerContent } from '@tinycld/core/client/ui/drawer'
+import { Sheet } from '@tinycld/core/client/ui/sheet'
+import { useState } from 'react'
+import { Button, ScrollView, Text, TextInput } from 'react-native'
+
+const LINES = Array.from({ length: 12 }, (_, index) => index + 1)
+const ROLES = ['Viewer', 'Editor', 'Manager', 'Owner'].map(label => ({ value: label, label }))
+const NAMES = {
+    id: 'names',
+    char: '@',
+    allItems: [{ id: '1', label: 'Ann' }],
+    insertTemplate: '{label} ',
+    onStateChange: () => {},
+}
+
+function showMessage() {
+    useToastStore.getState().addToast({ title: 'Trial', variant: 'error', duration: 30_000 })
+}
+const showSidebar = () => useWorkspaceStore.getState().setDrawerOpen(true)
+function Broken(): null {
+    throw new Error('trial')
+}
+
+export default function OverlayTrial() {
+    const [open, setOpen] = useState<readonly string[]>([])
+    const show = (name: string) => setOpen(names => [...names, name])
+    const hide = (name: string) => () => setOpen(names => names.filter(other => other !== name))
+    const button = (name: string) => <Button key={name} title={name} onPress={() => show(name)} />
+    const props = (name: string) => ({ isOpen: open.includes(name), onClose: hide(name) })
+    const message = <Button title="Message" onPress={showMessage} />
+    const page = (
+        <ScrollView keyboardShouldPersistTaps="handled">
+            <TextInput placeholder="Page field" />
+            <LazyEditor
+                readView={<Text>Edit</Text>}
+                value=""
+                contentFormat="markdown"
+                editorOptions={{ triggers: [NAMES] }}
+                surfaceId="overlay-trial"
+                canEdit
+                onCommit={async () => {}}
+                renderEditor={({ EditorComponent }) => <EditorComponent />}
+            />
+            {['Sheet', 'Dialog', 'Drawer', 'Groups', 'Error'].map(button)}
+            {message}
+            <Button title="Sidebar" onPress={showSidebar} />
+            <Dialog {...props('Dialog')} title="Dialog" presentation="dialog">
+                <Dialog.Body>
+                    {button('Sheet')}
+                    {message}
+                    {LINES.map(line => (
+                        <TextInput key={line} placeholder={`Dialog field ${line}`} />
+                    ))}
+                </Dialog.Body>
+                <Dialog.Footer>
+                    <Dialog.CancelButton onPress={hide('Dialog')} />
+                </Dialog.Footer>
+            </Dialog>
+            <Drawer {...props('Drawer')}>
+                <DrawerBackdrop />
+                <DrawerContent>{message}</DrawerContent>
+            </Drawer>
+            <Sheet {...props('Sheet')}>
+                <TextInput autoFocus placeholder="Sheet field" />
+                {message}
+            </Sheet>
+            <Dialog {...props('Error')} title="Error" presentation="dialog">
+                <Broken />
+            </Dialog>
+            <GroupPicker
+                isVisible={open.includes('Groups')}
+                excludeIds={new Set()}
+                roles={ROLES}
+                onPick={() => {}}
+                onClose={hide('Groups')}
+            />
+        </ScrollView>
+    )
+    return <PackageSidebar sidebar={<Text>The sidebar</Text>}>{page}</PackageSidebar>
+}
+```
+
 ### The run on iOS of 2026-12-24
 
 - **Device:** simulator iPhone 17, iOS 26.5. **Commit:** `7efb72e7`. **Ferrobase commit:** `6fcd7676`. The debug binary. The overlays and the start ran with the bundle of `ferrobase dev`, and Security, the members, the groups, the labels, the profile and the hidden apps with a plain bundle.

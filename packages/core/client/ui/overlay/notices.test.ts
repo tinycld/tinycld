@@ -122,6 +122,16 @@ describe.each(['web', 'ios', 'android'] as const)('on %s', os => {
     })
 })
 
+test.each([
+    ['a popover', 'auto', false],
+    ['a tooltip, which takes no press,', 'none', true],
+] as const)('on web, with %s the presses on a card are `%s`', (_, expected, pointerTransparent) => {
+    const props = { isOpen: true, onOpenChange: () => {}, anchor: { x: 1, y: 1 } }
+    renderApp(h(Popover, { ...props, presentation: 'popover', pointerTransparent }, content))
+    const card = screen.getByTestId('toast-card')
+    expect(getComputedStyle(card).pointerEvents).toBe(expected)
+})
+
 test('on web, a press on a message closes no popover, and a press on the page does', () => {
     // In this state, a press on the notice opens no dialog above the popover
     useConnectionStateStore.setState({ state: 'offline' })

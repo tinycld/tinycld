@@ -63,6 +63,13 @@ function openDialog(props: Partial<DialogProps> = {}) {
 
 const maxHeight = () => screen.getByTestId('dialog').style.maxHeight
 
+const lift = () => {
+    const { transform } = screen.getByTestId('dialog').style
+    const [, y] = /^translateY\((.+)px\)$/.exec(transform) ?? []
+    if (y === undefined) throw new Error(`no lift in "${transform}"`)
+    return Number.parseFloat(y)
+}
+
 /** React Native Web gives the place of a view one task later. */
 async function moveKeyboard(name: string, screenY: number) {
     await act(async () => {
@@ -95,9 +102,18 @@ describe.each([
         expect(maxHeight()).toBe('170px')
     })
 
-    test('a dialog at the top ends above the keyboard', async () => {
+    test('a centered dialog rises by half of the keyboard, and comes back', async () => {
+        openDialog()
+        await moveKeyboard(shows, KEYBOARD_TOP)
+        expect(lift()).toBe(-(HOST.height - KEYBOARD_TOP) / 2)
+        await moveKeyboard(hides, HOST.height)
+        expect(lift()).toBeCloseTo(0)
+    })
+
+    test('a dialog at the top ends above the keyboard, and does not rise', async () => {
         openDialog({ placement: 'top' })
         await moveKeyboard(shows, KEYBOARD_TOP)
+        expect(lift()).toBeCloseTo(0)
         // The free part above it is 6% of the window, which is 768 px high in a unit test
         expect(Number.parseFloat(maxHeight())).toBeCloseTo(KEYBOARD_TOP - 768 * 0.06)
     })
