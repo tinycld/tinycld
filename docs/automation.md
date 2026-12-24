@@ -108,7 +108,9 @@ A personal rule fires only on events that belong to its owner. The engine
 resolves owners by, in order: a registered resolver, the trigger's declared
 `ownerField`, then auto-detection (the first of `user`/`owner`/`author`
 that is a relation to `users`). If none resolves, **personal rules never
-fire for that trigger** (org rules are unaffected).
+fire for that trigger** (org rules are unaffected). On Ferrobase, the catalog
+marks such a trigger `orgOnly`. The rule builder then hides it from a member,
+and warns an owner or admin who picks it for a personal rule.
 
 Collections without a direct user FK (e.g. mail's shared mailboxes) register
 a resolver from `Register(app)`:

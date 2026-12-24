@@ -1681,6 +1681,19 @@ The screens of a package that classifies:
 - **Show `scope="org"` only to an owner or an admin.** The server refuses each other user, and the editor then shows the refusal only after the save.
 - **A label with the same name is used again,** in the same scope and with any case. A new name of a row does not change the name of its label.
 
+The screens of a package with rules of its own:
+
+| Old | New |
+|---|---|
+| `<RulesPanel>` of `@tinycld/core/components/rules/RulesPanel` | The same component and props (`scope`, `pkgFilter`, `canEdit`), from `@tinycld/core/client/components/rules/RulesPanel`. It holds its dialogs itself |
+| `useRulesUiStore`, `openCreate(scope, nextOrder, presetPkg, preset)` | Gone. Render `<RuleBuilder isOpen onClose scope presetPkg preset />` of `@tinycld/core/client/components/rules/RuleBuilder`. With `ruleId`, it opens a rule. The save gives the position, so there is no `nextOrder` |
+| `FORM_SUBMITTED_TRIGGER` | `@tinycld/core/client/lib/automation/form-trigger` |
+| `use-labelled-records` | Gone. A live query cannot search in a text. `record-choices.ts` of core loads the records that the picker shows, and the picker searches in them |
+
+- **Give `canEdit` for `scope="org"` only to an owner or an admin.** The server refuses each other user.
+- **Mount `RulesPanel` in a screen that scrolls.** The list does not scroll by itself.
+- **A row of a `SortableList` has no hook for data.** Its copy during a drag is above the providers, so `usePackage`, a live query or a mutation hook in the row ends the app at the first drag. Call the hooks in the list, and give the row props.
+
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
 1. `entries.ts` has the list, and `checks.ts` finds what is wrong with an entry. They do not reach `ferrobase:server`, because the public file imports them. Each start of the server code fills the list again, so it is not state that a call leaves for the next one.
@@ -2402,7 +2415,8 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `useThemePreference()` | It gives `{ preference, resolved, setPreference }`, and works only below `DataProvider`. Before the sign-in, use `useResolvedTheme('system')` |
 | `NavigationThemeProvider` | It needs the prop `resolved` |
 | `SidebarSlot` | The same component with the prop `name`: see "Client slot" |
-| `FileField`, `RelationRecordPicker`, `use-labelled-records` | Not moved. Lane 1b moves them. The names of collections that they need are there: see `useCollectionByName` |
+| `FileField` | Not moved. Lane 1b moves it. The names of collections that it needs are there: see `useCollectionByName` |
+| `RelationRecordPicker` | Internal to core. It shows labels and members. For the records of a package it shows an input for the id, until core has a slot in which a package names its records (G32) |
 
 **Pictures**
 
@@ -2447,10 +2461,10 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `Image` with `fallback` on the web | Base lane, Task 20. Done: `tests/e2e/avatar.spec.ts` |
 | `AvatarStack`: the `+N` badge, the overlap and the empty list | The first lane that shows it |
 | `ResponsiveToolbar`, emoji picker, reaction chip and names of the reactors | Lane 1e |
-| `PickMenu` | Lane 1d |
+| `PickMenu` | Lane 1d. Done: `tests/e2e/rules.spec.ts`, but not for a menu that is open when its button goes off |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
-| `SortableList` in a browser: the drag, and the steps by keyboard | Lane 1g, with the fixture packages (G25). `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
+| `SortableList` in a browser: the steps by keyboard | Lane 1g, with the fixture packages (G25). The drag is in `tests/e2e/rules.spec.ts`. `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
 | The form inputs of `@tinycld/core/client/ui/form` | Lane 1b, with the e2e of the public form page, which is the first screen with all inputs. The form kit (`client/ui/forms`) has unit tests of its hooks only |
 
 ## Text editor

@@ -1,0 +1,80 @@
+---
+title: Automation rules
+summary: Automate repetitive steps when things happen
+tags: [rules, automation, workflow]
+order: 40
+---
+
+## What a rule does
+
+A rule waits for something that happens, and then does work for you. Each rule has three parts:
+
+- **When:** the trigger that starts the rule. For example, a person joins, or a schedule comes to its time.
+- **If** (optional): the conditions that the item must match.
+- **Then:** the actions, such as a notification, an email or a label.
+
+## Make a rule
+
+1. Open **Settings → Rules**.
+2. Choose **New rule**, and type a name.
+3. In **When**, pick a trigger. Some triggers need more: a form, or a schedule.
+4. In **If**, pick a field, an operator and a value. Leave it empty to match each item.
+5. In **Then**, choose **add action**, and fill in what the action needs.
+6. Choose **Save**, or press ⌘S.
+
+If you pick another trigger, the conditions and the actions go away, because they belong to the fields of the trigger. After the first save, you cannot change the trigger. Make a new rule.
+
+**Match all or any.** With **all**, each condition must match. With **any**, one is enough. **Add OR group** makes a second set of conditions.
+
+**Fields in a text.** The `{ }` button in a text of an action puts a field there, such as `{{ name }}`. When the rule runs, the value of the item takes its place.
+
+**A schedule is in UTC,** not in your local time.
+
+**The order of the rules.** The rules run from the top to the bottom. To move a rule, drag it, or use its arrows. With **Stop processing further rules**, the rules below do not run for an item that this rule matches.
+
+## What you can always use
+
+Each app that is installed can add triggers and actions. These are always there:
+
+- **A user joins:** starts when a person joins the organization. Only a rule of the organization can use it, because nobody owns a new user.
+- **A web form is sent:** starts for each answer to one form. See [Forms](help://core:forms).
+- **On a schedule:** starts at the times that you set.
+- **Run manually:** starts only when you choose **Run now**.
+- **Send me a notification:** tells the owner of the rule.
+- **Send an email:** to any address, with your own subject and text. One rule sends at most 20 emails in an hour.
+- **Post to a webhook:** sends the item to a web address. One rule sends at most 60 in an hour. See [Check a webhook of a rule](help://core:rule-webhooks).
+
+The signing secret of a webhook is not shown again after you save it. To change it, type a new one. An empty field keeps the saved one.
+
+## Your rules and the rules of the organization
+
+**My rules** has your own rules. Only you see them, and they work on what you can see. A personal rule sees only the fields that you can read.
+
+**Organization** has rules that work for everyone. Each member sees them. Only an owner or an admin can make, change or remove them.
+
+A rule of the organization acts with the access of the owner or admin who saved it last. It sees each field of the item. Its run history shows values of the items to each owner and admin, also of items that they cannot open.
+
+A guest cannot use rules.
+
+## Test a rule
+
+**Before you save:** choose **Test against recent items**, or press ⌘⏎. You see how many of the last items match. No action runs. The test shows only items that you can read.
+
+**After you save:** a rule with a schedule, or one that you run manually, has **Run now** in its menu. Its actions really run.
+
+## See what a rule did
+
+Open the menu of the rule and choose **Run history**. The newest run is at the top:
+
+- **Matched:** the conditions matched, and the actions ran.
+- **Didn't match:** the trigger started the rule, but a condition did not match. This is no error.
+- **Failed:** an action failed. The text below it says why.
+- **Running:** the run is not at its end.
+
+Below each run you see its actions. **Skipped** means that an action did not run, with the reason. **Run again** does the same run for the same item, with the rule as it is now.
+
+The history keeps the last 200 runs of a rule.
+
+## A rule that goes off by itself
+
+A rule that fails 20 times in a row goes off, and its owner gets a notification. Read the run history, correct the cause, and turn the rule on again in the list.
