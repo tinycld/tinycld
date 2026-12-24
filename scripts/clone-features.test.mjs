@@ -92,6 +92,25 @@ test('keeps an old manifest that is beside a schema', async () => {
     assert.equal(fileOf('veg', 'manifest.ts'), OLD)
 })
 
+test('builds the editor pages of the clones, after the last clone', async () => {
+    const seen = []
+    const copy = cloneWith({
+        fruit: { 'manifest.ts': PLAIN, 'schema.ts': SCHEMA },
+        veg: { 'manifest.ts': PLAIN, 'schema.ts': SCHEMA },
+    })
+    await cloneFeatures({
+        appDir,
+        read: reader([{ name: 'fruit' }, { name: 'veg' }], { fruit: 200, veg: 200 }),
+        clone: (repo, dir) => {
+            seen.push(repo)
+            copy(repo, dir)
+        },
+        buildPages: async app => void seen.push(app),
+        print: () => {},
+    })
+    assert.deepEqual(seen, ['fruit', 'veg', appDir])
+})
+
 test('does not touch a clone that is there', async () => {
     mkdirSync(join(appDir, 'packages/fruit'), { recursive: true })
     const read = reader([{ name: 'fruit' }], { fruit: 200 })
