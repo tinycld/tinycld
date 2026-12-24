@@ -1,4 +1,5 @@
 import { usePackage } from '@ferrobase/client/react'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import {
     type CloseGuard,
     RuleBuilderForm,
@@ -35,9 +36,12 @@ export interface RuleBuilderProps {
 /** The dialog that makes or changes a rule. Each open starts a new form. */
 export function RuleBuilder({ isOpen, onClose, ...props }: RuleBuilderProps) {
     // On a phone the content is still there while the sheet slides out, and an open in that time must not show its draft
-    const [session, setSession] = useState({ isOpen, count: 0 })
+    // A dialog that becomes a sheet builds its content again, and the draft would go away when a tablet turns. So the
+    // builder keeps the form in which it opened.
+    const isSheet = useBreakpoint() === 'mobile'
+    const [session, setSession] = useState({ isOpen, count: 0, isSheet })
     if (session.isOpen !== isOpen) {
-        setSession({ isOpen, count: isOpen ? session.count + 1 : session.count })
+        setSession(isOpen ? { isOpen, count: session.count + 1, isSheet } : { ...session, isOpen })
     }
     // The form asks about its changes before it lets the dialog close
     const guard = useRef<CloseGuard>(null)
@@ -50,6 +54,7 @@ export function RuleBuilder({ isOpen, onClose, ...props }: RuleBuilderProps) {
             onClose={requestClose}
             title={props.ruleId ? 'Edit rule' : 'New rule'}
             size="lg"
+            presentation={session.isSheet ? 'sheet' : 'dialog'}
             testID="rule-builder"
         >
             <BuilderContent

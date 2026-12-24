@@ -2,6 +2,7 @@ import { FormPickerRow } from '@tinycld/core/client/internal/components/rules/Fo
 import { RuleCard } from '@tinycld/core/client/internal/components/rules/RuleCard'
 import {
     OptionMenu,
+    PackageName,
     Problem,
     problemAt,
     SelectButton,
@@ -11,13 +12,13 @@ import type { RuleForm } from '@tinycld/core/client/internal/lib/automation/use-
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { FORM_SUBMITTED_TRIGGER } from '@tinycld/core/client/lib/automation/form-trigger'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { PickMenu } from '@tinycld/core/client/ui/pick-menu'
 import type {
     CatalogResponse,
     CatalogTrigger,
 } from '@tinycld/core/shared/internal/lib/automation/api'
-import { parseRefSafe } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import { useRef } from 'react'
 import { Text, type TextInputInstance, View } from 'react-native'
 
@@ -36,19 +37,26 @@ export function TriggerCard(props: TriggerCardProps) {
     const { form, catalog, trigger, isLocked, presetPkg } = props
     const { draft, errors, setTriggerConfig } = form
     const { cron = '', form: formId } = draft.triggerConfig
-    const triggers = catalog.triggers.filter(
-        ({ pkg, synthetic }) => !presetPkg || pkg === presetPkg || synthetic !== undefined
-    )
+    const { isAdmin } = useCurrentRole()
+    const isPersonal = draft.scope === 'personal'
+    const triggers = catalog.triggers
+        .filter(({ pkg, synthetic }) => !presetPkg || pkg === presetPkg || synthetic !== undefined)
+        // An admin can choose "Organization" above, and another person cannot
+        .filter(({ orgOnly }) => !orgOnly || !isPersonal || isAdmin)
     return (
         <RuleCard title="WHEN">
-            <LockedTrigger isVisible={isLocked} triggerRef={draft.trigger} trigger={trigger} />
-            <TriggerMenu
-                isVisible={!isLocked}
-                triggers={triggers}
-                trigger={trigger}
-                isInvalid={problemAt(errors, 'trigger') !== undefined}
-                onSelect={form.selectTrigger}
-            />
+            {/* One child of the card: the empty region of the notice must take no gap */}
+            <View>
+                <LockedTrigger isVisible={isLocked} triggerRef={draft.trigger} trigger={trigger} />
+                <TriggerMenu
+                    isVisible={!isLocked}
+                    triggers={triggers}
+                    trigger={trigger}
+                    isInvalid={problemAt(errors, 'trigger') !== undefined}
+                    onSelect={form.selectTrigger}
+                />
+                <OrgOnlyNotice isVisible={isPersonal && trigger?.orgOnly === true} />
+            </View>
             <Problem text={problemAt(errors, 'trigger')} />
             <Schedule
                 isVisible={trigger?.synthetic === 'schedule'}
@@ -66,6 +74,23 @@ export function TriggerCard(props: TriggerCardProps) {
     )
 }
 
+function OrgOnlyNotice({ isVisible }: { isVisible: boolean }) {
+    return (
+        <View accessibilityLiveRegion="polite">
+            <OrgOnlyText isVisible={isVisible} />
+        </View>
+    )
+}
+
+function OrgOnlyText({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <Text className="mt-2.5 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-soft-foreground">
+            A personal rule with this trigger never runs. Make it a rule of the organization.
+        </Text>
+    )
+}
+
 interface LockedTriggerProps {
     isVisible: boolean
     triggerRef: string
@@ -77,7 +102,7 @@ function LockedTrigger({ isVisible, triggerRef, trigger }: LockedTriggerProps) {
     return (
         <Text className="text-sm text-foreground">
             {trigger?.label ?? triggerRef}
-            <Text className="text-xs text-muted-foreground"> ({parseRefSafe(triggerRef).pkg})</Text>
+            <PackageName triggerOrAction={triggerRef} />
         </Text>
     )
 }

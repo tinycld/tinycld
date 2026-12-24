@@ -1,6 +1,7 @@
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import {
     OptionMenu,
+    PackageName,
     Problem,
     problemAt,
     type RemovalFocus,
@@ -45,8 +46,7 @@ interface ActionEntryProps {
 /** One action of the rule, with an input for each param. */
 export function ActionEntry(props: ActionEntryProps) {
     const { form, item, index, action, trigger, stored, moves, focus, isNew } = props
-    const { pkg, id } = parseRefSafe(item.ref)
-    const label = action?.label ?? id
+    const label = action?.label ?? parseRefSafe(item.ref).id
     const path = `actions.${index}`
     const params = (action?.params ?? []).map((param, place) => (
         <ParamRow
@@ -70,7 +70,7 @@ export function ActionEntry(props: ActionEntryProps) {
             <View className="flex-row items-center justify-between gap-2">
                 <Text className="min-w-0 shrink text-sm text-foreground">
                     {`${index + 1}. ${label}`}
-                    <Text className="text-xs text-muted-foreground"> ({pkg})</Text>
+                    <PackageName triggerOrAction={item.ref} />
                 </Text>
                 <EntryButtons form={form} uid={item.uid} name={label} moves={moves} focus={focus} />
             </View>

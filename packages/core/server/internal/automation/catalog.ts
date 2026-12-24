@@ -3,6 +3,7 @@ import {
     fieldOf,
     NAME_FIELDS,
     type NamedField,
+    ownerFieldOf,
     readableFieldOf,
     targetOf,
 } from '@tinycld/core/server/internal/automation/checks'
@@ -61,7 +62,13 @@ function catalogTrigger(entry: Entry, trigger: TriggerDef): CatalogTrigger {
     const fields = exposedFields(parts.schema, trigger).map(field =>
         catalogField(parts.schema, trigger.collection, field)
     )
-    return { ...shared, collection: trigger.collection, fields: [...fields, ...extra] }
+    const hasOwners = given?.owners !== undefined || ownerFieldOf(parts.schema, trigger)
+    return {
+        ...shared,
+        collection: trigger.collection,
+        ...(!hasOwners && { orgOnly: true }),
+        fields: [...fields, ...extra],
+    }
 }
 
 /** The type of a param. The checks of the load found its field and its target. */

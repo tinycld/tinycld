@@ -59,7 +59,7 @@ function DryRun({ request, fields, check }: DryRunProps) {
     }
     return (
         <View
-            className="gap-3 rounded-xl border border-border bg-surface-secondary p-4"
+            className="rounded-xl border border-border bg-surface-secondary p-4"
             testID="rule-dry-run"
         >
             <ShortcutButton
@@ -83,7 +83,7 @@ function DryRun({ request, fields, check }: DryRunProps) {
 function TestError({ error }: { error: Error | null }) {
     if (error === null) return null
     const text = errorToString(explained(error, DRY_RUN_REFUSALS))
-    return <Text className="text-sm text-danger">{text}</Text>
+    return <Text className="mt-3 text-sm text-danger">{text}</Text>
 }
 
 const MAX_MATCHES = 10
@@ -99,7 +99,9 @@ function TestResult({ result, fields }: TestResultProps) {
     if (result === undefined) return null
     const { total, matches } = result
     if (total === 0) {
-        return <Text className="text-sm text-foreground">There are no recent items to test.</Text>
+        return (
+            <Text className="mt-3 text-sm text-foreground">There are no recent items to test.</Text>
+        )
     }
     const shown = matches.slice(0, MAX_MATCHES).map(({ id, summary }) => {
         const values = recordValues(summary, fields).slice(0, MAX_VALUES)
@@ -111,7 +113,7 @@ function TestResult({ result, fields }: TestResultProps) {
     })
     return (
         <>
-            <Text className="text-sm text-foreground">
+            <Text className="mt-3 text-sm text-foreground">
                 {`Matched ${matches.length} of the last ${total}`}
             </Text>
             {shown}

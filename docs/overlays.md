@@ -214,7 +214,7 @@ the whole chain when chosen.
   and closes on ArrowLeft and Escape. One level only.
 - `Menu.Custom` holds a non-row child (a color grid, a search field) for the
   few menus that mix rows and widgets. Prefer a Popover when nothing in the
-  surface is a row.
+  surface is a row. From a search field, ArrowDown goes to the first row.
 - Controlled use and `anchor` work as on Popover. `ContextMenu` wraps a Menu
   in the right-click (web) and long-press (native) gestures; the menubar and
   the menus of a grid are controlled Menus in the single-open registry.

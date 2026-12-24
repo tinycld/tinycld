@@ -54,6 +54,8 @@ export interface CatalogTrigger {
     /** Only for a trigger with no record. */
     synthetic?: SyntheticTriggerDef['synthetic']
     collection?: string
+    /** Nobody owns its records, so a personal rule would never run. */
+    orgOnly?: true
     fields: CatalogField[]
 }
 

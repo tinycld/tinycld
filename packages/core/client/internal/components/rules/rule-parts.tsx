@@ -3,6 +3,8 @@ import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-targ
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Menu } from '@tinycld/core/client/ui/menu'
+import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
+import { parseRefSafe } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import { ChevronDown, Plus } from 'lucide-react-native'
 import { type ReactElement, type Ref, useLayoutEffect, useRef } from 'react'
 import { get } from 'react-hook-form'
@@ -113,6 +115,13 @@ export function problemAt(errors: object, path: string): string | undefined {
     const { message, root } = (error ?? {}) as { message?: unknown; root?: { message?: unknown } }
     const text = message ?? root?.message
     return typeof text === 'string' ? text : undefined
+}
+
+/** The package of a trigger or an action, beside its label. Core has no name that a person knows. */
+export function PackageName({ triggerOrAction }: { triggerOrAction: string }) {
+    const { pkg } = parseRefSafe(triggerOrAction)
+    if (pkg === CORE_PKG_SLUG) return null
+    return <Text className="text-xs text-muted-foreground">{` (${pkg})`}</Text>
 }
 
 export function Problem({ text }: { text: string | undefined }) {

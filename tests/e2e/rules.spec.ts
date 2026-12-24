@@ -1,0 +1,505 @@
+// Settings → Rules: the list, the builder and the history of the runs. No test makes a request to an outside address:
+// the rule with a webhook is off. The rules with a long history come from the seed, because no client can write a run.
+import type { Locator, Page } from '@playwright/test'
+import { expect, test } from './harness/test'
+import { layoutSizeOf, login, loginAs, openSettingsItem, PHONE } from './helpers'
+
+test.use({ seedEnv: 'test-rules' })
+
+/** The id that `seed-rules.ts` gives to the rule of the organization. */
+const LINKED_RULE = '01JRVE5SEEDEDRVE000000000A'
+
+const button = (scope: Page | Locator, name: string | RegExp) =>
+    scope.getByRole('button', typeof name === 'string' ? { name, exact: true } : { name })
+const builder = (page: Page) => page.getByTestId('rule-builder')
+const history = (page: Page) => page.getByTestId('run-history')
+const nameInput = (page: Page) => page.getByTestId('rule-name')
+const save = (page: Page) => page.getByTestId('rule-builder-save')
+const rows = (page: Page) => page.getByTestId('rule-row')
+const row = (page: Page, name: string) =>
+    rows(page).filter({ has: page.getByText(name, { exact: true }) })
+const param = (page: Page, key: string) =>
+    page.getByTestId(`rule-param-${key}`).getByRole('textbox')
+
+async function boxOf(target: Locator) {
+    const box = await target.boundingBox()
+    if (box === null) throw new Error('not on the screen')
+    return box
+}
+
+async function openRules(page: Page) {
+    await openSettingsItem(page, 'Rules')
+    await expect(page.getByTestId('rules-tab-personal')).toBeVisible()
+}
+
+async function openRulesAsOwner(page: Page) {
+    await login(page)
+    await openRules(page)
+}
+
+async function newRule(page: Page) {
+    await page.getByTestId('rule-new').click()
+    await expect(nameInput(page)).toBeFocused()
+}
+
+async function pickTrigger(page: Page, ref: string) {
+    await button(page, /^Trigger: /).click()
+    await page.getByTestId(`trigger-option-${ref}`).click()
+}
+
+async function addAction(page: Page, ref: string) {
+    await button(page, 'add action').click()
+    await page.getByTestId(`action-option-${ref}`).click()
+}
+
+async function saveRule(page: Page) {
+    await save(page).click()
+    await expect(builder(page)).toHaveCount(0)
+}
+
+async function createManualRule(page: Page, name: string, title = 't') {
+    await newRule(page)
+    await nameInput(page).fill(name)
+    await pickTrigger(page, 'core:manual')
+    await addAction(page, 'core:notify')
+    await param(page, 'title').fill(title)
+    await saveRule(page)
+    await expect(row(page, name)).toBeVisible()
+}
+
+async function chooseInMenu(page: Page, name: string, item: string) {
+    await row(page, name).getByTestId('rule-row-menu').click()
+    await page.getByRole('menuitem', { name: item, exact: true }).click()
+}
+
+test.describe('Rules', () => {
+    // The bell that shows the notification is not built, so the history says that the action was done
+    test('create a manual rule, run it now, and see the action in its history', async ({
+        page,
+    }) => {
+        await openRulesAsOwner(page)
+        const name = 'Manual rule'
+        await createManualRule(page, name, 'Hello')
+        await expect(row(page, name)).toContainText('Run manually · Send me a notification')
+
+        await chooseInMenu(page, name, 'Run now')
+        await expect(page.getByText(`“${name}” started`)).toBeVisible()
+        await expect(row(page, name).getByTestId('rule-last-run')).toContainText('Ran')
+
+        await chooseInMenu(page, name, 'Run history')
+        const run = history(page).getByTestId('rule-run')
+        await expect(run).toHaveCount(1)
+        await expect(run).toContainText('Matched')
+        await expect(run.getByTestId('run-result-ok')).toContainText('Send me a notification')
+    })
+
+    test('validation surfaces both missing-name and missing-trigger errors', async ({ page }) => {
+        await openRulesAsOwner(page)
+        await newRule(page)
+        await save(page).click()
+        const summary = page.getByText('Please fix the following errors:', { exact: true })
+        await expect(summary).toBeVisible()
+        await expect(builder(page)).toContainText('Name is required')
+        await expect(builder(page)).toContainText('Trigger is required')
+
+        await button(builder(page), 'Cancel').click()
+        await expect(builder(page)).toHaveCount(0)
+    })
+
+    test('toggle and delete a rule', async ({ page }) => {
+        await openRulesAsOwner(page)
+        const name = 'Toggle and delete'
+        await createManualRule(page, name)
+
+        await page.getByRole('switch', { name: `Disable ${name}` }).click()
+        const off = page.getByRole('switch', { name: `Enable ${name}` })
+        await expect(off).toHaveAttribute('aria-checked', 'false')
+
+        await chooseInMenu(page, name, 'Delete')
+        const confirm = page.getByRole('dialog', { name: `Delete "${name}"?` })
+        await button(confirm, 'Delete').click()
+        await expect(row(page, name)).toHaveCount(0)
+        // The row is gone with its button, and the focus must not go to the start of the page
+        await expect(page.getByTestId('rule-new')).toBeFocused()
+    })
+
+    test('the enabled switch toggles from the keyboard', async ({ page }) => {
+        await openRulesAsOwner(page)
+        const name = 'Keyboard switch'
+        await createManualRule(page, name)
+        const enabled = row(page, name).getByRole('switch')
+        await expect(enabled).toHaveAttribute('aria-checked', 'true')
+        await enabled.focus()
+        await page.keyboard.press('Space')
+        await expect(enabled).toHaveAttribute('aria-checked', 'false')
+        await expect(enabled).toBeFocused()
+        await page.keyboard.press('Space')
+        await expect(enabled).toHaveAttribute('aria-checked', 'true')
+        await page.keyboard.press('Enter')
+        await expect(enabled).toHaveAttribute('aria-checked', 'false')
+    })
+
+    // The chosen row leaves the page as the menu closes, so the dialog must find the focus on the button of the menu
+    test('a dialog opened from a row menu gives the focus back to the menu trigger', async ({
+        page,
+    }) => {
+        await openRulesAsOwner(page)
+        const name = 'Menu focus'
+        await createManualRule(page, name)
+        const trigger = row(page, name).getByTestId('rule-row-menu')
+        await trigger.focus()
+        await page.keyboard.press('Enter')
+        await expect(page.getByRole('menu')).toBeVisible()
+        await page.keyboard.press('End')
+        await expect(page.getByTestId('rule-row-delete')).toBeFocused()
+        await page.keyboard.press('Enter')
+
+        const confirm = page.getByRole('dialog', { name: `Delete "${name}"?` })
+        await expect(confirm).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(confirm).toBeHidden()
+        await expect(trigger).toBeFocused()
+    })
+
+    test('the history shows each kind of run, and loads more', async ({ page }) => {
+        await openRulesAsOwner(page)
+        const seeded = row(page, 'Seeded history')
+        await expect(seeded).toContainText('Running, started')
+        await expect(seeded).toContainText('Failed 3 times in a row')
+
+        await chooseInMenu(page, 'Seeded history', 'Run history')
+        const runs = history(page).getByTestId('rule-run')
+        await expect(runs).toHaveCount(20)
+        await expect(runs.nth(0)).toContainText('Running')
+        await expect(button(runs.nth(0), 'Run again')).toHaveCount(0)
+
+        await expect(runs.nth(1)).toContainText('Failed')
+        await expect(runs.nth(1)).toContainText('The email was not sent.')
+        await expect(runs.nth(1)).toContainText('Name: Seeded Person')
+        await expect(runs.nth(1).getByTestId('run-result-ok')).toHaveCount(1)
+        await expect(runs.nth(1).getByTestId('run-result-error')).toContainText(
+            'The mail server said no.'
+        )
+        await expect(runs.nth(2).getByTestId('run-result-skipped')).toContainText(
+            'There is no address.'
+        )
+        await expect(runs.nth(3)).toContainText("Didn't match")
+
+        await button(history(page), 'Load more').click()
+        await expect(runs).toHaveCount(29)
+        await expect(button(history(page), 'Load more')).toHaveCount(0)
+
+        // The server refuses it, because the rule is off, and the user reads why
+        await button(runs.nth(1), 'Run again').click()
+        await expect(page.getByText('Turn this rule on to run it again.')).toBeVisible()
+    })
+
+    // The page loads by its address, as it does from a notification
+    test('the address of a notification opens the history of its rule', async ({ page }) => {
+        await login(page, { startAt: `/a/settings/rules?rule=${LINKED_RULE}` })
+        await expect(history(page)).toContainText('Seeded organization rule')
+        await expect(history(page).getByTestId('rule-run')).toHaveCount(1)
+        await button(history(page), 'Close').click()
+        await expect(history(page)).toHaveCount(0)
+        await expect(page).toHaveURL(/\/a\/settings\/rules$/)
+        // The list below is the one of the rule
+        await expect(row(page, 'Seeded organization rule')).toBeVisible()
+
+        await page.goto('/a/settings/rules?rule=no-such-rule')
+        await expect(history(page)).toContainText('This rule does not exist any more.')
+    })
+
+    // It reads the groups by their ids, and names no package: the app can have any set of them
+    test('the trigger menu groups packages in the sidebar order, core first', async ({ page }) => {
+        await openRulesAsOwner(page)
+        await newRule(page)
+        await button(page, /^Trigger: /).click()
+        await expect(page.getByTestId('trigger-option-core:manual')).toBeVisible()
+        const idsOf = (prefix: string) =>
+            page
+                .locator(`[data-testid^="${prefix}"]:visible`)
+                .evaluateAll(
+                    (nodes, start) =>
+                        nodes.map(node =>
+                            (node.getAttribute('data-testid') ?? '').slice(start.length)
+                        ),
+                    prefix
+                )
+        const groups = await idsOf('trigger-group-')
+        const rail = await idsOf('nav-')
+        const others = groups.filter(pkg => pkg !== 'core')
+        const inRail = rail.filter(pkg => others.includes(pkg))
+        const notInRail = others.filter(pkg => !inRail.includes(pkg)).sort()
+        expect(groups).toEqual(['core', ...inRail, ...notInRail])
+    })
+
+    test('the name field is focused when a new rule opens', async ({ page }) => {
+        await openRulesAsOwner(page)
+        await page.keyboard.press('n')
+        await expect(nameInput(page)).toBeFocused()
+        await page.keyboard.type('typed without clicking')
+        await expect(nameInput(page)).toHaveValue('typed without clicking')
+
+        // Work that is not saved does not go away without a question
+        await page.keyboard.press('Escape')
+        const ask = page.getByRole('dialog', { name: 'Discard changes?' })
+        await button(ask, 'Keep editing').click()
+        await expect(nameInput(page)).toHaveValue('typed without clicking')
+        await page.keyboard.press('Escape')
+        await button(ask, 'Discard').click()
+        await expect(builder(page)).toHaveCount(0)
+    })
+
+    test('editing an existing rule does not steal focus', async ({ page }) => {
+        await openRulesAsOwner(page)
+        const name = 'Edit focus'
+        await createManualRule(page, name)
+        await chooseInMenu(page, name, 'Edit')
+        await expect(page.getByRole('dialog', { name: 'Edit rule' })).toBeVisible()
+        await expect(nameInput(page)).toHaveValue(name)
+        await expect(nameInput(page)).not.toBeFocused()
+    })
+
+    // `toBeVisible` is also true for a button that is cut off, so these ask for the viewport
+    test('the footer stays reachable when the error list is long', async ({ page }) => {
+        await openRulesAsOwner(page)
+        await page.setViewportSize({ width: 1280, height: 600 })
+        await newRule(page)
+        await save(page).click()
+        await expect(
+            page.getByText('Please fix the following errors:', { exact: true })
+        ).toBeInViewport()
+        await expect(save(page)).toBeInViewport({ ratio: 1 })
+        const cancel = button(builder(page), 'Cancel')
+        await expect(cancel).toBeInViewport({ ratio: 1 })
+        await cancel.click()
+        await expect(builder(page)).toHaveCount(0)
+    })
+
+    test('IF and THEN render disabled until a trigger is chosen', async ({ page }) => {
+        await openRulesAsOwner(page)
+        await newRule(page)
+        await expect(page.getByText('IF', { exact: true })).toBeVisible()
+        await expect(page.getByText('THEN', { exact: true })).toBeVisible()
+        await expect(page.getByText('Choose a trigger first').first()).toBeVisible()
+        await expect(button(page, 'add action')).toBeDisabled()
+
+        await pickTrigger(page, 'core:manual')
+        await expect(page.getByText('This trigger has no fields to filter on')).toBeVisible()
+        await expect(page.getByText('Choose a trigger first')).toHaveCount(0)
+        await expect(button(page, 'add action')).toBeEnabled()
+    })
+
+    test('a record trigger offers a ready condition row that need not be filled', async ({
+        page,
+    }) => {
+        await openRulesAsOwner(page)
+        await newRule(page)
+        const name = 'Ready condition'
+        await nameInput(page).fill(name)
+        await pickTrigger(page, 'core:user-added')
+        await expect(page.getByTestId('condition-row')).toHaveCount(1)
+        await expect(button(page, 'add OR group')).toBeVisible()
+        await addAction(page, 'core:notify')
+        await param(page, 'title').fill('Welcome')
+        await saveRule(page)
+        await expect(row(page, name)).toBeVisible()
+    })
+
+    test('conditions stay after a save, and the test shows what they match', async ({ page }) => {
+        await openRulesAsOwner(page)
+        await newRule(page)
+        const name = 'With conditions'
+        await nameInput(page).fill(name)
+        await pickTrigger(page, 'core:user-added')
+        // Nobody owns a new user, so a personal rule would never run
+        const notice = page.getByText('A personal rule with this trigger never runs.')
+        await expect(notice).toBeVisible()
+        await page.getByTestId('rule-scope-org').click()
+        await expect(notice).toHaveCount(0)
+        await button(page, /^Field: /).click()
+        await page.getByTestId('condition-field-option-name').click()
+        await button(page, /^Operator: /).click()
+        await page.getByRole('menuitem', { name: 'contains', exact: true }).click()
+        await page.getByRole('textbox', { name: 'Condition value' }).fill('Collaborator')
+
+        await button(page, /^Test against recent items/).click()
+        await expect(builder(page)).toContainText(/Matched 1 of the last \d+/)
+
+        await addAction(page, 'core:notify')
+        await param(page, 'title').fill('Welcome')
+        // A smaller window, such as a tablet that turns, keeps the draft
+        await page.setViewportSize(PHONE)
+        await expect(nameInput(page)).toHaveValue(name)
+        await saveRule(page)
+        await page.getByTestId('rules-tab-org').click()
+        await chooseInMenu(page, name, 'Edit')
+        await expect(page.getByRole('textbox', { name: 'Condition value' })).toHaveValue(
+            'Collaborator'
+        )
+    })
+
+    test('a member sees the organization rules and cannot change them', async ({
+        page,
+        newMember,
+    }) => {
+        const { email, password } = await newMember('member')
+        await loginAs(page, email, password)
+        await openRules(page)
+        // Each member has rules of their own, without the triggers that only the organization can use
+        await newRule(page)
+        await button(page, /^Trigger: /).click()
+        await expect(page.getByTestId('trigger-option-core:manual')).toBeVisible()
+        await expect(page.getByTestId('trigger-option-core:user-added')).toHaveCount(0)
+        await page.keyboard.press('Escape')
+        await button(builder(page), 'Cancel').click()
+        await page.getByTestId('rules-tab-org').click()
+        const shared = row(page, 'Seeded organization rule')
+        await expect(shared).toBeVisible()
+        await expect(page.getByTestId('rule-new')).toHaveCount(0)
+        await expect(shared.getByRole('switch')).toHaveCount(0)
+        await expect(shared.getByRole('button')).toHaveCount(0)
+    })
+
+    test('the signing secret is not shown again', async ({ page }) => {
+        await openRulesAsOwner(page)
+        await newRule(page)
+        const name = 'With a webhook'
+        const secret = 'a-secret-of-the-test'
+        await nameInput(page).fill(name)
+        await pickTrigger(page, 'core:manual')
+        await addAction(page, 'core:post-webhook')
+        await param(page, 'url').fill('https://example.com/hook')
+        const input = page.getByTestId('rule-param-secret').locator('input')
+        await input.fill(secret)
+        await saveRule(page)
+
+        await chooseInMenu(page, name, 'Edit')
+        const placeholder = 'Saved. Enter a new one to replace it.'
+        await expect(input).toHaveAttribute('placeholder', placeholder)
+        await expect(input).toHaveValue('')
+        expect(await page.content()).not.toContain(secret)
+
+        // Another change keeps it
+        await nameInput(page).fill(`${name} 2`)
+        await saveRule(page)
+        await chooseInMenu(page, `${name} 2`, 'Edit')
+        await expect(input).toHaveAttribute('placeholder', placeholder)
+
+        await button(page, 'Remove the saved one').click()
+        await saveRule(page)
+        await chooseInMenu(page, `${name} 2`, 'Edit')
+        await expect(input).toBeVisible()
+        await expect(input).not.toHaveAttribute('placeholder', placeholder)
+    })
+
+    // The order after a reload. The movement of the row is a known defect of the list (G52), so it is not looked at.
+    test('a dropped rule keeps its place after a reload', async ({ page, newMember }) => {
+        const { email, password } = await newMember('member')
+        await loginAs(page, email, password)
+        await openRules(page)
+        for (const name of ['First', 'Second', 'Third']) await createManualRule(page, name)
+        const names = () => rows(page).allInnerTexts()
+        const order = async () => (await names()).map(text => text.trim().split('\n')[0])
+        await expect.poll(order).toEqual(['First', 'Second', 'Third'])
+
+        const handle = page.getByLabel('Drag to move Third')
+        // `hover` waits until the builder, which still fades out, does not cover the handle
+        await handle.hover()
+        const from = await boxOf(handle)
+        const to = await boxOf(row(page, 'First'))
+        await page.mouse.down()
+        await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 12 })
+        await page.mouse.up()
+        await expect.poll(order).toEqual(['Third', 'First', 'Second'])
+        await page.reload()
+        await expect.poll(order).toEqual(['Third', 'First', 'Second'])
+
+        // The same without a drag
+        await button(page, 'Move Third down').click()
+        await expect.poll(order).toEqual(['First', 'Third', 'Second'])
+    })
+
+    test('PickMenu: arrow keys, Enter and Escape', async ({ page }) => {
+        await openRulesAsOwner(page)
+        await newRule(page)
+        await pickTrigger(page, 'core:schedule')
+        const picker = page.getByTestId('rule-schedule-preset')
+        const hour = page.getByTestId('rule-schedule-preset-hour')
+        const day = page.getByTestId('rule-schedule-preset-day')
+        expect((await layoutSizeOf(picker)).height).toBeGreaterThanOrEqual(44)
+
+        await picker.focus()
+        await page.keyboard.press('Enter')
+        await expect(hour).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(hour).toHaveCount(0)
+        await expect(picker).toBeFocused()
+        // Escape closed the menu, not the builder
+        await expect(builder(page)).toBeVisible()
+
+        await page.keyboard.press('Enter')
+        await expect(hour).toBeVisible()
+        await page.keyboard.press('Home')
+        await expect(hour).toBeFocused()
+        await page.keyboard.press('ArrowDown')
+        await expect(day).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect(picker).toHaveAccessibleName('Schedule: Every day at 8:00')
+        await expect(page.getByTestId('rule-schedule')).toHaveValue('0 8 * * *')
+    })
+
+    test('the menu of the records: search, arrow keys and Enter', async ({ page }) => {
+        await openRulesAsOwner(page)
+        await newRule(page)
+        await pickTrigger(page, 'core:user-added')
+        await addAction(page, 'core:apply-label')
+        const picker = button(page.getByTestId('rule-param-label'), /^Label: /)
+        await picker.click()
+        const search = page.getByRole('textbox', { name: 'Search' })
+        await expect(search).toBeFocused()
+        await expect(page.getByRole('menuitem')).toHaveText(['Seeded blue', 'Seeded green'])
+        // Each word can be anywhere in the name
+        await search.fill('green seed')
+        await expect(page.getByRole('menuitem')).toHaveText(['Seeded green'])
+        await page.keyboard.press('ArrowDown')
+        await expect(page.getByRole('menuitem')).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect(picker).toHaveAccessibleName('Label: Seeded green')
+        await expect(picker).toBeFocused()
+    })
+
+    test('a bad cron shows "Enter a valid schedule" on the schedule field', async ({ page }) => {
+        await openRulesAsOwner(page)
+        await newRule(page)
+        await nameInput(page).fill('Bad schedule')
+        await pickTrigger(page, 'core:schedule')
+        await addAction(page, 'core:notify')
+        await param(page, 'title').fill('t')
+        const schedule = page.getByTestId('rule-schedule')
+        await schedule.fill('61 * * * *')
+        await save(page).click()
+        // At the field, and not only in the list above the buttons
+        await expect(schedule.locator('..')).toContainText('Enter a valid schedule')
+        await schedule.fill('0 * * * *')
+        await saveRule(page)
+    })
+
+    test('at 390x844: make a rule, run it and read its history', async ({ page }) => {
+        await openRulesAsOwner(page)
+        await page.setViewportSize(PHONE)
+        const name = 'From a phone'
+        await createManualRule(page, name)
+        const menu = await layoutSizeOf(row(page, name).getByTestId('rule-row-menu'))
+        expect(menu.width).toBeGreaterThan(0)
+        const width = await page.evaluate(() => document.documentElement.scrollWidth)
+        expect(width).toBeLessThanOrEqual(PHONE.width)
+
+        await chooseInMenu(page, name, 'Run now')
+        await expect(row(page, name).getByTestId('rule-last-run')).toContainText('Ran')
+        await chooseInMenu(page, name, 'Run history')
+        await expect(history(page).getByTestId('rule-run')).toContainText('Matched')
+        await button(history(page), 'Close').click()
+        await expect(history(page)).toHaveCount(0)
+    })
+})
