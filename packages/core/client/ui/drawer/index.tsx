@@ -11,7 +11,7 @@ import {
     useCarriedValues,
     withCarriedValues,
 } from '@tinycld/core/client/ui/overlay/carried-contexts'
-import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
+import { BACKDROP_PROPS, useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import {
     blurNativeInside,
@@ -492,6 +492,7 @@ const DrawerBackdrop = React.forwardRef<
             ref={ref}
             entering={FadeIn.duration(200).easing(Easing.in(Easing.cubic))}
             exiting={FadeOut.duration(150)}
+            {...BACKDROP_PROPS}
             {...props}
             onPress={close}
             style={[{ backgroundColor }, style]}

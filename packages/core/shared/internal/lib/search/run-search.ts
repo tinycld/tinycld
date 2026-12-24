@@ -60,9 +60,14 @@ export interface SearchOptions {
 /** Null is a package that failed. A package that still runs is not in the map. */
 type Answers = ReadonlyMap<string, SearchAnswer | null>
 
-function resultOf({ packages, request }: SearchOptions, answers: Answers): SearchResult {
+/** `include` has the terms that the packages got. */
+function resultOf(
+    packages: SearchOptions['packages'],
+    include: readonly string[],
+    answers: Answers
+): SearchResult {
     const parts = packages.map(({ name, order }) => ({ name, order, answer: answers.get(name) }))
-    const exactTitle = EXACT_TITLE_FIRST ? request.include.join(' ') : undefined
+    const exactTitle = EXACT_TITLE_FIRST ? include.join(' ') : undefined
     return {
         rows: mergeRows(
             parts.map(({ name, order, answer }) => ({ name, order, rows: answer?.rows ?? [] })),
@@ -83,7 +88,8 @@ function answerOf(name: string, value: unknown): SearchAnswer {
 
 /**
  * Asks the function `<package>.search` of each package, and puts their rows in one order. It does not reject for a
- * package that fails: `failed` names it, and the rows of the others are there.
+ * package that fails: `failed` names it, and the rows of the others are there. A request with no term to find gives an
+ * empty result, and no package gets a call.
  *
  *     const call = (name: string, args: unknown) => connection.call(name, args)
  *     const result = await runSearch({ call, packages, request, signal })
@@ -96,9 +102,11 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
         exclude: cleanTerms(request.exclude),
         limit: request.limit,
     }
-    const hasTerms = sent.include.length + sent.exclude.length > 0
+    // An excluded term takes rows away and finds none
+    const hasTerms = sent.include.length > 0
     return new Promise((resolve, reject) => {
         const answers = new Map<string, SearchAnswer | null>()
+        const resultNow = () => resultOf(packages, sent.include, answers)
         const called = new Set<string>()
         // Takes the calls that still wait for a place out of both queues
         const ended = new AbortController()
@@ -115,7 +123,7 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
         const stop = () => fail(signal?.reason)
         function finish(): void {
             end()
-            resolve(resultOf(options, answers))
+            resolve(resultNow())
         }
         function noteFailure(name: string, error: unknown): void {
             answers.set(name, null)
@@ -152,7 +160,7 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
             if ('answer' in outcome) answers.set(name, outcome.answer)
             else noteFailure(name, outcome.error)
             if (answers.size === packages.length) finish()
-            else onPart?.(resultOf(options, answers))
+            else onPart?.(resultNow())
         }
 
         const timer = setTimeout(endAtLimit, SEARCH_TIMEOUT_MS)

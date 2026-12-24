@@ -6,3 +6,4 @@ export { classifierStatus, classifierVerify } from './internal/classifier/functi
 export { ensureDefaultFormCall } from './internal/forms/default-form-rpc'
 export { persons } from './internal/org/persons'
 export { seatLimit, storageHeadroom } from './internal/quota/functions'
+export { storageUseByUser } from './internal/quota/use-by-user'

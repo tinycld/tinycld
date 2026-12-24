@@ -1,3 +1,4 @@
+import { plainMimeType } from '@tinycld/core/shared/internal/lib/mime-type'
 import { namesOneFile, safeFileName } from '@tinycld/core/shared/internal/lib/safe-file-name'
 
 // The first extension of a type is the one that `nameWithExtension` gives
@@ -55,7 +56,7 @@ function typeByExtension(filename: string): string | undefined {
  */
 export function nameWithExtension(name: string, mimeType: string): string {
     if (typeByExtension(name) !== undefined) return name
-    const wanted = mimeType.split(';')[0].trim().toLowerCase()
+    const wanted = plainMimeType(mimeType)
     const extension = TYPES.find(([, type]) => type === wanted)?.[0]
     return extension === undefined ? name : `${name}.${extension}`
 }
