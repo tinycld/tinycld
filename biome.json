@@ -231,6 +231,7 @@
                 "!scripts/**",
                 "!packages/**/scripts/**",
                 "!**/core/client/**/lib/editor/rich/webview/**",
+                "!packages/*/client/**/editor-page/**",
                 "!webview-editor/**",
                 "!packages/**/webview-editor/**",
                 "!**/lib/polyfill-dom-shim.ts"

@@ -1,8 +1,14 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render } from '@testing-library/react'
 import { DropZone } from '@tinycld/core/client/components/DropZone'
+import {
+    eventWith,
+    fileOf,
+    type Given,
+} from '@tinycld/core/client/internal/lib/file-drop/test-transfer'
+import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useLayoutEffect } from 'react'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
 import { h } from '../../../../../../../tests/element'
 import { liveEditor } from '../editor-test-surface'
@@ -16,6 +22,7 @@ let commits: RichEditorResult[] = []
 afterEach(() => {
     cleanup()
     commits = []
+    useToastStore.setState({ toasts: [] })
 })
 
 function Host(options: UseRichEditorOptions) {
@@ -118,6 +125,182 @@ test('a drag of files that the editor does not take is for the zone around it', 
     const forEditor = { isZoneShown: false, isTaken: true }
     expect(dragOverEditor({ onImageDrop }, ['Files'], 'image/png')).toEqual(forEditor)
     expect(dragOverEditor({}, ['text/plain'], 'text/plain')).toEqual(forEditor)
+})
+
+describe('files on the editor', () => {
+    const png = fileOf('a.png', 'image/png')
+    const pdf = fileOf('b.pdf', 'application/pdf')
+    const told = () => useToastStore.getState().toasts.map(({ title, body }) => body ?? title)
+    const NOT_ADDED = 'b.pdf'
+
+    function editorIn(
+        zone: 'enabled' | 'disabled' | 'no',
+        { takesImages = true, ...options }: UseRichEditorOptions & { takesImages?: boolean } = {}
+    ) {
+        const got = { editor: [] as string[], zone: [] as string[] }
+        const noteIn = (names: string[]) => (files: File[]) => {
+            names.push(...files.map(({ name }) => name))
+        }
+        const onImageDrop = takesImages ? noteIn(got.editor) : undefined
+        const host = h(Host, { initialContent: '<p>one</p>', ...options, onImageDrop })
+        const zoneProps = { isEnabled: zone === 'enabled', onDrop: noteIn(got.zone) }
+        render(zone === 'no' ? host : h(DropZone, zoneProps, host))
+        const view = liveEditor()?.view
+        if (!view) throw new Error('no editor')
+        // This page has no layout
+        vi.spyOn(view, 'posAtCoords').mockReturnValue({ pos: 1, inside: 0, affinity: 1 })
+        const { dom } = view
+        /** True when the browser does nothing more with it. */
+        function give(type: 'drop' | 'paste', given: Given) {
+            const event = eventWith(type, given)
+            act(() => {
+                dom.dispatchEvent(event)
+            })
+            return event.defaultPrevented
+        }
+        return { got, give, dom, view }
+    }
+
+    test('a drop gives the images to the editor and the rest to the zone, each one time', () => {
+        const { got, give } = editorIn('enabled')
+        expect(give('drop', { files: [png, pdf] })).toBe(true)
+        expect(got).toEqual({ editor: ['a.png'], zone: ['b.pdf'] })
+        give('drop', { files: [png] })
+        expect(got).toEqual({ editor: ['a.png', 'a.png'], zone: ['b.pdf'] })
+        give('drop', { files: [pdf] })
+        expect(got).toEqual({ editor: ['a.png', 'a.png'], zone: ['b.pdf', 'b.pdf'] })
+        expect(told()).toEqual([])
+    })
+
+    for (const zone of ['disabled', 'no'] as const) {
+        test(`with ${zone} zone, a message names the files of a drop that nobody takes`, () => {
+            const { got, give } = editorIn(zone)
+            expect(give('drop', { files: [png, pdf] })).toBe(true)
+            expect(told()).toEqual([NOT_ADDED])
+            // With no answer of the page, the browser opens the file in the place of the app
+            expect(give('drop', { files: [pdf] })).toBe(true)
+            expect(told()).toEqual([NOT_ADDED, NOT_ADDED])
+            expect(got).toEqual({ editor: ['a.png'], zone: [] })
+        })
+    }
+
+    test('a page with its own drop gets only a drop that has nothing for the editor', () => {
+        const { got, give, dom } = editorIn('no')
+        const take = vi.fn((event: Event) => event.preventDefault())
+        dom.parentElement?.addEventListener('drop', take)
+        give('drop', { files: [pdf] })
+        expect(take).toHaveBeenCalledOnce()
+        expect(told()).toEqual([])
+        give('drop', { files: [png, pdf] })
+        expect(take).toHaveBeenCalledOnce()
+        expect(got.editor).toEqual(['a.png'])
+        expect(told()).toEqual([NOT_ADDED])
+    })
+
+    test('a folder beside an image gives the message for a folder', () => {
+        const { got, give } = editorIn('no')
+        give('drop', { files: [png], folders: ['photos'] })
+        expect(got.editor).toEqual(['a.png'])
+        const titles = useToastStore.getState().toasts.map(({ title }) => title)
+        expect(titles).toEqual(['Folders cannot be added'])
+    })
+
+    test('a paste gives the images to the editor, and names the rest, because no zone takes a paste', () => {
+        const { got, give } = editorIn('enabled')
+        expect(give('paste', { files: [png, pdf] })).toBe(true)
+        expect(got).toEqual({ editor: ['a.png'], zone: [] })
+        expect(told()).toEqual([NOT_ADDED])
+    })
+
+    test('a paste of an image in an editor with no images gives a message', () => {
+        const { give } = editorIn('no', { takesImages: false })
+        expect(give('paste', { files: [png] })).toBe(true)
+        expect(told()).toEqual(['a.png'])
+    })
+
+    test('a paste of a text with a picture of it keeps the text, and gives no message', async () => {
+        const { got, give } = editorIn('no')
+        give('paste', { files: [png], plain: 'two', html: '<p>two</p>' })
+        expect(await last().editor.getText()).toContain('two')
+        expect(got.editor).toEqual([])
+        expect(told()).toEqual([])
+    })
+
+    // The editor makes nothing of such an address, but it takes the event
+    test('a dragged image with its data as the address goes to the zone, or a message names it', () => {
+        const given = { files: [png], html: '<img src="data:image/png;base64,AAAA">' }
+        const inZone = editorIn('enabled', { takesImages: false })
+        expect(inZone.give('drop', given)).toBe(true)
+        expect(inZone.got.zone).toEqual(['a.png'])
+        expect(told()).toEqual([])
+        cleanup()
+        expect(editorIn('no', { takesImages: false }).give('drop', given)).toBe(true)
+        expect(told()).toEqual(['a.png'])
+    })
+
+    test.each([
+        'file:///C:/clip/image001.png',
+        'blob:https://one.example/1',
+        'cid:1@one',
+    ])('a paste of a text with the picture %s gives the text one time, and a message', async source => {
+        const { got, give } = editorIn('no')
+        const html = `<p>two</p><img src="${source}">`
+        give('paste', { files: [png], plain: 'two', html })
+        expect(await last().editor.getText()).toContain('two')
+        expect(await last().editor.getHTML()).not.toContain('<img')
+        // It is an image of the text
+        expect(got.editor).toEqual([])
+        const LOST = 'The pictures in the copied text cannot be added here.'
+        expect(told()).toEqual([LOST])
+        give('paste', { plain: 'two', html })
+        expect(await last().editor.getHTML()).not.toContain('<img')
+        expect(told()).toEqual([LOST, LOST])
+    })
+
+    // Only a paste and a drop remove a picture: to open a text must never change it
+    test('an old text keeps each picture', async () => {
+        const src = 'blob:https://one.example/1'
+        render(h(Host, { initialContent: `<p>one</p><img src="${src}">` }))
+        expect(await last().editor.getHTML()).toContain(src)
+    })
+
+    test('an image that the user moves in the text does not come as a file', async () => {
+        const { got, give, view } = editorIn('no', {
+            initialContent: '<p>one</p><img src="https://one.example/a.png">',
+        })
+        const { doc } = view.state
+        const slice = doc.slice(doc.content.size - 1, doc.content.size)
+        view.dragging = { slice, move: false }
+        const html = '<img src="https://one.example/a.png" data-pm-slice="0 0 []">'
+        give('drop', { files: [png], html })
+        expect(got.editor).toEqual([])
+        expect(told()).toEqual([])
+        const images = (await last().editor.getHTML()).match(/<img/g)
+        expect(images).toHaveLength(2)
+    })
+
+    // The page can miss the end of a drag
+    test('files come also when the editor still has an old drag', async () => {
+        const { got, give, view } = editorIn('enabled')
+        view.dragging = { slice: view.state.doc.slice(1, 4), move: false }
+        expect(give('drop', { files: [png, pdf] })).toBe(true)
+        expect(got).toEqual({ editor: ['a.png'], zone: ['b.pdf'] })
+        view.dragging = { slice: view.state.doc.slice(1, 4), move: false }
+        give('drop', { files: [pdf] })
+        expect(got.zone).toEqual(['b.pdf', 'b.pdf'])
+        expect(await last().editor.getText()).toBe('one')
+    })
+
+    test('files on an editor that nobody can change go to the zone, or a message names them', () => {
+        const inZone = editorIn('enabled', { editable: false })
+        expect(inZone.give('drop', { files: [png, pdf] })).toBe(true)
+        expect(inZone.got).toEqual({ editor: [], zone: ['a.png', 'b.pdf'] })
+        cleanup()
+        const alone = editorIn('no', { editable: false })
+        expect(alone.give('drop', { files: [pdf] })).toBe(true)
+        expect(alone.got.editor).toEqual([])
+        expect(told()).toEqual([NOT_ADDED])
+    })
 })
 
 // The Markdown writer of Tiptap damages this one

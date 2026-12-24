@@ -20,6 +20,7 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
+import { offName, SWITCHES_APP } from '@tinycld/core/shared/internal/lib/notify/switches'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // A package cannot import the engine, which is internal. So the server code of core in the copy of the app registers fictional
@@ -1338,10 +1339,10 @@ describe('core:notify', () => {
         const member = await clients.signIn('member')
         await insert(member, 'core/user_preferences', {
             id: newId(),
-            app: 'notifications',
-            name: 'preferences',
+            app: SWITCHES_APP,
+            name: offName('automation'),
             user: member.id,
-            value: { automation: false },
+            value: false,
         })
         const id = await makeRule(member, onPart({ title: 'x' }))
         await addPart(member)
