@@ -23,7 +23,6 @@ import {
     subscribeInertExemptions,
 } from './inert-siblings'
 import { contentUser, keepUntilBlur, staysUntilBlur } from './kept-content'
-import { askForKeyboardAfterWindow } from './keyboard-after-window'
 import { useIsModalLayerOpen } from './layer-stack'
 
 /**
@@ -177,7 +176,6 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
             },
         }
     }, [])
-    useEffect(askForKeyboardAfterWindow, [])
     const state = useMemo<HostState>(
         () => ({ hosts, domNodes, inSheet, keptInRoot }),
         [hosts, domNodes, inSheet, keptInRoot]

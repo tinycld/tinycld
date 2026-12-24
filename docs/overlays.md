@@ -175,22 +175,32 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   API 30 there is no hidden input, because a `ScrollView` there would use the first
   press only to take the focus from it. The focus does not go back to the button
   that opened the surface: React Native 0.88 can focus only a text input there.
+  Known limits, both accepted: with a surface open and no field in use, and after a
+  surface closed with a touch, the first key can open the soft keyboard with no
+  field. With a USB keyboard only the small button of Gboard shows. Without the
+  hidden input, the key goes to the page below, and text was saved in a hidden
+  field.
 - **A field that opens from a menu on Android.** A Menu and a Popover are a window
   of their own. A field with `autoFocus` in a Dialog that opens from one asks for
   the keyboard while that window still has the focus, and Android ignores it. So
-  the kit asks again when the window of the app gets the focus
-  (`overlay/keyboard-after-window.native.ts`). A package adds nothing for this. A
-  hidden input that opens the keyboard for another view is no field of the user:
-  its owner calls `markAsNoUserField` (`overlay/user-field.ts`). No device ran this
-  yet. Known limits:
+  the kit asks again when the window of the app has the focus
+  (`overlay/keyboard-after-window.ts`). The event of the window can come before the
+  one of the field, so the kit then waits for the next field that takes the focus.
+  A touch or a new loss of the window ends the wait. A package adds nothing for
+  this. A hidden input that opens the keyboard for another view is no field of the
+  user: its owner calls `markAsNoUserField` (`overlay/user-field.ts`). The first
+  form, which did not wait, worked in 2 of 3 runs on a device. No device ran this
+  one yet. Known limits:
   - When the field with the focus goes away, Android can choose another field by
     itself. The kit cannot see the difference, so that field asks too.
   - A web editor does not ask: React Native knows only the focus of a `TextInput`.
+    Its hidden input for the keyboard does not call `markAsNoUserField` yet, so the
+    kit can take the focus from the editor when a menu closes.
   - A menu row that focuses the field that had the focus before (**Custom…** of a
     schedule, `TriggerCard.tsx`) gets no second request, because the user can have
     closed the keyboard of that field.
-  - When the field gets the focus less than about one frame before the window, its
-    event can come after the one of the window. Then nothing asks again.
+  - A touch in the moment before the event of the field comes ends the wait. The
+    keyboard then stays closed until a touch on the field.
 - **A removed layer on Android.** React Native sends a blur at the end of the JS
   task, and the removal of a view in the same task can come before it, also from a
   microtask or an effect. So the content of each layer that goes away stays until a

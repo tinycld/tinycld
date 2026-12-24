@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Platform, StyleSheet, TextInput, View } from 'react-native'
 import { useIsAbandoned } from './covered'
 import { afterBlur } from './hold-native-focus'
+import { markAsNoUserField } from './user-field'
 
 // Two places for the focus of Android that do no harm. On Android, a blur is not the end: the keyboard goes on to serve
 // the last input until another view has the focus, so the keys of a hardware keyboard go to a field that nobody sees.
@@ -38,6 +39,8 @@ export function LayerFocusHolder({ isActive = true }: { isActive?: boolean }) {
     return (
         <View style={styles.hidden} pointerEvents="none" importantForAccessibility="no">
             <TextInput
+                // It takes the focus before the field with `autoFocus`, and must not take the place of that field
+                ref={markAsNoUserField}
                 testID="layer-focus-holder"
                 autoFocus
                 showSoftInputOnFocus={false}

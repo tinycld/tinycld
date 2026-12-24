@@ -1,5 +1,5 @@
-// Some text inputs are no field of the user: the app gives them the focus for a moment, to open the keyboard for another
-// view. The kit must not give the focus to such an input again (`keyboard-after-window.native.ts`).
+// Some text inputs are no field of the user: the app gives them the focus to open the keyboard for another view, or to hold
+// the focus in a layer. The kit must not ask for the keyboard for such an input (`keyboard-after-window.ts`).
 
 const notOfUser = new WeakSet<object>()
 
