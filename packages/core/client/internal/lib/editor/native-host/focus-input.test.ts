@@ -40,6 +40,26 @@ test('an input is ready only when the device has it enabled', () => {
     expect(input.isReady()).toBe(true)
 })
 
+test('a blur is told only when the input had the focus', () => {
+    const input = createFocusInput()
+    const heard = vi.fn()
+    const end = input.onBlur(heard)
+    input.noteFocus(false)
+    expect(heard).not.toHaveBeenCalled()
+    input.noteFocus(true)
+    expect(input.hasFocus()).toBe(true)
+    input.noteFocus(false)
+    input.noteFocus(false)
+    expect(heard).toHaveBeenCalledOnce()
+    end()
+    input.noteFocus(true)
+    input.noteFocus(false)
+    expect(heard).toHaveBeenCalledOnce()
+    input.noteFocus(true)
+    input.note(null)
+    expect(input.hasFocus()).toBe(false)
+})
+
 beforeEach(() => {
     vi.useFakeTimers()
 })

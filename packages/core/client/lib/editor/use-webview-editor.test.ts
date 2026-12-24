@@ -8,6 +8,7 @@ import {
     resetEditorFocusState,
 } from '@tinycld/core/client/internal/lib/shortcuts/editor-focus-state'
 import { createElement } from 'react'
+import { AppState, type AppStateStatus } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { EditorMessage } from './message-bus/types'
 import { useWebViewEditor } from './use-webview-editor'
@@ -15,9 +16,14 @@ import { useWebViewEditor } from './use-webview-editor'
 vi.mock('one', () => ({ One: { UI: { PortalHost: () => null } } }))
 
 const view = { postMessage: vi.fn<(data: string) => void>(), requestFocus: vi.fn() }
+let tellAppState: (state: AppStateStatus) => void = () => {}
 
 beforeEach(() => {
     vi.useFakeTimers()
+    vi.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+        tellAppState = listener
+        return { remove: () => {} }
+    })
     view.postMessage.mockReset()
     view.requestFocus.mockReset()
     resetEditorFocusState()
@@ -262,6 +268,21 @@ test('the hidden input is wanted for the focus of an edit, and not for an open e
     says({ type: 'stateUpdate', payload: { generation: 3, isFocused: true } })
     expect(focusInput.isWanted()).toBe(true)
     hook.unmount()
+    expect(focusInput.isWanted()).toBe(false)
+})
+
+test.each([
+    ['the page is lost', (key: string) => editorPages.lose(key, pageOf(key).boot)],
+    ['the app goes to the background', () => tellAppState('background')],
+])('the hidden input does not wait for the next edit when %s', (_name, end) => {
+    const { hook, start, show, says, key } = mount()
+    start()
+    show()
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    hook.rerender({ generation: 2 })
+    vi.advanceTimersByTime(60_000)
+    expect(focusInput.isWanted()).toBe(true)
+    act(() => end(key))
     expect(focusInput.isWanted()).toBe(false)
 })
 

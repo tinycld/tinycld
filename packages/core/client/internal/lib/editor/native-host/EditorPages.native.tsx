@@ -40,7 +40,12 @@ function HiddenInput() {
             pointerEvents="none"
             importantForAccessibility="no-hide-descendants"
         >
-            <TextInput ref={hiddenInput} {...hiddenInputProps(isWanted)} />
+            <TextInput
+                ref={hiddenInput}
+                onFocus={() => focusInput.noteFocus(true)}
+                onBlur={() => focusInput.noteFocus(false)}
+                {...hiddenInputProps(isWanted)}
+            />
         </View>
     )
 }

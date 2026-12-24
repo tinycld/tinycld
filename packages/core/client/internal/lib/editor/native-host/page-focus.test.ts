@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createFocusInput } from './focus-input'
-import { createPageFocus, HOLD_MS, SETTLE_MS } from './page-focus'
+import { createPageFocus, SETTLE_MS } from './page-focus'
+
+/** Longer than each step of a slow phone. */
+const LONG_MS = 60_000
 
 beforeEach(() => {
     vi.useFakeTimers()
@@ -35,38 +38,136 @@ test('the hidden input is wanted only while the page has the focus or will get i
     expect(input.isWanted()).toBe(false)
     focus.focus('end')
     focus.note(true)
-    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    await vi.advanceTimersByTimeAsync(LONG_MS)
     expect(input.isWanted()).toBe(true)
+    // With no move, the focus is in another input or on another screen
     focus.note(false)
-    // The page can say it more than one time, and that is no new wait
-    await vi.advanceTimersByTimeAsync(HOLD_MS - 1)
-    focus.note(false)
-    expect(input.isWanted()).toBe(true)
-    await vi.advanceTimersByTimeAsync(1)
     expect(input.isWanted()).toBe(false)
 })
 
-test('the hidden input is wanted during the whole move of a page', async () => {
+type Focus = ReturnType<typeof setup>['focus']
+type Input = ReturnType<typeof setup>['input']
+
+/** A page with the focus, and then one reason to wait for the next word of it. */
+const WAITS: Record<string, (focus: Focus, leave: () => void) => Promise<void> | void> = {
+    'the next place of a moving page': (_focus, leave) => leave(),
+    'the edit of another text': (focus, leave) => {
+        leave()
+        focus.reset()
+    },
+    'the answer of a page that got the focus': async (focus, leave) => {
+        leave()
+        focus.note(false)
+        focus.show()
+        await settle()
+    },
+}
+
+async function waiting(name: string) {
+    const all = setup()
+    const { focus, input } = all
+    // Android gives the focus of a page that moves to the hidden input
+    input.note({ isWanted: true, isReady: true })
+    const leave = focus.show()
+    await settle()
+    focus.focus('end')
+    focus.note(true)
+    input.noteFocus(true)
+    await WAITS[name](focus, leave)
+    return all
+}
+
+test.each(Object.keys(WAITS))('the hidden input waits for %s, however long', async name => {
+    const { focus, input } = await waiting(name)
+    const heard = vi.fn()
+    input.subscribe(() => heard(input.isWanted()))
+    await vi.advanceTimersByTimeAsync(LONG_MS)
+    focus.note(false)
+    focus.show()
+    focus.focus('end')
+    await vi.advanceTimersByTimeAsync(LONG_MS)
+    input.noteFocus(false)
+    focus.note(true)
+    expect(heard).not.toHaveBeenCalled()
+    expect(input.isWanted()).toBe(true)
+    focus.note(false)
+    expect(input.isWanted()).toBe(false)
+})
+
+const ENDS: Record<string, (focus: Focus, input: Input) => void> = {
+    'the edit ends': focus => focus.setWritable(false),
+    'the page is lost or the app goes to the background': focus => focus.endHold(),
+}
+
+test.each(
+    Object.keys(WAITS).flatMap(wait => Object.keys(ENDS).map(end => [wait, end] as const))
+)('the wait for %s ends when %s', async (wait, end) => {
+    const { focus, input } = await waiting(wait)
+    expect(input.isWanted()).toBe(true)
+    ENDS[end](focus, input)
+    expect(input.isWanted()).toBe(false)
+    focus.setWritable(true)
+    await vi.advanceTimersByTimeAsync(LONG_MS)
+    expect(input.isWanted()).toBe(false)
+})
+
+test.each([
+    'the next place of a moving page',
+    'the edit of another text',
+])('the wait for %s ends when the user presses another input', async name => {
+    const { focus, input, give } = await waiting(name)
+    give.mockClear()
+    input.noteFocus(false)
+    expect(input.isWanted()).toBe(false)
+    // The page must not take the focus from that input
+    focus.show()
+    await settle()
+    expect(give).not.toHaveBeenCalled()
+})
+
+// The hidden input loses the focus to the page itself
+test('a page that got the focus from us does not end its own wait', async () => {
+    const { input } = await waiting('the answer of a page that got the focus')
+    input.noteFocus(false)
+    expect(input.isWanted()).toBe(true)
+})
+
+test('a page that lost the focus in a move, and did not say it yet, is waited for', async () => {
     const { focus, input } = setup()
     const leave = focus.show()
     await settle()
     focus.note(true)
     leave()
-    focus.note(false)
-    await vi.advanceTimersByTimeAsync(HOLD_MS - 1)
     focus.show()
+    input.noteFocus(true)
     await settle()
-    await vi.advanceTimersByTimeAsync(HOLD_MS - 1)
+    // The word about the move comes after the page got the focus again
+    focus.note(false)
     expect(input.isWanted()).toBe(true)
+    focus.note(true)
+    focus.note(false)
+    expect(input.isWanted()).toBe(false)
 })
 
-test('a page that never says that it got the focus does not hold the input', async () => {
+test('the hidden input is wanted while the editor is measured, and a new edit ends that', async () => {
+    const input = createFocusInput()
+    const focus = createPageFocus({ input, place: () => new Promise(() => {}), give: vi.fn() })
+    focus.setWritable(true)
+    focus.show()
+    await settle()
+    focus.focus({ x: 30, y: 150 })
+    await vi.advanceTimersByTimeAsync(LONG_MS)
+    expect(input.isWanted()).toBe(true)
+    focus.setWritable(false)
+    focus.reset()
+    focus.setWritable(true)
+    expect(input.isWanted()).toBe(false)
+})
+
+test('an edit after one with no focus waits for nothing', () => {
     const { focus, input } = setup()
     focus.show()
-    focus.focus('end')
-    await settle()
-    expect(input.isWanted()).toBe(true)
-    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    focus.reset()
     expect(input.isWanted()).toBe(false)
 })
 

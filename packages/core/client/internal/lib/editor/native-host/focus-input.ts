@@ -3,6 +3,13 @@ interface Shown {
     isReady: boolean
 }
 
+function listen(listeners: Set<() => void>, listener: () => void) {
+    listeners.add(listener)
+    return () => {
+        listeners.delete(listener)
+    }
+}
+
 /**
  * When the hidden input of Android can take the focus. An input that can always take it would get the focus, with the
  * keyboard, from each other input that goes away. So a page wants it only while the page has the focus or will get it.
@@ -10,7 +17,9 @@ interface Shown {
 export function createFocusInput() {
     const wants = new Set<object>()
     const listeners = new Set<() => void>()
+    const blurListeners = new Set<() => void>()
     let shown: Shown | null = null
+    let hasFocus = false
     let state = { isWanted: false, isReady: true }
 
     function update() {
@@ -38,14 +47,20 @@ export function createFocusInput() {
         /** What the hidden input is on the device. Null when there is none, as on iOS. */
         note(next: Shown | null) {
             shown = next
+            if (next === null) hasFocus = false
             update()
         },
-        subscribe(listener: () => void) {
-            listeners.add(listener)
-            return () => {
-                listeners.delete(listener)
-            }
+        /** What Android says about the focus of the hidden input. */
+        noteFocus(next: boolean) {
+            const isBlur = hasFocus && !next
+            hasFocus = next
+            if (!isBlur) return
+            for (const listener of [...blurListeners]) listener()
         },
+        hasFocus: () => hasFocus,
+        /** The focus went on: to a page, or to another input that the user pressed. Returns the end of the listener. */
+        onBlur: (listener: () => void) => listen(blurListeners, listener),
+        subscribe: (listener: () => void) => listen(listeners, listener),
     }
 }
 

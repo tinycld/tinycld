@@ -22,12 +22,13 @@ import {
     useCallback,
     useContext,
     useEffect,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
     useSyncExternalStore,
 } from 'react'
-import { View, type ViewInstance } from 'react-native'
+import { AppState, View, type ViewInstance } from 'react-native'
 import { deriveToolbarState } from './derive-toolbar-state'
 import { type EditorMessage, makeMessage, readEditorMessage } from './message-bus/types'
 import {
@@ -193,6 +194,7 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
         hasPage.current = false
         stateStore.set({})
         pageFocus.reset()
+        pageFocus.endHold()
         if (noteFocus(false)) latest.current.onFocusChange?.(false)
         latest.current.onPageLost?.()
     }, [stateStore, pageFocus, noteFocus])
@@ -272,6 +274,12 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
         return () => pageFocus.setWritable(false)
     }, [pageFocus, editable])
     useEffect(() => pageFocus.watchInput(), [pageFocus])
+    useEffect(() => {
+        const subscription = AppState.addEventListener('change', state => {
+            if (state === 'background') pageFocus.endHold()
+        })
+        return () => subscription.remove()
+    }, [pageFocus])
 
     const lastInit = useRef<PostedInit | null>(null)
     useEffect(() => {
@@ -391,7 +399,8 @@ function EditorBox({
     onShow,
 }: EditorBoxProps) {
     const height = useSyncExternalStore(heightStore.subscribe, heightStore.get, heightStore.get)
-    useEffect(onShow, [onShow])
+    // In the commit that moves the web view. After it, the page can already say that it lost the focus.
+    useLayoutEffect(onShow, [onShow])
     const caret = useEditorState(caretStore)
     const scroll = useContext(CaretScrollContext)
     useEffect(() => {

@@ -112,3 +112,9 @@ test('a web view has its place when it does not have the size of the parked one'
     expect(isPlaced({ ...PARKED, height: 72 })).toBe(true)
     expect(isPlaced({ ...PARKED, width: 390 })).toBe(true)
 })
+
+// The place of an editor that waits is not drawn on Android, and its layout has no size
+test('a web view with no size has no place', () => {
+    expect(isPlaced({ width: 0, height: 0 })).toBe(false)
+    expect(isPlaced({ width: 390, height: 0 })).toBe(false)
+})

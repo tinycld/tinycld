@@ -8,9 +8,12 @@ interface Size {
 /** The size of a page with no place. With a real size, because a page with no size does not start. */
 export const PARKED: Size = { width: 320, height: 200 }
 
-/** False for the layout outside the screen. The first other one is the end of the move to a place. */
+/**
+ * False for the layout outside the screen, and for the one with no size of an editor that waits and is not drawn. The
+ * first other one is the end of the move to a place.
+ */
 export const isPlaced = ({ width, height }: Size) =>
-    width !== PARKED.width || height !== PARKED.height
+    width > 0 && height > 0 && (width !== PARKED.width || height !== PARKED.height)
 
 /**
  * The hidden input of Android. It opens the keyboard for a page. It also takes the focus, and the keys, when a page that
