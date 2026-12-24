@@ -1,19 +1,17 @@
 // What happens to the saved reports of a user who is deleted. "What offboard may delete" in CONVERSION.md is the rule of
 // it.
 
-import { type BatchOperation, type OffboardContext, reject, type Tx } from 'ferrobase:server'
+import { type OffboardContext, reject, type Tx } from 'ferrobase:server'
 import { isManager } from '@tinycld/core/server/internal/automation/owner'
 
 /** The most values that `_in` takes. */
 const MOST_VALUES = 100
 /** The most rows that `find` gives. With no limit, it fails above this number. */
 const PAGE = 10_000
-/**
- * The most reports that a function holds at one time: a row has its spec, which can be 1 MiB, and the hooks of a delete
- * have 128 MiB. A spec of small objects takes the most memory. With a 1 MiB spec of that form, a page or a batch of 2
- * rows does not fit (measured: the delete fails), so it is 1 row.
- */
-const REPORT_PAGE = 1
+/** The most groups that an aggregate gives. */
+const MOST_GROUPS = 1_000
+const ID_LENGTH = 26
+const ID_CHARACTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 const BY_ID = [{ field: 'id', direction: 'asc' }] as const
 
 const OWN_ACCOUNT =
@@ -53,37 +51,21 @@ async function heirOf({ user, actor, self, db }: Context): Promise<string | null
     return null
 }
 
-/**
- * What `keep` takes of each row of a query, in pages of `size` rows by id. `page` gives the rows with an id above
- * `after`, the lowest first. Only one page of rows is in memory at a time.
- */
-async function everyRow<T extends { id: string }, K>(
-    size: number,
-    page: (after: string) => Promise<T[]>,
-    keep: (row: T) => K
-) {
-    const kept: K[] = []
+/** Each direct share of `userId`, in pages by id. */
+async function sharesOfUser(userId: string, db: Tx) {
+    const shares: { id: string; report: string | undefined }[] = []
     let after = ''
     for (;;) {
-        const found = await page(after)
-        for (const row of found) kept.push(keep(row))
+        const found = await db.find('core/report_shares', {
+            where: { user: { _eq: userId }, id: { _gt: after } },
+            orderBy: BY_ID,
+            limit: PAGE,
+        })
+        shares.push(...found.map(({ id, report }) => ({ id, report })))
         const last = found.at(-1)
-        if (found.length < size || last === undefined) return kept
+        if (found.length < PAGE || last === undefined) return shares
         after = last.id
     }
-}
-
-function sharesOfUser(userId: string, db: Tx) {
-    return everyRow(
-        PAGE,
-        after =>
-            db.find('core/report_shares', {
-                where: { user: { _eq: userId }, id: { _gt: after } },
-                orderBy: BY_ID,
-                limit: PAGE,
-            }),
-        ({ id, report }) => ({ id, report })
-    )
 }
 
 /** The direct shares of `userId` on the reports of `reportIds`. */
@@ -119,22 +101,49 @@ async function countOwned(userId: string, db: Tx) {
     return Number(all?.values.reports ?? 0)
 }
 
-/** The ids of the published and the shipped reports of `userId`. A shipped key that is null or empty is none. */
-function openReports(userId: string, db: Tx) {
-    return everyRow(
-        REPORT_PAGE,
-        after =>
-            db.find('core/reports', {
-                where: {
-                    owner: { _eq: userId },
-                    id: { _gt: after },
-                    _or: [{ published: { _eq: true } }, { shipped_key: { _neq: '' } }],
-                },
-                orderBy: BY_ID,
-                limit: REPORT_PAGE,
-            }),
-        ({ id }) => id
-    )
+/**
+ * The ids of the published and the shipped reports of `userId`, with no row in memory. A shipped key that is null or
+ * empty is none. An aggregate gives at most `MOST_GROUPS` groups and has no pages, so a range of ids with more reports
+ * is split at the next character. An id is a ULID.
+ */
+async function openReports(userId: string, db: Tx) {
+    const open: string[] = []
+
+    async function under(prefix: string) {
+        const where = {
+            owner: { _eq: userId },
+            id: { _gte: prefix.padEnd(ID_LENGTH, '0'), _lte: prefix.padEnd(ID_LENGTH, 'Z') },
+            _or: [{ published: { _eq: true } }, { shipped_key: { _neq: '' } }],
+        }
+        const [all] = await db.aggregate('core/reports', {
+            where,
+            measures: [
+                { fn: 'count', as: 'reports' },
+                { fn: 'min', field: 'id', as: 'first' },
+                { fn: 'max', field: 'id', as: 'last' },
+            ],
+        })
+        const count = Number(all?.values.reports ?? 0)
+        if (count === 0) return
+        if (count <= MOST_GROUPS) {
+            const groups = await db.aggregate('core/reports', {
+                where,
+                groupBy: ['id'],
+                measures: [{ fn: 'count', as: 'reports' }],
+            })
+            open.push(...groups.map(({ group }) => String(group[0])))
+            return
+        }
+        // Each id of the range starts as the first and the last id both do
+        const first = String(all?.values.first)
+        const last = String(all?.values.last)
+        let shared = 0
+        while (first[shared] === last[shared]) shared += 1
+        for (const next of ID_CHARACTERS) await under(first.slice(0, shared) + next)
+    }
+
+    await under('')
+    return open
 }
 
 /**
@@ -149,13 +158,10 @@ async function handOver(context: Context) {
     if (open.length === 0) return { heir: null, moved: new Set<string>(), draftsKept }
     const heir = await heirOf(context)
     if (heir === null) throw reject('reports_need_owner', self ? OWN_ACCOUNT : OTHER_PERSON)
-    // A batch holds each row that it changes in memory, so it is as small as a page
-    for (let start = 0; start < open.length; start += REPORT_PAGE) {
-        await db.batch(
-            open
-                .slice(start, start + REPORT_PAGE)
-                .map((id): BatchOperation => ({ update: 'core/reports', id, set: { owner: heir } }))
-        )
+    // One row in each batch: a batch holds its rows in memory, and `Tx` has no update by a filter. So very many reports
+    // pass the time limit. Only an owner or an admin publishes, and a delete with a new owner does not come here
+    for (const id of open) {
+        await db.batch([{ update: 'core/reports', id, set: { owner: heir } }])
     }
     return { heir, moved: new Set(open), draftsKept }
 }
