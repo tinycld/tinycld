@@ -699,7 +699,7 @@ resetOnUserChange(useDraftStore)
     - Server code cannot delete a row of `users` (`user_delete_refused`). Use the admin API.
     - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`. Only `hooks.offboard` runs in the delete: see "Offboard" in "Available at this pin".
     - Core sends the user no more notifications, and deletes the unread ones.
-- **What offboard may delete.** The owner decided this (2026-12-23): the row of a deleted user stays, so that all work keeps the name of its person.
+- **What offboard may delete.** The owner decided this (2026-12-23): the row of a deleted user stays, so that all work keeps the name and the avatar of its person. The `metadata` of that row goes: lane 1a does this in core.
     - Never delete or change a row that says who did something: an author, a creator, an actor of the audit log, a mention, the creator of a label, a past membership in a history. It keeps the id, and the UI reads the name from `users`. So never give such a field to a new owner.
     - What the user owns (a mailbox, a project, a calendar) goes to a new owner, or stays as it is. Offboard does not delete it. When a row has an owner and an author, give them two fields.
     - Remove access: sessions, tokens, app passwords, invites, access to a package, and a membership that gives access.
