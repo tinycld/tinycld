@@ -1,15 +1,19 @@
 import { isAnswerLost } from '@tinycld/core/client/internal/lib/answer-lost'
 import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
 import { SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
-import { isSessionEnd } from '@tinycld/core/client/lib/errors'
+import type { Db } from '@tinycld/core/client/lib/data'
+import { useDb } from '@tinycld/core/client/lib/data-context'
+import { isSessionEnd, sessionEnded } from '@tinycld/core/client/lib/errors'
+import { currentSession, signOutOf } from '@tinycld/core/client/lib/session'
 import type { Reauth } from '@tinycld/core/client/lib/use-reauth'
 
 // `offboard_refused` has the text of the package, and only an owner can get `last_owner`
 const TEXTS: Readonly<Record<string, string>> = {
     last_owner:
         'You are the last owner of the organization. Make another person an owner first, in Settings → Members.',
+    // No screen of the app gives this right
     last_superuser:
-        'The server needs your account: it is the last one that manages the server. Give another person this right first.',
+        'Your account is the last one that manages the server, so it cannot be deleted. The person who runs the server must first give this right to another account.',
     not_allowed:
         'Only you can delete this account, and only after a sign-in with your own password.',
     offboard_failed:
@@ -17,10 +21,46 @@ const TEXTS: Readonly<Record<string, string>> = {
     server_busy: 'The server is busy, and nothing changed. Try again.',
 }
 
+const PROBABLY_DELETED =
+    'The answer of the server did not arrive. You are signed out, so your account is probably deleted.'
+
 function explained(error: unknown): unknown {
     if (!(error instanceof SignInError)) return error
     const text = TEXTS[error.code]
     return text === undefined ? error : new SignInError(error.code, { text })
+}
+
+/** The answer of the server when it does not know the session any more. */
+const isGone = (error: unknown) => error instanceof SignInError && error.code === 'session_ended'
+
+/** When the next sign-in is at work or done, nobody reads a notice now, and the next sign-out would show it. */
+function tellAtSignIn(text: string): void {
+    if (currentSession()?.auth.state !== 'signedOut') return
+    useSignInNoticeStore.getState().setNotice(text)
+}
+
+/** The sessions with a delete whose answer was lost. Not in the dialog: the user can close it and open it again. */
+const lost = new WeakSet<Db>()
+
+/** The server can end the session at any time after a lost answer, also before the app knows that the answer is lost. */
+function noteLostAnswer(db: Db): void {
+    if (lost.has(db)) return
+    lost.add(db)
+    const tell = () => {
+        // A sign-out of the user clears the id of the last user, and an end by the server keeps it
+        const isEndedByServer = db.auth.lastUserId === db.userId
+        if (lost.has(db) && isEndedByServer) tellAtSignIn(PROBABLY_DELETED)
+    }
+    if (db.isClosed) tell()
+    else db.closed.addEventListener('abort', tell, { once: true })
+}
+
+/** The server does not know the session any more, but the app still shows the user. */
+async function leave(db: Db): Promise<void> {
+    // Another user of this device can be signed in now
+    if (db.isClosed) throw sessionEnded()
+    await signOutOf(db.auth)
+    tellAtSignIn(PROBABLY_DELETED)
 }
 
 /**
@@ -29,12 +69,14 @@ function explained(error: unknown): unknown {
  */
 export function useDeleteAccount(withProof: Reauth['withProof']) {
     const accountStep = useAccountStep()
+    const db = useDb()
+    if (db === null) throw new Error('useDeleteAccount needs a DataProvider above it')
 
-    async function afterLostAnswer(): Promise<never> {
+    const afterLostAnswer = async (): Promise<void> => {
         try {
             await accountStep(auth => auth.listSessions())
         } catch (error) {
-            // The server knows the session no more: the app shows the sign-in form
+            if (isGone(error)) return leave(db)
             if (isSessionEnd(error)) throw error
             const text =
                 'The answer of the server did not arrive, so it is not known if your account is deleted. Try again when the connection is back.'
@@ -50,9 +92,15 @@ export function useDeleteAccount(withProof: Reauth['withProof']) {
         try {
             await withProof(() => accountStep(auth => auth.deleteAccount()))
         } catch (error) {
-            if (isAnswerLost(error)) return afterLostAnswer()
+            if (isAnswerLost(error)) {
+                noteLostAnswer(db)
+                return afterLostAnswer()
+            }
+            if (lost.has(db) && isGone(error)) return leave(db)
+            // The server refused the user, so the account is there and the delete of before did not happen
+            lost.delete(db)
             throw explained(error)
         }
-        useSignInNoticeStore.getState().setNotice('Your account is deleted.')
+        tellAtSignIn('Your account is deleted.')
     }
 }
