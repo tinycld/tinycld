@@ -142,8 +142,10 @@ export async function deliver(
     const { jobs, log } = server
     const { userIds } = payload
     if (attempt > TRIES) return reportLoss(payload, db, pkg, server)
-    // One user can make a group fail, and the others must not wait for that user
-    const size = attempt > 1 && userIds.length <= MAX_USERS ? 1 : MAX_USERS
+    // A group that fails goes on as two halves. One user can make it fail, and the others must not wait for that user. A busy
+    // server too, and that one must not get a job for each user
+    const half = Math.ceil(userIds.length / 2)
+    const size = attempt > 1 ? Math.min(half, MAX_USERS) : MAX_USERS
     if (userIds.length > size) {
         const split = async () => {
             for (const group of groupsOf(userIds, size)) {

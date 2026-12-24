@@ -94,6 +94,9 @@ async function sendOne(id: string, isLastTry: boolean, run: Run): Promise<Result
         log.warn('notify.push', 'this push is too old, and does not go out', extra)
         return end('expired')
     }
+    // First of all, so the row says that nothing is known also when the last try has no answer about the access, or when its
+    // run ends in the middle. A result writes over it
+    if (isLastTry) await mark(id, 'no_answer', run)
     const record = collection && recordId ? { collection, id: recordId } : null
     const decisions = await decideFor(db, owner, { type, userIds: [user], record })
     const decision = decisions.get(user)
@@ -103,8 +106,6 @@ async function sendOne(id: string, isLastTry: boolean, run: Run): Promise<Result
         return end('invalid')
     }
     if (decision !== 'deliver') return end(null)
-    // Before the send: when the last run ends in the middle, the row still says that nothing is known
-    if (isLastTry) await mark(id, 'no_answer', run)
     // The job tries this one again, so it must not go out now
     if (run.isOver) return 'done'
 
@@ -144,7 +145,16 @@ export async function sendPushes(
     })
     /** The try of this run, from 1. */
     const tryOf = (id: string) => (tries[id] ?? 0) + attempt
-    const open = rows.map(({ id }) => id).filter(id => tryOf(id) <= PUSH_TRIES)
+    const known = rows.map(({ id }) => id)
+    const open = known.filter(id => tryOf(id) <= PUSH_TRIES)
+    const logLost = (notifications: string[], error: string) => {
+        if (notifications.length === 0) return
+        const text = 'these notifications got no push, and core does not try again'
+        log.error('notify.push', text, { notifications, error })
+    }
+    // Their last try was in the run before this one. That run ended early, or it made this run for the others
+    const ended = known.filter(id => tryOf(id) === PUSH_TRIES + 1)
+    logLost(ended, 'the last try was in an earlier run')
 
     const run: Run = { until, isOver: false, db, server }
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -161,11 +171,6 @@ export async function sendPushes(
 
     const failed = open.filter((_, index) => results[index].status === 'rejected')
     const failure = results.find(result => result.status === 'rejected')?.reason
-    const lost = failed.filter(id => tryOf(id) === PUSH_TRIES)
-    if (lost.length > 0) {
-        const text = 'these notifications got no push, and core does not try again'
-        log.error('notify.push', text, { notifications: lost, error: String(failure) })
-    }
     const again = failed.filter(id => tryOf(id) < PUSH_TRIES)
     const limited = open.filter((_, index) => {
         const result = results[index]
@@ -184,7 +189,10 @@ export async function sendPushes(
             tries: Object.fromEntries(counts),
         }
         await jobs.enqueue(pushJob(pkg), next, { delay: nextTurnMs() })
-        return
+    } else if (again.length > 0) {
+        throw failure
     }
-    if (again.length > 0) throw failure
+    // Only here, where no other run of this job comes: the next run would write the same line
+    const lost = failed.filter(id => tryOf(id) === PUSH_TRIES)
+    logLost(lost, String(failure))
 }

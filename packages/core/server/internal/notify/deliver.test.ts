@@ -1092,13 +1092,18 @@ describe('a push that fails', () => {
             (await Promise.all(good.map(stateOf))).every(state => state === 'sent')
         await vi.waitUntil(isKnown, { timeout: MINUTE })
 
-        await setNoMoreTime(true)
         for (const count of [1, 2, 3, 4, 5]) {
+            // The time of a run ends only when all have the push of this round
+            await vi.waitUntil(() => pushed(silent).every(one => one === count), {
+                timeout: MINUTE,
+            })
+            await setNoMoreTime(true)
             await idle()
             expect(pushed(silent)).toEqual(Array(8).fill(count))
             // The next try waits
             const next = Math.max(0, ...waitingJobs().map(({ run_at }) => run_at))
             expect(next > (await advance(0))).toBe(count < 5)
+            await setNoMoreTime(false)
             if (count < 5) await advance(next - (await advance(0)))
         }
         await settle(NO_ANSWER)
@@ -1128,6 +1133,49 @@ describe('a push that fails', () => {
         await jobsDone()
         expect([pushesOf(limited).length, pushesOf(down).length]).toEqual([1, 0])
         expect(await stateOf(limited)).toBe('sent')
+    })
+
+    /** Rows whose push waits again, for a job that a test makes itself. */
+    async function waitingRows(title: string, users: User[]) {
+        await send(
+            users.map(({ id }) => id),
+            ready(title)
+        )
+        await jobsDone()
+        const rows = (await Promise.all(users.map(user => titled(title, user)))).flat()
+        for (const { id } of rows) await setNotification(id, { push_state: 'waiting' })
+        return rows
+    }
+
+    // The job of this row runs again for the other one, or because its run ended early
+    test.each([
+        ['down', NO_DEVICE, 'refused'],
+        ['stop', 'the run is cut', 'no_answer'],
+    ])('a last try in the first run of a job has one line: %s', async (mode, failure, state) => {
+        const [last, other] = await waitingRows(`Last try: ${mode}`, [reader, stranger])
+        // The run that is cut ends at the send of the last try
+        await setMode(mode === 'stop' ? `stop:${reader.id}` : mode)
+        const until = (await advance(0)) + 60 * MINUTE
+        await enqueue(PUSH, { ids: [last.id, other.id], until, tries: { [last.id]: 4 } })
+        await jobsDone(failure)
+        // With the one of the first job
+        expect(await sendsOf(last)).toBe(2)
+        expect(await stateOf(last)).toBe(state)
+        expect(linesOf(directory, last.id, 'core does not try again')).toHaveLength(1)
+    })
+
+    test('no answer about the access before each push', async () => {
+        const record = { collection: 'widgets/notes', id: 'of-nobody' }
+        const title = 'Breaks at the push'
+        await send([reader.id], { type: 'widgets_breaks', title, record })
+        await jobsDone()
+        const [row] = await titled(title, reader)
+        await setNotification(row.id, { push_state: 'waiting', record_id: reader.id })
+        await enqueue(PUSH, { ids: [row.id], until: (await advance(0)) + 60 * MINUTE })
+        await jobsDone('no answer')
+        expect(await sendsOf(row)).toBe(1)
+        expect(await stateOf(row)).toBe('no_answer')
+        expect(linesOf(directory, row.id, 'core does not try again')).toHaveLength(1)
     })
 
     // The next job has it too, so this run must not send it any more
@@ -1433,6 +1481,34 @@ describe('a delivery that fails at each try', () => {
         await jobsDone(error => error.includes('no answer') || error.includes('no loss now'))
         expect(await lostOf(loser)).toHaveLength(1)
         expect(linesOf(directory, loser.id, 'core does not try again')).toHaveLength(1)
+    })
+
+    // A busy server makes a group fail too, and a job for each user would give it much more work
+    test('a group that fails makes two jobs, and one user does not stop the others', async () => {
+        const group = copyUsers('member', 40)
+        const DELIVER = 'widgets.notify.deliver'
+        const delivered = async () => {
+            const rows = await Promise.all(group.map(user => titled('In halves', user)))
+            return rows.flat().length
+        }
+        const nextTry = async () => {
+            await advance((nextRun() ?? 0) - (await advance(0)))
+            await idle()
+        }
+        await send(
+            group.map(({ id }) => id),
+            breaks('In halves', group[0])
+        )
+        await idle()
+        expect(await delivered()).toBe(0)
+        for (const count of [20, 30, 35, 37, 38, 39]) {
+            await nextTry()
+            expect(await delivered()).toBe(count)
+            expect(waitingJobs().filter(({ name }) => name === DELIVER)).toHaveLength(1)
+        }
+        await jobsDone('no answer')
+        expect(await delivered()).toBe(39)
+        expect(await lostOf(group[0])).toHaveLength(1)
     })
 
     test('a user who is disabled in the meantime gets no row', async () => {
