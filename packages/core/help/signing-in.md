@@ -28,6 +28,10 @@ The first time, the sign-in asks you to set it up:
 
 If the connection stops at step 3, two-step verification may be on already. Sign in again. If the sign-in asks for a code, use the code in your authenticator app. Then open **Settings → Security** and select **New recovery codes**.
 
+## If you open an invite while you are signed in
+
+You are signed out of your present account when the sign-in to the new one is complete. If the new account needs two-step verification, that is after the second step. If you select **Back to sign in** at the second step, you are signed out too.
+
 ## If you forgot your password
 
 1. Select **Forgot password?**.
