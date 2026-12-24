@@ -7,6 +7,8 @@ import { login, navigateToPackage, openSettingsItem, PHONE } from './helpers'
 
 test.use({ seedEnv: 'test-many-labels' })
 
+const WIDE = { width: 1280, height: 800 }
+
 const rows = (page: Page) => page.getByTestId(/^label-row-/)
 const row = (page: Page, name: string) => page.getByTestId(`label-row-${name}`)
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -18,10 +20,10 @@ async function openLabels(page: Page) {
 }
 
 /** Scrolls with the wheel over the list, as a person does. */
-async function scrollTo(page: Page, target: Locator) {
+async function scrollTo(page: Page, target: Locator, step = 5_000) {
     await rows(page).first().hover()
     await expect(async () => {
-        await page.mouse.wheel(0, 5_000)
+        await page.mouse.wheel(0, step)
         await expect(target).toBeInViewport({ ratio: 1, timeout: 200 })
     }).toPass()
 }
@@ -32,46 +34,75 @@ async function boxOf(locator: Locator) {
     return box
 }
 
-for (const { size, viewport, last } of [
-    { size: 'a wide screen', viewport: { width: 1280, height: 800 }, last: 'Label 300' },
-    // The other test deletes the last label, on the same server or on another one
-    { size: 'a phone', viewport: PHONE, last: 'Label 299' },
+/** The height of all rows: a row outside the screen is not in the page. */
+const heightOfRows = (page: Page) =>
+    rows(page)
+        .first()
+        .evaluate(element => {
+            let box = element.parentElement
+            while (box !== null && box.scrollHeight <= box.clientHeight + 1_000) {
+                box = box.parentElement
+            }
+            if (box === null) throw new Error('the list does not scroll')
+            return box.scrollHeight
+        })
+
+async function addShared(page: Page, name: string) {
+    await button(page, 'New label').click()
+    await nameInput(page).fill(name)
+    await page.getByRole('switch', { name: 'For everybody' }).click()
+    await button(page, 'Save').click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+}
+
+async function deleteLabel(page: Page, name: string) {
+    await button(page, `Delete label ${name}`).click()
+    await button(page, 'Delete').click()
+    await expect(row(page, name)).toHaveCount(0)
+}
+
+// One test, so that the second screen knows which label is the last one
+test('the last label can be changed and deleted, and the focus follows it', async ({ page }) => {
+    await login(page)
+    for (const { viewport, last, before } of [
+        { viewport: WIDE, last: 'Label 300', before: 'Label 299' },
+        { viewport: PHONE, last: 'Label 299', before: 'Label 298' },
+    ]) {
+        await page.setViewportSize(viewport)
+        await openLabels(page)
+        expect(await rows(page).count()).toBeLessThan(60)
+
+        await scrollTo(page, row(page, last))
+        await button(page, `Edit label ${last}`).click()
+        await nameInput(page).press('Escape')
+        await expect(button(page, `Edit label ${last}`)).toBeFocused()
+
+        // The new name moves the row to the start of the list, which is not in the page now
+        await button(page, `Edit label ${last}`).click()
+        const first = `A ${last}`
+        await nameInput(page).fill(first)
+        await nameInput(page).press('Enter')
+        await expect(button(page, `Edit label ${first}`)).toBeFocused()
+        await expect(row(page, first)).toBeInViewport({ ratio: 1 })
+
+        await button(page, `Edit label ${first}`).click()
+        await nameInput(page).fill(last)
+        await nameInput(page).press('Enter')
+        await expect(button(page, `Edit label ${last}`)).toBeFocused()
+        await expect(row(page, last)).toBeInViewport({ ratio: 1 })
+
+        await deleteLabel(page, last)
+        await expect(button(page, `Delete label ${before}`)).toBeFocused()
+        await expect(row(page, before)).toBeInViewport({ ratio: 1 })
+    }
+})
+
+for (const { size, viewport } of [
+    { size: 'a wide screen', viewport: WIDE },
+    { size: 'a phone', viewport: PHONE },
 ]) {
     test.describe(`on ${size}`, () => {
         test.use({ viewport })
-
-        test('the last label can be changed and deleted, and the focus follows it', async ({
-            page,
-        }) => {
-            await login(page)
-            await openLabels(page)
-            expect(await rows(page).count()).toBeLessThan(60)
-
-            await scrollTo(page, row(page, last))
-            await button(page, `Edit label ${last}`).click()
-            await nameInput(page).press('Escape')
-            await expect(button(page, `Edit label ${last}`)).toBeFocused()
-
-            // The new name moves the row to the start of the list, which is not in the page now
-            await button(page, `Edit label ${last}`).click()
-            const first = `A ${last}`
-            await nameInput(page).fill(first)
-            await nameInput(page).press('Enter')
-            await expect(button(page, `Edit label ${first}`)).toBeFocused()
-            await expect(row(page, first)).toBeInViewport({ ratio: 1 })
-
-            await button(page, `Edit label ${first}`).click()
-            await nameInput(page).fill(last)
-            await nameInput(page).press('Enter')
-            await expect(button(page, `Edit label ${last}`)).toBeFocused()
-            await expect(row(page, last)).toBeInViewport({ ratio: 1 })
-
-            await button(page, `Delete label ${last}`).click()
-            await button(page, 'Delete').click()
-            await expect(row(page, last)).toHaveCount(0)
-            await expect(button(page, 'New label')).toBeFocused()
-            await expect(button(page, 'New label')).toBeInViewport({ ratio: 1 })
-        })
 
         test('the dialog of a package shows the list, no higher than the screen', async ({
             page,
@@ -107,4 +138,34 @@ test('Tab goes through the rows in their order, also those that were not in the 
         await page.keyboard.press('Tab')
         await expect(button(page, `Delete label ${name}`)).toBeFocused()
     }
+})
+
+test('a label that comes in above does not move the rows on the screen', async ({
+    page,
+    browser,
+    server,
+}) => {
+    await login(page)
+    await openLabels(page)
+    const context = await browser.newContext({ baseURL: server.url })
+    const other = await context.newPage()
+    await login(other)
+    await openLabels(other)
+
+    // At the top, the new row shows, and the button above the rows stays
+    await addShared(other, 'A first')
+    await expect(row(page, 'A first')).toBeInViewport({ ratio: 1 })
+    await expect(button(page, 'New label')).toBeInViewport({ ratio: 1 })
+
+    const watched = row(page, 'Label 060')
+    await scrollTo(page, watched, 300)
+    const [{ y }, height] = [await boxOf(watched), await heightOfRows(page)]
+    await addShared(other, 'A second')
+    await expect.poll(() => heightOfRows(page)).toBeGreaterThan(height)
+    await expect.poll(async () => Math.abs((await boxOf(watched)).y - y)).toBeLessThan(2)
+
+    // The next test of this worker has the same server
+    await deleteLabel(other, 'A first')
+    await deleteLabel(other, 'A second')
+    await context.close()
 })

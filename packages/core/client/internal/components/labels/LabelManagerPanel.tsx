@@ -3,6 +3,7 @@ import {
     LabelDot,
     LabelFormDialog,
 } from '@tinycld/core/client/internal/components/labels/LabelFormDialog'
+import { rowInPlaceOf } from '@tinycld/core/client/internal/components/labels/row-in-place'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import {
     ListColumn,
@@ -23,53 +24,70 @@ import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Pencil, Plus, Trash2 } from 'lucide-react-native'
-import { memo, type ReactElement, type Ref, useCallback, useRef } from 'react'
+import {
+    memo,
+    type ReactElement,
+    type Ref,
+    type RefObject,
+    useCallback,
+    useRef,
+    useState,
+} from 'react'
 import { Text, View, type ViewInstance } from 'react-native'
 
 interface LabelManagerPanelProps {
-    /** Gets the height of all rows with the button above them, at each change. */
-    onHeight?: (height: number) => void
+    /** As high as its labels, up to the height of the box around it. Else it fills that box. */
+    fitsLabels?: boolean
 }
 
 /**
  * The labels of the signed-in user, with the dialogs that make and change them. It is a virtual list, which scrolls
- * itself: put it in a box that has a height, and not in a scroll view.
+ * itself: put it in no scroll view.
  */
-export function LabelManagerPanel({ onHeight }: LabelManagerPanelProps) {
+export function LabelManagerPanel({ fitsLabels = false }: LabelManagerPanelProps) {
     const { isReady, isGuest } = useCurrentRole()
     if (!isReady) return null
     // The rules give a guest no label, so a guest would see an empty list and a button that always fails
     if (isGuest) return <ListMessage text="A guest cannot use labels." />
-    return <LabelManager onHeight={onHeight} />
+    return <LabelManager fitsLabels={fitsLabels} />
 }
 
 type DialogKind = 'create' | 'edit' | 'delete'
 
-function LabelManager({ onHeight }: LabelManagerPanelProps) {
+/** Before the list knows its height. A virtual list with no height shows no row. */
+const FIRST_HEIGHT = 240
+
+function LabelManager({ fitsLabels }: { fitsLabels: boolean }) {
     const { labels, isReady, isError } = useLabels()
+    const canManage = useCanManageLabel()
     const { dialog, open, close } = useDialogs<DialogKind, Label>('create')
+    const [height, setHeight] = useState(FIRST_HEIGHT)
     const list = useRef<FlashListRef<Label>>(null)
     const newButton = useRef<ViewInstance>(null)
-    const openerButton = useFocusTarget()
-    const opener: Opener = { id: dialog.row?.id, kind: dialog.kind, button: openerButton.ref }
-    // A delete takes the row away, with the button that opened the dialog. A refusal brings a new row and button. A new
-    // name can move the row to a part of the list that is not in the page
-    const focusRow = () => {
-        const index = labels.findIndex(({ id }) => id === opener.id)
-        if (index === -1) return newButton.current?.focus()
-        if (!openerButton.focus()) void list.current?.scrollToIndex({ index, viewPosition: 0.5 })
-    }
+    const { opener, openRow, focusRow } = useOpener({
+        list,
+        dialog,
+        open,
+        rows: labels.filter(canManage),
+        focusElse: () => newButton.current?.focus(),
+    })
 
     return (
-        <View className="flex-1">
+        <View
+            role="region"
+            accessibilityLabel="Labels"
+            className={fitsLabels ? 'shrink' : 'flex-1'}
+            style={fitsLabels ? { height } : undefined}
+        >
             <LabelList
                 ref={list}
                 labels={isReady && !isError ? labels : NO_LABELS}
+                canManage={canManage}
                 header={<NewLabelButton ref={newButton} onPress={() => open('create')} />}
                 empty={<NoRows isReady={isReady} isError={isError} />}
-                onOpen={open}
+                onOpen={openRow}
                 opener={opener}
-                onHeight={onHeight}
+                onHeight={setHeight}
             />
             <LabelDialog key={dialog.id} dialog={dialog} onClose={close} focusRow={focusRow} />
         </View>
@@ -77,6 +95,58 @@ function LabelManager({ onHeight }: LabelManagerPanelProps) {
 }
 
 const NO_LABELS: Label[] = []
+
+interface OpenerOptions {
+    list: RefObject<FlashListRef<Label> | null>
+    dialog: OpenedDialog<DialogKind, Label>
+    open: (kind: DialogKind, label: Label) => void
+    /** The rows that have buttons. */
+    rows: Label[]
+    /** Moves the focus when no row is left. */
+    focusElse: () => void
+}
+
+/** The row that opened the last dialog, and the focus after that dialog. */
+function useOpener({ list, dialog, open, rows, focusElse }: OpenerOptions) {
+    const button = useFocusTarget()
+    const idsAtOpen = useRef<string[]>([])
+    /** The row that took the place of the opener. */
+    const [successor, setSuccessor] = useState<string>()
+    const opener: Opener = {
+        id: successor ?? dialog.row?.id,
+        kind: dialog.kind,
+        button: button.ref,
+    }
+    // Always the same function, for the `memo` of the rows
+    const openRow = useCallback(
+        (kind: DialogKind, label: Label) => {
+            idsAtOpen.current = (list.current?.props.data ?? []).map(({ id }) => id)
+            setSuccessor(undefined)
+            open(kind, label)
+        },
+        [list, open]
+    )
+    // A delete takes the row away, with the button that opened the dialog. A refusal brings a new row and button. A new
+    // name can move the row to a part of the list that is not in the page
+    const focusRow = () => {
+        if (dialog.row === undefined) return
+        const ids = rows.map(({ id }) => id)
+        const id = rowInPlaceOf(dialog.row.id, idsAtOpen.current, ids)
+        if (id === undefined) return focusElse()
+        setSuccessor(id)
+        if (!button.focus()) showRow(list.current, id)
+    }
+    return { opener, openRow, focusRow }
+}
+
+/** Scrolls only when the row is not on the screen: the next row after a delete stays where it is. */
+function showRow(list: FlashListRef<Label> | null, rowId: string) {
+    const index = list?.props.data?.findIndex(({ id }) => id === rowId) ?? -1
+    if (list === null || index === -1) return
+    const { startIndex, endIndex } = list.computeVisibleIndices()
+    const isOnScreen = index >= startIndex && index <= endIndex
+    if (!isOnScreen) void list.scrollToIndex({ index, viewPosition: 0.5 })
+}
 
 /**
  * A button of a row that can be out of the page. `focus` gives false when it is: the button then gets the focus when it
@@ -126,7 +196,7 @@ function NoRows({ isReady, isError }: { isReady: boolean; isError: boolean }) {
 interface LabelDialogProps {
     dialog: OpenedDialog<DialogKind, Label>
     onClose: () => void
-    /** Moves the focus to the button of the row that opened the dialog. */
+    /** Moves the focus to the button of the row that opened the dialog, or of the row in its place. */
     focusRow: () => void
 }
 
@@ -140,7 +210,7 @@ function LabelDialog({ dialog, onClose, focusRow }: LabelDialogProps) {
     return <LabelFormDialog title="Edit label" {...props} />
 }
 
-/** The button of a row that opened the last dialog. */
+/** The button of a row that opened the last dialog, or the same one of the row in its place. */
 interface Opener {
     id: string | undefined
     kind: DialogKind
@@ -151,19 +221,21 @@ interface Opener {
 interface LabelListProps {
     ref: Ref<FlashListRef<Label>>
     labels: Label[]
+    canManage: (label: Label) => boolean
     /** What is above the rows. It scrolls with them. */
     header: ReactElement
     /** In place of the rows, when there are none. */
     empty: ReactElement
     onOpen: (kind: DialogKind, label: Label) => void
     opener: Opener
-    onHeight: LabelManagerPanelProps['onHeight']
+    /** Gets the height of all rows with the header, at each change. */
+    onHeight: (height: number) => void
 }
 
 /** Only the rows on the screen are in the page: an organization can have hundreds of labels. */
 function LabelList(props: LabelListProps) {
-    const { ref, labels, header, empty, onOpen, opener, onHeight } = props
-    const canManage = useCanManageLabel()
+    const { ref, labels, canManage, header, empty, onOpen, opener, onHeight } = props
+    const [isAtTop, setIsAtTop] = useState(true)
     const last = labels.length - 1
     return (
         <FlashList<Label>
@@ -187,10 +259,12 @@ function LabelList(props: LabelListProps) {
             )}
             ListHeaderComponent={<ListColumn>{header}</ListColumn>}
             ListEmptyComponent={empty}
-            onContentSizeChange={(_width, height) => onHeight?.(height)}
+            onContentSizeChange={(_width, height) => onHeight(height)}
+            onScroll={({ nativeEvent }) => setIsAtTop(nativeEvent.contentOffset.y <= 0)}
             contentContainerStyle={{ padding: 16 }}
-            // Else the list scrolls when a label comes in above the first row on the screen
-            maintainVisibleContentPosition={{ disabled: true }}
+            // A label of another person that comes in above must not move the rows under the finger. At the top, that would
+            // scroll the header away
+            maintainVisibleContentPosition={{ disabled: isAtTop }}
         />
     )
 }
