@@ -1,7 +1,8 @@
 import { bindNotifications, type NotifyServer } from '@tinycld/core/server/internal/notify/bind'
-import { expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-// The work of the job has its tests in `server/comments/index.test.ts`. These are the tries, with a database that fails.
+// The work of the job with a real database has its tests in `server/comments/index.test.ts`. These are the tries, the
+// time of a run and the reads, with a database of the test.
 
 const TRIES = 12
 const PAYLOAD = {
@@ -9,22 +10,55 @@ const PAYLOAD = {
     type: 'comment_mention',
     target: { collection: 'widgets/notes', id: 'plan' },
 }
+const JOB = 'widgets.notify.withdraw-mentions'
 
 type Run = (context: { payload: unknown; job: { attempt: number }; db: unknown }) => Promise<void>
 
 function withdrawJob() {
     const jobs = new Map<string, { run: Run; attempts: number | undefined }>()
     const log = { error: vi.fn() }
+    const enqueue = vi.fn(
+        async (_name: string, _payload: { after?: string }, _options: { key: string }) => 'id'
+    )
     const define = (name: string, run: Run, options?: { attempts?: number }) =>
         jobs.set(name, { run, attempts: options?.attempts })
-    const server = { jobs: { define }, log, newId: () => 'id', push: {} }
+    const server = { jobs: { define, enqueue }, log, newId: () => 'id', push: {} }
     bindNotifications(server as unknown as NotifyServer, 'widgets')
-    const job = jobs.get('widgets.notify.withdraw-mentions')
+    const job = jobs.get(JOB)
     if (job === undefined) throw new Error('no job')
-    const db = { aggregate: () => Promise.reject(new Error('the disk is full')) }
-    const run = (attempt: number) => job.run({ payload: PAYLOAD, job: { attempt }, db })
-    return { attempts: job.attempts, log, run }
+    const run = (db: unknown, attempt = 1, payload: object = PAYLOAD) =>
+        job.run({ payload, job: { attempt }, db })
+    return { attempts: job.attempts, log, enqueue, run }
 }
+
+/** Mentions of comments that are all there. Each read of them takes `readMs`. */
+function presentMentions(count: number, readMs: number) {
+    const all = Array.from({ length: count }, (_, at) => {
+        const id = String(at).padStart(6, '0')
+        return { id, comment_id: `c${id}`, mentioned_user: 'ann' }
+    })
+    const looked: string[] = []
+    const transaction = vi.fn()
+    const find = async (_address: string, { where, limit }: { where: object; limit: number }) => {
+        vi.advanceTimersByTime(readMs)
+        const after = JSON.stringify(where).match(/"_gt":"(\d+)"/)?.[1] ?? ''
+        const first = after === '' ? 0 : Number(after) + 1
+        return all.slice(first, first + limit)
+    }
+    const aggregate = async (_address: string, { where }: { where: { id: { _in: string[] } } }) => {
+        looked.push(...where.id._in)
+        return where.id._in.map(id => ({ group: [id], values: { rows: 1 } }))
+    }
+    return { db: { find, aggregate, transaction }, looked, transaction }
+}
+
+beforeEach(() => {
+    vi.useFakeTimers()
+})
+
+afterEach(() => {
+    vi.useRealTimers()
+})
 
 test('the job has tries for more than three hours', () => {
     expect(withdrawJob().attempts).toBe(TRIES)
@@ -32,12 +66,45 @@ test('the job has tries for more than three hours', () => {
 
 test('only the last try writes to the log which mentions stay', async () => {
     const { run, log } = withdrawJob()
-    await expect(run(TRIES - 1)).rejects.toThrow('the disk is full')
+    const fails = () => Promise.reject(new Error('the disk is full'))
+    const db = { find: fails, aggregate: fails }
+    await expect(run(db, TRIES - 1)).rejects.toThrow('the disk is full')
     expect(log.error).not.toHaveBeenCalled()
-    await expect(run(TRIES)).rejects.toThrow('the disk is full')
+    await expect(run(db, TRIES)).rejects.toThrow('the disk is full')
     expect(log.error).toHaveBeenCalledExactlyOnceWith(
         'notify.withdraw-mentions',
-        expect.stringContaining('core does not try again'),
+        expect.stringContaining('daily check'),
         { package: 'widgets', ...PAYLOAD }
     )
+})
+
+test('mentions whose comments are there need no transaction', async () => {
+    const { run, enqueue } = withdrawJob()
+    const { db, looked, transaction } = presentMentions(20_000, 0)
+    await run(db)
+    expect(new Set(looked).size).toBe(20_000)
+    expect(transaction).not.toHaveBeenCalled()
+    expect(enqueue).not.toHaveBeenCalled()
+})
+
+test('a run stops in time, and the next one goes on from there', async () => {
+    const { run, enqueue } = withdrawJob()
+    const { db, looked } = presentMentions(2000, 1000)
+    let payload: object | undefined = PAYLOAD
+    let runs = 0
+    while (payload !== undefined && runs < 10) {
+        enqueue.mockClear()
+        await run(db, 1, payload)
+        runs += 1
+        const [next] = enqueue.mock.calls
+        payload = next?.[1]
+        if (next === undefined) break
+        expect(next[0]).toBe(JOB)
+        // Another run can wait at another place: with one key for both, Ferrobase would drop the second one
+        expect(next[2].key).toContain(next[1].after)
+    }
+    expect(runs).toBeGreaterThan(2)
+    expect(payload).toBeUndefined()
+    expect(looked).toHaveLength(2000)
+    expect(new Set(looked).size).toBe(2000)
 })

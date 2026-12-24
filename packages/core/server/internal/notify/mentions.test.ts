@@ -72,6 +72,19 @@ routes.post('/create', async (request, { admin: { db } }) => {
     const { address, record } = await request.json()
     return Response.json(await db.create(address, record))
 }, { public: true })
+// A text that several persons write together, and that the server saves
+routes.post('/shared-text', async (request, { admin: { db } }) => {
+    const { note, body, isOfServer } = await request.json()
+    const record = { collection: 'widgets/notes', id: note }
+    await db.transaction(tx => notifyMentions(tx, {
+        type: 'comment_mention',
+        comment: { ...record, body, author: null, authorName: null },
+        target: record,
+        path: '/a/widgets?note=' + note,
+        isOfServer,
+    }))
+    return Response.json({})
+}, { public: true })
 routes.post('/mentions', async (request, { admin: { db } }) =>
     Response.json(await db.find('core/comment_mentions', { where: await request.json() })), { public: true })
 `
@@ -243,6 +256,35 @@ describe('a new comment', () => {
         await expect(comment(by.member, body)).rejects.toThrow()
         const stored = await rows(by.member, COMMENTS)
         expect(stored.map(row => row.body)).not.toContain(body)
+    })
+})
+
+describe('a text of the server with no author', () => {
+    const save = async (body: string, isOfServer = true) => {
+        await post('shared-text', { note, body, isOfServer })
+        await settleJobs(server)
+    }
+
+    test('notifies each person one time, with no name in the title', async () => {
+        await save(`Ask ${token(by.admin)}`)
+        await save(`Ask ${token(by.admin)} or ${token(by.owner)}`)
+        for (const person of [by.admin, by.owner]) {
+            expect(await noticesOf(person)).toEqual([
+                expect.objectContaining({ title: 'You were mentioned' }),
+            ])
+        }
+    })
+
+    test('mentions nobody when the package does not say that it is of the server', async () => {
+        await save(token(by.admin), false)
+        expect(await noticesOf(by.admin)).toEqual([])
+    })
+
+    test('with more than 40 people is saved, and mentions the first ones', async () => {
+        const others = Array.from({ length: 40 }, () => token({ id: newId() })).join(' ')
+        await save(`${token(by.admin)} ${others} ${token(by.owner)}`)
+        expect(await noticesOf(by.admin)).toHaveLength(1)
+        expect(await noticesOf(by.owner)).toEqual([])
     })
 })
 

@@ -23,8 +23,10 @@ const SCHEMA = `
 import { collection, date, defineSchema, inList, relation, text, user } from '@ferrobase/client/schema'
 const notGuest = () => inList(user.role, ['owner', 'admin', 'member'])
 export default defineSchema({
+    folders: collection({ fields: { title: text() } }),
     notes: collection({
-        fields: { title: text() },
+        fields: { title: text(), folder: relation('folders', { onDelete: 'cascade' }) },
+        indexes: [{ fields: ['folder'] }],
         rules: { read: notGuest, create: notGuest, update: notGuest, delete: notGuest },
     }),
     remarks: collection({
@@ -61,7 +63,7 @@ export default defineSchema({
 const MOST = 6
 
 const SERVER = `
-import { hooks, jobs, log, newId, push, reject, routes } from 'ferrobase:server'
+import { cron, hooks, jobs, log, newId, push, reject, routes } from 'ferrobase:server'
 import { bindComments } from '@tinycld/core/server/comments'
 import { bindNotifications } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
@@ -74,7 +76,7 @@ provideNotificationKinds('widgets', [{
     canRead: async (reader, { id }, db) => (await db.get('widgets/notes', id)) !== null,
 }])
 const notifications = bindNotifications({ jobs, log, newId, push }, 'widgets')
-bindComments({ hooks, reject, notifications }, {
+bindComments({ cron, hooks, reject, notifications }, {
     collection: 'widgets/comments',
     target: { collection: 'widgets/notes', field: 'note' },
     type: 'comment_mention',
@@ -88,11 +90,12 @@ hooks.before('widgets/comments', 'update', ({ record, old }) => {
     if (record.body !== old.body) record.edited_at = Date.now()
 })
 // With the limit of production
-bindComments({ hooks, reject, notifications }, {
+bindComments({ cron, hooks, reject, notifications }, {
     collection: 'widgets/remarks',
     target: { collection: 'widgets/notes', field: 'note' },
     type: 'comment_mention',
     pathOf: ({ note }) => '/a/widgets/' + note,
+    maxCharacters: 10000,
 })
 
 const admin = { public: true }
@@ -101,7 +104,7 @@ routes.post('/remarks', async (request, { admin: { db } }) => {
     const row = { note, author, parent_id: null, resolved_at: null, author_name: null, created_at: 1 }
     const ops = Array.from({ length: count }, () => ({
         create: 'widgets/remarks',
-        record: { ...row, body: body.padEnd(4000, '字') },
+        record: { ...row, body: body.padEnd(10000, '字') },
     }))
     await db.batch(ops)
     return Response.json({})
@@ -246,10 +249,15 @@ describe('a new comment', () => {
         expect(await stored(id)).toMatchObject({ author: null, author_name: 'Vic Visitor' })
     })
 
-    test('needs a text', async () => {
-        await expect(write(by.member, { body: ' ' })).rejects.toMatchObject(
-            refusal('bad_comment', 'body')
-        )
+    test('needs a text, and has the limit of its package', async () => {
+        for (const body of [' ', 'a'.repeat(4001)]) {
+            await expect(write(by.member, { body })).rejects.toMatchObject(
+                refusal('bad_comment', 'body')
+            )
+        }
+        const long = { note, author: by.member.id, count: 1 }
+        await post('remarks', { ...long, body: 'a'.repeat(10_000) })
+        await expect(post('remarks', { ...long, body: 'a'.repeat(10_001) })).rejects.toThrow()
     })
 
     test('replies only to the first comment of a thread of the same record', async () => {
@@ -386,7 +394,7 @@ describe('a deleted comment', () => {
         expect(await noticesOf(by.admin)).toEqual([])
     })
 
-    // A `beforeCommit` hook of the comments, also one that does nothing, has no memory for these 60 MB of text
+    // A `beforeCommit` hook of the comments, also one that does nothing, has no memory for these 150 MB of text
     test('of a record with the most and the longest comments can go with it', async () => {
         const remarks = { note, author: by.member.id, body: 'Long ', count: 100 }
         for (let made = 0; made < 4900; made += remarks.count) await post('remarks', remarks)
@@ -397,6 +405,32 @@ describe('a deleted comment', () => {
         await settleJobs(server)
         expect(await noticesOf(by.admin)).toEqual([])
     }, 120_000)
+
+    // No `before` hook runs for the note
+    test('of a record that goes with its folder is found the next day', async () => {
+        const kept = await write(by.member, { body: token(by.owner) })
+        const { id: folder } = await post('create', {
+            address: 'widgets/folders',
+            record: { title: 'Old' },
+        })
+        const { id: inFolder } = await post('create', {
+            address: NOTES,
+            record: { title: 'Plan', folder },
+        })
+        const id = await write(by.member, { note: inFolder, body: token(by.admin) })
+        const notices = async () =>
+            (await rows(by.admin, 'core/notifications')).filter(row => row.record_id === inFolder)
+        await post('delete', { address: 'widgets/folders', id: folder })
+        await settleJobs(server)
+        expect(await notices()).toHaveLength(1)
+
+        await server.clock.advance(24 * 60 * 60 * 1000)
+        await settleJobs(server)
+        expect(await notices()).toEqual([])
+        expect(await mentionsOf(id)).toEqual([])
+        expect(await mentionsOf(kept)).toHaveLength(1)
+        expect(await noticesOf(by.owner)).toHaveLength(1)
+    })
 
     test('gets no notification from a delivery that comes later', async () => {
         const deliver = (id: string) =>
