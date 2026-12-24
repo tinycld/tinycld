@@ -113,6 +113,11 @@ function useCondition(editor: Editor, ruleIndex: number, index: number) {
     const catalog = catalogFieldFor(draft, host, condition.field)
     const set = (patch: Partial<DraftCondition>) =>
         editor.form.setValue(name, { ...condition, ...patch }, { shouldDirty: true })
+    /** With an empty value. No check: the person did not give the new value yet, and a save checks it. */
+    const startOver = (patch: Partial<DraftCondition>) => {
+        set({ ...patch, value: undefined })
+        editor.form.clearErrors(`${name}.value`)
+    }
     const t = `${ruleIndex}-${index}`
     const fieldItems = conditionFields(draft, host).map(f => ({
         id: f.key,
@@ -121,14 +126,14 @@ function useCondition(editor: Editor, ruleIndex: number, index: number) {
         // A new field reads a new kind: its operators and value start over. The same field changes nothing.
         onSelect: () => {
             if (f.key === condition.field) return
-            set({ field: f.key, op: firstOperator(draft, host, f.key), value: undefined })
+            startOver({ field: f.key, op: firstOperator(draft, host, f.key) })
         },
     }))
     const opItems = builderOperators(kindOf(draft, host, condition.field) ?? 'text').map(op => ({
         id: op,
         label: OPERATOR_LABELS[op],
         isSelected: op === condition.op,
-        onSelect: () => set({ op, value: undefined }),
+        onSelect: () => startOver({ op }),
     }))
     const choices = optionsOf(draft, condition.field).map(o => ({ id: o.value, label: o.label }))
     return {
@@ -181,6 +186,9 @@ export function ConditionEditor({ editor, ruleIndex, index, onRemove }: Conditio
                 testID={`form-cond-${c.t}-remove`}
             />
             <InlineError
+                // Also a fresh one: the library clears the error in the object that it gave before, which compiled code
+                // does not see
+                key={`error:${c.condition.field}:${c.condition.op}`}
                 control={editor.form.control}
                 name={`rules.${ruleIndex}.when.${index}.value`}
                 testID={`form-cond-error-${c.t}`}

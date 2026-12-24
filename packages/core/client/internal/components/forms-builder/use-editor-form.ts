@@ -15,6 +15,7 @@ import {
     coerceLiteral,
     type DraftDefinition,
     kindOf,
+    NO_VALUE_OPS,
     type Removed,
 } from '@tinycld/core/shared/internal/lib/forms/builder'
 import { definitionProblems } from '@tinycld/core/shared/internal/lib/forms/check-definition'
@@ -164,6 +165,7 @@ export function dateIssues(def: FormDefinition, host: FormHostDef): DefinitionIs
 /**
  * A number condition whose text is no clear number: its input shows the text, so a save without it would not be what the
  * person sees. An empty value stays allowed, as the server has it. A stored text such as "12.5" compares as the number.
+ * With an operator such as "is empty", no input shows a stored value and nothing reads it.
  */
 export function numberIssues(def: FormDefinition, host: FormHostDef): DefinitionIssue[] {
     const isWrong = (value: unknown) =>
@@ -172,7 +174,9 @@ export function numberIssues(def: FormDefinition, host: FormHostDef): Definition
         plainNumber(value, { allowDecimal: true }) === null
     return def.rules.flatMap((rule, ri) =>
         rule.when.flatMap((c, ci) =>
-            catalogFieldFor(def, host, c.field)?.type === 'number' && isWrong(c.value)
+            !NO_VALUE_OPS.has(c.op) &&
+            catalogFieldFor(def, host, c.field)?.type === 'number' &&
+            isWrong(c.value)
                 ? [{ path: ['rules', ri, 'when', ci, 'value'], message: 'Enter a number' }]
                 : []
         )

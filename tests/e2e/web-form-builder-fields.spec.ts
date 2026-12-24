@@ -410,6 +410,12 @@ test('offers in a rule only what a form can hold', async ({ page }) => {
     await compared.fill('2026-01-31')
     await expect(page.getByTestId('form-cond-error-0-0')).toHaveCount(0)
 
+    // Another operator empties the value, so its error goes away too
+    await compared.fill('soon')
+    await expect(page.getByTestId('form-cond-error-0-0')).toHaveText('Use YYYY-MM-DD')
+    await pick(page, 'form-cond-op-0-0', 'after')
+    await expect(page.getByTestId('form-cond-error-0-0')).toHaveCount(0)
+
     // A number that it compares with. In the region of the browser, "12,5" is no clear number, and the field shows it
     await pick(page, 'form-cond-field-0-0', 'amount')
     await pick(page, 'form-cond-op-0-0', 'gt')
@@ -419,6 +425,15 @@ test('offers in a rule only what a form can hold', async ({ page }) => {
         await expect(compared).toHaveValue(text)
     }
     await compared.fill('12.5')
+    await expect(page.getByTestId('form-cond-error-0-0')).toHaveCount(0)
+    await compared.fill('abc')
+    await expect(page.getByTestId('form-cond-error-0-0')).toHaveText('Enter a number')
+    await pick(page, 'form-cond-op-0-0', 'is_empty')
+    await expect(page.getByTestId('form-cond-error-0-0')).toHaveCount(0)
+    await pick(page, 'form-cond-op-0-0', 'gt')
+    await compared.fill('abc')
+    await expect(page.getByTestId('form-cond-error-0-0')).toHaveText('Enter a number')
+    await pick(page, 'form-cond-field-0-0', 'steps')
     await expect(page.getByTestId('form-cond-error-0-0')).toHaveCount(0)
 
     // Set options is only for a choice list, and starts from its options
