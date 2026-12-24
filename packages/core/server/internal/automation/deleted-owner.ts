@@ -1,8 +1,8 @@
 // Cleans up the personal rules of a deleted user: deletes their secrets and turns the rules off. The rules stay.
 //
 // It is only a clean-up. From the commit of the delete on, `ruleActor` refuses each run and each action of these rules,
-// and `secretOfAction` gives no secret of them. So a job can do the work later, and no number and no size of the personal
-// rules can stop the delete.
+// and `secretOfAction` gives no secret of them. So a job can do the work later, and the transaction of the delete does only
+// a small part. The tests delete a person with 20,001 rules that are off, and one with nine rules of 950,000 characters.
 
 import type { AggregateDb, Db, Tx } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
@@ -26,46 +26,62 @@ const NAME = { characters: 200, bytes: 800 }
 /** The longest that `kv` keeps a value. The check comes after one hour. */
 const DONE_TTL = 30 * DAY
 
+/** The rules that are on come first, then those that are off. In each of the two, the rules up to `after` are done. */
+interface Place {
+    enabled: boolean
+    after?: string
+}
+
 export interface DeletedOwnerPayload {
     user: string
-    /** The secrets of the rules up to this id are gone. */
-    after?: string
+    /** The place up to which no rule has a secret any more. */
+    done?: Place
     /** Only in a check, which looks if the work ended: 1 for the first one. */
     check?: number
 }
 
 const doneKey = (user: string) => `automation.deleted-owner-done:${user}`
 
-const personalRulesOf = (user: string) =>
-    ({ owner: { _eq: user }, scope: { _eq: 'personal' } }) as const
+/** With `enabled`: it comes before the id in the index, and without it each part would read all the rules of the person. */
+const personalRulesOf = (user: string, enabled: boolean) =>
+    ({ owner: { _eq: user }, scope: { _eq: 'personal' }, enabled: { _eq: enabled } }) as const
 
 interface Secrets {
     user: string
-    after?: string
+    done?: Place
     isLate(): boolean
     remove(secretIds: string[]): Promise<void>
 }
 
-/** Deletes the secrets, by rule. The rules up to the `after` that it gives have none any more. */
+/**
+ * Deletes the secrets, by rule. It gives the place up to which no rule has one any more. It looks at the time only after
+ * a part of the work: else, when the first reads take all the time, each job would give its own place to the next one.
+ */
 async function deleteSecrets(
     db: AggregateDb,
-    { user, after, isLate, remove }: Secrets
-): Promise<{ isDone: boolean; after?: string }> {
-    let done = after
-    const where = { ...personalRulesOf(user), ...(after && { id: { _gt: after } }) }
-    for await (const rules of idPartsOf(db, 'core/rules', where)) {
-        for (let start = 0; start < rules.length; start += PART) {
-            const some = rules.slice(start, start + PART)
-            const secrets = await idsOf(db, 'core/rule_secrets', { rule: { _in: some } })
-            for (let first = 0; first < secrets.length; first += PART) {
-                if (isLate()) return { isDone: false, after: done }
-                await remove(secrets.slice(first, first + PART))
+    { user, done: before = { enabled: true }, isLate, remove }: Secrets
+): Promise<{ isDone: boolean; done: Place }> {
+    let done = before
+    for (const enabled of before.enabled ? [true, false] : [false]) {
+        if (enabled !== done.enabled) done = { enabled }
+        const where = {
+            ...personalRulesOf(user, enabled),
+            ...(done.after && { id: { _gt: done.after } }),
+        }
+        for await (const rules of idPartsOf(db, 'core/rules', where)) {
+            for (let start = 0; start < rules.length; start += PART) {
+                const some = rules.slice(start, start + PART)
+                const secrets = await idsOf(db, 'core/rule_secrets', { rule: { _in: some } })
+                for (let first = 0; first < secrets.length; first += PART) {
+                    await remove(secrets.slice(first, first + PART))
+                    if (first + PART < secrets.length && isLate()) return { isDone: false, done }
+                }
+                done = { enabled, after: some.at(-1) }
+                if (isLate()) return { isDone: false, done }
             }
-            done = some.at(-1)
-            if (isLate()) return { isDone: false, after: done }
         }
     }
-    return { isDone: true, after: done }
+    return { isDone: true, done }
 }
 
 const deleteAll = (ids: string[]) => ids.map(id => ({ delete: 'core/rule_secrets' as const, id }))
@@ -130,7 +146,7 @@ async function tellNotDone(
  * it starts the next one. The secrets go first, because they are what must not stay.
  */
 export async function cleanUp(
-    { user, after, check }: DeletedOwnerPayload,
+    { user, done, check }: DeletedOwnerPayload,
     db: Db,
     server: Pick<EngineServer, 'jobs' | 'kv' | 'log' | 'notify'>
 ) {
@@ -155,7 +171,7 @@ export async function cleanUp(
 
     const secrets = await deleteSecrets(db, {
         user,
-        after,
+        done,
         isLate,
         async remove(ids) {
             // With its own key: a job that runs again finds other secrets
@@ -163,15 +179,16 @@ export async function cleanUp(
             await db.transaction(async tx => void (await tx.batch(deleteAll(ids))), { key })
         },
     })
-    if (!secrets.isDone) return void (await goOn({ user, after: secrets.after }))
+    if (!secrets.isDone) return void (await goOn({ user, done: secrets.done }))
 
-    const rulesOn = { ...personalRulesOf(user), enabled: { _eq: true } }
     let failure: { error: unknown } | undefined
-    for (const id of await idsOf(db, 'core/rules', rulesOn)) {
-        if (isLate()) {
+    const rulesOn = await idsOf(db, 'core/rules', personalRulesOf(user, true))
+    for (const [index, id] of rulesOn.entries()) {
+        // Not before the first one, so each job does a part
+        if (index > 0 && isLate()) {
             // A new job has new attempts. After an error, that would go on for ever
             if (failure !== undefined) break
-            return void (await goOn({ user, after: secrets.after }))
+            return void (await goOn({ user, done: secrets.done }))
         }
         try {
             // One rule at a time: the commit holds each changed rule in memory (G118). The hooks of the write have 100 ms,

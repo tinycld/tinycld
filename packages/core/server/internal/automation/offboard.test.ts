@@ -153,8 +153,8 @@ hooks.before('core/labels', 'create', async ({ record, db }) => {
 })
 `
 
-/** `OFFBOARD_LIMITS.org` in the copy of the app. */
-const MOST_ORG = 600
+/** `OFFBOARD_LIMITS.org` in the copy of the app. It is more than the 1,000 groups of one aggregate. */
+const MOST_ORG = 1_100
 
 let app: ScratchApp
 let server: TestServer

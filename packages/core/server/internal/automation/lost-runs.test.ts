@@ -119,7 +119,7 @@ rpc.define('core.probeRuns', async ({ op, name, payload, collection }, { admin }
     })
 })
 
-/** The two aggregates of `idPagesOf`:the number of the rules, and their ids. */
+/** The two aggregates of `idPagesOf`: the number of the rules, and their ids. */
 function idsOfRules(rules: readonly string[]) {
     interface Aggregate {
         where: { _and: readonly [{ id: { _gt: string } }, ...unknown[]] }
