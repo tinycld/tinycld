@@ -2,9 +2,10 @@
 import { cleanup, renderHook } from '@testing-library/react'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
-import { useLayoutEffect } from 'react'
+import { StrictMode, useLayoutEffect } from 'react'
 import { Platform } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setOS } from '../../../../../tests/native-os'
 
 type Options = Parameters<typeof useLayerFocus>[0]
 
@@ -289,11 +290,34 @@ describe('onRestoreFocus', () => {
     })
 
     it('runs on native, which has no default', async () => {
-        Platform.OS = 'ios'
+        setOS('ios')
         const onRestoreFocus = vi.fn()
         const { close } = openLayer({ onRestoreFocus })
         expect(onRestoreFocus).not.toHaveBeenCalled()
         close()
+        await nextFrame()
+        expect(onRestoreFocus).toHaveBeenCalledTimes(1)
+    })
+
+    // In development, StrictMode runs each effect, its cleanup and the effect again when a layer opens
+    it.each(['web', 'ios', 'android'] as const)('waits for the close in StrictMode, on %s', async os => {
+        setOS(os)
+        const onRestoreFocus = vi.fn()
+        const container = mountSurface()
+        const { rerender } = renderHook((props: Options) => useLayerFocus(props), {
+            // On web, a layer has no node when its effects run the first time
+            initialProps: { isActive: true, container: null, onRestoreFocus },
+            wrapper: StrictMode,
+        })
+        rerender({ isActive: true, container, onRestoreFocus })
+        await nextFrame()
+        await nextFrame()
+        expect(onRestoreFocus).not.toHaveBeenCalled()
+
+        byId('opener').focus()
+        container.remove()
+        byId('opener').blur()
+        rerender({ isActive: false, container, onRestoreFocus })
         await nextFrame()
         expect(onRestoreFocus).toHaveBeenCalledTimes(1)
     })
@@ -337,7 +361,7 @@ describe('a change of an option while the layer is open', () => {
     })
 
     it('does not call onRestoreFocus on native', async () => {
-        Platform.OS = 'ios'
+        setOS('ios')
         const onRestoreFocus = vi.fn()
         const { change, close } = openLayer({ onRestoreFocus })
         change({ restore: false })

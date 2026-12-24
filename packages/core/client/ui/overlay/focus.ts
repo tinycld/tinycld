@@ -146,13 +146,19 @@ export function useLayerFocus({
     const containerRef = useRef(container)
     containerRef.current = container
 
+    // On web, `restoreOnClose` does it. In development, StrictMode runs the
+    // cleanup of a layer that opens, and the effect again at once: the layer is
+    // still open in the next frame.
+    const isOpenRef = useRef(false)
     useEffect(() => {
         if (Platform.OS === 'web' || !isActive) return
+        isOpenRef.current = true
         return () => {
+            isOpenRef.current = false
             if (!restoreRef.current) return
             nextFrame(() => {
                 const latest = onRestoreFocusRef.current
-                if (latest) callRestoreFocus(latest)
+                if (latest && !isOpenRef.current) callRestoreFocus(latest)
             })
         }
     }, [isActive])
