@@ -95,6 +95,19 @@ describe('the order', () => {
         expect(namesOf(await pageOf(4))).toEqual(['alice', 'Bob', 'carol', 'Dave'])
     })
 
+    test('has no difference for a capital with an accent', async () => {
+        for (const name of ['ÉVA', 'éric', 'Éa']) addUse(name, 5)
+        expect(namesOf(await pageOf(3))).toEqual(['Éa', 'éric', 'ÉVA'])
+    })
+
+    test('starts with a user who has no name and no email', async () => {
+        const none = [addUse('', 5), addUse('', 5)]
+        addUse('Ann', 5)
+        const found = await walk(1)
+        expect(found.slice(0, 2).map(({ id }) => id)).toEqual(none.sort())
+        expect(found[2]?.name).toBe('Ann')
+    })
+
     test('takes the email for a user with no name, as the screen shows it', async () => {
         addUse('carol', 5)
         addUse('', 5, { email: 'bob@widgets.test' })
@@ -206,6 +219,29 @@ describe('the caller', () => {
         expect(namesOf(await pageAs(users[role], { limit: 1 }))).toEqual(['Ann'])
     })
 
+    // The read has the rules of the caller, so a rule that hides a row or a field would change the list without a word
+    test.each(['owner', 'admin'] as const)('an %s reads each user and each counter', async role => {
+        for (const id of accounts) count(5, id)
+        const mixed = addUse('Two Packages', 4, { email: 'two@widgets.test' })
+        count(3, mixed, 'gadgets')
+        addUse('Disabled', 9, { disabled: true })
+        addUse('Deleted', 8, { disabled: true, deleted: true })
+        const { users: list } = await pageAs(users[role], { limit: 100 })
+        const stored = run(database =>
+            database
+                .prepare(
+                    `SELECT id, name, email, disabled, (
+                        SELECT sum(bytes) FROM core_storage_usage WHERE user = users.id
+                    ) AS bytes FROM users WHERE deleted = 0 ORDER BY id`
+                )
+                .all()
+        )
+        const inOrder = [...list].sort((a, b) => (a.id < b.id ? -1 : 1))
+        expect(inOrder).toEqual(
+            stored.map(row => ({ ...row, name: row.name ?? '', disabled: row.disabled === 1 }))
+        )
+    })
+
     // A call that is not correct gets the same answer: it must not tell more
     test.each(['member', 'guest'] as const)('a %s is refused', async role => {
         for (const args of [{ limit: 1 }, null]) {
@@ -217,35 +253,31 @@ describe('the caller', () => {
     })
 })
 
-describe('an organization that is too large for the list', () => {
-    const tooMany = { code: 'rejected', reason: 'too_many_users' }
-
-    /** Each user has one counter of 1 byte when `deleted` is 1. */
-    const addMany = (count: number, deleted: 0 | 1) =>
-        run(database => {
-            const add = `INSERT INTO users (id, role, disabled, deleted)
-                WITH RECURSIVE number (n) AS (
-                    SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < ?
-                )
-                SELECT printf('01JF8Z1Q0Q4W7N2C1H9K%06d', n), 'member', ?, ? FROM number`
-            database.prepare(add).run(count, deleted, deleted)
-            if (deleted === 0) return
-            database.exec(`INSERT INTO core_storage_usage (id, entry, package, user, bytes)
-                SELECT id, 'widgets:' || id, 'widgets', id, 1 FROM users WHERE deleted = 1`)
-        })
-
-    test('gets a refusal and never a part of the list', async () => {
-        addMany(20_000 - accounts.length, 0)
-        expect((await pageOf(1)).users).toHaveLength(1)
-        addUser({ name: 'One More' })
-        await expect(pageOf(1)).rejects.toMatchObject(tooMany)
+// The number of users has no bound: a call holds only one page in memory
+test('an organization with 25,000 users and 100,000 counters gets its first and its last page', async () => {
+    run(database => {
+        database.exec(`INSERT INTO users (id, role, name)
+            WITH RECURSIVE number (n) AS (
+                SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < 25000
+            )
+            SELECT printf('01JF8Z1Q0Q4W7N2C1H9K%06d', n), 'member', 'User ' || n FROM number`)
+        // The use of "User n" is 4 * n bytes
+        database.exec(`INSERT INTO core_storage_usage (id, entry, package, user, bytes)
+            SELECT substr(users.id, 1, 19) || package.value || substr(users.id, 21),
+                package.value || ':' || users.id, package.value, users.id,
+                CAST(substr(users.id, 21) AS INTEGER)
+            FROM users, json_each('["1", "2", "3", "4"]') AS package WHERE name LIKE 'User %'`)
     })
-
-    // Each of them takes memory for its sum
-    test('counts the deleted users who still have a counter', async () => {
-        addMany(20_001, 1)
-        await expect(pageOf(1)).rejects.toMatchObject(tooMany)
-    })
+    const first = await pageOf(2)
+    expect(first.users.map(({ name, bytes }) => [name, bytes])).toEqual([
+        ['User 25000', 100_000],
+        ['User 24999', 99_996],
+    ])
+    const beforeLast = { bytes: 8, name: 'User 2', id: '01JF8Z1Q0Q4W7N2C1H9K000002' }
+    const last = await pageOf(1 + accounts.length, beforeLast)
+    expect(last.users[0]).toMatchObject({ name: 'User 1', bytes: 4 })
+    expect(last.users).toHaveLength(1 + accounts.length)
+    expect(last.next).toBeNull()
 })
 
 const cursor = { bytes: 5, name: 'Ann', id: '01JF8Z1Q0Q4W7N2C1H9K3B6D51' }

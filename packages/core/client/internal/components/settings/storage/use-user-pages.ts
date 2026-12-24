@@ -1,4 +1,4 @@
-import { type Connection, FerrobaseError } from '@ferrobase/client'
+import type { Connection } from '@ferrobase/client'
 import { useFerrobase } from '@ferrobase/client/react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useTotalUse } from '@tinycld/core/client/internal/components/settings/storage/use-storage'
@@ -6,7 +6,6 @@ import { readAfterSignals } from '@tinycld/core/client/internal/lib/read-after-s
 import { watchUsers } from '@tinycld/core/client/internal/lib/watch-users'
 import { useDb } from '@tinycld/core/client/lib/data-context'
 import { isSessionEnd } from '@tinycld/core/client/lib/errors'
-import { QueryRefusal } from '@tinycld/core/client/lib/query-errors'
 import type { Rpc } from '@tinycld/core/ferrobase-rpc'
 import { usersOfPages } from '@tinycld/core/shared/internal/lib/quota/storage-use'
 import { createWorkQueue } from '@tinycld/core/shared/internal/lib/work-queue'
@@ -23,26 +22,17 @@ const COLLECT_MS = 300
 /** Each open page is a call, and an app that stores many files changes the total many times. */
 const REST_MS = 2_000
 
-/** What did not load: the list, its next page, or the new read after a change. `tooMany` has no use of a new try. */
-export type LoadProblem = 'list' | 'next' | 'update' | 'tooMany'
+/** What did not load: the list, its next page, or the new read after a change. */
+export type LoadProblem = 'list' | 'next' | 'update'
 
-async function readPage(connection: Connection<Rpc>, after: Page['next']): Promise<Page> {
-    try {
-        return await connection.call('core.storageUseByUser', {
-            limit: USERS_ON_PAGE,
-            ...(after && { after }),
-        })
-    } catch (error) {
-        if (error instanceof FerrobaseError && error.reason === 'too_many_users') {
-            throw new QueryRefusal('the list of the storage has too many users')
-        }
-        throw error
-    }
-}
+const readPage = (connection: Connection<Rpc>, after: Page['next']): Promise<Page> =>
+    connection.call('core.storageUseByUser', {
+        limit: USERS_ON_PAGE,
+        ...(after && { after }),
+    })
 
 /** One more try: then the screen says it, and the user has a button for the next one. */
-const shouldTryAgain = (failures: number, error: Error) =>
-    !isSessionEnd(error) && !(error instanceof QueryRefusal) && failures < 1
+const shouldTryAgain = (failures: number, error: Error) => !isSessionEnd(error) && failures < 1
 
 interface Reads {
     /** Reads all open pages again. Like `next`, it gives a failure in the state of the query and does not reject. */
@@ -103,6 +93,10 @@ function createReader({ all, next, closed }: Reads) {
  * The answer of a function is not live, and a live query of all users is what the pages replace. So the open pages are
  * read again, with the old rows until the end, when the live total of a package changes, after the signal of a change in
  * `users`, and when the screen gets the focus. Only the last one shows a file that got another owner: the total stays.
+ *
+ * Two mounted Storage screens, as the stack of a device can have, show the same pages, but each one has its own queue.
+ * So a read of one can stop a read of the other. This is accepted: the change still shows, and "Show more" gives the page
+ * that was lost.
  */
 export function useUserPages() {
     // The app has one type of connection, which knows no function
@@ -163,13 +157,8 @@ export function useUserPages() {
 
 function problemOf({
     data,
-    error,
     isFetchNextPageError,
-}: Pick<
-    ReturnType<typeof useInfiniteQuery>,
-    'data' | 'error' | 'isFetchNextPageError'
->): LoadProblem {
-    if (error instanceof QueryRefusal) return 'tooMany'
+}: Pick<ReturnType<typeof useInfiniteQuery>, 'data' | 'isFetchNextPageError'>): LoadProblem {
     if (data === undefined) return 'list'
     return isFetchNextPageError ? 'next' : 'update'
 }
