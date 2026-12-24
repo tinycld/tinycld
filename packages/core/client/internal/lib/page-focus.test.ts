@@ -311,6 +311,17 @@ it('gives a way back the pressed link only while it is there', () => {
     expect(focused()?.textContent).toBe('A')
 })
 
+// The copy of a surface that plays its exit, and its backdrop
+it('gives a way back no element that is inert', () => {
+    const app = showApp(link('one'))
+    byId('one').click()
+    goTo('/b', app, heading('B'))
+    expectBack()
+    const copy = h('div', { key: 'copy', inert: true }, link('one'))
+    goTo('/a', app, heading('A'), copy)
+    expect(focused()?.textContent).toBe('A')
+})
+
 it('does not take a move forward for a way back', () => {
     const app = showApp(link('one'))
     byId('one').click()
