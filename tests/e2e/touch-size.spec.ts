@@ -64,6 +64,17 @@ async function visitButtons(page: Page, check: (target: Locator) => Promise<void
         await check(button(page, label))
     }
     await check(button(page, 'Done'))
+    await button(page, 'Done').click()
+
+    await page.getByTestId(`member-row-${TEST_COLLABORATOR_EMAIL}`).click()
+    for (const testID of [
+        'member-make-reset',
+        'member-send-reset',
+        'member-sign-out',
+        'member-disable',
+    ]) {
+        await check(page.getByTestId(testID))
+    }
 }
 
 const isLarge = async (target: Locator) =>

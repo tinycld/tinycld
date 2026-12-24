@@ -78,15 +78,18 @@ const readOnly = {
     message: 'Your access to the widgets package is read-only.',
 }
 
+const textOf = (path: string) => readFileSync(resolve(import.meta.dirname, path), 'utf8')
+
 function makeWidgets(entry: string): ScratchApp {
     const widgets = makeScratchApp({
         'schema.ts': SCHEMA,
         'server/index.ts': entry,
         // A feature cannot import a file of core before G25 closes. Until then `widgets` gets a copy.
-        'server/pkgaccess.ts': readFileSync(
-            resolve(import.meta.dirname, 'pkgaccess/index.ts'),
-            'utf8'
+        'server/pkgaccess.ts': textOf('pkgaccess/index.ts').replace(
+            '../../shared/internal/lib/package-access.ts',
+            './package-access'
         ),
+        'server/package-access.ts': textOf('../shared/internal/lib/package-access.ts'),
     })
     addPage(widgets)
     widgets.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])

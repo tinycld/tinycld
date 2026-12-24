@@ -9,6 +9,7 @@ export interface RowActionProps {
     label: string
     icon: LucideIcon
     isDisabled?: boolean
+    testID?: string
     onPress: () => void
     onFocus?: () => void
     onBlur?: () => void

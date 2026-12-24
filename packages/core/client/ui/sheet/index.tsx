@@ -11,6 +11,7 @@ import {
 } from '@tinycld/core/client/ui/overlay'
 import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
 import { useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
+import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { useHoldNativeFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { shouldDismissSwipe } from '@tinycld/core/client/ui/swipe-dismiss/should-dismiss'
@@ -233,6 +234,7 @@ function SheetRoot({
         onRestoreFocus,
     })
     useHoldNativeFocusOut(isAbandoned, surfaceNode)
+    const frontLayer = useFrontLayer(isOpen, rendersInSheetHost ? 'sheet' : 'root')
 
     const panGesture = Gesture.Pan()
         // A signed offset starts the pan only on a drag away from the edge:
@@ -311,6 +313,7 @@ function SheetRoot({
                         onLayout={keyboard.onHostLayout}
                         style={[StyleSheet.absoluteFill, !mounted && HIDDEN]}
                         pointerEvents={isOpen ? 'auto' : 'none'}
+                        {...frontLayer}
                     >
                         <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
                             <Pressable

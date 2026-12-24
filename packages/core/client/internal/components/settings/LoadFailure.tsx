@@ -4,8 +4,8 @@ import { Text, View } from 'react-native'
 
 interface LoadFailureProps {
     testID: string
-    /** What the user does not get: one setting of a page that works, or the page. */
-    what?: 'setting' | 'page'
+    /** What the user does not get: one setting or one value of a page that works, or the page. */
+    what?: 'setting' | 'value' | 'page'
     /** The sentence, when it is about another thing. */
     text?: string
     isVisible: boolean
