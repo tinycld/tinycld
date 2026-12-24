@@ -8,10 +8,10 @@ import { SettingsGroup } from '@tinycld/core/client/internal/components/settings
 import { canSwitchInPlace } from '@tinycld/core/client/internal/lib/server-handoff'
 import { useSavedServers } from '@tinycld/core/client/internal/lib/use-saved-servers'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { CONNECT_HREF } from '@tinycld/core/client/lib/org-routes'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { Plus } from 'lucide-react-native'
-import { router } from 'one'
 import { Text, View } from 'react-native'
 
 // The native app holds the sign-in of each server. A browser keeps them apart, so a web page cannot promise the same.
@@ -50,7 +50,7 @@ function Servers() {
             <Button
                 testID="settings-add-server"
                 variant="outline"
-                onPress={() => router.push(CONNECT_HREF)}
+                onPress={() => openPage(CONNECT_HREF)}
                 className="self-start"
             >
                 <ButtonIcon as={Plus} />
@@ -66,7 +66,7 @@ function useDisconnect() {
         mutationFn: async () => {
             if (activeOrigin === null) return
             // First, because the sign-out takes this screen away. The page of the servers opens with no user.
-            router.replace(CONNECT_HREF)
+            openPage(CONNECT_HREF, { action: 'replace' })
             await remove(activeOrigin)
         },
     })

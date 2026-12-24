@@ -1,6 +1,11 @@
 import type { Db } from 'ferrobase:server'
 import type { TriggerParts } from '@tinycld/core/server/automation/registry'
-import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
+import {
+    type EngineServer,
+    type EventChange,
+    eventsOf,
+    rowsText,
+} from '@tinycld/core/server/internal/automation/on-changes'
 import { MAX_RUNS } from '@tinycld/core/server/internal/automation/runs'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
@@ -13,6 +18,13 @@ const RULE = {
     actions: [],
 }
 const STOPPED = 'the server stopped'
+
+/** The part of a payload that has the events. They have the operation and the fields of the first one. */
+function eventsIn(events: readonly EventChange[]) {
+    const { operation = 'create', snapshot = null } = events[0] ?? {}
+    const facts = { collection: 'stub/cards', operation, keys: Object.keys(snapshot ?? {}) }
+    return { facts, changes: rowsText(events, facts) }
+}
 
 /** The jobs with a trigger on a collection that has no rows, and one rule or those that the test gives. */
 async function prepare(
@@ -100,8 +112,8 @@ test('a large change whose record is gone before the job gives a warning', async
         snapshot: null,
         changed: [],
     }
-    const changes = JSON.stringify([change])
-    const payload = { triggerRef: 'stub:card-added', changes, depth: 0, sourceRule: null }
+    const base = { triggerRef: 'stub:card-added', depth: 0, sourceRule: null }
+    const payload = { ...base, ...eventsIn([change]) }
     await dispatch(payload, 1, db, server)
     expect(log.warn).toHaveBeenCalledExactlyOnceWith('automation.dispatch', expect.any(String), {
         trigger: 'stub:card-added',
@@ -121,8 +133,8 @@ test('the warning says where the rules stopped when the record goes between two 
         changed: ['title'],
         after,
     }
-    const changes = JSON.stringify([change])
-    const payload = { triggerRef: 'stub:card-added', changes, depth: 0, sourceRule: null }
+    const base = { triggerRef: 'stub:card-added', depth: 0, sourceRule: null }
+    const payload = { ...base, ...eventsIn([change]) }
     await dispatch(payload, 1, db, server)
     expect(create).not.toHaveBeenCalled()
     expect(server.jobs.enqueue).not.toHaveBeenCalled()
@@ -144,8 +156,8 @@ test('`owners` gets the fields of the event, and no other field of the row', asy
         snapshot: { title: 'then', board: 'b1' },
         changed: [],
     }
-    const changes = JSON.stringify([change])
-    const payload = { triggerRef: 'stub:card-added', changes, depth: 0, sourceRule: null }
+    const base = { triggerRef: 'stub:card-added', depth: 0, sourceRule: null }
+    const payload = { ...base, ...eventsIn([change]) }
     await dispatch(payload, 1, db, server)
     expect(owners).toHaveBeenCalledExactlyOnceWith(
         { id: 'c', title: 'then', board: 'b1' },
@@ -164,12 +176,12 @@ test('a dispatch of many changes makes jobs of 50', async () => {
         changed: [],
     }))
     const payload = { triggerRef: 'stub:card-added', depth: 2, sourceRule: 'other' }
-    await dispatch({ ...payload, changes: JSON.stringify(changes) }, 1, db, server)
+    await dispatch({ ...payload, ...eventsIn(changes) }, 1, db, server)
     expect(accepts).not.toHaveBeenCalled()
     expect(vi.mocked(server.jobs.enqueue).mock.calls).toEqual(
         [0, 50, 100].map(start => [
             'automation-dispatch',
-            { ...payload, changes: JSON.stringify(changes.slice(start, start + 50)) },
+            { ...payload, ...eventsIn(changes.slice(start, start + 50)) },
         ])
     )
 })
@@ -183,7 +195,7 @@ describe('a dispatch with no more time', () => {
         changed: [],
     }))
     const base = { triggerRef: 'stub:card-added', depth: 2, sourceRule: 'other' }
-    const payload = { ...base, changes: JSON.stringify(changes) }
+    const payload = { ...base, ...eventsIn(changes) }
 
     /** One change takes `time.each`. */
     async function start(failing = '') {
@@ -208,7 +220,7 @@ describe('a dispatch with no more time', () => {
     }
     const jobOf = (given: typeof changes) => [
         'automation-dispatch',
-        { ...base, changes: JSON.stringify(given) },
+        { ...base, ...eventsIn(given) },
     ]
     const rest = jobOf(changes.slice(2))
     const ownJob = (index: number) => jobOf(changes.slice(index, index + 1))
@@ -260,7 +272,7 @@ describe('a dispatch with no more time', () => {
             return true
         }
         const { dispatch, db, server, create } = await prepare({ accepts }, { id: 'c' })
-        const two = { ...payload, changes: JSON.stringify(changes.slice(0, 2)) }
+        const two = { ...payload, ...eventsIn(changes.slice(0, 2)) }
         const run = (attempt: number) => {
             end = now + 10_000
             return dispatch(two, attempt, db, server)
@@ -327,7 +339,7 @@ describe('a change with many rules', () => {
         }
         const stored = { id: 'c', title: 'now' }
         const { dispatch, databaseOfJob, server, create } = await prepare(parts, stored, rules)
-        const payload = { ...base, changes: JSON.stringify(changes.map(change)) }
+        const payload = { ...base, ...eventsIn(changes.map(change)) }
         const waiting = [payload]
         vi.mocked(server.jobs.enqueue).mockImplementation(async (name, next) => {
             if (name === 'automation-dispatch') waiting.push(next as typeof payload)
@@ -393,11 +405,19 @@ describe('a change with many rules', () => {
         expect(waiting).toEqual([
             {
                 ...base,
-                changes: JSON.stringify([
-                    { ...change('c0'), after: { scope: 'personal', owner: '004' } },
-                ]),
+                ...eventsIn([{ ...change('c0'), after: { scope: 'personal', owner: '004' } }]),
             },
-            { ...base, changes: JSON.stringify([change('c1')]) },
+            { ...base, ...eventsIn([change('c1')]) },
+        ])
+    })
+
+    test('gives the next job the fields that an update changed', async () => {
+        const { runJob, waiting } = await start(many(7, name => of(name, `rule-${name}`)))
+        const event = { ...change('c0'), operation: 'update' as const, changed: ['title', 'color'] }
+        waiting[0] = { ...base, ...eventsIn([event]) }
+        await runJob()
+        expect(waiting.map(eventsOf)).toEqual([
+            [{ ...event, after: { scope: 'personal', owner: '004' } }],
         ])
     })
 

@@ -1,13 +1,14 @@
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { packageHref } from '@tinycld/core/client/lib/org-routes'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { type Href, router } from 'one'
+import type { Href } from 'one'
 import { View } from 'react-native'
 
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
 function openGuard() {
-    router.push(`${packageHref('shortcutstub')}/guard` as Href)
+    openPage(`${packageHref('shortcutstub')}/guard` as Href)
 }
 
 export default function ShortcutStubLanding() {

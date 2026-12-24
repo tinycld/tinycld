@@ -1,7 +1,7 @@
 // The record of a frozen page. The harness watches the pages of each test, but not of most tests here: these freeze a
 // page on purpose, and each has a watch of its own, with a directory that the run does not keep.
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -94,14 +94,20 @@ async function startWait(page: Page, ms: number) {
 }
 
 /** A server that gives `/` after `ms`, and nothing else. `page.route` is not the same: it holds the page in another way. */
-async function startServer(ms: number, html: string) {
+async function startServer(
+    ms: number,
+    html: string,
+    answer = (response: ServerResponse) => {
+        response.setHeader('content-type', 'text/html')
+        response.end(html)
+    }
+) {
     const requested = Promise.withResolvers<void>()
     const server = createServer(async (request, response) => {
         if (!request.url?.match(/^\/(\?|$)/)) return
         requested.resolve()
         await pause(ms)
-        response.setHeader('content-type', 'text/html')
-        response.end(html)
+        answer(response)
     })
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     const { port } = server.address() as AddressInfo
@@ -262,23 +268,36 @@ test('a look that ends after the freeze says so', async ({ page, context, server
     )
 })
 
-test('a page that freezes in its first load gives a record', async ({ page, context, watched }) => {
-    // The image gets no answer, so the page freezes before its load ends
-    const busy = await startServer(
-        HELD_MS / 10,
-        `<img src="/image"><script>setTimeout(function firstLoad() {
-            const end = performance.now() + ${HELD_MS}
-            while (performance.now() < end) Math.sqrt(end)
-        }, 200)</script>`
-    )
-    const late = lateSession(context, page, busy)
-    const watch = watched.watch(late.context)
-    await expect.poll(() => watched.lines, { timeout: 10_000 }).toHaveLength(1)
-    await late.loaded()
-    await watch.end({ looksAgain: false })
-    busy.stop()
-    expect(await watched.text()).toContain('at firstLoad')
-})
+for (const { name, start } of [
+    { name: 'load', start: 'setTimeout(firstLoad, 200)' },
+    { name: 'script', start: 'firstLoad()' },
+]) {
+    test(`a page that freezes in its first ${name} gives a record`, async ({
+        page,
+        context,
+        watched,
+    }) => {
+        // The image gets no answer, so the page freezes before its load ends
+        const busy = await startServer(
+            HELD_MS / 10,
+            `<img src="/image"><script>function firstLoad() {
+                const end = performance.now() + ${HELD_MS}
+                while (performance.now() < end) Math.sqrt(end)
+            }
+            ${start}</script>`
+        )
+        const late = lateSession(context, page, busy)
+        const watch = watched.watch(late.context)
+        await expect.poll(() => watched.lines, { timeout: 10_000 }).toHaveLength(1)
+        await late.loaded()
+        await watch.end({ looksAgain: false })
+        busy.stop()
+        // The first script races with the start of the debugger
+        expect(await watched.text()).toMatch(
+            name === 'script' ? /at firstLoad|It froze before its debugger was on/ : /at firstLoad/
+        )
+    })
+}
 
 test('a slow first load gives no record', async ({ context, watched }) => {
     const slow = await startServer(HELD_MS, 'Slow')
@@ -414,6 +433,155 @@ test('a page that freezes after a slow navigation gives a record', async ({
     await expect.poll(() => watched.lines).toHaveLength(1)
     await watch.end({ looksAgain: false })
     expect(await watched.text()).toContain('at spin')
+})
+
+test.describe('an old document that changes its address in a slow navigation gives no record, when the session', () => {
+    interface Site {
+        page: Page
+        context: BrowserContext
+        watch: Watched['watch']
+        first: Awaited<ReturnType<typeof startServer>>
+        slow: Awaited<ReturnType<typeof startServer>>
+    }
+    /** The app does this after its load. The frame has commits of its own. */
+    const changeAddress = (page: Page) =>
+        page.evaluate(() => {
+            setTimeout(() => history.replaceState(null, '', location.href), 200)
+            setTimeout(() => history.pushState(null, '', '/?other'), 400)
+            setTimeout(() => {
+                location.hash = 'part'
+            }, 600)
+            setTimeout(() => {
+                const frame = document.createElement('iframe')
+                frame.src = '/?frame'
+                document.body.append(frame)
+            }, 800)
+        })
+    const goSlowly = async ({ page, slow }: Site) => {
+        await changeAddress(page)
+        await page.goto(slow.url)
+    }
+    const sessions: Record<string, (site: Site) => Promise<ReturnType<typeof watchFrozenPages>>> = {
+        'saw a commit': async site => {
+            const watch = site.watch(site.context)
+            // The start of the watch races with the first load, so only the second one is sure to be seen
+            await site.page.goto(site.first.url)
+            await site.page.goto(site.first.url)
+            await goSlowly(site)
+            return watch
+        },
+        'missed the first commit': async site => {
+            const late = lateSession(site.context, site.page, site.first)
+            const watch = site.watch(late.context)
+            await site.first.requested
+            await late.loaded()
+            await goSlowly(site)
+            return watch
+        },
+        'opens after the first commit': async site => {
+            await site.page.goto(site.first.url)
+            const watch = site.watch(site.context)
+            await goSlowly(site)
+            return watch
+        },
+        'opens in the slow navigation': async site => {
+            await site.page.goto(site.first.url)
+            await changeAddress(site.page)
+            const late = lateSession(site.context, site.page, site.slow)
+            const watch = site.watch(late.context)
+            await site.slow.requested
+            await late.loaded()
+            return watch
+        },
+    }
+    for (const [name, navigate] of Object.entries(sessions)) {
+        test(name, async ({ page, context, watched }) => {
+            const first = await startServer(0, 'First')
+            const slow = await startServer(HELD_MS, 'Slow')
+            const watch = await navigate({ page, context, watch: watched.watch, first, slow })
+            await watch.end({ looksAgain: true })
+            first.stop()
+            slow.stop()
+            expect(watched.lines).toEqual([])
+        })
+    }
+})
+
+test.describe('a page gives a record of a freeze after a navigation', () => {
+    const NEVER_MS = 10 * HELD_MS
+    interface Case {
+        name: string
+        ms: number
+        answer?: (response: ServerResponse) => void
+        /** What the page does while the navigation waits. */
+        page?: 'stops it' | 'goes elsewhere'
+    }
+    const cases: Case[] = [
+        {
+            name: 'with an empty answer',
+            ms: HELD_MS,
+            answer: response => response.writeHead(204).end(),
+        },
+        {
+            name: 'that is a download',
+            ms: HELD_MS,
+            answer: response =>
+                response.writeHead(200, { 'content-disposition': 'attachment' }).end('File'),
+        },
+        { name: 'that failed', ms: HELD_MS, answer: response => response.destroy() },
+        { name: 'that the page stopped', ms: NEVER_MS, page: 'stops it' },
+        { name: 'that another one replaced', ms: NEVER_MS, page: 'goes elsewhere' },
+    ]
+    for (const { name, ms, answer, page: act } of cases) {
+        test(name, async ({ page, context, watched }) => {
+            const watch = watched.watch(context)
+            const site = await startServer(ms, 'Slow', answer)
+            const other = await startServer(0, 'Other')
+            await page.goto('/')
+            await page.evaluate(
+                ({ url, elsewhere, act, ms }) => {
+                    setTimeout(() => location.assign(url), 0)
+                    if (act === 'stops it') setTimeout(() => window.stop(), ms)
+                    if (act === 'goes elsewhere') setTimeout(() => location.assign(elsewhere), ms)
+                },
+                { url: site.url, elsewhere: other.url, act, ms: HELD_MS }
+            )
+            await site.requested
+            // The old document takes a freeze too, when the first navigation ends for the second one
+            if (act === 'goes elsewhere') await page.waitForURL(other.url)
+            // The page takes this only after the navigation. A new document refuses the one for the document before it.
+            await expect(() =>
+                page.evaluate(ms => {
+                    setTimeout(function freezeHere() {
+                        const end = performance.now() + ms
+                        while (performance.now() < end) Math.sqrt(end)
+                    }, 100)
+                }, HELD_MS)
+            ).toPass()
+            await expect.poll(() => watched.lines).toHaveLength(1)
+            await watch.end({ looksAgain: false })
+            site.stop()
+            other.stop()
+            expect(await watched.text()).toContain('at freezeHere')
+        })
+    }
+
+    test('in the same document, while its load goes on', async ({ page, context, watched }) => {
+        // The image gets no answer, so the load does not end
+        const loading = await startServer(0, '<img src="/image">')
+        const watch = watched.watch(context)
+        await page.goto(loading.url, { waitUntil: 'commit' })
+        await page.evaluate(() => {
+            history.pushState(null, '', '/?other')
+            history.back()
+        })
+        await expect.poll(() => page.url()).toBe(loading.url)
+        await startLoop(page, HELD_MS)
+        await expect.poll(() => watched.lines).toHaveLength(1)
+        await watch.end({ looksAgain: false })
+        loading.stop()
+        expect(await watched.text()).toContain('at spin')
+    })
 })
 
 test('the last look at a failed test finds a page that just froze', async ({

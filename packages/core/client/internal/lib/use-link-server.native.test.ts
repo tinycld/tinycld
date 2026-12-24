@@ -17,9 +17,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 const { replace } = vi.hoisted(() => ({ replace: vi.fn<(href: string) => void>() }))
 
 // Node cannot load the native files of these packages
-vi.mock('one', () => ({ router: { replace }, One: { Storage: localStorage } }))
+vi.mock('one', () => ({
+    Link: { resolveHref: (href: string) => href },
+    router: { replace },
+    One: { Storage: localStorage },
+}))
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
-vi.mock('react-native-keychain', () => ({}))
+vi.mock('react-native-keychain', () => ({ getAllGenericPasswordServices: async () => [] }))
 vi.mock('@ferrobase/client/auth/native', () => ({ secureStorage: () => ({}) }))
 
 const HOME = 'https://home.example.com'

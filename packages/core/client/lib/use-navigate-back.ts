@@ -1,3 +1,5 @@
+import { goBack } from '@tinycld/core/client/internal/lib/page-moves'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { type Href, router } from 'one'
 import { useCallback, useRef } from 'react'
 
@@ -12,7 +14,7 @@ export function useNavigateBack(getFallback: () => Href | string): () => void {
     const latest = useRef(getFallback)
     latest.current = getFallback
     return useCallback(() => {
-        if (router.canGoBack()) router.back()
-        else router.replace(latest.current() as Href)
+        if (router.canGoBack()) goBack()
+        else openPage(latest.current() as Href, { action: 'replace' })
     }, [])
 }
