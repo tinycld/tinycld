@@ -13,10 +13,6 @@ import {
     showRefusal,
     textOfUse,
 } from '@tinycld/core/client/internal/lib/refusals'
-import {
-    type FormErrorHandler,
-    handleMutationErrorsWithForm,
-} from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
 
@@ -26,9 +22,10 @@ const useMemberships = () => useFerrobaseCollection({ collection: ferrobaseSchem
 /** Each group, by name. `useMemberCount` gives the number of its members, and `useGroupMembers` gives them. */
 export function useGroups() {
     const groups = useUserGroups()
-    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery(q =>
-        q.from({ group: groups }).orderBy(({ group }) => group.name)
-    )
+    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
+        queryKey: ['settings-groups'],
+        query: q => q.from({ group: groups }).orderBy(({ group }) => group.name),
+    })
     return { groups: data ?? [], isReady, isError: isLoadingError || isCrashed }
 }
 
@@ -41,21 +38,23 @@ export type Group = ReturnType<typeof useGroups>['groups'][number]
 export function useGroupMembers(groupId: string) {
     const memberships = useMemberships()
     const users = useUsers()
-    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery(q =>
-        q
-            .from({ membership: memberships })
-            .where(({ membership }) => eq(membership.group_id, groupId))
-            .select(({ membership }) => ({
-                id: membership.id,
-                userId: membership.user,
-                user: materialize(
-                    q
-                        .from({ user: users })
-                        .where(({ user }) => eq(user.id, membership.user))
-                        .findOne()
-                ),
-            }))
-    )
+    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
+        queryKey: ['group-members', groupId],
+        query: q =>
+            q
+                .from({ membership: memberships })
+                .where(({ membership }) => eq(membership.group_id, groupId))
+                .select(({ membership }) => ({
+                    id: membership.id,
+                    userId: membership.user,
+                    user: materialize(
+                        q
+                            .from({ user: users })
+                            .where(({ user }) => eq(user.id, membership.user))
+                            .findOne()
+                    ),
+                })),
+    })
     return { members: data ?? [], isReady, isError: isLoadingError || isCrashed }
 }
 
@@ -65,19 +64,21 @@ export type GroupMember = ReturnType<typeof useGroupMembers>['members'][number]
 export function useGroupsOfMember(userId: string) {
     const memberships = useMemberships()
     const groups = useUserGroups()
-    const { data } = useLiveQuery(q =>
-        q
-            .from({ membership: memberships })
-            .where(({ membership }) => eq(membership.user, userId))
-            .select(({ membership }) => ({
-                group: materialize(
-                    q
-                        .from({ group: groups })
-                        .where(({ group }) => eq(group.id, membership.group_id))
-                        .findOne()
-                ),
-            }))
-    )
+    const { data } = useLiveQuery({
+        queryKey: ['groups-of-member', userId],
+        query: q =>
+            q
+                .from({ membership: memberships })
+                .where(({ membership }) => eq(membership.user, userId))
+                .select(({ membership }) => ({
+                    group: materialize(
+                        q
+                            .from({ group: groups })
+                            .where(({ group }) => eq(group.id, membership.group_id))
+                            .findOne()
+                    ),
+                })),
+    })
     return (data ?? [])
         .flatMap(({ group }) => (group ? [{ id: group.id, name: group.name }] : []))
         .sort((a, b) => a.name.localeCompare(b.name))
@@ -90,26 +91,38 @@ const CREATE_TEXTS = { rule_denied: 'You cannot make a group.', conflict: NAME_I
 const UPDATE_TEXTS = { rule_denied: 'You cannot change this group.', conflict: NAME_IN_USE }
 const GONE_TEXTS = { not_found: 'This group does not exist now.' }
 
-/** Makes a group, or changes the group `groupId`. It gives the id. `form` gets the errors. */
-export function useSaveGroup(groupId: string | undefined, form: FormErrorHandler<GroupValues>) {
+/** The columns of the values that `changes` has. */
+const columnsOf = ({ name, description }: Partial<GroupValues>) => ({
+    ...(name !== undefined && { name }),
+    ...(description !== undefined && { description: description || null }),
+})
+
+type SentGroup = Partial<GroupValues>
+
+interface SaveOptions {
+    onSuccess: (groupId: string, changes: SentGroup) => void
+    onError: (error: unknown, changes: SentGroup) => void
+}
+
+/** Makes a group, or writes the changed values of the group `groupId`. It gives the id. */
+export function useSaveGroup(groupId: string | undefined, { onSuccess, onError }: SaveOptions) {
     const groups = useUserGroups()
-    const operation = groupId === undefined ? 'groups.create' : 'groups.update'
     const texts = groupId === undefined ? CREATE_TEXTS : UPDATE_TEXTS
     return useMutation({
-        mutationFn: function* ({ name, description }: GroupValues) {
-            const values = { name, description: description || null }
+        mutationFn: function* (changes: SentGroup) {
             const id = groupId ?? newId()
             yield groupId === undefined
-                ? groups.insert({ id, ...values })
+                ? groups.insert({ id, name: '', description: null, ...columnsOf(changes) })
                 : groups.update(id, draft => {
-                      Object.assign(draft, values)
+                      Object.assign(draft, columnsOf(changes))
                   })
             return id
         },
-        onError: error => {
+        onSuccess,
+        onError: (error, changes) => {
             // The form goes away with the group, so the message must be outside it
-            if (isGone(error)) showRefusal(operation, GONE_TEXTS)(error)
-            else handleMutationErrorsWithForm({ ...form, operation })(explained(error, texts))
+            if (isGone(error)) showRefusal('groups.update', GONE_TEXTS)(error)
+            else onError(explained(error, texts), changes)
         },
     })
 }

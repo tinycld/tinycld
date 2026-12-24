@@ -296,7 +296,9 @@ function hostValueSchema(own: ZodTypeAny, required: boolean, missing: string): Z
 /**
  * The submit schema for the fields visible in this state. Rows, sections and collaborative text are
  * excluded. A custom built-in whose component is a key of `schemas` takes that schema.
- * `recordSchema` is the host's whole-record check, run after the field schemas.
+ * `recordSchema` is the host's whole-record check, run after the field schemas. It reads what
+ * `recordOf` makes of the values: the record as the save leaves it. A hidden value that is not
+ * sent must not stop the save.
  */
 export function buildSchema(
     def: FormDefinition,
@@ -304,6 +306,7 @@ export function buildSchema(
     state: FormState,
     schemas: HostSchemas = {},
     recordSchema?: ZodTypeAny,
+    recordOf: (values: FormValues) => FormValues = values => values,
     /** The values of a stored record. A text or a cell that is as it was stored is not too long. */
     stored: Readonly<FormValues> = {}
 ) {
@@ -330,7 +333,7 @@ export function buildSchema(
     // runs the check even after a field failed, so every error shows at once.
     return fields.superRefine(
         (values, ctx) => {
-            const result = recordSchema.safeParse(values)
+            const result = recordSchema.safeParse(recordOf(values))
             if (!result.success) for (const issue of result.error.issues) ctx.addIssue({ ...issue })
         },
         { when: () => true }

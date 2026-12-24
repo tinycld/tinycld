@@ -4,11 +4,9 @@ import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
 import { browserCanSolvePow } from '@tinycld/core/client/internal/lib/web-forms/pow-capability'
-import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
-import { useForm, zodResolver } from '@tinycld/core/client/ui/form'
+import { useLiveForm } from '@tinycld/core/client/ui/forms'
 import schema from '@tinycld/core/schema'
-import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import { embedCode } from '@tinycld/core/shared/internal/lib/web-forms/embed-code'
 import {
     PUBLICATION_DEFAULTS,
@@ -16,7 +14,7 @@ import {
     publicationSchema,
 } from '@tinycld/core/shared/internal/lib/web-forms/publication-schema'
 import { One } from 'one'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 
 const COPIED_MS = 2000
 
@@ -43,16 +41,23 @@ function toValues(row: Row | undefined): PublicationValues {
     }
 }
 
-function toColumns(v: PublicationValues) {
+/** A value that `v` lacks gives an undefined column. */
+function toColumns<T extends Partial<PublicationValues>>(v: T) {
     return {
         enabled: v.enabled,
-        allowed_domains: v.allowedDomains.trim(),
+        allowed_domains: v.allowedDomains,
         require_pow: v.requirePow,
         confirmation: v.confirmation,
         retention_days: v.retentionDays,
         max_upload_mb: v.maxUploadMb,
     }
 }
+
+/** Only the columns that `changes` has: another person can have written the others. */
+const changedColumns = (changes: Partial<PublicationValues>) =>
+    Object.fromEntries(
+        Object.entries(toColumns(changes)).filter(([, value]) => value !== undefined)
+    )
 
 // A short "Copied" label; local UI state no other component reads.
 function useCopied() {
@@ -71,47 +76,30 @@ function useCopied() {
 export function usePublication(formId: string, formName: string) {
     const { collection, row, isReady } = usePublicationRow(formId)
     const origin = useServerAddress()
-    const live = toValues(row)
-    const form = useForm<PublicationValues>({
-        resolver: zodResolver(publicationSchema),
-        values: live,
-        // What the user typed stays when another person saves
-        resetOptions: { keepDirtyValues: true },
-    })
-    const { isDirty } = form.formState
-    const onError = handleMutationErrorsWithForm({
-        setError: form.setError,
-        getValues: form.getValues,
+    const { form, isDirty, changes, markSaved, onError } = useLiveForm({
+        schema: publicationSchema,
+        name: formId,
+        values: isReady ? toValues(row) : undefined,
     })
     const save = useMutation({
-        mutationFn: function* (v: PublicationValues) {
+        mutationFn: function* (changed: Partial<PublicationValues>) {
             if (row) {
                 yield collection.update(row.id, draft => {
-                    Object.assign(draft, toColumns(v))
+                    Object.assign(draft, changedColumns(changed))
                 })
                 return
             }
+            const values = { ...PUBLICATION_DEFAULTS, ...changed }
             // The server gives the link its token
-            yield collection.insert({ id: newId(), form: formId, token: '', ...toColumns(v) })
+            yield collection.insert({ id: newId(), form: formId, token: '', ...toColumns(values) })
         },
+        onSuccess: (_saved, changed) => markSaved(changed),
         onError,
     })
-    // Whether another person saved while the user had typed something. Taken at the render that brings the new record:
-    // the form takes the record after it, and `isDirty` is then still of what the user typed
-    const [seen, setSeen] = useState({ values: live, isChanged: false })
-    if (!sameValue(seen.values, live)) {
-        const isChanged = seen.isChanged || (isDirty && !save.isPending)
-        setSeen({ values: live, isChanged })
+    const saveChanges = async () => {
+        const changed = await changes()
+        if (changed) save.mutate(changed)
     }
-    const forgetChange = () => setSeen(s => ({ ...s, isChanged: false }))
-    // The record as it is now, for the answer to a save, which comes after later renders
-    const liveRef = useRef(live)
-    useLayoutEffect(() => {
-        liveRef.current = live
-    })
-    // Drops each change of the user. `reset` also takes the `resetOptions`, which would keep the typed values as changes
-    // for all time: no later save of another person would show, and the next Save would write over it
-    const show = (values: PublicationValues) => form.reset(values, { keepDirtyValues: false })
     const regenerate = useMutation({
         mutationFn: function* (id: string) {
             // Empty asks the server for a new one
@@ -133,28 +121,7 @@ export function usePublication(formId: string, formName: string) {
         powAvailable: browserCanSolvePow(),
         form,
         isDirty,
-        isChangedElsewhere: isDirty && !save.isPending && seen.isChanged,
-        reload: () => {
-            show(live)
-            forgetChange()
-        },
-        save: () => {
-            void form.handleSubmit(v => {
-                // The user can go on with the form while the save runs
-                const submitted = form.getValues()
-                save.mutate(v, {
-                    onSuccess: () => {
-                        const now = form.getValues()
-                        show(liveRef.current)
-                        for (const key of Object.keys(now) as (keyof PublicationValues)[]) {
-                            if (sameValue(now[key], submitted[key])) continue
-                            form.setValue(key, now[key], { shouldDirty: true })
-                        }
-                        forgetChange()
-                    },
-                })
-            })()
-        },
+        save: () => void saveChanges(),
         isSaving: save.isPending,
         regenerate: () => {
             if (row) regenerate.mutate(row.id)

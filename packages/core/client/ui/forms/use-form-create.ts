@@ -28,6 +28,7 @@ import { withoutComputedColumns } from './client-columns'
 import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
+import { sayTablesNotSaved, unsavedTablesOf } from './hidden-tables'
 import { useLostField } from './use-lost-field'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 import { hiddenKeysOf, useSizeError } from './use-size-error'
@@ -145,12 +146,13 @@ export function useCreateFromChoices(
         const typed = read(form.getValues())
         const { state, sentOf } = settleRecord({ def, host, ctx: context }, typed, none)
         // A table that is not sent has no rows, and a total over it is 0
+        const recordOf = (values: FormValues) => ({ ...none, ...sentOf(values) })
         const splitOf = (values: FormValues) =>
-            splitValues(host, def, prepareValues(def, host, { ...none, ...sentOf(values) }))
+            splitValues(host, def, prepareValues(def, host, recordOf(values)))
         const { fields } = splitOf(typed)
         const hidden = hiddenKeysOf(def, state)
         const sizeProblem = recordSizeProblem({ definition: def, fields, stored: null, hidden })
-        return { state, splitOf, sizeProblem }
+        return { state, sentOf, recordOf, splitOf, sizeProblem }
     }
     const noteSize = useSizeError(form, () =>
         definition ? writeNow(definition).sizeProblem : null
@@ -158,11 +160,13 @@ export function useCreateFromChoices(
 
     const submit = async (): Promise<SplitValues | null> => {
         if (!definition) return null
-        const { state, splitOf, sizeProblem } = writeNow(definition)
-        const schema = buildSchema(definition, host, state, schemas, recordSchema)
+        const { state, sentOf, recordOf, splitOf, sizeProblem } = writeNow(definition)
+        const schema = buildSchema(definition, host, state, schemas, recordSchema, recordOf)
         schemaRef.current = withRecordSizeLimit(schema, sizeProblem)
         let out: SplitValues | null = null
         await form.handleSubmit(values => {
+            const unsaved = unsavedTablesOf(definition, host, values, sentOf(values))
+            sayTablesNotSaved(unsaved, 'create record')
             out = withoutComputedColumns(host, splitOf(values))
         })()
         // The problem is of the values of this submit, and the check of one field comes later

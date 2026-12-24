@@ -1,4 +1,5 @@
-import { groupA11y } from '@tinycld/core/client/lib/a11y-state'
+import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
+import { describedBy, groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Check } from 'lucide-react-native'
 import { useId } from 'react'
@@ -6,7 +7,9 @@ import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
 import type { SelectOption } from './ButtonGroup'
 import { FieldError } from './FieldError'
+import { LiveNoteText } from './LiveNote'
 import { useController } from './use-form'
+import { useInputNote } from './use-input-note'
 
 export type MultiSelectInputProps<T extends FieldValues = Record<string, unknown>> = {
     name: Path<T>
@@ -40,6 +43,15 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
         field,
         fieldState: { error },
     } = useController({ name, control })
+    const { note, noteId } = useInputNote({
+        name,
+        label,
+        control,
+        value: field.value,
+        kind: 'select',
+        options,
+        hideError: false,
+    })
     const errorId = useId()
     const selected: string[] = Array.isArray(field.value) ? field.value : []
     const onToggle = (value: string) => field.onChange(toggled(options, selected, value))
@@ -48,7 +60,7 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
         <View className="gap-1.5 mb-3" {...wrapperProps}>
             <Text className="text-sm font-semibold text-foreground">{label}</Text>
             <View
-                {...groupA11y(label, !!error, error ? errorId : undefined)}
+                {...groupA11y(label, !!error, describedBy(error ? errorId : undefined, noteId))}
                 className="flex-col gap-1"
             >
                 {options.map(option => (
@@ -60,8 +72,9 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
                     />
                 ))}
             </View>
-            <FieldNote isVisible={options.length === 0 && !!emptyText} text={emptyText ?? ''} />
-            <FieldNote isVisible={!!hint && !error} text={hint ?? ''} />
+            <HintText isVisible={options.length === 0 && !!emptyText} text={emptyText ?? ''} />
+            <HintText isVisible={!!hint && !error} text={hint ?? ''} />
+            <LiveNoteText {...note} testID={`${name}-note`} className="" />
             <FieldError message={error?.message} id={errorId} />
         </View>
     )
@@ -85,6 +98,7 @@ function MultiSelectRow({
             accessibilityState={{ checked: isChecked }}
             aria-checked={isChecked}
             onPress={onPress}
+            onKeyDown={event => pressOnSpace(event, onPress)}
             className="flex-row items-center gap-2 py-1.5"
         >
             <View className={`w-4 h-4 rounded border items-center justify-center ${boxClass}`}>
@@ -100,7 +114,7 @@ function CheckMark({ isVisible, color }: { isVisible: boolean; color: string }) 
     return <Check size={12} color={color} strokeWidth={3} />
 }
 
-function FieldNote({ isVisible, text }: { isVisible: boolean; text: string }) {
+function HintText({ isVisible, text }: { isVisible: boolean; text: string }) {
     if (!isVisible) return null
     return <Text className="text-xs text-muted-foreground">{text}</Text>
 }

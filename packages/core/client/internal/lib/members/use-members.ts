@@ -2,9 +2,10 @@ import type { Auth } from '@ferrobase/client/auth'
 import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { type AccountStep, useAccountStep } from '@tinycld/core/client/lib/auth'
 import { useDb } from '@tinycld/core/client/lib/data-context'
-import { isSessionEnd } from '@tinycld/core/client/lib/errors'
+import { isSessionEnd, logFailure } from '@tinycld/core/client/lib/errors'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
 import { type MemberActions, memberActions } from '@tinycld/core/shared/internal/lib/member-actions'
 import { isRole, ROLE_ORDER } from '@tinycld/core/shared/lib/roles'
@@ -43,40 +44,56 @@ export const statesInterval = (
 ): number | false =>
     [...(states?.values() ?? [])].some(({ state }) => state === 'invited') && INVITE_CHECK_MS
 
-function useMemberRows() {
+/** The persons who are not deleted, live, in no order. Use `useMembers` for a list that also shows the open invites. */
+export function useMemberRows() {
     const users = useUsers()
-    return useLiveQuery(query =>
-        query
-            .from({ user: users })
-            .where(({ user }) => eq(user.deleted, false))
-            .select(({ user }) => ({
-                id: user.id,
-                name: user.name,
-                email: user.email,
-                role: user.role,
-                disabled: user.disabled,
-                email_verified: user.email_verified,
-                avatar: user.avatar,
-                avatar_crop: user.avatar_crop,
-                avatar_color: user.avatar_color,
-                avatar_emoji: user.avatar_emoji,
-            }))
-    )
+    const {
+        data,
+        isReady,
+        isLoadingError,
+        isCrashed,
+        collection: rows,
+    } = useLiveQuery({
+        queryKey: ['member-rows'],
+        query: q =>
+            q
+                .from({ user: users })
+                .where(({ user }) => eq(user.deleted, false))
+                .select(({ user }) => ({
+                    id: user.id,
+                    name: user.name,
+                    email: user.email,
+                    role: user.role,
+                    disabled: user.disabled,
+                    email_verified: user.email_verified,
+                    avatar: user.avatar,
+                    avatar_crop: user.avatar_crop,
+                    avatar_color: user.avatar_color,
+                    avatar_emoji: user.avatar_emoji,
+                })),
+    })
+    const retry = () => {
+        reloadQuery(users, rows).catch(error => logFailure('core.members', error))
+    }
+    return { data, isReady, isError: isLoadingError || isCrashed, retry }
 }
 
-type MemberRow = NonNullable<ReturnType<typeof useMemberRows>['data']>[number]
+export type MemberRow = NonNullable<ReturnType<typeof useMemberRows>['data']>[number]
 
 const NAMES = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 
 const rankOf = ({ role }: MemberRow) =>
     isRole(role) ? ROLE_ORDER.indexOf(role) : ROLE_ORDER.length
 
-/** What the lists show for a member: an invited person can have no name. */
-export const memberName = ({ name, email }: Pick<MemberRow, 'name' | 'email'>) =>
-    name || email || 'No name'
+export type NamedMember = Pick<MemberRow, 'name' | 'email'>
 
-const compareMembers = (a: MemberRow, b: MemberRow) =>
-    rankOf(a) - rankOf(b) || NAMES.compare(memberName(a), memberName(b))
+/** What the lists show for a member: an invited person can have no name. */
+export const memberName = ({ name, email }: NamedMember) => name || email || 'No name'
+
+export const compareNames = (a: NamedMember, b: NamedMember) =>
+    NAMES.compare(memberName(a), memberName(b))
+
+const compareMembers = (a: MemberRow, b: MemberRow) => rankOf(a) - rankOf(b) || compareNames(a, b)
 
 /**
  * Each change by a manager changes one of these fields, or adds the row. The accept of an invite does not always: it sets
@@ -116,7 +133,7 @@ export function useRefreshMemberStates() {
 export function useMembers() {
     const accountStep = useAccountStep()
     const userId = useDb()?.userId
-    const { data: rows, isReady, isLoadingError, isCrashed } = useMemberRows()
+    const { data: rows, isReady, isError } = useMemberRows()
     const query = useQuery({
         queryKey: STATES_KEY,
         queryFn: ({ signal }) => readStates(accountStep, signal),
@@ -154,7 +171,7 @@ export function useMembers() {
     return {
         members,
         isReady,
-        isError: isLoadingError || isCrashed,
+        isError,
         hasStates: states !== undefined,
         statesFailed: query.isError || (states === undefined && query.errorUpdateCount > 0),
         retry,

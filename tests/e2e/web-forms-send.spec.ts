@@ -5,21 +5,24 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { watchSaves } from './held-writes'
-import { loginAs, openSettingsItem } from './helpers'
+import { login, loginAs, openSettingsItem } from './helpers'
 import {
     answerOfSubmit,
     buildAndPublish,
     CONFIRMATION,
     failureOfSubmit,
     pickFile,
+    publishDraft,
     publishForm,
     RESUME,
     savePublication,
     sendAndWait,
     submissionsNamed,
+    tabTo,
     visitAnonymously,
     visitorErrors,
 } from './public-form-helpers'
+import { addField, createForm, openFormsSettings, pageKeys, saveForm } from './web-forms-helpers'
 
 const unique = (name: string) => `${name} ${Date.now()}`
 
@@ -186,6 +189,61 @@ test('the first field with an error takes the focus', async ({ page, browser }) 
     await email.fill('')
     await email.press('Enter')
     await expect(email).toBeFocused()
+})
+
+test('only a program can write in the trap field', async ({ page, browser, server }) => {
+    await login(page)
+    await openFormsSettings(page)
+    await createForm(page, unique('Trap'))
+    const [first] = await pageKeys(page)
+    await addField(page, first, 'text', 'Name')
+    await page.getByTestId('form-add-page').click()
+    await expect.poll(async () => (await pageKeys(page)).length).toBe(2)
+    const [, second] = await pageKeys(page)
+    await addField(page, second, 'text', 'Comment')
+    await saveForm(page)
+    const url = await publishDraft(page)
+
+    // A person with a keyboard. The trap is the first input of the page
+    const person = await visitAnonymously(browser, url)
+    const trap = person.getByTestId('web-form-hp')
+    const comment = person.getByLabel('Comment', { exact: true })
+    await expect(nameOf(person)).toBeVisible()
+    const focusOf = () => person.evaluate(() => document.activeElement?.getAttribute('data-testid'))
+    await trap.evaluate(input => input.focus())
+    expect(await focusOf()).not.toBe('web-form-hp')
+    await tabTo(person, nameOf(person))
+    for (const key of ['Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Tab', 'Tab', 'Tab', 'Tab']) {
+        await person.keyboard.press(key)
+        expect(await focusOf()).not.toBe('web-form-hp')
+    }
+    await tabTo(person, nameOf(person))
+    const name = unique('Person')
+    await person.keyboard.type(name)
+    await person.keyboard.press('Enter')
+    await expect(comment).toBeVisible()
+    await tabTo(person, comment)
+    await person.keyboard.type('by keyboard')
+    const answer = answerOfSubmit(person)
+    await person.keyboard.press('Enter')
+    await answer
+    await expect(person.getByTestId('web-form-confirmation')).toBeVisible()
+    const rows = await submissionsNamed(server, name)
+    expect(rows.map(row => row.answers.comment)).toEqual(['by keyboard'])
+
+    // A program gets the same page, and the server keeps nothing
+    const program = await visitAnonymously(browser, url)
+    const robot = unique('Robot')
+    await nameOf(program).fill(robot)
+    await program.getByTestId('web-form-hp').evaluate((input: HTMLInputElement) => {
+        input.value = 'filled'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await sendOf(program).click()
+    await program.getByLabel('Comment', { exact: true }).fill('by script')
+    await sendAndWait(program)
+    await expect(program.getByTestId('web-form-confirmation')).toBeVisible()
+    expect(await submissionsNamed(server, robot)).toEqual([])
 })
 
 test('a path below the address of a form shows the screen of a wrong address', async ({

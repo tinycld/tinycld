@@ -39,6 +39,12 @@ vi.mock('ferrobase:packages', () => {
     }
 })
 
+// The tests are about the steps of packages. The screens of core would come with them.
+vi.mock('@tinycld/core/client/internal/lib/setup/registry', async importOriginal => ({
+    ...(await importOriginal<object>()),
+    setupStepEntries: [],
+}))
+
 const Step = () => null
 const good = { id: 'plan', label: 'Plan', order: 'a0V', load: async () => ({ default: Step }) }
 

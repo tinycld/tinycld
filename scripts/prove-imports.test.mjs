@@ -57,7 +57,7 @@ const isGo = () => new Promise(done => {
 })
 const phases = {
     problemOf: () => undefined,
-    async buildPage() {
+    async buildPages() {
         // Ends in a callback of I/O, as the real build does: the signals of that turn are read by then
         await new Promise(done => stat('.', done))
         console.log('page')

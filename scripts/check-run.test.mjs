@@ -1,11 +1,28 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+    cpSync,
+    existsSync,
+    globSync,
+    mkdirSync,
+    readFileSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
+import { ShardSequencer } from '../tests/shard-sequencer.ts'
 import { steps as allSteps } from './check.mjs'
-import { OTHER_JOBS, runSteps, stepsOfJob, typesWithLinks } from './check-run.mjs'
+import {
+    OTHER_JOBS,
+    runSteps,
+    shardArgs,
+    shardOutcome,
+    stepsOfJob,
+    typesWithLinks,
+    withTypes,
+} from './check-run.mjs'
 import { LOCK_FILE, takeLock } from './clone-lock.mjs'
 import { DEV_PID_FILE, holdFixtures, linkedFixtures } from './fixture-links.mjs'
 import { tempApp } from './temp-app.mjs'
@@ -35,9 +52,11 @@ function jobsOfWorkflow() {
 
 test('the workflow runs the steps of each job, and `check` is green only when each job passed', () => {
     const jobs = jobsOfWorkflow()
-    // This job also makes the native builds, so it does not start `check`
+    const total = shardsOf(jobs.get('unit-tests')).length
     const commands = new Map([
+        // This job also makes the native builds, so it does not start `check`
         ['import-proof', 'node scripts/prove-imports.mjs packages/core/exports'],
+        ['unit-tests', `pnpm run check --ci-job unit-tests --shard \${{ matrix.shard }}/${total}`],
     ])
     const required = jobs.get('check')
     assert.match(required, /^ {4}if: always\(\)$/m)
@@ -49,6 +68,111 @@ test('the workflow runs the steps of each job, and `check` is green only when ea
         assert.ok(required.includes(`          ${variable}: \${{ needs.${job}.result }}\n`), job)
         assert.ok(required.includes(`          test "$${variable}" = success\n`), job)
     }
+})
+
+/** The jobs of the workflow that `name` needs, also through another job. */
+function neededBy(jobs, name) {
+    const [, needs = ''] = /^ {4}needs: \[?([\w, -]+)\]?$/m.exec(jobs.get(name)) ?? []
+    const direct = needs.split(', ').filter(Boolean)
+    return new Set([...direct, ...direct.flatMap(job => [...neededBy(jobs, job)])])
+}
+
+/** The text of each action of this repo, by its path. */
+function actionsOfRepo() {
+    const cwd = join(import.meta.dirname, '../.github/actions')
+    const paths = globSync('*/action.yml', { cwd })
+    return new Map(paths.map(path => [path, readFileSync(join(cwd, path), 'utf8')]))
+}
+
+// GitHub gives `success` for such a job when it fails, and hides the failure of such a step
+test('no job of the two results, and no action, has `continue-on-error`', () => {
+    const isHidden = /^ +(- )?["']?continue-on-error["']?:/m
+    const jobs = jobsOfWorkflow()
+    const results = ['check', 'e2e-result']
+    const needed = new Set(results.flatMap(name => [name, ...neededBy(jobs, name)]))
+    for (const name of [...CI_JOBS, 'e2e', 'ferrobase']) assert.ok(needed.has(name), name)
+    for (const name of needed) assert.doesNotMatch(jobs.get(name), isHidden, name)
+
+    const actions = actionsOfRepo()
+    // The jobs above use these two. A list that found nothing would pass
+    for (const name of ['chromium', 'ferrobase']) assert.ok(actions.has(`${name}/action.yml`), name)
+    for (const [path, action] of actions) assert.doesNotMatch(action, isHidden, path)
+})
+
+/** The shards in the matrix of a job. */
+function shardsOf(job) {
+    const [, list = ''] = /^ {8}shard: \[([\d, ]+)\]$/m.exec(job) ?? []
+    return list.split(', ').map(Number)
+}
+
+test('the matrix of each job with shards has each shard one time, up to the total of its command', () => {
+    const jobs = [...jobsOfWorkflow()].filter(([, job]) => job.includes('matrix.shard }}/'))
+    assert.deepEqual(jobs.map(([name]) => name).sort(), ['e2e', 'unit-tests'])
+    for (const [name, job] of jobs) {
+        const total = Number(/matrix\.shard }}\/(\d+)$/m.exec(job)?.[1])
+        const each = Array.from({ length: total }, (_, at) => at + 1)
+        assert.deepEqual(shardsOf(job), each, name)
+        assert.match(job, /^ {6}fail-fast: false$/m, name)
+    }
+})
+
+// The real list of the test files, with the division that Vitest makes in the CI. Vitest loads its config for the list, so
+// in a new clone `ferrobase types` must run before this test, as it does in `check`.
+test('the shards of the workflow together have each test file one time', async () => {
+    const root = join(import.meta.dirname, '..')
+    const list = spawnSync('node_modules/.bin/vitest', ['list', '--filesOnly', '--json'], {
+        cwd: root,
+        encoding: 'utf8',
+    })
+    assert.equal(list.status, 0, list.stderr)
+    const files = JSON.parse(list.stdout).map(({ file, projectName }) => ({
+        moduleId: file,
+        projectName,
+    }))
+    const namesOf = specs =>
+        specs.map(({ moduleId, projectName }) => `${projectName} ${moduleId}`).sort()
+    assert.ok(namesOf(files).some(name => name.startsWith('native ')))
+    assert.equal(new Set(files.map(({ moduleId }) => moduleId)).size, files.length)
+
+    const shards = shardsOf(jobsOfWorkflow().get('unit-tests'))
+    const divided = shards.map(index => {
+        const config = { root, shard: { index, count: shards.length } }
+        return new ShardSequencer({ config, logger: { log: quiet } }).shard(files)
+    })
+    assert.deepEqual(namesOf((await Promise.all(divided)).flat()), namesOf(files))
+})
+
+test('a shard with no test file is an error', async () => {
+    const shardOf = (index, files) => {
+        const config = { root: '/app', shard: { index, count: 2 } }
+        return new ShardSequencer({ config, logger: { log: quiet } }).shard(files)
+    }
+    const files = [{ moduleId: '/app/a.test.ts' }]
+    assert.deepEqual(await shardOf(1, files), files)
+    await assert.rejects(shardOf(2, files), /shard 2\/2 has none of the 1 test files/)
+})
+
+test('a shard is one of its total, and only the job of Vitest has one', () => {
+    assert.deepEqual(shardArgs(undefined, undefined), [])
+    assert.deepEqual(shardArgs('3/3', 'unit-tests'), ['--shard', '3/3'])
+    for (const wrong of ['0/3', '4/3', 'x', '1', '1/0', '1/3x', '-1/3', '1.5/3', '']) {
+        assert.throws(() => shardArgs(wrong, 'unit-tests'), /--shard is <n>\/<total>/, wrong)
+    }
+    for (const job of [undefined, 'check-run']) {
+        assert.throws(() => shardArgs('1/3', job), /only for the CI job of Vitest/)
+    }
+})
+
+test('a run of a shard names its files and shows its output, and one that did not divide them fails', () => {
+    const line = 'shard 1/3: 2 of 5 test files'
+    const stdout = `RUN\n${line}\nTests 9 passed`
+    const passed = { status: 'ok', output: undefined, stdout }
+    assert.deepEqual(shardOutcome(passed), { ...passed, reason: line, output: stdout })
+    const warned = { ...passed, output: `${stdout}\na warning` }
+    assert.deepEqual(shardOutcome(warned), { ...warned, reason: line })
+    assert.equal(shardOutcome({ status: 'ok', stdout: 'Tests 9 passed' }).status, 'failed')
+    const failed = { status: 'failed', output: line }
+    assert.equal(shardOutcome(failed), failed)
 })
 
 test('`check` is refused while an e2e run holds the clone, and runs no step', async t => {
@@ -131,6 +255,22 @@ test('types that fail stop the fixture step, and a migration that fails fails it
         output: 'bad migration',
     })
     assert.deepEqual(migration.ran, ['types', 'migrate', 'compile'])
+})
+
+test('a step that needs the types also runs when they failed, and shows both outputs', () => {
+    const step = { status: 'ok', output: 'a warning', reason: 'shard 1/4' }
+    const stale = { status: 'failed', output: 'commit them' }
+    assert.deepEqual(
+        withTypes(
+            () => stale,
+            () => step
+        ),
+        { status: 'failed', output: 'commit them\na warning' }
+    )
+    assert.equal(
+        withTypes(ok, () => step),
+        step
+    )
 })
 
 test('`check` is refused at its start while a dev server runs, and runs no step', async t => {

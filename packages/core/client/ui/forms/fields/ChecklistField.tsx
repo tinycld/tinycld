@@ -1,4 +1,5 @@
 import { newId } from '@ferrobase/client'
+import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { choiceA11y, groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
@@ -6,7 +7,7 @@ import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import type { ChecklistItem } from '@tinycld/core/shared/lib/forms/values'
 import { Check, Square, X } from 'lucide-react-native'
 import { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, type PressableProps, Text, View } from 'react-native'
 
 export interface ChecklistFieldProps {
     value: ChecklistItem[] | null
@@ -50,10 +51,15 @@ function Row({ item, store, disabled, testID }: ViewProps & { item: ChecklistIte
     const finger = useFingerTarget()
     const Icon = item.done ? Check : Square
     const textClass = item.done ? 'text-muted-foreground line-through' : 'text-foreground'
+    const toggle = () => store.update({ ...item, done: !item.done })
+    const onKeyDown: PressableProps['onKeyDown'] = event => {
+        if (!disabled) pressOnSpace(event, toggle)
+    }
     return (
         <View className="flex-row items-center py-1">
             <Pressable
-                onPress={() => store.update({ ...item, done: !item.done })}
+                onPress={toggle}
+                onKeyDown={onKeyDown}
                 disabled={disabled}
                 {...choiceA11y('checkbox', item.done, disabled)}
                 accessibilityLabel={item.text}

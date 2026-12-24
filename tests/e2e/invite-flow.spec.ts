@@ -88,7 +88,7 @@ test('the keys open the form and send it, and the errors show on the fields', as
     await page.getByTestId('invite-email').fill(TEST_COLLABORATOR_EMAIL)
     await page.keyboard.press('ControlOrMeta+Enter')
     await expect(form.getByText('A person in the organization has this email')).toContainText(
-        'open the person in the list'
+        'open the person in Settings → Members to make a new link'
     )
 
     // Without a name, the list shows the email

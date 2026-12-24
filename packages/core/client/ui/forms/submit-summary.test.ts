@@ -1,5 +1,7 @@
+import type { FormField } from '@tinycld/core/shared/lib/forms/definition'
 import { createFormControl, type FieldErrors, type FieldValues } from 'react-hook-form'
 import { describe, expect, it } from 'vitest'
+import { showHiddenErrors } from './hidden-errors'
 import { submitSummary } from './submit-summary'
 
 type Form = ReturnType<typeof createFormControl<FieldValues>>
@@ -110,6 +112,22 @@ describe("submitSummary with 'root'", () => {
         })
         // Its cell shows it
         expect(submitSummary({ ...untouched, errors }, 'root').isEnabled).toBe(false)
+    })
+
+    it('shows the error of a hidden field that stopped a save, also when a cell has it', () => {
+        const label = (key: string) => ({ key, label: key }) as FormField
+        const form = createFormControl<FieldValues>({ defaultValues: { lines: [{ qty: 1 }] } })
+        form.setError('lines.0.qty', { type: 'custom', message: 'Too many' })
+        const seen = () => {
+            const errors: FieldErrors = { lines: form.getFieldState('lines').error }
+            return submitSummary({ ...untouched, errors, hiddenKeys: ['lines'] }, 'root')
+        }
+        expect(seen().isEnabled).toBe(false)
+        showHiddenErrors(form, [label('lines')], ['lines'])
+        expect(seen().errors.lines?.message).toBe('lines: Too many')
+        // The next save does not send the field
+        showHiddenErrors(form, [label('lines')], ['name'])
+        expect(seen().isEnabled).toBe(false)
     })
 
     it('does not show an older error of the schema on a hidden field, which blocks no save', () => {

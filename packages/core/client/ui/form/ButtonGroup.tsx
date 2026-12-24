@@ -1,9 +1,12 @@
+import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
 import { FieldError } from './FieldError'
+import { LiveNoteText } from './LiveNote'
 import { useController } from './use-form'
+import { useInputNote } from './use-input-note'
 
 export type SelectOption = {
     label: string
@@ -79,6 +82,16 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
         fieldState: { error },
     } = useController({ name, control })
 
+    const { note, noteId: shownNoteId } = useInputNote({
+        name,
+        label,
+        control,
+        value: field.value,
+        kind: 'select',
+        options,
+        hideError,
+        noteId,
+    })
     const ownErrorId = useId()
     const hasError = !!error
     const sizeClasses = SIZE_CLASSES[size]
@@ -99,7 +112,7 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
                 accessibilityLabel={label}
                 {...invalidA11y(
                     hasError,
-                    describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
+                    describedBy(hasError && !hideError ? ownErrorId : errorId, shownNoteId)
                 )}
                 className={horizontal ? 'flex-row gap-2 flex-wrap' : 'flex-col gap-1'}
             >
@@ -110,6 +123,12 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
                             key={option.value}
                             accessibilityLabel={option.label}
                             onPress={() => choose(option.value)}
+                            onKeyDown={event => {
+                                if (disabled) return
+                                pressOnSpace(event, () => {
+                                    if (!isSelected) choose(option.value)
+                                })
+                            }}
                             onFocus={onFocus}
                             onBlur={onBlur}
                             disabled={disabled}
@@ -137,6 +156,7 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
+            <LiveNoteText {...note} testID={`${name}-note`} className="" />
             <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )

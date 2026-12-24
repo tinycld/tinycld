@@ -17,19 +17,22 @@ const NO_NUMBER = 'Enter a number, or leave the field empty'
 
 export const storageLimitSchema = z.object({
     // The name of the field in `core/settings`: the refusal of the server names it, and so finds the input
-    value: z.union(
-        [
-            // The resolver of the form shows the error of the first member, and not the one of the union
-            z.literal('', NO_NUMBER),
-            z
-                .number()
-                .min(0, 'Enter 0 or more')
-                .lt(TOO_LARGE, `Enter less than ${TOO_LARGE.toLocaleString('en-US')}`)
-                .refine(gb => roundTo2(gb) === gb, 'Use at most 2 decimals'),
-        ],
-        // An input holds a text that is no number, such as "-"
-        NO_NUMBER
-    ),
+    value: z
+        .union(
+            [
+                // The resolver of the form shows the error of the first member, and not the one of the union
+                z.literal('', NO_NUMBER),
+                z
+                    .number()
+                    .min(0, 'Enter 0 or more')
+                    .lt(TOO_LARGE, `Enter less than ${TOO_LARGE.toLocaleString('en-US')}`)
+                    .refine(gb => roundTo2(gb) === gb, 'Use at most 2 decimals'),
+            ],
+            // An input holds a text that is no number, such as "-"
+            NO_NUMBER
+        )
+        // The two say "no limit", and the form must not take the one for a change of the other
+        .transform(value => (value === 0 ? '' : value)),
 })
 
 export type StorageLimitValues = z.infer<typeof storageLimitSchema>

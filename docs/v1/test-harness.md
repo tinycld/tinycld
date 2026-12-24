@@ -54,6 +54,21 @@ This document lists each part of the test harness of today and gives its replace
      The first trace of a browser gives nothing of a page that hangs (measured on macOS, also with a wait of 12 s). So the harness takes one empty trace at the start of the browser of each worker. It takes less than 0.1 s, and no test waits for it. When it fails, the log has one line with `A freeze in this worker can have no trace`. A browser that a spec starts itself gets no empty trace.
    - **Open: Linux.** A freeze in CI has no native record yet. There, look at the state and the time "ready with no CPU" of the main thread and of `ThreadPoolBackgro…`. The stack of a thread from `/proc/<pid>/task/<tid>/` and `/proc/<pid>/mem` needs `sudo`, and a test of it on Linux: a machine, or a CI job on a branch that freezes one page. It is not built.
    - **Two freezes in CI** (runs 51418787873 and 51582857733) were real, and never ended. In the second, no thread waited for a CPU and there was no thread `ThreadPoolBackg…`, so it is not the cause on macOS. Both have the same picture: a `fill` on a field of a sheet that had just opened, about 0.2 s before. The cause is not known.
+9. **The browser draws nothing in advance** (`tests/e2e/harness/browser-args.ts`). `playwright.config.ts` gives the browser of the specs the switch `SmallerInterestArea:size_in_pixels/0`. Chromium then draws only the parts of a page that are in view. Without it, Chromium also draws 3000 px around the view.
+   - **Why.** On macOS, Chromium draws these other parts on a thread of the lowest priority. The main thread can wait for that thread, and on a busy machine the thread gets no CPU. The page then hangs, also when the test does nothing wrong. A freeze with native stacks had this cause.
+   - **What it does not do.** It goes around the wait and does not correct it. **The cause of the freezes in CI, on Linux, is not found.** The second freeze of the point above had no such thread, so the switch possibly does not help there. The watch and the trace stay on: a freeze with the switch still gives a record.
+   - **The browser of a user has no such switch.** Nothing changes there, and a very busy Mac can still show the wait.
+   - **Measured** on macOS, with a made load that came and went, and a small page with a panel that slides in. The number of stops over 0.5 s, without and with the switch:
+
+     | Load in each period, time | Without | With |
+     |---|---|---|
+     | 2.5 of 3 s, 200 s | 33 | 0 |
+     | 6 of 7 s, 200 s | 26 | 0 |
+     | 2.5 of 3 s, 100 s | 4 or more | 0 |
+
+     Limits: three pages for each side, and pages under one load stop together, so the stops are not independent. Not measured: our own specs, and Linux. In the two runs of 200 s, the side with the switch did not have the feature that Playwright sets. In the run of 100 s, both sides had it.
+   - **The features of Playwright.** The last `--enable-features` replaces the earlier ones, so ours has a copy of the list of Playwright. `browser-args.spec.ts` compares the copy with the installed Playwright, and counts the parts that the browser draws. When it fails after an update, correct `PLAYWRIGHT_FEATURES`, or look for a new name of the switch in Chromium.
+   - A `launchOptions` with `args` in a spec, or in the config of a feature, replaces the switch. Put `BROWSER_ARGS` of `@tinycld/core/e2e-helpers` in it too.
 
 ## How the uses were counted
 
@@ -103,7 +118,7 @@ rg -oP "(?<!function )(?<![\w.])<name>\(" <dirs> --glob '*.spec.ts' --no-filenam
 | `completeSetupBySkipping` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
 | `setupWorkspaceName` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
 | `attachSetupLogo` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
-| `inviteFromSetup` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
+| `inviteFromSetup` | `core/e2e-setup-helpers.ts` | 0 | Keep, with `{ email, name? }` in place of `{ username, email? }` | - |
 | `setupDone` | `core/e2e-setup-helpers.ts` | 0; helpers only | Keep, as above | - |
 | `trackRealtimeClients` | `tests/e2e/realtime-release.ts` | 15 files, 31 calls | Remove. It works around the kept clients of the PocketBase fork. A Ferrobase client resumes with a session and a commit number (`README.md:2504`), and each worker has its own server | - |
 | `settleRealtimeReleases` | `tests/e2e/realtime-release.ts` | 1 file, 1 call | Remove, as above. The one spec, `realtime-release.spec.ts`, tests this helper and goes away with it (approved by the owner, 2026-12-21) | - |
@@ -151,7 +166,9 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | `email-log-helpers.ts` | Lane 1a, after G27 |
 | `shownReport`, `inStatement`, `waitForTableFit`, `report-view-helpers.ts`, `reports-helpers.ts` | Lane 1c |
 | `web-forms-helpers.ts` | `tests/e2e/web-forms-helpers.ts` has the helpers of the builder, `public-form-helpers.ts` those of publishing and of the public page. The old file stays in `legacy/` for the specs that are there |
-| `e2e-setup-helpers.ts` of core (read it with `git show origin/main:core/e2e-setup-helpers.ts`), `package-terms-helpers.ts` | Lane 1g |
+| `e2e-setup-helpers.ts` of core | In `@tinycld/core/e2e-helpers`, from `tests/e2e/setup-helpers.ts`. `attachSetupLogo` takes a file of `drawPicture`, so `ONE_PIXEL_PNG_BASE64` is gone. `inviteFromSetup` takes `{ email, name? }`, because there is no username, and waits until the form is empty again; `shownInvitePath` then gives the link. `test.use({ seedEnv: 'test-setup' })` gives an owner whose setup is open. Its Team step is done, because the seed has three persons. With `test-setup-alone`, the owner is alone and the step is open |
+| `package-terms-helpers.ts` | In `tests/e2e/`, for the specs of core |
+| `rules-helpers.ts` | New in `tests/e2e/`: the rule builder, for the specs about the triggers and actions of a package |
 | `first-frame-helpers.ts`, `slow-frames.ts` | In `tests/e2e/`, for the specs of core. `readFirstFrame` also reads the animations of the elements in the surface |
 | `realtimeOutage` | With the live documents |
 | `shortcutStubInstalled`, `skipWithoutShortcutStub`, `skipWithoutFormsStub`, `skipWithoutReportsStub`, `LANDED_URL` | Not moved. No spec needs them |
@@ -172,7 +189,7 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1b forms | `forms-table`, `web-forms` (the two cases with a frame), `web-forms-rules` | The screens of the lane, and the fixture package of the forms |
 | 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
-| 1g settings and help | `package-terms-owner`, `package-terms-blocked`, `admin`, `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
+| 1g settings and help | `admin`, `admin-role-access` (the other cases) | The screens of the lane |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 
 No plan of a lane named `sheet-swipe-refuse` and `sheet-in-drawer` before. They are in 1c because both use the screens or the stub of the reports.
@@ -191,8 +208,8 @@ The paragraph "The one exception" of the workspace rules names these specs. On `
 | Makes one broken report | `tests/e2e/reports-share.spec.ts` | 1 test | A report row in the seed of core, only for the environment `test` | - |
 | Makes about 60 rows for each list | `books/tests/e2e/list-paging.spec.ts` | 1 spec | Rows in a named seed environment of `books`, so other specs do not get longer lists. The spec starts its own server with `env` | - |
 | Sets the setup markers of a book back | `books/tests/e2e/books-settings.spec.ts` | 2 tests | A named seed environment with a book that is not set up. A new server for each test, or a reset | G27 |
-| Sets the terms state of a stub package back | `tests/e2e/package-terms-owner.spec.ts` | 1 spec | The seed of the stub package records the state. A new server for each test, or a reset | G27 |
-| Makes the wizard settings row and turns the stub off | `tests/e2e/package-terms-owner.spec.ts` | 1 test | A named seed environment of core with an owner who has not done the wizard | G27 |
+| Sets the terms state of a stub package back | `tests/e2e/package-terms-owner.spec.ts` | 1 spec | Done. The seed of `termsstub` has the decision, or none in the environments `test-terms` and `test-setup`. A test that decides takes its own server (`startSecondServer`) | - |
+| Makes the wizard settings row and turns the stub off | `tests/e2e/package-terms-owner.spec.ts` | 1 test | Done in `tests/e2e/setup-steps.spec.ts`, with the environment `test-setup`. The test turns the stub off in Settings → Apps | - |
 | Makes a comment with an old mark in the document | `text/tests/commentor-comments.spec.ts` | 1 test | None. `v1` starts with empty data, so no old comment exists. Removed on `v1` (owner, 2026-12-21) | - |
 
 These specs also sign in as a superuser, but the paragraph does not name them. The package lane converts each one.
@@ -200,7 +217,7 @@ These specs also sign in as a superuser, but the paragraph does not name them. T
 | Helper or pattern today | File | Uses | v1 replacement | Gap |
 |---|---|---|---|---|
 | Reads the owner of a report, and reads sale rows | `tests/e2e/reports-shipped.spec.ts`, `reports-zone-record-panel.spec.ts` | 2 specs | Assert on the UI, or read as a signed-in user | - |
-| Uses `termsSuperuser` | `tests/e2e/package-terms-blocked.spec.ts` | 1 spec | As `package-terms-owner.spec.ts` | G27 |
+| Uses `termsSuperuser` | `tests/e2e/package-terms-blocked.spec.ts` | 1 spec | Done. The seed of `termsstub` has the declined decision, and the spec writes nothing | - |
 | Reads the secret of the inbound mail webhook | `mail/tests/mail-attachments.spec.ts` | 1 spec | The seed sets a secret that the spec knows | - |
 | Signs in as a superuser through REST | `text/tests/comments.spec.ts`, `suggestion-thread-flow.spec.ts` | 2 specs | Seeded users and rows | - |
 | Install and first-boot specs | `tests/install/`, 3 specs | 3 specs | Package operations of Ferrobase have tests of their own. The `org` lane decides which specs stay | - |
@@ -238,7 +255,7 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 - A lock of a process that is gone, or whose pid another process got, is taken over, so a killed run blocks nothing. If no run is alive and the lock still refuses, delete `.ferrobase/fixtures.pid`.
 - A `ferrobase build` or `build-native` by hand takes no lock.
 - A build that did not link the fixtures itself is refused while a link is there: the build step of `check`, `scripts/native-debug.mjs`, and `scripts/prove-imports.mjs` (web and `build-native`). A `ferrobase build` or `build-native` by hand has no such guard. The release build must do the same (`CONVERSION.md`, "Open items").
-- The specs of `tests/e2e/core-alone/` are of the app with no package: the start page and the screens that list the apps. They are the Playwright project `alone`, and `pnpm run e2e` builds the app for them into `../tinycld-build-alone` (the name of the clone, then `-build-alone`: `workspace.md`, "Two worktrees below one directory"), before it links the fixtures. A lane with a feature in `packages/` leaves them out, with a message.
+- The specs of `tests/e2e/core-alone/` are of the app with no package: the start page, the screens that list the apps, and the setup with no app to choose. They are the Playwright project `alone`, and `pnpm run e2e` builds the app for them into `../tinycld-build-alone` (the name of the clone, then `-build-alone`: `workspace.md`, "Two worktrees below one directory"), before it links the fixtures. A lane with a feature in `packages/` leaves them out, with a message.
 - The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone, and it stops when a clone has the name of a fixture.
 - The command refuses to start while a `dev` server runs on the same app directory. It knows only a server that `pnpm run dev` started: that writes its process id to `.ferrobase/dev.pid`. To do both at one time, use a second lane directory for the e2e run.
 - Only the specs of core need the fixtures. A run that names only specs of features makes no link. Thus `--skip-build` needs a last build of the same kind.
@@ -249,8 +266,10 @@ The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) an
 - `notestub` also has server code and a collection: `notestub/notes` has an owner who can hand the notes over (`offboard: 'reassign'`), and the access to the package guards its writes. A person who has a note with the title "The only key" cannot leave with no new owner. `tests/e2e/note-stub.ts` has the steps for its page.
 - `searchalphastub` and `searchbetastub` give rows to the search. In `searchalphastub`, the word `fail-alpha` makes the search fail, and `flood-alpha` gives too many matches.
 - `filestub` has the pages for the file viewer, a drop of files and a rendered document, with a viewer in the slot `core.previews` and a route that makes a document. It has no `nav`, so the rail stays as it is, and its specs open a page by its address at the sign-in.
-- `automationstub` has a schema, server code, a settings screen and one page, for the automation.
-- `sharestub` has a `schema.ts`, a migration, share links and their public page. After a change of its schema, link the fixtures and run `ferrobase migrate generate --package sharestub`. It is not released, so its first migration can also be made again.
+- `automationstub` has a schema, server code, a settings screen, a help topic, and one page with a sidebar, for the automation. Its sidebar has the slot `core.sidebarAfterNavigation`, and `notestub` and `termsstub` each have an entry for it.
+- `termsstub` has terms, and one of each thing that core hides until the owner accepts them. Its seed has a declined decision, but none in the environments `test-terms` and `test-setup`.
+- `stepstub` has a step of the setup that can fail: a spec chooses how in `localStorage`, and without that the step does not show. It also has a part of the Team step, in the slot `core.setupTeam`, which can fail in the same way.
+- `sharestub` has a `schema.ts`, a migration, share links and their public page. After a change of its schema, link the fixtures and run `ferrobase migrate generate --package sharestub --name <what>`. It is not released, so its first migration can also be made again.
 
 No fixture depends on another one. A package with no page has no card in Settings → Apps, so an owner cannot hide it. A server test gets a copy of the app with one of them from `makeFixtureApp(name)` (`packages/core/server/internal/scratch-app.ts`), and makes no link. A new package with a `nav` goes last in the rail (`order`), because the first one is the start page of the app. A phone has four tabs, so the next package goes in the More drawer. A new fixture is a directory in `tests/fixtures/packages/`, whose name ends with `stub`: `pnpm-workspace.yaml` leaves these out of the workspace, because pnpm would refuse `pnpm run` while the link is there. So pnpm installs no dependency of a fixture, and `lane.mjs` refuses a feature repo with such a name. It has the files of a feature: `package.json`, `manifest.ts` and the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`. Core code never names a fixture: `scripts/fixture-links.test.mjs` checks it.
 
@@ -258,11 +277,8 @@ No fixture depends on another one. A package with no page has no card in Setting
 - **`pnpm run check` compiles each fixture as a feature** (step "tsc of the fixture packages"): it links the fixtures, runs `ferrobase types` and `tsc` for each one and for its `server/`, and removes the links. `notestub/lib/core-types.tsx` proves there that the types of core reach a feature: an `@ts-expect-error` line with no error stops the step. It also runs `ferrobase migrate check`, so a fixture with a `schema.ts`, as `notestub`, must have its migrations. `ferrobase migrate generate` needs the link of the fixture.
 - To check one fixture by hand, while it is linked (in an e2e run it is): `pnpm exec tsc --noEmit -p packages/shortcutstub`.
 
-These cases had to wait for the fixture packages, and no spec has them yet:
+This case had to wait for the fixture packages, and no spec has it yet:
 
-- A spec for `clickSidebarItem`: no fixture has a sidebar.
-- The order of the apps on the Appearance screen, which shows only with two or more apps: a drag, and the steps by keyboard only (the order of the rail, the focus after each step, the order after a reload), at both sizes.
-- A hidden app, in two browsers and at both sizes. The owner clears the app in Settings → Apps. For a member with an open page, `nav-<name>` goes with no reload, and the page shows "This app is turned off." The links of its settings and its help go too. The owner shows the app again, and all of it comes back. Also: all apps hidden (the start page opens the settings), the card with the keyboard, and the order of the apps, which leaves a hidden app out and keeps its place.
 - "Back" from `/a/connect` to a private page that is not the landing target. In `public-page-back.spec.ts` the page before is `/a/settings`, which is also the landing target, so that spec looks at each address.
 
 ## CI jobs
@@ -271,8 +287,8 @@ These cases had to wait for the fixture packages, and no spec has them yet:
 |---|---|---|---|---|
 | Job `checks`: lint, types, unit tests, core isolation | `.github/workflows/ci.yml` (tinycld) | Each PR and push | One script of core: `ferrobase types`, `package check`, `migrate check`, `tsc`, biome, `ferrobase build`, `playwright --list`, core isolation | G29 |
 | Job `go`: build and test of the server, core, the PocketBase fork and the CLI | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Remove the server parts. TS server code has vitest tests on `@ferrobase/client/testing`. The Go CLI does not build on `v1` and has no job, because its `go.mod` needs `core/server/backup/format`, which goes with `core/server/`. No lane converts it: Ferrobase gets a remote command line (G34), and the commands of core and of the packages are then TypeScript, with vitest server tests | G34 |
-| Job `e2e-plan`: selects the specs and the shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Remove the job. Each PR runs all specs, in two shards with `--shard` (Plan 1, Task 7). `scripts/e2e-select.ts` goes to `legacy/`, and no job uses it | - |
-| Job `e2e`: assembly, stubs, bundle, server, Playwright shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Each of the two shards builds one time, then `test-server --prebuilt` for each worker, because there are few specs today. Share `../tinycld-build` through an artifact when the build time matters | G26 |
+| Job `e2e-plan`: selects the specs and the shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Remove the job. Each PR runs all specs, in four shards with `--shard` (Plan 1, Task 7). `scripts/e2e-select.ts` goes to `legacy/`, and no job uses it | - |
+| Job `e2e`: assembly, stubs, bundle, server, Playwright shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Each of the four shards makes its own builds, which take about 16 s, then `test-server --prebuilt` for each worker. The last shard is the longest, because the tests with their own `seedEnv` go last: when it is too slow, add one more shard. Share `../tinycld-build` through an artifact when the build time matters | G26 |
 | Job `e2e-result`: one check with a fixed name | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Keep | - |
 | Job `check`: assembly, types, unit tests, Go build and tests | `mail/.github/workflows/ci.yml` | Each PR to `main` and push | The script of core for the package `mail`, and the vitest server tests. The Go steps go away with the Go code | G29 |
 | Job `e2e`: assembly, bundle, Playwright | `mail/.github/workflows/ci.yml` | Each PR to `main` and push | As the `e2e` job of `tinycld`, with the specs of `mail` | G26 |
@@ -283,21 +299,30 @@ These cases had to wait for the fixture packages, and no spec has them yet:
 
 ### The jobs of `check` in the CI of core
 
-`pnpm run check` on a computer runs all steps. The CI divides them between three jobs, and `scripts/check-run.mjs` has the list:
+`pnpm run check` on a computer runs all steps. The CI divides them between four jobs, and `scripts/check-run.mjs` has the list:
 
-- `check-run` runs all steps but two, with `pnpm run check --ci-job check-run`.
+- `check-run` runs all steps but three, with `pnpm run check --ci-job check-run`.
+- `unit-tests` runs the step "vitest run" in four shards, each on its own runner, with `pnpm run check --ci-job unit-tests --shard <n>/4`.
 - `import-proof` runs `prove-imports.mjs` for the lists in `packages/core/exports/`. It makes the builds of the step "imports of the features" and also the native builds.
 - `import-proof-testing` runs the step "imports of configs and specs".
 
-The job `check` needs all three. It passes only when each one has the result `success`: a job that was skipped or cancelled is a failure.
+The job `check` needs all four. It passes only when each one, and each shard, has the result `success`: a job that was skipped or cancelled is a failure. GitHub protects no branch of this repo, so a person must read `check` and `e2e-result` before a merge.
+
+**The shards of the unit tests.**
+
+- Vitest divides the files by a hash of their path, and not by their time. So a new file can move other files to another shard, and the shards do not take the same time.
+- The log of a shard says how many files it has: `ok      vitest run: shard 1/4: 145 of 578 test files`. A shard with no file fails (`tests/shard-sequencer.ts`).
+- `scripts/check-run.test.mjs` compares the matrix with the total in the command. It also divides the real list of files, and each file must be in one shard. To change the number of shards, change both numbers in `ci.yml`.
+- A shard starts from a new clone and makes its own build of the server. A test must not need a file that another test, or another step of `check`, makes. The step writes the type files, and the install writes the pages of the native editors and the files of the PDF viewer.
 
 ### The speed of a run
 
-**Do not compare the speed of two commits by the time of a job.** The runners of GitHub differ by about 1.5 for the same tree. On 2026-12-24, one tree took 720 s and 1,020 s in `check-run`, and another tree took 681 s and 937 s. In such a pair, almost all test files and all long steps change by about the same factor.
+**Do not compare the speed of two commits by the time of a job.** The runners of GitHub differ by about 1.5 for the same tree. On 2026-12-24, one tree took 720 s and 1,020 s in `check-run`, which had the unit tests then, and another tree took 681 s and 937 s. In such a pair, almost all test files and all long steps change by about the same factor.
 
-Compare the ratio of two steps of the same job: the time of `vitest run` divided by the time of `tsc --noEmit`. It was between 27 and 30 in 21 jobs of that day, on fast and on slow runners. The time of a step is the difference between its line in the log and the line of the step before it. A ratio that leaves this range shows a change of the code, or of the tests.
+The jobs and the shards of one run can also be on different processors. So **do not divide the time of a step by the time of a step in another job**, for example Vitest by `tsc`. The first step of `.github/actions/ferrobase` prints the processor (`lscpu`, `nproc`).
 
-The first step of `.github/actions/ferrobase` prints the processor of the runner (`lscpu`, `nproc`).
+- **For the unit tests, compare each test file with itself.** The log has the time of each file. For a pair of logs, take the files that are in both and need 0.5 s or more, and divide the two times of each file. The median is the factor of the runners. A file far from the median shows a change of its test or its code. In two pairs of logs of that day, one of them with the same tree, the median was 1.44 and 1.50, and 8 of 10 files were between 1.1 and 1.9: so a small change does not show. Do this for each shard, because each shard has a runner of its own.
+- **For the steps of `check-run`, compare the ratio of two steps of the same job,** for example "biome check" divided by `tsc --noEmit`. It was between 0.29 and 0.36 in 22 logs of that day, so a change below about 20 % does not show. The time of a step is the difference between its line in the log and the line of the step before it.
 
 ## Not verified
 

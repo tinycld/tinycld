@@ -139,3 +139,7 @@ The changes of the other person come into your form while you type. Your own cha
 - If you both changed the same field or cell, a message under it names the other value. A save writes your value. To keep the other value, type it.
 - If the other person removed a line that you changed, the line stays with a message. A save adds it again. To accept the removal, remove the line.
 - If you removed a line that the other person changed, it stays removed, and a message below the table says so.
+
+The **Publish** tab of a web form does the same: a message under a setting names the value that the other person saved.
+
+A rule can hide a table while a cell in it has a wrong value. The changes of the table are then not saved, and a message says so. To correct the cell, change the record so that the table shows again.

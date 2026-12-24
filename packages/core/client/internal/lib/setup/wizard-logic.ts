@@ -75,28 +75,29 @@ export function summarizeWizard(
     }
 }
 
-interface OpeningFacts {
-    role: string | null
+interface SetupFacts {
     /** Null with no row, and with a row that cannot be read. */
     state: WizardState | null
     hasRow: boolean
     /** Somebody, or the seed, saved the branding: a name, a logo or a color. */
     hasBranding: boolean
+}
+
+/**
+ * True when no step may open: the setup ended, or the server never needed one. The first save of the setup makes the row,
+ * so a branding with no row is not from the setup. A step that opens there would make a row that has no end.
+ */
+export function isSetupOver({ state, hasRow, hasBranding }: SetupFacts): boolean {
+    if (!hasRow) return hasBranding
+    return state === null || state.completedAt !== undefined
+}
+
+interface OpeningFacts extends SetupFacts {
+    role: string | null
     /** False while one of the others is not known. */
     isSettled: boolean
 }
 
-/** If the app opens the steps of the setup in place of the start page. */
-export function shouldOpenWizard({
-    role,
-    state,
-    hasRow,
-    hasBranding,
-    isSettled,
-}: OpeningFacts): boolean {
-    if (!isSettled) return false
-    // The rules let these two write the row. For another role, the steps would open at each start and never end
-    if (role !== 'owner' && role !== 'admin') return false
-    if (!hasRow) return !hasBranding
-    return state !== null && state.completedAt === undefined
-}
+/** If the app opens the steps of the setup in place of the start page. Only for an owner, who can end the setup. */
+export const shouldOpenWizard = ({ role, isSettled, ...facts }: OpeningFacts): boolean =>
+    isSettled && role === 'owner' && !isSetupOver(facts)
