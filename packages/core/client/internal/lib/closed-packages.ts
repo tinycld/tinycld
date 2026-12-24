@@ -27,7 +27,8 @@ export function gateOf(name: string, facts: GateFacts): PackageGate {
     return facts.pendingTerms.has(name) ? 'terms' : 'open'
 }
 
-// No package can declare terms yet
+// No package can declare terms yet. When one can, change the text of `ClosedAppLine` in the list of the rules too: it says
+// "turned off", which is not true for an app that waits for its terms.
 const NO_TERMS = { pendingTerms: new Set<string>(), termsReady: true, declaresTerms: false }
 
 /** A function that gives the gate of each package. It is a new one only when an answer can change. */

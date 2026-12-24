@@ -8,6 +8,8 @@ const nameOf = ({ pkg }: { pkg: string }) => pkg
 /**
  * The groups of a menu: those of core first, then in the order in which the user has the packages in the rail. An app that
  * is turned off gives no choice. Until the hidden apps are known, for 2 seconds at most, the menu has the choices of core.
+ * After a failed read, or with no answer in that time, it has the choices of each app, also of one that is turned off: as
+ * in the rail, and a rule of such an app works.
  */
 export function usePackageGroups<T extends { pkg: string }>(all: readonly T[]) {
     const items = useOpenPackages(all, nameOf)

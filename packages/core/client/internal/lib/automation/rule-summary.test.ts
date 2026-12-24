@@ -2,7 +2,7 @@ import {
     needsPackage,
     ruleSummary,
     runsAsText,
-    usesPackage,
+    runsForClosed,
 } from '@tinycld/core/client/internal/lib/automation/rule-summary'
 import type { CatalogResponse } from '@tinycld/core/shared/internal/lib/automation/api'
 import { expect, test } from 'vitest'
@@ -86,11 +86,14 @@ test('the package that is missing, of the trigger or of an action', () => {
     expect(needsPackage(ruleWith([], [], 'no ref'), catalog)).toBeNull()
 })
 
-test('a rule uses the packages of its trigger and of each action', () => {
-    const rule = ruleWith([], ['core:apply-label', 'parts:mend'])
-    expect(usesPackage(rule, new Set(['gadgets']))).toBe(true)
-    expect(usesPackage(rule, new Set(['parts']))).toBe(true)
-    expect(usesPackage(rule, new Set(['stock']))).toBe(false)
-    expect(usesPackage(rule, new Set())).toBe(false)
-    expect(usesPackage(ruleWith([], [], 'no ref'), new Set(['gadgets']))).toBe(false)
+test('a rule that still runs for a closed package, by its trigger or an action', () => {
+    const closed = new Set(['gadgets'])
+    const runs = (refs: string[], trigger?: string, enabled = true) =>
+        runsForClosed({ ...ruleWith([], refs, trigger), enabled }, catalog, closed)
+    expect(runs(['core:apply-label'])).toBe(true)
+    expect(runs(['gadgets:move'], 'core:apply-label')).toBe(true)
+    expect(runs(['core:apply-label'], 'core:apply-label')).toBe(false)
+    expect(runs(['gadgets:move'], undefined, false)).toBe(false)
+    // The server does not have `parts`, so the rule does not do all its work
+    expect(runs(['parts:mend'])).toBe(false)
 })

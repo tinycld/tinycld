@@ -29,9 +29,18 @@ export function needsPackage(
     return missing === undefined ? null : parseRefSafe(missing).pkg || null
 }
 
-/** Says if the trigger or an action of the rule is from one of these packages. */
-export const usesPackage = (rule: References, names: ReadonlySet<string>): boolean =>
-    refsOf(rule).some(ref => names.has(parseRefSafe(ref).pkg))
+/**
+ * Says if the rule runs, and its trigger or an action is from one of these closed packages. A rule that also needs a
+ * package that the server does not have does not do all its work, so the list must not say that it still runs.
+ */
+export function runsForClosed(
+    rule: References & Pick<Rule, 'enabled'>,
+    catalog: CatalogResponse,
+    closed: ReadonlySet<string>
+): boolean {
+    if (!rule.enabled || needsPackage(rule, catalog) !== null) return false
+    return refsOf(rule).some(ref => closed.has(parseRefSafe(ref).pkg))
+}
 
 interface RuleOwner {
     name: string | null

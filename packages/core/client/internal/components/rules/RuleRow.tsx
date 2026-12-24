@@ -23,8 +23,8 @@ interface RuleRowProps {
     /** Whose rights the rule uses, when this is not clear from the list. */
     runsAs: string | null
     catalog: CatalogResponse
-    /** The owner turned off an app that the rule uses. This does not stop the rule. */
-    usesClosedApp: boolean
+    /** The rule runs, and the owner turned off an app that it uses. */
+    runsForClosedApp: boolean
     /** Without it, the row only shows the rule. */
     canEdit: boolean
     lastRun: LastRun | undefined
@@ -38,14 +38,14 @@ interface RuleRowProps {
 
 /** One rule of the list, in a row of a `SortableList` when `canEdit`. So it has no hook for data: see there. */
 export function RuleRow(props: RuleRowProps) {
-    const { rule, runsAs, catalog, usesClosedApp, canEdit, lastRun, isLastRunLoading } = props
+    const { rule, runsAs, catalog, runsForClosedApp, canEdit, lastRun, isLastRunLoading } = props
     const isPhone = useBreakpoint() === 'mobile'
     const text = (
         <RuleText
             rule={rule}
             runsAs={runsAs}
             catalog={catalog}
-            usesClosedApp={usesClosedApp}
+            runsForClosedApp={runsForClosedApp}
             lastRun={lastRun}
             isLastRunLoading={isLastRunLoading}
         />
@@ -84,11 +84,11 @@ export function RuleRow(props: RuleRowProps) {
 
 type RuleTextProps = Pick<
     RuleRowProps,
-    'rule' | 'runsAs' | 'catalog' | 'usesClosedApp' | 'lastRun' | 'isLastRunLoading'
+    'rule' | 'runsAs' | 'catalog' | 'runsForClosedApp' | 'lastRun' | 'isLastRunLoading'
 >
 
 function RuleText(props: RuleTextProps) {
-    const { rule, runsAs, catalog, usesClosedApp, lastRun, isLastRunLoading } = props
+    const { rule, runsAs, catalog, runsForClosedApp, lastRun, isLastRunLoading } = props
     return (
         <View className="min-w-0 shrink grow gap-0.5">
             <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
@@ -101,7 +101,7 @@ function RuleText(props: RuleTextProps) {
             <Text className="text-sm text-muted-foreground" numberOfLines={2}>
                 {ruleSummary(rule, catalog)}
             </Text>
-            <ClosedAppLine isVisible={usesClosedApp && rule.enabled === true} />
+            <ClosedAppLine isVisible={runsForClosedApp} />
             <RunsAsLine text={runsAs} />
             <LastRunLine
                 lastRun={lastRun}
