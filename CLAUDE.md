@@ -2,7 +2,7 @@
 
 TinyCld is an app of the Ferrobase server framework, with core and a set of feature packages. It runs on web, iOS and Android. This file is for all work on the branch `v1`, in this repo and in each feature clone below `packages/`. Start each session in the root of this repo.
 
-**Not built yet (2026-12-23):** the public pages (`app/p/`); some settings screens of core (the frame is there, and each built screen has a row in `client/internal/components/settings/links/`); the viewer of `file-viewer/` (its pickers, its download, its registries and its icons are there) and `reports/` of core; the rights of a registry entry (G35); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
+**Not built yet (2026-12-24):** the public pages (`app/p/`); some settings screens of core (the frame is there, and each built screen has a row in `client/internal/components/settings/links/`); `reports/` of core; the rights of a registry entry (G35); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
 
 A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
 
