@@ -15,7 +15,9 @@ import {
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import {
     connectAs,
+    settleJobs,
     startCoreServer,
+    startWithJobs,
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
@@ -350,7 +352,9 @@ describe('the collections of a feature package', () => {
         app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER, ...auditModules() })
         addPage(app)
         app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
-        server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+        server = await startWithJobs(() =>
+            startServer({ app: app.dir, binary: app.binary, env: 'test' })
+        )
         clients = testClients(server)
         owner = await clients.signIn('owner')
         member = await clients.signIn('member')
@@ -504,7 +508,7 @@ describe('the collections of a feature package', () => {
     test('a write of a job has no user, also when a user started the job, so it gives no entry', async () => {
         const id = newId()
         await member.connection.call('widgets.makeInJob', { id })
-        await server.jobs.idle()
+        await settleJobs(server)
         expect(await rows(owner, 'widgets/parts')).toContainEqual(expect.objectContaining({ id }))
         expect(await entriesOf(owner, id)).toEqual([])
     })
