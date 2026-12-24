@@ -9,7 +9,7 @@ import { decodeUpdate, encodeUpdate } from '@tinycld/core/client/lib/editor/rich
 import type { Editor } from '@tiptap/core'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
-import type { PageConfig, PageContent, ReadRequest } from './messages'
+import { filesLeftSchema, type PageConfig, type PageContent, type ReadRequest } from './messages'
 import { startEditorPage } from './page'
 
 const CONFIG: PageConfig = {
@@ -351,29 +351,50 @@ test('an error says what the page did, and not what the text is', () => {
     expect(onError.mock.calls).toEqual([['document/set', expect.any(RangeError)]])
 })
 
-describe('a paste of files', () => {
+describe('files of the user', () => {
     const png = fileOf('a.png', 'image/png')
-    function paste(given: Given) {
-        const event = eventWith('paste', given)
-        editorNow().view.dom.dispatchEvent(event)
+    /** True when the browser does nothing more with it. */
+    function give(type: 'drop' | 'paste', given: Given) {
+        const { view } = editorNow()
+        // This page has no layout
+        vi.spyOn(view, 'posAtCoords').mockReturnValue({ pos: 1, inside: 0 })
+        const event = eventWith(type, given)
+        view.dom.dispatchEvent(event)
         return event.defaultPrevented
     }
 
-    test('sends their names to the host, because the page takes no file', () => {
-        start(1, markdown('a'))
-        expect(paste({ files: [png, fileOf('b.pdf')] })).toBe(true)
-        expect(lastOf('files-left')).toEqual({
-            files: [{ name: 'a.png' }, { name: 'b.pdf' }],
-            hasFolder: false,
+    for (const type of ['drop', 'paste'] as const) {
+        test(`a ${type} sends their names to the host, because the page takes no file`, () => {
+            start(1, markdown('a'))
+            expect(give(type, { files: [png, fileOf('b.pdf')] })).toBe(true)
+            const left = { names: ['a.png', 'b.pdf'], count: 2, hasFolder: false }
+            expect(lastOf('files-left')).toEqual(left)
+            expect(read(1, ['markdown'])).toEqual({ texts: ['a'] })
         })
-        expect(read(1, ['markdown'])).toEqual({ texts: ['a'] })
+
+        test(`a ${type} is only a text when the file is a picture of that text`, () => {
+            start(1, markdown(''))
+            give(type, { files: [png], plain: 'two', html: '<p>two</p>' })
+            expect(read(1, ['markdown'])).toEqual({ texts: ['two'] })
+            expect(ofType('files-left')).toEqual([])
+        })
+    }
+
+    test('a long list with long names passes the check of the host', () => {
+        start(1, markdown('a'))
+        const files = Array.from({ length: 500 }, () => fileOf('😀'.repeat(120)))
+        give('paste', { files })
+        const left = filesLeftSchema.parse(lastOf('files-left'))
+        expect(left.count).toBe(500)
+        expect(left.names).toHaveLength(3)
     })
 
-    test('is only a text when the file is a picture of that text', () => {
+    test('a picture on the disk of the user does not come in the text', () => {
         start(1, markdown(''))
-        paste({ files: [png], plain: 'two', html: '<p>two</p>' })
+        give('paste', { html: '<p>two</p><img src="file:///C:/clip/image001.png">' })
         expect(read(1, ['markdown'])).toEqual({ texts: ['two'] })
-        expect(ofType('files-left')).toEqual([])
+        const left = { names: ['image001.png'], count: 1, hasFolder: false }
+        expect(lastOf('files-left')).toEqual(left)
     })
 })
 

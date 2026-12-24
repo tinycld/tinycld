@@ -2,6 +2,8 @@ export interface Given {
     files?: File[]
     /** The names of folders. A browser gives a `File` for a folder too. */
     folders?: string[]
+    /** The names of files that the browser does not give. */
+    unreadable?: string[]
     plain?: string
     html?: string
 }
@@ -12,7 +14,13 @@ const fileItem = (file: File, isDirectory: boolean) => ({
     kind: 'file',
     type: file.type,
     getAsFile: () => file,
-    webkitGetAsEntry: () => ({ isDirectory }),
+    webkitGetAsEntry: () => ({ isDirectory, name: file.name }),
+})
+const unreadableItem = (name: string) => ({
+    kind: 'file',
+    type: '',
+    getAsFile: () => null,
+    webkitGetAsEntry: () => ({ isDirectory: false, name }),
 })
 const textItem = (type: string) => ({
     kind: 'string',
@@ -22,19 +30,21 @@ const textItem = (type: string) => ({
 })
 
 /** The data of a drop or of a paste for a unit test: the DOM of the tests knows no folder and not the type `Files`. */
-export function transferOf({ files = [], folders = [], plain = '', html = '' }: Given) {
+export function transferOf(given: Given) {
+    const { files = [], folders = [], unreadable = [], plain = '', html = '' } = given
     const texts = [
         { type: 'text/plain', text: plain },
         { type: 'text/html', text: html },
     ].filter(({ text }) => text !== '')
     const textTypes = texts.map(({ type }) => type)
-    const hasFiles = files.length + folders.length > 0
+    const hasFiles = files.length + folders.length + unreadable.length > 0
     return {
         types: [...textTypes, ...(hasFiles ? ['Files'] : [])],
         items: [
             ...textTypes.map(textItem),
             ...files.map(file => fileItem(file, false)),
             ...folders.map(name => fileItem(fileOf(name), true)),
+            ...unreadable.map(unreadableItem),
         ],
         dropEffect: 'none',
         getData: (wanted: string) => texts.find(({ type }) => type === wanted)?.text ?? '',

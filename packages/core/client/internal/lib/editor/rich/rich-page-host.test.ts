@@ -384,9 +384,11 @@ test('a key counts only for the surface in which it was pressed', async () => {
 })
 
 test('the files that the page does not take come to the app', () => {
-    const left = { files: [{ name: 'a.png' }], hasFolder: false }
+    const left = { names: ['a.png'], count: 1, hasFolder: false }
     host.receive(makeMessage('app', 'files-left', left))
-    host.receive(makeMessage('app', 'files-left', { files: ['a.png'] }))
+    for (const names of ['a.png', ['a', 'b', 'c', 'd'], ['a'.repeat(999)]]) {
+        host.receive(makeMessage('app', 'files-left', { ...left, names }))
+    }
     expect(onFilesLeft.mock.calls).toEqual([[left]])
 })
 
