@@ -1,5 +1,6 @@
 import type { ActionContext, Row } from '@tinycld/core/server/automation/registry'
 import type { PlannedStep } from '@tinycld/core/server/internal/automation/run-action'
+import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { beforeEach, expect, test, vi } from 'vitest'
 
 const COLLECTION = 'stub/cards'
@@ -16,6 +17,7 @@ async function prepare(act: (ctx: ActionContext) => Promise<void>) {
     const set = vi.fn(async (key: string, value: unknown) => void marks.set(key, value))
     const kv = { set, delete: async (key: string) => marks.delete(key) }
     const committed: string[] = []
+    const aggregate = aggregateUsers(() => [{ id: 'u', role: 'member' }])
     const userDb = {
         get: async (_collection: string, id: string) => rows.get(id) ?? null,
         find: async () => [...rows.values()],
@@ -38,7 +40,7 @@ async function prepare(act: (ctx: ActionContext) => Promise<void>) {
         async transaction(run: (tx: unknown) => Promise<unknown>) {
             const answer = await run({
                 as: () => userDb,
-                get: async (_collection: string, id: string) => ({ id, role: 'member' }),
+                aggregate,
             })
             committed.push('commit')
             return answer

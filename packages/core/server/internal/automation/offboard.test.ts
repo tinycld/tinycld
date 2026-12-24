@@ -72,9 +72,9 @@ jobs.define('probe-update', async ({ payload: { id, set, as }, db }) => {
     await kv.set('answer', answer)
 })
 
-// The hook of widgets reads the name
-jobs.define('probe-give', async ({ payload, db }) => {
-    const row = { name: JSON.stringify(payload), color: 'give', scope: 'shared' }
+// The hook of widgets reads the two ids in the name, and writes as the user of the label
+jobs.define('probe-give', async ({ payload: { id, owner, as }, db }) => {
+    const row = { name: id + ' ' + owner, color: 'give', scope: as ? 'personal' : 'shared', user: as }
     const answer = await db.create('core/labels', row).then(() => 'written', error => error.reason ?? String(error))
     await kv.set('answer', answer)
 })
@@ -102,8 +102,9 @@ hooks.offboard(async ({ to, options, db }) => {
 
 hooks.before('core/labels', 'create', async ({ record, db }) => {
     if (record.color !== 'give') return
-    const { id, owner, as } = JSON.parse(record.name)
-    await (as ? db.as(as) : db).update('core/rules', id, { owner })
+    const [id, owner] = record.name.split(' ')
+    const writer = record.user ? db.as({ id: record.user, role: 'owner' }) : db
+    await writer.update('core/rules', id, { owner })
 })
 `
 
@@ -366,12 +367,12 @@ describe('another write gives no rule away', () => {
         const admin = await clients.signIn('admin')
         const id = await make(boss)
         const given = { id, owner: admin.id }
-        const inHook = async (as: { id: string; role: string } | null) => {
+        const inHook = async (as: string | null) => {
             await probe({ op: 'give', give: { ...given, as } })
             await settleJobs(server)
             return probe({ op: 'get', key: 'answer' })
         }
-        expect(await inHook({ id: boss.id, role: 'owner' })).toBe('rule_owner_fixed')
+        expect(await inHook(boss.id)).toBe('rule_owner_fixed')
         expect((await ruleOf(id)).owner).toBe(boss.id)
         // With full authority, the guard cannot tell this write from an offboard
         expect(await inHook(null)).toBe('written')

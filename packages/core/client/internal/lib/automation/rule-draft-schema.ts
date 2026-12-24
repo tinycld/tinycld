@@ -19,6 +19,7 @@ import {
     type CatalogResponse,
     type CatalogTrigger,
     type RuleActionItem,
+    SECRET_MAX,
     TRIGGER_ORG_ONLY,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
@@ -144,13 +145,16 @@ function issuesOfTrigger(draft: RuleDraft, trigger: CatalogTrigger): Issue[] {
 /** What is wrong with the value of a param, or undefined. */
 function problemOfParam(
     ref: string,
-    { key, label, field, required }: CatalogParam,
+    { key, label, field, required, secret }: CatalogParam,
     value: unknown
 ) {
     if (isBlank(value)) {
         return required || field.type === 'relation' ? `${label} is required` : undefined
     }
     const text = String(value)
+    if (secret && text.length > SECRET_MAX) {
+        return `${label}: use ${SECRET_MAX} characters or fewer.`
+    }
     const address = ADDRESSES[`${ref} ${key}`]?.(text)
     if (address !== undefined) return address
     if (hasPlaceholder(text)) return

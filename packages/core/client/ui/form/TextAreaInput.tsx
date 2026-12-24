@@ -1,4 +1,4 @@
-import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
 import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
@@ -7,7 +7,9 @@ import type { Control, FieldValues, Path } from 'react-hook-form'
 import type { TextInputProps as RNTextInputProps } from 'react-native'
 import { TextInput as RNTextInput, Text, View, type ViewProps } from 'react-native'
 import { FieldError } from './FieldError'
+import { LiveNoteText } from './LiveNote'
 import { useController } from './use-form'
+import { useInputNote } from './use-input-note'
 
 function LabelRow({
     label,
@@ -81,6 +83,14 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
     const placeholderColor = useThemeColor('field-placeholder')
     const focusProps = useCoveredInputProps(inputProps)
 
+    const { note, noteId } = useInputNote({
+        name,
+        label: accessibilityLabel ?? label,
+        control,
+        value: field.value,
+        kind: 'text',
+        hideError,
+    })
     const ownErrorId = useId()
     const hasError = !!error
 
@@ -102,7 +112,10 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
                 }}
                 onBlur={field.onBlur}
                 accessibilityLabel={accessibilityLabel ?? label}
-                {...invalidA11y(hasError, hasError && !hideError ? ownErrorId : errorId)}
+                {...invalidA11y(
+                    hasError,
+                    describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
+                )}
                 testID={testID ?? name}
                 placeholderTextColor={placeholderColor}
                 textAlignVertical="top"
@@ -112,6 +125,7 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
+            <LiveNoteText {...note} testID={`${testID ?? name}-note`} className="" />
             <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )

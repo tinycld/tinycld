@@ -124,7 +124,7 @@ The import text of a file of core names its side: `@tinycld/core/client/…`, `@
 
 ## Dependency scans
 
-`pnpm audit --prod --audit-level high` checks the npm packages that we ship. The CI of `v1` runs it in the job `check-run` (the required check `check` gives its result).
+`pnpm audit --prod --audit-level high` checks the npm packages that we ship. The CI of `v1` runs it in the job `check-run` (the check `check` gives its result).
 
 - The audit of this repo sees only the dependencies of the app and of core. The CI of a feature audits the libraries that the feature adds.
 - A finding in a development dependency does not block: it is not in the app and not on the server.

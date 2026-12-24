@@ -1089,6 +1089,12 @@ The corrections of the faults of Android. "The state of the input" is `adb shell
 | 35. Steps 22 and 25 with the animations of the system off (`settings put global animator_duration_scale 0`), and with `input text abc` in "Add a person" of the drawer of a group before the drawer closes. Then the drawer of the help: open it from a help icon, close it, and press `KEYCODE_SPACE` | the same results. A drawer has no exit then, and only the later task keeps its field until the blur | no such rule | step 22: passed, 2 of 2. The drawer of a group with a text in the field: passed, the keyboard is closed and no view has the focus. The help: nothing is pressed, but nobody read the keyboard after the key. Step 25: not done |
 | 36. An emulator with API 29 or older: trial page, **Dialog**, scroll it, and touch **Message** one time. Then **More** in the tab bar, and **Settings** in it | one press works each time. The keys of a hardware keyboard can go to the hidden field of the page there: this is a known limit | no such rule | not done |
 | 37. Trial page: **Sidebar**, close it with a press beside it, then `KEYCODE_SPACE`. Then open it, touch a field in it, and turn the device until the screen is wide | nothing is pressed, and the soft keyboard stays closed. Known limit: after the turn the keyboard can stay open, because the sidebar goes in the task of its blur | no such rule | closed with the back button: passed. After the turn the keyboard is closed (one run), but the next key opens it: the fault of step 25. A press beside the sidebar: not done |
+| 38. With the soft keyboard: **Forms**, **Rename…** in the menu of a form, 25 times in one start of the app. Then type | the keyboard opens each time with no second touch, and the letters go to the field | no such rule | first form of the correction: 2 of 3. The second form, which waits for the field: 7 of 10, and 18 of 20 with a log. In the 2 failures of the log, JavaScript got the focus of the field before the focus and the blur of the hidden input, so React Native knew no focused input. In the 18 others the order was right. Why the order was wrong is not known, see `docs/overlays.md`. The form that corrects the state, with a log, in two starts of the app (36 and 28 times): 60 of 64. The order was wrong in 4 of the 60, and the keyboard opened each time. The 4 others had the app stopped for 1 to 2.5 s: in 2 the keyboard or the event of the window came after the test had read the state, and in 2 the menu came late and the press opened no dialog. After each **Cancel** no field had the focus. Typing in this form: not done |
+| 39. The same with a popover, and with a menu in a dialog, that open a dialog with a field | the same | no such rule | not done |
+| 40. Touch a field, close the keyboard with the back button, open a menu and close it. Then pull down the notifications and close them | the keyboard stays closed | no such rule | first form of the correction: passed. The form of today: not done |
+| 41. A rule with a schedule: touch the cron field, open the menu above it and choose **Custom…** | the keyboard opens: the menu took the focus from the field, so the kit asks for it. The letters go to the cron field | no such rule | not done |
+| 42. A tablet, an editor with text: open a menu of the toolbar, choose a row, and type. 10 times | the letters go to the text each time | no such rule | not done |
+| 43. A page with a field: open a menu, and close it with the back button. Wait 10 s. Then open a dialog with no field, and close it with the back button | the keyboard stays closed | no such rule | not done |
 
 ```tsx
 import { LazyEditor } from '@tinycld/core/client/components/editor/LazyEditor'
@@ -1281,10 +1287,20 @@ The device and the binary of the first run, with a plain bundle of `026c6b79` an
 | Fault | Weight | Cause | Proposal |
 |---|---|---|---|
 | A row of a menu opens a dialog with a field: the field has the focus, and the keyboard does not open. A press on the field opens it. Seen with **Rename…**, each time in 7 runs. `v1` at `617def2b` has the same fault, 3 of 3 | medium | A menu is a window of its own. The field asks for the keyboard one time, while that window still has the focus. Logcat: `Ignoring showSoftInput() as view=… is not served`. The window of the app gets the focus 0.2 to 0.6 s after the press | Open the dialog when the window of the menu is gone, or ask for the keyboard again when the window of the app gets the focus |
-| A layer closes after a touch (**Cancel**), and then a key of a hardware keyboard comes: the soft keyboard opens with no field, and stays until the back button. `v1` at `617def2b` has it too (one run) | low | After a touch, `FocusPark` cannot take the focus, so no view has it. The keyboard app still serves the last input, which is gone, and shows itself at the key | Make a view with no text take the focus after a touch too. This needs native code |
-| **Drawer** is open and no field is in use: a key opens the soft keyboard. The first run did not show it, and each later run did. It also occurs with `show_ime_with_hard_keyboard` 0 | low | `LayerFocusHolder` is a text input. `showSoftInputOnFocus={false}` stops only the request of the app, not the one of the keyboard app (`SHOW_SOFT_INPUT_FROM_IME`) | A holder with the input type "none". React Native has no property for it |
+| A layer closes after a touch (**Cancel**), and then a key of a hardware keyboard comes: the soft keyboard opens with no field, and stays until the back button. `v1` at `617def2b` has it too (one run) | low | After a touch, `FocusPark` cannot take the focus, so no view has it. The keyboard app still serves the last input, which is gone, and shows itself at the key | None: accepted, see below |
+| **Drawer** is open and no field is in use: a key opens the soft keyboard. The first run did not show it, and each later run did. It also occurs with `show_ime_with_hard_keyboard` 0 | low | `LayerFocusHolder` is a text input. `showSoftInputOnFocus={false}` stops only the request of the app, not the one of the keyboard app (`SHOW_SOFT_INPUT_FROM_IME`) | None: accepted, see below |
 
-The two faults with a key are seen with the keys of `adb`. No real hardware keyboard ran.
+**The two faults with a key stay as they are.** A comparison with plain `v1` on the same day, with the keys of `adb`:
+
+| Step | Plain `v1` | With the kit |
+|---|---|---|
+| A field of the page, then the drawer of the help, then `xyz` | the letters go into the hidden name of the profile, 2 of 2, and the text was saved | the name does not change |
+| The drawer of a group, then Space and Enter | the page below gets the keys: "New group" opened (1 run) | the page gets no key. Space opens the soft keyboard, 3 of 3 |
+| **New group**, **Cancel** with a touch, then Space | the soft keyboard opens with no field, 1 of 2 | the same, 1 of 1 |
+
+With a USB keyboard that `uinput` simulates, both faults also occur, with `show_ime_with_hard_keyboard` 1 and 0, but only the small button of Gboard shows. So the cost is a soft keyboard with no field for a key of a tool. No real hardware keyboard ran.
+
+The first form of the correction of step 38 opened the keyboard in 2 of 3 runs: see step 38 for the form of today. In the other run no second request came. The back button and the notifications (step 40) kept the keyboard closed.
 
 ### The second run on iOS of 2026-12-24
 
@@ -1513,26 +1529,26 @@ The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with
 
 ## The rule builder
 
-The date of the iOS run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary (fingerprint `ab216b98563a30ac7ac5`) used the bundle of `ferrobase dev`. Maestro pressed. **Android was not run.**
+The date of the iOS run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary (fingerprint `ab216b98563a30ac7ac5`) used the bundle of `ferrobase dev`. Maestro pressed. For the Android column, see "The Android run".
 
 To run it: start `ferrobase dev` with `--seed --env test-rules`, sign in, and open Settings, then Rules.
 
 | Step | iOS | Android |
 |---|---|---|
-| Phone: "New rule" and "Edit" open a sheet. No error | works | owed |
+| Phone: "New rule" and "Edit" open a sheet. No error | works | works |
 | Tablet: "New rule" opens a dialog in the center. No error | owed | owed |
-| Type a name, and pick the trigger, the field, the test, the value and the action from their menus | works | owed |
-| Save with an empty part: the errors show at the parts and above the buttons | works | owed |
-| Save a full rule: the sheet closes, and the rule is in the list | works | owed |
-| Turn the device with a typed name: the text stays | works. The page changes to its wide form, and the sheet stays a sheet | owed |
-| With a typed name, open another page with a link: the builder hides with no question. On the way back, it shows with the text | works, with `simctl openurl` | owed |
+| Type a name, and pick the trigger, the field, the test, the value and the action from their menus | works | works. The test stayed at "contains" |
+| Save with an empty part: the errors show at the parts and above the buttons | works | works |
+| Save a full rule: the sheet closes, and the rule is in the list | works | works |
+| Turn the device with a typed name: the text stays | works. The page changes to its wide form, and the sheet stays a sheet | works, on both sides |
+| With a typed name, open another page with a link: the builder hides with no question. On the way back, it shows with the text | works, with `simctl openurl` | works, with `am start` and the back button |
 | The same with a push | owed | owed |
-| With a typed name, "Cancel", a swipe down, or a swipe back: asks "Discard changes?" | works | owed |
-| Change and delete a rule | works, at `cfa6f47d`: see the next section | owed |
-| Change the order of the rules, with a drag and with the arrows | works, at `7e7ab59c` | owed |
-| "Run now" in the menu of a rule: its actions run | works, at `7e7ab59c`. A notice shows, and the rule says "Ran just now" | owed |
-| "Run history" in the menu of a rule: the run and its actions show | works, at `7e7ab59c`: "Matched" and "Done Send me a notification" | owed |
-| The picker of a record, with its search field and the keyboard open: the rows are above the keyboard, and one press picks a row | works, at `7e7ab59c`. The menu ends at the keyboard. A row below the edge came into view with a scroll | owed |
+| With a typed name, "Cancel", a swipe down, or a swipe back: asks "Discard changes?" | works | works with "Cancel", the X and the back button. A swipe: owed |
+| Change and delete a rule | works, at `cfa6f47d`: see the next section | the change works. The delete: owed |
+| Change the order of the rules, with a drag and with the arrows | works, at `7e7ab59c` | works |
+| "Run now" in the menu of a rule: its actions run | works, at `7e7ab59c`. A notice shows, and the rule says "Ran just now" | works |
+| "Run history" in the menu of a rule: the run and its actions show | works, at `7e7ab59c`: "Matched" and "Done Send me a notification" | works |
+| The picker of a record, with its search field and the keyboard open: the rows are above the keyboard, and one press picks a row | works, at `7e7ab59c`. The menu ends at the keyboard. A row below the edge came into view with a scroll | works |
 
 - The rows at `7e7ab59c` are from the third run: see "The third iOS run".
 - At `b2088dee`, a menu that hangs from the top edge above the sheet was not in the accessibility tree on iOS. At `cfa6f47d` it is: see the next section.
@@ -1540,7 +1556,7 @@ To run it: start `ferrobase dev` with `--seed --env test-rules`, sign in, and op
 
 ### The second iOS run, with the software keyboard
 
-The dates of this run are 2026-12-23 and 2026-12-24, at `cfa6f47d`, on the same simulator. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. **Android was not run:** each step of this table is owed there.
+The dates of this run are 2026-12-23 and 2026-12-24, at `cfa6f47d`, on the same simulator. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. A step of this table is owed on Android, unless "The Android run" has it.
 
 To turn the simulator of Xcode 27.2: `xcrun devicectl device orientation set --device <udid> landscapeLeft` (or `portrait`). The step `setOrientation` of Maestro does nothing.
 
@@ -1572,7 +1588,7 @@ Faults that this run found:
 
 ### The third iOS run
 
-The date of this run is 2026-12-24, at `7e7ab59c` of `v1`, on a simulator iPhone 17 with iOS 26.5. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. **Android was not run:** each step of this table is owed there. `landscapeLeft` and `landscapeRight` are the names of `devicectl`. With `landscapeRight`, the notch is on the right.
+The date of this run is 2026-12-24, at `7e7ab59c` of `v1`, on a simulator iPhone 17 with iOS 26.5. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. A step of this table is owed on Android, unless "The Android run" has it. `landscapeLeft` and `landscapeRight` are the names of `devicectl`. With `landscapeRight`, the notch is on the right.
 
 | Step | iOS |
 |---|---|
@@ -1600,7 +1616,7 @@ PR 629 of lane 1a corrects faults A and B in `ui/sheet/index.tsx` and `ui/dialog
 
 Small:
 
-- In the rule builder, the heading "Please fix the following errors:" is above the text of the lost answer. There is nothing to fix.
+- In the rule builder, the heading "Please fix the following errors:" is above the text of the lost answer. There is nothing to fix. Corrected in the code after the Android run: no device ran it yet.
 - Fault 1 of the second run is still there. After a turn to `landscapeLeft`, the title with the focus was out of view.
 
 Owed on iOS:
@@ -1613,6 +1629,65 @@ Owed on iOS:
 - A save that does not arrive at the server, then a second save.
 - A lost answer for a rule with a webhook and a secret. This run had a rule with a notification.
 - VoiceOver, a tablet, a real push, a real phone, a release bundle.
+
+### The Android run
+
+- **Date:** 2026-12-24, 07:20 to 07:42.
+- **Device:** emulator with API 37, 1080 × 2400, Gboard, light mode.
+- **Binary:** the debug binary 3.3.0, fingerprint `197e67fb4a73ba25ab7e`.
+- **Bundle:** `ferrobase dev` at `a48c9b4d`, which is kit 6 (PR 651) on `617def2b` of `v1`. **Kit 6 was not on `v1` at that time**, so this run does not prove `v1`.
+- `adb` pressed and typed. "Left" is `user_rotation 1`, with the camera on the left. "Right" is `user_rotation 3`.
+
+| Step | Android |
+|---|---|
+| "New rule", opened on its side (left) with the keyboard: Name, Title, Link, "Cancel" and "Save" (fault B) | works. Each one comes above the keyboard. The title row goes away while the keyboard is open. The keyboard was closed when "Discard changes?" showed, and both its buttons show |
+| "New label", the same | works, and "Save" saves the label |
+| "New rule", opened upright and turned to the left and to the right (fault A) | works. "Save" with the keyboard on both sides, and the X with no keyboard on both sides |
+| Save a new rule with a trigger, a condition and an action, open it, change its name, save again | works: one insert and one update |
+| The back button: with a menu open, with a draft, in "Discard changes?" | closes the menu only, asks "Discard changes?", closes the question only |
+| The back button, the X and a swipe down during a slow save | nothing occurs, and the save ends |
+| A link to another page during a slow save | no question. The page opens, and the save ends |
+| A new rule whose save gets no answer, then a second save | works. The text shows after about 62 seconds, and there is one rule |
+| A webhook with a secret: save it, and open the rule again | "Saved. Enter a new one to replace it." shows. No message from the server to the app had the secret |
+| The keyboard after "Cancel" and "Save" of a group and of a rule, upright | closed |
+
+Faults that this run found, both small:
+
+- The heading "Please fix the following errors:" above the text of the lost answer. Corrected in the code: no device ran it yet.
+- In light mode, the icon of an `info` message, such as the one of "Run now", has almost the color of the card. The place is `VARIANT_COLORS` in `internal/components/Toast.tsx`. Open: lane 1a corrects it.
+
+A debug warning of `useLiveQuery` showed on Rules. Its cause was the query of the last runs, which had no `queryKey`. Corrected.
+
+Two known faults of kit 6, from lane 1a. This run did not test them:
+
+- A row of a menu that opens a dialog with a field, such as "Rename" in the list of forms: the field has the focus, but the keyboard does not open.
+- After "Cancel" with a touch, the first key of a hardware keyboard opens the soft keyboard with no field.
+
+**Owed on Android:**
+
+- A condition with a number.
+- "Discard changes?" of the label form.
+- The label form on its side, with the camera on the right.
+- TalkBack on the error text. It ran, but `adb` cannot read what it says, and `input tap` does not go through its touch mode. A person must listen.
+- All of our forms again, when kit 6 is on `v1`.
+- The delete of a rule, a second save after a save that does not arrive, a tablet, a push, a real phone, a release bundle.
+
+To do it again, from the app directory. `S` is the serial of the emulator:
+
+```sh
+ferrobase dev --app . --data <new directory> --port 8081 --native android --seed --env test-rules
+adb -s $S reverse tcp:8081 tcp:8081
+adb -s $S shell am start -n org.tinycld.app/.MainActivity
+adb -s $S shell am start -W -a android.intent.action.VIEW -d tinycld://a/settings/rules org.tinycld.app
+adb -s $S shell settings put system accelerometer_rotation 0
+adb -s $S shell settings put system user_rotation 1
+adb -s $S exec-out uiautomator dump --compressed /dev/tty
+adb -s $S shell dumpsys input_method | grep mInputShown
+```
+
+- In the app, use the server `http://127.0.0.1:8081`. The port must be the same on the device and on the computer.
+- To lose or hold an answer, put a WebSocket proxy on another port, give that port to `adb reverse`, and use it as the server in the app. It drops or holds the `writeResult` message.
+- Before the run, write down `accelerometer_rotation`, `user_rotation` and `adb reverse --list`. Set them back after it, and remove your server in the app.
 
 ## The search
 
