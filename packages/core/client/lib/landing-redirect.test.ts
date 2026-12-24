@@ -47,11 +47,15 @@ vi.mock('one', () => ({
 
 const openDocument = vi.fn()
 
+function tell(path: string) {
+    h.pathname = path
+    for (const listener of h.listeners) listener({ routes: [{ name: path }] })
+}
+
 beforeEach(() => {
     vi.useFakeTimers()
     vi.stubGlobal('location', { replace: openDocument })
     h.pathname = '/gizmos'
-    h.listeners.clear()
     for (const address of Object.keys(h.loaded)) delete h.loaded[address]
     for (const mock of [h.replace, openDocument]) mock.mockClear()
     h.load.mockReset()
@@ -60,6 +64,9 @@ afterEach(() => {
     cleanup()
     // Nothing goes on after the landing page went away
     expect(vi.getTimerCount()).toBe(0)
+    // A user on another page ends the note of each move
+    tell('/elsewhere')
+    expect(h.listeners.size).toBe(0)
     vi.useRealTimers()
     vi.unstubAllGlobals()
 })
@@ -248,10 +255,6 @@ it('says that the move is of the app, only from the move until the next visit', 
 })
 
 it('knows the end of its move while the router has only a part of the path', () => {
-    const tell = (path: string) => {
-        h.pathname = path
-        for (const listener of h.listeners) listener({ routes: [{ name: path }] })
-    }
     land('/widgets/one/home' as Href)
     // The router tells the new state before it has it
     tell('/gizmos')
@@ -259,6 +262,14 @@ it('knows the end of its move while the router has only a part of the path', () 
     expect(landingPathOf('/widgets')).toBe('/widgets/one/home')
     expect(landingPathOf('/cogs')).toBe('/cogs')
     tell('/widgets/one/home')
+    expect(landingPathOf('/widgets')).toBe('/widgets')
+    expect(h.listeners.size).toBe(0)
+})
+
+it('ends the note of its move when the user goes to another page', () => {
+    land('/widgets/one/home' as Href)
+    tell('/widgets')
+    tell('/cogs')
     expect(landingPathOf('/widgets')).toBe('/widgets')
     expect(h.listeners.size).toBe(0)
 })

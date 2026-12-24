@@ -2782,7 +2782,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 
 - **A page with a field has `KeyboardScrollView` of `@tinycld/core/client/components/KeyboardScrollView` in place of `ScrollView`.** It takes the same props. With a plain `ScrollView`, the keyboard covers the end of the page on both platforms, and the first press on a button only closes the keyboard.
 - On Android it ends at the top of the keyboard. On iOS it uses `automaticallyAdjustKeyboardInsets`. On the web it is a plain `ScrollView`. Add no `KeyboardAvoidingView` and no margin for the keyboard.
-- `CoreSettingsScreen` brings it. **Remove the page `ScrollView` of your settings screen, with its padding**, or the screen has both two times.
+- `CoreSettingsScreen` brings it, but not with `isVirtualList`. **Remove the page `ScrollView` of a settings screen of core, with its padding**, or the screen has both two times.
 - It fills its parent, so the parent must have a height. Do not put it inside another scroll view.
 - These have it already: `CoreSettingsScreen` (not with `isVirtualList`), and `FormRenderer` with `scroll`. The screen of a package in `client.settings` brings its own.
 - Not in a sheet or a dialog: use `Sheet.Body` and `Dialog.Body`. A sheet rises above the keyboard itself. In a `Drawer` with a field, use it in place of `DrawerBody`, with `className="mb-6 mt-4 flex-1"`.
