@@ -84,6 +84,8 @@ test('an invite signs the user out only at the end of the sign-in, or with "Back
     await acceptInvite(page)
     await page.getByTestId('enroll-back').click()
     await expect(page.getByTestId('identifier')).toBeVisible()
+    // The user ended the session, and not the server
+    await expect(page.getByTestId('sign-in-notice')).toHaveCount(0)
     await page.goto(server.url)
     await expect(page.getByTestId('identifier')).toBeVisible()
     await expect(appShell(page)).toHaveCount(0)
