@@ -25,6 +25,7 @@ vi.mock('one', () => ({
     routerStore: {
         normalizeLoaderPath: (address: string) => address,
         preloadedLoaderData: {},
+        preloadingLoader: {},
         preloadRoute: () => {},
     },
     useActiveParams: () => ({}),

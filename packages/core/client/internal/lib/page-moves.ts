@@ -13,16 +13,22 @@ interface Move {
 /** The last page that the user chose. Null after a Back. */
 let newest: Move | null = null
 
-/** A press in this time after the start of a load of the document takes the place of that load. */
+/**
+ * A press in this time after the start of a load of the document takes the place of that load. The browser does not tell
+ * when a load ends with no new document, so there are two limits. After a download in the same tab, or a load that the
+ * user stopped, a press in this time opens its page as a document. And a document that comes later than this can take the
+ * place of the page of a press.
+ */
 const DOCUMENT_LOAD_MS = 10_000
 let documentLoadUntil = 0
 
 // Only web opens documents
 const isDocumentOnItsWay = () => Platform.OS === 'web' && performance.now() < documentLoadUntil
 
-function openDocument(address: string): void {
+function openDocument(address: string, action: MoveAction): void {
     documentLoadUntil = performance.now() + DOCUMENT_LOAD_MS
-    location.assign(address)
+    if (action === 'replace') location.replace(address)
+    else location.assign(address)
 }
 
 /** True while the page that the user chose is on its way. A move of the app itself must then wait. */
@@ -30,21 +36,26 @@ export const isPageOnItsWay = (): boolean => newest?.isWaiting === true || isDoc
 
 export const addressOf = (href: Href): string => Link.resolveHref(href)
 
-const isLoaded = (address: string): boolean =>
-    address in routerStore.preloadedLoaderData ||
-    routerStore.normalizeLoaderPath(address) in routerStore.preloadedLoaderData
+// One keeps a page with a query under its path or under its full address
+const isIn = (pages: object, address: string): boolean =>
+    address in pages || routerStore.normalizeLoaderPath(address) in pages
 
 /**
  * Loads the files of a page. Null when there is nothing to wait for: the files are there, or the app is native. The
- * promise gives false when a file did not come. One gives the same answer for both, and keeps only the files that came.
+ * promise gives false when a file did not come. One gives the same answer for both, but it forgets the load of a page
+ * that did not come. It also forgets the oldest of 200 pages, in each of its two lists by itself: a page that is in one of
+ * them came.
  *
  * Without the second argument of `preloadRoute`: with it, One itself loads the document when a file is gone, also for a
  * page that the user does not want now.
  */
 export function loadPage(address: string): Promise<boolean> | null {
     // One resolves an address that is not a full path, and has no file for it
-    if (Platform.OS !== 'web' || !address.startsWith('/') || isLoaded(address)) return null
-    return routerStore.preloadRoute(address)?.then(() => isLoaded(address)) ?? null
+    if (Platform.OS !== 'web' || !address.startsWith('/')) return null
+    const isLoaded = () => isIn(routerStore.preloadedLoaderData, address)
+    if (isLoaded()) return null
+    const loading = routerStore.preloadRoute(address)
+    return loading?.then(() => isLoaded() || isIn(routerStore.preloadingLoader, address)) ?? null
 }
 
 const withoutHash = (address: string) => address.split('#', 1)[0]
@@ -69,7 +80,7 @@ export function movePage(href: Href, action: MoveAction): void {
         move.isWaiting = false
         // The server can have a new version, without the files of this one. A new document gets the files of that version.
         // And a document that already loads would take the place of the page.
-        if (!hasFiles || isDocumentOnItsWay()) openDocument(address)
+        if (!hasFiles || isDocumentOnItsWay()) openDocument(address, action)
         else void router[action](href)
     }
 
@@ -90,7 +101,7 @@ export function goBack(): void {
     router.back()
 }
 
-// Native has neither event. In the capture phase, because a guard of unsaved work can stop the event.
+// Native has none of these events. In the capture phase, because a guard of unsaved work can stop the event.
 globalThis.addEventListener?.(
     'popstate',
     () => {
@@ -104,4 +115,8 @@ globalThis.addEventListener?.('beforeunload', event => {
     setTimeout(() => {
         documentLoadUntil = event.defaultPrevented ? 0 : performance.now() + DOCUMENT_LOAD_MS
     })
+})
+// A Back can show this document again, as it was when the user left it
+globalThis.addEventListener?.('pageshow', () => {
+    documentLoadUntil = 0
 })

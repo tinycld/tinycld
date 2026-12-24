@@ -10,6 +10,7 @@ import { setOS } from '../../../../tests/native-os'
 const one = vi.hoisted(() => ({
     address: '/home',
     loaded: {} as Record<string, null>,
+    loading: {} as Record<string, null>,
     preload: vi.fn<(address: string, loadsDocument?: boolean) => Promise<null> | undefined>(),
     router: { push: vi.fn(), navigate: vi.fn(), replace: vi.fn(), back: vi.fn() },
 }))
@@ -22,6 +23,7 @@ vi.mock('one', () => ({
         },
         normalizeLoaderPath: (address: string) => address,
         preloadedLoaderData: one.loaded,
+        preloadingLoader: one.loading,
         preloadRoute: one.preload,
     },
 }))
@@ -46,10 +48,12 @@ function startDocumentLoad({ stays }: { stays: boolean }) {
 }
 
 const openDocument = vi.spyOn(location, 'assign')
+const replaceDocument = vi.spyOn(location, 'replace')
 
 beforeEach(() => {
     vi.useFakeTimers()
     openDocument.mockImplementation(() => {})
+    replaceDocument.mockImplementation(() => {})
     history.replaceState(null, '', '/home')
     one.address = '/home'
     for (const action of ['push', 'navigate', 'replace'] as const) {
@@ -70,7 +74,9 @@ beforeEach(() => {
 afterEach(() => {
     goBack()
     startDocumentLoad({ stays: true })
-    for (const address of Object.keys(one.loaded)) delete one.loaded[address]
+    for (const map of [one.loaded, one.loading]) {
+        for (const address of Object.keys(map)) delete map[address]
+    }
     files.clear()
     vi.useRealTimers()
     vi.clearAllMocks()
@@ -160,6 +166,30 @@ describe('a new document', () => {
         await fail('/a')
         expect(openDocument).toHaveBeenCalledExactlyOnceWith('/a')
         expect(one.router.push).not.toHaveBeenCalled()
+    })
+
+    it('takes the place of the present page after a replace', async () => {
+        open('/a', 'replace')
+        await fail('/a')
+        expect(replaceDocument).toHaveBeenCalledExactlyOnceWith('/a')
+        expect(openDocument).not.toHaveBeenCalled()
+    })
+
+    it('is not necessary when One forgot the page, and not its files', async () => {
+        open('/a?tab=all')
+        one.loading['/a?tab=all'] = null
+        await fail('/a?tab=all')
+        expect(one.router.push).toHaveBeenCalledExactlyOnceWith('/a?tab=all')
+        expect(openDocument).not.toHaveBeenCalled()
+    })
+
+    it('is not on its way when the browser shows this one again', async () => {
+        open('/a')
+        await fail('/a')
+        window.dispatchEvent(new Event('pageshow'))
+        one.loaded['/b'] = null
+        open('/b')
+        expect(one.router.push).toHaveBeenCalledExactlyOnceWith('/b')
     })
 
     it('does not open the page of an older press', async () => {

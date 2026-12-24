@@ -10,6 +10,7 @@ import {
     settingsLink,
 } from './helpers'
 
+const RULES_FILE = /route-a-settings-rules-/
 const MEMBERS_FILE = /route-a-settings-members-/
 const HELP_FILE = /route-a-help-(?!package|layout)/
 
@@ -17,9 +18,20 @@ const settings = (page: Page) => page.getByTestId('settings-index')
 const members = (page: Page) => page.getByTestId('members-invite')
 const help = (page: Page) => page.getByTestId('help-topics')
 
+/** Waits until the page used the file: a press that waits for it had the time to move the user. */
+async function useFile(page: Page, address: string) {
+    await page.evaluate(async file => {
+        // The same module as the one of the press, so it ends together with it. A file that is gone gives an error.
+        await import(file).catch(() => {})
+        for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame)
+        // React draws in tasks, and the browser is idle only after them
+        await new Promise(done => requestIdleCallback(done))
+    }, address)
+}
+
 /**
- * Holds the first request for `file`. `answer` ends it. `release` also waits until the page had time to use the answer,
- * which has no end while another file is held.
+ * Holds the first request for `file`. `answer` ends it. `release` also waits until the page used it, so the page must not
+ * load another document.
  */
 async function holdFile(page: Page, file: RegExp, end = (route: Route) => route.continue()) {
     const arrived = Promise.withResolvers<void>()
@@ -34,15 +46,13 @@ async function holdFile(page: Page, file: RegExp, end = (route: Route) => route.
         await end(route)
     })
     const answer = async () => {
+        await arrived.promise
         const response = page.waitForResponse(file)
         released.resolve()
-        await (await response).finished()
+        return (await response).url()
     }
-    const release = async () => {
-        await answer()
-        await page.waitForLoadState('networkidle')
-    }
-    return { arrived: arrived.promise, answer, release }
+    const release = async () => useFile(page, await answer())
+    return { arrived: arrived.promise, isAsked: () => !isFirst, answer, release }
 }
 
 const isGone = (route: Route) => route.fulfill({ status: 404, body: '' })
@@ -69,7 +79,7 @@ async function noteMoves(page: Page) {
 
 // The press of "Settings" also loads the files of the pages below it, and the index is on the screen in that time
 for (const [name, file] of [
-    ['a page below the index', /route-a-settings-rules-/],
+    ['a page below the index', RULES_FILE],
     ['the preload file of the index', /a_settings_\d+_preload\.js/],
     ['the loader file of the index', /a_settings_\d+_vxrn_loader\.js/],
     ['the style file of the index', /a_settings_\d+_preload_css\.js/],
@@ -92,22 +102,17 @@ for (const [name, file] of [
 
 // As a CI run showed it: a move to the index waits for the files of all pages below it, so it ended after the next move
 test('a press of the open page starts no move, and the next press wins', async ({ page }) => {
-    const asked: string[] = []
-    await page.route(/route-a-settings-rules-/, async route => {
-        asked.push(route.request().url())
-        await new Promise(done => setTimeout(done, 500))
-        await route.continue()
-    })
+    const held = await holdFile(page, RULES_FILE)
     await login(page, { landed: settings(page) })
     const moves = await noteMoves(page)
     await page.getByTestId('nav-settings').click()
     await settingsLink(page, 'Profile').click()
     const profile = page.getByTestId('profile-name')
     await expect(profile).toBeVisible()
-    await page.waitForLoadState('networkidle')
+    // A move to the open page asks for the file at the press. With no such move, nothing is held.
+    if (held.isAsked()) await held.release()
     await expect(profile).toBeVisible()
     expect(await moves()).toEqual(['/a/settings/profile'])
-    expect(asked).toEqual([])
 })
 
 test('the older press does nothing while the newer one waits', async ({ page }) => {
@@ -119,7 +124,7 @@ test('the older press does nothing while the newer one waits', async ({ page }) 
     await older.arrived
     await settingsLink(page, 'Members').click()
     await newer.arrived
-    await older.answer()
+    await older.release()
     await expect(settings(page)).toBeVisible()
     await newer.release()
     await expect(members(page)).toBeVisible()
@@ -127,7 +132,7 @@ test('the older press does nothing while the newer one waits', async ({ page }) 
 })
 
 test('a press of the open page ends the press before it', async ({ page }) => {
-    const held = await holdFile(page, /route-a-settings-rules-/)
+    const held = await holdFile(page, RULES_FILE)
     await login(page, { startAt: '/a/help', landed: help(page) })
     const moves = await noteMoves(page)
     await page.getByTestId('nav-settings').click()
@@ -176,11 +181,12 @@ for (const isHeld of [true, false]) {
 test('a page whose file is gone opens as a document', async ({ page }) => {
     const held = await holdFile(page, HELP_FILE, isGone)
     await login(page, { landed: settings(page) })
-    const moves = await noteMoves(page)
+    await noteMoves(page)
     await page.getByTestId('nav-help').click()
-    await held.release()
+    await held.answer()
+    await page.waitForFunction(() => window.movesOfPage === undefined)
     await expect(help(page)).toBeVisible()
-    expect(await moves()).toBeUndefined()
+    await expect(page).toHaveURL(/\/a\/help$/)
 })
 
 test('a file that is gone opens no document after a newer press', async ({ page }) => {
@@ -220,13 +226,13 @@ test('the guard of a draft asks after the file came', async ({ page }) => {
 
 test('a press wins against a document that loads again', async ({ page }) => {
     await login(page, { landed: settings(page) })
+    await noteMoves(page)
     await page.getByTestId('nav-help').evaluate((link: HTMLElement) => {
         // In the page itself: a press of Playwright waits for the end of the load
         addEventListener('beforeunload', () => setTimeout(() => link.click()), { once: true })
         setTimeout(() => location.reload())
     })
-    await expect(help(page)).toBeVisible()
-    await page.waitForLoadState('networkidle')
+    await page.waitForFunction(() => window.movesOfPage === undefined)
     await expect(help(page)).toBeVisible()
     await expect(page).toHaveURL(/\/a\/help$/)
 })

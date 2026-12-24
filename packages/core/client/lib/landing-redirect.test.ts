@@ -41,6 +41,7 @@ vi.mock('one', () => ({
         },
         preloadRoute: h.load,
         preloadedLoaderData: h.loaded,
+        preloadingLoader: {},
         normalizeLoaderPath: (href: string) => href,
     },
     useActiveParams: () => ({}),
