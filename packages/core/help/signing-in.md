@@ -32,6 +32,8 @@ If the connection stops at step 3, two-step verification may be on already. Sign
 
 You are signed out of your present account when the sign-in to the new one is complete. If the new account needs two-step verification, that is after the second step. If you select **Back to sign in** at the second step, you are signed out too.
 
+If the second step takes too long, the sign-in form shows, but you are still signed in to your present account. Load the page again to go back to it, and sign out there if you want to. In the mobile app, close the app and open it again.
+
 ## If you forgot your password
 
 1. Select **Forgot password?**.
