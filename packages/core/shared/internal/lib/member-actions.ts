@@ -21,6 +21,7 @@ export interface MemberActions {
     canResetPassword: boolean
     canResetMfa: boolean
     canSignOut: boolean
+    canRemove: boolean
 }
 
 const NOTHING: MemberActions = {
@@ -31,6 +32,7 @@ const NOTHING: MemberActions = {
     canResetPassword: false,
     canResetMfa: false,
     canSignOut: false,
+    canRemove: false,
 }
 
 /** `auth.managerRoles` in `package.json`. */
@@ -42,7 +44,7 @@ const isManager = (role: string | undefined) => role === 'owner' || role === 'ad
  *
  * It only keeps a control that the server always refuses off the screen. The server is the guard, and `org-roles.test.ts`
  * compares its answers with this function. Two answers are "no" where the server says "yes": the sign-in help for a user
- * who cannot sign in, and a superuser who signs out the own account here.
+ * who cannot sign in, and a superuser who signs out or removes the own account here.
  */
 export function memberActions(
     me: ActingUser,
@@ -65,5 +67,6 @@ export function memberActions(
         canResetPassword: isActive,
         canResetMfa: isActive,
         canSignOut: isActive,
+        canRemove: !isLastOwner,
     }
 }

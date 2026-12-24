@@ -1,107 +1,544 @@
 // Says why a page gives no answer. A trace has no JS stack, and Playwright shows a frozen page only as an action that
-// timed out.
-import { writeFile } from 'node:fs/promises'
+// timed out. A freeze can end by itself in some seconds, so the harness looks during the test and not after it.
+import { existsSync } from 'node:fs'
+import { appendFile, writeFile } from 'node:fs/promises'
 import type { BrowserContext, CDPSession, Page, TestInfo } from '@playwright/test'
+import {
+    type BrowserProcess,
+    browserProcesses,
+    describeMachine,
+    takeThreadTurn,
+    threadsOf,
+} from './process-state'
 
+const ASK_EACH_MS = 500
+// The limit for an answer is some short timers and not one long one. After a stop of the test process, a late timer ends
+// before the process reads the answer that waits. Of short timers, only the first is late.
+const LIMIT_TURN_MS = 500
+const LIMIT_TURNS = 3
+const LIMIT_MS = LIMIT_TURNS * LIMIT_TURN_MS
 const ANSWER_MS = 2000
+const CLOSE_MS = 200
 const CPU_SAMPLE_MS = 500
+/** A stack can come before this one is run. The code of its frame then shows this text. */
+const QUESTION = "'the question of the harness'"
+const STACKS = 2
 const MAX_FRAMES = 30
 const CODE_AROUND = 100
 const CPU_NOT_KNOWN = 'The CPU use is not known.'
+/** The processes that can hold a page. */
+const SAMPLED = ['renderer', 'browser', 'gpu-process']
 
 const pause = (ms: number) => new Promise<undefined>(resolve => setTimeout(resolve, ms))
+const clock = (time: number) => new Date(time).toISOString()
 
-/** The value, or `undefined` when it does not come in `ANSWER_MS` or the page is gone. */
-const answerOf = <T>(value: Promise<T>): Promise<T | undefined> =>
-    Promise.race([value.catch(() => undefined), pause(ANSWER_MS)])
+/** The value, or `undefined` when it does not come in time or the page is gone. */
+const answerOf = <T>(value: Promise<T>, ms = ANSWER_MS): Promise<T | undefined> =>
+    Promise.race([value.catch(() => undefined), pause(ms)])
 
-/** A page that closed is not frozen, so an error counts as an answer. */
-const isFrozen = async (session: CDPSession): Promise<boolean> => {
-    const ping = session.send('Runtime.evaluate', { expression: '1' }).then(
-        () => true,
-        () => true
-    )
-    return (await answerOf(ping)) === undefined
+/** Puts the time of a look before its text, and says so when the freeze ended before the look did. */
+type Timed = (look: () => Promise<string>) => Promise<string>
+
+/** The files of one freeze, and its line for the log of the run. */
+interface FreezeRecord {
+    /** Adds to the text at once, so a run that stops here keeps it. */
+    write: (text: string) => Promise<void>
+    /**
+     * Starts a file with the threads of each process. They can end after the freeze, and nothing waits for them before
+     * `finish`. False when there is no turn for them, or when the files of another freeze that still lasts have them.
+     */
+    addThreads: (
+        processes: BrowserProcess[],
+        timed: Timed,
+        ended: Promise<unknown>
+    ) => Promise<boolean>
+    say: (line: string) => void
+}
+
+/** The records of one test. */
+export function freezeRecords(
+    pathOf: (name: string) => string,
+    say: (line: string) => void,
+    takeTurn = takeThreadTurn
+) {
+    const files: string[] = []
+    const threads: Promise<void>[] = []
+    let count = 0
+    let hasThreads = false
+
+    async function writeThreads(path: string, process: BrowserProcess, timed: Timed) {
+        files.push(path)
+        try {
+            await writeFile(path, await timed(() => threadsOf(process, path)))
+        } catch (error) {
+            // A file that the disk refuses must not make the test fail
+            say(`The threads of a frozen page have no file: ${error}`)
+        }
+    }
+    return {
+        say,
+        newRecord(): FreezeRecord {
+            count += 1
+            const name = `frozen-page-${count}`
+            const path = pathOf(`${name}.txt`)
+            files.push(path)
+            return {
+                write: text => appendFile(path, text),
+                addThreads: async (processes, timed, ended) => {
+                    const endTurn = hasThreads ? undefined : await takeTurn()
+                    if (endTurn === undefined) return false
+                    hasThreads = true
+                    ended.then(() => {
+                        hasThreads = false
+                    })
+                    const writing = processes.map(process =>
+                        writeThreads(
+                            pathOf(`${name}-${process.type}-${process.id}.txt`),
+                            process,
+                            timed
+                        )
+                    )
+                    threads.push(Promise.all(writing).then(endTurn))
+                    return true
+                },
+                say: line => say(`${line} See ${path}`),
+            }
+        },
+        /** The paths of the files, when each is complete. */
+        async finish(): Promise<string[]> {
+            await Promise.all(threads)
+            return files.filter(path => existsSync(path))
+        },
+    }
+}
+
+type FreezeRecords = ReturnType<typeof freezeRecords>
+
+interface EndOptions {
+    /** Asks each page one more time, so a page that froze at the end of a failed test is in the record too. */
+    looksAgain: boolean
+}
+
+export interface FreezeWatch {
+    end: (options: EndOptions) => Promise<void>
 }
 
 /**
- * Watches the pages of the context, from their start.
+ * Asks each page of the context for an answer, from its start, and makes a record of each freeze.
  *
  * The debugger must be on before a page freezes. Measured on a page in an endless loop: `newCDPSession` answers, and
  * `Debugger.enable`, `Debugger.pause` and `Runtime.terminateExecution` do not. With the debugger on, `Debugger.pause`
  * works. It costs about 10 s of the 290 s of the e2e.
  */
-export function watchFrozenPages(context: BrowserContext) {
-    const watched: WatchedPage[] = []
+export function watchFrozenPages(context: BrowserContext, records: FreezeRecords): FreezeWatch {
+    const watches: FreezeWatch[] = []
     const watch = (page: Page) => {
-        const session = context.newCDPSession(page)
-        const debuggerOn = session.then(opened => opened.send('Debugger.enable')).then(() => true)
-        // A page can close before they answer
-        session.catch(() => undefined)
-        debuggerOn.catch(() => undefined)
-        watched.push({ page, session, debuggerOn })
+        watches.push(watchPage(context, page, records))
     }
     context.pages().forEach(watch)
     context.on('page', watch)
-
-    /** One text for each page that gives no answer now. */
-    return async function frozenPages(): Promise<string[]> {
-        const texts = await Promise.all(
-            watched.map(async ({ page, session, debuggerOn }) => {
-                const opened = page.isClosed() ? undefined : await answerOf(session)
-                if (opened === undefined || !(await isFrozen(opened))) return []
-                const isDebuggerOn = (await answerOf(debuggerOn)) === true
-                const reason = await reasonOf(context, opened, isDebuggerOn)
-                return [`${page.url()} gives no answer.\n${reason}`]
-            })
-        )
-        return texts.flat()
+    return {
+        end: async options => {
+            context.off('page', watch)
+            await Promise.all(watches.map(({ end }) => end(options)))
+        },
     }
 }
 
-interface WatchedPage {
-    page: Page
-    session: Promise<CDPSession>
-    debuggerOn: Promise<boolean>
-}
-
-/** Puts the report of the frozen pages with a test that did not end as it must. */
-export async function attachFrozenPages(
-    testInfo: Pick<TestInfo, 'status' | 'expectedStatus' | 'outputPath' | 'attach'>,
-    frozenPages: () => Promise<string[]>
+/** Ends the watches while the pages are open. */
+export async function endWatches(
+    { status, expectedStatus }: Pick<TestInfo, 'status' | 'expectedStatus'>,
+    watches: FreezeWatch[]
 ): Promise<void> {
-    if (testInfo.status === testInfo.expectedStatus) return
-    const texts = await frozenPages()
-    if (texts.length === 0) return
-    const path = testInfo.outputPath('frozen-page.txt')
-    await writeFile(path, texts.join('\n\n'))
-    await testInfo.attach('frozen-page', { path, contentType: 'text/plain' })
+    await Promise.all(watches.map(({ end }) => end({ looksAgain: status !== expectedStatus })))
 }
 
-async function reasonOf(
-    context: BrowserContext,
-    session: CDPSession,
-    isDebuggerOn: boolean
-): Promise<string> {
-    if (!isDebuggerOn) {
-        return `It froze before its debugger was on, so there is no stack.\n${await cpuOf(context)}`
+/** Puts the records with the test, also with one that passed. */
+export async function attachFreezes(
+    testInfo: Pick<TestInfo, 'attach'>,
+    { finish }: Pick<FreezeRecords, 'finish'>
+): Promise<void> {
+    for (const path of await finish()) {
+        await testInfo.attach('frozen-page', { path, contentType: 'text/plain' })
     }
-    const stack = await stackOf(session)
-    if (stack !== undefined) return `It runs JavaScript:\n${stack}`
-    return `It runs no JavaScript that can stop, so the browser itself is busy or waits.\n${await cpuOf(context)}`
 }
 
-async function stackOf(session: CDPSession): Promise<string | undefined> {
-    const paused = new Promise<Frame[]>(resolve =>
-        session.once('Debugger.paused', ({ callFrames }) => resolve(callFrames))
+/** What ends a freeze. `gone` is a page that closed or whose process ended. */
+type FreezeEnd = 'answered' | 'gone' | 'test ended'
+
+function watchPage(context: BrowserContext, page: Page, records: FreezeRecords): FreezeWatch {
+    const ending = Promise.withResolvers<'test ended'>()
+    // Playwright gives no answer and no error for a page whose process is gone
+    const gone = Promise.withResolvers<'gone'>()
+    let isEnding = false
+    let looksAgain = false
+    let isGone = false
+    const go = () => {
+        isGone = true
+        gone.resolve('gone')
+    }
+    page.once('crash', go)
+    page.once('close', go)
+    const opening = openPage(context, page, gone.promise, records.say).catch(() => undefined)
+    let lastAnswer = Date.now()
+
+    /** False when there is nothing more to watch. A freeze of the page is over then, and has its record. */
+    async function isAnswered(
+        answer: Promise<FreezeEnd>,
+        isHeld: () => boolean,
+        opened?: OpenedPage
+    ): Promise<boolean> {
+        const asked = Date.now()
+        const isOver = () => isGone || (isEnding && (!looksAgain || isHeld()))
+        const lateMs = await limitOf(answer, isHeld, isOver)
+        if (lateMs === undefined) {
+            lastAnswer = Date.now()
+            return !isOver()
+        }
+        const freeze = { answer, ending: ending.promise, asked, lateMs, lastAnswer }
+        const { end, at } = await recordFreeze(context, page, opened, freeze, records.newRecord())
+        lastAnswer = at
+        return end === 'answered'
+    }
+
+    async function watch() {
+        // The browser itself can be what gives no answer, and then no page opens
+        const isOpen = opening.then(opened => (opened === undefined ? 'gone' : 'answered'))
+        if (!(await isAnswered(isOpen, () => false))) return
+        const opened = await opening
+        if (opened === undefined) return
+        for (;;) {
+            const isLast = isEnding
+            if (!(await isAnswered(opened.ask(), opened.isHeld, opened)) || isLast) return
+            await Promise.race([pause(ASK_EACH_MS), ending.promise])
+            if (isEnding && !looksAgain) return
+        }
+    }
+    // A watch that fails must not end the test process, and must not be silent
+    const watching = watch().catch(error => {
+        records.say(`The watch of a page failed: ${error}`)
+    })
+    return {
+        end: async options => {
+            looksAgain = options.looksAgain
+            isEnding = true
+            ending.resolve('test ended')
+            await watching
+            // A page can live longer than the test. Nothing waits for this: a frozen page gives no answer to it.
+            opening.then(opened => opened?.close())
+        },
+    }
+}
+
+/**
+ * Waits for the answer until the limit. `undefined` when it came or nobody needs it. If not, how late the timers of this
+ * process were: a large number says that the machine gave this process no time either. The time of a held page does not
+ * count.
+ */
+async function limitOf(
+    answer: Promise<FreezeEnd>,
+    isHeld: () => boolean,
+    isOver: () => boolean
+): Promise<number | undefined> {
+    let turns = 0
+    let lateMs = 0
+    while (turns < LIMIT_TURNS) {
+        const start = performance.now()
+        const end = await Promise.race([answer, pause(LIMIT_TURN_MS)])
+        if (end !== undefined || isOver()) return undefined
+        turns = isHeld() ? 0 : turns + 1
+        lateMs = isHeld() ? 0 : lateMs + performance.now() - start - LIMIT_TURN_MS
+    }
+    return Math.round(lateMs)
+}
+
+interface OpenedPage {
+    /** Resolves when the page answers or is gone. */
+    ask: () => Promise<FreezeEnd>
+    /**
+     * A dialog of the browser, or a navigation that waits for its server: that is no freeze. Measured: from the start of a
+     * navigation to its commit, Chromium keeps `Runtime.evaluate` back, and the scripts of the page go on. So a freeze in
+     * that time is not seen.
+     */
+    isHeld: () => boolean
+    isDebuggerOn: () => boolean
+    /** The stack at the next JavaScript. The page goes on after it, also when nobody waits for the stack any more. */
+    stack: () => Promise<string>
+    /** Takes the debugger away. A page that it stopped goes on. */
+    close: () => void
+}
+
+async function openPage(
+    context: BrowserContext,
+    page: Page,
+    gone: Promise<'gone'>,
+    say: (line: string) => void
+): Promise<OpenedPage> {
+    const session = await context.newCDPSession(page)
+    let isDebuggerOn = false
+    let hasDialog = false
+    let hasCommits = false
+    let pauses = 0
+    let pausing: PromiseWithResolvers<void> | undefined
+    let pausedByOther: NodeJS.Timeout | undefined
+    let asked: PromiseWithResolvers<string> | undefined
+    let mainFrame: string | undefined
+    const navigating = new Set<string>()
+
+    session.on('Page.frameStartedNavigating', ({ frameId }) => navigating.add(frameId))
+    session.on('Page.frameNavigated', ({ frame }) => {
+        hasCommits = true
+        navigating.delete(frame.id)
+    })
+    // A download and an empty answer end a navigation with no new document
+    session.on('Page.frameStoppedLoading', ({ frameId }) => navigating.delete(frameId))
+    // In the first load of a page, the commit can come before the answer to `Page.enable`. The session then gets no event
+    // of it, but Playwright does. Playwright also tells of a change of only the address, so this is not for later loads.
+    page.on('framenavigated', frame => {
+        if (!hasCommits && frame === page.mainFrame()) navigating.clear()
+    })
+    session.on('Page.javascriptDialogOpening', () => {
+        hasDialog = true
+    })
+    session.on('Page.javascriptDialogClosed', () => {
+        hasDialog = false
+    })
+    session.on('Debugger.resumed', () => {
+        clearTimeout(pausedByOther)
+        pausing?.resolve()
+        pausing = undefined
+    })
+    session.on('Debugger.paused', async ({ callFrames }) => {
+        const mine = asked
+        asked = undefined
+        if (mine === undefined) {
+            // Another debugger, which ends the pause, or a `debugger` statement, which nobody ends. The page answers in
+            // it, so without this line the test only times out.
+            const place = `${page.url()}, in ${callFrames[0]?.functionName || '(anonymous)'}`
+            pausedByOther = setTimeout(() => {
+                say(
+                    `A page stops in a debugger for more than ${LIMIT_MS} ms, and not for the harness: ${place}. Look for a \`debugger\` statement.`
+                )
+            }, LIMIT_MS)
+            return
+        }
+        pauses += 1
+        pausing = Promise.withResolvers<void>()
+        // Only a paused page gives its sources
+        const text = await describeStack(session, callFrames)
+        session.send('Debugger.resume').catch(() => undefined)
+        mine.resolve(text)
+    })
+    gone.then(() => clearTimeout(pausedByOther))
+    // A frozen page answers none of these, and a page can close before it answers
+    session.send('Page.enable').catch(() => undefined)
+    session.send('Page.getFrameTree').then(
+        ({ frameTree }) => {
+            mainFrame = frameTree.frame.id
+        },
+        () => undefined
     )
-    void answerOf(session.send('Debugger.pause'))
-    const frames = await answerOf(paused)
-    if (frames === undefined) return undefined
+    session.send('Debugger.enable').then(
+        () => {
+            isDebuggerOn = true
+        },
+        () => undefined
+    )
+
+    async function ask(): Promise<FreezeEnd> {
+        for (;;) {
+            await pausing?.promise
+            const pausesBefore = pauses
+            const end = await session.send('Runtime.evaluate', { expression: QUESTION }).then(
+                () => 'answered' as const,
+                // The error of a closed page can come before its event. Any other error is an answer of the page.
+                async () => (await Promise.race([gone, pause(CLOSE_MS)])) ?? 'answered'
+            )
+            // A page that is paused in a loop answers too, and its loop goes on after the pause
+            if (pauses === pausesBefore) return end
+        }
+    }
+    return {
+        ask: () => Promise.race([ask(), gone]),
+        // In a slow first load, the name of the main frame comes only with the commit
+        isHeld: () =>
+            hasDialog ||
+            (mainFrame === undefined ? navigating.size > 0 : navigating.has(mainFrame)),
+        isDebuggerOn: () => isDebuggerOn,
+        stack: () => {
+            if (asked === undefined) {
+                asked = Promise.withResolvers<string>()
+                session.send('Debugger.pause').catch(() => undefined)
+            }
+            return asked.promise
+        },
+        close: () => {
+            clearTimeout(pausedByOther)
+            session.detach().catch(() => undefined)
+        },
+    }
+}
+
+interface Freeze {
+    /** The answer that did not come in time. It ends the freeze. */
+    answer: Promise<FreezeEnd>
+    /** The end of the test. The page can still be frozen then. */
+    ending: Promise<FreezeEnd>
+    /** The time of the question with no answer. */
+    asked: number
+    /** How late the timers of this process were while it waited. */
+    lateMs: number
+    lastAnswer: number
+}
+
+const NO_THREADS =
+    'This record has no files of the threads: another freeze has the turn, perhaps in another worker, or this worker made all that it can make.'
+
+const NOTES: Partial<Record<FreezeEnd, string>> = {
+    answered:
+        'The page answered during this look, so the facts can be of the time after the freeze.',
+    gone: 'The page closed during this look.',
+}
+
+const RESULTS: Record<FreezeEnd, (time: string) => string> = {
+    answered: time => `It answered again at ${time}`,
+    gone: time => `The page closed at ${time}, with no answer before it`,
+    'test ended': () => 'It gave no answer until the end of the test',
+}
+
+async function recordFreeze(
+    context: BrowserContext,
+    page: Page,
+    opened: OpenedPage | undefined,
+    { answer, ending, asked, lateMs, lastAnswer }: Freeze,
+    record: FreezeRecord
+): Promise<{ end: FreezeEnd; at: number }> {
+    const url = page.url()
+    let ended: { end: FreezeEnd; at: number } | undefined
+    const back = answer.then(end => {
+        ended = { end, at: Date.now() }
+        return end
+    })
+    const backOrEnding = Promise.race([back, ending])
+    const timed: Timed = async look => {
+        const start = Date.now()
+        const text = await look()
+        const note = ended === undefined ? '' : `${NOTES[ended.end]}\n`
+        return `From ${clock(start)} to ${clock(Date.now())}:\n${note}${text}`
+    }
+    const writePart = (text: string) => record.write(`${text}\n\n`)
+    const writeLook: WriteLook = async look => writePart(await timed(look))
+    const header = writePart(
+        `${url} gives no answer.
+The last answer was at ${clock(lastAnswer)}, and the question with no answer at ${clock(asked)}.
+The timers of the test process were ${lateMs} ms late in this time.`
+    )
+    // All at one time: each fact is of the freeze only while it lasts
+    await Promise.all([
+        header,
+        writeStacks(opened, backOrEnding, () => ended !== undefined, writeLook),
+        writeLook(() => describeBrowser(context)),
+        browserProcesses().then(async processes => {
+            const sampled = processes.filter(({ type }) => SAMPLED.includes(type))
+            const hasThreads = await record.addThreads(sampled, timed, backOrEnding)
+            if (!hasThreads) await writePart(NO_THREADS)
+            await writeLook(() => describeMachine(processes))
+        }),
+    ])
+
+    const last = await backOrEnding
+    const { end, at } = ended ?? { end: last, at: Date.now() }
+    const seconds = ((at - lastAnswer) / 1000).toFixed(1)
+    const line = `${RESULTS[end](clock(at))}, ${seconds} s after the last answer.`
+    await record.write(`${line}\n`)
+    record.say(`A page froze: ${url}. ${line}`)
+    return { end, at }
+}
+
+type WriteLook = (look: () => Promise<string>) => Promise<void>
+
+/**
+ * A loop gives its stack in some milliseconds. Two equal stacks are a loop, and two different ones are a long work that
+ * goes on. A page that waits in the browser gives a stack only after the wait, and that one names the code that waited.
+ */
+async function writeStacks(
+    opened: OpenedPage | undefined,
+    backOrEnding: Promise<FreezeEnd>,
+    hasEnded: () => boolean,
+    writeLook: WriteLook
+): Promise<void> {
+    if (!opened?.isDebuggerOn()) {
+        await writeLook(async () => 'It froze before its debugger was on, so there is no stack.')
+        return
+    }
+    for (let look = 0; look < STACKS; look++) {
+        const stack = opened.stack()
+        let hasStopped = false
+        await writeLook(async () => {
+            const start = performance.now()
+            const text = await answerOf(stack)
+            hasStopped = text !== undefined
+            if (hasStopped) {
+                const stackMs = Math.round(performance.now() - start)
+                return `JavaScript stopped ${stackMs} ms after the question for a stack:\n${text}`
+            }
+            const reason = hasEnded() ? '' : ', so the browser itself is busy or waits'
+            return `No JavaScript stopped in ${ANSWER_MS} ms${reason}.`
+        })
+        if (!hasStopped) {
+            const limit = backOrEnding.then(end =>
+                end === 'answered' ? pause(ANSWER_MS) : undefined
+            )
+            const late = await Promise.race([stack, limit])
+            if (late !== undefined) {
+                await writeLook(async () => `The first JavaScript after the wait:\n${late}`)
+            }
+            return
+        }
+        await pause(CPU_SAMPLE_MS)
+        if (hasEnded()) return
+    }
+}
+
+/**
+ * If the browser process answers, and the CPU time of each process: one that uses the CPU is in a loop, and one that uses
+ * none waits for another thread or process. The browser can be what hangs, so each call has a bound.
+ */
+async function describeBrowser(context: BrowserContext): Promise<string> {
+    const opening = context.browser()?.newBrowserCDPSession()
+    if (opening === undefined) return CPU_NOT_KNOWN
+    const text = await describeProcesses(opening)
+    // Also a session that came after the limit
+    opening.then(session => session.detach()).catch(() => undefined)
+    return text
+}
+
+async function describeProcesses(opening: Promise<CDPSession>): Promise<string> {
+    const start = performance.now()
+    const session = await answerOf(opening)
+    const version = session && (await answerOf(session.send('Browser.getVersion')))
+    if (session === undefined || version === undefined) {
+        return `The browser process gives no answer in ${ANSWER_MS} ms.\n${CPU_NOT_KNOWN}`
+    }
+    const answerMs = Math.round(performance.now() - start)
+    const answered = `The browser process (${version.product}) answers in ${answerMs} ms.`
+    const sample = () => answerOf(session.send('SystemInfo.getProcessInfo'))
+    const before = await sample()
+    const sampled = performance.now()
+    await pause(CPU_SAMPLE_MS)
+    const after = await sample()
+    const duringMs = Math.round(performance.now() - sampled)
+    if (before === undefined || after === undefined) return `${answered}\n${CPU_NOT_KNOWN}`
+    const lines = after.processInfo.map(({ id, type, cpuTime }) => {
+        const cpuBefore = before.processInfo.find(process => process.id === id)?.cpuTime ?? 0
+        return `  ${type} ${id}: ${Math.round((cpuTime - cpuBefore) * 1000)} ms`
+    })
+    return `${answered}\nCPU time of each process of the browser in ${duringMs} ms:\n${lines.join('\n')}`
+}
+
+async function describeStack(session: CDPSession, frames: Frame[]): Promise<string> {
     const shown = frames.slice(0, MAX_FRAMES)
     const sources = await sourcesOf(session, shown)
-    // A paused page answers nothing, also when its loop would end
-    await answerOf(session.send('Debugger.resume'))
     return shown.map(frame => describeFrame(frame, sources.get(frame.location.scriptId))).join('\n')
 }
 
@@ -130,25 +567,4 @@ function describeFrame(frame: Frame, source = ''): string {
     const code = line.slice(Math.max(0, columnNumber - CODE_AROUND), columnNumber + CODE_AROUND)
     const name = frame.functionName || '(anonymous)'
     return `  at ${name} (${frame.url}:${lineNumber + 1}:${columnNumber + 1})\n      ${code.trim()}`
-}
-
-/**
- * A process that uses the CPU is in a loop, and one that uses none waits for another thread or process. The browser can
- * be what hangs, so each call has a bound and no error goes out: the stacks of the other pages must stay.
- */
-async function cpuOf(context: BrowserContext): Promise<string> {
-    const browser = context.browser()
-    const session = browser === null ? undefined : await answerOf(browser.newBrowserCDPSession())
-    if (session === undefined) return CPU_NOT_KNOWN
-    const sample = () => answerOf(session.send('SystemInfo.getProcessInfo'))
-    const before = await sample()
-    await pause(CPU_SAMPLE_MS)
-    const after = await sample()
-    await answerOf(session.detach())
-    if (before === undefined || after === undefined) return CPU_NOT_KNOWN
-    const lines = after.processInfo.map(({ id, type, cpuTime }) => {
-        const start = before.processInfo.find(process => process.id === id)?.cpuTime ?? 0
-        return `  ${type} ${id}: ${Math.round((cpuTime - start) * 1000)} ms`
-    })
-    return `CPU time of each process of the browser in ${CPU_SAMPLE_MS} ms:\n${lines.join('\n')}`
 }

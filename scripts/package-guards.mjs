@@ -2,7 +2,7 @@
 // loads the built server code of each package with a `ferrobase:server` that records the guards. Then it runs each guard
 // for a user with read-only access. A guard counts only when it refuses that user, so the form of the call has no effect.
 //   node scripts/package-guards.mjs <package>...
-// It reads `../build`: run `ferrobase build` first.
+// It reads the build of `check` and `e2e` (scripts/out-dirs.mjs), so run one of them first.
 //
 // A guard also does not count when it can depend on something: it reads more than the user and the level, or the server
 // code read a setting before it made the guard. No value for the settings would do in place of that last rule: a
@@ -15,8 +15,10 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import ts from 'typescript'
 import { collectionsOf } from './core-isolation.mjs'
+import { outDirsOf } from './out-dirs.mjs'
 
-const BUILD_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../build')
+const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const BUILD_DIR = resolve(APP_DIR, outDirsOf(APP_DIR).build)
 const SERVER_MODULE = /^ferrobase:server\/([a-z0-9_-]+)$/
 const OPERATIONS = ['create', 'update', 'delete']
 const READER = 'the-reader'

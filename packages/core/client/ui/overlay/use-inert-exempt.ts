@@ -4,12 +4,11 @@ import { exemptFromInert } from './inert-siblings'
 
 /**
  * Keeps a surface interactive while a modal layer holds the rest of the app
- * inert.
+ * inert, and keeps a press on it from closing the front layer.
  *
- * For an always-on-top surface that renders IN PLACE rather than through an
- * overlay host — the toast renderer and the connection notice, which are
- * absolutely positioned siblings of the app. A surface that portals into a
- * host needs nothing: the host is already protected.
+ * For a surface in the `notices` host: the toast renderer and the notices of
+ * the connection. A layer in the root or the sheet host needs nothing: these
+ * hosts are already protected.
  *
  * Spread the returned ref onto the surface's outermost View.
  */

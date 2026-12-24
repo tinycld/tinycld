@@ -238,11 +238,13 @@ jobs:
         working-directory: ws/tinycld
         run: pnpm run e2e "packages/$PACKAGE/" -- --shard=${{ matrix.shard }}/2
 
+      # A page can freeze in a test that passes. The record of it is then the only file.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: ${{ !cancelled() }}
         with:
           name: e2e-results-${{ matrix.shard }}
           path: ws/tinycld/test-results/
+          if-no-files-found: ignore
           retention-days: 7
 
   e2e-result:

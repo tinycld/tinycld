@@ -2,9 +2,10 @@
 import { cleanup, renderHook } from '@testing-library/react'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
-import { useLayoutEffect } from 'react'
+import { StrictMode, useLayoutEffect } from 'react'
 import { Platform } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setOS } from '../../../../../tests/native-os'
 
 type Options = Parameters<typeof useLayerFocus>[0]
 
@@ -248,6 +249,75 @@ describe('the focus on close', () => {
         expect(document.activeElement).toBe(byId('opener'))
     })
 
+    describe('when the opener is in a layer below', () => {
+        type Name = 'drawer' | 'dialog'
+
+        /** A dialog that a button of a drawer opened. */
+        function openDialogInDrawer() {
+            const surfaces = { drawer: mountSurface(), dialog: mountSurface() }
+            surfaces.drawer.innerHTML = '<button id="delete">Delete</button>'
+            surfaces.dialog.innerHTML = '<button id="answer">Answer</button>'
+            const { rerender } = renderHook(
+                ({ open }: { open: readonly Name[] }) => {
+                    useLayerFocus({
+                        isActive: open.includes('dialog'),
+                        container: surfaces.dialog,
+                    })
+                    useLayerFocus({
+                        isActive: open.includes('drawer'),
+                        container: surfaces.drawer,
+                    })
+                },
+                { initialProps: { open: ['drawer'] as readonly Name[] } }
+            )
+            expect(document.activeElement).toBe(byId('delete'))
+            const show = (...open: Name[]) => rerender({ open })
+            show('drawer', 'dialog')
+            expect(document.activeElement).toBe(byId('answer'))
+            return { surfaces, show }
+        }
+
+        /** Reanimated plays an exit on a copy, and moves the children of the element into it. */
+        function moveToExitCopy(surface: HTMLElement) {
+            const copy = Object.assign(document.createElement('div'), { isDummy: true })
+            copy.append(...surface.childNodes)
+            document.body.append(copy)
+        }
+
+        it('goes to the opener of a layer that closed before, and not into its exit copy', async () => {
+            const { surfaces, show } = openDialogInDrawer()
+            show('dialog')
+            surfaces.drawer.remove()
+            surfaces.dialog.remove()
+            show()
+            moveToExitCopy(surfaces.drawer)
+            await nextFrame()
+            expect(document.activeElement).toBe(byId('opener'))
+        })
+
+        it('does not go into an exit copy when the layer is still open', async () => {
+            const { surfaces, show } = openDialogInDrawer()
+            moveToExitCopy(surfaces.drawer)
+            surfaces.dialog.remove()
+            show('drawer')
+            await nextFrame()
+            expect(document.activeElement).toBe(document.body)
+        })
+
+        it('goes to the opener when the layer closed and opened again', async () => {
+            const { surfaces, show } = openDialogInDrawer()
+            show('dialog')
+            await nextFrame()
+            show('drawer', 'dialog')
+            byId('answer').focus()
+            await nextFrame()
+            surfaces.dialog.remove()
+            show('drawer')
+            await nextFrame()
+            expect(document.activeElement).toBe(byId('delete'))
+        })
+    })
+
     it('stays where the closing action put it', async () => {
         const { close } = openLayer()
         byId('elsewhere').focus()
@@ -289,11 +359,38 @@ describe('onRestoreFocus', () => {
     })
 
     it('runs on native, which has no default', async () => {
-        Platform.OS = 'ios'
+        setOS('ios')
         const onRestoreFocus = vi.fn()
         const { close } = openLayer({ onRestoreFocus })
         expect(onRestoreFocus).not.toHaveBeenCalled()
         close()
+        await nextFrame()
+        expect(onRestoreFocus).toHaveBeenCalledTimes(1)
+    })
+
+    // In development, StrictMode runs each effect, its cleanup and the effect again when a layer opens
+    it.each([
+        'web',
+        'ios',
+        'android',
+    ] as const)('waits for the close in StrictMode, on %s', async os => {
+        setOS(os)
+        const onRestoreFocus = vi.fn()
+        const container = mountSurface()
+        const { rerender } = renderHook((props: Options) => useLayerFocus(props), {
+            // On web, a layer has no node when its effects run the first time
+            initialProps: { isActive: true, container: null, onRestoreFocus } as Options,
+            wrapper: StrictMode,
+        })
+        rerender({ isActive: true, container, onRestoreFocus })
+        await nextFrame()
+        await nextFrame()
+        expect(onRestoreFocus).not.toHaveBeenCalled()
+
+        byId('opener').focus()
+        container.remove()
+        byId('opener').blur()
+        rerender({ isActive: false, container, onRestoreFocus })
         await nextFrame()
         expect(onRestoreFocus).toHaveBeenCalledTimes(1)
     })
@@ -337,7 +434,7 @@ describe('a change of an option while the layer is open', () => {
     })
 
     it('does not call onRestoreFocus on native', async () => {
-        Platform.OS = 'ios'
+        setOS('ios')
         const onRestoreFocus = vi.fn()
         const { change, close } = openLayer({ onRestoreFocus })
         change({ restore: false })

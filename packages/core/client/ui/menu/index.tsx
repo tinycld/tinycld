@@ -1,3 +1,4 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useSurfaceShadow } from '@tinycld/core/client/ui/overlay/surface-shadow'
@@ -55,6 +56,8 @@ export interface MenuProps {
     width?: number
     /** Title of the sheet the menu becomes on a phone. */
     title?: string
+    /** The name for a screen reader. Default: `title`, then the name of the trigger. See Popover's `label`. */
+    label?: string
     /**
      * The edge that sheet rests on. Defaults to the edge nearest the trigger,
      * derived from the measured anchor; pass a side to override that.
@@ -89,6 +92,7 @@ function MenuRoot({
     presentation = 'auto',
     width,
     title,
+    label,
     sheetSide,
     className,
     testID,
@@ -116,6 +120,7 @@ function MenuRoot({
             presentation={presentation}
             width={width}
             title={title}
+            label={label}
             sheetSide={sheetSide}
             sheetContentClassName="pb-2"
             className={className}
@@ -149,7 +154,11 @@ function handleMenuKeyDown(event: KeyboardEvent) {
     const leavesField =
         event.key === 'ArrowDown' && event.target instanceof HTMLInputElement && !event.isComposing
     if (isEditable(event.target) && !leavesField) return
-    const scope = (active?.closest('[role="menu"]') as HTMLElement | null) ?? surface
+    // In a sheet, the focus can be on its close button, which is outside the menu
+    const scope =
+        active?.closest<HTMLElement>('[role="menu"]') ??
+        surface.querySelector<HTMLElement>('[role="menu"]') ??
+        surface
     const rows = Array.from(scope.querySelectorAll<HTMLElement>(ROW_SELECTOR)).filter(
         row =>
             row.closest('[role="menu"]') === scope && row.getAttribute('aria-disabled') !== 'true'
@@ -470,8 +479,9 @@ function RowLabel({
 
 /**
  * One row, in whichever presentation the surface has. On web a `div` (or an
- * `a` with `href`) with a menu role: RN's Pressable renders a bare div with
- * no key handling, and a menu built from those was mouse-only. A pointer that
+ * `a` with `href`) with a menu role, also in a sheet: React Native Web's
+ * Pressable takes Space only for a button, and it has no role for a row with a
+ * check mark. A pointer that
  * moves over a row focuses it, so the pointer and the arrow keys agree on which
  * row is current. Entering alone does not: the browser also fires mouseenter
  * when a row slides under a resting pointer (options that load after the open,
@@ -498,13 +508,14 @@ function MenuRow({
     rowRef,
 }: MenuRowProps) {
     const { isSheet } = usePopoverContext()
+    const touchTarget = useTouchTarget()
     const activate = () => {
         if (!isDisabled) onActivate()
     }
     const textClass = `${isSheet ? 'text-[15px]' : 'text-[14px]'} ${
         isDestructive ? 'text-danger' : 'text-foreground'
     }`
-    const rowClass = `${isSheet ? SHEET_ROW_CLASS : ROW_CLASS} ${
+    const rowClass = `${isSheet ? `${SHEET_ROW_CLASS} ${touchTarget}` : ROW_CLASS} ${
         isDisabled ? '' : 'hover:bg-accent focus:bg-accent'
     } web:outline-none web:cursor-pointer`
     const content = (
@@ -524,7 +535,7 @@ function MenuRow({
         </>
     )
 
-    if (Platform.OS === 'web' && !isSheet) {
+    if (Platform.OS === 'web') {
         // WebKit sends move events with no movement after a scroll or a
         // reflow puts a row under a resting pointer; only a real move focuses.
         const focusOnPointerMove = (
@@ -544,7 +555,10 @@ function MenuRow({
             onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
             onMouseEnter: onHoverIn,
             onMouseLeave: onHoverOut,
-            onPointerMove: focusOnPointerMove,
+            // A finger that moves scrolls the rows, and points at none
+            onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+                if (e.pointerType !== 'touch') focusOnPointerMove(e)
+            },
             onMouseMove: focusOnPointerMove,
         }
         // The surface is portaled, but React still bubbles its clicks up the
@@ -800,6 +814,7 @@ function OpenableSub({ label, icon, leading, isDisabled = false, testID, childre
                 }}
             />
             <SubSurface
+                label={label}
                 panelRef={panelRef}
                 pendingFocus={pendingFocus}
                 isOpen={isOpen}
@@ -827,6 +842,7 @@ function focusFirstPanelRow(panelRef: React.MutableRefObject<ViewInstance | null
 }
 
 function SubSurface({
+    label,
     panelRef,
     pendingFocus,
     isOpen,
@@ -836,6 +852,7 @@ function SubSurface({
     onCloseKey,
     children,
 }: {
+    label: string
     panelRef: React.MutableRefObject<ViewInstance | null>
     /** Raised by an activation of the row: focus the first row once the panel shows. */
     pendingFocus: React.MutableRefObject<boolean>
@@ -921,6 +938,7 @@ function SubSurface({
         <View
             ref={panelRef}
             role="menu"
+            aria-label={label}
             onLayout={e => {
                 const { width, height } = e.nativeEvent.layout
                 setSize(prev =>
