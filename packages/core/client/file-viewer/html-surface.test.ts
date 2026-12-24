@@ -66,11 +66,16 @@ it('takes no message with a wrong shape, and limits the height', () => {
     expect(frame.style.height).toBe('100000px')
 })
 
-it('does not keep the height of the last document for an empty one', () => {
-    const { frame, send } = show()
+it('does not keep the height of the last document for another one', () => {
+    const { frame, send, rerender } = show()
+    const start = frame.style.height
     send(height(420))
     send(height(0))
     expect(frame.style.height).toBe('0px')
+    send(height(420))
+    // It can fail to tell its height, and a document with `vh` would start from the height of the last one
+    rerender(h(HtmlSurface, { html: '<p>y</p>', css: '', ariaLabel: 'b' }))
+    expect(frame.style.height).toBe(start)
 })
 
 it.each(['https://x.test/a', 'HTTP://x.test', 'mailto:a@x.test'])('opens %s outside', href => {

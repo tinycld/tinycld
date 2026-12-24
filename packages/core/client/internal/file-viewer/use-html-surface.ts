@@ -14,7 +14,7 @@ export interface HtmlSurfaceProps {
 }
 
 /** Until the document tells its height. */
-const START_HEIGHT = 120
+const START_SIZE = { height: 120, isCut: true }
 
 /** What the surface does on web and on native. The two files differ only in the frame. */
 export function useHtmlSurface({ html, css }: HtmlSurfaceProps, lang?: string) {
@@ -23,13 +23,17 @@ export function useHtmlSurface({ html, css }: HtmlSurfaceProps, lang?: string) {
         () => surfaceDocument({ html, css, origin, lang }),
         [html, css, origin, lang]
     )
-    const [{ height, isCut }, setSize] = useState({ height: START_HEIGHT, isCut: true })
+    const [size, setSize] = useState({ page, ...START_SIZE })
+    // Not the size of the last document: one that follows the height of the frame would start from it
+    const { height, isCut } = size.page === page ? size : START_SIZE
     const [blockedPage, setBlockedPage] = useState<string | null>(null)
 
     /** For the data of a message from the frame of this surface, and from no other one. */
     const onMessage = (data: unknown) => {
         const message = readSurfaceMessage(data)
-        if (message?.type === 'height') setSize(message)
+        if (message?.type === 'height') {
+            setSize({ page, height: message.height, isCut: message.isCut })
+        }
         if (message?.type === 'images-blocked') setBlockedPage(page)
         if (message?.type === 'link') openOutside(message.href)
     }

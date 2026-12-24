@@ -9,6 +9,7 @@ import { h } from '../../../../tests/element'
 interface WebViewProps {
     source: { html: string }
     scrollEnabled: boolean
+    nestedScrollEnabled: boolean
     style: { height: number }
     onMessage: (event: { nativeEvent: { data: string } }) => void
     onShouldStartLoadWithRequest: (request: { url: string }) => boolean
@@ -71,6 +72,8 @@ it('takes the height, and scrolls itself only while the height is not that of th
     message({ type: 'height', height: 420, isCut: true })
     expect(shown().style.height).toBe(420)
     expect(shown().scrollEnabled).toBe(true)
+    // Without it, the `ScrollView` around it takes the gesture on Android
+    expect(shown().nestedScrollEnabled).toBe(true)
 })
 
 it('takes its script from the new server when the user changes the server', () => {
@@ -89,6 +92,18 @@ it('has a new web view when the system ends the process of the old one', () => {
     act(() => shown().onRenderProcessGone())
     expect(device.mounted).toHaveBeenCalledTimes(3)
     expect(shown().style.height).toBe(420)
+})
+
+it('shows a text after a document ended three views, until another document comes', () => {
+    const { container, rerender } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    for (let lost = 0; lost < 2; lost++) act(() => shown().onContentProcessDidTerminate())
+    expect(container.textContent).toBe('')
+    act(() => shown().onContentProcessDidTerminate())
+    expect(device.mounted).toHaveBeenCalledTimes(3)
+    expect(container.textContent).toBe('The document could not be shown.')
+    rerender(h(HtmlSurface, { html: '<p>y</p>', css: '' }))
+    expect(container.textContent).toBe('')
+    expect(device.mounted).toHaveBeenCalledTimes(4)
 })
 
 it('loads no address, and opens a pressed link outside', () => {

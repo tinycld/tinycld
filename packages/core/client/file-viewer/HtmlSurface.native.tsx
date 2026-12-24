@@ -1,4 +1,8 @@
-import { MissingImages } from '@tinycld/core/client/internal/file-viewer/MissingImages'
+import {
+    DOCUMENT_FAILED,
+    IMAGES_MISSING,
+    SurfaceNotice,
+} from '@tinycld/core/client/internal/file-viewer/SurfaceNotice'
 import {
     type HtmlSurfaceProps,
     useHtmlSurface,
@@ -12,13 +16,16 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
     const { page, height, isCut, isMissingImages, onMessage } = useHtmlSurface(props)
     const source = useMemo(() => ({ html: page }), [page])
     // The system ends the process of a view to get memory back. The view is then empty, and only a new one shows a page.
-    const [boot, setBoot] = useState(0)
-    const onLost = () => setBoot(last => last + 1)
+    // A document can also be the cause itself, and then each new view would end too.
+    const [last, setLost] = useState({ page, count: 0 })
+    const lost = last.page === page ? last.count : 0
+    const onLost = () => setLost({ page, count: lost + 1 })
+    if (lost >= MAX_LOST) return <SurfaceNotice isVisible text={DOCUMENT_FAILED} />
     return (
         <View className="w-full">
-            <MissingImages isVisible={isMissingImages} />
+            <SurfaceNotice isVisible={isMissingImages} text={IMAGES_MISSING} />
             <WebView<object>
-                key={boot}
+                key={lost}
                 accessibilityLabel={props.ariaLabel}
                 source={source}
                 onMessage={({ nativeEvent }) => onMessage(parsed(nativeEvent.data))}
@@ -30,6 +37,8 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
                 onContentProcessDidTerminate={onLost}
                 onRenderProcessGone={onLost}
                 scrollEnabled={isCut}
+                // For Android, where the `ScrollView` around it takes the gesture
+                nestedScrollEnabled={isCut}
                 style={{ width: '100%', height }}
                 automaticallyAdjustContentInsets={false}
                 allowFileAccess={false}
@@ -43,6 +52,9 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
 }
 
 const ANY = ['*']
+
+/** The views that one document can end before the user sees a text in its place. */
+const MAX_LOST = 3
 
 // With no handler, Android opens the address in a view of its own
 const openNothing = () => {}

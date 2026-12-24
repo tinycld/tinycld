@@ -68,6 +68,112 @@ const LOOPS = [
         css: '.loop { height: 700px } @media (min-height: 500px) { .loop { height: 300px } }',
     },
 ]
+
+test('the frame shows all of a document whose images come one after the other', async ({
+    page,
+}) => {
+    await openPage(page)
+    let answered = 0
+    await page.context().route('**/slow-*.svg', async route => {
+        await new Promise(resolve => setTimeout(resolve, 150 * ++answered))
+        await route.fulfill({
+            contentType: 'image/svg+xml',
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="100"/>',
+        })
+    })
+    const images = Array.from(
+        { length: 6 },
+        (_, index) => `<img src="/slow-${index}.svg" loading="lazy" style="display: block">`
+    )
+    await show(page, images.join(''))
+    await expect(frameOf(page)).toHaveCSS('height', '600px')
+})
+
+test('the frame shows all of a document that grew many times before an image was complete', async ({
+    page,
+}) => {
+    await openPage(page)
+    const image = Promise.withResolvers<void>()
+    await page.context().route('**/last.svg', async route => {
+        await image.promise
+        await route.fulfill({
+            contentType: 'image/svg+xml',
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="100"/>',
+        })
+    })
+    // The image has its height from the start, so only its `load` event tells that it is complete. The `load` of the page
+    // does not wait for a lazy image.
+    const css = 'img { display: block; height: 100px } .part { height: 100px }'
+    await show(page, '<img src="/last.svg" loading="lazy"><div class="part">Part</div>', css)
+    await expect(frameOf(page)).toHaveCSS('height', '200px')
+    // As images of a slow network, which get their height with their first bytes. A route cannot send a part of an answer.
+    await documentOf(page)
+        .getByText('Part')
+        .evaluate(async part => {
+            for (let step = 2; step <= 8; step++) {
+                part.style.height = `${step * 100}px`
+                await new Promise(resolve => setTimeout(resolve, 100))
+            }
+        })
+    await expect(frameOf(page)).not.toHaveCSS('height', '900px')
+    image.resolve()
+    await expect(frameOf(page)).toHaveCSS('height', '900px')
+})
+
+test('the frame shows all of a part that opens in steps', async ({ page }) => {
+    await openPage(page)
+    const css = `.part { height: 100px; transition: height 0.5s linear }
+        input { display: block; margin: 0; height: 20px } :checked + .part { height: 900px }`
+    await show(page, '<input type="checkbox"><div class="part">Part</div>', css)
+    await expect(frameOf(page)).toHaveCSS('height', '120px')
+    await documentOf(page).getByRole('checkbox').check()
+    await expect(frameOf(page)).toHaveCSS('height', '920px')
+    await documentOf(page).getByRole('checkbox').uncheck()
+    await expect(frameOf(page)).toHaveCSS('height', '120px')
+})
+
+test('the frame follows a document that has another height in each theme', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' })
+    await openPage(page)
+    const css = `:root { color-scheme: light dark } .part { height: 200px }
+        @media (prefers-color-scheme: dark) { .part { height: 500px } }`
+    await show(page, '<div class="part">Part</div>', css)
+    await expect(frameOf(page)).toHaveCSS('height', '200px')
+    for (let change = 0; change < 3; change++) {
+        await page.emulateMedia({ colorScheme: 'dark' })
+        await expect(frameOf(page)).toHaveCSS('height', '500px')
+        await page.emulateMedia({ colorScheme: 'light' })
+        await expect(frameOf(page)).toHaveCSS('height', '200px')
+    }
+})
+
+test('the frame becomes shorter when a part with its own place closes', async ({ page }) => {
+    await openPage(page)
+    const css = '.low { position: absolute; top: 900px; height: 100px } details { height: 50px }'
+    await show(
+        page,
+        '<details open><summary>More</summary><div class="low">Low</div></details>',
+        css
+    )
+    await expect(frameOf(page)).toHaveCSS('height', '1000px')
+    await documentOf(page).getByText('More').click()
+    await expect(frameOf(page)).toHaveCSS('height', '50px')
+})
+
+test('a transition that starts again with each height has an end', async ({ page }) => {
+    await openPage(page)
+    const css = '.loop { height: calc(100vh + 1px); transition: height 0.02s }'
+    await show(page, '<div class="loop">Loop</div>', css)
+    await expect(documentOf(page).getByText('Loop')).toBeVisible()
+    const isAtRest = async () => {
+        const before = await frameOf(page).evaluate(frame => frame.clientHeight)
+        await page.waitForTimeout(1000)
+        return (await frameOf(page).evaluate(frame => frame.clientHeight)) === before
+    }
+    await expect.poll(isAtRest, { timeout: 15_000 }).toBe(true)
+    expect(await frameOf(page).evaluate(frame => frame.clientHeight)).toBeLessThan(200)
+})
+
 for (const { name, css } of LOOPS) {
     test(`the frame stops when a document that follows its height ${name}`, async ({ page }) => {
         await openPage(page)
@@ -120,6 +226,30 @@ test('a link opens in a new tab, and one to a place in the document scrolls to i
     expect(opened).toHaveLength(1)
     expect(page.url()).toContain(PAGE)
     await expect(inside.getByText('Text')).toBeAttached()
+})
+
+test('no press follows a link of MathML, and a part in a name still reacts', async ({ page }) => {
+    await openPage(page)
+    await show(
+        page,
+        `<math><mtext href="/hostile">Formula</mtext></math>
+        <a name="part"><details><summary>More</summary>Inside</details><input type="checkbox"></a>`
+    )
+    const inside = documentOf(page)
+    // Chromium follows no address of MathML and other browsers do, so this sees only that the press has no action
+    const html = inside.locator('html')
+    await html.evaluate(root => {
+        const note = (event: Event) => {
+            root.dataset.prevented = String(event.defaultPrevented)
+        }
+        root.addEventListener('click', note, { once: true })
+    })
+    await inside.getByText('Formula').click()
+    await expect(html).toHaveAttribute('data-prevented', 'true')
+    await inside.getByText('More').click()
+    await expect(inside.getByText('Inside')).toBeVisible()
+    await inside.getByRole('checkbox').check()
+    await expect(inside.getByRole('checkbox')).toBeChecked()
 })
 
 // A link that the script of core cannot see, or whose address it cannot read

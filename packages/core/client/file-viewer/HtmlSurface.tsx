@@ -1,4 +1,7 @@
-import { MissingImages } from '@tinycld/core/client/internal/file-viewer/MissingImages'
+import {
+    IMAGES_MISSING,
+    SurfaceNotice,
+} from '@tinycld/core/client/internal/file-viewer/SurfaceNotice'
 import {
     type HtmlSurfaceProps,
     useHtmlSurface,
@@ -32,7 +35,7 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
 
     return (
         <View className="w-full">
-            <MissingImages isVisible={isMissingImages} />
+            <SurfaceNotice isVisible={isMissingImages} text={IMAGES_MISSING} />
             <iframe
                 ref={frame}
                 title={props.ariaLabel ?? 'Document'}
