@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
-import type { PreviewProps } from '@tinycld/core/client/file-viewer/types'
-import { GenericPreview } from '@tinycld/core/client/internal/file-viewer/previews/GenericPreview'
+import {
+    type CardProps,
+    GenericPreview,
+} from '@tinycld/core/client/internal/file-viewer/previews/GenericPreview'
 import { readTextStart } from '@tinycld/core/client/internal/file-viewer/read-text-start'
 import { ViewerFile } from '@tinycld/core/client/internal/file-viewer/ViewerFile'
 import { fetchWithNoUser } from '@tinycld/core/client/internal/lib/fetch-with-no-user'
@@ -10,7 +12,7 @@ import { useId } from 'react'
 import { ScrollView, Text, View } from 'react-native'
 
 /** The first part of a text. HTML and SVG are a text here too: a file of a user must never run in the page. */
-export function TextPreview(props: PreviewProps) {
+export function TextPreview(props: CardProps) {
     return (
         <ViewerFile {...props}>
             {({ url, onFail }) => <TextStart {...props} url={url} onFail={onFail} />}
@@ -18,7 +20,7 @@ export function TextPreview(props: PreviewProps) {
     )
 }
 
-type TextStartProps = PreviewProps & { url: string; onFail: () => void }
+type TextStartProps = CardProps & { url: string; onFail: () => void }
 
 function TextStart({ url, onFail, ...preview }: TextStartProps) {
     const { data } = useTextStart({ url, onFail, source: preview.source })

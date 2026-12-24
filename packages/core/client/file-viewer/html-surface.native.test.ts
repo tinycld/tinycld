@@ -3,7 +3,8 @@ import { act, cleanup, render } from '@testing-library/react'
 import { HtmlSurface } from '@tinycld/core/client/file-viewer/HtmlSurface.native'
 import { canPrintHtml, printHtml } from '@tinycld/core/client/lib/print/print-html.native'
 import { useServersStore } from '@tinycld/core/client/lib/servers'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { Platform } from 'react-native'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { h } from '../../../../tests/element'
 
 interface WebViewProps {
@@ -89,6 +90,19 @@ it('takes its script from the new server when the user changes the server', () =
     act(() => useServersStore.setState({ active: 'https://other.test' }))
     expect(shown().source.html).toContain('src="https://other.test/html-surface.js"')
     expect(shown().source.html).not.toContain('app.test')
+})
+
+it('shows a sentence and no web view on Android', () => {
+    const ios = Platform.OS
+    onTestFinished(() => {
+        Platform.OS = ios
+    })
+    Platform.OS = 'android'
+    const { container } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    expect(container.textContent).toBe(
+        'This document cannot be shown on Android yet. Download it, or open it in a browser.'
+    )
+    expect(device.views).toEqual([])
 })
 
 it('has a new web view when the system ends the process of the old one', () => {
