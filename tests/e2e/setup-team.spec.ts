@@ -47,14 +47,16 @@ const openTeam = (page: Page, server: TestServer) =>
 async function holdInvite(page: Page, held: 'request' | 'answer') {
     const arrived = Promise.withResolvers<void>()
     const released = Promise.withResolvers<void>()
+    let count = 0
     await page.route('**/api/auth/admin/users', async route => {
         if (route.request().method() !== 'POST') return route.fallback()
+        count += 1
         const response = held === 'answer' ? await route.fetch() : undefined
         arrived.resolve()
         await released.promise
         await (response ? route.fulfill({ response }) : route.continue())
     })
-    return { arrived: arrived.promise, release: released.resolve }
+    return { arrived: arrived.promise, release: released.resolve, count: () => count }
 }
 
 /** The list of members in a second page of the same user, while the step stays open in the first one. */
@@ -130,6 +132,7 @@ test('a person who was deleted does not count, and the link of that person goes 
     await expect(people(page)).toHaveCount(2)
     await expect(goOn(page)).toBeEnabled()
     await expect(page.getByTestId('invite-link-panel')).toBeVisible()
+    await expect(spoken(page, `${user.name} is invited`)).toHaveCount(1)
 
     const beside = await openMembersBeside(page, server)
     await (await findMember(beside, user.email)).click()
@@ -141,6 +144,7 @@ test('a person who was deleted does not count, and the link of that person goes 
     await expect(people(page)).toHaveCount(1)
     await expect(goOn(page)).toBeDisabled()
     await expect(page.getByTestId('invite-link-panel')).toHaveCount(0)
+    await expect(spoken(page, `${user.name} is invited`)).toHaveCount(0)
     await skipSetupStep(page, TEAM)
     await expectSetupStep(page, WORKSPACE)
 })
@@ -154,16 +158,23 @@ test('Continue waits for the answer of an invite, and the user can type the next
     await openTeam(page, server)
     // Not `inviteFromSetup`, which waits for the end of the invite
     await page.getByTestId('invite-name').fill('Waits Person')
-    await page.getByTestId('invite-email').fill(newInvitedUser('Waits').email)
+    const first = newInvitedUser('Waits').email
+    await page.getByTestId('invite-email').fill(first)
     await send(page).press('Enter')
     await expect(people(page)).toHaveCount(2)
     await expect(goOn(page)).toBeDisabled()
     // A button that is disabled loses the focus of the keyboard
     await expect(send(page)).toBeFocused()
+    // A complete second person: only the invite that is on its way stops this press
+    await page.getByTestId('invite-email').fill(newInvitedUser('Second').email)
+    await send(page).press('Enter')
+    await page.getByTestId('invite-email').fill(first)
     await page.getByTestId('invite-name').fill('Next Person')
     await expect(spoken(page, 'Waits Person')).toHaveCount(0)
     invite.release()
     await expect(page.getByTestId('invite-link-url')).toBeVisible()
+    expect(invite.count()).toBe(1)
+    await expect(people(page)).toHaveCount(2)
     await expect(goOn(page)).toBeEnabled()
     await expect(spoken(page, 'Waits Person is invited')).toHaveCount(1)
     await expect(page.getByTestId('invite-email')).toHaveValue('')

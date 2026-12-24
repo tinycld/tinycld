@@ -114,7 +114,8 @@ export default function TeamStep({ next }: SetupStepProps) {
             >
                 <ButtonText>{form.isBusy ? 'Inviting…' : 'Invite'}</ButtonText>
             </ServerActionButton>
-            <Announcement {...announcement} />
+            {/* A screen reader can also find this text later, so it goes away with the link */}
+            <Announcement {...announcement} text={isGone ? '' : announcement.text} />
             <NewLink invite={isGone ? null : invite} />
             <SectionHeading text="People in this organization" />
             <People people={people} />
