@@ -7,11 +7,12 @@ import {
 import { MAX_VISIBLE_TABS } from '@tinycld/core/client/internal/components/workspace/MobileTabBar'
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
 import { ServersDrawerSection } from '@tinycld/core/client/internal/components/workspace/ServersDrawerSection'
+import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
 import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { appHref, packageReturnHref } from '@tinycld/core/client/lib/org-routes'
-import { type NavPackage, useSortedPackages } from '@tinycld/core/client/lib/packages'
+import type { NavPackage } from '@tinycld/core/client/lib/packages'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
@@ -115,7 +116,7 @@ interface OverflowProps {
 }
 
 function OverflowPackages({ onNavigate }: OverflowProps) {
-    const entries = useSortedPackages().slice(MAX_VISIBLE_TABS)
+    const entries = useOpenApps().slice(MAX_VISIBLE_TABS)
     if (entries.length === 0) return null
     const rows = entries.map(entry => (
         <PackageRow key={entry.package} entry={entry} onNavigate={onNavigate} />

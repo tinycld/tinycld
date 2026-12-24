@@ -1,0 +1,153 @@
+// @vitest-environment happy-dom
+// The page of the test has another origin than the test server:
+// @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
+import { act, cleanup } from '@testing-library/react'
+import {
+    useClosedPackages,
+    useOpenPackages,
+    usePackageGate,
+} from '@tinycld/core/client/internal/lib/closed-packages'
+import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
+import { useHiddenApps } from '@tinycld/core/client/internal/lib/use-hidden-apps'
+import { type Db, openDb } from '@tinycld/core/client/lib/data'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    afterAll,
+    afterEach,
+    beforeAll,
+    beforeEach,
+    expect,
+    onTestFinished,
+    test,
+    vi,
+} from 'vitest'
+
+vi.mock('ferrobase:packages', () => {
+    const entry = (name: string) => ({
+        name,
+        version: '1.0.0',
+        mount: `/${name}`,
+        nav: { label: name, icon: 'box', order: 1 },
+        settings: [],
+        help: [],
+    })
+    return {
+        packages: [{ ...entry('core'), mount: null, nav: null }, entry('shop'), entry('stock')],
+    }
+})
+
+let server: TestServer
+
+beforeAll(async () => {
+    server = await startCoreServer()
+})
+afterAll(() => server?.stop())
+
+let notices: ErrorNotice[]
+let stopNotices: () => void
+
+beforeEach(() => {
+    notices = []
+    stopNotices = onErrorNotice(notice => notices.push(notice))
+})
+afterEach(() => {
+    cleanup()
+    stopNotices()
+})
+
+const nameOf = (name: string) => name
+const NAMES = ['shop', 'stock']
+
+async function openApps(role: 'owner' | 'member') {
+    const { id, token } = await server.signIn({ role })
+    const auth = (() => token) as unknown as Parameters<typeof openDb>[0]['auth']
+    const db: Db = openDb({ url: server.url, auth }, id)
+    onTestFinished(() => db.close())
+    const write = vi.spyOn(db.connection, 'write')
+    const view = renderLiveHook(
+        () => ({
+            ...useHiddenApps(),
+            open: useOpenPackages(NAMES, nameOf),
+            closed: useClosedPackages(),
+            gate: usePackageGate('shop'),
+        }),
+        { db }
+    )
+    // Before the answer, no app shows and none is called turned off
+    expect(view.result.current).toMatchObject({ isReady: false, open: [], gate: 'loading' })
+    expect([...view.result.current.closed]).toEqual(NAMES)
+    await view.until(({ isReady }) => expect(isReady).toBe(true))
+    const operations = () => write.mock.calls.map(([ops]) => ops.map(({ op }) => op).join())
+    /** Waits for the answer to each write. */
+    const settled = () =>
+        act(() => Promise.allSettled(write.mock.results.map(({ value }) => value)))
+    return { ...view, operations, settled }
+}
+
+test('an owner hides an app for each user, and shows it again', async () => {
+    const owner = await openApps('owner')
+    const member = await openApps('member')
+    expect(member.result.current.open).toEqual(NAMES)
+
+    act(() => owner.result.current.setHidden('shop', true))
+    await member.until(({ gate }) => expect(gate).toBe('hidden'))
+    expect(member.result.current.open).toEqual(['stock'])
+    expect([...member.result.current.closed]).toEqual(['shop'])
+    expect(owner.result.current.open).toEqual(['stock'])
+
+    act(() => owner.result.current.setHidden('shop', false))
+    await member.until(({ gate }) => expect(gate).toBe('open'))
+    expect(member.result.current.open).toEqual(NAMES)
+    expect(owner.operations()).toEqual(['insert', 'delete'])
+})
+
+test('two owners hide the same app, and then show it, with no error', async () => {
+    const [first, second] = [await openApps('owner'), await openApps('owner')]
+    for (const isHidden of [true, false]) {
+        act(() => {
+            first.result.current.setHidden('shop', isHidden)
+            second.result.current.setHidden('shop', isHidden)
+        })
+        for (const { until, settled } of [first, second]) {
+            await until(({ gate }) => expect(gate).toBe(isHidden ? 'hidden' : 'open'))
+            await settled()
+        }
+        // The refused row goes, and the one of the other owner is there
+        for (const { until } of [first, second]) {
+            await until(({ gate }) => expect(gate).toBe(isHidden ? 'hidden' : 'open'))
+        }
+    }
+    for (const { operations } of [first, second]) {
+        expect(operations()).toEqual(['insert', 'delete'])
+    }
+    expect(notices).toEqual([])
+})
+
+test('fast changes end with the last one', async () => {
+    const owner = await openApps('owner')
+    const member = await openApps('member')
+    act(() => owner.result.current.setHidden('stock', true))
+    await owner.until(({ hidden }) => expect([...hidden]).toEqual(['stock']))
+    act(() => owner.result.current.setHidden('stock', false))
+    await owner.until(({ hidden }) => expect([...hidden]).toEqual([]))
+    act(() => owner.result.current.setHidden('stock', true))
+    await member.until(({ hidden }) => expect([...hidden]).toEqual(['stock']))
+    act(() => owner.result.current.setHidden('stock', false))
+    await member.until(({ hidden }) => expect([...hidden]).toEqual([]))
+    expect(notices).toEqual([])
+})
+
+test('a refusal takes the change back and tells the user', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => {
+        logged.mockRestore()
+        warned.mockRestore()
+    })
+    const member = await openApps('member')
+    act(() => member.result.current.setHidden('shop', true))
+    await member.settled()
+    await vi.waitFor(() => expect(notices).toHaveLength(1))
+    await member.until(({ gate }) => expect(gate).toBe('open'))
+})
