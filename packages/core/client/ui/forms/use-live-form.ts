@@ -20,7 +20,7 @@ import { useLiveDraft } from './use-live-draft'
 export type LiveValues<T> = { [K in keyof Required<T>]: T[K] }
 
 export interface LiveFormInput<T extends FieldValues>
-    extends Pick<FormErrorHandler, 'collection' | 'rootMessage'> {
+    extends Pick<FormErrorHandler, 'operation' | 'collection' | 'rootMessage'> {
     /** It gives the type that it takes, because the form shows the checked values. */
     schema: ZodType<T, T>
     /** Names the row, such as its id. With another name, the form drops all of the row before. */
@@ -67,7 +67,7 @@ function writtenOf(changes: unknown): FormValues | undefined {
  *     }
  */
 export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
-    const { schema, name, values, collection, rootMessage } = input
+    const { schema, name, values, operation = 'save form', collection, rootMessage } = input
     // Not the `values` prop: react-hook-form would keep a typed value that the row has too as a change for all time
     const form = useForm<T>({
         // The schema must not find null for a value that the row lacks, and must find the null of the user
@@ -87,7 +87,7 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
     })
     const { isDirty } = form.formState
     const isLoaded = () => Object.keys(live.draft().state.live).length > 0
-    const options = { operation: 'save form', collection, rootMessage }
+    const options = { operation, collection, rootMessage }
     const showError = handleMutationErrorsWithForm({
         ...options,
         setError: form.setError,

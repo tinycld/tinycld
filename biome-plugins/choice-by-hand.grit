@@ -10,14 +10,16 @@
 // out. `scripts/choice-rule.test.mjs` has the elements that it must know.
 //
 // It does not find a role from a variable, a role or an onPress in spread
-// props (only a choiceA11y call in the element), and an onClick.
+// props (only a direct {...choiceA11y(…)}, not one with a condition), and an
+// onClick.
 language js(jsx)
 
 or {
     JsxSelfClosingElement(name = $name, attributes = $attrs),
     JsxOpeningElement(name = $name, attributes = $attrs)
 } where {
-    // Lane 1b changes these files now. When it is done, remove its lines here.
+    // Lane 1b: these have the Space key, from pressOnSpace, but no arrow keys
+    // and no single Tab stop. Remove a line when its file uses the kit part.
     $filename <: not or {
         r".*/ui/form/ButtonGroup\.tsx",
         r".*/ui/form/MultiSelectInput\.tsx",

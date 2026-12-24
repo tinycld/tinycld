@@ -192,23 +192,20 @@ test('the keys choose the theme and the color', async ({ page, newMember }) => {
     await page.keyboard.press('End')
     await expect(theme('dark')).toBeChecked()
 
-    // A held key saves only the last choice
+    // A held key saves only the first and the last choice
     await expect.poll(() => saves.length).toBe(4)
-    await page.keyboard.down('ArrowUp')
-    await page.keyboard.down('ArrowUp')
-    await page.keyboard.down('ArrowUp')
-    await page.keyboard.down('ArrowUp')
-    await expect(theme('light')).toBeFocused()
-    await expect(theme('dark')).toBeChecked()
-    await page.keyboard.up('ArrowUp')
+    for (let step = 0; step < 5; step++) await page.keyboard.down('ArrowUp')
+    await expect(theme('system')).toBeFocused()
     await expect(theme('light')).toBeChecked()
-    await expect.poll(() => saves.length).toBe(5)
+    await page.keyboard.up('ArrowUp')
+    await expect(theme('system')).toBeChecked()
+    await expect.poll(() => saves.length).toBe(6)
 
     // Tab stops one time in each group, on the choice
     await page.keyboard.press('Tab')
     await expect(color('ocean-teal')).toBeFocused()
     await page.keyboard.press('Shift+Tab')
-    await expect(theme('light')).toBeFocused()
+    await expect(theme('system')).toBeFocused()
 })
 
 declare global {

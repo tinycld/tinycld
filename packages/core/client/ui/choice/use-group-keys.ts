@@ -5,7 +5,7 @@ import { Platform, type PressableProps, type ViewInstance } from 'react-native'
 
 type KeyDownEvent = Parameters<NonNullable<PressableProps['onKeyDown']>>[0]
 
-/** `choose`: the key moves the focus, and chooses when it comes up.`move`: it only moves the focus. */
+/** `choose`: the key moves the focus and chooses. `move`: it only moves the focus. */
 export type ArrowKeys = 'choose' | 'move'
 
 const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
@@ -27,6 +27,9 @@ function hasModifier({ nativeEvent }: KeyDownEvent): boolean {
         ('metaKey' in nativeEvent && nativeEvent.metaKey === true)
     )
 }
+
+const isRepeat = ({ nativeEvent }: KeyDownEvent) =>
+    'repeat' in nativeEvent && nativeEvent.repeat === true
 
 interface GroupKeys<T> {
     present: readonly T[]
@@ -65,8 +68,10 @@ export function useGroupKeys<T extends string>({
         const next = isOff ? undefined : goTo(key, enabled, option)
         if (next === undefined) return
         nodes.current.get(next)?.focus()
-        // Not at each step: a held key would save each option on the way
-        if (arrowKeys === 'choose') onKeyUp(key, () => choose(next))
+        if (arrowKeys === 'move') return
+        // A held key would save each option on the way. The first step does not wait: a screen reader can send no keyup.
+        if (isRepeat(event)) onKeyUp(key, () => choose(next))
+        else choose(next)
     }
 
     const tabIndexOf = (option: T): PressableProps['tabIndex'] => {

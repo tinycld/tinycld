@@ -15,7 +15,7 @@ export type { ArrowKeys }
 const FOCUS_RING = 'web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring'
 
 /** The props of a pressable that a choice sets itself. */
-export type OwnedProps =
+export type ChoiceOwnedProps =
     | 'accessibilityRole'
     | 'accessibilityState'
     | 'aria-checked'
@@ -30,7 +30,7 @@ type ChoiceState =
     // ARIA has no mixed switch
     | { kind: 'switch'; isChecked: boolean }
 
-export type PressableChoiceProps = Omit<PressableProps, OwnedProps> &
+export type PressableChoiceProps = Omit<PressableProps, ChoiceOwnedProps> &
     ChoiceState & {
         ref?: Ref<ViewInstance>
         isDisabled?: boolean

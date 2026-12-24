@@ -39,7 +39,14 @@ it('does nothing when the element went off', () => {
     expect(act).not.toHaveBeenCalled()
 })
 
-it('forgets a key that never came up, as when the window lost the focus', () => {
+it('does nothing after the window lost the focus', () => {
+    onKeyUp(' ', act)
+    window.dispatchEvent(new Event('blur'))
+    release(' ')
+    expect(act).not.toHaveBeenCalled()
+})
+
+it('forgets a key that never came up', () => {
     onKeyUp(' ', act)
     onKeyUp(' ', act)
     release(' ')

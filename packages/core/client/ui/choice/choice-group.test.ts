@@ -117,15 +117,22 @@ it('chooses when the user lets go of Space, and not the option that is chosen', 
     expect(onChoose.mock.calls).toEqual([['b']])
 })
 
-it('chooses one time at the end while the user holds an arrow key', () => {
+it('chooses at once with an arrow key, also when no keyup comes', () => {
     show({ arrowKeys: 'choose' })
     focus('a')
     hold('ArrowRight')
-    hold('ArrowRight', { repeat: true })
+    expect(onChoose.mock.calls).toEqual([['b']])
+})
+
+it('chooses only the first and the last option while the user holds an arrow key', () => {
+    show({ arrowKeys: 'choose' })
+    focus('a')
+    hold('ArrowRight')
+    for (let step = 0; step < 4; step++) hold('ArrowRight', { repeat: true })
     expect(focused()).toBe('c')
-    expect(onChoose).not.toHaveBeenCalled()
+    expect(onChoose.mock.calls).toEqual([['b']])
     letGo('ArrowRight')
-    expect(onChoose.mock.calls).toEqual([['c']])
+    expect(onChoose.mock.calls).toEqual([['b'], ['c']])
 })
 
 it('has one stop for Tab: the chosen option, or the one with the focus', () => {
