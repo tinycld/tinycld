@@ -159,11 +159,7 @@ jobs:
         working-directory: ws/tinycld
         run: cp pnpm-lock.core.yaml pnpm-lock.yaml && pnpm install --frozen-lockfile
 
-      # The type check of the proof needs the generated type files
-      - name: Write the type files
-        working-directory: ws/tinycld
-        run: ../ferrobase/ferrobase types --app .
-
+      # The step writes the type files that it needs
       - name: Prove the imports of the configs and the specs
         working-directory: ws/tinycld
         run: pnpm run check --ci-job import-proof-testing

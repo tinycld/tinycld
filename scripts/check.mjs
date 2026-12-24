@@ -186,6 +186,14 @@ function proveImports(mode, file) {
     return run(process.execPath, ['scripts/prove-imports.mjs', mode, file], { env })
 }
 
+// Vitest loads the source of the fixture packages here, and stops at one whose `tsconfig.json` extends a file that is not
+// there. The CI runs this step alone, in a new clone, so it writes the type files itself.
+function proveTestingImports() {
+    const written = types()
+    if (written.status === 'failed') return written
+    return proveImports('--testing', 'scripts/import-texts-testing.txt')
+}
+
 function isolation() {
     if (featureNames().length === 0) return skipped('no feature package in packages/')
     return run(process.execPath, ['scripts/core-isolation.mjs'])
@@ -257,10 +265,7 @@ export const steps = [
     ['terms of the packages', () => withFeatures(terms)],
     ['one copy of core', () => coreOutcome(sourcesOf(resolve(APP_DIR, outDirsOf(APP_DIR).maps)))],
     ['imports of the features', () => proveImports('--web', 'packages/core/exports')],
-    [
-        'imports of configs and specs',
-        () => proveImports('--testing', 'scripts/import-texts-testing.txt'),
-    ],
+    ['imports of configs and specs', proveTestingImports],
     ['playwright test --list', listSpecs],
     ['layout of core', () => run(process.execPath, ['scripts/core-layout.mjs'])],
     ['core isolation', isolation],

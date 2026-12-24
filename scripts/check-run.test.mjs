@@ -144,8 +144,8 @@ test('`check` is refused at its start while a dev server runs, and runs no step'
     assert.ok(!existsSync(join(app, LOCK_FILE)))
 })
 
-// The real `check.mjs`, on a copy of the scripts: `--package` asks for a package that is in packages/
-test('`check --package` is refused too while a dev server runs', t => {
+/** An empty app with a copy of the scripts, for a run of the real `check.mjs`. */
+function appWithScripts(t) {
     const app = tempApp(t)
     const own = join(import.meta.dirname, '..')
     cpSync(join(own, 'scripts'), join(app, 'scripts'), { recursive: true })
@@ -156,15 +156,32 @@ test('`check --package` is refused too while a dev server runs', t => {
     ]) {
         symlinkSync(join(own, from), to)
     }
+    return app
+}
+
+const checkIn = (app, ...args) =>
+    spawnSync(process.execPath, ['scripts/check.mjs', ...args], { cwd: app, encoding: 'utf8' })
+
+// In a new clone, no step ran before it. The app is empty, so the proof itself cannot pass
+test('the job of the configs and the specs writes the projects of the fixture packages itself', t => {
+    const app = appWithScripts(t)
+    const fixture = join(app, 'tests/fixtures/packages/fruit')
+    mkdirSync(fixture, { recursive: true })
+    writeFileSync(join(fixture, 'tsconfig.json'), '{ "extends": "./tsconfig.ferrobase.json" }')
+    const { stdout, stderr } = checkIn(app, '--ci-job', 'import-proof-testing')
+    assert.match(stdout, /^failed {2}imports of configs and specs$/m, stderr)
+    assert.ok(existsSync(join(fixture, 'tsconfig.ferrobase.json')), stdout)
+})
+
+// `--package` asks for a package that is in packages/
+test('`check --package` is refused too while a dev server runs', t => {
+    const app = appWithScripts(t)
     mkdirSync(join(app, 'packages/fruit'))
     writeFileSync(join(app, 'packages/fruit/manifest.ts'), '')
     mkdirSync(join(app, '.ferrobase'))
     writeFileSync(join(app, DEV_PID_FILE), `${process.pid}\n`)
 
-    const run = spawnSync(process.execPath, ['scripts/check.mjs', '--package', 'fruit'], {
-        cwd: app,
-        encoding: 'utf8',
-    })
+    const run = checkIn(app, '--package', 'fruit')
     assert.match(run.stderr, /a dev server runs/)
     assert.equal(run.stdout, '')
     assert.equal(run.status, 1)
