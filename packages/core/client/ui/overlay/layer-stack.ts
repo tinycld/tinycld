@@ -1,3 +1,4 @@
+import { isComposingKey } from '@tinycld/core/client/internal/lib/is-composing-key'
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { BackHandler, Platform } from 'react-native'
 
@@ -193,7 +194,7 @@ function now(): number {
  * phase.
  */
 function onKeyDown(event: KeyboardEvent) {
-    if (event.key !== 'Escape') return
+    if (event.key !== 'Escape' || isComposingKey(event)) return
     const top = stack[stack.length - 1]
     if (!top?.dismissOnEscape) return
     event.preventDefault()

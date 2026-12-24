@@ -35,20 +35,25 @@ export function useOrgBranding() {
     })
     const isError = isLoadingError || isCrashed
 
-    /** Saves only the values of `patch`, so a change of another manager stays. Use it as the function of a mutation. */
+    /**
+     * Saves only the values of `patch`, so a change of another manager stays. Use it as the function of a mutation. It
+     * also works when the screen is gone, for the end of an upload.
+     */
     const save = async (patch: BrandingRow): Promise<void> => {
         const isStored = rows.has(ORG_ROW_ID)
+        // The server gives no thumbnail of a new file before the row has it, and the screen would ask too early
+        const options = { optimistic: !patch.logo }
         try {
             await performMutations(function* () {
                 yield isStored
-                    ? rows.update(ORG_ROW_ID, draft => {
+                    ? rows.update(ORG_ROW_ID, options, draft => {
                           Object.assign(draft, patch)
                       })
-                    : rows.insert({ id: ORG_ROW_ID, ...patch })
+                    : rows.insert({ id: ORG_ROW_ID, ...patch }, options)
             })
         } catch (error) {
             if (isStored || !isTaken(error)) throw error
-            // Another manager made the row first. Not `rows.update`: it needs the row, which can still be on its way.
+            // Another manager made the row first, or no live query holds it. Not `rows.update`: it needs the row, which can still be on its way.
             await connection.write([
                 {
                     op: 'update',

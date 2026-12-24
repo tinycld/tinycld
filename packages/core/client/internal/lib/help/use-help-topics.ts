@@ -1,4 +1,4 @@
-import { findTopic, visibleGroups } from '@tinycld/core/client/internal/lib/help/topics'
+import { findTopic, labelOf, visibleGroups } from '@tinycld/core/client/internal/lib/help/topics'
 import { useHelpValues } from '@tinycld/core/client/internal/lib/help/use-help-values'
 import type { HelpGroup, HelpTopic, HelpTopicId } from '@tinycld/core/client/lib/help/types'
 import { usePackages } from '@tinycld/core/client/lib/packages'
@@ -16,6 +16,17 @@ export function useHelpGroups(): readonly HelpGroup[] {
         () => visibleGroups(packages, conditions, CLOSED_PACKAGES),
         [packages, conditions]
     )
+}
+
+/** Null for a package that is not installed, or that has no topic for this user. */
+export function useHelpGroup(name: string): HelpGroup | null {
+    return useHelpGroups().find(group => group.name === name) ?? null
+}
+
+/** The name of a package for the user. A package that is not installed keeps the name that is given. */
+export function usePackageLabel(name: string): string {
+    const entry = usePackages().find(item => item.name === name)
+    return entry ? labelOf(entry) : name
 }
 
 /** Null for no id, and for a topic that does not exist or that is hidden, for example from an old link. */

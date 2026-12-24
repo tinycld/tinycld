@@ -1,5 +1,5 @@
 import { IsFocusedContext } from '@react-navigation/native'
-import { isLandingStep } from '@tinycld/core/client/internal/lib/landing-step'
+import { isLandingStep, landingPathOf } from '@tinycld/core/client/internal/lib/landing-step'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useReadCommittedUrl, useUrl } from '@tinycld/core/client/lib/use-url'
 import { useIsAbandoned } from '@tinycld/core/client/ui/overlay/covered'
@@ -61,6 +61,8 @@ export function useCloseOnNavigate(
  *
  * A landing page that sends the user on (`useLandingRedirect`) is a step of the
  * app: the overlay stays open, and has the new path as its own from then on.
+ * For some milliseconds of that step, the container itself has only `/a`. An
+ * overlay that opens then has the end of the step as its own path.
  *
  * `onLeave` renders the overlay again, and only then the owner is asked. A path
  * that itself closes the overlay (the open state is in the path) has done it by
@@ -71,7 +73,7 @@ function PathWatcher({ onLeave }: { onLeave: () => void }) {
     const readCommittedUrl = useReadCommittedUrl()
     const openedAt = useRef<string | null>(null)
     useEffect(() => {
-        const path = readCommittedUrl()?.pathname ?? pathname
+        const path = landingPathOf(readCommittedUrl()?.pathname ?? pathname)
         const isOwn = openedAt.current === null || isLandingStep(openedAt.current, path)
         if (isOwn) openedAt.current = path
         else if (path !== openedAt.current) onLeave()

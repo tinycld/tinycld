@@ -45,6 +45,10 @@ export async function holdWrites(page: Page) {
         start: () => {
             isHolding = true
         },
+        /** The next writes go to the server again. */
+        stop: () => {
+            isHolding = false
+        },
         /** Waits until the page sent a write. */
         arrived,
         async refuse(refusal: string | Refusal) {

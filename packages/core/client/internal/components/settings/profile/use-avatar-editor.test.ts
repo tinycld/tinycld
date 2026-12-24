@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { usePhotoPick } from '@tinycld/core/client/internal/components/settings/picture/use-photo-pick'
 import { useAvatarMutations } from '@tinycld/core/client/internal/components/settings/profile/use-avatar-editor'
-import { usePhotoPick } from '@tinycld/core/client/internal/components/settings/profile/use-photo-pick'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import type { PreparedAvatarImage } from '@tinycld/core/client/lib/avatar-upload'
 import { currentDb, type Db, openDb } from '@tinycld/core/client/lib/data'
@@ -152,7 +152,7 @@ test('two uploads end when their screen is gone, and the row of the user with it
 
 const renderPick = () => {
     const onPhoto = vi.fn<(photo: PreparedAvatarImage) => void>()
-    const { result } = renderHook(() => usePhotoPick(onPhoto), { wrapper })
+    const { result } = renderHook(() => usePhotoPick('settings.avatar.pick', onPhoto), { wrapper })
     /** Starts a pick whose file is chosen, and gives what ends its reading. */
     const start = () => {
         const reading = Promise.withResolvers<PreparedAvatarImage | null>()
