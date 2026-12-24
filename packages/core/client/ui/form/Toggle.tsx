@@ -1,6 +1,9 @@
+import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { Switch } from '@tinycld/core/client/ui/switch'
+import { useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Text, View, type ViewProps } from 'react-native'
+import { FieldError } from './FieldError'
 import { useController } from './use-form'
 
 export type ToggleProps<T extends FieldValues = Record<string, unknown>> = {
@@ -12,6 +15,10 @@ export type ToggleProps<T extends FieldValues = Record<string, unknown>> = {
     hint?: string
     /** The caller renders the error itself (a form cell does), so the input only colours its border. */
     hideError?: boolean
+    /** With `hideError`: the id of the element with the error, for a screen reader. */
+    errorId?: string
+    /** The id of a note that the caller shows beside the error, for a screen reader. */
+    noteId?: string
     disabled?: boolean
     /** Called after the form value changes, so a caller can clear dependent fields in the change event itself. */
     onValueChange?: (value: boolean) => void
@@ -31,6 +38,8 @@ export function Toggle<T extends FieldValues = Record<string, unknown>>({
     hideLabel = false,
     hint,
     hideError = false,
+    errorId,
+    noteId,
     disabled = false,
     onValueChange,
     testID,
@@ -43,6 +52,7 @@ export function Toggle<T extends FieldValues = Record<string, unknown>>({
         fieldState: { error },
     } = useController({ name, control })
 
+    const ownErrorId = useId()
     const hasError = !!error
 
     return (
@@ -63,15 +73,18 @@ export function Toggle<T extends FieldValues = Record<string, unknown>>({
                     onFocus={onFocus}
                     onBlur={onBlur}
                     accessibilityLabel={label}
+                    isInvalid={hasError}
+                    {...invalidA11y(
+                        hasError,
+                        describedBy(hideError ? errorId : ownErrorId, noteId)
+                    )}
                     testID={testID ?? name}
                 />
             </View>
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
-            {hasError && !hideError ? (
-                <Text className="text-xs text-danger">{error.message}</Text>
-            ) : null}
+            <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )
 }

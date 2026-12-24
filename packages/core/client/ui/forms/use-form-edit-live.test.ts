@@ -11,6 +11,8 @@ import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import { hostDefSchema } from '@tinycld/core/shared/lib/forms/host'
 import type { ChecklistItem, TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import { ownErrorOf } from './own-error'
 import { useAutoPatch } from './use-auto-patch'
 import { type PatchResult, useEditFromChoices } from './use-form-edit'
 
@@ -27,6 +29,7 @@ const b7 = { ...b, qty: 7, amount: 42 }
 interface Live {
     lines?: TableRow[]
     name?: string
+    fields?: Record<string, unknown>
 }
 
 const start = (lines: TableRow[] | undefined = [a, b]) =>
@@ -157,6 +160,35 @@ describe('a dirty table and the rows of another client', () => {
         expect(errorAt(0)).toBe('Item is required')
         h.rerender({ lines: [c, a, b] })
         expect([errorAt(0), errorAt(1)]).toEqual([undefined, 'Item is required'])
+        h.rerender({ lines: [c, d, a, b] })
+        expect([errorAt(1), errorAt(2)]).toEqual([undefined, 'Item is required'])
+    })
+
+    it('an error of the whole table is checked again when the live rows change it', async () => {
+        const most = z.unknown().superRefine((values, ctx) => {
+            const { lines } = values as { lines: TableRow[] }
+            const total = lines.reduce((sum, row) => sum + Number(row.qty), 0)
+            if (total > 10)
+                ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Too many parts' })
+        })
+        const h = renderHook(
+            ({ lines = [] }: Live) =>
+                useEditFromChoices(orders, orderFormHost, record, ctx, {}, { lines }, {}, most),
+            { initialProps: { lines: [a, b] } as Live }
+        )
+        const { form } = h.result.current
+        // With a mounted cell, react-hook-form keeps the error of the table beside those of the cells
+        act(() => {
+            form.register('lines.0.qty')
+        })
+        set(h, 'lines.0.qty', 10)
+        expect(await act(() => h.result.current.patch())).toBeNull()
+        const tableError = () => ownErrorOf(form.getFieldState('lines').error)?.message
+        expect(tableError()).toBe('Too many parts')
+        await act(async () => h.rerender({ lines: [c, a, b] }))
+        expect(tableError()).toBe('Too many parts')
+        await act(async () => h.rerender({ lines: [{ ...c, qty: 0, amount: 0 }, a] }))
+        expect(tableError()).toBeUndefined()
     })
 
     it('rows that go back to "not loaded" change nothing', () => {
@@ -187,6 +219,75 @@ describe('a dirty table and the rows of another client', () => {
         h.rerender({ id: 'w2', name: 'Other' })
         expect(h.result.current.form.getValues('name')).toBe('Other')
         expect(h.result.current.form.getFieldState('name').isDirty).toBe(false)
+    })
+})
+
+describe('a wrong number that a rule hides', () => {
+    const count = { key: 'count', kind: 'number', page: 'main', label: 'Count' }
+    const double = {
+        key: 'double',
+        kind: 'computed',
+        page: 'main',
+        label: 'Double',
+        expression: { mul: [{ var: 'count' }, 2] },
+    }
+    const counted = {
+        id: 'o1',
+        definition: definitionSchema.parse({
+            ...orderDefinition,
+            fields: [...orderDefinition.fields, count, double],
+            rules: [
+                {
+                    key: 'r1',
+                    when: [{ field: 'name', op: 'eq', value: 'Hide' }],
+                    actions: [{ action: 'hide', field: 'count' }],
+                },
+            ],
+        }),
+    }
+    const startCount = () =>
+        renderHook(
+            (live: Live) =>
+                useEditFromChoices(
+                    { forms: [counted], defaultForm: counted, isReady: true },
+                    orderFormHost,
+                    { ...record, name: live.name, fields: live.fields },
+                    ctx,
+                    {},
+                    { lines: [a, b] }
+                ),
+            { initialProps: { name: 'N', fields: { count: 2, double: 4 } } as Live }
+        )
+
+    it('is not sent and stays an edit when another client changes the field', async () => {
+        const h = startCount()
+        set(h, 'count', '1.2,5')
+        set(h, 'name', 'Hide')
+        h.rerender({ name: 'N', fields: { count: 5, double: 10 } })
+        expect(notesOf(h, 'count')?.theirs).toEqual({ value: 5 })
+        const result = await patch(h)
+        expect(result).toMatchObject({ columns: { name: 'Hide' }, fields: {} })
+        expect(result.written).toEqual({ name: 'Hide' })
+
+        // The answer is for the name only: the number is still an edit, with the note
+        act(() => h.result.current.markSaved(result.written))
+        h.rerender({ name: 'Hide', fields: { count: 6, double: 12 } })
+        expect(h.result.current.form.getValues('count')).toBe('1.2,5')
+        expect(isDirty(h, 'count')).toBe(true)
+        expect(notesOf(h, 'count')?.theirs).toEqual({ value: 6 })
+        set(h, 'name', 'Show')
+        expect(await act(() => h.result.current.patch())).toBeNull()
+        expect(h.result.current.form.getFieldState('count').error?.message).toBe('Enter a number')
+    })
+
+    it('a total reads the saved number, also before the live record has it', async () => {
+        const h = startCount()
+        set(h, 'count', 3)
+        const first = await patch(h)
+        act(() => h.result.current.markSaved(first.written))
+        set(h, 'count', '1.2,5')
+        set(h, 'name', 'Hide')
+        expect((await patch(h)).fields).toEqual({ count: 3, double: 6 })
     })
 })
 

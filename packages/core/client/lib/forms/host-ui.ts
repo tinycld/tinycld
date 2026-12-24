@@ -61,6 +61,14 @@ export interface BuiltinFieldProps {
     fragment?: string
     /** Only when the component draws a table cell: `value` and `onChange` are then the cell's. */
     table?: TableCellContext
+    /**
+     * The value has an error. The form shows its text under the component, in the element with the id `errorId`. Put
+     * both on the input: `{...invalidA11y(isInvalid ?? false, errorId)}`. `errorId` is absent where the form shows no
+     * error: for a pinned row, and for a built-in with `chrome: 'bare'` on a record. It can hold two ids, with a space
+     * between them, when a note shows too: use it only for the input.
+     */
+    isInvalid?: boolean
+    errorId?: string
 }
 
 export interface FormHostUi {

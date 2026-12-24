@@ -1,0 +1,15 @@
+import { expect, test } from 'vitest'
+import { describedBy, groupA11y, invalidA11y } from './a11y-state'
+
+test('an input with an error and a note names both texts', () => {
+    expect(invalidA11y(true, describedBy('error', 'note'))).toEqual({
+        'aria-invalid': true,
+        'aria-describedby': 'error note',
+    })
+    expect(invalidA11y(true, describedBy('error', undefined))['aria-describedby']).toBe('error')
+})
+
+test('with no text there is no empty id', () => {
+    expect(describedBy(undefined, undefined)).toBeUndefined()
+    expect(groupA11y('Lines', describedBy(undefined))).not.toHaveProperty('aria-invalid')
+})

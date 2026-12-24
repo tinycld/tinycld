@@ -1,5 +1,6 @@
 import { useFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
+import { describedBy, groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import type {
     BuiltinFieldProps,
     FieldMode,
@@ -19,6 +20,7 @@ import {
     Toggle,
     useController,
 } from '@tinycld/core/client/ui/form'
+import { FieldError } from '@tinycld/core/client/ui/form/FieldError'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type { FieldNotes } from '@tinycld/core/shared/internal/lib/forms/live-draft'
@@ -27,7 +29,7 @@ import type { HostInsertShortcuts, HostRowKind } from '@tinycld/core/shared/lib/
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { EllipsisVertical, Plus } from 'lucide-react-native'
-import { type ComponentType, type ReactNode, useState } from 'react'
+import { type ComponentType, type ReactNode, useId, useState } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'
 import { type HostInstance, Platform, Pressable, Text, View, type ViewStyle } from 'react-native'
 import { LiveNoteText } from '../LiveNote'
@@ -70,6 +72,8 @@ export interface TableFieldProps {
     /** The host's own keys for the insert actions, shown on the row menu only. */
     insertShortcuts?: HostInsertShortcuts
     testID: string
+    /** The id of the error text of the table itself, while there is one. A cell has its own error. */
+    errorId?: string
 }
 
 /** What every part of one table shares. */
@@ -91,6 +95,8 @@ interface TableBase {
     slots: readonly HostTableColumn[]
     /** What another person did to the lines that the user changed. */
     notes: FieldNotes | undefined
+    /** Prefix of the element id of every note. `ids` is not enough: two forms on a page can have the same table. */
+    noteIds: string
 }
 
 interface CellProps {
@@ -159,12 +165,20 @@ function gridSlots(base: TableBase, row: TableRow): GridSlot[] {
     return [...slots, ...rest]
 }
 
-/** Under a cell that the user and another person changed: the other value. */
-function CellNote({ base, row, column }: Pick<CellProps, 'base' | 'row' | 'column'>) {
+type CellPlace = Pick<CellProps, 'base' | 'row' | 'column'>
+
+function noteTextOf({ base, row, column }: CellPlace) {
     const cells = base.notes?.cells[row.id]
-    if (!cells || !(column.key in cells)) return null
-    const message = cellNoteText(column, row[column.key], cells[column.key])
-    return <LiveNoteText message={message} testID={`${base.ids}-note-${row.id}-${column.key}`} />
+    if (!cells || !(column.key in cells)) return undefined
+    return cellNoteText(column, row[column.key], cells[column.key])
+}
+
+const noteIdOf = ({ base, row, column }: CellPlace) => `${base.noteIds}-${row.id}-${column.key}`
+
+/** Under a cell that the user and another person changed: the other value. */
+function CellNote(props: CellPlace) {
+    const testID = `${props.base.ids}-note-${props.row.id}-${props.column.key}`
+    return <LiveNoteText message={noteTextOf(props)} id={noteIdOf(props)} testID={testID} />
 }
 
 /** Under a row: another person removed it, or changed a cell that the row does not draw. */
@@ -185,17 +199,13 @@ const spanSlotOf = (column: HostTableColumn): GridSlot => ({
 const spanSlots = (base: TableBase, row: TableRow): GridSlot[] =>
     rowColumns(base, row).map(spanSlotOf)
 
-function CellError({ message }: { message?: string }) {
-    if (!message) return null
-    return <Text className="text-xs text-danger mt-1">{message}</Text>
-}
-
 function DateCell({
     control,
     name,
     disabled,
     testID,
     label,
+    noteId,
     onFocus,
     onBlur,
     inputRef,
@@ -205,11 +215,13 @@ function DateCell({
     disabled: boolean
     testID: string
     label: string
+    noteId?: string
     onFocus: () => void
     onBlur: () => void
     inputRef?: (el: HostInstance | null) => void
 }) {
     const { field, fieldState } = useController({ control, name })
+    const errorId = useId()
     const value = typeof field.value === 'string' ? field.value : null
     return (
         <View>
@@ -223,8 +235,10 @@ function DateCell({
                 inputRef={inputRef}
                 testID={testID}
                 accessibilityLabel={label}
+                isInvalid={fieldState.invalid}
+                errorId={describedBy(errorId, noteId)}
             />
-            <CellError message={fieldState.error?.message} />
+            <FieldError message={fieldState.error?.message} id={errorId} className="mt-1" />
         </View>
     )
 }
@@ -258,12 +272,18 @@ function hostCellOf(base: TableBase, column: HostTableColumn) {
 function HostCell({
     Component,
     label,
+    noteId,
     base,
     table,
     column,
     row,
     index,
-}: CellProps & { Component: ComponentType<BuiltinFieldProps>; label: string }) {
+}: CellProps & {
+    Component: ComponentType<BuiltinFieldProps>
+    label: string
+    noteId?: string
+}) {
+    const errorId = useId()
     const rowKind = base.rowKinds && typeof row.kind === 'string' ? row.kind : null
     const context: TableCellContext = {
         columnKey: column.key,
@@ -294,8 +314,10 @@ function HostCell({
                         mode={base.mode}
                         disabled={!base.isEditable}
                         table={context}
+                        isInvalid={fieldState.invalid}
+                        errorId={describedBy(errorId, noteId)}
                     />
-                    <CellError message={fieldState.error?.message} />
+                    <FieldError message={fieldState.error?.message} id={errorId} className="mt-1" />
                 </View>
             )}
         />
@@ -315,7 +337,8 @@ function CellInput(props: CellProps) {
     const onFocus = () => table.onCellFocus(row.id, column.key)
     const onBlur = () => table.onCellBlur(row.id, column.key)
     const Host = hostCellOf(base, column)
-    if (Host) return <HostCell {...props} Component={Host} label={label} />
+    const noteId = noteTextOf(props) ? noteIdOf(props) : undefined
+    if (Host) return <HostCell {...props} Component={Host} label={label} noteId={noteId} />
     const takesText = column.kind === 'text' || column.kind === 'number' || column.kind === 'date'
     const inputRef = takesText ? table.textRefFor(cellKey(row.id, column.key)) : undefined
     switch (column.kind) {
@@ -324,6 +347,7 @@ function CellInput(props: CellProps) {
                 <TextInput
                     control={base.control}
                     name={name}
+                    noteId={noteId}
                     editable={!disabled}
                     inputRef={inputRef}
                     onFocus={onFocus}
@@ -338,6 +362,7 @@ function CellInput(props: CellProps) {
                 <NumberInput
                     control={base.control}
                     name={name}
+                    noteId={noteId}
                     min={column.min}
                     max={column.max}
                     allowDecimal
@@ -357,6 +382,7 @@ function CellInput(props: CellProps) {
                     <Toggle
                         control={base.control}
                         name={name}
+                        noteId={noteId}
                         label={label}
                         hideLabel
                         disabled={disabled}
@@ -371,6 +397,7 @@ function CellInput(props: CellProps) {
                 <DateCell
                     control={base.control}
                     name={name}
+                    noteId={noteId}
                     disabled={disabled}
                     onFocus={onFocus}
                     onBlur={onBlur}
@@ -384,6 +411,7 @@ function CellInput(props: CellProps) {
                 <ButtonGroup
                     control={base.control}
                     name={name}
+                    noteId={noteId}
                     label={label}
                     hideLabel
                     options={column.options}
@@ -969,12 +997,13 @@ export function TableField(props: TableFieldProps) {
         insertShortcuts: props.insertShortcuts,
         slots: slotsOf(columns, rowKinds),
         notes: useFieldNotes(props.control, name),
+        noteIds: `${useId()}-note`,
     }
     // 0 means not measured yet: lay out wide, as FieldCell does.
     const isNarrow = props.containerWidth > 0 && props.containerWidth < NARROW_BELOW
     if (table.isPending) return <PendingRows testID={`${base.ids}-pending`} />
     return (
-        <View testID={props.testID} accessibilityLabel={props.label}>
+        <View testID={props.testID} {...groupA11y(props.label, props.errorId)}>
             <GridHeader base={base} isVisible={!isNarrow} />
             <Rows base={base} table={table} isNarrow={isNarrow} />
             <EmptyRows isVisible={table.rows.length === 0} testID={`${base.ids}-empty`} />

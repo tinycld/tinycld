@@ -24,6 +24,7 @@ import {
     splitValues,
     type TableRow,
     tableColumnsOf,
+    withoutHiddenWrongNumbers,
 } from '@tinycld/core/shared/lib/forms/values'
 import type { ZodTypeAny } from 'zod'
 import { withoutComputedColumns } from './client-columns'
@@ -32,6 +33,7 @@ import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
 import { copyValues, useLiveDraft } from './use-live-draft'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
+import { useTableErrors } from './use-table-errors'
 
 /**
  * Edit mode: values come from the record; each `patch()` returns the keys
@@ -155,6 +157,7 @@ export function useEditFromChoices(
         defaultValues: copyValues(values),
         mode: 'onBlur',
     })
+    useTableErrors(form, definition, host)
     const complete = (given: FormValues) =>
         definition ? completeTables(definition, host, given) : given
     const live = useLiveDraft({
@@ -176,19 +179,17 @@ export function useEditFromChoices(
         const typed = copyValues(form.getValues())
         const draft = completeTables(definition, host, typed)
         const known = live.expected()
-        const current = prepareValues(definition, host, draft)
-        schemaRef.current = buildSchema(
-            definition,
-            host,
-            evaluate(definition, current, context),
-            schemas,
-            recordSchema
-        )
+        const state = evaluate(definition, prepareValues(definition, host, draft), context)
+        const sent = withoutHiddenWrongNumbers(definition, host, state, draft, known)
+        // For a field that is not sent, a total reads the value that the server has. The live value can lack an answered save
+        const current = prepareValues(definition, host, { ...known, ...sent })
+        schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
         const computedKeys = computedKeysOf(definition, host)
-        // Compared here and not read from react-hook-form, which knows nothing of a save on its way
-        const dirtyKeys = definition.fields
-            .map(f => f.key)
-            .filter(key => !computedKeys.includes(key) && !sameValue(draft[key], known[key]))
+        // Compared here and not read from react-hook-form, which knows nothing of a save on its way. A field that is
+        // not sent stays dirty: when the rule shows it again, the user gets its error
+        const isToSend = (key: string) =>
+            key in sent && !computedKeys.includes(key) && !sameValue(draft[key], known[key])
+        const dirtyKeys = definition.fields.map(f => f.key).filter(isToSend)
         // Only the dirty keys are validated: a field an admin tightened later must not
         // block an unrelated edit.
         const ok = await form.trigger(dirtyKeys)

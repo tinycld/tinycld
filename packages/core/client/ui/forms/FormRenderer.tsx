@@ -1,16 +1,21 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { useFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
+import { describedBy } from '@tinycld/core/client/lib/a11y-state'
 import type { CollabDoc, FieldMode, FormHostUi } from '@tinycld/core/client/lib/forms/host-ui'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { FormErrorSummary } from '@tinycld/core/client/ui/form'
 import type { FormDefinition, FormField, FormPage } from '@tinycld/core/shared/lib/forms/definition'
 import type { EvalContext, FormState, FormValues } from '@tinycld/core/shared/lib/forms/logic'
-import type { HostSchemas } from '@tinycld/core/shared/lib/forms/values'
-import { type MutableRefObject, type ReactElement, type ReactNode, useRef, useState } from 'react'
+import { type HostSchemas, tableColumnsOf } from '@tinycld/core/shared/lib/forms/values'
 import {
-    type FieldErrors,
-    type UseFormReturn,
-    useFormState as useRhfFormState,
-} from 'react-hook-form'
+    type MutableRefObject,
+    type ReactElement,
+    type ReactNode,
+    useId,
+    useRef,
+    useState,
+} from 'react'
+import { type UseFormReturn, useFormState as useRhfFormState } from 'react-hook-form'
 import { type LayoutChangeEvent, ScrollView, Text, View } from 'react-native'
 import { FieldCell } from './FieldCell'
 import {
@@ -23,6 +28,7 @@ import {
 } from './FieldInput'
 import { FormLayout } from './FormLayout'
 import { FieldNote } from './LiveNote'
+import { ownErrorOf } from './own-error'
 import { type SubmitSummaryKind, submitSummary } from './submit-summary'
 import { useContainerWidth } from './use-container-width'
 import { useFormState } from './use-form-state'
@@ -95,9 +101,11 @@ export interface FormRendererProps {
     schemaRef?: MutableRefObject<FormSchema>
     /**
      * `all` (default): the error summary lists every error after a submit.
-     * `root`: it lists only the no-field (server) error, whenever one exists,
-     * for a host that shows field errors inline only and saves edits without a
-     * submit. See submitSummary.
+     * `root`: it lists only what no cell shows (the no-field error, and an
+     * error of a hidden field that blocks the save), whenever one exists, for a
+     * host that shows field errors inline only and saves edits without a
+     * submit. A host that edits must use it: a hidden table with a wrong cell
+     * stops the save, and on an edit only `root` shows that. See submitSummary.
      */
     summary?: SubmitSummaryKind
     /** Create mode with no session (a public form): file fields hold picked files until submit. */
@@ -140,31 +148,26 @@ function visibleFieldsOf(
     )
 }
 
-/**
- * A field's own error. A table field's error is filed at `errors[key].root`
- * when the resolve covered a mounted row-cell name (a submit; the resolver
- * nests it under the array), else at `errors[key]`; row-cell errors stay in
- * their cells.
- */
-function fieldErrorText(errors: FieldErrors<FormValues>, key: string): string | undefined {
-    const entry = errors[key]
-    const message = entry?.message ?? entry?.root?.message
-    return typeof message === 'string' ? message : undefined
-}
-
 function Cell(props: CellProps) {
     const { field, state, containerWidth, host, ui, form, mode, recordId, collab, design } = props
     const hideLabel = rendersOwnLabel(host, field, ui, mode)
+    const isBare = rendersBare(host, field, ui, mode)
     const onCellMeasure = design?.onCellMeasure
     const fieldState = state.fields[field.key]
     const { errors } = useRhfFormState({ control: form.control, name: field.key })
-    const error = design?.errors?.[field.key] ?? fieldErrorText(errors, field.key)
+    const error = design?.errors?.[field.key] ?? ownErrorOf(errors[field.key])?.message
+    // An id is for the whole page, and two forms on it can have a field with the same key
+    const cellId = useId()
+    const errorId = `${cellId}-error`
+    const noteId = `${cellId}-note`
+    const shownNoteId = useFieldNotes(form.control, field.key) ? noteId : undefined
     const note = (
         <FieldNote
             control={form.control}
             fieldKey={field.key}
             kind={drawnKind(host, field, ui)}
             options={fieldState?.options ?? (field.kind === 'select' ? field.options : undefined)}
+            id={noteId}
         />
     )
     return (
@@ -174,6 +177,7 @@ function Cell(props: CellProps) {
             description={field.description}
             required={fieldState?.required ?? false}
             error={error}
+            errorId={errorId}
             note={note}
             width={field.width}
             narrowWidth={field.narrowWidth}
@@ -181,7 +185,7 @@ function Cell(props: CellProps) {
             handle={design?.renderHandle?.(field.key)}
             isSelected={design?.selectedKey === field.key}
             hideLabel={hideLabel}
-            isBare={rendersBare(host, field, ui, mode)}
+            isBare={isBare}
             badge={design?.badges?.[field.key]}
             dropIndicator={dropSideFor(design, field.key)}
             isDragging={design?.draggingKey === field.key}
@@ -203,6 +207,7 @@ function Cell(props: CellProps) {
                 containerWidth={containerWidth}
                 computed={props.computed}
                 pendingFiles={props.pendingFiles}
+                errorId={isBare || !error ? undefined : describedBy(errorId, shownNoteId)}
             />
         </FieldCell>
     )
@@ -284,18 +289,25 @@ function DesignPage({ page, isTitleVisible, ...props }: PageProps & { isTitleVis
 }
 
 function SubmitErrors({
+    host,
     form,
+    definition,
+    state,
     summary = 'all',
     attempted = false,
-}: {
-    form: UseFormReturn<FormValues>
-    summary?: SubmitSummaryKind
+}: BodyProps & {
     /** A wizard Next that failed counts as an attempt, before any submit. */
     attempted?: boolean
 }) {
     // A subscription of its own: the compiler keeps this element while its props stay, and `form` stays for its life
     const { errors, isSubmitted } = useRhfFormState({ control: form.control })
-    const shown = submitSummary({ errors, isSubmitted, attempted }, summary)
+    const hidden = definition.fields.filter(f => !state.fields[f.key]?.visible)
+    const hiddenKeys = hidden.map(f => f.key)
+    const hiddenTables = hidden.filter(f => tableColumnsOf(host, f)).map(f => f.key)
+    const shown = submitSummary(
+        { errors, isSubmitted, attempted, hiddenKeys, hiddenTables },
+        summary
+    )
     // The messages name the field by its label already ("Name is required"), so the key is noise.
     return (
         <FormErrorSummary
@@ -312,7 +324,7 @@ function DesignSections(props: BodyProps) {
     const pages = props.definition.pages
     return (
         <>
-            <SubmitErrors form={props.form} summary={props.summary} />
+            <SubmitErrors {...props} />
             {pages.map(page => (
                 <DesignPage
                     key={page.key}
@@ -422,13 +434,13 @@ function pageRowElement(
  * entry, which would shift the indexes.
  */
 function sectionRows(props: BodyProps): { rows: ReactElement[]; pinnedIndexes: number[] } {
-    const { definition, state, form } = props
+    const { definition, state } = props
     const pages = definition.pages.filter(p => state.pages[p.key]?.visible)
     // Measured inside the row padding: the width the cells see is the content width.
     const rows: ReactElement[] = [
         <Row key="errors" className={props.scroll?.rowClassName}>
             <View onLayout={props.onContainerLayout}>
-                <SubmitErrors form={form} summary={props.summary} />
+                <SubmitErrors {...props} />
             </View>
         </Row>,
     ]
@@ -525,7 +537,7 @@ function Wizard(props: BodyProps) {
     return (
         <View>
             <WizardSteps pages={w.pages} index={w.index} />
-            <SubmitErrors form={props.form} summary={props.summary} attempted={w.attemptedNext} />
+            <SubmitErrors {...props} attempted={w.attemptedNext} />
             <PageFields {...props} page={w.page} onSubmitEditing={w.next} />
             <WizardFooter
                 isFirst={w.index === 0}
@@ -569,7 +581,8 @@ export function FormRenderer(props: FormRendererProps) {
         context,
         isEditable ? form.setValue : undefined,
         props.ui?.schemas ?? NO_SCHEMAS,
-        props.ui?.recordSchema
+        props.ui?.recordSchema,
+        Boolean(recordId)
     )
     // The resolver reads this ref, so required-if rules validate against the live state.
     if (schemaRef) schemaRef.current = schema

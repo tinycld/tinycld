@@ -6,11 +6,19 @@ import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import { Text } from 'react-native'
 import { fieldNoteText } from './live-note-text'
 
+interface LiveNoteTextProps {
+    message?: string
+    /** For `aria-describedby` of the input, when that has an error too. */
+    id?: string
+    testID: string
+}
+
 /** What another person did to a value that the user changed too. It is no error: a save is possible. */
-export function LiveNoteText({ message, testID }: { message?: string; testID: string }) {
+export function LiveNoteText({ message, id, testID }: LiveNoteTextProps) {
     if (!message) return null
     return (
         <Text
+            nativeID={id}
             className="text-xs text-warning-soft-foreground mt-1"
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
@@ -27,6 +35,7 @@ interface FieldNoteProps {
     /** The kind of the control that core draws; `custom` for a component of the host. */
     kind: string
     options?: readonly SelectOption[]
+    id: string
 }
 
 function WatchedNote({
@@ -34,11 +43,12 @@ function WatchedNote({
     fieldKey,
     kind,
     options,
+    id,
     notes,
 }: FieldNoteProps & { notes: FieldNotes }) {
     const mine = useWatch({ control, name: fieldKey })
     const message = fieldNoteText(kind, notes, mine, options)
-    return <LiveNoteText message={message} testID={`form-field-${fieldKey}-note`} />
+    return <LiveNoteText message={message} id={id} testID={`form-field-${fieldKey}-note`} />
 }
 
 /** The note under a field. It watches the value only while there is one, so that typing draws nothing more. */

@@ -1,5 +1,5 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
-import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
+import { choiceA11y, groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import type {
     BuiltinFieldProps,
     CollabDoc,
@@ -56,6 +56,8 @@ export interface FieldInputProps {
     computed?: FormValues
     /** Create mode on a page with no session: hold picked files until submit. */
     pendingFiles?: boolean
+    /** The id of the error text of the cell, for a screen reader. Only while the cell shows an error. */
+    errorId?: string
 }
 
 type KindProps = FieldKindProps
@@ -68,13 +70,15 @@ function Uncontrolled<T>({
 }: {
     name: string
     control: Control<FormValues>
-    render: (value: T, onChange: (v: T) => void) => ReactElement
+    render: (value: T, onChange: (v: T) => void, isInvalid: boolean) => ReactElement
 }) {
     return (
         <Controller
             control={control}
             name={name}
-            render={({ field }) => render(field.value as T, field.onChange)}
+            render={({ field, fieldState }) =>
+                render(field.value as T, field.onChange, fieldState.invalid)
+            }
         />
     )
 }
@@ -112,6 +116,7 @@ function CheckboxRows({
     disabled,
     testID,
     label,
+    errorId,
 }: {
     options: SelectOption[]
     selected: string[]
@@ -119,9 +124,10 @@ function CheckboxRows({
     disabled: boolean
     testID: string
     label: string
+    errorId?: string
 }) {
     return (
-        <View testID={testID} accessibilityLabel={label}>
+        <View testID={testID} {...groupA11y(label, errorId)}>
             {options.map(o => (
                 <CheckboxRow
                     key={o.value}
@@ -142,6 +148,7 @@ function CheckboxGroup({
     disabled,
     testID,
     label,
+    errorId,
 }: {
     name: string
     control: Control<FormValues>
@@ -149,6 +156,7 @@ function CheckboxGroup({
     disabled: boolean
     testID: string
     label: string
+    errorId?: string
 }) {
     return (
         <Uncontrolled<string[] | null>
@@ -168,6 +176,7 @@ function CheckboxGroup({
                         disabled={disabled}
                         testID={testID}
                         label={label}
+                        errorId={errorId}
                     />
                 )
             }}
@@ -175,13 +184,14 @@ function CheckboxGroup({
     )
 }
 
-function NumberKind({ field, control, resolved, disabled, testID, label }: KindProps) {
+function NumberKind({ field, control, resolved, disabled, testID, label, errorId }: KindProps) {
     const { custom } = resolved
     const num = custom?.kind === 'number' ? custom : undefined
     return (
         <NumberInput
             control={control}
             hideError
+            errorId={errorId}
             name={field.key}
             min={num?.min}
             max={num?.max}
@@ -284,6 +294,7 @@ function SelectKind({
     testID,
     label,
     mode,
+    errorId,
 }: KindProps) {
     const sel = resolved.custom?.kind === 'select' ? resolved.custom : undefined
     const opts = options ?? sel?.options ?? []
@@ -308,6 +319,7 @@ function SelectKind({
                 disabled={disabled}
                 testID={testID}
                 label={label}
+                errorId={errorId}
             />
         )
     }
@@ -316,6 +328,7 @@ function SelectKind({
             <RadioInput
                 control={control}
                 hideError
+                errorId={errorId}
                 name={field.key}
                 label={label}
                 options={opts}
@@ -329,6 +342,7 @@ function SelectKind({
         <SelectInput
             control={control}
             hideError
+            errorId={errorId}
             name={field.key}
             label={label}
             options={opts}
@@ -339,13 +353,13 @@ function SelectKind({
     )
 }
 
-function DateKind({ field, control, resolved, disabled, testID, label }: KindProps) {
+function DateKind({ field, control, resolved, disabled, testID, label, errorId }: KindProps) {
     const withTime = resolved.custom?.kind === 'date' && resolved.custom.time
     return (
         <Uncontrolled<string | null>
             name={field.key}
             control={control}
-            render={(v, set) => (
+            render={(v, set, isInvalid) => (
                 <DateField
                     value={v}
                     onChange={set}
@@ -353,13 +367,15 @@ function DateKind({ field, control, resolved, disabled, testID, label }: KindPro
                     disabled={disabled}
                     testID={testID}
                     accessibilityLabel={label}
+                    isInvalid={isInvalid}
+                    errorId={errorId}
                 />
             )}
         />
     )
 }
 
-function ChecklistKind({ field, control, disabled, testID, label }: KindProps) {
+function ChecklistKind({ field, control, disabled, testID, label, errorId }: KindProps) {
     return (
         <Uncontrolled<ChecklistItem[] | null>
             name={field.key}
@@ -371,6 +387,7 @@ function ChecklistKind({ field, control, disabled, testID, label }: KindProps) {
                     disabled={disabled}
                     testID={testID}
                     accessibilityLabel={label}
+                    errorId={errorId}
                 />
             )}
         />
@@ -406,7 +423,7 @@ function HostMount({
         <Uncontrolled<unknown>
             name={field.key}
             control={control}
-            render={(value, onChange) => (
+            render={(value, onChange, isInvalid) => (
                 <Component
                     fieldKey={field.key}
                     label={field.label}
@@ -417,6 +434,8 @@ function HostMount({
                     disabled={disabled}
                     collab={collab}
                     fragment={fragment}
+                    isInvalid={isInvalid}
+                    errorId={props.errorId}
                 />
             )}
         />
@@ -575,6 +594,7 @@ function TableKind(props: KindProps) {
             rowShortcuts={resolved.builtin?.rowShortcuts ?? false}
             insertShortcuts={resolved.builtin?.insertShortcuts}
             testID={testID}
+            errorId={props.errorId}
         />
     )
 }
@@ -616,13 +636,14 @@ function RegisteredKind({ kind, ...props }: KindProps & { kind: CustomKind }) {
 const autofillOf = (key: string) => (key === 'name' || key === 'email' ? key : undefined)
 
 function KindInput(props: KindProps) {
-    const { field, control, resolved, disabled, testID, label } = props
+    const { field, control, resolved, disabled, testID, label, errorId } = props
     switch (resolved.kind) {
         case 'text':
             return (
                 <TextInput
                     control={control}
                     hideError
+                    errorId={errorId}
                     name={field.key}
                     placeholder={field.placeholder}
                     editable={!disabled}
@@ -638,6 +659,7 @@ function KindInput(props: KindProps) {
                 <TextAreaInput
                     control={control}
                     hideError
+                    errorId={errorId}
                     name={field.key}
                     placeholder={field.placeholder}
                     editable={!disabled}
@@ -652,6 +674,7 @@ function KindInput(props: KindProps) {
                 <Toggle
                     control={control}
                     hideError
+                    errorId={errorId}
                     name={field.key}
                     label={label}
                     disabled={disabled}

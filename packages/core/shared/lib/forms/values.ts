@@ -81,13 +81,20 @@ function textSchema(input: KindSchemaInput): ZodTypeAny {
     return required ? t.trim().min(1, missing) : t.nullable()
 }
 
+/** The number input holds `''` while cleared: that is no value, not a wrong one. */
+const blankToNull = (value: unknown) => (value === '' ? null : value)
+
+/** The number input can also hold a typed text that is no number, or a number outside the limits. */
+function numberWithin(missing: string, { min, max }: { min?: number; max?: number }) {
+    let n = z.number({ error: ({ input }) => (input == null ? missing : 'Enter a number') })
+    if (min !== undefined) n = n.min(min, `Enter ${min} or more`)
+    if (max !== undefined) n = n.max(max, `Enter ${max} or less`)
+    return n
+}
+
 function numberSchema({ custom, required, missing }: KindSchemaInput): ZodTypeAny {
-    let n = z.number(absent(missing))
-    if (custom?.kind === 'number') {
-        if (custom.min !== undefined) n = n.min(custom.min)
-        if (custom.max !== undefined) n = n.max(custom.max)
-    }
-    return required ? n : n.nullable()
+    const n = numberWithin(missing, custom?.kind === 'number' ? custom : {})
+    return z.preprocess(blankToNull, required ? n : n.nullable())
 }
 
 function dateSchema({ custom, required, missing }: KindSchemaInput): ZodTypeAny {
@@ -126,9 +133,6 @@ function anySchema({ required, missing }: KindSchemaInput): ZodTypeAny {
     return z.unknown().refine(v => v !== null && v !== undefined && v !== '', missing)
 }
 
-/** The number input holds `''` while cleared: that is no value, not a wrong one. */
-const blankToNull = (value: unknown) => (value === '' ? null : value)
-
 /**
  * A needed cell that is empty or only spaces is missing, so it
  * gets `<Label> is required` before the select or date format check. The value is not trimmed.
@@ -148,9 +152,7 @@ function columnSchemaFor(c: TableColumn, requiredHere = false): ZodTypeAny {
             return needed ? t.trim().min(1, missing) : optional(t)
         }
         case 'number': {
-            let n = z.number(absent(missing))
-            if (c.min !== undefined) n = n.min(c.min)
-            if (c.max !== undefined) n = n.max(c.max)
+            const n = numberWithin(missing, c)
             return z.preprocess(blankToNull, needed ? n : optional(n))
         }
         case 'toggle':
@@ -257,9 +259,27 @@ function hostValueSchema(own: ZodTypeAny, required: boolean, missing: string): Z
 }
 
 /**
- * The submit schema for the fields visible in this state. Rows, sections and collaborative
- * text are excluded. A custom built-in whose component is a key of `schemas` takes that schema.
- * `recordSchema` is the host's whole-record check, run after the field schemas.
+ * A hidden table is sent with its rows, so a text in a number cell must not be sent: the server refuses the whole write.
+ * No cell shows the error, so its text names the table and the column. The limits are for the server, which knows if
+ * the number is a stored one.
+ */
+function hiddenTableSchema(label: string, columns: readonly TableColumn[]): ZodTypeAny {
+    const numbers = columns.filter(c => c.kind === 'number')
+    const isText = (cell: unknown) => typeof cell === 'string' && cell !== ''
+    const rowsSchema = z.unknown().superRefine((rows, ctx) => {
+        if (!Array.isArray(rows)) return
+        const wrong = numbers.find(c => rows.some(row => isText(row[c.key])))
+        if (wrong)
+            ctx.addIssue({ code: 'custom', message: `${label}: ${wrong.label} must be a number` })
+    })
+    return rowsSchema.optional()
+}
+
+/**
+ * The submit schema for the fields visible in this state, and for the number cells of a hidden
+ * table. Rows, sections and collaborative text are excluded. A custom built-in whose component is
+ * a key of `schemas` takes that schema. `recordSchema` is the host's whole-record check, run after
+ * the field schemas.
  */
 export function buildSchema(
     def: FormDefinition,
@@ -275,7 +295,11 @@ export function buildSchema(
         const { kind, builtin } = resolveKind(host, f)
         if (kind === 'computed') continue
         const st = state.fields[f.key]
-        if (!st?.visible) continue
+        if (!st?.visible) {
+            const columns = tableColumnsOf(host, f)
+            if (columns) shape[f.key] = hiddenTableSchema(f.label, columns)
+            continue
+        }
         // A host component knows its value's shape and its own messages; core cannot
         // read them from the definition.
         const own = kind === 'custom' && builtin?.component ? schemas[builtin.component] : undefined
@@ -389,7 +413,31 @@ export function computedKeysOf(def: FormDefinition, host: FormHostDef): string[]
     return def.fields.filter(f => resolveKind(host, f).kind === 'computed').map(f => f.key)
 }
 
-/** The values with every table's rows completed: a cleared number is null. */
+/**
+ * The values without each hidden number field that has a text or a number outside its limits. The schema does not check
+ * a hidden field, but the server does: it would refuse the whole record for a number that the user cannot see. On an
+ * update, the stored value stays. The server takes a stored number that did not change, so it is not wrong, also when
+ * the limits changed later. A hidden table is sent as it is: its schema refuses a wrong cell.
+ */
+export function withoutHiddenWrongNumbers(
+    def: FormDefinition,
+    host: FormHostDef,
+    state: FormState,
+    values: FormValues,
+    /** The values of the record before the edit; none for a new record. */
+    stored: FormValues = {}
+): FormValues {
+    const out: FormValues = { ...values }
+    for (const f of def.fields) {
+        if (state.fields[f.key]?.visible || resolveKind(host, f).kind !== 'number') continue
+        const value = values[f.key]
+        if (value !== stored[f.key] && !schemaFor(host, f, false).safeParse(value).success)
+            delete out[f.key]
+    }
+    return out
+}
+
+/** The values with every table's rows completed and a cleared number as null. */
 export function completeTables(
     def: FormDefinition,
     host: FormHostDef,
@@ -401,11 +449,13 @@ export function completeTables(
         const rows = out[f.key]
         if (columns && Array.isArray(rows))
             out[f.key] = completeTableRows(columns, rows as TableRow[])
+        if (resolveKind(host, f).kind === 'number' && f.key in out)
+            out[f.key] = blankToNull(out[f.key])
     }
     return out
 }
 
-/** What a write sends: every table's rows completed, then the computed values. */
+/** What a write sends: every table's rows completed, a cleared number as null, then the computed values. */
 export function prepareValues(
     def: FormDefinition,
     host: FormHostDef,
