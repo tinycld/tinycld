@@ -111,7 +111,7 @@ export function useRefreshMemberStates() {
  * `users` does not say who has an open invite, so the state comes from the server in an answer that is not live. The hook
  * reads it again when a row changes, and each minute while an invite is open. `state` is null while it is not known: show
  * nothing then, and `retry` when `statesFailed` is true. With `hasStates` too, the states are those of an earlier read.
- * `isSuperuser` and `mfaEnrolled` come in the same answer.
+ * `isSuperuser` and `mfaEnrolled` come in the same answer, and `mfaEnrolled` is null after a read that failed.
  */
 export function useMembers() {
     const accountStep = useAccountStep()
@@ -133,8 +133,8 @@ export function useMembers() {
             isSelf: row.id === userId,
             state: stateOf(row, answer),
             isSuperuser: answer?.superuser ?? null,
-            /** The person has two-step verification. */
-            mfaEnrolled: answer?.mfaEnrolled ?? null,
+            /** The person has two-step verification. No live field tells a change, so an old answer is no fact. */
+            mfaEnrolled: query.isError ? null : (answer?.mfaEnrolled ?? null),
         }
     })
 
