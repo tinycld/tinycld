@@ -3,7 +3,7 @@ import { useHasPageBehind } from '@tinycld/core/client/internal/lib/use-has-page
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useOverlayLayer, wasConsumedByLayerDismissal } from '@tinycld/core/client/ui/overlay'
-import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
+import { BACKDROP_PROPS, useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
 import { LayerFocusHolder } from '@tinycld/core/client/ui/overlay/focus-holder'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { useBlurOnClose } from '@tinycld/core/client/ui/overlay/hold-native-focus'
@@ -171,6 +171,7 @@ function Backdrop({ position, onPress }: BackdropProps) {
     return (
         <Animated.View style={[StyleSheet.absoluteFill, style]}>
             <Pressable
+                {...BACKDROP_PROPS}
                 testID="mobile-drawer-backdrop"
                 accessibilityLabel="Close sidebar"
                 className="flex-1 bg-overlay-backdrop"

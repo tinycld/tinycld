@@ -311,6 +311,8 @@ function layerAround(element: HTMLElement | null): Layer | undefined {
     return closed?.layer ?? openLayerAround(element)
 }
 
+export const isInLayer = (element: HTMLElement): boolean => layerAround(element) !== undefined
+
 const openLayerAround = (element: HTMLElement | null) =>
     open.findLast(({ containerRef }) => containerRef.current?.contains(element))
 

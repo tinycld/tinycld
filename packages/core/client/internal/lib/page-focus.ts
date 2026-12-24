@@ -2,7 +2,7 @@
 // or on a bar of the frame: a user of the keyboard starts at the top of the document, and a screen reader says nothing.
 import { pageOnItsWay } from '@tinycld/core/client/internal/lib/page-moves'
 import type { PageReader } from '@tinycld/core/client/internal/lib/page-reader'
-import { hasOpenLayer, setPageFocus } from '@tinycld/core/client/ui/overlay/focus'
+import { hasOpenLayer, isInLayer, setPageFocus } from '@tinycld/core/client/ui/overlay/focus'
 import { useEffect, useRef } from 'react'
 import type { HostInstance, TextInstance } from 'react-native'
 
@@ -31,11 +31,15 @@ let isBackExpected = false
 let isWayBack = false
 /** The opener of a layer that closed while another page is on its way. It gets the focus when that page does not come. */
 let held: HTMLElement | null = null
+/** The opener that got its focus back, until the next act of the user. */
+let returned: HTMLElement | null = null
 
 const currentHeading = () => headings.at(-1)
 
 interface Press {
     element: Element
+    /** At the press: the layer can be closed by the change of page. */
+    isInLayer: boolean
     /** At the press. A list that stays beside its detail has the same one after the change of page. */
     heading: HTMLElement | undefined
     text: string | null | undefined
@@ -77,30 +81,47 @@ function noteMark(element: HTMLElement): void {
     if (marks.size > MAX_MARKS) marks.delete([...marks.keys()][0])
 }
 
+const EDITABLE = 'input, textarea, select'
+
+/** The user types in it. The first save of a new record changes the address and the heading, and it must not end that. */
+const isEditable = (element: Element | null) =>
+    element instanceof HTMLElement && (element.isContentEditable || element.matches(EDITABLE))
+
 function notePress({ target }: Event): void {
     if (!(target instanceof Element)) return
     const element = target.closest<HTMLElement>(PRESSABLE)
     anchor = element ?? target
-    if (element === null) return
+    if (element === null || isEditable(target)) return
     const heading = currentHeading()
-    press = { element, heading, text: heading?.textContent }
+    press = {
+        element,
+        isInLayer: isInLayer(element),
+        heading,
+        text: heading?.textContent,
+    }
     noteMark(element)
 }
 
 function noteKey(event: KeyboardEvent): void {
     // A key that the user holds since the page before
     if (event.repeat) return
-    userActed()
+    noteAct(event)
     if (event.target instanceof Element) anchor = event.target
     // An element with no role gets no `click` for it: React Native Web calls `onPress` itself
     if (event.key === 'Enter' || event.key === ' ') notePress(event)
 }
 
 /** The user works in the page, so a heading that comes later must not take the focus. */
-export function userActed(): void {
+function noteAct({ target }: Event): void {
     isHeadingAwaited = false
-    held = null
+    returned = null
+    // "Keep editing" in the question of a guard of unsaved work, which held the page
+    const isAnswer = target instanceof HTMLElement && isInLayer(target)
+    if (!isAnswer) held = null
 }
+
+/** Native only: the web hears each act on the document. */
+export const userActed = () => {}
 
 let userOfMarks: string | null = null
 
@@ -148,9 +169,15 @@ function isChosen(active: Element | null, isNewPage: boolean): boolean {
     if (isNowhere(active) || active === region) return false
     if (headings.some(heading => heading === active)) return false
     if (!region?.contains(active)) return !isNewPage
+    if (cause === null || hasSameHeading(cause) || isEditable(active)) return true
     // The link of a sidebar, which stays while the page beside it is a new one
-    return cause === null || active !== cause.element || hasSameHeading(cause)
+    if (active === cause.element) return false
+    return !(cause.isInLayer && active === returned)
 }
+
+/** True when a row of a layer opened another page, so the opener of the layer is no more what the user works with. */
+const isLeft = (opener: HTMLElement) =>
+    cause?.isInLayer === true && !hasSameHeading(cause) && !isEditable(opener)
 
 function moveFocus({ isNewPage }: { isNewPage: boolean }): void {
     if (hasOpenLayer()) {
@@ -262,7 +289,8 @@ function hold(opener: HTMLElement, end: Promise<boolean>): void {
     })
 }
 
-function giveBack(): void {
+/** `isFree` tells that nobody chose the element that has the focus now. */
+function giveBack(isFree = () => isNowhere(document.activeElement)): void {
     if (held === null) return
     const opener = held
     const end = pageOnItsWay()
@@ -271,7 +299,7 @@ function giveBack(): void {
         return
     }
     held = null
-    if (opener.isConnected && isNowhere(document.activeElement)) opener.focus()
+    if (opener.isConnected && isFree()) opener.focus()
 }
 
 setPageFocus({
@@ -286,7 +314,7 @@ setPageFocus({
         }
         if (isWaiting) {
             // The page has an element that a dialog with its own address came from
-            if (opener !== null && region?.contains(opener)) return false
+            if (opener !== null && region?.contains(opener) && !isLeft(opener)) return false
             moveFocus({ isNewPage: true })
             return true
         }
@@ -295,8 +323,10 @@ setPageFocus({
             hold(opener, end)
             return true
         }
-        // The question of a guard of unsaved work opened while nothing had the focus
-        if (opener === null) giveBack()
+        // The question of a guard of unsaved work opened while nothing had the focus. It can still have it, while it slides
+        // out.
+        if (opener === null) giveBack(() => true)
+        returned = opener
         return false
     },
     layerClosed() {
@@ -313,7 +343,7 @@ function decoded(path: string): string {
 }
 
 // The document of a server render has no events. In the capture phase, because an element can stop the event.
-globalThis.document?.addEventListener('pointerdown', userActed, { capture: true })
+globalThis.document?.addEventListener('pointerdown', noteAct, { capture: true })
 globalThis.document?.addEventListener('click', notePress, { capture: true })
 globalThis.document?.addEventListener('keydown', noteKey, { capture: true })
 globalThis.addEventListener?.(

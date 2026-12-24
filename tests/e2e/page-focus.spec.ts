@@ -27,6 +27,15 @@ const main = (page: Page) => page.getByRole('main')
 const settings = (page: Page) => page.getByTestId('settings-index')
 const profileLink = (page: Page) => settingsLink(page, 'Profile')
 const activeTag = (page: Page) => page.evaluate(() => document.activeElement?.tagName)
+const keepEditing = (page: Page) => page.getByRole('button', { name: 'Keep editing', exact: true })
+
+/** The editor of the fixture package that asks before the user leaves, with unsaved work in it. */
+async function openGuardEditor(page: Page) {
+    await navigateToPackage(page, 'shortcutstub')
+    await page.getByTestId('stub-open-guard').click()
+    await page.getByTestId('stub-guard-open-editor').click()
+    await page.getByTestId('stub-guard-input').fill('unsaved draft')
+}
 
 test.describe('the More drawer of a phone', () => {
     test.use({ viewport: PHONE })
@@ -57,22 +66,62 @@ test.describe('the More drawer of a phone', () => {
         const trail = await page.evaluate(() => window.focusTrail)
         expect(trail?.filter(name => name !== 'nav-help')).toEqual(['Help'])
     })
+
+    test('"Keep editing" gives the focus back to "More"', async ({ page }) => {
+        const held = await holdFile(page, HELP_FILE)
+        await login(page)
+        await openGuardEditor(page)
+        await openUserMenu(page)
+        await page.getByTestId('nav-help').click()
+        await held.arrived
+        await expect(page.getByTestId('more-drawer')).toHaveCount(0)
+        await held.release()
+        await keepEditing(page).click()
+        await expect(keepEditing(page)).toHaveCount(0)
+        await expect(page.getByTestId('nav-more')).toBeFocused()
+    })
 })
 
 test.describe('the sidebar of a phone', () => {
     test.use({ viewport: PHONE })
 
-    test('a sidebar that closes gives the focus back to its opener', async ({ page }) => {
-        const opener = page.getByTestId('stub-open-sidebar')
+    const opener = (page: Page) => page.getByTestId('stub-open-sidebar').filter({ visible: true })
+
+    async function openDesk(page: Page) {
         await login(page)
         await navigateToPackage(page, 'shortcutstub')
         await page.getByTestId('stub-open-desk').click()
-        await opener.press('Enter')
+        await expect(heading(page, 'Tray in')).toBeFocused()
+    }
+
+    test('a sidebar that closes gives the focus back to its opener', async ({ page }) => {
+        const closed = page.getByTestId('package-sidebar-mounted')
+        await openDesk(page)
+        await opener(page).press('Enter')
         await page.getByTestId('stub-tray-out').focus()
         await expect(page.getByTestId('stub-tray-out')).toBeFocused()
         await page.keyboard.press('Escape')
-        await expect(page.getByTestId('package-sidebar-mounted')).toHaveCount(0)
-        await expect(opener).toBeFocused()
+        await expect(closed).toHaveCount(0)
+        await expect(opener(page)).toBeFocused()
+
+        await opener(page).press('Enter')
+        // Beside the panel
+        await page.getByTestId('mobile-drawer-backdrop').click({ position: { x: 350, y: 300 } })
+        await expect(closed).toHaveCount(0)
+        await expect(opener(page)).toBeFocused()
+    })
+
+    test('a row of the sidebar gives the focus to its page, also when the files are there', async ({
+        page,
+    }) => {
+        await openDesk(page)
+        for (const id of ['out', 'in', 'out', 'in']) {
+            await opener(page).click()
+            await page.getByTestId(`stub-tray-${id}`).click()
+            await expect(heading(page, `Tray ${id}`)).toBeFocused()
+            await untilIdle(page)
+            await expect(heading(page, `Tray ${id}`)).toBeFocused()
+        }
     })
 })
 
@@ -231,6 +280,19 @@ for (const [size, viewport] of [
             // On a phone the row is in the closed sidebar
             const expected = size === 'a phone' ? heading(page, 'Tray in') : tray('out')
             await expect(expected).toBeFocused()
+        })
+
+        test('a link after a Back that the user stopped is no way back', async ({ page }) => {
+            await login(page)
+            await openGuardEditor(page)
+            await page.goBack()
+            await keepEditing(page).click()
+            await expect(keepEditing(page)).toHaveCount(0)
+            await page.getByTestId('stub-guard-leave').click()
+            await page.getByTestId('stub-leave-discard').click()
+            await expect(page).toHaveURL(/\/shortcutstub$/)
+            // Not on the button that the user pressed there before
+            await expect(main(page)).toBeFocused()
         })
 
         test('a query that opens a detail with a heading leaves the focus', async ({ page }) => {

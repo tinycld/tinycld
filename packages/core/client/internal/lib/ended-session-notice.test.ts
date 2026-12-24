@@ -53,7 +53,7 @@ it('tells that the server ended the session, and nothing after a sign-out of the
     expect(notice()).toContain('disabled or removed')
 
     const auth = signedIn('https://a.test')
-    useSignInNoticeStore.getState().clear()
+    expect(notice()).toBeNull()
     auth.lastUserId = null
     endByServer('https://a.test', auth)
     expect(notice()).toBeNull()
@@ -64,6 +64,13 @@ it('takes the notice away when the mark of a sign-out in another tab comes after
     endByServer('https://a.test', signedIn('https://a.test'))
     expect(notice()).not.toBeNull()
     fake.tellSignOutOfTab()
+    expect(notice()).toBeNull()
+})
+
+it('shows no notice when the end comes after the mark', () => {
+    const auth = signedIn('https://a.test')
+    fake.tellSignOutOfTab()
+    endByServer('https://a.test', auth)
     expect(notice()).toBeNull()
 })
 

@@ -186,6 +186,83 @@ it('goes to the heading that takes the place of what the user pressed', () => {
     expect(focused()?.textContent).toBe('Signed in')
 })
 
+for (const [name, field] of [
+    ['an editor', () => h('div', { key: 'e', id: 'e', contentEditable: true, tabIndex: 0 })],
+    ['a text field', () => h('textarea', { key: 'e', id: 'e' })],
+] as const) {
+    // The first save replaces the address of a new record, and gives the page its name
+    it(`leaves the focus to a user who types in ${name} when a save changes the address`, () => {
+        const app = showApp(heading('New'), field())
+        byId('e').focus()
+        pressKey(' ')
+        goTo('/1', app, heading('Named'), field())
+        expect(focused()).toBe(byId('e'))
+    })
+}
+
+it('gives a page that a row of a layer opened the focus, and not the opener that stays', async () => {
+    const opener = () => link('opener')
+    const app = showApp(heading('One'), opener())
+    byId('opener').focus()
+    const close = app.openLayer()
+    byId('row').click()
+    state.path = '/b'
+    pageChanged()
+    close(heading('Two'), opener())
+    await nextFrame()
+    await nextFrame()
+    expect(focused()?.textContent).toBe('Two')
+})
+
+it('takes the focus from the opener when the page of the row comes after the layer closed', async () => {
+    const opener = () => link('opener')
+    const app = showApp(heading('One'), opener())
+    byId('opener').focus()
+    const close = app.openLayer()
+    byId('row').click()
+    close(heading('One'), opener())
+    await nextFrame()
+    await nextFrame()
+    expect(focused()).toBe(byId('opener'))
+    goTo('/b', app, heading('Two'), opener())
+    expect(focused()?.textContent).toBe('Two')
+})
+
+it('leaves the opener its focus when the row of a layer changes only the detail', async () => {
+    const opener = () => link('opener')
+    const app = showApp(heading('List'), opener())
+    byId('opener').focus()
+    const close = app.openLayer()
+    byId('row').click()
+    state.path = '/b'
+    pageChanged()
+    close(heading('List'), opener())
+    await nextFrame()
+    await nextFrame()
+    expect(focused()).toBe(byId('opener'))
+})
+
+it('gives the opener its focus after "Keep editing" in the question that held the page', async () => {
+    const ending = Promise.withResolvers<boolean>()
+    const spy = vi.spyOn(pageMoves, 'pageOnItsWay').mockReturnValue(ending.promise)
+    const app = showApp(heading('A'))
+    byId('rail').focus()
+    app.openLayer()(heading('A'))
+    await nextFrame()
+    await nextFrame()
+
+    spy.mockReturnValue(null)
+    ending.resolve(true)
+    const answer = app.openLayer()
+    pressKey('Enter')
+    byId('row').dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    byId('row').click()
+    answer(heading('A'))
+    await nextFrame()
+    await nextFrame()
+    expect(focused()).toBe(byId('rail'))
+})
+
 it('gives the opener of a layer no focus while a page is on its way', async () => {
     const ending = Promise.withResolvers<boolean>()
     const spy = vi.spyOn(pageMoves, 'pageOnItsWay').mockReturnValue(ending.promise)

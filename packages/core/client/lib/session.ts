@@ -258,9 +258,14 @@ function tellUser(url: string, auth: Auth, to: Iterable<UserListener>): void {
     const userId = userOf(auth)
     // A replaced `Auth` still says who its user was
     if (userId === undefined || auths.get(url)?.auth !== auth) return
+    tellEach(to, listener => listener(url, userId))
+}
+
+/** One that throws must not stop the others, or the sign-in or the sign-out that they hear of. */
+function tellEach<T>(to: Iterable<T>, tell: (listener: T) => void): void {
     for (const listener of to) {
         try {
-            listener(url, userId)
+            tell(listener)
         } catch (error) {
             log.error('core.session.user', error)
         }
@@ -382,10 +387,12 @@ export function subscribeTabSignOuts(listener: () => void): () => void {
     }
 }
 
+const tellTabSignOut = () => tellEach(tabSignOutListeners, listener => listener())
+
 function followOtherTab(key: string, value: string | null): void {
     const isUserKey = key.startsWith(USER_KEY)
     if (!isUserKey && !key.startsWith(SIGNED_OUT_KEY)) return
-    if (!isUserKey && value !== null) for (const listener of tabSignOutListeners) listener()
+    if (!isUserKey && value !== null) tellTabSignOut()
     if (runningSignIns > 0) missedHash = key.slice(key.lastIndexOf('.') + 1)
     else if (isUserKey) followStoredUser(value)
     // The mark goes at a sign-in, and the user comes directly after it

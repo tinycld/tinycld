@@ -866,6 +866,7 @@ Do each step with VoiceOver on iOS and TalkBack on Android, in the layout of a p
 | Back, with the control and with the gesture | iOS: the place that the system chooses. Android: the heading "Settings" | not run | not run |
 | A form in the list of the forms, on a slow network | the name of the form, when it comes | not run | not run |
 | A page whose first field opens the keyboard | the field, and not the heading | not run | not run |
+| Type in a field of a page, then press a link of that page with the keyboard open. On Android the page below stays, and its field can still count as the one with the focus | the main heading of the new page, and the keyboard closes. Write down if the cursor stays on the page below | not run | not run |
 | "Agree" in the terms of an app | the main heading of the app, when it has one | not run | not run |
 | A form in the list of the forms, on a slow network. Touch the page before the name comes | the place that the user touched. The name does not take the cursor | not run | not run |
 | An administrator disables the member. The page of the member goes to the sign-in form | any place of the form. The screen reader says "Your session ended" | not run | not run |

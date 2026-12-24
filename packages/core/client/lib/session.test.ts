@@ -17,6 +17,7 @@ import {
     openSession,
     type Session,
     subscribeSession,
+    subscribeTabSignOuts,
     subscribeUsers,
 } from '@tinycld/core/client/lib/session'
 import {
@@ -347,6 +348,27 @@ test('a sign-in and a sign-out in another tab take effect when the last step of 
     step.resolve()
     await running
     await untilPasses(() => expect(currentSession()?.auth.state).toBe('signedOut'))
+})
+
+test('a listener that throws does not stop a sign-out that comes from another tab', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    setActiveServer(first.url)
+    await currentSession()?.signIn(EMAIL, PASSWORD)
+    const otherTab = createAuth({ url: first.url, storage: tokenStorage, plainStorage })
+    await otherTab.signIn(EMAIL, PASSWORD)
+    onTestFinished(
+        subscribeTabSignOuts(() => {
+            throw new Error('the notice failed')
+        })
+    )
+    const next = vi.fn()
+    onTestFinished(subscribeTabSignOuts(next))
+    await (await otherTab.signOut()).storage
+    tellOfOtherTab(first.url)
+    expect(next).toHaveBeenCalledTimes(1)
+    await untilPasses(() => expect(currentSession()?.auth.state).toBe('signedOut'))
+    expect(logged).toHaveBeenCalled()
 })
 
 test('a change in another tab that this tab already has changes nothing', async () => {

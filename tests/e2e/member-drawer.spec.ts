@@ -210,6 +210,7 @@ test('an admin disables a member, whose open page goes to the sign-in and says w
 
     await expect(member.page.getByTestId('identifier')).toBeVisible()
     const notice = member.page.getByTestId('sign-in-notice')
+    await expect(notice).toHaveRole('alert')
     await expect(notice).toContainText('Your session ended')
     await expect(notice).toContainText('an administrator can have disabled or removed your account')
     expect(errors).toEqual([])

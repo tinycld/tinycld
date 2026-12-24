@@ -23,7 +23,7 @@ function showNotice(): void {
     if (!isEnded && notice === SESSION_ENDED) clear()
     // Another notice tells more, as after the delete of the own account
     if (!isEnded || notice !== null) return
-    setNotice(SESSION_ENDED)
+    setNotice(SESSION_ENDED, { isUrgent: true })
     // The role `alert` of the notice is sufficient on web
     if (Platform.OS === 'web') return
     AccessibilityInfo.announceForAccessibilityWithOptions(SESSION_ENDED, { queue: true })
@@ -39,6 +39,7 @@ export function tellEndedSessions(): void {
         const before = last.get(url)
         if (userId !== null) {
             ended.delete(url)
+            showNotice()
             const session = currentSession()
             if (session?.url === url) last.set(url, { auth: session.auth, userId })
             return
@@ -53,8 +54,9 @@ export function tellEndedSessions(): void {
         showNotice()
     })
     subscribeSession(showNotice)
-    // The end of the connection can come before the mark of the other tab
+    // The end of the connection can come before the mark of the other tab, or after it
     subscribeTabSignOuts(() => {
+        last.clear()
         ended.clear()
         showNotice()
     })
