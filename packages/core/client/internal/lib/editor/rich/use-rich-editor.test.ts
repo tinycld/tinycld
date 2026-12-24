@@ -238,14 +238,30 @@ describe('files on the editor', () => {
         expect(told()).toEqual(['a.png'])
     })
 
-    test('a paste from an office program leaves out the address on its disk, and gives the image', async () => {
+    test.each([
+        'file:///C:/clip/image001.png',
+        'blob:https://one.example/1',
+        'cid:1@one',
+    ])('a paste of a text with the picture %s gives the text one time, and a message', async source => {
         const { got, give } = editorIn('no')
-        const html = '<p>two</p><img src="file:///C:/clip/image001.png">'
+        const html = `<p>two</p><img src="${source}">`
         give('paste', { files: [png], plain: 'two', html })
         expect(await last().editor.getText()).toContain('two')
-        expect(await last().editor.getHTML()).not.toContain('file:')
-        expect(got.editor).toEqual(['a.png'])
-        expect(told()).toEqual([])
+        expect(await last().editor.getHTML()).not.toContain('<img')
+        // It is an image of the text
+        expect(got.editor).toEqual([])
+        const LOST = 'The pictures in the copied text cannot be added here.'
+        expect(told()).toEqual([LOST])
+        give('paste', { plain: 'two', html })
+        expect(await last().editor.getHTML()).not.toContain('<img')
+        expect(told()).toEqual([LOST, LOST])
+    })
+
+    // Only a paste and a drop remove a picture: to open a text must never change it
+    test('an old text keeps each picture', async () => {
+        const src = 'blob:https://one.example/1'
+        render(h(Host, { initialContent: `<p>one</p><img src="${src}">` }))
+        expect(await last().editor.getHTML()).toContain(src)
     })
 
     test('an image that the user moves in the text does not come as a file', async () => {

@@ -367,8 +367,12 @@ describe('files of the user', () => {
         test(`a ${type} sends their names to the host, because the page takes no file`, () => {
             start(1, markdown('a'))
             expect(give(type, { files: [png, fileOf('b.pdf')] })).toBe(true)
-            const left = { names: ['a.png', 'b.pdf'], count: 2, hasFolder: false }
-            expect(lastOf('files-left')).toEqual(left)
+            expect(lastOf('files-left')).toEqual({
+                names: ['a.png', 'b.pdf'],
+                count: 2,
+                hasFolder: false,
+                hasLostPictures: false,
+            })
             expect(read(1, ['markdown'])).toEqual({ texts: ['a'] })
         })
 
@@ -393,7 +397,7 @@ describe('files of the user', () => {
         start(1, markdown(''))
         give('paste', { html: '<p>two</p><img src="file:///C:/clip/image001.png">' })
         expect(read(1, ['markdown'])).toEqual({ texts: ['two'] })
-        const left = { names: ['image001.png'], count: 1, hasFolder: false }
+        const left = { names: [], count: 0, hasFolder: false, hasLostPictures: true }
         expect(lastOf('files-left')).toEqual(left)
     })
 })

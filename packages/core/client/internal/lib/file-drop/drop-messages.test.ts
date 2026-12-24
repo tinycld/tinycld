@@ -1,14 +1,19 @@
 // @vitest-environment happy-dom
 import { tellNotAdded } from '@tinycld/core/client/internal/lib/file-drop/drop-messages'
-import { notAddedOf } from '@tinycld/core/client/internal/lib/file-drop/dropped-files'
+import {
+    type DroppedFiles,
+    notAddedOf,
+} from '@tinycld/core/client/internal/lib/file-drop/dropped-files'
 import { fileOf } from '@tinycld/core/client/internal/lib/file-drop/test-transfer'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { beforeEach, expect, it } from 'vitest'
 
 const toasts = () => useToastStore.getState().toasts.map(({ title, body }) => [title, body])
 
-function tell(names: string[], { hasFolder = false, unreadable = [] as string[] } = {}) {
-    tellNotAdded(notAddedOf({ files: names.map(name => fileOf(name)), hasFolder, unreadable }))
+function tell(names: string[], more: Partial<DroppedFiles> = {}) {
+    const files = names.map(name => fileOf(name))
+    const nothing = { hasFolder: false, unreadable: [], hasLostPictures: false }
+    tellNotAdded(notAddedOf({ ...nothing, files, ...more }))
 }
 
 beforeEach(() => useToastStore.setState({ toasts: [] }))
@@ -37,4 +42,9 @@ it('tells of a folder, and says nothing when nothing is left', () => {
         'Folders cannot be added',
         'This file cannot be added here',
     ])
+})
+
+it('tells of the pictures of a copied text in one sentence, with no name', () => {
+    tell([], { hasLostPictures: true })
+    expect(toasts()).toEqual([['The pictures in the copied text cannot be added here.', undefined]])
 })

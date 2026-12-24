@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import {
     fileOf,
     type Given,
@@ -22,7 +23,7 @@ const picture = (src: string) => schema.node('image', { src })
 const textSlice = (text: string) => sliceOf(paragraph(text))
 
 const WEB = 'https://one.example/a.png'
-const LOCAL = '<img width="9" alt="a > b" src="file:///C:/clip/image001.png">'
+const LOCAL_SOURCES = ['file:///C:/clip/image001.png', 'blob:https://one.example/1', 'cid:1@one']
 
 describe('shareFiles', () => {
     const png = fileOf('a.png', 'image/png')
@@ -55,7 +56,7 @@ describe('shareFiles', () => {
         const given = { files: [png], folders: ['p'], unreadable: ['d.png'] }
         const share = shareFiles(transferOf(given), Slice.empty, true)
         expect(share?.images).toEqual([png])
-        expect(share?.rest).toEqual({ files: [], hasFolder: true, unreadable: ['d.png'] })
+        expect(share?.rest).toMatchObject({ files: [], hasFolder: true, unreadable: ['d.png'] })
         expect(shared({ unreadable: ['d.png'] })).toEqual(['', 'd.png', false])
     })
 
@@ -92,12 +93,32 @@ describe('shareFiles', () => {
         expect(shared(two, one, false)).toEqual(['', 'a.png c.jpg', true])
     })
 
-    it('does not count a picture that no browser can load', () => {
-        const given = { files: [png], plain: 'a text', html: `<p>a text</p>${LOCAL}` }
-        const slice = textSlice('a text')
-        expect(shared(given, slice)).toEqual(['a.png', '', true])
-        expect(shared(given, slice, false)).toEqual(['', 'a.png', true])
-        expect(shared({ ...given, files: [] }, slice)).toEqual(['', 'image001.png', true])
+    for (const source of LOCAL_SOURCES) {
+        const picture = `<img src="${source}">`
+        const lostPictures = (given: Given, slice?: Slice) =>
+            shareFiles(transferOf(given), slice ?? Slice.empty, true)?.rest.hasLostPictures
+
+        it(`tells of a picture beside a text that the page cannot load: ${source}`, () => {
+            const given = { plain: 'a text', html: `<p>a text</p>${picture}` }
+            const slice = textSlice('a text')
+            expect(shared(given, slice)).toEqual(['', '', true])
+            expect(lostPictures(given, slice)).toBe(true)
+            // Word on a Mac gives an image of the whole selection
+            const withImage = { ...given, files: [png] }
+            expect(shared(withImage, slice)).toEqual(['', '', true])
+            expect(lostPictures(withImage, slice)).toBe(true)
+        })
+
+        it(`takes the file of a picture that the page cannot load: ${source}`, () => {
+            const given = { html: picture, files: [png] }
+            expect(shared(given)).toEqual(['a.png', '', false])
+            expect(shared(given, Slice.empty, false)).toEqual(['', 'a.png', false])
+            expect(lostPictures(given)).toBe(false)
+            expect(lostPictures({ html: picture })).toBe(true)
+        })
+    }
+
+    it('does not count a picture with its data as the address', () => {
         const onlyData = { files: [png], html: '<img src="data:image/png;base64,AAAA">' }
         expect(shared(onlyData, sliceOf(picture('data:image/png;base64,AAAA')), false)).toEqual([
             '',
@@ -139,9 +160,30 @@ describe('shareFiles', () => {
     })
 })
 
-it('withoutLocalPictures removes only a picture on the disk of the user', () => {
-    const kept = `<p>a</p><img src="${WEB}"><img alt="file:" src="/api/files/f1">`
-    expect(withoutLocalPictures(`${LOCAL}${kept}<IMG\nSRC='FILE:///x.png' />`)).toBe(kept)
+describe('withoutLocalPictures', () => {
+    it('removes only the pictures that the page cannot load', () => {
+        const kept = `<p>a</p><img src="${WEB}"><img alt="file:" src="/api/files/f1">`
+        const local = LOCAL_SOURCES.map(source => `<img alt="a > b" src=" ${source}">`).join('')
+        expect(withoutLocalPictures(`${local}${kept}<IMG\nSRC='FILE:///x.png' />`)).toBe(kept)
+    })
+
+    it('keeps the text after a value with an apostrophe', () => {
+        const text = "<p>It's my text</p><p>more</p>"
+        expect(withoutLocalPictures(`<img alt=Bob's src="file:///x.png">${text}`)).toBe(text)
+    })
+
+    it('gives other HTML back as it came', () => {
+        const html = `<META charset=utf-8><P CLASS=a>file: 1 &lt; 2<br/><img src='${WEB}'><td>x`
+        expect(withoutLocalPictures(html)).toBe(html)
+    })
+
+    // ProseMirror reads the styles of an office program, and the mark of its own HTML
+    it('keeps the styles, the comments and the mark of ProseMirror', () => {
+        const style = '<style>.a { font-weight: bold }</style>'
+        const text = '<!--StartFragment--><p class="a" data-pm-slice="1 1 []">a</p><!--EndFragment-->'
+        const html = `<html><head>${style}</head><body>${text}<img src="cid:1"></body></html>`
+        expect(withoutLocalPictures(html)).toBe(`${style}${text}`)
+    })
 })
 
 describe('isDragOfOtherFiles', () => {
