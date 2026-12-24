@@ -1,4 +1,6 @@
-import { type Href, Link, router } from 'one'
+import { addressOf } from '@tinycld/core/client/internal/lib/page-moves'
+import { openPage } from '@tinycld/core/client/lib/open-page'
+import type { Href } from 'one'
 import {
     type GestureResponderEvent,
     Platform,
@@ -20,18 +22,16 @@ function isForBrowser(event: GestureResponderEvent): boolean {
 }
 
 /**
- * A `Pressable` that opens a page: a real link on web. Use it for a link that is more than text.
- *
- * Do not use `<Link asChild>` around a `Pressable`. It gives the `Pressable` an `onClick`, which React Native Web does not
- * call, so the browser follows the address and loads the whole app again.
+ * A `Pressable` that opens a page with `openPage`: a real link on web. Use it for each link, in place of the `Link` of One,
+ * which can take the user away from a page that they chose later.
  */
 export function PressableLink({ href, ...rest }: PressableLinkProps) {
     const open = (event: GestureResponderEvent) => {
         if (isForBrowser(event)) return
         event.preventDefault()
-        router.push(href)
+        openPage(href)
     }
     // React Native Web makes an `a` of it. The types of React Native do not have the property.
-    const webProps = Platform.OS === 'web' ? { href: Link.resolveHref(href) } : null
+    const webProps = Platform.OS === 'web' ? { href: addressOf(href) } : null
     return <Pressable {...rest} {...webProps} accessibilityRole="link" onPress={open} />
 }

@@ -14,6 +14,7 @@ import {
     useServerHost,
 } from '@tinycld/core/client/internal/lib/use-server-address'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { CONNECT_HREF } from '@tinycld/core/client/lib/org-routes'
 import { probeServer } from '@tinycld/core/client/lib/server-address'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
@@ -22,7 +23,6 @@ import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { OverlayPortal } from '@tinycld/core/client/ui/overlay'
 import { useInertExempt } from '@tinycld/core/client/ui/overlay/use-inert-exempt'
 import { RefreshCw, ServerOff, WifiOff } from 'lucide-react-native'
-import { router } from 'one'
 import { Pressable, Text, View } from 'react-native'
 
 const ICONS = { offline: WifiOff, reconnecting: RefreshCw, unreachable: ServerOff }
@@ -125,7 +125,7 @@ function useConnectionOptions() {
         hasFailed: retry.isError && !retry.isPending,
         chooseServer: () => {
             close()
-            router.push(CONNECT_HREF)
+            openPage(CONNECT_HREF)
         },
     }
 }

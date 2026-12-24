@@ -18,9 +18,9 @@ import { singleLine } from '@tinycld/core/client/internal/lib/server-text'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
 import { SignInError, signInStep } from '@tinycld/core/client/lib/auth'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { TextInput } from '@tinycld/core/client/ui/form'
 import { acceptInviteSchema } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
-import { router } from 'one'
 import { Text, View } from 'react-native'
 
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
@@ -100,7 +100,7 @@ function AcceptForm({ token, linkNumber, invite }: AcceptFormProps) {
         save: ({ name, password }) => signInStep(auth => auth.acceptInvite(token, name, password)),
         // The gate shows the app, or the setup of the second factor that the organization requires
         onSaved: () => {
-            if (finishLink(linkNumber)) router.replace('/')
+            if (finishLink(linkNumber)) openPage('/', { action: 'replace' })
         },
     })
     return (

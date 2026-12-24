@@ -1,9 +1,10 @@
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { packageHref } from '@tinycld/core/client/lib/org-routes'
 import { useLeaveGuard } from '@tinycld/core/client/lib/use-leave-guard'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
-import { type Href, router } from 'one'
+import type { Href } from 'one'
 import { useState } from 'react'
 import { View } from 'react-native'
 
@@ -11,7 +12,7 @@ export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/componen
 
 // A move of the navigator above, from a page of this one
 function leaveToLanding() {
-    router.replace(packageHref('shortcutstub') as Href)
+    openPage(packageHref('shortcutstub') as Href, { action: 'replace' })
 }
 
 export default function ShortcutStubGuardEdit() {

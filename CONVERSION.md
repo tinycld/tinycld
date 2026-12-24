@@ -291,12 +291,12 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 
 | Old | New |
 |---|---|
-| `useRouter()`, `router` of `expo-router` | `router` of `one`: `push`, `replace`, `navigate`, `back` |
+| `push`, `replace` and `navigate` of `useRouter()` or `router` | A package navigates with the link of the kit (`PressableLink`) or with `openPage(href, { action })` of `@tinycld/core/client/lib/open-page`: on web, `one` waits for the files of a page and then moves the user, also one who chose another page in that time. `scripts/open-page.test.mjs` refuses a direct call. A limit: for 10 s after a download in the same tab or a stopped load, a press opens its page as a new document, because the browser does not tell that a load ended with no new document. A form with `useLeaveGuard` is safe, because the browser asks first. So keep no unsaved work only in memory without that guard |
 | `usePathname`, `useSegments`, `useGlobalSearchParams` | `useUrl()` of `@tinycld/core/client/lib/use-url`. Lint refuses the hooks of `one` |
 | `useLocalSearchParams` for the parameters of its own route | `useParams` of `one` |
-| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit. When the file of the target does not come, it loads the file again, for as long as the server does not answer. When the server answers and the file still does not come, the last way is `location.replace`: the target opens as a new document. It does not do that while a page that the user chose loads. So the landing page shows `LoadingState` while it waits, and not an empty page. Do not use `router.replace` in an effect: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed |
+| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit. When the file of the target does not come, it loads the file again, for as long as the server does not answer. When the server answers and the file still does not come, the last way is `location.replace`: the target opens as a new document. It does not do that while a page that the user chose loads. So the landing page shows `LoadingState` while it waits, and not an empty page. Do not use `openPage` in an effect: it takes the place of the page that the user chose. Do not use `router.replace` there: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed |
 | `<Link asChild>` around a `Pressable` | `PressableLink` of `@tinycld/core/client/components/PressableLink`. With `<Link asChild>`, the browser loads the whole app again |
-| `<Link>` with text | `Link` of `one` |
+| `<Link>` with text | `PressableLink` around a `Text` |
 | `orgHref('<package>')`, `/a/<package>` as text | `packageHref('<package>')` |
 | `orgHref('settings')` | the same, from `useOrgHref()` or `appHref` of `@tinycld/core/client/lib/org-routes`: only for the pages of the app itself |
 | `activeSlugFromPathname` | `activePackageFromPathname` |
@@ -309,10 +309,11 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 import { PageStack } from '@tinycld/core/client/components/PageStack'
 import { SidebarItem, SidebarNav } from '@tinycld/core/client/components/sidebar-primitives'
 import { PackageSidebar } from '@tinycld/core/client/components/workspace/PackageSidebar'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { packageHref } from '@tinycld/core/client/lib/org-routes'
 import { useUrl } from '@tinycld/core/client/lib/use-url'
 import { Archive, Inbox } from 'lucide-react-native'
-import { type Href, router } from 'one'
+import type { Href } from 'one'
 
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
@@ -326,13 +327,13 @@ function WidgetsSidebar() {
                 label="Open"
                 icon={Inbox}
                 isActive={pathname === home}
-                onPress={() => router.navigate(home as Href)}
+                onPress={() => openPage(home as Href, { action: 'navigate' })}
             />
             <SidebarItem
                 label="Archive"
                 icon={Archive}
                 isActive={pathname === archive}
-                onPress={() => router.navigate(archive as Href)}
+                onPress={() => openPage(archive as Href, { action: 'navigate' })}
             />
         </SidebarNav>
     )

@@ -18,9 +18,10 @@ import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/s
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
 import { SignInError, signInStep } from '@tinycld/core/client/lib/auth'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { type Control, TextInput, type z } from '@tinycld/core/client/ui/form'
 import { firstOwnerSchema } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
-import { Redirect, router } from 'one'
+import { Redirect } from 'one'
 import { useState } from 'react'
 
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
@@ -102,7 +103,7 @@ function useFirstOwnerForm({ linkToken, linkNumber }: FirstOwnerLink) {
             saveFirstOwner(values, { linkNumber, askForToken: () => setAsksForToken(true) }),
         onSaved: () => {
             setupDone()
-            if (finishLink(linkNumber)) router.replace('/')
+            if (finishLink(linkNumber)) openPage('/', { action: 'replace' })
         },
     })
     return { ...form, asksForToken }
