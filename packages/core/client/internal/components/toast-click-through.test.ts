@@ -51,7 +51,6 @@ describe('ToastRenderer', () => {
         expect(takesPress(getByRole('button', { name: 'Undo' }))).toBe(true)
     })
 
-    // Without the role, Space does not press it in a browser either
     it('tells a screen reader that the action is a button', () => {
         const onPress = vi.fn()
         useToastStore.getState().addToast({
