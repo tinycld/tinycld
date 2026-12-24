@@ -54,7 +54,8 @@ const rules = collection({
     fields: ruleFields,
     indexes: [
         { fields: ['trigger_ref', 'enabled'] },
-        { fields: ['owner'] },
+        // With `id`, because the delete of a user reads all rules of the user in pages, in the order of the ids
+        { fields: ['owner', 'id'] },
         { fields: ['enabled', 'next_run_at'] },
     ],
     rules: {
