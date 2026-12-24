@@ -5,6 +5,41 @@ import type { TestServer } from '@ferrobase/client/testing'
 /** The most text of the log that the error of a failed start shows. */
 const LOG_END = 8192
 
+/** The directory of the log, by the address of the server. */
+const directories = new Map<string, string>()
+
+/**
+ * Runs a call to a server of `startWithLog`. An answer with the status 500 never says why. So when `run` fails, its error
+ * also gets what the server wrote in its log since the start of the call. Jobs that ran at that time can have lines there
+ * too.
+ *
+ *     await withLog(server, async () => {
+ *         const response = await fetch(`${server.url}/api/widgets/make`, { method: 'POST' })
+ *         expect(response.status).toBe(200)
+ *     })
+ */
+export async function withLog<T>(
+    { url }: Pick<TestServer, 'url'>,
+    run: () => Promise<T>
+): Promise<T> {
+    const directory = directories.get(url)
+    if (directory === undefined) throw new Error('withLog needs a server of startWithLog')
+    const start = logOf(directory).length
+    const startTime = performance.now()
+    try {
+        return await run()
+    } catch (error) {
+        // The same error, so that a test still finds its code and its class
+        if (error instanceof Error) {
+            // The log says that a call ran out of time, but not which limit it passed: the time of the call helps there
+            const time = Math.round(performance.now() - startTime)
+            const lines = logOf(directory).slice(start).trim() || '(no line)'
+            error.message += `\nThe call took ${time} ms. The log of the server since its start:\n${lines}`
+        }
+        throw error
+    }
+}
+
 /**
  * Starts a server with its log in a file of `directory`. The harness does not give the log of a server, so `start` gets a
  * program that writes it to the file and then is the server. The harness then cannot name the reason of a failed start,
@@ -19,7 +54,9 @@ export async function startWithLog(
     const text = `#!/bin/sh\nexec "${real}" "$@" 2>>"${logFile(directory)}"\n`
     writeFileSync(program, text, { mode: 0o755 })
     try {
-        return await start(program)
+        const server = await start(program)
+        directories.set(server.url, directory)
+        return server
     } catch (error) {
         const log = existsSync(logFile(directory)) ? logOf(directory).slice(-LOG_END) : ''
         throw new Error(`${(error as Error).message}\n${log}`, { cause: error })
