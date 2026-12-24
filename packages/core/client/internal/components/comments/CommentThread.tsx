@@ -2,6 +2,7 @@ import { CommentComposer } from '@tinycld/core/client/internal/components/commen
 import {
     CommentAuthorLine,
     CommentText,
+    WithPersonName,
 } from '@tinycld/core/client/internal/components/comments/PersonName'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import {
@@ -219,7 +220,7 @@ export function ThreadFooter({
     isReadOnly,
     actions,
 }: ThreadFooterProps) {
-    const { id } = thread.root
+    const { id, author, author_name } = thread.root
     const isReplying = useCommentDraftStore(({ drafts }) => replyKey(id) in drafts)
     const reply = useFocusBack()
     if (isReadOnly)
@@ -229,28 +230,38 @@ export function ThreadFooter({
             </View>
         )
     const startReply = () => useCommentDraftStore.getState().start(replyKey(id))
+    const parts = (name: string) => (
+        <>
+            <ReplyField
+                isVisible={isReplying}
+                threadId={id}
+                label={`Reply to ${name}`}
+                onSubmit={written => actions.onReply(group, id, written)}
+                onDone={reply.ask}
+            />
+            <View className="flex-row gap-2">
+                <ReplyButton
+                    isVisible={!isReplying}
+                    label={`Reply to ${name}`}
+                    buttonRef={reply.ref}
+                    onPress={startReply}
+                />
+                <ResolveButton
+                    isResolved={thread.resolvedAt !== null}
+                    name={name}
+                    onResolve={() => actions.onResolve(id)}
+                    onReopen={() => actions.onReopen(id)}
+                />
+            </View>
+        </>
+    )
     // The space to the next thread is a padding: the list does not measure a margin
     return (
         <View className="pb-4">
             <View className={`${threadFrame(isFocused)} gap-2 py-1`}>
-                <ReplyField
-                    isVisible={isReplying}
-                    threadId={id}
-                    onSubmit={written => actions.onReply(group, id, written)}
-                    onDone={reply.ask}
-                />
-                <View className="flex-row gap-2">
-                    <ReplyButton
-                        isVisible={!isReplying}
-                        buttonRef={reply.ref}
-                        onPress={startReply}
-                    />
-                    <ResolveButton
-                        isResolved={thread.resolvedAt !== null}
-                        onResolve={() => actions.onResolve(id)}
-                        onReopen={() => actions.onReopen(id)}
-                    />
-                </View>
+                <WithPersonName userId={author} storedName={author_name}>
+                    {parts}
+                </WithPersonName>
             </View>
         </View>
     )
@@ -259,6 +270,7 @@ export function ThreadFooter({
 interface ReplyFieldProps {
     isVisible: boolean
     threadId: string
+    label: string
     onSubmit: (written: WrittenComment) => Promise<unknown>
     onDone: () => void
 }
@@ -267,23 +279,20 @@ function ReplyField({ isVisible, threadId, ...composer }: ReplyFieldProps) {
     if (!isVisible) return null
     return (
         <View className="pt-1">
-            <DraftComposer
-                draftKey={replyKey(threadId)}
-                label="Reply"
-                submitLabel="Send reply"
-                {...composer}
-            />
+            <DraftComposer draftKey={replyKey(threadId)} submitLabel="Send reply" {...composer} />
         </View>
     )
 }
 
 interface ReplyButtonProps {
     isVisible: boolean
+    /** With the name, because each thread has this button. */
+    label: string
     buttonRef: (button: ViewInstance | null) => void
     onPress: () => void
 }
 
-function ReplyButton({ isVisible, buttonRef, onPress }: ReplyButtonProps) {
+function ReplyButton({ isVisible, label, buttonRef, onPress }: ReplyButtonProps) {
     const className = useTouchTarget()
     if (!isVisible) return null
     return (
@@ -292,6 +301,7 @@ function ReplyButton({ isVisible, buttonRef, onPress }: ReplyButtonProps) {
             ref={buttonRef as unknown as Ref<never>}
             size="sm"
             variant="outline"
+            accessibilityLabel={label}
             onPress={onPress}
             className={className}
         >
@@ -302,20 +312,24 @@ function ReplyButton({ isVisible, buttonRef, onPress }: ReplyButtonProps) {
 
 interface ResolveButtonProps {
     isResolved: boolean
+    /** Of the author of the thread. */
+    name: string
     onResolve: () => void
     onReopen: () => void
 }
 
-function ResolveButton({ isResolved, onResolve, onReopen }: ResolveButtonProps) {
+function ResolveButton({ isResolved, name, onResolve, onReopen }: ResolveButtonProps) {
     const className = useTouchTarget()
+    const text = isResolved ? 'Reopen' : 'Resolve'
     return (
         <ServerActionButton
             size="sm"
             variant="ghost"
+            accessibilityLabel={`${text} the thread of ${name}`}
             onPress={isResolved ? onReopen : onResolve}
             className={className}
         >
-            <ButtonText>{isResolved ? 'Reopen' : 'Resolve'}</ButtonText>
+            <ButtonText>{text}</ButtonText>
         </ServerActionButton>
     )
 }

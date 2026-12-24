@@ -2,10 +2,9 @@ import { FerrobaseError, MAX_WRITE_WAIT_MS } from '@ferrobase/client'
 import { useFerrobase, usePackage } from '@ferrobase/client/react'
 import { and, createLiveQueryCollection, eq, lte } from '@tanstack/db'
 import { isGone, saved } from '@tinycld/core/client/internal/lib/refusals'
-import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { inTime } from '@tinycld/core/client/internal/lib/time-limit'
-import { logFailure } from '@tinycld/core/client/lib/errors'
 import { performMutations, useMutation } from '@tinycld/core/client/lib/mutations'
+import { queryFailure } from '@tinycld/core/client/lib/query-failure'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import schema from '@tinycld/core/schema'
 
@@ -69,16 +68,8 @@ const NONE: NotificationItem[] = []
 /** The newest notifications that the user did not dismiss. */
 export function useNewestNotifications() {
     const { rows, query } = useNewestRows()
-    const { data, isReady: isSettled, isLoadingError, isCrashed, collection } = query
-    const isError = isLoadingError || isCrashed
-    const retry = async (): Promise<void> => {
-        try {
-            await reloadQuery(rows, collection)
-        } catch (error) {
-            logFailure('core.notifications', error)
-        }
-    }
-    return { rows: data ?? NONE, isReady: isSettled && !isError, isError, retry }
+    const { isError, retry } = queryFailure(rows, query, 'core.notifications')
+    return { rows: query.data ?? NONE, isReady: query.isReady && !isError, isError, retry }
 }
 
 /** The changes that a user can make in the own notifications. A row that is gone needs no change. */

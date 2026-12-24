@@ -28,6 +28,8 @@ export interface MentionInputProps {
     autoFocus?: boolean
     /** Enter sends, and Shift+Enter makes a new line. */
     submitOnEnter?: boolean
+    /** The text is on its way to the server, and nobody can change it. */
+    isLocked?: boolean
     /** The id of the text with the error. */
     errorId?: string
     onBlur?: () => void
@@ -75,7 +77,7 @@ type FieldProps = MentionInputProps & { text: MentionText; search: Search }
 function Field({ text, search, submitOnEnter = false, onSubmit, ...props }: FieldProps) {
     const { trigger, pick, closeList } = text
     const { message } = search
-    const isOpen = trigger !== null && message !== null
+    const isOpen = trigger !== null && message !== null && !props.isLocked
     const candidates = isOpen ? search.candidates : []
     const { selected, point, move, scroll } = useSelectedRow(trigger?.query, candidates.length)
     const field = useRef<ViewInstance>(null)
@@ -146,7 +148,14 @@ function comboboxProps(listId: string, current: MentionSuggestion | undefined) {
 interface TextFieldProps
     extends Pick<
         MentionInputProps,
-        'label' | 'placeholder' | 'autoFocus' | 'errorId' | 'onBlur' | 'value' | 'onChange'
+        | 'label'
+        | 'placeholder'
+        | 'autoFocus'
+        | 'isLocked'
+        | 'errorId'
+        | 'onBlur'
+        | 'value'
+        | 'onChange'
     > {
     text: MentionText
     comboboxProps: TextInputProps | null
@@ -159,6 +168,7 @@ function TextField({
     label,
     placeholder,
     autoFocus,
+    isLocked = false,
     errorId,
     onBlur,
     onKeyPress,
@@ -179,11 +189,12 @@ function TextField({
             onBlur={leave}
             onKeyPress={onKeyPress}
             autoFocus={autoFocus}
+            editable={!isLocked}
             accessibilityLabel={label}
             placeholder={placeholder}
             placeholderTextColor={placeholderColor}
             textAlignVertical="top"
-            className={`max-h-40 rounded-lg border bg-background px-3 py-2.5 text-base text-foreground web:focus:ring-2 web:focus:ring-ring ${isInvalid ? 'border-danger' : 'border-border'}`}
+            className={`max-h-40 rounded-lg border bg-background px-3 py-2.5 text-base web:focus:ring-2 web:focus:ring-ring ${isLocked ? 'text-muted-foreground' : 'text-foreground'} ${isInvalid ? 'border-danger' : 'border-border'}`}
             style={{ minHeight: 72 }}
         />
     )

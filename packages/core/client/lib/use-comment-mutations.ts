@@ -1,9 +1,9 @@
 import type { FerrobaseCollection } from '@ferrobase/client'
 import type { CollectionHandle } from '@ferrobase/client/schema'
 import type { Transaction } from '@tanstack/db'
-import { nameOf } from '@tinycld/core/client/internal/lib/comments/find-candidates'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { type RecordOfDraft, saveNewRecord } from '@tinycld/core/client/lib/new-record'
+import { nameOfPerson } from '@tinycld/core/shared/internal/lib/person-name'
 import type { BaseCommentRow } from '@tinycld/core/shared/lib/comments'
 
 /** A comment that somebody wrote in a `CommentComposer` or in the `CommentDrawer`. */
@@ -32,8 +32,8 @@ export interface BaseCommentMutationArgs<C extends CollectionHandle, Place exten
 }
 
 /**
- * The writes of the comments of a package. The server makes the mentions of a comment from its body, in the hook where
- * the package calls `notifyMentions`, so there is no write for them here.
+ * The writes of the comments of a package. `bindComments` of the server writes the author again, and makes the mentions
+ * from the body, so there is no write for them here.
  *
  *     const { add } = useBaseCommentMutations({
  *         collection: comments,
@@ -61,7 +61,7 @@ export function useBaseCommentMutations<C extends CollectionHandle, Place extend
                     body,
                     resolved_at: null,
                     author: author.id,
-                    author_name: nameOf({ name: author.name, email: author.email ?? null }) || null,
+                    author_name: nameOfPerson(author) || null,
                     created_at: Date.now(),
                 }),
             change: id => updateRow(id, { body }),

@@ -1,5 +1,9 @@
 import { MentionInput } from '@tinycld/core/client/internal/components/comments/MentionInput'
-import { useCommentDraftStore } from '@tinycld/core/client/internal/lib/comments/draft-store'
+import {
+    sendDraft,
+    useCommentDraftStore,
+    watchSent,
+} from '@tinycld/core/client/internal/lib/comments/draft-store'
 import { isHandled } from '@tinycld/core/client/internal/lib/handled-errors'
 import { ariaKeyShortcuts, formatHint } from '@tinycld/core/client/internal/lib/shortcuts/hint'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
@@ -25,7 +29,7 @@ export interface CommentComposerProps {
     submitLabel?: string
     /** Saves the comment. The text goes away only after it resolves. Give `mutateAsync`, which tells the user of a failure. */
     onSubmit: (written: WrittenComment) => Promise<unknown>
-    /** The text is sent, or the user canceled it. */
+    /** The text is sent, or the user canceled it. The field that shows then gets the call. */
     onDone?: () => void
     /** Shows the button Cancel. */
     canCancel?: boolean
@@ -44,55 +48,51 @@ const schema = z.object({
 const SEND_KEYS = '$mod+Enter'
 
 function useComposer({ draftKey, onSubmit, onDone }: CommentComposerProps) {
-    const kept = useCommentDraftStore(({ drafts }) => drafts[draftKey]?.body ?? '')
+    const draft = useCommentDraftStore(({ drafts }) => drafts[draftKey])
+    const body = draft?.body ?? ''
+    const isPending = draft?.isSending ?? false
     const { write, noteFocus, drop } = useCommentDraftStore.getState()
-    const form = useForm({ defaultValues: { body: kept }, resolver: zodResolver(schema) })
-    const { setValue, handleSubmit, clearErrors, formState } = form
+    // The draft has the text. The form follows it, and only checks it
+    const { handleSubmit, clearErrors, formState } = useForm({
+        values: { body },
+        resolver: zodResolver(schema),
+    })
     // The field took the focus with its first render
     useEffect(() => {
         if (useCommentDraftStore.getState().drafts[draftKey]?.wantsFocus) noteFocus(draftKey)
     }, [draftKey, noteFocus])
+    // Also for a text that this field did not send: the user can leave and come back before the answer
+    useEffect(() => watchSent(draftKey, () => onDone?.()), [draftKey, onDone])
 
-    const change = (body: string) => {
-        write(draftKey, body)
-        setValue('body', body, { shouldDirty: true })
-        clearErrors('body')
-    }
-    const send = handleSubmit(async ({ body }) => {
-        write(draftKey, body)
-        const { record } = useCommentDraftStore.getState().drafts[draftKey]
-        try {
-            await onSubmit({ body, record })
-        } catch (error) {
+    const send = handleSubmit(() =>
+        sendDraft(draftKey, onSubmit, error => {
             if (!isHandled(error)) log.error('core.comments.send', error)
-            return
-        }
-        // The user can go on to write while the server answers
-        if (useCommentDraftStore.getState().drafts[draftKey]?.body !== body) return
-        drop(draftKey)
-        setValue('body', '')
-        onDone?.()
-    })
+        })
+    )
     const cancel = () => {
         drop(draftKey)
-        setValue('body', '')
         clearErrors('body')
         onDone?.()
     }
     return {
-        body: kept,
-        change,
+        body,
+        change: (next: string) => write(draftKey, next),
         send: () => {
-            if (!formState.isSubmitting) void send()
+            if (!isPending) void send()
         },
         cancel,
         error: formState.errors.body?.message,
-        isPending: formState.isSubmitting,
+        isPending,
     }
 }
 
 /** A field for a comment, with its button. */
 export function CommentComposer(props: CommentComposerProps) {
+    // Another text gets a field of its own, with its own caret and error
+    return <Composer key={props.draftKey} {...props} />
+}
+
+function Composer(props: CommentComposerProps) {
     const {
         label = 'New comment',
         placeholder = 'Write a comment. Type @ to mention a person.',
@@ -113,6 +113,7 @@ export function CommentComposer(props: CommentComposerProps) {
                 placeholder={placeholder}
                 autoFocus={autoFocus}
                 submitOnEnter={submitOnEnter}
+                isLocked={isPending}
                 errorId={error === undefined ? undefined : errorId}
             />
             <FieldError message={error} id={errorId} />

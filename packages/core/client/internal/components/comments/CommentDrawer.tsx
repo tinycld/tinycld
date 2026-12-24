@@ -1,6 +1,5 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
-import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import {
     type CommentActions,
@@ -8,7 +7,9 @@ import {
     GroupHeader,
     ThreadFooter,
 } from '@tinycld/core/client/internal/components/comments/CommentThread'
+import { LostReplies } from '@tinycld/core/client/internal/components/comments/LostReplies'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
+import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import {
     type CommentDrawerGroup,
     type CommentFilter,
@@ -17,14 +18,16 @@ import {
     drawerRows,
     filterOfThread,
 } from '@tinycld/core/client/internal/lib/comments/drawer-rows'
+import { useLostThreads } from '@tinycld/core/client/internal/lib/comments/use-lost-threads'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { pressedA11y } from '@tinycld/core/client/lib/a11y-state'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Drawer, DrawerBackdrop, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import type { BaseCommentRow } from '@tinycld/core/shared/lib/comments'
 import { X } from 'lucide-react-native'
-import { type RefObject, useEffect, useRef, useState } from 'react'
+import { type Ref, type RefObject, useEffect, useRef, useState } from 'react'
 import { Pressable, Text, View, type ViewInstance } from 'react-native'
 
 const TITLE = 'Comments'
@@ -35,7 +38,10 @@ export interface CommentDrawerProps extends CommentActions {
     /** The places of the document in their order, each with its threads. */
     groups: readonly CommentDrawerGroup[]
     /** The comments are not there yet. */
-    isLoading?: boolean
+    isLoading: boolean
+    /** The comments did not load. With `onRetry`, it is the answer of `queryFailure`. */
+    isError: boolean
+    onRetry: () => void
     /** The author of a comment can edit and delete it. Null for a visitor with no account. */
     currentUserId: string | null
     /** The drawer scrolls to this thread and marks it. */
@@ -44,11 +50,18 @@ export interface CommentDrawerProps extends CommentActions {
     isReadOnly?: boolean
 }
 
-type ContentProps = Omit<CommentDrawerProps, 'isOpen'>
+interface ContentProps extends Omit<CommentDrawerProps, 'isOpen'> {
+    /** The deleted threads with a reply of the user that is not sent. */
+    lostThreadIds: readonly string[]
+}
 
-/** The threads of a document: a panel at the right, or a sheet on a phone. */
-export function CommentDrawer({ isOpen, ...content }: CommentDrawerProps) {
+/** The threads of a document: a panel at the right, or a sheet on a phone. Give it a `key` with the id of the document. */
+export function CommentDrawer({ isOpen, ...props }: CommentDrawerProps) {
     const isPhone = useBreakpoint() === 'mobile'
+    const { groups, isLoading, isError } = props
+    // Here and not in `Content`, which goes away when the drawer closes
+    const lostThreadIds = useLostThreads({ groups, isReady: !isLoading && !isError })
+    const content = { ...props, lostThreadIds }
     if (isPhone)
         return (
             <Sheet isOpen={isOpen} onClose={content.onClose} label={TITLE} fillsHost>
@@ -86,10 +99,19 @@ function useCommentFilter(groups: readonly CommentDrawerGroup[], focusedThreadId
 type CommentRow = Extract<DrawerRow, { kind: 'comment' }>
 
 function Content(props: ContentProps) {
-    const { groups, isLoading = false, focusedThreadId, onClose, onDelete } = props
+    const { groups, isError, focusedThreadId, onClose, onDelete, lostThreadIds } = props
     const { filter, setFilter } = useCommentFilter(groups, focusedThreadId)
     const [deleting, setDeleting] = useState<CommentRow | null>(null)
     const closeButton = useRef<ViewInstance>(null)
+    const activeChip = useRef<ViewInstance>(null)
+    /** The button that has the focus goes away with its thread or its box. The next Tab from the chip goes to the list. */
+    const focusChip = () => {
+        if (activeChip.current) moveFocus(activeChip.current)
+    }
+    const moveThread = (move: (threadId: string) => void) => (threadId: string) => {
+        move(threadId)
+        focusChip()
+    }
     const confirmDelete = () => {
         if (deleting) onDelete(deleting.comment.id)
         setDeleting(null)
@@ -97,12 +119,20 @@ function Content(props: ContentProps) {
     return (
         <>
             <Header closeButton={closeButton} onClose={onClose} />
-            <Chips groups={groups} filter={filter} onChange={setFilter} />
+            <Chips
+                isVisible={!isError}
+                activeRef={activeChip}
+                groups={groups}
+                filter={filter}
+                onChange={setFilter}
+            />
+            <LostReplies threadIds={lostThreadIds} onDiscard={focusChip} />
             <CommentList
                 {...props}
-                isLoading={isLoading}
                 filter={filter}
                 onAskDelete={setDeleting}
+                onResolve={moveThread(props.onResolve)}
+                onReopen={moveThread(props.onReopen)}
             />
             <ConfirmDialog
                 isOpen={deleting !== null}
@@ -153,12 +183,16 @@ const CHIPS: { filter: CommentFilter; label: string; none: string }[] = [
 ]
 
 interface ChipsProps {
+    /** After a failure nobody knows the counts. */
+    isVisible: boolean
+    activeRef: Ref<ViewInstance>
     groups: readonly CommentDrawerGroup[]
     filter: CommentFilter
     onChange: (filter: CommentFilter) => void
 }
 
-function Chips({ groups, filter, onChange }: ChipsProps) {
+function Chips({ isVisible, activeRef, groups, filter, onChange }: ChipsProps) {
+    if (!isVisible) return null
     const counts = countThreads(groups)
     // Most documents have no orphan, and the word means nothing to most users
     const shown = CHIPS.filter(
@@ -167,6 +201,7 @@ function Chips({ groups, filter, onChange }: ChipsProps) {
     const chips = shown.map(chip => (
         <Chip
             key={chip.filter}
+            ref={chip.filter === filter ? activeRef : undefined}
             text={`${chip.label} ${counts[chip.filter]}`}
             isOn={chip.filter === filter}
             onPress={() => onChange(chip.filter)}
@@ -175,13 +210,21 @@ function Chips({ groups, filter, onChange }: ChipsProps) {
     return <View className="flex-row flex-wrap gap-2 pb-2 pt-1">{chips}</View>
 }
 
-function Chip({ text, isOn, onPress }: { text: string; isOn: boolean; onPress: () => void }) {
+interface ChipProps {
+    ref: Ref<ViewInstance> | undefined
+    text: string
+    isOn: boolean
+    onPress: () => void
+}
+
+function Chip({ ref, text, isOn, onPress }: ChipProps) {
     const minHeight = useTouchTarget() || 'min-h-8'
     const [box, color] = isOn
         ? ['border-primary bg-primary', 'text-primary-foreground']
         : ['border-border bg-background', 'text-foreground']
     return (
         <Pressable
+            ref={ref}
             accessibilityRole="button"
             {...pressedA11y(isOn)}
             onPress={onPress}
@@ -192,8 +235,7 @@ function Chip({ text, isOn, onPress }: { text: string; isOn: boolean; onPress: (
     )
 }
 
-interface CommentListProps extends ContentProps {
-    isLoading: boolean
+interface CommentListProps extends Omit<ContentProps, 'lostThreadIds'> {
     filter: CommentFilter
     onAskDelete: (row: CommentRow) => void
 }
@@ -205,10 +247,19 @@ function emptyText(groups: readonly CommentDrawerGroup[], filter: CommentFilter)
 }
 
 /** Only the rows on the screen are in the page: a document can have hundreds of comments. */
-function CommentList({ isLoading, groups, filter, focusedThreadId, ...props }: CommentListProps) {
+function CommentList(allProps: CommentListProps) {
+    const { isLoading, isError, onRetry, groups, filter, focusedThreadId, ...props } = allProps
     const rows = drawerRows(groups, filter)
     const { list, onLoad } = useScrollToThread(rows, focusedThreadId)
-    if (isLoading) return <LoadingState message="Loading comments…" />
+    if (isLoading || isError)
+        return (
+            <LoadingOrFailure
+                testID="comments-failure"
+                text="The comments did not load."
+                isError={isError}
+                onRetry={onRetry}
+            />
+        )
     if (rows.length === 0) return <EmptyState message={emptyText(groups, filter)} />
     return (
         <View className="min-h-0 flex-1">
@@ -249,7 +300,8 @@ function useScrollToThread(rows: readonly DrawerRow[], threadId: string | null) 
     return { list, onLoad: () => setIsLoaded(true) }
 }
 
-interface RowProps extends Omit<CommentListProps, 'isLoading' | 'groups' | 'filter'> {
+interface RowProps
+    extends Omit<CommentListProps, 'isLoading' | 'isError' | 'onRetry' | 'groups' | 'filter'> {
     row: DrawerRow
 }
 

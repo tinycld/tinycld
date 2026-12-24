@@ -51,6 +51,9 @@ export function filterOfThread(
     return null
 }
 
+export const threadIdsOf = (groups: readonly CommentDrawerGroup[]): string[] =>
+    groups.flatMap(({ threads }) => threads.map(({ root }) => root.id))
+
 /** One row for each comment, so that a long thread is also a list of which only a part is on the screen. */
 export function drawerRows(
     groups: readonly CommentDrawerGroup[],
