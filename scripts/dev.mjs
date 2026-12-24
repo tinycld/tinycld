@@ -1,11 +1,12 @@
 // The dev server of this app, with its process id in a file: the e2e run reads it, and does not link the fixture
-// packages while the server runs.
+// packages while the server runs. Beside it, the pages of the native text editors are built after each change.
 //   pnpm run dev [arguments of `ferrobase dev`]
 import './node-version.mjs'
 import { spawn } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { watchEditorPages } from './build-editor-page.mjs'
 import { takeLock } from './clone-lock.mjs'
 import { DEV_PID_FILE, devProblem, linksProblem } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
@@ -19,9 +20,14 @@ function startProblem(appDir) {
     return linksProblem(appDir) ?? pinProblem(appDir) ?? devProblem(appDir)
 }
 
-/** The exit code of this command, from the one of the server. A stop that the user asked for is not a failure. */
-export function exitCodeOf(code, { wasStopped }) {
-    return wasStopped ? 0 : (code ?? 1)
+const STOPS = ['SIGINT', 'SIGTERM', 'SIGHUP']
+
+/**
+ * The exit code of this command, from the one of the server or the signal that ended it. A stop that the user asked for
+ * is not a failure. After Ctrl+C, the end of the server can arrive here before the signal does.
+ */
+export function exitCodeOf(code, { wasStopped, signal }) {
+    return wasStopped || STOPS.includes(signal) ? 0 : (code ?? 1)
 }
 
 /**
@@ -58,13 +64,17 @@ function spawnDev() {
     })
 }
 
-function main() {
-    const server = startServer(APP_DIR, { spawnServer: spawnDev })
-    const pidFile = join(APP_DIR, DEV_PID_FILE)
+export function main(appDir = APP_DIR, { problemOf, spawnServer = spawnDev } = {}) {
+    const server = startServer(appDir, { problemOf, spawnServer })
+    const pidFile = join(appDir, DEV_PID_FILE)
+    // After a crash of this process, the server would stay
+    process.on('exit', () => server.kill())
+    // The server sees each change from its start, so a page that is written during its first build is not lost
+    const pages = watchEditorPages(appDir)
 
     // The server must stop before this process does, so that no file says it is gone while it runs
     let wasStopped = false
-    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    for (const signal of STOPS) {
         process.on(signal, () => {
             wasStopped = true
             server.kill(signal)
@@ -73,10 +83,13 @@ function main() {
     server.on('error', error => {
         console.error(`cannot run ferrobase: ${error.message}`)
         process.exitCode = 1
+        // This process ends only without the watch
+        pages.stop()
     })
-    server.on('exit', code => {
+    server.on('exit', (code, signal) => {
         rmSync(pidFile, { force: true })
-        process.exitCode = exitCodeOf(code, { wasStopped })
+        process.exitCode = exitCodeOf(code, { wasStopped, signal })
+        pages.stop()
     })
 }
 
