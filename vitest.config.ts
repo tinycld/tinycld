@@ -88,14 +88,15 @@ const COMPILER_PLUGIN = createRequire(inApp('node_modules/@vxrn/compiler/package
 )
 
 // The build of the app runs the React Compiler on each file, and the tests do not. A fault that only compiled code has
-// needs it: a component of such a test is in a file `<name>.compiled.tsx`. A file that opts out also goes through it, so
-// that the test proves the opt-out.
+// needs it: a component of such a test is in a file `<name>.compiled.tsx`, and the module that corrects the fault is in
+// this list.
+const COMPILED = [/\.compiled\.tsx?$/, /\/ui\/form\/use-form-errors\.ts$/]
+
 const compiledFiles = {
     name: 'compiled-files',
     enforce: 'pre' as const,
     transform(code: string, id: string) {
-        const isCompiled = /\.compiled\.tsx?$/.test(id) || /^\s*'use no memo'$/m.test(code)
-        if (!isCompiled || id.includes('/node_modules/')) return
+        if (id.includes('/node_modules/') || !COMPILED.some(files => files.test(id))) return
         return withBabel(code, id, [COMPILER_PLUGIN, { target: '19' }])
     },
 }
