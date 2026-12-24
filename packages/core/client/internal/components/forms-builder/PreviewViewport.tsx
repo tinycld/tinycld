@@ -1,5 +1,6 @@
+import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import type { ReactNode } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, type PressableProps, Text, View } from 'react-native'
 
 // Below the renderer's NARROW_BELOW (640), so half and third cells collapse
 // to full width and quarter to half, as they do on a real phone.
@@ -16,12 +17,18 @@ interface ViewportOptionProps {
 
 function ViewportOption({ label, value, current, onChange }: ViewportOptionProps) {
     const isSelected = value === current
+    const onPress = () => onChange(value)
+    const onKeyDown: PressableProps['onKeyDown'] = event =>
+        pressOnSpace(event, () => {
+            if (!isSelected) onPress()
+        })
     return (
         <Pressable
             accessibilityRole="radio"
             aria-checked={isSelected}
             accessibilityState={{ checked: isSelected }}
-            onPress={() => onChange(value)}
+            onPress={onPress}
+            onKeyDown={onKeyDown}
             className={`px-3 py-1 ${isSelected ? 'bg-primary' : 'bg-background'}`}
             testID={`form-preview-${value}`}
         >

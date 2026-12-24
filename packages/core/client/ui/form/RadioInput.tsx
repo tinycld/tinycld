@@ -1,7 +1,8 @@
+import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { choiceA11y, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useId } from 'react'
 import { type Control, type FieldValues, type Path, useWatch } from 'react-hook-form'
-import { Pressable, Text, View, type ViewProps } from 'react-native'
+import { Pressable, type PressableProps, Text, View, type ViewProps } from 'react-native'
 import { FieldError } from './FieldError'
 import { useController } from './use-form'
 
@@ -100,6 +101,12 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
         const isSelected = value === option.value
         const isDisabled = disabled || option.isDisabled === true
         const onPress = () => choose(option.value)
+        const onKeyDown: PressableProps['onKeyDown'] = event => {
+            if (isDisabled) return
+            pressOnSpace(event, () => {
+                if (!isSelected) onPress()
+            })
+        }
         if (isSegmented) {
             const state = isSelected ? 'selected' : 'idle'
             // A segment keeps its label whole on one line; the row wraps when they do not fit.
@@ -111,6 +118,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
                     disabled={isDisabled}
                     accessibilityLabel={option.label}
                     onPress={onPress}
+                    onKeyDown={onKeyDown}
                     className={SEGMENT_CLASS[state]}
                 >
                     <Text className={SEGMENT_TEXT_CLASS[state]} numberOfLines={1}>
@@ -127,6 +135,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
                 disabled={isDisabled}
                 accessibilityLabel={option.label}
                 onPress={onPress}
+                onKeyDown={onKeyDown}
                 className={`flex-row items-start gap-3 py-1.5 ${option.isDisabled ? 'opacity-60' : ''}`}
             >
                 <View className="pt-0.5">

@@ -1,4 +1,5 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { choiceA11y, groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import type {
     BuiltinFieldProps,
@@ -28,7 +29,7 @@ import {
 import { CheckSquare, Square } from 'lucide-react-native'
 import type { ComponentType, ReactElement } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, type PressableProps, Text, View } from 'react-native'
 import { type FieldKindProps, fieldKinds } from './field-kinds'
 import { ChecklistField } from './fields/ChecklistField'
 import { DateField } from './fields/DateField'
@@ -97,9 +98,14 @@ function CheckboxRow({
 }) {
     const fg = useThemeColor('foreground')
     const Icon = isChecked ? CheckSquare : Square
+    const onPress = () => onToggle(option.value)
+    const onKeyDown: PressableProps['onKeyDown'] = event => {
+        if (!disabled) pressOnSpace(event, onPress)
+    }
     return (
         <Pressable
-            onPress={() => onToggle(option.value)}
+            onPress={onPress}
+            onKeyDown={onKeyDown}
             disabled={disabled}
             {...choiceA11y('checkbox', isChecked, disabled)}
             className="flex-row items-center py-1"
