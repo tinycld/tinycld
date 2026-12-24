@@ -662,8 +662,38 @@ The files are not encrypted by the app, and the test does not look at the free s
 - Android does not open the keyboard for a page in which the user did not press before. The first press is on the read view, so a hidden text input takes the focus first and opens the keyboard.
 - A text input that goes away with the focus closes the keyboard. The same hidden input takes the focus from the input of a dialog before that.
 - A move of a web view ends with a layout, which can come after the page got the focus on a slow device. Android then takes the focus away. So the page gets the focus again after the first layout at its place. Before this correction, the page lost the focus in 5 of 64 edits, and after it in 0 of 130.
-- In 1 of these 130 edits, at a machine load of 185, the keyboard did not open and four of five keys were lost. The next edit opened the keyboard.
 - A `blur()` in the page while the keyboard writes a word cuts the page off from the keyboard. The page does it only after the web view lost the focus.
+
+**Open defect: one time, the keyboard of Android did not open.** This was in 1 of these 130 edits, at a machine load of 185. Four of five keys were lost, and the next edit was good. The cause is not proved. On 2026-12-24, a trial page on the emulator forced the order of the events. "Opened" is 4 s or more after the press.
+
+| Forced order | The keyboard opened |
+|---|---|
+| None: the first edit after a start of the app | 2 of 2 |
+| None: 5 edits one after the other | 5 of 5 |
+| `Keyboard.isVisible()` held at true with the keyboard closed, first edit after a start | **0 of 2**. The first key then opened it |
+| The same, in a page that already got keys | 3 of 3 |
+| The keyboard of another input closes at the press, first edit after a start | 3 of 3, and 2 of 2 with `animator_duration_scale` at 20. The event of the close came before the focus each time |
+| Another input goes away before the press | 1 of 1, and 2 of 2 after keys |
+| Keys before the press, with no focus in the app | 2 of 2 |
+| The JS thread is busy for 6 s at the press, and the keys come after that | 3 of 3 |
+| The same, and the keys come in these 6 s | 3 of 3, but all five keys were lost each time |
+
+- **Proved: an old value of `Keyboard.isVisible()` keeps the keyboard closed**, but only in a page with no key and no press before. `pageViewOf` (`page-view.ts`) then does not use the hidden input. Nobody saw such an old value without the hold.
+- So that value alone does not explain the one edit, if its page already had keys. It also loses no keys.
+- **Proved: keys that a script types before the page has the focus are lost.** The script of the 130 edits waited a fixed 4 s after the press. With an app that is later than that, it loses keys and can look for the keyboard too early. This agrees with all that was seen, but no log of that edit is there to prove it.
+- **To do:** let `pageViewOf` use the hidden input for each focus, with no look at `Keyboard.isVisible()`. Write the test with the old value first. Then try on Android that the keyboard stays open, and that no more keys are lost, when the editor moves.
+
+**Open defect: a start of the app can come up signed out.** It was seen one time on Android, at a very high load. No log of that start is there, so nobody knows which of these ways it was. Each one was forced on 2026-12-24:
+
+| Way | Result | State |
+|---|---|---|
+| The key store answers a read later than the 10 s of Ferrobase, or fails one time | The sign-in form showed for about 1 s or more, and then the app opened | corrected: the form shows only after two failures one after the other. A unit test; not run on a device |
+| The app stops after the server renewed the session, and before it saved the new token. The next start is more than 30 s later | **Signed out for good.** Seen on the emulator, with a proxy that held the answer: the server answered 401, and its session has the end reason `reuse`. The same in a test with a real server | open, in Ferrobase |
+| The same, two times in 30 s | Signed out for good, in a test with a real server | open, in Ferrobase |
+| The server renews the session, and the answer never comes | Signed out for good, in a test with a real server. The client asks again after 30 s, and the old token is good for only 30 s | open, in Ferrobase |
+| The server answers 500, 503, 429, 502 with HTML, or 401 with another code | The session stays, and the app shows that the server does not answer | no defect |
+
+iOS has the same code, and the web has the same server rule with a cookie. The forced starts did not run there.
 
 ## Safe area
 
