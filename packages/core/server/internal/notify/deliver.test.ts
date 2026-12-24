@@ -1487,10 +1487,14 @@ describe('a delivery that fails at each try', () => {
     test('a group that fails makes two jobs, and one user does not stop the others', async () => {
         const group = copyUsers('member', 40)
         const DELIVER = 'widgets.notify.deliver'
-        const delivered = async () => {
-            const rows = await Promise.all(group.map(user => titled('In halves', user)))
-            return rows.flat().length
-        }
+        // One read of the database, because a call for each of the 40 users at each step is slow
+        const delivered = () =>
+            withDatabase(
+                database =>
+                    database
+                        .prepare("SELECT id FROM core_notifications WHERE title = 'In halves'")
+                        .all().length
+            )
         const nextTry = async () => {
             await advance((nextRun() ?? 0) - (await advance(0)))
             await idle()
@@ -1500,14 +1504,14 @@ describe('a delivery that fails at each try', () => {
             breaks('In halves', group[0])
         )
         await idle()
-        expect(await delivered()).toBe(0)
+        expect(delivered()).toBe(0)
         for (const count of [20, 30, 35, 37, 38, 39]) {
             await nextTry()
-            expect(await delivered()).toBe(count)
+            expect(delivered()).toBe(count)
             expect(waitingJobs().filter(({ name }) => name === DELIVER)).toHaveLength(1)
         }
         await jobsDone('no answer')
-        expect(await delivered()).toBe(39)
+        expect(delivered()).toBe(39)
         expect(await lostOf(group[0])).toHaveLength(1)
     })
 
