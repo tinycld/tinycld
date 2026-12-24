@@ -16,6 +16,7 @@ import {
     addPage,
     allowSql,
     makeScratchApp,
+    removeSchedules,
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
@@ -125,6 +126,7 @@ rpc.define('core.probeOffboard', async ({ op, collection, where, id, set, as, ke
         await tx.create('core/rule_secrets', { rule: id, action_uid: 'a', value: 's3cret' })
     })
     if (op === 'label') return db.create('core/labels', { name: 'a label', color: 'red', scope: 'personal', user: value })
+    if (op === 'drop') return void (await db.sql\`DELETE FROM core_rules WHERE owner IN (SELECT value FROM json_each(\${value}))\`)
     if (op === 'rename') return void (await db.update('users', id, { name: value }))
     if (op === 'enqueue') return jobs.enqueue(key, value)
     if (op === 'admin') return void (await db.update('core/rules', id, set))
@@ -164,6 +166,8 @@ beforeAll(async () => {
     app = makeScratchApp({ 'server/index.ts': WIDGETS })
     addPage(app)
     allowSql(app)
+    // The probe makes rules due. The test of the schedule starts the job itself
+    removeSchedules(app)
     const directory = join(app.dir, 'packages/core/server')
     const entry = join(directory, 'index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
@@ -584,7 +588,9 @@ describe('many rules', () => {
             hasHeir ? personal : { ...personal, 'org off': ofOrg }
         )
         if (to !== undefined) expect(await numbersOf(to)).toEqual({ 'org on': ofOrg })
-        // These rules stay: the last tests of this file move the clock over the jobs of each day, which must pass them
+        // The last tests of this file move the clock over the jobs of each day. These must pass the large rules, so the
+        // large ones stay. The many small ones would only take time there
+        if (actions === 1) await probe({ op: 'drop', value: [leaver.id, to?.id] })
     })
 
     test('a member gets none of them', async () => {

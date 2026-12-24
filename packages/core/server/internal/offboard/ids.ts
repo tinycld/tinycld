@@ -59,20 +59,21 @@ export async function* idPartsOf<A extends Address>(
 }
 
 /**
- * The next `limit` ids of a collection, in their order. For a job that goes over all rows of a collection with a large
- * `json` field: 100 full rules of one person can fill the memory of the job, and then it fails each day.
+ * All ids of a collection after `after`, in pages of `size` at most. For a job that goes over all rows of a collection
+ * with a large `json` field: 100 full rules of one person can fill the memory of the job, and then it fails each day.
+ *
+ * Use it in one loop, not for one page at a time: each start counts all the rows that are left.
  */
-export async function nextIds(
+export async function* idPagesOf(
     db: AggregateDb,
     collection: Address,
-    { after = '0'.repeat(ID_LENGTH), limit }: { after?: string; limit: number }
-): Promise<string[]> {
-    const ids: string[] = []
+    { after = '0'.repeat(ID_LENGTH), size }: { after?: string; size: number }
+): AsyncGenerator<string[], void, void> {
     for await (const part of idPartsOf(db, collection, { id: { _gt: after } })) {
-        ids.push(...part)
-        if (ids.length >= limit) break
+        for (let start = 0; start < part.length; start += size) {
+            yield part.slice(start, start + size)
+        }
     }
-    return ids.slice(0, limit)
 }
 
 /** All the ids of `idPartsOf`. Their number has no limit here, so count first. */
