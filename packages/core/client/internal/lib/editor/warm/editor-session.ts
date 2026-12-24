@@ -246,6 +246,8 @@ export function createEditorSession(
             return
         }
         await Promise.all(own.waiting.map(({ isRead }) => isRead))
+        // Only an older text can go back to the one of before
+        await Promise.all(own.waiting.map(({ isOlder, isLeft }) => isOlder && isLeft))
         if (session !== own || !editor) return
         const shown = await showKept(own, editor, waitingNow(own))
         // The caret is behind what the user typed in the meantime
@@ -581,7 +583,9 @@ export function createEditorSession(
         if (editorOptions.collab && !onRelease && !commitOnDisplace) return
         const save = startSave(own, { isSent: false, isLast: true })
         own.draft?.stop()
-        if (save) await saveOnLeave(save, reason)
+        if (!save) return
+        save.kept.isLeft = saveOnLeave(save, reason)
+        await save.kept.isLeft
     }
 
     /** After a new connection of the same person: the memory is empty, and the device has the text of this edit. */
