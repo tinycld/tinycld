@@ -23,6 +23,8 @@ export const aggregateUsers =
         { where, groupBy }: { where: Asked; groupBy: readonly string[] }
     ) => {
         if (collection !== 'users') throw new Error(`the test has no aggregate of ${collection}`)
+        // As the server
+        if (groupBy.includes('role')) throw new Error('role has a read rule, so it is no group')
         return find()
             .map(user => ({ disabled: false, deleted: false, ...user }) as Record<string, unknown>)
             .filter(user =>

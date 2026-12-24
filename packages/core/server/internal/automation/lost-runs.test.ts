@@ -248,10 +248,7 @@ describe('when the last attempt cannot write the end of a run', () => {
     const RULE = { id: 'rule', name: 'A', scope: 'org', owner: 'ada', enabled: true }
 
     function broken(run: typeof RUN) {
-        const get = async (collection: string, id: string) => {
-            if (collection === 'users') return { id, role: 'admin' }
-            return collection === 'core/rules' ? RULE : run
-        }
+        const get = async (collection: string) => (collection === 'core/rules' ? RULE : run)
         const aggregate = aggregateUsers(() => [{ id: RULE.owner, role: 'admin' }])
         const transaction = () => Promise.reject(new Error('the disk is full'))
         const log = { warn: vi.fn(), error: vi.fn() }

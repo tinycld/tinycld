@@ -16,25 +16,18 @@ interface Option {
 }
 
 // A text field of the schema has no maximum
-function refuseTooLong({ app, name, assign_when }: Option) {
-    if (app.length > CLASSIFIER_APP_MAX) {
-        throw reject(
-            'app_too_long',
-            `The name of an app has at most ${CLASSIFIER_APP_MAX} characters.`,
-            { field: 'app' }
-        )
-    }
-    if (name.length > CLASSIFIER_NAME_MAX) {
-        throw reject('name_too_long', `A name has at most ${CLASSIFIER_NAME_MAX} characters.`, {
-            field: 'name',
-        })
-    }
-    if (assign_when.length > CLASSIFIER_ASSIGN_WHEN_MAX) {
-        throw reject(
-            'assign_when_too_long',
-            `A condition has at most ${CLASSIFIER_ASSIGN_WHEN_MAX} characters.`,
-            { field: 'assign_when' }
-        )
+const TEXTS = [
+    { field: 'app', max: CLASSIFIER_APP_MAX, text: 'The name of an app' },
+    { field: 'name', max: CLASSIFIER_NAME_MAX, text: 'A name' },
+    { field: 'assign_when', max: CLASSIFIER_ASSIGN_WHEN_MAX, text: 'A condition' },
+] as const
+
+/** Refuses a text above its limit. With `old`, only a text that changed. */
+function refuseTooLong(record: Option, old?: Option) {
+    for (const { field, max, text } of TEXTS) {
+        if (record[field].length > max && record[field] !== old?.[field]) {
+            throw reject(`${field}_too_long`, `${text} has at most ${max} characters.`, { field })
+        }
     }
 }
 
@@ -91,7 +84,7 @@ hooks.before('core/classifier_labels', 'update', async ({ record, old, db }) => 
             { field: 'user' }
         )
     }
-    refuseTooLong(record)
+    refuseTooLong(record, old)
     record.scope = scopeOf(record)
     await refuseDuplicate(db, record)
     if (record.app !== old.app) await refuseTooMany(db, record)

@@ -25,6 +25,7 @@ import {
     CLASSIFIER_APP_MAX,
     CLASSIFIER_ASSIGN_WHEN_MAX,
     CLASSIFIER_LABELS_MAX,
+    CLASSIFIER_NAME_MAX,
 } from '@tinycld/core/shared/internal/lib/classifier-limits'
 import {
     CLASSIFIER_SETTINGS,
@@ -123,7 +124,12 @@ const read = (what: string, given: unknown) => inJob('probe-read', what, given)
 const make = (what: string, given: unknown) => inJob('probe-make', what, given)
 
 /** Writes past the server: no path of the app does what these tests need. */
-function setUser(id: string, field: 'metadata' | 'disabled' | 'deleted', value: string | number) {
+function setCell(
+    cell: `users.${'metadata' | 'disabled' | 'deleted' | 'role'}` | 'core_classifier_labels.name',
+    id: string,
+    value: string | number
+) {
+    const [table, field] = cell.split('.')
     const [path = ''] = globSync(join(logs, '*/*/db/data.sqlite'))
     const database = new DatabaseSync(path)
     // A trigger of `users` asks the server with it if its sign-in system writes the row
@@ -132,7 +138,7 @@ function setUser(id: string, field: 'metadata' | 'disabled' | 'deleted', value: 
     database.function('ferrobase_owner_role', () => null)
     try {
         database.exec('PRAGMA busy_timeout = 5000')
-        database.prepare(`UPDATE users SET ${field} = ? WHERE id = ?`).run(value, id)
+        database.prepare(`UPDATE ${table} SET ${field} = ? WHERE id = ?`).run(value, id)
     } finally {
         database.close()
     }
@@ -143,7 +149,7 @@ function setUser(id: string, field: 'metadata' | 'disabled' | 'deleted', value: 
  * and these reads must not need it. One character that is not Latin makes the text two times as large in the memory.
  */
 const makeLarge = (id: string) =>
-    setUser(id, 'metadata', JSON.stringify({ text: `€${'a'.repeat(4_000_000)}` }))
+    setCell('users.metadata', id, JSON.stringify({ text: `€${'a'.repeat(4_000_000)}` }))
 
 const refused = (reason: string, field: string) => ({ code: 'rejected', reason, field })
 
@@ -190,11 +196,14 @@ describe('who a rule acts as, and who gets a classification', () => {
             for (const state of ['disabled', 'deleted'] as const) {
                 const person = await clients.signIn(role)
                 // The server refuses it for an owner
-                setUser(person.id, state, 1)
+                setCell(`users.${state}`, person.id, 1)
                 people[`${state} ${role}`] = person
             }
         }
         people.nobody = { id: newId() }
+        // The server refuses a role that the app does not have
+        people['unknown role'] = await clients.signIn('member')
+        setCell('users.role', people['unknown role'].id, 'chief')
     })
 
     // The role that the user has in a rule of the organization, and in a personal one or a classification
@@ -210,6 +219,7 @@ describe('who a rule acts as, and who gets a classification', () => {
         ['guest', null, null],
         ...['owner', 'admin', 'member', 'guest'].flatMap(refusedStates),
         ['nobody', null, null],
+        ['unknown role', null, null],
     ]
 
     test.each(cases)('%s', async (who, inOrg, inPersonal) => {
@@ -225,7 +235,12 @@ describe('who a rule acts as, and who gets a classification', () => {
         )
     })
 
-    test('nobody is asked for', async () => {
+    test('each person is there one time, and no ids give nobody', async () => {
+        const [{ id: admin }, { id: person }] = [people.admin, people.member]
+        expect(await read('active', [admin, admin, person, admin])).toEqual([
+            { id: admin, role: 'admin' },
+            { id: person, role: 'member' },
+        ])
         expect(await read('active', [])).toEqual([])
     })
 })
@@ -277,15 +292,48 @@ describe('the options of the classifier', () => {
         await insert(person, 'core/classifier_labels', option(person, label))
     })
 
-    test('cannot go to an app whose list is full', async () => {
+    test('of one write have the same limit', async () => {
         const person = await clients.signIn('member')
-        const given = { app: 'widgets', user: person.id, assignWhen: 'always' }
-        await make('options', { ...given, count: CLASSIFIER_LABELS_MAX })
-        const row = option(person, await newLabel(person), { app: 'gadgets' })
+        const collection = 'core/classifier_labels'
+        const tooMany = refused('too_many_labels', 'name')
+        const add = (row: Row) => ({ op: 'insert' as const, collection, row })
+        const labels: string[] = []
+        while (labels.length <= CLASSIFIER_LABELS_MAX) labels.push(await newLabel(person))
+        const all = labels.map(label => option(person, label))
+        const [first, second] = all
+        const last = all[CLASSIFIER_LABELS_MAX]
+        const { connection } = person
+
+        await expect(connection.write(all.map(add))).rejects.toMatchObject(tooMany)
+        expect(await rows(person, collection)).toEqual([])
+        await connection.write(all.slice(0, CLASSIFIER_LABELS_MAX).map(add))
+        // The server sets the scope, so a false one opens no other list
+        await expect(connection.write([add({ ...last, scope: 'other' })])).rejects.toMatchObject(
+            tooMany
+        )
+        // The form saves a change of a full list like this
+        await connection.write([{ op: 'delete', collection, id: first.id }, add(last)])
+
+        // Two rows of another app come to a list with one free place
+        const others = [first, second].map(({ label }) => option(person, label, { app: 'gadgets' }))
+        await connection.write(others.map(add))
+        await remove(person, collection, second.id)
+        const set = { app: 'widgets' }
+        const moves = others.map(({ id }) => ({ op: 'update' as const, collection, id, set }))
+        await expect(connection.write(moves)).rejects.toMatchObject(tooMany)
+        await connection.write(moves.slice(0, 1))
+    })
+
+    test('with a text that is too long now can still change', async () => {
+        const person = await clients.signIn('member')
+        const row = option(person, await newLabel(person))
         await insert(person, 'core/classifier_labels', row)
+        const name = 'x'.repeat(CLASSIFIER_NAME_MAX + 1)
+        setCell('core_classifier_labels.name', row.id, name)
+        await update(person, 'core/classifier_labels', row.id, { position: 5 })
         await expect(
-            update(person, 'core/classifier_labels', row.id, { app: 'widgets' })
-        ).rejects.toMatchObject(refused('too_many_labels', 'name'))
+            update(person, 'core/classifier_labels', row.id, { name: `${name}x` })
+        ).rejects.toMatchObject(refused('name_too_long', 'name'))
     })
 
     test('have a short name of the app', async () => {

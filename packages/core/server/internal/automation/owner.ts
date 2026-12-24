@@ -27,6 +27,10 @@ export const isManager = ({ role }: { role: string }) => MANAGERS.some(manager =
  *
  * The role can change between two questions. So the last question is for all the `roles`: a user who always has one of
  * them is always found, and never with more rights than the user had at one of the questions.
+ *
+ * `db` needs full authority. With the authority of a user, the server leaves the users out whose role this user cannot
+ * read. That is an empty answer and no error, so an active person would look like one who may do nothing. In
+ * `rules-guard.ts`, `mayTakeOver` would then let an admin take the rule of an active admin over.
  */
 async function activeActors(
     db: AggregateDb,
@@ -56,11 +60,11 @@ async function activeActors(
     return [...found.values()]
 }
 
-/** Those of the users who can have a rule or a classification now: a guest has none. `db` needs full authority. */
+/** Those of the users who can have a rule or a classification now: a guest has none. For `db`, see `activeActors`. */
 export const activePersons = (db: AggregateDb, ids: readonly string[]) =>
     activeActors(db, ids, PERSONS)
 
-/** `db` needs full authority. */
+/** `db` needs full authority: see `activeActors`. */
 export async function ruleActor(
     db: AggregateDb,
     { scope, owner }: Pick<Rec<'core/rules'>, 'scope' | 'owner'>
