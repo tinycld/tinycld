@@ -3,9 +3,17 @@
 // The access to a package waits for a fixture package: `use-package-access.test.ts` has its data.
 import type { Browser, Page } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
-import { addTotp, type NewMember, setPassword } from './harness/accounts'
+import {
+    addTotp,
+    disableUser,
+    type Invite,
+    inviteAsOwner,
+    type NewMember,
+    ownerOf,
+    setPassword,
+} from './harness/accounts'
 import { reactStatesWith, readableStores, recordPage } from './harness/readable'
-import { expect, test } from './harness/test'
+import { expect, type TestServer, test } from './harness/test'
 import {
     appShell,
     login,
@@ -35,6 +43,8 @@ const toast = (page: Page) => page.getByTestId('toast-card')
 
 /** Opens the drawer of a person in the open list. */
 async function openMember(page: Page, email: string, name = 'New User') {
+    // The drawer of another person can have the same name, and it stays while it slides out
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.getByRole('textbox', { name: 'Search members', exact: true }).fill(email)
     await row(page, email).click()
     const drawer = dialog(page, name)
@@ -309,6 +319,118 @@ test('a reset link does not come back after a disable and an enable', async ({
     await page.getByTestId('member-enable').click()
     await expect(page.getByTestId('member-make-reset')).toBeVisible()
     await expect(linkUrl(page)).toHaveCount(0)
+})
+
+test('a reset that ends after its dialog closed also takes the link away', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    const account = await newMember()
+    await addTotp(server, account)
+    const arrived = Promise.withResolvers<void>()
+    const released = Promise.withResolvers<void>()
+    await page.route('**/api/auth/admin/users/*/mfa-reset', async route => {
+        arrived.resolve()
+        await released.promise
+        await route.continue()
+    })
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    await makeResetLink(page)
+    await page.getByTestId('member-mfa-reset').click()
+    const confirm = dialog(page, 'Reset two-step verification')
+    await confirm.getByRole('button', { name: /^Reset/ }).click()
+    await arrived.promise
+    await page.keyboard.press('Escape')
+    await expect(confirm).toHaveCount(0)
+    await page.getByTestId('member-send-reset').click()
+    await expect(page.getByTestId('reset-link-email')).toBeFocused()
+    released.resolve()
+    await expectEndedLink(page)
+    await expect(page.getByTestId('reset-link-email')).toBeVisible()
+})
+
+/** What another manager does with the account of an invited person, who has no name. */
+async function changeElsewhere(
+    server: TestServer,
+    { id }: Pick<Invite, 'id'>,
+    patch: { role: string }
+) {
+    await (await ownerOf(server)).admin.update(id, patch)
+}
+
+test('a role change asks first when it is not known if the person joined', async ({
+    page,
+    server,
+}) => {
+    const invite = await inviteAsOwner(server, 'member')
+    await disableUser(server, invite.id)
+    let isRefused = false
+    await page.route('**/api/auth/admin/users?*', route =>
+        isRefused ? route.abort() : route.fallback()
+    )
+    await login(page)
+    await openMembers(page)
+    await openMember(page, invite.email, invite.email)
+    await expect(page.getByTestId('member-enable')).toBeVisible()
+    // The last answer says "disabled", so the state after the enable is not known
+    isRefused = true
+    await page.getByTestId('member-enable').click()
+    await expect(page.getByTestId('member-disable')).toBeVisible()
+    await role(page, 'guest').click()
+    const confirm = dialog(page, 'Change the role')
+    await expect(confirm).toContainText('did not join yet')
+    await expect(role(page, 'member')).toBeChecked()
+    await confirm.getByRole('button', { name: /^Change role/ }).click()
+    await expect(role(page, 'guest')).toBeChecked()
+})
+
+test('a question about a role does not come back by itself', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    const invite = await inviteAsOwner(server, 'member')
+    const { email, password } = await newMember('admin')
+    await loginAs(page, email, password)
+    await openMembers(page)
+    const drawer = await openMember(page, invite.email, invite.email)
+    await role(page, 'guest').click()
+    const confirm = dialog(page, 'Change the role')
+    await expect(confirm).toBeVisible()
+    await changeElsewhere(server, invite, { role: 'admin' })
+    await expect(drawer).toContainText('does not permit changes')
+    await expect(confirm).toHaveCount(0)
+    await changeElsewhere(server, invite, { role: 'member' })
+    await expect(role(page, 'member')).toBeChecked()
+    await expect(confirm).toHaveCount(0)
+
+    await page.getByTestId('member-disable').click()
+    const disable = dialog(page, 'Disable the account')
+    await expect(disable).toBeVisible()
+    await changeElsewhere(server, invite, { role: 'admin' })
+    await expect(drawer).toContainText('does not permit changes')
+    await changeElsewhere(server, invite, { role: 'member' })
+    await expect(page.getByTestId('member-disable')).toBeVisible()
+    await expect(disable).toHaveCount(0)
+})
+
+test('a change by another manager keeps the address in an open form', async ({ page, server }) => {
+    const invite = await inviteAsOwner(server, 'member')
+    await login(page)
+    await openMembers(page)
+    await openMember(page, invite.email, invite.email)
+    await button(page, 'Make a new link').click()
+    await expect(page.getByTestId('invite-link-url')).toBeVisible()
+    await button(page, 'Email a new link').click()
+    await page.getByTestId('invite-link-email').fill('home@example.com')
+    await changeElsewhere(server, invite, { role: 'guest' })
+    await expect(page.getByTestId('invite-link-url')).toHaveCount(0)
+    await expect(page.getByTestId('invite-link-email')).toHaveValue('home@example.com')
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('invite-link-status')).toContainText('does not work now')
 })
 
 test('a failed read never shows an old state of two-step verification', async ({
