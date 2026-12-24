@@ -77,14 +77,16 @@ export async function countRules(
     return { org: countOf('org'), personal: countOf('personal') }
 }
 
-/** Not as a function, which cannot be a part of another filter. */
-type Filter = Exclude<Where<'core/rules'>, (...given: never) => unknown>
+type RulesOn = ReturnType<typeof isOnFor> & {
+    scope: { _eq: Rule['scope'] }
+    owner?: { _in: string[] }
+}
 
-/** The rules that match, in parts of at most 1,000. `where` has no `id`. */
-async function* headPartsOf(db: AggregateDb, where: Filter) {
+/** The rules that match, in parts of at most 1,000. */
+async function* headPartsOf(db: AggregateDb, where: RulesOn) {
     for await (const ids of idPartsOf(db, 'core/rules', where)) {
         const [first = '', last = ''] = [ids[0], ids.at(-1)]
-        yield await headsOf(db, { _and: [where, { id: { _gte: first, _lte: last } }] })
+        yield await headsOf(db, { ...where, id: { _gte: first, _lte: last } })
     }
 }
 
