@@ -27,6 +27,8 @@ export default defineManifest({
             issueAddress: 'client/lib/help/types#IssueAddress',
             previews: 'client/file-viewer/types#PreviewContribution',
             search: 'shared/lib/search/types#SearchContribution',
+            setupSteps: 'client/lib/setup/types#SetupStep',
+            terms: 'shared/lib/terms#PackageTerms',
         },
     },
     secrets: {

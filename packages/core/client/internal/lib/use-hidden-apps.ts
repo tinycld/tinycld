@@ -1,8 +1,12 @@
 import { newId } from '@ferrobase/client'
 import { useFerrobaseCollection } from '@ferrobase/client/react'
 import { useLiveQuery } from '@tanstack/react-db'
+import {
+    type MissingReads,
+    readMissing,
+    useMissingRead,
+} from '@tinycld/core/client/internal/lib/missing-reads'
 import { hasCode, isGone, saved } from '@tinycld/core/client/internal/lib/refusals'
-import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { useDb } from '@tinycld/core/client/lib/data-context'
 import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
@@ -36,24 +40,26 @@ export function useHiddenNames() {
         [data]
     )
     const isError = isLoadingError || isCrashed
-
-    /** Reads again after a failure. */
-    const retry = async (): Promise<void> => {
-        if (!rows) return
-        try {
-            await reloadQuery(rows, query)
-        } catch (error) {
-            logFailure('core.hidden-apps', error)
-        }
-    }
     const isReady = rows === undefined || (isSettled && !isError)
+    useMissingRead(missingReads, { source: rows, query, isReady })
     return { hidden, isReady, isError, retry }
+}
+
+const missingReads: MissingReads = new Set()
+
+/** Reads the hidden apps again after a failure, for each part of the app that has no answer. */
+async function retry(): Promise<void> {
+    try {
+        await readMissing(missingReads)
+    } catch (error) {
+        logFailure('core.hidden-apps', error)
+    }
 }
 
 /** The hidden apps, and the change of one. The server takes a change only from the owner. */
 export function useHiddenApps() {
     const rows = useFerrobaseCollection(HIDDEN_APPS)
-    const { hidden, isReady, isError, retry } = useHiddenNames()
+    const { hidden, isReady, isError } = useHiddenNames()
     const { mutate } = useMutation({
         mutationKey: ['core', 'hidden-apps'],
         mutationFn: async ({ name, isHidden }: { name: string; isHidden: boolean }) => {
