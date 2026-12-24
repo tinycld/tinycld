@@ -105,12 +105,20 @@ function dateSchema({ custom, required, missing }: KindSchemaInput): ZodTypeAny 
     return required ? z.string(absent(missing)).min(1, missing).pipe(d) : d.nullable()
 }
 
+/** One of `values`. The text of the schema library would name the values of the code. */
+function choiceSchema(values: [string, ...string[]], missing: string) {
+    return z.enum(values, {
+        error: ({ input }) =>
+            input === undefined || input === null ? missing : 'Choose one of the options',
+    })
+}
+
 function selectSchema(input: KindSchemaInput): ZodTypeAny {
     const { custom, required, multiple, missing, label, options } = input
     const allowed = (options ?? (custom?.kind === 'select' ? custom.options : [])).map(o => o.value)
     const one =
         allowed.length > 0
-            ? z.enum(allowed as [string, ...string[]], absent(missing))
+            ? choiceSchema(allowed as [string, ...string[]], missing)
             : z.never({ message: `${label} has no options` })
     if (!multiple) return required ? one : one.nullable()
     const many = z.array(one, absent(missing))
@@ -149,7 +157,7 @@ function columnSchemaFor(c: TableColumn, requiredHere = false): ZodTypeAny {
     switch (c.kind) {
         case 'text': {
             const text = z.string(absent(missing))
-            const t = c.maxLength ? text.max(c.maxLength) : text
+            const t = c.maxLength ? text.max(c.maxLength, `${c.label} is too long`) : text
             return needed ? t.trim().min(1, missing) : optional(t)
         }
         case 'number': {
@@ -162,7 +170,7 @@ function columnSchemaFor(c: TableColumn, requiredHere = false): ZodTypeAny {
             return needed ? filledCell(missing).pipe(dateValueSchema) : optional(dateValueSchema)
         case 'select': {
             const values = c.options.map(o => o.value) as [string, ...string[]]
-            const one = z.enum(values, absent(missing))
+            const one = choiceSchema(values, missing)
             return needed ? filledCell(missing).pipe(one) : optional(one)
         }
         case 'computed':
@@ -192,7 +200,9 @@ function kindRowSchema(columns: readonly TableColumn[], rowKinds: HostRowKind[])
         }
         return z.object(shape).passthrough()
     })
-    return z.discriminatedUnion('kind', [first, ...rest])
+    return z.discriminatedUnion('kind', [first, ...rest], {
+        error: 'This table has no rows of this kind',
+    })
 }
 
 function tableSchema({ custom, builtin, required, missing }: KindSchemaInput): ZodTypeAny {

@@ -345,6 +345,62 @@ describe('buildSchema messages', () => {
     })
 })
 
+describe('buildSchema messages of a wrong value', () => {
+    const choices = definitionSchema.parse({
+        ...defaultDefinitionFor(widgetHost),
+        fields: [
+            ...defaultDefinitionFor(widgetHost).fields,
+            {
+                key: 'one',
+                kind: 'select',
+                page: 'main',
+                label: 'One',
+                options: [{ value: 'a', label: 'A' }],
+            },
+            {
+                key: 'many',
+                kind: 'select',
+                page: 'main',
+                label: 'Many',
+                multiple: true,
+                options: [{ value: 'a', label: 'A' }],
+            },
+            {
+                key: 'parts',
+                kind: 'table',
+                page: 'main',
+                label: 'Parts',
+                columns: [
+                    { key: 'code', kind: 'text', label: 'Code', maxLength: 2 },
+                    {
+                        key: 'size',
+                        kind: 'select',
+                        label: 'Size',
+                        options: [{ value: 's', label: 'S' }],
+                    },
+                    { key: 'made', kind: 'date', label: 'Made' },
+                ],
+            },
+        ],
+    })
+    const messageFor = (values: Record<string, unknown>, path: string) => {
+        const state = evaluate(choices, values, ctx)
+        const r = buildSchema(choices, widgetHost, state).safeParse({ name: 'n', ...values })
+        return r.error?.issues.find(i => i.path.join('.') === path)?.message
+    }
+    const row = (cells: Record<string, unknown>) => ({ parts: [{ id: 'r', ...cells }] })
+
+    it.each([
+        [{ one: 'gone' }, 'one', 'Choose one of the options'],
+        [{ many: ['gone'] }, 'many.0', 'Choose one of the options'],
+        [row({ size: 'gone' }), 'parts.0.size', 'Choose one of the options'],
+        [row({ code: 'long' }), 'parts.0.code', 'Code is too long'],
+        [row({ made: 'soon' }), 'parts.0.made', 'Use YYYY-MM-DD'],
+    ])('says %j in words of its own', (values, path, message) => {
+        expect(messageFor(values, path)).toBe(message)
+    })
+})
+
 describe('withoutHiddenWrongValues', () => {
     const lines = {
         key: 'lines',
