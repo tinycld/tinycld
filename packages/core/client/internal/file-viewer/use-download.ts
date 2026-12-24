@@ -1,5 +1,6 @@
 import { downloadFile } from '@tinycld/core/client/file-viewer/download'
 import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
+import { log } from '@tinycld/core/client/lib/logger'
 import { create } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
 
@@ -33,6 +34,12 @@ export function useDownload(source: FilePreviewSource, onDownload?: () => void |
         try {
             // `downloadFile` never rejects, and shows a failure itself
             await (onDownload ? onDownload() : downloadFile(source))
+        } catch (error) {
+            // Not the error itself: its text can have the address or the name of the file
+            const type = error instanceof Error ? error.name : typeof error
+            log.error('core.preview.download', new Error('The download of the caller failed'), {
+                error: type,
+            })
         } finally {
             mark(key, false)
         }

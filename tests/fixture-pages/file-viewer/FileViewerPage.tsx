@@ -5,11 +5,11 @@ import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useFiles } from '@tinycld/core/client/lib/use-files'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { FolderInput, Star } from 'lucide-react-native'
+import { FolderInput, Star, StarOff } from 'lucide-react-native'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 
-/** Uploads files, and opens them in the viewer with two actions of the page. */
+/** Uploads files, and opens them in the viewer with the actions of the page: two, and a third one for a file with a star. */
 export default function FileViewerPage() {
     const { sources, choose } = useUploadedFiles()
     const [openAt, setOpenAt] = useState<number | null>(null)
@@ -26,6 +26,13 @@ export default function FileViewerPage() {
             icon: FolderInput,
             label: 'Move to folder',
             onPress: (_, { close }) => close(),
+        },
+        {
+            id: 'fixture.unstar',
+            icon: StarOff,
+            label: 'Remove star',
+            isApplicable: ({ displayName }) => displayName === starred,
+            onPress: () => setStarred(''),
         },
     ]
     const stepTo = (index: number) => (sources[index] ? () => setOpenAt(index) : undefined)

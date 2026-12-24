@@ -1,8 +1,9 @@
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
+import { PdfPassword } from '@tinycld/core/client/internal/file-viewer/PdfPassword'
 import { useWebStylesheet } from '@tinycld/core/client/lib/use-web-styles'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
-import { Document, Page, pdfjs } from 'react-pdf'
+import { Document, Page, PasswordResponses, pdfjs } from 'react-pdf'
 
 // `scripts/copy-pdf-assets.mjs` writes these files
 pdfjs.GlobalWorkerOptions.workerSrc = '/pdf-viewer/worker.js'
@@ -14,6 +15,7 @@ const PADDING = 16
 export interface PdfPagesProps {
     file: string | Blob
     onFail: () => void
+    onPasswordCancel: () => void
 }
 
 type LoadedPdf = Parameters<NonNullable<React.ComponentProps<typeof Document>['onLoadSuccess']>>[0]
@@ -25,21 +27,42 @@ interface Pages {
 }
 
 /** The pages of a PDF, one below the other. For the web, and only through `PdfCanvasViewer`: `react-pdf` is large. */
-export default function PdfPages({ file, onFail }: PdfPagesProps) {
+export default function PdfPages({ file, onFail, onPasswordCancel }: PdfPagesProps) {
     const [pages, setPages] = useState<Pages | null>(null)
     const [width, setWidth] = useState(0)
     const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
     useWebStylesheet('pdf-text-layer', TEXT_LAYER)
     useWebStylesheet('pdf-annotation-layer', ANNOTATION_LAYER)
+    const [question, setQuestion] = useState<PasswordQuestion | null>(null)
+    const isMounted = useIsMounted()
 
     const measure = async (pdf: LoadedPdf) => {
         try {
             const { width, height } = (await pdf.getPage(1)).getViewport({ scale: 1 })
             setPages({ count: pdf.numPages, ratio: height / width })
         } catch {
-            onFail()
+            // After the unmount, the document is only gone, and the parent can have another file already
+            if (isMounted.current) onFail()
         }
     }
+
+    // For a link in the PDF. `react-pdf` itself scrolls only to a page that is drawn. The ref is necessary: the library
+    // keeps the function of its first render, where `scroller` is null.
+    const places = useRef<HTMLDivElement | null>(null)
+    places.current = scroller
+    const goToPage = ({ pageNumber }: { pageNumber: number }) =>
+        places.current?.querySelector(`[data-place="${pageNumber}"]`)?.scrollIntoView()
+
+    const waiting = (
+        <WaitingPdf
+            question={question}
+            onPassword={password => {
+                setQuestion(null)
+                question?.answer(password)
+            }}
+            onCancel={onPasswordCancel}
+        />
+    )
 
     return (
         <View
@@ -54,7 +77,15 @@ export default function PdfPages({ file, onFail }: PdfPagesProps) {
                 <Document
                     file={file}
                     externalLinkTarget="_blank"
-                    loading={<LoadingState />}
+                    externalLinkRel="noopener noreferrer nofollow"
+                    onItemClick={goToPage}
+                    onPassword={(answer: PasswordQuestion['answer'], reason: number) =>
+                        setQuestion({
+                            answer,
+                            isWrong: reason === PasswordResponses.INCORRECT_PASSWORD,
+                        })
+                    }
+                    loading={waiting}
                     error={null}
                     onLoadSuccess={measure}
                     onLoadError={onFail}
@@ -64,6 +95,34 @@ export default function PdfPages({ file, onFail }: PdfPagesProps) {
             </div>
         </View>
     )
+}
+
+/** `react-pdf` waits for `answer`, for each password again. */
+interface PasswordQuestion {
+    answer: (password: string) => void
+    isWrong: boolean
+}
+
+interface WaitingPdfProps {
+    question: PasswordQuestion | null
+    onPassword: (password: string) => void
+    onCancel: () => void
+}
+
+function WaitingPdf({ question, onPassword, onCancel }: WaitingPdfProps) {
+    if (question === null) return <LoadingState />
+    return <PdfPassword isWrong={question.isWrong} onPassword={onPassword} onCancel={onCancel} />
+}
+
+function useIsMounted() {
+    const isMounted = useRef(false)
+    useEffect(() => {
+        isMounted.current = true
+        return () => {
+            isMounted.current = false
+        }
+    }, [])
+    return isMounted
 }
 
 interface PageListProps {
@@ -101,6 +160,7 @@ function PdfPage({ number, width, firstRatio, scroller }: PdfPageProps) {
     return (
         <div
             ref={setPlace}
+            data-place={number}
             className="mb-4 overflow-hidden border border-border"
             style={{ height: width * ratio, boxSizing: 'content-box' }}
         >

@@ -13,7 +13,9 @@ interface ToolbarButtonProps {
     /** Shows the label beside the icon, but not on a phone: the name of the file needs the place. */
     hasText?: boolean
     isDisabled?: boolean
-    onPress: () => void
+    /** A menu gives this one and `ref` to its trigger. */
+    onPress?: () => void
+    ref?: React.ComponentProps<typeof Button>['ref']
 }
 
 /** A button in the toolbar of the preview. */
@@ -24,6 +26,7 @@ export function ToolbarButton({
     hasText,
     isDisabled,
     onPress,
+    ref,
 }: ToolbarButtonProps) {
     const touchTarget = useTouchTarget()
     const isTextShown = useBreakpoint() !== 'mobile' && hasText === true
@@ -31,6 +34,7 @@ export function ToolbarButton({
         // Below: the toolbar is at the top edge of the dialog, which cuts what is above it
         <Tooltip label={tooltip} position="below" isVisible={!isTextShown}>
             <Button
+                ref={ref}
                 variant={isTextShown ? 'outline' : 'ghost'}
                 size={isTextShown ? 'sm' : 'icon'}
                 className={`px-2 ${touchTarget}`}

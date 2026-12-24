@@ -12,11 +12,15 @@ interface ViewerFileProps extends Pick<PreviewProps, 'source' | 'onDownload'> {
 
 type AddressProps = ViewerFileProps & { address: Parameters<typeof useViewerAddress>[0] }
 
-/** Gives the address of a file to a viewer. While there is none, and after a failure, it shows its own content. */
+/**
+ * Gives the address of a file to a viewer. While there is none, and after a failure, it shows its own content. A new address
+ * mounts the content again, so a viewer with a state that must stay (the place in a video) keeps it above this component.
+ */
 export function ViewerFile(props: ViewerFileProps) {
-    const { url } = props.source
-    if (url === undefined) return <StoredFile {...props} />
-    return <AddressedFile {...props} address={{ url, isError: false }} />
+    const { url, fileId } = props.source
+    // The keys: another file must not have the address that `useViewerAddress` keeps for this one
+    if (url === undefined) return <StoredFile key={fileId} {...props} />
+    return <AddressedFile key={url} {...props} address={{ url, isError: false }} />
 }
 
 // A component of its own: `useFileUrl` throws on the page of a share, which has no user

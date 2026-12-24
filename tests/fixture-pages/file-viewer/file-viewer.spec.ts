@@ -5,6 +5,7 @@ import type { Locator, Page, Route } from '@playwright/test'
 import { expect, test } from '../../e2e/harness/test'
 import { layoutSizeOf, login, PHONE } from '../../e2e/helpers'
 import { drawPicture, type PictureFile } from '../../e2e/pictures'
+import { pdfOf } from './pdf-file'
 
 const PAGE = '/a/file-viewer'
 /** The bytes of a file, and not the request that signs its address. */
@@ -16,33 +17,26 @@ const textFile = (name: string, mimeType: string, text: string): PictureFile => 
     buffer: Buffer.from(text),
 })
 
-/** A PDF with one line of text on each page. */
-function pdfOf(name: string, lines: string[]): PictureFile {
-    const pageAt = (index: number) => 4 + 2 * index
-    const kids = lines.map((_, index) => `${pageAt(index)} 0 R`).join(' ')
-    const objects = [
-        '<< /Type /Catalog /Pages 2 0 R >>',
-        `<< /Type /Pages /Kids [${kids}] /Count ${lines.length} >>`,
-        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-        ...lines.flatMap((line, index) => {
-            const stream = `BT /F1 36 Tf 72 600 Td (${line}) Tj ET`
-            const parts = `/Resources << /Font << /F1 3 0 R >> >> /Contents ${pageAt(index) + 1} 0 R`
-            return [
-                `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ${parts} >>`,
-                `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-            ]
-        }),
-    ]
-    let text = '%PDF-1.4\n'
-    const offsets = objects.map((object, index) => {
-        const offset = text.length
-        text += `${index + 1} 0 obj\n${object}\nendobj\n`
-        return `${String(offset).padStart(10, '0')} 00000 n \n`
-    })
-    const size = objects.length + 1
-    const table = `xref\n0 ${size}\n0000000000 65535 f \n${offsets.join('')}`
-    const trailer = `trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${text.length}\n%%EOF\n`
-    return textFile(name, 'application/pdf', text + table + trailer)
+/** Two seconds of silence. */
+function soundFile(name: string): PictureFile {
+    const [rate, header] = [8_000, 44]
+    // 128 is silence for 8 bits
+    const buffer = Buffer.alloc(header + 2 * rate, 128)
+    const size = buffer.length
+    buffer.write('RIFF', 0)
+    buffer.writeUInt32LE(size - 8, 4)
+    buffer.write('WAVEfmt ', 8)
+    buffer.writeUInt32LE(16, 16)
+    // PCM, one channel, 8 bits
+    buffer.writeUInt16LE(1, 20)
+    buffer.writeUInt16LE(1, 22)
+    buffer.writeUInt32LE(rate, 24)
+    buffer.writeUInt32LE(rate, 28)
+    buffer.writeUInt16LE(1, 32)
+    buffer.writeUInt16LE(8, 34)
+    buffer.write('data', 36)
+    buffer.writeUInt32LE(size - header, 40)
+    return { name, mimeType: 'audio/wav', buffer }
 }
 
 const viewer = (page: Page) => page.getByTestId('file-preview-modal')
@@ -141,15 +135,21 @@ async function watchFile(page: Page, fails: (request: number) => boolean) {
     return seen
 }
 
+/** The requests for a signed address. */
+function watchSigned(page: Page): string[] {
+    const signed: string[] = []
+    page.on('request', request => {
+        if (request.url().endsWith('/api/files/sign')) signed.push(request.url())
+    })
+    return signed
+}
+
 test('an address that does not work gives a new one, one time', async ({ page }) => {
     await page.goto('/')
     const picture = await drawPicture(page, { width: 300, height: 200 })
     let isBroken = true
     const seen = await watchFile(page, request => isBroken || request === 1)
-    const signed: string[] = []
-    page.on('request', request => {
-        if (request.url().endsWith('/api/files/sign')) signed.push(request.url())
-    })
+    const signed = watchSigned(page)
     await openFiles(page, [picture])
     await expect(viewer(page).getByRole('alert')).toHaveText('Could not show this file.')
     // The first address, and the new one
@@ -194,6 +194,103 @@ test('a long PDF draws the pages near the screen, and its text can be selected',
     expect(await canvases(page).count()).toBeLessThan(8)
 })
 
+test('a PDF with a password asks for it in the viewer, and can show no pages', async ({ page }) => {
+    const signed = watchSigned(page)
+    await openFiles(page, [
+        pdfOf('locked.pdf', ['The secret page'], { password: 'cog 7' }),
+        pdfOf('open.pdf', ['The second file']),
+    ])
+    const password = viewer(page).getByLabel('Password of the PDF')
+    await expect(password).toBeFocused()
+    await button(page, 'Open the PDF').click()
+    await expect(viewer(page).getByText('Enter the password')).toBeVisible()
+    await password.fill('wrong')
+    await password.press('Enter')
+    const alert = viewer(page).getByRole('alert')
+    await expect(alert).toHaveText('The password is not correct. Try again.')
+    await expect(password).toHaveValue('')
+
+    await button(page, 'Cancel').click()
+    await expect(alert).toHaveText('This PDF needs a password.')
+    await expect(button(page, 'Download')).toHaveCount(2)
+    expect(signed).toHaveLength(1)
+
+    await button(page, 'Try again').click()
+    await password.fill('cog 7')
+    await password.press('Enter')
+    await expect(viewer(page).getByText('The secret page')).toBeVisible()
+    expect(signed).toHaveLength(1)
+
+    await button(page, 'Next file').click()
+    await expect(viewer(page).getByText('The second file')).toBeVisible()
+    await expect(viewer(page).getByText('The secret page')).toHaveCount(0)
+})
+
+test('a link of a PDF goes to a page that is not drawn, and one to the outside gets a new tab', async ({
+    page,
+    context,
+}) => {
+    const outside = 'https://outside.test/page'
+    await context.route(outside, route => route.fulfill({ body: 'outside' }))
+    const lines = Array.from({ length: 30 }, (_, index) => `Page number ${index + 1}`)
+    await openFiles(page, [pdfOf('links.pdf', lines, { outsideLink: outside })])
+    const links = viewer(page).locator('.annotationLayer a')
+    await expect(links).toHaveCount(2)
+    const last = viewer(page).getByText('Page number 30', { exact: true })
+    await expect(last).toHaveCount(0)
+
+    const opened = context.waitForEvent('page')
+    await links.nth(1).click()
+    const tab = await opened
+    await expect(tab).toHaveURL(outside)
+    expect(await tab.evaluate(() => window.opener)).toBeNull()
+    await tab.close()
+
+    await links.first().click()
+    await expect(last).toBeInViewport()
+    await expect(viewer(page)).toBeVisible()
+})
+
+test('a sound goes on at its place with a new address, and the next one starts at 0', async ({
+    page,
+}) => {
+    await openFiles(page, [soundFile('one.wav'), soundFile('two.wav')])
+    const sound = viewer(page).locator('audio')
+    const read = <Value>(value: (element: HTMLAudioElement) => Value) => sound.evaluate(value)
+    await expect.poll(() => read(element => element.readyState)).toBeGreaterThan(0)
+    const first = await read(element => element.src)
+    // As after the end of the address, which comes too late for a test
+    await read(element => {
+        element.currentTime = 1
+        element.dispatchEvent(new Event('error'))
+    })
+    await expect.poll(() => read(element => element.src)).not.toBe(first)
+    await expect.poll(() => read(element => element.currentTime)).toBe(1)
+    expect(await read(element => element.paused)).toBe(true)
+
+    await button(page, 'Next file').click()
+    await expect(sound).toHaveAccessibleName('two.wav')
+    await expect.poll(() => read(element => element.readyState)).toBeGreaterThan(0)
+    expect(await read(element => element.currentTime)).toBe(0)
+})
+
+test('with no network, a file shows the failure, and then the file when the network is back', async ({
+    page,
+    context,
+}) => {
+    await openFiles(page, [
+        textFile('one.txt', 'text/plain', 'The first file'),
+        textFile('two.txt', 'text/plain', 'The second file'),
+    ])
+    await expect(viewer(page).getByText('The first file')).toBeVisible()
+    await context.setOffline(true)
+    await button(page, 'Next file').click()
+    await expect(viewer(page).getByRole('alert')).toHaveText('Could not show this file.')
+    await expect(button(page, 'Try again')).toBeVisible()
+    await context.setOffline(false)
+    await expect(viewer(page).getByText('The second file')).toBeVisible()
+})
+
 test.describe('on a phone', () => {
     test.use({ viewport: PHONE, hasTouch: true, isMobile: true })
 
@@ -212,9 +309,33 @@ test.describe('on a phone', () => {
         }
         await expect(viewer(page).getByText(long)).toBeInViewport()
         await expect(viewer(page).getByText('The first line')).toBeVisible()
+
+        // Now there are three actions, and the places are for two
+        await button(page, 'Star').tap()
+        const more = button(page, 'More actions')
+        await expect(more).toBeInViewport({ ratio: 1 })
+        await expect(button(page, 'Star')).toBeInViewport({ ratio: 1 })
+        await expect(button(page, 'Move to folder')).toHaveCount(0)
+        for (const name of ['Previous file', 'Next file', 'Download', 'Close preview']) {
+            await expect(button(page, name)).toBeInViewport({ ratio: 1 })
+        }
+        await more.tap()
+        await expect(page.getByRole('menuitem')).toHaveText(['Move to folder', 'Remove star'])
+        await page.getByRole('menuitem', { name: 'Remove star' }).tap()
+        await expect(page.getByRole('menuitem')).toHaveCount(0)
+        await expect(button(page, 'Move to folder')).toBeVisible()
+
         await button(page, 'Next file').tap()
         await expect(canvases(page).first()).toBeVisible()
         await button(page, 'Close preview').tap()
+        await expect(viewer(page)).toBeHidden()
+
+        // An action in the menu can close the viewer too
+        await page.getByRole('button', { name: 'Open report.pdf' }).tap()
+        await button(page, 'Star').tap()
+        await more.tap()
+        await page.getByRole('menuitem', { name: 'Move to folder' }).tap()
+        await expect(page.getByRole('menuitem')).toHaveCount(0)
         await expect(viewer(page)).toBeHidden()
     })
 })

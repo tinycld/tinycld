@@ -2,7 +2,7 @@ import {
     readTextStart,
     TEXT_BYTES,
 } from '@tinycld/core/client/internal/file-viewer/read-text-start'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
 const bytesOf = (text: string) => new TextEncoder().encode(text)
 
@@ -34,9 +34,9 @@ it.each([
     const size = bytesOf(character).length
     for (let before = 1; before <= size; before += 1) {
         const start = 'a'.repeat(TEXT_BYTES - before)
-        const { text, isCut } = await readTextStart(withRanges(bytesOf(`${start}${character}end`)))
-        expect(isCut).toBe(true)
-        expect(text).toBe(before === size ? start + character : start)
+        const read = await readTextStart(withRanges(bytesOf(`${start}${character}end`)))
+        expect(read?.isCut).toBe(true)
+        expect(read?.text).toBe(before === size ? start + character : start)
     }
 })
 
@@ -52,11 +52,39 @@ it('stops the answer of a server that sends the full file', async () => {
             isStopped = true
         },
     })
-    const { text, isCut } = await readTextStart(async () => new Response(body))
-    expect(text).toBe('b'.repeat(TEXT_BYTES))
-    expect(isCut).toBe(true)
+    // Also a very large one: it can stop
+    const read = await readTextStart(async () => new Response(body), 50_000_000)
+    expect(read).toEqual({ text: 'b'.repeat(TEXT_BYTES), isCut: true })
     expect(isStopped).toBe(true)
     expect(sent).toBeLessThan(6)
+})
+
+it('counts a full range as cut when the server does not tell the size', async () => {
+    const answer = (length: number) => async () => {
+        const headers = { 'Content-Range': `bytes 0-${length - 1}/*` }
+        return new Response('c'.repeat(length), { status: 206, headers })
+    }
+    expect(await readTextStart(answer(TEXT_BYTES))).toMatchObject({ isCut: true })
+    expect(await readTextStart(answer(TEXT_BYTES - 1))).toMatchObject({ isCut: false })
+})
+
+it('does not read a very large file that it cannot stop', async () => {
+    const readAll = vi.fn(async () => bytesOf('d'.repeat(TEXT_BYTES + 5)).buffer)
+    // As on native: the answer has no stream
+    const answer = (status: number, headers = {}) => {
+        const response = new Response(null, { status, headers })
+        response.arrayBuffer = readAll
+        return async () => response
+    }
+    const large = 50_000_000
+    expect(await readTextStart(answer(200), large)).toBeNull()
+    expect(await readTextStart(answer(200, { 'Content-Length': `${large}` }))).toBeNull()
+    expect(readAll).not.toHaveBeenCalled()
+
+    // One range of a large file is small
+    const range = { 'Content-Range': `bytes 0-${TEXT_BYTES - 1}/${large}` }
+    expect(await readTextStart(answer(206, range), large)).toMatchObject({ isCut: true })
+    expect(await readTextStart(answer(200), 200_000)).toMatchObject({ isCut: true })
 })
 
 it('rejects a refusal, so that the viewer asks for a new address', async () => {

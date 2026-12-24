@@ -105,6 +105,22 @@ it('runs the download of the caller in the place of the one of core', async () =
     expect(taken).toEqual([])
 })
 
+it('reports a download of the caller that rejects, and the button is free again', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onDownload = async () => {
+        throw new TypeError('no answer of https://files.test/secret.txt?sig=1')
+    }
+    const { result } = renderHook(() => useDownload(fileOf('secret.txt'), onDownload))
+    await act(() => result.current.download())
+    expect(result.current.isDownloading).toBe(false)
+    expect(logged).toHaveBeenCalledTimes(1)
+    const [context, error, extra] = logged.mock.calls[0]
+    expect(context).toBe('[core.preview.download]')
+    expect(error).toBeInstanceOf(Error)
+    expect(extra).toEqual({ error: 'TypeError' })
+    expect(`${error} ${error.stack} ${error.cause}`).not.toMatch(/files\.test|secret/)
+})
+
 it('knows no running download of the user before', async () => {
     const { result, end } = heldDownload('e.txt')
     act(() => users.change('first'))

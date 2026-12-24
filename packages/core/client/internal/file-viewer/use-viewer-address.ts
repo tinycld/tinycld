@@ -5,6 +5,8 @@ interface FileAddress {
     url: string | null
     /** The request for the address failed. */
     isError: boolean
+    /** The request for the address, or for a new one, waits for the network. It goes on by itself. */
+    isPaused?: boolean
     /** Asks for a new address and gives it, or null. A shared file has none: its address never changes. */
     renew?: () => Promise<string | null>
 }
@@ -14,7 +16,7 @@ interface FileAddress {
  * and loads a PDF again. The first failure asks for a new address, one time. After the next one, the state is `failed`
  * until the user calls `retry`.
  */
-export function useViewerAddress({ url, isError, renew }: FileAddress) {
+export function useViewerAddress({ url, isError, isPaused = false, renew }: FileAddress) {
     const [kept, setKept] = useState(url)
     const [failed, setFailed] = useState<string | null>(null)
     const [isRenewing, setIsRenewing] = useState(false)
@@ -49,7 +51,8 @@ export function useViewerAddress({ url, isError, renew }: FileAddress) {
     }
 
     const shown = isKeptUsable ? kept : null
-    const isWaiting = isRenewing || (url === null && !isError)
+    // With no network, the wait can have no end, so the user sees the failure and not a spinner
+    const isWaiting = !isPaused && (isRenewing || (url === null && !isError))
     const state = shown !== null ? 'ready' : isWaiting ? 'loading' : 'failed'
     return { state, url: shown, key: `${attempt} ${shown}`, onFail, retry }
 }

@@ -1,5 +1,6 @@
 import { getFileIconForMime } from '@tinycld/core/client/file-viewer/file-icons'
 import type { PreviewProps } from '@tinycld/core/client/file-viewer/types'
+import { useMediaPlace } from '@tinycld/core/client/internal/file-viewer/use-media-place'
 import { ViewerFile } from '@tinycld/core/client/internal/file-viewer/ViewerFile'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Text, View } from 'react-native'
@@ -9,6 +10,7 @@ export function AudioPreview(props: PreviewProps) {
     const { displayName, mimeType } = props.source
     const { icon: Icon, color } = getFileIconForMime(mimeType)
     const iconColor = useThemeColor(color)
+    const { keep, goBack } = useMediaPlace(props.source)
     return (
         <ViewerFile {...props}>
             {({ url, onFail }) => (
@@ -21,7 +23,11 @@ export function AudioPreview(props: PreviewProps) {
                         src={url}
                         controls
                         aria-label={displayName}
-                        onError={onFail}
+                        onLoadedMetadata={({ currentTarget }) => goBack(currentTarget)}
+                        onError={({ currentTarget }) => {
+                            keep(currentTarget)
+                            onFail()
+                        }}
                         style={{ width: '100%', maxWidth: 400 }}
                     >
                         <track kind="captions" />

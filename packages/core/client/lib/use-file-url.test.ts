@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { FerrobaseError } from '@ferrobase/client'
+import { onlineManager } from '@tanstack/react-query'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { createQueryClient } from '@tinycld/core/client/internal/lib/query-client'
 import type { Db } from '@tinycld/core/client/lib/data'
@@ -7,7 +8,7 @@ import { DbProvider } from '@tinycld/core/client/lib/data-context'
 import type { ServerFetch } from '@tinycld/core/client/lib/server-fetch'
 import { useFileUrl } from '@tinycld/core/client/lib/use-file-url'
 import { createElement, type ReactNode } from 'react'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
 // The one-minute pause between two renewals, which a spec cannot wait for. `tests/e2e/avatar.spec.ts` has the picture.
 
@@ -92,6 +93,59 @@ test('a renewal gives the new URL, or null when it does not ask', async () => {
     const { renew } = await show(makeUser(), 'a')
     expect(await renew()).toContain('sig=2')
     expect(await renew()).toBeNull()
+})
+
+test('a renewal that fails does not start the minute', async () => {
+    const user = makeUser()
+    let isBroken = false
+    const fetch: ServerFetch = async (path, init) => {
+        if (!isBroken) return user.db.fetch(path, init)
+        user.asked.push('failed')
+        throw new FerrobaseError('not_found', 'no file')
+    }
+    const { result } = await show({ db: { ...user.db, fetch } }, 'a')
+    isBroken = true
+    const given: (string | null)[] = []
+    const renew = async (ms: number) => {
+        act(() => void result.current.renew().then(url => given.push(url)))
+        await after(ms)
+    }
+    // The query has its own tries, which end in this time
+    await renew(30_000)
+    expect(user.asked).toContain('failed')
+    // Not the old URL, which does not work
+    expect(given).toEqual([null])
+
+    isBroken = false
+    await renew(100)
+    expect(given[1]).toMatch(/sig=(?!1$)/)
+    // This one came, so the minute starts
+    await renew(100)
+    expect(given[2]).toBeNull()
+})
+
+test('with no network, it tells that the request waits, and the URL comes when the network is back', async () => {
+    const user = makeUser()
+    const { result } = await show(user, 'a')
+    expect(result.current.isPaused).toBe(false)
+    onTestFinished(() => onlineManager.setOnline(true))
+    onlineManager.setOnline(false)
+    const given: (string | null)[] = []
+    const renew = async () => {
+        act(() => void result.current.renew().then(url => given.push(url)))
+        await after(100)
+    }
+    await renew()
+    await renew()
+    expect(result.current.isPaused).toBe(true)
+    expect(given).toEqual([])
+
+    act(() => onlineManager.setOnline(true))
+    await after(100)
+    expect(result.current.isPaused).toBe(false)
+    // One request for the two calls
+    expect(user.asked).toEqual(['a', 'a'])
+    expect(given).toEqual([expect.stringContaining('sig=2'), expect.stringContaining('sig=2')])
 })
 
 test('with no URL, each renewal asks: only a person starts it then', async () => {

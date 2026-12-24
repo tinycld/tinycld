@@ -11,8 +11,8 @@ import { PartBoundary } from '@tinycld/core/client/internal/file-viewer/PartBoun
 import { PreviewFailure } from '@tinycld/core/client/internal/file-viewer/PreviewFailure'
 import { PreviewToolbar } from '@tinycld/core/client/internal/file-viewer/PreviewToolbar'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
-import { useState } from 'react'
-import { View } from 'react-native'
+import { useRef, useState } from 'react'
+import { View, type ViewInstance } from 'react-native'
 
 export interface PreviewModalProps {
     isVisible: boolean
@@ -49,12 +49,13 @@ export function PreviewModal({ isVisible, source, actions, ...handlers }: Previe
 
 function PreviewContent({ actions, ...preview }: PreviewProps & { actions?: PreviewAction[] }) {
     const previews = usePreviews()
-    useNeighborKeys(preview)
+    const viewer = useRef<ViewInstance>(null)
+    useNeighborKeys(preview, viewer)
     const { url, fileId } = preview.source
     return (
         <>
             <PreviewToolbar {...preview} actions={actions} />
-            <View className="flex-1 overflow-hidden">
+            <View ref={viewer} className="flex-1 overflow-hidden">
                 <PreviewBody key={url ?? fileId} previews={previews} {...preview} />
             </View>
         </>

@@ -95,6 +95,40 @@ it('asks for the address again after a press when the first request failed', asy
     expect(view.result.current).toMatchObject({ state: 'ready', url: 'one' })
 })
 
+it('shows the failure while there is no network, and the file when the network is back', async () => {
+    const { address } = storedFile([])
+    const view = show({ ...address, url: null, isPaused: true })
+    expect(view.result.current.state).toBe('failed')
+    view.rerender({ ...address, url: null })
+    expect(view.result.current.state).toBe('loading')
+    view.rerender(address)
+    expect(view.result.current).toMatchObject({ state: 'ready', url: 'one' })
+})
+
+it('does not wait with no end for a new address while there is no network', async () => {
+    let answer = (_: string | null) => {}
+    const renew = () =>
+        new Promise<string | null>(resolve => {
+            answer = resolve
+        })
+    const address = { url: 'one', isError: false, renew }
+    const view = show(address)
+    await fail(view)
+    expect(view.result.current.state).toBe('loading')
+    view.rerender({ ...address, isPaused: true })
+    expect(view.result.current.state).toBe('failed')
+    // "Try again" while there is still no network
+    await retry(view)
+    expect(view.result.current).toMatchObject({ state: 'ready', url: 'one' })
+    await fail(view)
+    expect(view.result.current.state).toBe('failed')
+
+    // The network is back, and the request goes on
+    view.rerender({ ...address, isPaused: false })
+    await act(async () => answer('two'))
+    expect(view.result.current).toMatchObject({ state: 'ready', url: 'two' })
+})
+
 it('shows the failure of a shared file at once', async () => {
     const view = show({ url: 'https://files.test/shared', isError: false })
     await fail(view)
