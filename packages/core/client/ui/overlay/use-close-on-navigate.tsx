@@ -58,7 +58,7 @@ export function useCloseOnNavigate(
     )
 
     const hasLeft = session.place === 'left'
-    const isAway = session.place === 'away'
+    const isAway = closesOnNavigate && session.place === 'away'
     const isAbandoned = isOpen && (hasLeft || isAway || isInAbandoned)
     useAskToClose(isAbandoned && closesOnNavigate && !isAway, onClose)
 
@@ -102,10 +102,12 @@ function PathWatcher({
     const openedAt = useRef<string | null>(null)
     useEffect(() => {
         const path = landingPathOf(readCommittedUrl()?.pathname ?? pathname)
-        if (openedAt.current === null || isLandingStep(openedAt.current, path)) {
+        if (openedAt.current === null) {
             openedAt.current = path
             return
         }
+        // Not the end: a hidden draft must show again when the way back goes on from its landing page
+        if (isLandingStep(openedAt.current, path)) openedAt.current = path
         const isSamePath = path === openedAt.current
         if (!keepsDraft) onMove(isSamePath ? 'here' : 'left')
         else onMove(isSamePath && isFocused ? 'here' : 'away')
