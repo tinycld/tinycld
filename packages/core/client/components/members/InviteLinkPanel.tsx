@@ -11,22 +11,29 @@ import type { InvitedPerson } from '@tinycld/core/client/lib/members/use-invite-
 import { Button, ButtonIcon, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { formatDate } from '@tinycld/core/shared/lib/format-utils'
+import { isRole, ROLE_LABELS } from '@tinycld/core/shared/lib/roles'
 import { Mail, RefreshCw } from 'lucide-react-native'
 import { Text, View } from 'react-native'
 
 interface InviteLinkPanelProps {
     person: InvitedPerson
-    /** The link that the server just gave (`onInvited` of `useInviteMember`). Without it, the user can make a new one. */
-    link?: MemberLink
+    /**
+     * The link that the server just gave (`onInvited` of `useInviteMember`), or null when its answer got lost. Without it,
+     * the user can make a new one.
+     */
+    link?: MemberLink | null
+    /** `droppedChange` of `useInviteMember`: the panel then says that the invite is not what the form has now. */
+    droppedChange?: { role: string }
     /** How many times a change of the account ended the links that were sent. Each new number takes the link away. */
     linkEnds?: number
 }
 
 /** The link of an open invite, and the actions on the invite. Give it the id of the person as its `key`. */
-export function InviteLinkPanel({ person, link: first, linkEnds = 0 }: InviteLinkPanelProps) {
+export function InviteLinkPanel(props: InviteLinkPanelProps) {
+    const { person, link: first, droppedChange, linkEnds = 0 } = props
     const { link, isWithdrawn, showLink, makeLink, withdraw } = useInviteLink(
         person.id,
-        first,
+        first ?? undefined,
         linkEnds
     )
     const mailLink = useMailInviteLink(person.id)
@@ -35,10 +42,16 @@ export function InviteLinkPanel({ person, link: first, linkEnds = 0 }: InviteLin
     const name = person.name || person.email
     return (
         <View testID="invite-link-panel" className="gap-4">
+            <DroppedChange
+                email={person.email}
+                role={droppedChange?.role}
+                isVisible={droppedChange !== undefined && !isWithdrawn}
+            />
             <NoLink
                 name={name}
                 isWithdrawn={isWithdrawn}
                 isEnded={linkEnds > 0}
+                mailedTo={first === null ? person.email : null}
                 isVisible={link === null}
             />
             <MemberLinkBox
@@ -82,19 +95,47 @@ export function InviteLinkPanel({ person, link: first, linkEnds = 0 }: InviteLin
     )
 }
 
+interface DroppedChangeProps {
+    email: string
+    role: string | undefined
+    isVisible: boolean
+}
+
+/** Without it, a wrong person keeps the invite, or a person keeps a role that is too high, and nobody knows. */
+function DroppedChange({ email, role, isVisible }: DroppedChangeProps) {
+    if (!isVisible) return null
+    const label = isRole(role) ? ROLE_LABELS[role] : role
+    return (
+        <View
+            testID="invite-change-dropped"
+            accessibilityRole="alert"
+            className="rounded-lg border border-border bg-surface p-3"
+        >
+            <Text className="text-sm text-foreground">
+                {`The first try made the invite, for ${email} as ${label}. Your change was not used. If the address is wrong, remove this person in Settings → Members and invite the right person. You can change the role there too.`}
+            </Text>
+        </View>
+    )
+}
+
 interface NoLinkProps {
     name: string
     isWithdrawn: boolean
     isEnded: boolean
+    /** The address of the first mail, when the answer with its link got lost. */
+    mailedTo: string | null
     isVisible: boolean
 }
 
-function noLinkText({ name, isWithdrawn, isEnded }: Omit<NoLinkProps, 'isVisible'>) {
+function noLinkText({ name, isWithdrawn, isEnded, mailedTo }: Omit<NoLinkProps, 'isVisible'>) {
     if (isWithdrawn) {
         return `The invite is withdrawn. The old link does not work. To invite ${name} again, make a new link.`
     }
     if (isEnded) {
         return `The link that was sent does not work now. To invite ${name} again, make a new link.`
+    }
+    if (mailedTo !== null) {
+        return `The invite for ${name} is made, but its link did not arrive here. The server sends the link to ${mailedTo}, if it is set up to send email. To get a link here, make a new link. The link in the mail then stops.`
     }
     return `${name} did not join yet. The app shows a link only when it is new. To invite this person again, make a new link. An older link, if there is one, stops.`
 }

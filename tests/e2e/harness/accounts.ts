@@ -24,9 +24,9 @@ let addresses = 0
 
 /**
  * The next address of 198.18.0.0/15, the range for tests of networks. The server counts invites and reset links for each
- * client address, and the specs of a worker need more than its limit.
+ * client address, and the specs of a worker need more than its limit. `test.ts` gives one to each browser context too.
  */
-function nextAddress(): string {
+export function nextAddress(): string {
     addresses = (addresses + 1) % 2 ** 17
     return `198.${18 + (addresses >> 16)}.${(addresses >> 8) & 255}.${addresses & 255}`
 }

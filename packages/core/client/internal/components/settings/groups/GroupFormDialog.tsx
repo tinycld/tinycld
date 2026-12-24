@@ -7,6 +7,7 @@ import {
     useSaveGroup,
 } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
 import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
 import { TextInput } from '@tinycld/core/client/ui/form'
@@ -69,7 +70,8 @@ function useGroupForm({ group, onSaved }: Pick<GroupFormDialogProps, 'group' | '
         operation: group === undefined ? 'groups.create' : 'groups.update',
         rootMessage: true,
     })
-    const saveGroup = useSaveGroup(group?.id, {
+    const record = useNewRecordId()
+    const saveGroup = useSaveGroup(group?.id, record, {
         onSuccess: (groupId, changes) => {
             const { isClean } = live.markSaved(changes)
             // The user can have typed more during the save. For a new group, a second save would make another one.
