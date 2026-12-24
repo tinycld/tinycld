@@ -3285,7 +3285,8 @@ import { embedImages } from '@tinycld/core/server/file-viewer/embed-images'
 routes.get('/render/:id', async (request, { db, params, user }) => {
     // Your code: the order that this user can read, with its images as { fileId, alt }
     const order = await readableOrder(db, user, params.id)
-    const images = await embedImages({ files }, order.images.map(({ fileId }) => fileId))
+    const readableFileIds = order.images.map(({ fileId }) => fileId)
+    const images = await embedImages({ files }, readableFileIds)
 
     const parts = [orderHtml(order)]
     for (const { fileId, alt } of order.images) {
@@ -3315,7 +3316,8 @@ routes.get('/render/:id', async (request, { db, params, user }) => {
 | `not_an_image` | The bytes are no PNG, JPEG, GIF, WebP or AVIF. An SVG is refused, because it can hold a script and addresses of other servers | The text of the image |
 | `missing` | No file has this id | The text of the image |
 
-- **The limits** are the options `maxImageBytes`, `maxTotalBytes` (512 KiB each, of the files) and `maxImages` (100). They fit a call of 16 MiB that makes one text of the document, with 256 KiB of other HTML. The call fails at about 416 KiB. A photo of a phone is larger, so a package with photos needs higher limits, and one or both of these: `new Blob(parts)` as in the recipe, and `routeMemoryMb` in the manifest.
+- An id with a wrong form throws, and so does a store of files that fails. Then the call answers 500.
+- **The limits** are the options `maxImageBytes`, `maxTotalBytes` (512 KiB each, of the files) and `maxImages` (100). They are for a call of 16 MiB that makes one text of the document, with up to 100 KiB of other HTML: beside it, a call held 768 KiB of images, also with a `€`. With 512 KiB of images and more than 416 KiB of HTML, the call can fail. 100 files on a local disk took about 0.3 s. `maxImages` was not measured with files in a bucket. A limit that is not a whole number of 0 or more throws. A photo of a phone is larger, so a package with photos needs higher limits, and one or both of these: `new Blob(parts)` as in the recipe, and `routeMemoryMb` in the manifest.
 - **How much a call holds,** in KiB of images beside 512 KiB of HTML, measured on 2026-12-24. Stay at three quarters of it or less, because your route needs memory too. "One text" is `parts.join('')` or `+=`: with one character such as `€` or `“` in the document, each character of the text has two bytes.
 
 | Memory of the call | One text | One text with a `€` | `new Blob(parts)`, with a `€` too |

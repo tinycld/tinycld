@@ -16,7 +16,8 @@ routes.get('/render/:file', async (request, { params }) => {
 
 /** Null for a file that is no picture. One over a limit of core has its signed address. */
 async function pictureOf(fileId: string, isEmbedded: boolean): Promise<string[] | null> {
-    const image = (await embedImages({ files }, [fileId])).get(fileId)
+    const readableFileIds = [fileId]
+    const image = (await embedImages({ files }, readableFileIds)).get(fileId)
     if (image === undefined) return null
     if ('reason' in image && image.reason === 'not_an_image') return null
     const address = isEmbedded && 'data' in image ? image.data : await files.url(fileId)
