@@ -1178,6 +1178,7 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 - You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`. A test calls them for 1,001 users in one hook.
 - They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
 - A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
+- `details` with more than 8 KiB of JSON (UTF-8) are an error, and so is a collection or an id of `record` with more than 200 characters. Put ids in `details`, not contents: a job gets the whole row back at each write, and a row that does not fit in its memory ends the job (G121).
 - A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
 - The id of a notification has no time in it. Sort by `created_at`. It starts with `7`, and the rules refuse such an id from a client. Without this, another user could take the id first, and the person would get no notification.
 

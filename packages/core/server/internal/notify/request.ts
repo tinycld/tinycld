@@ -14,10 +14,19 @@ export interface NotificationRequest {
     body?: string
     /** A page of the app, `/a/…` or `/p/…`, that a tap opens. At most 1000 characters. */
     path?: string
-    /** The subject. Without it, a kind with the access `record` is refused, and nobody can withdraw the notification. */
+    /**
+     * The subject. Without it, a kind with the access `record` is refused, and nobody can withdraw the notification. The
+     * collection and the id have at most 200 characters each. A longer one is refused.
+     */
     record?: RecordRef
+    /** At most 8 KiB as JSON in UTF-8. Larger ones are refused, because a cut value would be wrong. */
     details?: Record<string, string | number | boolean | null>
 }
+
+// A write gives the whole row back to the job. A row that does not fit in its memory ends the job, and code cannot catch
+// that (G121).
+const MAX_DETAILS_BYTES = 8 * 1024
+const MAX_RECORD_PART = 200
 
 // Four bytes is the most for one character
 const TITLE = { characters: 200, bytes: 800 }
@@ -25,6 +34,8 @@ const BODY = { characters: 1000, bytes: 4000 }
 
 /** The title as the delivery stores it. A title that is empty after this is refused. */
 export const fitTitle = (title: string) => fitText(title, TITLE)
+
+const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
 
 /**
  * The request with its texts in their limits. It throws for a mistake of the caller, which must not end as a message that
@@ -39,6 +50,12 @@ export function checkedRequest(pkg: string, request: NotificationRequest): Notif
     // A record of another kind only says what the message is about: the access does not depend on it
     if (!hasRecord && (kind.access === 'record' || record !== undefined)) {
         throw wrong('needs a record with a collection and an id')
+    }
+    if (record && Math.max(record.collection.length, record.id.length) > MAX_RECORD_PART) {
+        throw wrong(`has a record with a collection or an id over ${MAX_RECORD_PART} characters`)
+    }
+    if (details !== undefined && bytesOf(details) > MAX_DETAILS_BYTES) {
+        throw wrong(`has details over ${MAX_DETAILS_BYTES} bytes`)
     }
     if (path !== undefined && (path.length > MAX_PATH || safePath(path) === null)) {
         throw wrong('has a path that is no page of the app, or that is too long')
