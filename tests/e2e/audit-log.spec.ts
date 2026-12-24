@@ -5,6 +5,7 @@
 // the form, and no screen of core stores a setting with a secret.
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
+import { changeAnswers } from './changed-answers'
 import { deleteUser, impersonate, newUserId, ownerOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
 import {
@@ -280,6 +281,30 @@ test('a secret shows as hidden, and the server gives it to nobody', async ({ pag
     await changed.getByRole('button').click()
     await expect(changed.getByTestId('audit-details')).toContainText('Hidden')
     await expect(changed).not.toContainText('Empty')
+})
+
+test('after a refusal, the list and a search load again', async ({ page, server }) => {
+    await insertAsOwner(server, 'core/labels', [sharedLabel('Second try')])
+    let isRefusing = true
+    await changeAnswers(page, {
+        refuse: request =>
+            isRefusing && request.collection === 'core/audit_logs' ? 'too_many_rows' : undefined,
+    })
+    await login(page)
+    await openAuditLog(page)
+    const failure = page.getByTestId('audit-failure')
+    await expect(failure).toContainText('The changes did not load.')
+    isRefusing = false
+    await button(page, 'Try again').click()
+    await expect(rowWith(page, 'Second try')).toBeVisible()
+
+    isRefusing = true
+    await search(page).fill('second')
+    await expect(failure).toContainText('The changes did not load.')
+    isRefusing = false
+    await button(page, 'Try again').click()
+    await expect(rowWith(page, 'Second try')).toBeVisible()
+    await expect(search(page)).toHaveValue('second')
 })
 
 test('a deleted person keeps the name in the log', async ({ page, server, newMember }) => {
