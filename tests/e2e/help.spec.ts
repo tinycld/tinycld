@@ -13,6 +13,7 @@ import {
     signOut,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_PASSWORD,
+    helpTopicLink as topicLink,
 } from './helpers'
 import { slowAnimationFrames } from './slow-frames'
 
@@ -26,15 +27,13 @@ const NOT_FOUND = 'This topic does not exist or does not apply here.'
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
 const hubField = (page: Page) => page.getByPlaceholder('Search help topics')
-const topicLink = (page: Page, title: string) =>
-    page.getByTestId('help-topics').getByRole('link', { name: title })
 const helpIcon = (page: Page) => page.getByRole('button', { name: 'Open help', exact: true })
 const drawer = (page: Page, title: string) => page.getByRole('dialog', { name: title, exact: true })
 const search = (page: Page) => page.getByRole('dialog', { name: 'Search help' })
 const searchField = (page: Page) => page.getByRole('combobox', { name: 'Search help' })
-/** The name of a result begins with its title. After it comes the summary, which can have the title of another topic. */
-const option = (page: Page, title: string) =>
-    search(page).getByRole('option', { name: new RegExp(`^${title}`) })
+/** A result of the search, by the id of its topic of core. */
+const option = (page: Page, id: string) =>
+    search(page).locator(`[role="option"][id$="-core:${id}"]`)
 /** `login` opens the settings page. A spec waits for it: a change of the page closes a search that is open. */
 const startPage = (page: Page) => page.getByTestId('settings-index')
 
@@ -49,17 +48,17 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             if (isPhone) await openUserMenu(page)
             await page.getByTestId('nav-help').click()
             await expect(heading(page, 'Help')).toBeVisible()
-            await expect(topicLink(page, 'Servers')).toBeVisible()
+            await expect(topicLink(page, 'servers')).toBeVisible()
 
             // Only the text of this topic has the words
             await hubField(page).fill('QR code')
-            await expect(topicLink(page, 'Signing in')).toBeVisible()
-            await expect(topicLink(page, 'Servers')).toHaveCount(0)
+            await expect(topicLink(page, 'signing-in')).toContainText('Signing in')
+            await expect(topicLink(page, 'servers')).toHaveCount(0)
             await hubField(page).fill('zebra')
             await expect(page.getByText('No topics match “zebra”.')).toBeVisible()
 
             await hubField(page).fill('signing')
-            await topicLink(page, 'Signing in').click()
+            await topicLink(page, 'signing-in').click()
             await expect(heading(page, 'Signing in')).toBeVisible()
             await expect(heading(page, 'If you forgot your password')).toBeVisible()
             await expect(page).toHaveURL(/\/a\/help\/core\/signing-in$/)
@@ -121,7 +120,8 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             await expect(searchField(page)).toBeFocused()
 
             await searchField(page).fill('QR code')
-            await expect(option(page, 'Signing in')).toHaveAttribute('aria-selected', 'true')
+            await expect(option(page, 'signing-in')).toHaveAttribute('aria-selected', 'true')
+            await expect(option(page, 'signing-in')).toContainText('Signing in')
             await page.keyboard.press('Enter')
             await expect(search(page)).toHaveCount(0)
             const topic = drawer(page, 'Signing in')
@@ -138,7 +138,7 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             await helpIcon(page).focus()
             await page.keyboard.press(SEARCH_KEYS)
             await page.keyboard.type('labels')
-            await expect(option(page, 'Labels')).toBeVisible()
+            await expect(option(page, 'labels')).toBeVisible()
             await page.keyboard.press('Escape')
             await expect(search(page)).toHaveCount(0)
             await expect(helpIcon(page)).toBeFocused()
@@ -154,7 +154,7 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             await expect(search(page)).toHaveCount(0)
 
             await page.keyboard.press(SEARCH_KEYS)
-            await option(page, 'Labels').click()
+            await option(page, 'labels').click()
             await expect(drawer(page, 'Labels')).toBeVisible()
         })
     })
@@ -183,7 +183,7 @@ test('each settings screen with a topic has its icon', async ({ page }) => {
 test('the hub opens the topic of the themes', async ({ page }) => {
     await login(page)
     await page.getByTestId('nav-help').click()
-    await topicLink(page, 'Light and dark themes').click()
+    await topicLink(page, 'themes').click()
     await expect(page).toHaveURL(/\/a\/help\/core\/themes$/)
     await expect(heading(page, 'Light and dark themes')).toBeVisible()
     await expect(heading(page, 'To choose the accent color')).toBeVisible()
@@ -194,7 +194,7 @@ test('the page of a package has its topics, and an address with no topic says so
 }) => {
     await login(page, { startAt: '/a/help/core' })
     await expect(heading(page, 'TinyCld help')).toBeVisible()
-    await expect(topicLink(page, 'Groups')).toBeVisible()
+    await expect(topicLink(page, 'groups')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Report an issue with TinyCld' })).toBeVisible()
 
     // Each one is a first load of an old address
@@ -205,7 +205,7 @@ test('the page of a package has its topics, and an address with no topic says so
     await page.goto('/a/help/gizmos')
     await expect(page.getByText('There is no help for this app here.')).toBeVisible()
     await page.getByTestId('help-back').click()
-    await expect(topicLink(page, 'Servers')).toBeVisible()
+    await expect(topicLink(page, 'servers')).toBeVisible()
 })
 
 test('the drawer closes with a new page', async ({ page }) => {
@@ -245,7 +245,7 @@ test('a topic opens above a dialog, and the dialog stays', async ({ page }) => {
     await expect(dialog).toBeVisible()
     await dialog.getByRole('button', { name: 'Close', exact: true }).focus()
     await page.keyboard.press(SEARCH_KEYS)
-    await option(page, 'Labels').click()
+    await option(page, 'labels').click()
     const topic = drawer(page, 'Labels')
     await topic.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(topic).toHaveCount(0)
@@ -268,7 +268,7 @@ test('a text that did not load says so, and loads after another try', async ({ p
 
 test('a search that could not read each text says so', async ({ page }) => {
     await login(page, { startAt: '/a/help' })
-    await expect(topicLink(page, 'Servers')).toBeVisible()
+    await expect(topicLink(page, 'servers')).toBeVisible()
     await page.route('**/assets/**', route => route.abort())
     const text = 'No topics match “zebra”, but the text of some topics did not load.'
     await hubField(page).fill('zebra')

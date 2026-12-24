@@ -10,7 +10,16 @@ afterEach(() => {
 
 function setup(origin: { x: number; y: number } | null = { x: 10, y: 100 }) {
     const give = vi.fn()
-    return { give, focus: createPageFocus({ place: async () => origin, give }) }
+    /** For each focus that the page got, if it was the first one of its edit. */
+    const firsts: boolean[] = []
+    const focus = createPageFocus({
+        place: async () => origin,
+        give: (position, isFirst) => {
+            give(position)
+            firsts.push(isFirst)
+        },
+    })
+    return { give, firsts, focus }
 }
 const settle = () => vi.advanceTimersByTimeAsync(SETTLE_MS)
 
@@ -134,6 +143,29 @@ test('a page that moves before it says that it has the focus gets it at the next
     focus.show()
     await settle()
     expect(give.mock.calls).toEqual([['end'], ['keep']])
+})
+
+// A press in an open edit, and a kept draft that shows
+test('a focus is the first one of its edit until the page says that it has the focus', async () => {
+    const { focus, firsts } = setup()
+    focus.show()
+    await settle()
+    const press = async () => {
+        focus.focus({ x: 30, y: 150 })
+        await vi.advanceTimersByTimeAsync(1)
+    }
+    await press()
+    // An older state of the page
+    focus.note(false)
+    await press()
+    focus.note(true)
+    await press()
+    // The user goes to another input and comes back
+    focus.note(false)
+    await press()
+    focus.reset()
+    await press()
+    expect(firsts).toEqual([true, true, false, false, true])
 })
 
 test('the next edit does not get the focus of the last one', async () => {

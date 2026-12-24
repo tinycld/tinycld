@@ -1,6 +1,7 @@
 // Whether a rule matches an event, and what its run will do. A rule never gets a value here that its owner may not see.
 
 import type { Address, ReadDb, Tx } from 'ferrobase:server'
+import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import {
     eventFields,
     exposedFields,
@@ -118,7 +119,10 @@ async function visibleFields(
         ? changed.filter(key => trigger.watch?.includes(key))
         : changed
     if (causes.length > 0 && !causes.some(isSeen)) return null
-    return declared.filter(({ key }) => isSeen(key))
+    // The value is of the event, and the right to read it is of now. A value from before can be one that the person could
+    // never read, so a field with a read rule counts only while the value is the one that the person reads now.
+    const isOfNow = (key: string) => isSame((seen as Row)[key] ?? null, record[key] ?? null)
+    return declared.filter(({ key, shape }) => isSeen(key) && (!shape.hasReadRule || isOfNow(key)))
 }
 
 /** The value in the form of a record. An answer of a form is a text, also for a number and a date. */
