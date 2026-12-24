@@ -13,7 +13,8 @@ const SEES_EMAILS: ReadonlySet<string> = new Set(['owner', 'admin', 'member'])
 
 /**
  * The rows in memory at one time. A read gives whole rows, and `user-bounds.ts` keeps the texts of one below about 1,200
- * characters. So a page takes less than 2 MiB of the 64 MiB of the runtime.
+ * characters. A call has 16 MiB. By calculation, the read of a page takes at most 5 MiB of them, with its answer as text
+ * and the page before it.
  */
 const PAGE = 500
 

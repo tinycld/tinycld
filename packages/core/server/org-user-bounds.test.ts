@@ -1,5 +1,5 @@
-// The size of what a user can write in the own row of `users`. Server code reads whole rows, and the memory of its
-// runtime is 64 MiB. So one user with very large texts could stop the list of persons for everybody.
+// The size of what a user can write in the own row of `users`. Server code reads whole rows, and a call has a memory of
+// 16 MiB. So one user with very large texts could stop the list of persons for everybody.
 import { globSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
