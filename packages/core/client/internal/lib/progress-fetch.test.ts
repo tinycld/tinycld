@@ -6,7 +6,7 @@ import { progressFetch } from '@tinycld/core/client/internal/lib/progress-fetch'
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { ServerUnreachableError } from '@tinycld/core/client/lib/server-fetch'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
-import { currentSession } from '@tinycld/core/client/lib/session'
+import { currentSession, startSession } from '@tinycld/core/client/lib/session'
 import { resetServerReachable } from '@tinycld/core/client/lib/stores/connectivity-store'
 import { filesOf } from '@tinycld/core/client/lib/upload-file'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
@@ -33,6 +33,8 @@ const Real = XMLHttpRequest
 let server: TestServer
 
 beforeAll(async () => {
+    // As a page of the app does
+    startSession()
     server = await startCoreServer()
     // With no location the app talks to the active server, and not to the one of the page
     vi.stubGlobal('location', undefined)

@@ -11,6 +11,14 @@ inputs:
 runs:
   using: composite
   steps:
+    # The runners differ in speed by about 1.5, and nothing else in the log names the processor
+    # (docs/v1/test-harness.md, "The speed of a run")
+    - name: Show the processor of the runner
+      shell: bash
+      run: |
+        lscpu
+        nproc
+
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       with:
         package_json_file: ${{ inputs.app }}/package.json

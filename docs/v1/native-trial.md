@@ -382,7 +382,7 @@ In three tries of an earlier run, a link to an app that was already open did not
 
 ## The settings and the organization
 
-- **Date:** 2026-12-23. The binary, the simulator and the temporary packages of "The updates of the app". Seeds: `test-branding` on one server and `test` on the other. **Android:** emulator with API 37, debug binary, the bundle of `ferrobase dev`, one server with the seed `test-branding`, a phone only.
+- **Date:** 2026-12-23. The binary, the simulator and the temporary packages of "The updates of the app". Seeds: `test-branding` on one server and `test` on the other. **iOS again**, where a cell or a text names 2026-12-24: simulator iPhone 17, iOS 26.5, debug binary, the bundle of `ferrobase dev`. **Android:** emulator with API 37, debug binary, the bundle of `ferrobase dev`, one server with the seed `test-branding`, a phone only.
 
 | Step | iOS | Android |
 |---|---|---|
@@ -390,14 +390,15 @@ In three tries of an earlier run, a link to an app that was already open did not
 | The sign-in page and the More drawer show the logo and the name of the organization, and the initials when there is no logo | works | works with the logo. The initials did not run |
 | A second server with another name: each sign-in page shows its own name | works | not run |
 | The start with the server away, then the app to the back and to the front with the server there: the name shows | works | not run |
-| Branding: the saved values; the return key saves the name, and the drawer shows it | works | the saved values show, and a text and the delete key work in the name. The save did not run |
+| Branding: the saved values; the return key saves the name, and the drawer shows it | works. On 2026-12-24 also the name and the color with one press on "Save", with the keyboard open | the saved values show, and a text and the delete key work in the name. The save did not run |
 | Branding with the keyboard open: one press on a color or on "Save" | works, after a repair | works, after a repair: see below. The page scrolls to its last row of colors |
 | A member has no row "Branding" | works | not run |
 | About: `Bundle`, `App build`, the packages, and the two links open in the browser | works | `App build` and the packages show. A debug app has no `Bundle`. The first link opens Chrome. The second did not run |
-| Servers: add, switch, remove (with a question) the other and the current one, disconnect. The other server stays signed in | works | the list and the question of remove show. The rest did not run |
+| Servers: add, switch, remove (with a question) the other and the current one, disconnect. The other server stays signed in | works. On 2026-12-24, the change from the drawer wrote `Live Query Error` in the log. Repaired, and it works on the simulator: see "Two corrections after the run on iOS" | the list and the question of remove show. The rest did not run |
 | Appearance: theme, accent color | works | works: dark, and another accent |
 | Appearance: the drag of an app in a page that scrolls. The page stays, and the tab bar follows | works | works. After the drag, an arrow of the same row moves it from its new place |
-| Appearance: the arrow of a row | not in this run | works: the list, the disabled arrows and the tab bar agree |
+| Appearance: the arrow of a row | works (2026-12-24): the list, the arrows that are off, and the tab bar agree | works: the list, the disabled arrows and the tab bar agree |
+| The close control of a notice | works (2026-12-24). Its target was 32 pt. Now it is 44 pt, and a press at its edge closes the notice. The action of a notice works too. Its target was 15 pt, and is 44 pt now: that size was not run on a device | not run |
 | The saved order of the apps arrives after 2 s | The first app of the default order is open. Then only the tab bar changes | not run |
 | The labels: "Drag to move Shop", the name of the organization one time | read from the list of the accessibility elements, not with VoiceOver | the same, not with TalkBack |
 
@@ -424,13 +425,13 @@ After the keyboard closed, the pages had their height from before, with no empty
 
 Not run: landscape, a tablet, another keyboard than Gboard, and a keyboard that changes its height while it is open. By its source, React Native 0.88 sends `keyboardDidShow` again for a new height.
 
-**On Android, the keyboard stays open after a sheet or a dialog with a field closes (open, lane 1a).** Steps: **Settings**, **Groups**, **New group**, then **Cancel**. After 4 s the keyboard still shows, with no field on the screen. `dumpsys input_method` names the input of the closed sheet as `mServedView`. The same occurs after "Save", and after a press on a topic in the search of the help: the keyboard then covers the end of the help drawer. The back button closes it. `Keyboard.dismiss()` before the close of the search did not repair it. The cause is not known.
+**On Android, the keyboard stays open after a sheet or a dialog with a field closes (a correction is there, not run on Android after it: see "Keyboard and overlays").** Steps: **Settings**, **Groups**, **New group**, then **Cancel**. After 4 s the keyboard still shows, with no field on the screen. `dumpsys input_method` names the input of the closed sheet as `mServedView`. The same occurs after "Save", and after a press on a topic in the search of the help: the keyboard then covers the end of the help drawer. The back button closes it. `Keyboard.dismiss()` before the close of the search did not repair it.
 
 Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
 **By hand on Android:** each part of the table that did not run.
 
-**On native, only a small part of the logo ran.** On Android, in dark: **Upload logo** offers the photo library and the documents and no camera, and **Reposition** opens "Frame your logo" with round corners. No picture was chosen or saved. The e2e spec `tests/e2e/org-branding.spec.ts` covers the web at both sizes. The dialog is the one of "The avatar", so its gestures ran there on iOS. By hand on iOS and Android, as an owner or an admin, in light and dark:
+**On Android, only a small part of the logo ran.** There, in dark: **Upload logo** offers the photo library and the documents and no camera, and **Reposition** opens "Frame your logo" with round corners. No picture was chosen or saved. The e2e spec `tests/e2e/org-branding.spec.ts` covers the web at both sizes. The dialog is the one of "The avatar", so its gestures ran there on iOS. By hand on iOS and Android, as an owner or an admin, in light and dark:
 
 1. Open **Settings**, **Branding**, and touch **Upload logo**. Does the sheet offer the photo library and the documents, and no camera? Cancel each of the two. Nothing changes.
 2. Choose a PNG with transparent parts from the documents. The dialog "Frame your logo" opens, and its frame has round corners and is no circle. Zoom and drag, then **Save**. Does the same part show in the section and in the More drawer, with the neutral surface of the frame behind it and not the color of the initials? On a tablet, also in the bar at the left.
@@ -444,6 +445,22 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 10. Choose a photo of a wide-color camera that is a PNG (16 bits for a color). Does the logo go to the server? If it has more than 2 MB, the message "This logo is larger than 2 MB." shows before the dialog.
 11. In light, look at the logo in the drawer and in the rail of a tablet while the server does not give the picture. The initials show, with no light edge around their color.
 
+**iOS**, 2026-12-24. Step 1: the sheet is correct, the two cancels did not run. Step 2 ran with a JPEG of the photo library, not with a PNG. Step 3 works. Step 4 works, without the turn of the phone. In step 7, **Save** is off while the server does not answer. Steps 5, 6 and 8 to 11 did not run.
+
+### Two corrections after the run on iOS
+
+**Run on iOS after the correction** (2026-12-24, `3d7bfe72`, simulator iPhone 17, iOS 26.5, debug binary). Step 1 works: three changes from the open drawer, one from **App terms** and two from the page of an app, and no `Live Query Error`. Step 2 works with eight servers. **Not run:** Android, and the keyboard point of step 2 on iOS. The steps:
+
+1. Install a package that has terms: see "The terms of a package" in `CONVERSION.md`. Sign in to two servers. Open **Settings**, **App terms**, then **More**, and touch the other server. The other server opens, and the log has no line with `Live Query Error`. Do the same from the page of an app, and back to the first server. The cause: the host of the sheets of the new server drew the open sheet of the old one again, and its reads started on the closed connection. `change-of-user.test.ts` proves it with a small sheet and the code for native, in a browser document. That the five lines of the log are the five reads of the drawer is from the code.
+2. Save about ten servers. Open **Change server**, and scroll, in light and in dark. No text and no card shows behind the clock, and the area behind the clock has the color of the page. Touch the field: "Connect" still comes above the keyboard. Do the last point on Android too.
+
+### The setup steps
+
+`tests/e2e/setup-steps.spec.ts` covers the web. **iOS** (2026-12-24, `3d7bfe72`, the same simulator): step 1 works. In step 2, the list of the accessibility elements is correct for "present step", "done" and "not done". The terms and a hidden app in the step **Apps**, the end page and a new start of the app work too. After this run, the moves between the steps changed to `openPage`, and the address of a step changed. **Not run:** Android, VoiceOver, the state "skipped", and these changes on a device. Use a new server, as its owner:
+
+1. In the first step, touch the field for the name. The keyboard opens. Can you scroll to **Continue**, and does one touch on it save the name and open the next step while the keyboard is open?
+2. Read the list of the steps with VoiceOver and with TalkBack, or in the list of the accessibility elements. The present step is one element, with its name and "present step". Each other step has its name and "done", "skipped" or "not done".
+
 ### Hidden apps
 
 Not run on Android. Steps 2 to 6 need two packages with a page, and two devices: the owner on one, a member on the other. The result of iOS is below the steps.
@@ -453,9 +470,15 @@ Not run on Android. Steps 2 to 6 need two packages with a page, and two devices:
 3. The member has a page of that app open. The page changes to "This app is turned off.", and the tab of the app goes. On Android, TalkBack says the text with no touch. iOS has no live regions, so VoiceOver says nothing by itself. Touch **Go to the start page**: the first open app shows.
 4. On iOS, swipe from the left edge on "This app is turned off." Nothing breaks, and the pages of the app do not show.
 5. Show the app again. The tab comes back for the member, and the page opens.
-6. Close the app and open it again with a server that answers but holds the live connection. The apps show after about 2 seconds. With the server stopped, the app shows the page of a server that it cannot reach.
+6. Close the app and open it again with a server that answers but holds the live connection. The apps show after about 2 seconds. With the server stopped, "The server does not answer" shows. Start the server: the app goes on by itself.
 
-iOS, 2026-12-24, one device with the owner only: step 2 passed at the edge of the card, and the list has the name, "checkbox" and its state. Steps 4 and 5 passed, and in step 3 the text and **Go to the start page**, with the page opened after the app was hidden. Not run: step 1, and the change of a page that a member has open. Step 6 passed: the apps showed in about 2 seconds, and with the server stopped, "The server does not answer" showed.
+iOS, 2026-12-24, the member on the phone and the owner on the web, and the owner on the phone: steps 1 (as the owner, with apps), 2, 3, 4 and 5 work, and step 6 with the server stopped. A closed page that is open comes back by itself. VoiceOver did not run.
+
+iOS, 2026-12-24, a second run, one device with the owner only: step 2 passed at the edge of the card, and the list has the name, "checkbox" and its state. Steps 4 and 5 passed, and in step 3 the text and **Go to the start page**, with the page opened after the app was hidden. Not run: step 1, and the change of a page that a member has open. Step 6 passed: the apps showed in about 2 seconds, and with the server stopped, "The server does not answer" showed.
+
+### The terms of a package
+
+**iOS**, 2026-12-24, two temporary packages: the prompt one time for each start, the review and the dialog with their buttons, `Not now`, `Decline`, `Agree`, long terms, a link that opens Safari, the waiting text of a member, an acceptance on the web that opens the page of the member with no reload, a new start after a decline, and new terms after a new start. All work, in light or in dark. Not run: `Decline` in the dialog, terms that the app cannot read, VoiceOver, a release binary. **Android:** not run.
 
 ### Members, groups, labels and the profile
 
@@ -573,8 +596,8 @@ Three repairs were necessary:
 | A link in italic text, and an italic text in a link | italic | italic |
 | A text of 15 KB with 5000 open `*` | shows at once, as plain text | shows as plain text, in light. The time was not looked at |
 | A new text with the same image first, and a new function for `onLinkPress` | the image does not load again, and a new function does not parse the text again | not run |
-| A link to a path below `/api/`, and one with `#token=` | Safari opens the address of the server | not run |
-| A code block with a long line | shows, and its end is out of sight. The scroll sideways was not run | the same |
+| A link to a path below `/api/`, and one with `#token=` | Safari opens the address of the server. It works again on 2026-12-24 | not run |
+| A code block with a long line | the scroll sideways works, and the page stays (2026-12-24) | shows, and its end is out of sight. The scroll sideways was not run |
 | An image of the topic, with its dark version in dark. An image in a comment with a largest height | works | the images show, and the largest height works (in light). Both versions were the same picture, so the choice of the dark one is not tested |
 | The app is dark and the device is light | works: each color is from the theme of the app | works |
 | A link to a topic, to a page of the app and to a web address. An image that is a link | works: the topic is in the store of the help, the page opens, and Safari opens | the three links work, with Chrome. The image did not run |
@@ -585,15 +608,18 @@ Three repairs were necessary:
 - The image of `react-native-marked` asks for the size of the picture again after each answer, with no end. Core draws its own. An SVG picture with no largest height still uses the component of the library, and did not run.
 - **By hand on Android:** each part of the table that did not run. Also check with TalkBack that it reads each link in a paragraph.
 - **On web it works since `2e5c2431` (G79),** and the help shows it. `tests/e2e/help-markdown.spec.ts` covers it. On 2026-12-23, the page and the drawer were looked at in Chromium, in light and in dark, at 1280 and at 390 px.
-- **By hand on iOS and Android, because it changed after the run above:**
-  - A picture of another server does not load, and its text shows in its place. With no text, nothing shows. When the picture is a link, its text is the link.
-  - The pictures of a topic still show, in a release binary too.
+- **On iOS, seen on 2026-12-24 in light and dark** (simulator iPhone 17, iOS 26.5, debug binary, the bundle of `ferrobase dev`), because it changed after the run above:
+  - A picture of another server does not load, and its text shows in its place. A server that logs each request got none. With no text, nothing shows. When the picture is a link, its text is the link.
+  - The pictures of a topic show.
   - A heading of the first two levels has one line below it, also with a link in the heading.
-  - A table and a code block have a space above them. A quote is not paler than the text around it.
+  - A table and a code block have a space above them. A quote has the color of the text around it.
+- **By hand on Android:** the same points. **On both platforms:** the pictures of a topic in a release binary, which did not run.
 
 ## The help
 
-The screens of the help did not run on iOS. The e2e spec `tests/e2e/help.spec.ts` covers the web at both sizes.
+The e2e spec `tests/e2e/help.spec.ts` covers the web at both sizes.
+
+**iOS**, 2026-12-24, simulator iPhone 17, iOS 26.5, debug binary, the bundle of `ferrobase dev`, a phone in dark: steps 1, 2 and 3 below work. Step 4 works with the X and with a swipe to the right. Step 5: a link to a topic opens the drawer from a help page, and a link to a page opens the page. A link in the drawer itself did not run. Steps 6 to 9 did not run.
 
 **Android**, 2026-12-23, emulator with API 37, a phone in dark, debug binary:
 
@@ -659,7 +685,7 @@ The screens of the help did not run on iOS. The e2e spec `tests/e2e/help.spec.ts
 | 11. An image of the server, and one of `http://127.0.0.1:9999` | The first one shows. For the second one, the sentence "Some images are not shown." shows, and the log has no request | Correct |
 | 12. TalkBack, with a swipe to the right for each part. **Start the app again before, and make no text dump (`uiautomator dump`) in that start:** see below | It goes into the document, stops at the heading, the text and each link, and goes on after the document | Correct. Before the heading, it stops two times on the full document. In the tree of the accessibility, the first of these has the name "Report", and the web view and the frame have none. What it says was not heard. In the second run, TalkBack asked for speech 10 ms after the sentence of step 14 came, and its cursor stayed where it was. The log does not have the words, and the speech engine of the emulator gave an error for each text |
 | 13. A document of some MB | It shows, and it scrolls to its end | 4 MB shows and scrolls. The end was not reached |
-| 14. A document that says nothing: the wrong address of step 5, and no press | 3 s after the end of the load, "This document cannot be shown here. Download it, or open it in a browser." is in its place. With the right address, the document stays, also one of 4 MB | Correct. The sentence came 3.0 s after the end of the load. **Try again** is 91 x 44 points: with no network, the sentence came again, and with the network the document came. The document stayed with 4 MB, below the screen, with an image or the script 5 s late, with the app in the background, and with the app busy for 6 s. A second document in the same place showed too, also with the script 5 s late |
+| 14. A document that says nothing: the wrong address of step 5, and no press | 3 s after the end of the load, "This document cannot be shown here. Download it, or open it in a browser." is in its place. With the right address, the document stays, also one of 4 MB | Correct, with one timer of 3 s. The code now has three steps of 1 s (`use-silence.ts`), and these did not run on a device. The sentence came 3.0 s after the end of the load. **Try again** is 91 x 44 points: with no network, the sentence came again, and with the network the document came. The document stayed with 4 MB, below the screen, with an image or the script 5 s late, with the app in the background, and with the app busy for 6 s. A second document in the same place showed too, also with the script 5 s late |
 
 On iOS, one check with VoiceOver: it says "Report" for the document, and reads its text and each link. Not done.
 
@@ -667,7 +693,7 @@ After the run, undo the changes for the run.
 
 **A text dump breaks TalkBack in the web view.** After `uiautomator dump` in the same start of the app, TalkBack stops before the document or on it, and does not go past it. With no dump, it goes through. This was the same with the name on the web view (`accessibilityLabel`) and with the name in the `title` of the frame, with a new start for each case. With the `title`, no part of the tree had the name. So the name stays on the web view.
 
-**When the frame cannot work.** The text of the document is only in the `srcdoc` of the frame, so with no frame there is no document. The rule for all cases: on Android, each view must hear the height from its own document, with the key, by 3 s after the end of its load. If not, the sentence of step 14 is in its place, with **Try again**, which makes a new view. Each new document and each ended process gives a new view with its own time, so a view cannot remove the next one.
+**When the frame cannot work.** The text of the document is only in the `srcdoc` of the frame, so with no frame there is no document. The rule for all cases, on iOS and on web too: each view must hear the height from its own document, with the key, by 3 s after the end of its load. If not, the sentence of step 14 is in its place, with **Try again**, which makes a new view. Each new document and each ended process gives a new view with its own time, so a view cannot remove the next one.
 
 | Case | What the user sees |
 |---|---|
@@ -677,16 +703,23 @@ After the run, undo the changes for the run.
 | The server does not end its answer for `html-surface.js` | An empty place until the web view stops the request, then the sentence |
 | The process of the web view ends | The document again, or the sentence when it says nothing this time. After the third time, "The document could not be shown." |
 
-In the second and third case, the document is in its frame, so it cannot load an address in the time before the sentence. Measured in the second run: `onLoadEnd` comes at the end of the load of the page with its frame, its images and its script, and also when the script does not come. A server that does not end its answer, and an old web view, were not tried.
+In the second and third case, the document can have links that work in the time before the sentence. On Android, the document is in its frame, so it cannot load an address. On iOS there is no such frame, and the app refuses the load (`onShouldStartLoadWithRequest`). On web, the policy of the page of the app permits no other site in a frame, but the page of `ferrobase dev` has no policy. Measured on Android in the second run: `onLoadEnd` comes at the end of the load of the page with its frame, its images and its script, and also when the script does not come. A server that does not end its answer, and an old web view, were not tried.
 
 **What the web view must have, from the documentation and not measured:** the minimum API of the app is 24, and the system updates the web view by itself. The frame, its sandbox and the policy need version 40 or later: `srcdoc` 37, `frame-src` 25, `sandbox` 5, `form-action` and `base-uri` 40. `html-surface.js` needs version 80 (`??`). No old version was tried.
+
+**A document that says nothing on iOS.** Not done: unit tests have it. On iOS the document is the page of the web view itself, with no frame around it. From the source of the library, `onLoadEnd` comes after `didFinishNavigation`, and after an error of the load. Use the page of "Prepare the run", with `ferrobase serve` or with the proxy.
+
+1. Open a document of some lines, one of 4 MB, and one with an image that comes 5 s late. Each one stays, with its full height, for 10 s.
+2. Open a document, and go to the home screen at once. Come back after 30 s. The document shows, and no sentence, also not for a moment. Do it five times, and one time with the device locked.
+3. For the run only, change the address of `html-surface.js` in `surface-document.ts` to a wrong one. The document is 120 points high. 3 s after the end of its load, the sentence of step 14 is in its place. With VoiceOver on, the sentence is spoken with no touch.
+4. Undo the change of step 3, and stop the way to the server after the page with the document is there. Open the document: the sentence comes. Touch **Try again** with no network: the sentence comes again. Touch it with the network: the document shows with its full height.
 
 ## Drag and drop on the web
 
 - **Drag and drop works on the web since `27adc964` (G52).** The web build runs the worklets transform, as the native build does. An app with Reanimated must have `react-native-worklets` in `package.json`, or the build stops with `web_transform`.
 - **Date:** 2026-12-22. The screen: a `SortableList` with four rows and `SortableDragHandle`, below `GestureHandlerRootView` and `DraxProvider`, in Chromium at 1280 and at 390 px. The mouse took row one by its handle and moved it 135 px down.
 - The result is the same in `ferrobase dev` and in `ferrobase build`, at both widths. The copy of the row follows the pointer, and rows two and three move up. After the release, the order is two, three, one, four, and each row is at its place.
-- There is no e2e test. The one screen with a `SortableList`, the order of the apps, shows only with two or more apps, so the test waits for the fixture packages.
+- The e2e test is `tests/e2e/app-order.spec.ts`: the order of the apps, with the fixture packages.
 
 ## Underlined text on Android
 
@@ -839,6 +872,71 @@ The correction: an edit always uses the hidden input until its page had the focu
 
 In that last plain edit, the page got its focus a second time 2 ms after it said that it had the first one. From the code, the web view got the size of its place in the 0.3 s between the two, and Android can take the focus away at that layout. The message of the page does not tell if its focus came before the layout or after it, so the second focus stays. The new rule does not change it: the keyboard was not open yet, so the hidden input still takes part.
 
+**A correction for the keys that go into another input.** The key is still lost. `EditorFocusInput` (`EditorPages.native.tsx`) is the hidden input of Android, now before all other views of the app. When the web view leaves its place, Android looks for the first view that can take the focus, and finds this input.
+
+- **When it can take the focus** (`focus-input.ts`, `page-focus.ts`). From the request for the focus until the page says that it lost it. During a move and after a press on another text, it stays until the page says that it has the focus at its new place. Only events end this time, and no timer: the end of the edit, the loss of the page, the app in the background, or a press on another input while the hidden input has the focus. An open edit with no focus is not in this time: a page pushed over the edit, a dialog over it, or a reply box that waits. The first code had a limit of 0.5 s in place of the events, and that was too short for a slow phone. The form with events ran on the emulator in the second table.
+- **`editable` does it.** An input that is not `editable` is not enabled, and Android gives it no focus. When it has the focus at the change, Android takes the focus away and closes the keyboard. `focusable` has no effect on an input of React Native on Android.
+- **The page gets the focus only when the input is enabled on the device.** React Native runs a command such as `focus()` before the changes of the same frame. So the app waits for the second frame after the change.
+- **Its text is always empty**, Enter does not take the focus away, and a screen reader must not see it.
+- **An editor that waits outside the screen is not drawn** (`display: none`, `BootedEditor.tsx`), from the time that its page is ready. Its web view could take the focus: on 2026-12-24, "New group" in the settings was saved after an edit, the web view got the focus, and the keyboard stayed open. The code before this correction did it too.
+
+The runs on the emulator, 2026-12-24, at a machine load of 80 to 145. "Old" is `e9358969`, "new" is `97158a5a` or its code during the work. The first dialog rows ran before the waiting editor was hidden:
+
+| Test | Old | New |
+|---|---|---|
+| Three moves with keys, a field above the editor: runs in which the field got the focus | 3 of 3. In 2 of them it also got keys | 0 of 5 |
+| The same, with the field in the `ScrollView` | not run | 0 of 3 |
+| The same, with a button first, and Space and Enter: runs in which the button was pressed | not run | 0 of 1. A second run was stopped, and showed no press until then |
+| Settings, "New group", by touch, after an edit in the same start: the keyboard is closed after "Save" | 0 of 2 | 4 of 4, and 1 of 1 before an edit |
+| A dialog with a field closes: before any editor, after an edit, with an editor that waits, on a page pushed over an edit, with an open reply box, and the link dialog cancelled. The keyboard is closed, and the hidden input does not have the focus | not run | yes, 1 time each. The page over an edit 2 times. **This does not prove the correction:** the dialog of the kit takes the focus from its field when it closes, and that alone can give this result |
+| "Apply" of the link dialog: the next keys go into the text | not run | 1 of 1 |
+| Save, cancel, the system back, and another page over an edit: the keyboard is closed | not run | yes, 1 time each |
+| The first edit after a start: the keyboard opens, and all five keys arrive | see above | 3 of 3 |
+| Plain edits, one after the other | see above | 5 of 5 |
+| A start of the app with hardware keys: the hidden input does not get the focus | not run | not valid: the keys came before the app had a window |
+
+The second turn, on the same emulator and the same day. "Old" is `e9358969`, "new" is `13c813b1`, with events and no limit:
+
+| Test | Old | New |
+|---|---|---|
+| A press on another text while keys come: runs in which the field above the editor got keys | 2 of 2 | 0 of 3. With the limit of 0.5 s: 0 of 2, so this test does not show the difference between the limit and the events |
+| "New group" with an open reply box with no focus, then Save by touch: the keyboard is closed | 0 of 1 | 0 of 3 ("Not corrected") |
+| "New group" with an editor that waits and whose page is not ready: the keyboard is closed | 1 of 1 | not run |
+| A dialog with a field, on a page pushed over an edit, then Save: the keyboard is closed | 1 of 1 | 1 of 1 |
+| The same, on a page with an open reply box | 1 of 1 | 1 of 1 |
+| The link dialog over an edit, then Cancel: the keyboard is closed | 1 of 1 | not run |
+| TalkBack, from "Link" in an open edit, 5 swipes to the right | the frame stays at "Link", 1 of 1 | the frame stays at "Link", 1 of 1. A walk from the first element stopped there too |
+| Tab with no edit open, 8 times: the hidden input does not get the focus | not run | 1 of 1 |
+| Tab in an open edit | not run | the first Tab gives the focus to the hidden input, and the second one to a field of the page, 1 run |
+| The accessibility list of the screen, with an open edit | not run | the hidden input is not in it, 1 run |
+| An editor in a native `Modal`, three moves with keys | not run | the field of the modal got keys, and 3 of 52 were lost, 1 run |
+
+**Open defect: TalkBack does not go past "Link" in an open edit** (lane 1e, Task 4j). Swipes to the right moved the frame through the page and the toolbar to "Link", the last button before the text. The next 13 swipes did not move it, so a user cannot reach the text and "Save" in this way. The old and the new code do the same, so the hidden input did not cause it. The cause is not known. The frame was not seen on the hidden input, but the walk did not get past "Link".
+
+**Known limit: the first Tab in an open edit is lost.** It goes to the hidden input, and the next Tab goes to a text field of the screen (one run, with the new code). Not run: ArrowLeft and ArrowUp at the start of the text can perhaps go to the hidden input too. The reason comes from the source of Android 36 and was not traced:
+
+- In touch mode, a Tab looks only at the inputs and the web view. After the last one it starts again at the first one, and that is the hidden input.
+- The test for a Tab (`View.java:15065`) and the test for the focus that the app gives (`View.java:15398`) are the same, `canTakeFocus()`. React Native has no property for a text input that changes only the first one.
+- A new input in place of the hidden one usually does not help. React Native takes the focus off an input before it removes it (`TextInput.js:304`), and in touch mode Android then gives the focus to no view (`View.java:8573`). When no other input is there, each Tab could then come back to the page, and that is worse than one lost Tab.
+
+**Corrected after this turn, with unit tests only:** when an input of a dialog had the focus, the app now opens the keyboard again after "Apply". It did not run on a device.
+
+In the two runs of the first table with a correct count, 2 and 3 of 52 keys were lost. The page got the focus back 0.12 to 0.87 s after a move. After the press of a plain edit it was 0.28 to 0.54 s, and 0.75 to 1.9 s in the first edit.
+
+**Known limit: a hardware keyboard can press a button after an input goes away.** It is not a fault of the editor. When Android is not in touch mode, it gives the focus to another view, and that can be a button.
+
+- **A plain input in a dialog: seen, 2 of 2.** The steps: open the dialog, type, press an arrow key, press Enter. The dialog closed, `mInTouchMode` was false, and the first button of the screen had the focus. Space and Enter then pressed it two times.
+- **The editor: not seen in 4 runs, and they prove nothing.** After an arrow key and Escape the edit ended, but Android was still in touch mode, so no button could get the focus.
+
+Not corrected:
+
+- **A native `Modal`** is another window with its own focus. An editor in it has no hidden input.
+- **"New group" with an open reply box on the same screen.** After Save the web view of the reply box has the focus, and the keyboard stays open: 1 of 1 with the old code, 3 of 3 with the new code. The fault is in the kit. It calls the blur of the field (`ui/overlay/hold-native-focus.ts`), but the field is gone when Android runs it: `Unable to find viewState for tag 1110 for commandId blur`. The form goes away in the same change as the save. A `PromptDialog` stays for 300 ms, and its keyboard closed.
+- **"New group" and an editor that waits, whose page is not ready yet.** It is still drawn, so its web view could take the focus. One run with the old code closed the keyboard. The new code did not run.
+- **The app gave the page the focus, and the user presses another input before the page has it.** The page answers each focus that the app gives it, also when nothing changed. But when it does not get the focus, it can only answer that it does not have it, and the app cannot tell this from an answer that comes too early. React Native tells the app nothing about the focus of an input of another part. So the hidden input can take the focus until the edit ends, the page is lost, or the app goes to the background. If that other input goes away in this time, the keyboard stays open.
+
+Owed on a device, before the block in "Open items" of `CONVERSION.md` ends: "New group" with an open reply box after a correction of the kit, a press in an open edit, a kept draft that shows while keys come, a page pushed after a move for which the page sent no message in the old code, TalkBack after "Link", a start with hardware keys, and iOS. A screen with no editor ran with an input that goes away or loses the focus. The input was gone before the first look, so only the good end was seen.
+
 No screen of core uses `LazyEditor` now. The time before the first focus is a known limit, with no correction planned. The hidden input could take these keys and give them to the page, but it would cut a word in work of the keyboard, and Backspace and Enter are no text.
 
 **Open defect: a start of the app can come up signed out.** It was seen one time on Android, at a very high load. No log of that start is there, so nobody knows which of these ways it was. Each one was forced on 2026-12-24:
@@ -848,10 +946,10 @@ No screen of core uses `LazyEditor` now. The time before the first focus is a kn
 | The key store answers a read later than the 10 s of Ferrobase, or fails one time | The sign-in form showed for about 1 s or more, and then the app opened | corrected: the form shows only after two failures one after the other. A unit test; not run on a device |
 | The app stops after the server renewed the session, and before it saved the new token | With the next request 10 s after the lost one, the user stays signed in. After 31 s: **signed out for good.** Both in a test with a real server. Also seen on the emulator, with a proxy that held the answer and 2 min 13 s before the next request: the server answered 401, and its session has the end reason `reuse` | open: G114 |
 | The same, two times, and a third start 20 s after the first renewal | Signed out for good, in a test with a real server | open: G114 |
-| The server renews the session, and the answer never comes | The user can be signed out for good: it depends on the time of the network. In a test with a real server, the second request came after 30 s and got 401 | open: G114 |
+| The server renews the session, and the answer never comes | The user can be signed out for good: it depends on the time of the network. In a test with a real server, the second request came after 30 s and got 401 | on native, corrected in core for one lost answer: a second request goes out after 15 s beside the first one, and the user stays signed in. Tests with a real server, also with real waits; not run on a device. Open, G114: two lost answers, two requests that are cut fast, and a second request that needs 17 s to reach the server. **On the web, a lost answer can still sign a web user out** |
 | The server answers 500, 503, 429, 502 with HTML, or 401 with another code | The session stays, and the app shows that the server does not answer | no defect |
 
-G114 in `FERROBASE-GAPS.md` has the reason and two settings that make it less frequent. None of them is set. iOS has the same code. On the web the token is in a cookie, which the server takes 5 more times and not only one, so two stops do not sign the user out there. The forced starts did not run on iOS or on the web.
+G114 in `FERROBASE-GAPS.md` has the reason. Ferrobase accepted it. Until it merges, core sends a renewal with no answer after 15 s a second time, on native only. This corrects only the case of one answer that is slow or never comes, and it has one known fault: a stopped second request that reaches the server after the 30 s ends a good session. It was forced in two runs in Node, and it is probably rare. iOS has the same code. On the web the token is in a cookie, which the server takes 5 more times and not only one, so two stops do not sign the user out there. The forced starts did not run on iOS or on the web.
 
 ## Safe area
 
@@ -905,7 +1003,7 @@ Also look for two faults that a test cannot show:
 
 ## Keyboard and overlays
 
-**Not done on Android since the correction.** On the Android emulator, the keyboard stayed open after "New group", then "Cancel". An overlay now takes the focus from its own field when it starts to close. The unit test `blur-on-close.test.ts` proves which field gets the blur, not that the keyboard closes. Do each step with the soft keyboard open. For the iOS column, see "The run on iOS of 2026-12-24".
+**On Android, only "Save" of "New group" ran since the correction. "Cancel" did not.** On the Android emulator, the keyboard stayed open after "New group", then "Cancel". An overlay now takes the focus from its own field when it starts to close. The unit test `blur-on-close.test.ts` proves which field gets the blur, not that the keyboard closes. Do each step with the soft keyboard open. For the iOS column, see "The run on iOS of 2026-12-24".
 
 | Step | Correct result | iOS | Android |
 |---|---|---|---|
@@ -913,7 +1011,7 @@ Also look for two faults that a test cannot show:
 | The same, with a press on the backdrop | the keyboard closes with the sheet | passed | not done |
 | The same, with a swipe down | the keyboard closes with the sheet | passed | not done |
 | The same, with the back button two times. The first one closes only the keyboard | the sheet closes, and the keyboard does not come back | no button | not done |
-| "New group", a name, then Save | the keyboard closes with the sheet | passed | not done |
+| "New group", a name, then Save | the keyboard closes with the sheet | passed | 2026-12-24: 5 of 5, 4 of them after an edit in the rich text editor. Before the editor that waits was hidden, 0 of 2 after an edit. **With an open reply box on the screen: 0 of 4** ("The web view that moves") |
 | "New group" on a tablet (a dialog in the center), then Cancel | the keyboard closes with the dialog | failed on the iPhone in landscape: the keyboard covers Cancel and Save. With the X, the keyboard closes. No iPad ran | not done |
 | A drawer with a field that has the focus, then its close button | the keyboard closes with the drawer | passed | not done |
 | A drawer with a field that has the focus, closed by a swipe | the keyboard closes when the finger goes up, and not at the end of the slide | passed | not done |
@@ -1303,7 +1401,7 @@ Faults that this run found:
 
 1. **After a turn with the keyboard open, the focused field is cut or out of view** until the user types or scrolls. iOS scrolls to a field when it gets the focus, and nothing in the body of a sheet does it after a change of the size. Open: see "Open items" in `CONVERSION.md`.
 2. **The preview of a web form, turned from landscape to portrait, is below the status bar.** Its title is behind the clock, and a press on its close button does nothing. "Done" closes it. The dialog stays a dialog after the turn, and a `full` dialog filled the window with no safe area. Corrected in the code: the dialog now keeps its content in the safe area. The test found a second fault: with a selected field, the turn opened the sheet of that field above the preview, and its backdrop took the press on the close button. The sheet now waits until the preview closes. `web-form-builder-fields.spec.ts` tests both in Chromium. Both work on the simulator at `7e7ab59c`: see the third run.
-3. **In landscape, the rail stays in the accessibility tree beside an open sheet.** `PackageRail` does not call `useBehindLayer`, as `MobileTabBar` does. Open: lane 1a corrects it.
+3. **In landscape, the rail stays in the accessibility tree beside an open sheet.** `PackageRail` did not call `useBehindLayer`, as `MobileTabBar` does. Repaired with `FrameBar` around the rail (`WorkspaceLayout.tsx`), not run on a device after that.
 4. **A save that gets no answer in time showed a text for developers** ("the write may or may not be stored"). Each new save of a new rule also made a new id, so a second save after a lost answer made a second rule. Corrected: the draft has one id, and `rules.spec.ts` tests it. It works on the simulator at `7e7ab59c`: see the third run.
 
 - Not run: VoiceOver, a tablet, a real push, a real phone, a release bundle.

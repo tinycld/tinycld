@@ -102,7 +102,12 @@ const COMPILER_PLUGIN = createRequire(inApp('node_modules/@vxrn/compiler/package
 // The build of the app runs the React Compiler on each file, and the tests do not. A fault that only compiled code has
 // needs it: a component of such a test is in a file `<name>.compiled.tsx`, and the module that corrects the fault is in
 // this list.
-const COMPILED = [/\.compiled\.tsx?$/, /\/ui\/form\/use-form-errors\.ts$/]
+const COMPILED = [
+    /\.compiled\.tsx?$/,
+    /\/ui\/form\/use-form-errors\.ts$/,
+    /\/ui\/forms\/FormRenderer\.tsx$/,
+    /\/forms-builder\/(Canvas\.tsx|PublishErrors\.tsx|rule-parts\.tsx|use-editor-form\.ts)$/,
+]
 
 const compiledFiles = {
     name: 'compiled-files',

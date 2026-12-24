@@ -1,4 +1,5 @@
 import fixture from '@tinycld/core/shared/internal/lib/forms/fixtures/rules-fixture.json'
+import jsonLogic, { type RulesLogic } from 'json-logic-js'
 import { describe, expect, it } from 'vitest'
 import { definitionSchema, type FormDefinition } from './definition'
 import {
@@ -52,6 +53,45 @@ describe('applyDefaults', () => {
     })
     it('me returns the user id', () => {
         expect(evaluateExpression({ me: [] }, ctx)).toBe('user_me')
+    })
+})
+
+describe('the context of a user', () => {
+    const ann = { today: '2026-02-28', userId: 'ann' }
+    const bob = { today: '2030-12-31', userId: 'bob' }
+    const both = { cat: [{ me: [] }, ' ', { addDays: [{ today: [] }, 1] }] }
+
+    // A runtime of the server is kept for calls of other users
+    it('stays in no operation after an evaluation', () => {
+        expect(evaluateExpression({ me: [] }, ann)).toBe('ann')
+        evaluate(def, {}, ann)
+        expect(() => jsonLogic.apply({ me: [] } as unknown as RulesLogic)).toThrow('me')
+        expect(() => jsonLogic.apply({ today: [] } as unknown as RulesLogic)).toThrow('today')
+    })
+    it('is the one of its own call, also with another call inside', () => {
+        const values = {
+            get other() {
+                return evaluateExpression(both, bob)
+            },
+        }
+        const expr = { cat: [{ var: 'other' }, ' and ', both] }
+        expect(evaluateExpression(expr, ann, values)).toBe('bob 2031-01-01 and ann 2026-03-01')
+    })
+    it('is the one of its own call after a call that throws', () => {
+        expect(() => evaluateExpression({ cat: [both, { nothing: [] }] }, ann)).toThrow('nothing')
+        expect(evaluateExpression(both, bob)).toBe('bob 2031-01-01')
+    })
+    it('goes into an expression at each depth', () => {
+        const isMine = { hasValue: [{ var: 'people' }, { me: [] }] }
+        expect(evaluateExpression(isMine, ann, { people: ['bob', 'ann'] })).toBe(true)
+        expect(evaluateExpression(isMine, bob, { people: ['ann'] })).toBe(false)
+    })
+    it('does not go into the data', () => {
+        const typed = { me: [] }
+        expect(evaluateExpression({ var: 'typed' }, ann, { typed })).toBe(typed)
+        expect(evaluateExpression({ hasValue: [{ var: 'typed' }, 'ann'] }, ann, { typed })).toBe(
+            false
+        )
     })
 })
 

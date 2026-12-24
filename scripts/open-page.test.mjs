@@ -11,7 +11,7 @@ const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // there is no page that the user chose. The landing page has the move of the app itself, which must never end one of the
 // user.
 const EXCEPTIONS = {
-    'app/a/setup.tsx': ['Redirect'],
+    'app/a/setup/index.tsx': ['Redirect'],
     'packages/core/client/internal/components/workspace/AuthGate.tsx': ['Redirect'],
     'packages/core/client/internal/lib/page-moves.ts': ['Link', 'router.back', 'router[]'],
     'packages/core/client/lib/landing-redirect.ts': ['router.replace'],

@@ -422,7 +422,8 @@ export function useTableField(input: UseTableFieldInput) {
 
     return {
         rows,
-        isPending: isPendingWhenAbsent && watched === undefined,
+        // Null too: the form goes to another record, whose rows are not there yet
+        isPending: isPendingWhenAbsent && (watched ?? undefined) === undefined,
         add,
         addAfterFocused,
         insertNear,

@@ -90,6 +90,24 @@ test('the first action makes the row, and the next one changes it', async () => 
     expect(operations()).toEqual(['insert', 'update'])
 })
 
+test('a start makes the row one time, and changes no row that is there', async () => {
+    const [first, second] = [await openTab(), await openTab('admin')]
+    // The second one of two at the same time gets a conflict, which is no failure
+    await act(() => Promise.all([first.result.current.start(), second.result.current.start()]))
+    for (const { until } of [first, second]) {
+        await until(({ state }) => expect(state).toMatchObject({ acknowledged: [], skipped: [] }))
+    }
+    await act(() => first.skip('core:apps'))
+    await act(() => first.result.current.start())
+    expect(first.result.current.state?.skipped).toEqual(['core:apps'])
+    expect([...first.operations(), ...second.operations()].toSorted()).toEqual([
+        'insert',
+        'insert',
+        'update',
+    ])
+    expect(notices).toEqual([])
+})
+
 test('two actions with no wait between them keep both changes', async () => {
     const { result, skip, operations } = await openTab()
     await act(() => Promise.all([skip('core:apps'), skip('core:team')]))

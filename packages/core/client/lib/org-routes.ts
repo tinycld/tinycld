@@ -29,6 +29,10 @@ const PUBLIC_PAGES: readonly string[] = [
 export const isPublicPath = (pathname: string): boolean =>
     pathname.startsWith('/p/') || PUBLIC_PAGES.includes(pathname)
 
+/** True for a step of the setup. It needs a user, but it has no rail. The page of the setup token is `/a/setup` itself. */
+export const isSetupStepPath = (pathname: string): boolean =>
+    pathname.startsWith(`${APP_PREFIX}/setup/`)
+
 /**
  * The start page of an installed package. The build decides where a package is, so no code writes that address as a
  * text. For a peer that can be absent, look in `usePackages()` first.
