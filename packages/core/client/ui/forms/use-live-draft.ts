@@ -1,0 +1,345 @@
+import { setFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
+import { fillMissing, withoutFilled } from '@tinycld/core/client/internal/lib/forms/missing-values'
+import { draftsInSaves } from '@tinycld/core/client/internal/lib/forms/record-saves'
+import {
+    type ComputedCells,
+    expectedValues,
+    type LiveDraft,
+    type Merged,
+    nextLimit,
+    noteEarlierFailed,
+    noteFailed,
+    noteSaved,
+    noteSent,
+    notesOf,
+    possiblePositions,
+    receive,
+    type Sent,
+    startDraft,
+} from '@tinycld/core/shared/internal/lib/forms/live-draft'
+import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
+import { rowsOf } from '@tinycld/core/shared/internal/lib/forms/sent-changes'
+import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
+import { useLayoutEffect, useRef, useState } from 'react'
+import type { UseFormReturn } from 'react-hook-form'
+
+type Form = UseFormReturn<FormValues>
+
+/** react-hook-form changes the rows of the form in place, so no row may be in the form and in the state of this hook. */
+const copyOf = (value: unknown) =>
+    Array.isArray(value) && rowsOf(value) ? value.map(row => ({ ...row })) : value
+
+export const copyValues = (values: FormValues): FormValues =>
+    Object.fromEntries(Object.entries(values).map(([key, value]) => [key, copyOf(value)]))
+
+/** `values` as the form must hold them. `fields` are the fields that the form has now. */
+const filled = (values: FormValues, fields: readonly string[]): FormValues =>
+    fillMissing(copyValues(values), [...Object.keys(values), ...fields])
+
+/**
+ * The base does not have the value of a save on its way, and a null over that value is of the user. An expired save says
+ * nothing more: another person can have taken its value away.
+ */
+function readFrom(held: FormValues, { base, saves }: LiveDraft) {
+    const open = saves.filter(({ state }) => state !== 'expired')
+    const changed = open.flatMap(save => save.changes.map(({ field }) => [field, true]))
+    return withoutFilled(held, { ...base, ...Object.fromEntries(changed) })
+}
+
+const valuesIn = (form: Form, state: LiveDraft) => readFrom(form.getValues(), state)
+
+interface CellError {
+    type?: string
+    message?: string
+}
+
+/** The errors of the cells have the index of their row in their name, so they must go with the row. */
+function moveCellErrors(form: Form, field: string, from: unknown, to: unknown) {
+    const errors: unknown = form.getFieldState(field).error
+    const [before, after] = [rowsOf(from), rowsOf(to)]
+    if (!Array.isArray(errors) || !before || !after) return
+    const places = new Map(after.map((row, index) => [row.id, index] as const))
+    if (before.length === after.length && before.every((row, i) => places.get(row.id) === i)) return
+    const moved = before.flatMap((row, index) => {
+        const at = places.get(row.id)
+        const ofRow: Record<string, CellError | undefined> = errors[index] ?? {}
+        if (at === undefined) return []
+        return Object.entries(ofRow).map(([cell, error]) => ({
+            name: `${field}.${at}.${cell}`,
+            error,
+        }))
+    })
+    form.clearErrors(field)
+    for (const { name, error } of moved)
+        form.setError(name, { type: error?.type, message: error?.message })
+}
+
+/**
+ * The merged values as the form must hold them. A cell that the merge did not change keeps the exact value of its
+ * input: a cleared number is an empty text there and null in the draft, and to swap them would disturb the typing.
+ */
+function asTyped(raw: unknown, draft: unknown, merged: unknown): unknown {
+    if (sameValue(draft, merged)) return raw
+    const [typed, before, after] = [rowsOf(raw), rowsOf(draft), rowsOf(merged)]
+    if (!typed || !before || !after || !merged) return merged
+    const typedById = new Map(typed.map(row => [row.id, row] as const))
+    const beforeById = new Map(before.map(row => [row.id, row] as const))
+    return after.map(row => {
+        const [own, old] = [typedById.get(row.id), beforeById.get(row.id)]
+        if (!own || !old) return row
+        const cells = Object.entries(row).map(([cell, value]) => [
+            cell,
+            cell in own && sameValue(value, old[cell]) ? own[cell] : value,
+        ])
+        return { ...row, ...Object.fromEntries(cells) }
+    })
+}
+
+/** Gives the form the merged values, and `base` as its default values: a field that differs from them is dirty. */
+function show(form: Form, before: FormValues, { state, draft }: Merged) {
+    for (const field of Object.keys(draft)) moveCellErrors(form, field, before[field], draft[field])
+    if (!sameValue(before, draft)) {
+        const raw = form.getValues()
+        const next = Object.keys(draft).map(key => [
+            key,
+            asTyped(raw[key], before[key], draft[key]),
+        ])
+        form.setValues(filled(Object.fromEntries(next), []))
+    }
+    // The form can hold a missing value as null or, from its first render, as undefined. Only the same one is no change
+    const held = form.getValues()
+    const missingIn = (key: string) => (held[key] === undefined ? undefined : null)
+    const missing = Object.keys(held).filter(key => state.base[key] === undefined)
+    form.resetDefaultValues({
+        ...copyValues(state.base),
+        ...Object.fromEntries(missing.map(key => [key, missingIn(key)])),
+    })
+}
+
+type Rules = Pick<Input, 'complete' | 'computedOf'>
+
+/** The values of one record that the user edits, and what is known of them. It can outlive its form, for its saves. */
+export interface RecordDraft {
+    recordKey: string
+    state: LiveDraft
+    /** The form that has the values. None before the first commit, and after the form left the record. */
+    place?: { form: Form; rules: () => Rules; onChange: () => void }
+    /** What the form had when it left the record. A change that waited is still saved from it. */
+    left?: Rules & { values: FormValues }
+    /** The last plan of a save that is not ready. */
+    turn: Promise<unknown> | null
+}
+
+export const newRecordDraft = (recordKey: string, values: FormValues): RecordDraft => ({
+    recordKey,
+    state: startDraft(values),
+    turn: null,
+})
+
+/** One visit of the form to one record. */
+interface Visit {
+    recordKey: string
+    /** A visit takes the draft of the one before when the saves of that one still run. */
+    draft: RecordDraft
+}
+
+const startVisit = (recordKey: string, values: FormValues): Visit => ({
+    recordKey,
+    draft: newRecordDraft(recordKey, values),
+})
+
+/** The draft of each save, by the `written` of the save. */
+const senders = new WeakMap<FormValues, RecordDraft>()
+
+/** Changes the draft, and its form when it has one. */
+function change(draft: RecordDraft, step: Step, isNew = false) {
+    const { left, place } = draft
+    const rules = left ?? place?.rules()
+    const raw = left?.values ?? (place && valuesIn(place.form, draft.state))
+    if (!rules || !raw) return
+    const values = rules.complete(copyValues(raw))
+    const merged = step(draft.state, values, rules.computedOf, Date.now())
+    const isShown =
+        !isNew && sameValue(merged.state.base, draft.state.base) && sameValue(merged.draft, values)
+    draft.state = merged.state
+    if (left) {
+        draft.left = { ...left, values: merged.draft }
+        return
+    }
+    if (!place) return
+    if (!isShown) show(place.form, values, merged)
+    setFieldNotes(place.form.control, notesOf(merged.state, rules.computedOf))
+    place.onChange()
+}
+
+function leave(draft: RecordDraft, { complete, computedOf }: Rules) {
+    if (!draft.place) return
+    const values = copyValues(valuesIn(draft.place.form, draft.state))
+    draft.left = { values, complete, computedOf }
+    draft.place = undefined
+}
+
+interface Input {
+    form: Form
+    /** The user, the host and the id of the record. */
+    recordKey: string
+    /** The values of the live record. A table whose rows are not loaded is not a key of it. */
+    values: FormValues
+    /** False while there is no form definition: then `values` says nothing. */
+    isReady: boolean
+    computedOf: ComputedCells
+    /** The values with each table row complete. */
+    complete: (values: FormValues) => FormValues
+}
+
+type Step = (state: LiveDraft, draft: FormValues, computedOf: ComputedCells, now: number) => Merged
+
+/**
+ * Keeps a form over a live record: the changes of other people come in, and the changes of the user stay. The rules are
+ * in `live-draft.ts`. react-hook-form gets only the result, because it merges a list by index, which puts an edit into
+ * another row. Nothing here depends on a mounted field: a hidden table or a page that is not open merges the same way.
+ *
+ * What it returns belongs to the record of this render, also after the form went to another record.
+ */
+export function useLiveDraft(input: Input) {
+    const { form, recordKey, values } = input
+    const [held, hold] = useState(() => startVisit(recordKey, values))
+    const visit = held.recordKey === recordKey ? held : startVisit(recordKey, values)
+    if (visit !== held) hold(visit)
+
+    const latest = useRef(input)
+    const shown = useRef<Visit | null>(null)
+    const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+    /** At its limit, a save says nothing more about the live values, and no other event comes to tell it. */
+    const waitForLimit = () => {
+        if (timer.current) clearTimeout(timer.current)
+        timer.current = null
+        const current = shown.current?.draft
+        const at = current?.place && nextLimit(current.state)
+        if (!current || at === undefined) return
+        timer.current = setTimeout(
+            () =>
+                change(current, (state, draft, computedOf, now) =>
+                    receive(state, draft, {}, computedOf, now)
+                ),
+            Math.max(at - Date.now(), 0)
+        )
+    }
+
+    /** Puts the values of the record of `visit` in the form. */
+    const enter = () => {
+        const { draft } = visit
+        const waiting = draft.left ? draft : draftsInSaves(recordKey).find(({ left }) => left)
+        const place = { form, rules: () => latest.current, onChange: waitForLimit }
+        if (!waiting?.left) {
+            draft.place = place
+            return
+        }
+        const { values: typed } = waiting.left
+        Object.assign(waiting, { left: undefined, place })
+        visit.draft = waiting
+        const held = form.getValues()
+        if (!sameValue(held, typed)) form.reset(filled(typed, Object.keys(held)))
+        change(
+            waiting,
+            (state, now, computedOf, at) => receive(state, now, values, computedOf, at),
+            true
+        )
+    }
+
+    useLayoutEffect(
+        () => () => {
+            if (shown.current) leave(shown.current.draft, latest.current)
+            if (timer.current) clearTimeout(timer.current)
+        },
+        []
+    )
+
+    // An effect, because the form is a store outside React. It runs before the paint, so no frame shows an edit in the
+    // row of another person. Each commit can bring new live values, so it has no dependencies.
+    useLayoutEffect(() => {
+        const rules = latest.current
+        latest.current = input
+        if (!input.isReady) return
+        const before = shown.current
+        shown.current = visit
+        if (before && before !== visit) {
+            // An edit of one record must never go into another one
+            leave(before.draft, rules)
+            visit.draft.state = startDraft(values)
+            form.reset(filled(values, Object.keys(form.getValues())))
+            setFieldNotes(form.control, {})
+        }
+        if (!visit.draft.place) enter()
+        waitForLimit()
+        const { live } = visit.draft.state
+        if (Object.keys(values).every(key => key in live && sameValue(values[key], live[key])))
+            return
+        change(visit.draft, (state, draft, computedOf, now) =>
+            receive(state, draft, values, computedOf, now)
+        )
+    })
+
+    return {
+        draft: () => visit.draft,
+        /** What the user has in the form now, or had when the form went to another record. */
+        typed: () => {
+            const { left, place, state } = visit.draft
+            return left?.values ?? valuesIn(place?.form ?? form, state)
+        },
+        /** `typed` for `held`, which is what the form gives to its resolver. */
+        read: (held: FormValues) => readFrom(held, visit.draft.state),
+        /** True when this form does not show the draft: it left the record. */
+        hasLeft: () => visit.draft.place?.form !== form,
+        /** What the next save starts from. */
+        expected: () => expectedValues(visit.draft.state, input.computedOf),
+        possiblePositions: (field: string, live: Readonly<Record<string, number>>) =>
+            possiblePositions(visit.draft.state, field, live),
+        /** Runs `task` after the one before it, so that two plans never start from the same values. */
+        inTurn: <T>(task: () => Promise<T>): Promise<T> => {
+            const { draft } = visit
+            const run = draft.turn ? draft.turn.then(task) : task()
+            const turn = run
+                .catch(() => {})
+                .then(() => {
+                    if (draft.turn === turn) draft.turn = null
+                })
+            draft.turn = turn
+            return run
+        },
+        noteSent: (from: FormValues, sent: Sent) => {
+            const { draft } = visit
+            draft.state = noteSent(draft.state, from, sent, input.computedOf, Date.now())
+            senders.set(sent.written, draft)
+            draft.place?.onChange()
+        },
+        noteSaved: (written: FormValues) => {
+            const sender = senders.get(written)
+            if (!sender) return
+            change(sender, (state, draft, computedOf, now) =>
+                noteSaved(state, draft, written, computedOf, now)
+            )
+        },
+        /** With no `written`, each save of this record that is on its way failed. */
+        noteFailed: (written?: FormValues) => {
+            const sender = written ? senders.get(written) : visit.draft
+            if (!sender) return
+            const save = sender.state.saves.find(s => s.written === written && s.state !== 'saved')
+            change(sender, (state, draft, computedOf, now) =>
+                noteFailed(state, draft, written, computedOf, now)
+            )
+            const current = shown.current
+            if (!save || !current || current.draft === sender) return
+            if (current.recordKey !== sender.recordKey) return
+            change(current.draft, (state, draft, computedOf, now) =>
+                noteEarlierFailed(state, draft, save, computedOf, now)
+            )
+        },
+        /** True for a save of a record that the form left: its error has no field on the screen. */
+        isOfLeftRecord: (written: FormValues) => {
+            const sender = senders.get(written)
+            return sender !== undefined && sender.place?.form !== form
+        },
+    }
+}

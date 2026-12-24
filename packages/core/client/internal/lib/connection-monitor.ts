@@ -84,6 +84,9 @@ export function startConnectionMonitor({ status, probe, isActive }: MonitorOptio
         if (state !== shown.state || isStale !== shown.isStale) {
             useConnectionStateStore.setState({ state, isStale })
         }
+        if (isConnected && !shown.hasConnected) {
+            useConnectionStateStore.setState({ hasConnected: true })
+        }
 
         const canAsk = isOnline && isActive()
         if ((canAsk && !couldAsk) || (isConnected && !wasConnected)) shortenPause()
@@ -101,6 +104,11 @@ export function startConnectionMonitor({ status, probe, isActive }: MonitorOptio
         isStopped = true
         clearInterval(timer)
         stopFollowing()
-        useConnectionStateStore.setState({ state: 'hidden', isStale: false, isOptionsOpen: false })
+        useConnectionStateStore.setState({
+            state: 'hidden',
+            hasConnected: false,
+            isStale: false,
+            isOptionsOpen: false,
+        })
     }
 }

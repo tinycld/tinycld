@@ -2,9 +2,9 @@
 //
 // THE INDEX: the collection needs an index with the fields that the filter compares with `_eq` first, and then `id`. Without
 // one, each part reads all the rows again. In SQLite alone, all parts of 100,000 rules took 16.6 s without `enabled` in the
-// filter, which comes before `id` in that index, and 0.06 s with it. Each other field of the
-// filter, such as a date with a range, must be in the index too, after `id`. Else the count reads each row to look at that
-// field, and SQLite reads a row from its start to that column, with the large texts before it.
+// filter, which comes before `id` in that index, and 0.06 s with it. Each other field of the filter, such as a date with a
+// range, must be in the index too, after `id`. Else the count reads each row to look at that field, and SQLite reads a row
+// from its start to that column, with the large texts before it.
 //
 // THE COST: a daily job that goes over 20,000 rules by these ids takes 0.6 to 0.7 s in all (M4 Pro, a busy machine).
 

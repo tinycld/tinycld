@@ -214,6 +214,10 @@ the load of the server code, so you see it at the first start.
 | One rule, with the config of its trigger, its conditions and all its actions | 200 actions, 5,000 JSON values and 65,536 characters of JSON. Each action is 4 values, and each param one more |
 | The runs in the history of a rule | 200 |
 | Failures in a row before a rule goes off | 20 |
+| The `uid` of an action | 64 characters |
+| The value of a `secret` param | 4,096 characters |
+| A row of `core/labels` | `name`: 60 characters, `color`: 32 |
+| A row of `core/label_assignments` | `record_id`: 26 characters, the length of an id. `collection`: 130 |
 
 ## The labels of the classifier
 

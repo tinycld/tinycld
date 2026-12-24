@@ -415,6 +415,8 @@ test.describe('Rules', () => {
                     'The server did not answer. Your change may be saved: look before you try again.'
                 )
             await expect.soft(builder(page)).not.toContainText('timed out')
+            // There is nothing to correct
+            await expect.soft(builder(page)).not.toContainText('Please fix the following errors:')
             // The rule can be on the server already, and there it keeps its scope
             await expect.soft(page.getByTestId('rule-scope-org')).toHaveCount(0)
             await expect
@@ -463,9 +465,11 @@ test.describe('Rules', () => {
         await openRules(other.page)
         await other.page.getByTestId('rules-tab-org').click()
         const notice = 'This rule changed after you opened it.'
-        const saveWithNoAnswer = async () => {
+        const saveWithNoAnswer = async (duringSave = async () => {}) => {
             writes.start()
             await save(page).click()
+            await writes.arrived()
+            await duringSave()
             await writes.loseAnswer()
             await expect(builder(page)).toContainText('The server did not answer.')
             writes.stop()
@@ -476,7 +480,10 @@ test.describe('Rules', () => {
         await pickTrigger(page, 'core:manual')
         await addAction(page, 'core:notify')
         await param(page, 'title').fill('Hello')
-        await saveWithNoAnswer()
+        await saveWithNoAnswer(() => nameInput(page).fill(''))
+        // Beside the lost answer, there is a field to correct
+        await expect(builder(page)).toContainText('Please fix the following errors:')
+        await expect(builder(page)).toContainText('Name is required')
         await nameInput(page).fill('Made, and more')
         await expect(row(page, 'Made')).toHaveCount(1)
         await expect(builder(page)).not.toContainText(notice)
@@ -796,6 +803,8 @@ test.describe('Rules', () => {
         const from = await boxOf(handle)
         const to = await boxOf(row(page, 'First'))
         await page.mouse.down()
+        // A move of more than 10 px before the drag starts would end it. The lifted copy of the row also has the handle.
+        await expect(handle).toHaveCount(2)
         await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 12 })
         await page.mouse.up()
         await expect.poll(order).toEqual(['Third', 'First', 'Second'])

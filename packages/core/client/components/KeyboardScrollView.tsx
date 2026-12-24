@@ -1,6 +1,8 @@
+import { mergeRefs } from '@gluestack-ui/utils/common'
+import { useRevealBelowField } from '@tinycld/core/client/internal/components/reveal-below-field'
 import { ScrollAboveKeyboard } from '@tinycld/core/client/internal/components/ScrollAboveKeyboard'
 import { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
-import type { ComponentProps } from 'react'
+import { type ComponentProps, useMemo } from 'react'
 import { Platform, ScrollView } from 'react-native'
 
 type KeyboardScrollViewProps = ComponentProps<typeof ScrollView>
@@ -23,7 +25,20 @@ export function KeyboardScrollView(props: KeyboardScrollViewProps) {
 }
 
 /** The window of Android does not become smaller for the keyboard, and the system gives the scroll view no inset. */
-function AndroidScrollView(props: KeyboardScrollViewProps) {
+function AndroidScrollView({ ref, onScroll, ...props }: KeyboardScrollViewProps) {
     const keyboard = useKeyboardCover(true)
-    return <ScrollAboveKeyboard {...props} keyboard={keyboard} />
+    // A scroll would put the field below a pinned row, whose height nobody knows here
+    const hasPinnedRows = Boolean(props.stickyHeaderIndices?.length)
+    const reveal = useRevealBelowField(keyboard, onScroll, hasPinnedRows)
+    const ownRef = reveal.ref
+    const mergedRef = useMemo(() => mergeRefs([ref ?? null, ownRef]), [ref, ownRef])
+    return (
+        <ScrollAboveKeyboard
+            scrollEventThrottle={16}
+            {...props}
+            ref={mergedRef}
+            onScroll={reveal.onScroll}
+            keyboard={keyboard}
+        />
+    )
 }

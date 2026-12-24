@@ -10,8 +10,8 @@ import { getKeyValueStorage } from '@tinycld/core/client/internal/lib/key-value-
 import { type LatestWrites, latestWrites } from '@tinycld/core/client/internal/lib/latest-writes'
 import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
-import { progressFetch } from '@tinycld/core/client/internal/lib/progress-fetch'
 import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
+import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
@@ -116,7 +116,7 @@ interface OpenAuth {
 function authOf(url: string, writes: LatestWrites): OpenAuth {
     const { storage, retire } = writes.open()
     const plainStorage = sharedPlainStorage
-    return { auth: createAuth({ url, storage, plainStorage, fetch: progressFetch }), retire }
+    return { auth: createAuth({ url, storage, plainStorage, fetch: sessionFetch }), retire }
 }
 
 // While a sign-in runs, no new `Auth` takes the place of the one that gets the answer
@@ -146,7 +146,7 @@ function followMissedChange(): void {
     }
 }
 
-function startSession(
+function sessionOf(
     url: string,
     writes: LatestWrites,
     first: OpenAuth,
@@ -237,7 +237,7 @@ function startSession(
 export function openSession(options: { url: string; storage: TokenStorage }): Session {
     const url = requireAddress(options.url)
     const writes = latestWrites(checkedStorage(options.storage))
-    return startSession(url, writes, authOf(url, writes), () => {})
+    return sessionOf(url, writes, authOf(url, writes), () => {})
 }
 
 // One for each server, for the life of the process. Two could refresh with the same token at the same time, and the
@@ -299,7 +299,7 @@ function notify(): void {
 }
 
 const openShared = (url: string) =>
-    startSession(url, sharedTokenStorage, sharedAuth(url), opened => {
+    sessionOf(url, sharedTokenStorage, sharedAuth(url), opened => {
         share(url, opened)
         notify()
     })
@@ -398,7 +398,27 @@ function followStoredUser(id: string | null): void {
     notify()
 }
 
-followAddress()
-subscribeResolvedAddress(followAddress)
-useServersStore.subscribe((state, before) => signOutOfDropped(state.servers, before.servers))
-onOtherTabChange(followOtherTab)
+let isStarted = false
+
+/** False on the web until a page that uses the session started it. */
+export const isSessionStarted = (): boolean => isStarted
+
+/**
+ * Starts the session of the server of the app, one time: `currentSession()` then follows the address of the server and
+ * the other tabs, and a signed-in user is refreshed. On the web each page that uses the session calls it, with
+ * `WithSession`. A page that must not use it, such as the page of a form, does not: a document that loads there sends
+ * no request as the signed-in user and opens no connection.
+ */
+export function startSession(): void {
+    if (isStarted) return
+    isStarted = true
+    followAddress()
+    subscribeResolvedAddress(followAddress)
+    useServersStore.subscribe((state, before) => signOutOfDropped(state.servers, before.servers))
+    onOtherTabChange(followOtherTab)
+    // Also when `followAddress` found no server: a listener reads `isSessionStarted`
+    notify()
+}
+
+// An app on a device, and Node, have no page of a server: no page there decides, so the session starts with the app
+if (pageOrigin() === null) startSession()

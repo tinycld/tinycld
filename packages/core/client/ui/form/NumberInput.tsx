@@ -1,4 +1,5 @@
-import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
+import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
 import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
@@ -18,8 +19,10 @@ import {
 import { numberSigns } from './decimal-sign'
 import { FieldError } from './FieldError'
 import { iosInputCenteringStyle } from './ios-input-style'
+import { LiveNoteText } from './LiveNote'
 import { numberKeyboardType, parseNumberText, plainNumber } from './number-input-text'
 import { useController } from './use-form'
+import { useInputNote } from './use-input-note'
 
 type NumberInputCommonProps = {
     label?: string
@@ -28,6 +31,8 @@ type NumberInputCommonProps = {
     hideError?: boolean
     /** With `hideError`: the id of the element with the error, for a screen reader. */
     errorId?: string
+    /** The id of a note that the caller shows beside the error, for a screen reader. */
+    noteId?: string
     increment?: number
     /** The limits of the steppers. The schema of the form must have them too: a typed number can be outside them. */
     min?: number
@@ -199,10 +204,21 @@ function FieldNumberInput<T extends FieldValues>(
     const canIncrement = canStep && (max === undefined || field.value < max)
     const stepName = props.accessibilityLabel ?? props.label ?? name
     const inputTestID = props.testID ?? name
+    const { note, noteId } = useInputNote({
+        name,
+        label: props.accessibilityLabel ?? props.label,
+        control,
+        value: field.value,
+        kind: 'number',
+        hideError: props.hideError ?? false,
+        noteId: props.noteId,
+    })
 
     return (
         <NumberInputView
             {...props}
+            note={note}
+            noteId={noteId}
             displayValue={displayValue}
             onTextChange={handleTextChange}
             onStep={handleStep}
@@ -277,6 +293,8 @@ type NumberInputViewProps = NumberInputCommonProps & {
     errorMessage: string | undefined
     stepName: string
     inputTestID: string | undefined
+    /** What another person did to the field. A caller with text mode shows its own. */
+    note?: { id: string; message: string | undefined }
 }
 
 function NumberInputView({
@@ -284,6 +302,7 @@ function NumberInputView({
     hint,
     hideError = false,
     errorId,
+    noteId,
     increment = 1,
     min,
     allowDecimal = false,
@@ -310,12 +329,14 @@ function NumberInputView({
     errorMessage,
     stepName,
     inputTestID,
+    note,
 }: NumberInputViewProps) {
     const placeholderColor = useThemeColor('field-placeholder')
     const iconColor = useThemeColor('foreground')
     const focusProps = useCoveredInputProps({ autoFocus, editable: !disabled })
 
-    const stepSize = isCompact ? 'size-8' : 'size-11'
+    const isFinger = useCoarsePointer()
+    const stepSize = isCompact && !isFinger ? 'size-8' : 'size-11'
     const rowClass = hideSteppers
         ? 'flex-row items-center'
         : `flex-row items-center ${isCompact ? 'self-start gap-1.5' : 'gap-2'}`
@@ -362,9 +383,13 @@ function NumberInputView({
                     blurOnSubmit={blurOnSubmit}
                     selectTextOnFocus={selectTextOnFocus}
                     {...focusProps}
+                    disableFullscreenUI
                     dataSet={autoFocusDataSet(focusProps)}
                     accessibilityLabel={accessibilityLabel ?? label}
-                    {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
+                    {...invalidA11y(
+                        hasError,
+                        describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
+                    )}
                     testID={inputTestID}
                     placeholder={placeholder}
                     placeholderTextColor={placeholderColor}
@@ -382,6 +407,7 @@ function NumberInputView({
                 </Stepper>
             </View>
             <HintText isVisible={showHint} text={hint} />
+            <LiveNoteText {...note} label={stepName} testID={`${inputTestID}-note`} className="" />
             <FieldError message={shownError} id={ownErrorId} />
         </View>
     )

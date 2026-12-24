@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { isPlaced, PARKED, pageViewOf } from './page-view'
+import { hiddenInputProps, isPlaced, PARKED, pageViewOf } from './page-view'
 
 interface Setup {
     /** What the app thinks. The device can be in another state. */
@@ -72,6 +72,29 @@ test('a later focus of the same edit leaves an open keyboard alone', () => {
     }
 })
 
+// Android gives it the focus when the page moves, and the keyboard closes
+test('a later focus opens a closed keyboard also when the input has the focus', () => {
+    const { page, calls } = setup({ focused: 'opener' })
+    page.requestFocus(false)
+    expect(calls).toEqual(['opener', 'page'])
+})
+
+test('the hidden input can take the focus only during an edit', () => {
+    expect(hiddenInputProps(false).editable).toBe(false)
+    expect(hiddenInputProps(true).editable).toBe(true)
+})
+
+test('the hidden input keeps no text, stays at Enter, and a screen reader does not see it', () => {
+    for (const isEditing of [true, false]) {
+        expect(hiddenInputProps(isEditing)).toMatchObject({
+            value: '',
+            submitBehavior: 'submit',
+            importantForAccessibility: 'no-hide-descendants',
+            importantForAutofill: 'no',
+        })
+    }
+})
+
 test('the input holds the keyboard that another input opened', () => {
     const { page, calls } = setup({ focused: 'field', isKeyboardVisible: true })
     page.requestFocus(false)
@@ -88,4 +111,10 @@ test('a web view has its place when it does not have the size of the parked one'
     expect(isPlaced(PARKED)).toBe(false)
     expect(isPlaced({ ...PARKED, height: 72 })).toBe(true)
     expect(isPlaced({ ...PARKED, width: 390 })).toBe(true)
+})
+
+// The place of an editor that waits is not drawn on Android, and its layout has no size
+test('a web view with no size has no place', () => {
+    expect(isPlaced({ width: 0, height: 0 })).toBe(false)
+    expect(isPlaced({ width: 390, height: 0 })).toBe(false)
 })

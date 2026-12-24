@@ -1,5 +1,7 @@
+import type { FormField } from '@tinycld/core/shared/lib/forms/definition'
 import { createFormControl, type FieldErrors, type FieldValues } from 'react-hook-form'
 import { describe, expect, it } from 'vitest'
+import { showHiddenErrors } from './hidden-errors'
 import { submitSummary } from './submit-summary'
 
 type Form = ReturnType<typeof createFormControl<FieldValues>>
@@ -50,7 +52,7 @@ describe('the error fixtures', () => {
     })
 })
 
-const untouched = { isSubmitted: false, attempted: false, hiddenKeys: [], hiddenTables: [] }
+const untouched = { isSubmitted: false, attempted: false, hiddenKeys: [] }
 
 describe("submitSummary with 'all'", () => {
     it('lists every error once the form was submitted or a step was attempted, as before', () => {
@@ -98,24 +100,29 @@ describe("submitSummary with 'root'", () => {
         expect(submitSummary({ ...untouched, errors }, 'root').isEnabled).toBe(false)
     })
 
-    it('shows the error of a hidden table that the resolver put at its root', () => {
-        const errors = errorsAfter(form =>
-            form.setError('name.root', { type: 'custom', message: 'Lines: Qty must be a number' })
-        )
-        const hidden = { hiddenKeys: ['name'], hiddenTables: ['name'] }
-        const shown = submitSummary({ ...untouched, ...hidden, errors }, 'root')
-        expect(shown.isEnabled).toBe(true)
-        expect(shown.errors.name?.message).toBe('Lines: Qty must be a number')
+    it('shows the error of a hidden field that stopped a save, also when a cell has it', () => {
+        const label = (key: string) => ({ key, label: key }) as FormField
+        const form = createFormControl<FieldValues>({ defaultValues: { lines: [{ qty: 1 }] } })
+        form.setError('lines.0.qty', { type: 'custom', message: 'Too many' })
+        const seen = () => {
+            const errors: FieldErrors = { lines: form.getFieldState('lines').error }
+            return submitSummary({ ...untouched, errors, hiddenKeys: ['lines'] }, 'root')
+        }
+        expect(seen().isEnabled).toBe(false)
+        showHiddenErrors(form, [label('lines')], ['lines'])
+        expect(seen().errors.lines?.message).toBe('lines: Too many')
+        // The next save does not send the field
+        showHiddenErrors(form, [label('lines')], ['name'])
+        expect(seen().isEnabled).toBe(false)
     })
 
-    it('shows the error of the schema on a hidden table, and not an older one on a hidden field', () => {
-        const errors = errorsAfter(form => {
-            form.setError('name', { type: 'custom', message: 'Lines: Qty must be a number' })
+    it('does not show an older error of the schema on a hidden field, which blocks no save', () => {
+        const errors = errorsAfter(form =>
             form.setError('email', { type: 'custom', message: 'Enter a valid email' })
-        })
-        const hidden = { hiddenKeys: ['name', 'email'], hiddenTables: ['name'] }
-        expect(submitSummary({ ...untouched, ...hidden, errors }, 'root').errors).toEqual({
-            name: errors.name,
+        )
+        expect(submitSummary({ ...untouched, hiddenKeys: ['email'], errors }, 'root')).toEqual({
+            errors: {},
+            isEnabled: false,
         })
     })
 })

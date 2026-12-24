@@ -22,6 +22,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      # The other jobs that do work get this from .github/actions/ferrobase
+      - name: Show the processor of the runner
+        run: |
+          lscpu
+          nproc
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: ws/tinycld
@@ -62,7 +68,9 @@ jobs:
         working-directory: ws/tinycld
         run: node scripts/get-ferrobase.mjs
 
-  # No `always()`: a newer commit must be able to cancel this job. The job `check` gives its result.
+  # The steps of `pnpm run check`, without those of the jobs `unit-tests`, `import-proof` and `import-proof-testing`
+  # (scripts/check-run.mjs). No `always()` on these jobs: a newer commit must be able to cancel them. The job `check` gives
+  # their result.
   check-run:
     needs: ferrobase
     runs-on: ubuntu-24.04
@@ -81,29 +89,65 @@ jobs:
       # Core isolation prints `skipped` here, because no feature is cloned. The job `isolation` runs it.
       - name: Check
         working-directory: ws/tinycld
-        run: pnpm run check
+        run: pnpm run check --ci-job check-run
 
       - name: Audit the npm packages that ship
         working-directory: ws/tinycld
         run: pnpm audit --prod --audit-level high
 
-  # The required check. It always runs, because GitHub counts a skipped required check as passed, and `check-run` is
-  # skipped after a failed build and after a cancel by hand.
+  # The unit tests, in shards. The step writes the type files that it needs. The last number is the number of shards:
+  # scripts/check-run.test.mjs compares it with the matrix.
+  unit-tests:
+    needs: ferrobase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ws/tinycld
+
+      - uses: ./ws/tinycld/.github/actions/ferrobase
+
+      - name: Install
+        working-directory: ws/tinycld
+        run: cp pnpm-lock.core.yaml pnpm-lock.yaml && pnpm install --frozen-lockfile
+
+      - name: Run the unit tests
+        working-directory: ws/tinycld
+        run: pnpm run check --ci-job unit-tests --shard ${{ matrix.shard }}/4
+
+  # One result for all jobs that run the steps of `check`. GitHub protects no branch of this repo, so a person reads it
+  # before a merge. It always runs: the jobs that it needs are skipped after a failed build and after a cancel by hand, and
+  # a skipped `check` would look like no failure. Only `success` of each of them, and of each shard, is a pass.
   check:
-    needs: check-run
+    needs: [check-run, unit-tests, import-proof, import-proof-testing]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: The check passed
+      - name: Each job of the check passed
         env:
-          RESULT: ${{ needs.check-run.result }}
+          CHECK_RUN: ${{ needs.check-run.result }}
+          UNIT_TESTS: ${{ needs.unit-tests.result }}
+          IMPORT_PROOF: ${{ needs.import-proof.result }}
+          IMPORT_PROOF_TESTING: ${{ needs.import-proof-testing.result }}
         run: |
-          echo "check-run: $RESULT"
-          test "$RESULT" = success
+          echo "check-run: $CHECK_RUN"
+          echo "unit-tests: $UNIT_TESTS"
+          echo "import-proof: $IMPORT_PROOF"
+          echo "import-proof-testing: $IMPORT_PROOF_TESTING"
+          test "$CHECK_RUN" = success
+          test "$UNIT_TESTS" = success
+          test "$IMPORT_PROOF" = success
+          test "$IMPORT_PROOF_TESTING" = success
 
-  # Builds each import text that the features use from core, also for iOS and Android. `pnpm run check` makes only the web
-  # build of them. The plain JavaScript of `build-native` needs no Xcode and no Android SDK, so Linux can make both.
+  # Builds each import text that the features use from core, also for iOS and Android. `pnpm run check` on a computer makes
+  # only the web build and the server build of them, and `check-run` makes none, because this job makes the same ones.
+  # The plain JavaScript of `build-native` needs no Xcode and no Android SDK, so Linux can make both.
   import-proof:
     needs: ferrobase
     runs-on: ubuntu-24.04
@@ -127,6 +171,28 @@ jobs:
       - name: Prove the imports
         working-directory: ws/tinycld
         run: node scripts/prove-imports.mjs packages/core/exports
+
+  # Loads each import text of the configs and the specs of the features in its tool. A job of its own, because it takes 2
+  # to 3 minutes and needs no result of the other steps of `check`.
+  import-proof-testing:
+    needs: ferrobase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ws/tinycld
+
+      - uses: ./ws/tinycld/.github/actions/ferrobase
+
+      - name: Install
+        working-directory: ws/tinycld
+        run: cp pnpm-lock.core.yaml pnpm-lock.yaml && pnpm install --frozen-lockfile
+
+      # The step writes the type files that it needs
+      - name: Prove the imports of the configs and the specs
+        working-directory: ws/tinycld
+        run: pnpm run check --ci-job import-proof-testing
 
   # Searches core for the name of each feature of the organization. A job of its own: the clones must not be there for
   # the check of core alone. Of a feature that is not ported, it knows the name and not the collections.
@@ -195,7 +261,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # One name for the branch protection, whatever the number of shards
+  # One name for the result, whatever the number of shards
   e2e-result:
     needs: e2e
     if: always()

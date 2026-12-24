@@ -178,8 +178,14 @@ export async function cleanUp(
     const { jobs, kv, log } = server
     if (check !== undefined && (await kv.get(doneKey(user))) !== null) return
     // Ferrobase never makes a deleted user active again. If that changes, this must not take the rules of a live person
-    const owner = await db.get('users', user)
-    if (owner !== null && !owner.deleted) {
+    // Not the full row: a user writes own texts there, and a row that is too large for the memory would end each try
+    const [owner] = await db.aggregate('users', {
+        where: { id: { _eq: user } },
+        groupBy: ['name', 'deleted'],
+        measures: [{ fn: 'count', as: 'count' }],
+    })
+    const [name, isDeleted] = owner?.group ?? ['', true]
+    if (!isDeleted) {
         log.error('automation.deleted_owner', 'the user is not deleted, so the rules stay', {
             user,
         })
@@ -189,7 +195,7 @@ export async function cleanUp(
     let failedNotice: typeof failure
     if (check !== undefined) {
         try {
-            await tellNotDone({ user, check }, owner?.name ?? '', db, server)
+            await tellNotDone({ user, check }, String(name ?? ''), db, server)
         } catch (error) {
             // Only a failure of the job when the work does not end: else there is nothing to tell any more
             failedNotice = { error }

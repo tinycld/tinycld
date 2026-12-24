@@ -4,6 +4,7 @@ import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host
 import {
     orderDefinition,
     orderFormHost,
+    orderTables,
 } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import type { EvalContext } from '@tinycld/core/shared/lib/forms/logic'
@@ -20,8 +21,8 @@ const useOrderEdit = (
     record: Record<string, unknown> & { id: string },
     context: EvalContext,
     rows: Record<string, never> = {},
-    tables: Record<string, TableRow[]> = {}
-) => useEditFromChoices(orders, host, record, context, rows, tables)
+    { lines }: { lines?: TableRow[] } = {}
+) => useEditFromChoices(orders, host, record, context, rows, orderTables(lines))
 
 const ctx = { today: '2026-01-10', userId: 'me' }
 const record = { id: 'w1', name: 'N', subtotal: 12, form: 'o1', fields: {} }
@@ -46,7 +47,7 @@ describe('useFormEdit with a host table', () => {
         expect(patch?.columns).toEqual({})
         expect(patch?.tableWrites.lines).toEqual({
             insert: [],
-            update: [{ row: edited, position: 0 }],
+            update: [{ id: 'a', cells: { qty: 3, amount: 9 }, before: { row: a, position: 0 } }],
             remove: [],
         })
         expect(patch?.written).toEqual({ lines: [{ ...a, qty: 3 }, b] })
@@ -61,7 +62,7 @@ describe('useFormEdit with a host table', () => {
         })
         expect(patch?.tableWrites.lines).toEqual({
             insert: [],
-            update: [{ row: b, position: 0 }],
+            update: [{ id: 'b', cells: {}, position: 0, before: { row: b, position: 1 } }],
             remove: ['a'],
         })
         expect(patch?.columns).toEqual({})
@@ -95,7 +96,13 @@ describe('useFormEdit with a host table', () => {
         })
         expect(patch?.tableWrites.lines).toEqual({
             insert: [],
-            update: [{ row: { id: 'b', item: 'cog', qty: 2, rate: 6, amount: 12 }, position: 1 }],
+            update: [
+                {
+                    id: 'b',
+                    cells: { qty: 2, amount: 12 },
+                    before: { row: stored.lines[1], position: 1 },
+                },
+            ],
             remove: [],
         })
     })
@@ -121,7 +128,7 @@ describe('useFormEdit with a host table', () => {
             patch = await result.current.patch()
         })
         expect(patch?.tables.lines?.[0].scan).toBe('x.pdf')
-        expect(patch?.tableWrites.lines?.update[0].row.scan).toBe('x.pdf')
+        expect(patch?.tableWrites.lines?.update[0].before.row.scan).toBe('x.pdf')
     })
 
     it('markSaved leaves a saved table clean', async () => {
@@ -137,24 +144,18 @@ describe('useFormEdit with a host table', () => {
         expect(result.current.form.getFieldState('lines').isDirty).toBe(false)
     })
 
-    it('markSaved leaves a table clean when the written row has the same values in another key order', () => {
-        const { result } = renderHook(() => useOrderEdit(orderFormHost, record, ctx, {}, tables))
+    it('a table is clean when the live row has the same values in another key order', () => {
+        const { result, rerender } = renderHook(
+            live => useOrderEdit(orderFormHost, record, ctx, {}, live),
+            { initialProps: tables as { lines: TableRow[] } }
+        )
         // A row TableField adds puts id first; the live rows the host passes back put id last.
         const added = { id: 'r1', item: 'gear', qty: 2, rate: 3, amount: 6 }
         const live = { item: 'gear', qty: 2, rate: 3, amount: 6, id: 'r1' }
         act(() => result.current.form.setValue('lines', [a, b, added], { shouldDirty: true }))
         expect(result.current.form.getFieldState('lines').isDirty).toBe(true)
-        act(() => result.current.markSaved({ lines: [a, b, live] }))
+        rerender({ lines: [a, b, live] })
         expect(result.current.form.getFieldState('lines').isDirty).toBe(false)
-    })
-
-    it('markSaved keeps a table dirty when a written row value differs from the form', () => {
-        const { result } = renderHook(() => useOrderEdit(orderFormHost, record, ctx, {}, tables))
-        const added = { id: 'r1', item: 'gear', qty: 2, rate: 3, amount: 6 }
-        const sent = { item: 'gear', qty: 3, rate: 3, amount: 6, id: 'r1' }
-        act(() => result.current.form.setValue('lines', [a, b, added], { shouldDirty: true }))
-        act(() => result.current.markSaved({ lines: [a, b, sent] }))
-        expect(result.current.form.getFieldState('lines').isDirty).toBe(true)
     })
 
     it('a cell that the user changes during the write stays dirty', async () => {
@@ -188,7 +189,8 @@ describe('useFormEdit with a table that a rule hides', () => {
     function edit(lines: TableRow[]) {
         const initialProps: { lines: TableRow[] } = tables
         const { result, rerender } = renderHook(
-            live => useEditFromChoices(choices, orderFormHost, record, ctx, {}, live),
+            ({ lines: live }) =>
+                useEditFromChoices(choices, orderFormHost, record, ctx, {}, orderTables(live)),
             { initialProps }
         )
         const type = (key: string, value: unknown) =>
@@ -202,25 +204,33 @@ describe('useFormEdit with a table that a rule hides', () => {
             return sent
         }
         const errorOf = (key: string) => result.current.form.getFieldState(key).error?.message
-        return { type, save, errorOf, remote: (rows: TableRow[]) => rerender({ lines: rows }) }
+        /** As the server refuses the rows. */
+        const refuse = () =>
+            act(() =>
+                result.current.form.setError('lines', { type: 'server', message: 'Lines: refused' })
+            )
+        const remote = (rows: TableRow[]) => rerender({ lines: rows })
+        return { type, save, errorOf, refuse, remote }
     }
 
     it('its rows are sent as typed', async () => {
         const { save } = edit([{ ...a, qty: 3 }, c])
         expect((await save())?.tableWrites.lines).toEqual({
             insert: [{ row: c, position: 1 }],
-            update: [{ row: { ...a, qty: 3, amount: 9 }, position: 0 }],
+            update: [{ id: 'a', cells: { qty: 3, amount: 9 }, before: { row: a, position: 0 } }],
             remove: ['b'],
         })
     })
 
-    it('each save is refused while a hidden cell is wrong', async () => {
+    it('is not sent while a cell is wrong, and stays an edit', async () => {
         const { type, save, errorOf, remote } = edit([{ ...a, qty: '12 kg' }, b])
-        expect(await save()).toBeNull()
-        expect(errorOf('lines')).toBe('Lines: Qty must be a number')
-        remote([a, { ...b, qty: 7, amount: 42 }, c])
         type('name', 'M')
-        expect(await save()).toBeNull()
+        const sent = await save()
+        expect(sent).toMatchObject({ columns: { name: 'M' }, tables: {}, tableWrites: {} })
+        expect(sent?.written).toEqual({ name: 'M' })
+        remote([a, { ...b, qty: 7, amount: 42 }, c])
+        type('name', 'L')
+        expect(await save()).toMatchObject({ columns: { name: 'L' }, tables: {} })
 
         // The rule shows the table again, so its cell has the error
         type('name', 'Show')
@@ -228,37 +238,30 @@ describe('useFormEdit with a table that a rule hides', () => {
         expect(errorOf('lines.0.qty')).toBe('Enter a number')
     })
 
-    it('the error goes away when the user types the stored number back', async () => {
-        const { type, save, errorOf } = edit([a, b])
-        type(qtyOf(0), 'x')
-        expect(await save()).toBeNull()
-        expect(errorOf('lines')).toBe('Lines: Qty must be a number')
+    it('the error of the table goes away when the user changes a cell', async () => {
+        const { type, save, errorOf, refuse } = edit([{ ...a, qty: 5 }, b])
+        refuse()
         type('name', 'Show')
+        expect(errorOf('lines')).toBe('Lines: refused')
         await act(async () => type(qtyOf(0), 2))
         expect(errorOf('lines')).toBeUndefined()
         expect((await save())?.columns).toEqual({ name: 'Show' })
         expect(errorOf('lines')).toBeUndefined()
     })
 
-    it('the error goes away when the user removes the wrong row', async () => {
-        const { type, save, errorOf } = edit([a, b, { ...c, qty: 'x' }])
-        expect(await save()).toBeNull()
-        expect(errorOf('lines')).toBe('Lines: Qty must be a number')
+    it('the error of the table goes away when the user removes a row', async () => {
+        const { type, errorOf, refuse } = edit([a, b, c])
+        refuse()
         type('name', 'Show')
         await act(async () => type('lines', [a, b]))
         expect(errorOf('lines')).toBeUndefined()
     })
 
-    it('a change that leaves the table wrong keeps its error', async () => {
+    it('a change of one wrong cell keeps the error of the other', async () => {
         const { type, save, errorOf } = edit([
             { ...a, qty: 'x' },
             { ...b, qty: 'y' },
         ])
-        expect(await save()).toBeNull()
-        await act(async () => type(qtyOf(0), 2))
-        expect(errorOf('lines')).toBe('Lines: Qty must be a number')
-
-        // The table is visible, so its wrong cell has the error
         type('name', 'Show')
         expect(await save()).toBeNull()
         await act(async () => type(qtyOf(0), 3))
@@ -276,8 +279,8 @@ describe('useFormEdit with a table that a rule hides', () => {
 
     it('two saves with a wrong number beside a new row insert nothing', async () => {
         const { type, save } = edit([{ ...a, qty: '12 kg' }, b, c])
-        expect(await save()).toBeNull()
+        expect((await save())?.tableWrites).toEqual({})
         type('name', 'M')
-        expect(await save()).toBeNull()
+        expect((await save())?.tableWrites).toEqual({})
     })
 })

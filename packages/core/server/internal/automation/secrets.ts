@@ -4,7 +4,11 @@ import { type BatchOperation, reject, type Tx } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import { secretParamOf } from '@tinycld/core/server/internal/automation/entries'
-import { type RuleActionItem, SAVED_SECRET } from '@tinycld/core/shared/internal/lib/automation/api'
+import {
+    type RuleActionItem,
+    SAVED_SECRET,
+    SECRET_MAX,
+} from '@tinycld/core/shared/internal/lib/automation/api'
 
 const secretsOf = (tx: Tx, ruleId: string) =>
     tx.find('core/rule_secrets', { where: { rule: { _eq: ruleId } } })
@@ -46,8 +50,13 @@ export async function takeSecrets(
         const value = key === undefined ? undefined : ownValue(params, key)
         if (key === undefined || value === undefined || value === '') continue
         const row = rowOf.get(uid)
+        const field = `actions.${index}.params.${key}`
         if (value !== SAVED_SECRET) {
             const set = { value: String(value) }
+            if (set.value.length > SECRET_MAX) {
+                const message = `A secret has at most ${SECRET_MAX} characters.`
+                throw reject('secret_too_long', message, { field })
+            }
             writes.push(
                 row === undefined
                     ? {
@@ -57,9 +66,7 @@ export async function takeSecrets(
                     : { update: 'core/rule_secrets', id: row.id, set }
             )
         } else if (stored?.ref !== ref || row === undefined) {
-            throw reject('secret_missing', 'Enter the secret again.', {
-                field: `actions.${index}.params.${key}`,
-            })
+            throw reject('secret_missing', 'Enter the secret again.', { field })
         }
         params[key] = SAVED_SECRET
         keep.add(uid)

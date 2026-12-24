@@ -8,7 +8,7 @@ import { handleMutationErrorsWithForm, isSessionEnd } from '@tinycld/core/client
 import type { FormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import type { FormRow } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { log } from '@tinycld/core/client/lib/logger'
-import { useForm } from '@tinycld/core/client/ui/form'
+import { useForm, z } from '@tinycld/core/client/ui/form'
 import { plainNumber } from '@tinycld/core/client/ui/form/number-input-text'
 import {
     catalogFieldFor,
@@ -17,6 +17,8 @@ import {
     kindOf,
     NO_VALUE_OPS,
     type Removed,
+    withEmptyProps,
+    withoutEmptyProps,
 } from '@tinycld/core/shared/internal/lib/forms/builder'
 import { definitionProblems } from '@tinycld/core/shared/internal/lib/forms/check-definition'
 import {
@@ -37,34 +39,8 @@ import {
 } from 'react-hook-form'
 import { errorLeaves } from './editor-errors'
 
-/** File fields edit `accept` as one comma-separated text input. */
 export function toDraft(definition: FormDefinition): DraftDefinition {
-    return {
-        ...definition,
-        fields: definition.fields.map(f =>
-            f.kind === 'file' ? { ...f, acceptText: f.accept.join(', ') } : f
-        ),
-    }
-}
-
-// A cleared optional input holds '' rather than nothing; the schema wants the prop absent.
-const CLEARABLE = new Set([
-    'description',
-    'placeholder',
-    'min',
-    'max',
-    'step',
-    'maxLength',
-    'rows',
-    'decimals',
-])
-
-function withoutCleared<F extends object>(field: F): F {
-    const kept = Object.entries(field).filter(
-        ([key, value]) => !(CLEARABLE.has(key) && value === '')
-    )
-    // Every CLEARABLE prop is optional on every kind, so dropping one keeps the field's type.
-    return Object.fromEntries(kept) as F
+    return { ...definition, fields: withEmptyProps(definition.fields) }
 }
 
 /** `accept` is edited as one `acceptText` input, so its errors are shown there. */
@@ -80,31 +56,21 @@ function typedDefaults(draft: DraftDefinition, host: FormHostDef): DraftDefiniti
     const out: NonNullable<DraftDefinition['defaults']> = {}
     for (const [key, expr] of Object.entries(draft.defaults ?? {})) {
         if (Array.isArray(expr) && expr.length === 0) continue
+        const kind = kindOf(draft, host, key) ?? ''
         if (typeof expr !== 'string') out[key] = expr
-        else if (expr.trim() !== '') out[key] = coerceLiteral(kindOf(draft, host, key) ?? '', expr)
+        else if (expr.trim() === '') continue
+        // `Number` also reads a text that its input refuses, such as "0x10"
+        else if (kind === 'number') out[key] = plainNumber(expr, { allowDecimal: true }) ?? expr
+        else out[key] = coerceLiteral(kind, expr)
     }
     return out
-}
-
-/** Defaults the schema cannot judge, because it does not know a builtin's kind. */
-export function defaultIssues(draft: DraftDefinition, host: FormHostDef): DefinitionIssue[] {
-    return Object.entries(draft.defaults ?? {}).flatMap(([key, expr]) => {
-        if (kindOf(draft, host, key) !== 'number') return []
-        if (typeof expr === 'number' && Number.isFinite(expr)) return []
-        const label = draft.fields.find(f => f.key === key)?.label ?? key
-        return [{ path: ['defaults', key], message: `${label} default must be a number` }]
-    })
 }
 
 export function fromDraft(draft: DraftDefinition, host: FormHostDef): DraftDefinition {
     return {
         ...draft,
         defaults: typedDefaults(draft, host),
-        fields: draft.fields.map(draftField => {
-            const field = withoutCleared(draftField)
-            // A cleared column Minimum or Maximum is '' too.
-            if (field.kind === 'table')
-                return { ...field, columns: field.columns.map(withoutCleared) }
+        fields: withoutEmptyProps(draft.fields).map(field => {
             if (field.kind !== 'file') return field
             const { acceptText, ...rest } = field
             if (acceptText === undefined) return rest
@@ -162,32 +128,77 @@ export function dateIssues(def: FormDefinition, host: FormHostDef): DefinitionIs
     return issues
 }
 
+const NUMBER_MESSAGE = 'Enter a number'
+
 /**
- * A number condition whose text is no clear number: its input shows the text, so a save without it would not be what the
- * person sees. An empty value stays allowed, as the server has it. A stored text such as "12.5" compares as the number.
- * With an operator such as "is empty", no input shows a stored value and nothing reads it.
+ * A number of a condition or of a "Set value" whose text is no clear number: its input shows the text, so a save without
+ * it would not be what the person sees. An empty value stays allowed, as the server has it. A stored text such as "12.5"
+ * compares as the number. With an operator such as "is empty", no input shows a stored value and nothing reads it.
  */
 export function numberIssues(def: FormDefinition, host: FormHostDef): DefinitionIssue[] {
-    const isWrong = (value: unknown) =>
+    const isWrong = (field: string, value: unknown) =>
+        catalogFieldFor(def, host, field)?.type === 'number' &&
         typeof value === 'string' &&
         value !== '' &&
         plainNumber(value, { allowDecimal: true }) === null
-    return def.rules.flatMap((rule, ri) =>
-        rule.when.flatMap((c, ci) =>
-            !NO_VALUE_OPS.has(c.op) &&
-            catalogFieldFor(def, host, c.field)?.type === 'number' &&
-            isWrong(c.value)
-                ? [{ path: ['rules', ri, 'when', ci, 'value'], message: 'Enter a number' }]
-                : []
+    return def.rules.flatMap((rule, ri) => {
+        const issueAt = (...place: (string | number)[]) => ({
+            path: ['rules', ri, ...place, 'value'],
+            message: NUMBER_MESSAGE,
+        })
+        const conditions = rule.when.flatMap((c, ci) =>
+            !NO_VALUE_OPS.has(c.op) && isWrong(c.field, c.value) ? [issueAt('when', ci)] : []
         )
-    )
+        const actions = rule.actions.flatMap((a, ai) =>
+            a.action === 'set_value' && isWrong(a.field, a.value) ? [issueAt('actions', ai)] : []
+        )
+        return [...conditions, ...actions]
+    })
+}
+
+export function hasNaN(value: unknown): boolean {
+    if (typeof value !== 'object' || value === null) return Number.isNaN(value)
+    return Object.values(value).some(hasNaN)
+}
+
+/**
+ * The places that hold only a number, where a typed text that is no number is NaN (`PlainNumberText`). The schema of a
+ * definition refuses NaN too, but it says only "Invalid input".
+ */
+function nanIssues(draft: DraftDefinition): DefinitionIssue[] {
+    const issues: DefinitionIssue[] = []
+    const check = (value: unknown, path: (string | number)[], message: string) => {
+        if (hasNaN(value)) issues.push({ path, message })
+    }
+    const days = 'Enter a whole number'
+    for (const [key, expr] of Object.entries(draft.defaults ?? {}))
+        check(expr, ['defaults', key], days)
+    draft.rules?.forEach((rule, ri) => {
+        rule.actions.forEach((a, ai) => {
+            if (a.action !== 'set_value') return
+            check(a.value, ['rules', ri, 'actions', ai, 'value'], days)
+        })
+    })
+    draft.fields.forEach((field, fi) => {
+        if (field.kind === 'computed')
+            check(field.expression, ['fields', fi, 'expression'], NUMBER_MESSAGE)
+        if (field.kind !== 'table') return
+        field.columns.forEach((column, ci) => {
+            const path = ['fields', fi, 'columns', ci, 'expression']
+            if (column.kind === 'computed') check(column.expression, path, NUMBER_MESSAGE)
+        })
+    })
+    return issues
 }
 
 /** The definition with every check the server makes, including the host's. */
 function editorSchema(host: FormHostDef) {
-    return definitionSchema.superRefine((def, ctx) => {
+    const typed = z.custom<DraftDefinition>().superRefine((draft, ctx) => {
+        for (const issue of nanIssues(draft))
+            ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message })
+    })
+    return typed.pipe(definitionSchema).superRefine((def, ctx) => {
         const issues = [
-            ...defaultIssues(def, host),
             ...dateIssues(def, host),
             ...numberIssues(def, host),
             ...validateDefinitionForHost(def, host),
@@ -320,7 +331,7 @@ export function useEditorWithSave(row: EditorRow, host: FormHost, saveDefinition
         const prev = form.getValues()
         const next = op(prev)
         form.setValue('pages', next.pages, { shouldDirty: true })
-        form.setValue('fields', next.fields, { shouldDirty: true })
+        form.setValue('fields', withEmptyProps(next.fields), { shouldDirty: true })
         form.setValue('rules', next.rules ?? [], { shouldDirty: true })
         form.setValue('defaults', next.defaults ?? {}, { shouldDirty: true })
         form.setValue('submit', next.submit ?? { required: [] }, { shouldDirty: true })

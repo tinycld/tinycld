@@ -3,6 +3,7 @@ import {
     type DeletedOwnerPayload,
     startCleanUp,
 } from '@tinycld/core/server/internal/automation/deleted-owner'
+import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { afterEach, expect, test, vi } from 'vitest'
 
 afterEach(() => {
@@ -48,8 +49,11 @@ function fake(count: number, read: number, { secretOf, tooLarge, isNoticeBroken 
         secrets.set(idOf(index, 'B'), id)
     }
     const wheres: Part['_and'][0][] = []
-    const aggregate = async (collection: string, { where, groupBy }: Aggregate) => {
+    const user = aggregateUsers(() => [{ id: 'ada', name: 'Ada', deleted: true }])
+    const aggregate = async (collection: string, query: Aggregate) => {
         now += read
+        if (collection === 'users') return user(collection, query as never)
+        const { where, groupBy } = query
         // The size of one rule
         if (!('_and' in where)) return [{ group: [], values: { size: 9_000_000 } }]
         const [given, part] = where._and
@@ -79,7 +83,6 @@ function fake(count: number, read: number, { secretOf, tooLarge, isNoticeBroken 
     }
     const db = {
         aggregate,
-        get: async () => ({ id: 'ada', name: 'Ada', deleted: true }),
         transaction: (work: (handle: typeof tx) => unknown) => work(tx),
     }
     const jobs: DeletedOwnerPayload[] = [{ user: 'ada' }]

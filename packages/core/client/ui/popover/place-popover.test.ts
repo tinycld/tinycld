@@ -67,6 +67,30 @@ describe('placePopover', () => {
         expect(flipped.left).toBe(900 - 4 - 200)
     })
 
+    // A phone on its side: a clock above, a camera at the left, a home indicator below
+    const insets = { top: 28, left: 50, bottom: 24, right: 0 }
+
+    it('stays out of the system bars beside its anchor', () => {
+        const tall = { width: 200, height: 900 }
+        const rail = { x: 10, y: 560, width: 40, height: 30 }
+        const props = { anchor: rail, viewport, insets, placement: 'right-end' } as const
+        const result = placePopover({ ...props, size: tall })
+        expect(result.top).toBe(28 + 8)
+        expect(result.maxHeight).toBe(600 - 28 - 24 - 2 * 8)
+        // It fits, so only its foot is in the way
+        expect(placePopover({ ...props, size }).top).toBe(600 - 150 - 24 - 8)
+    })
+
+    it('stays out of the system bars above and below its anchor', () => {
+        const tall = { width: 200, height: 900 }
+        const below = placePopover({ anchor, size: tall, viewport, insets })
+        expect(below.maxHeight).toBe(600 - 130 - 4 - 8 - 24)
+        const low = { ...anchor, x: 0, y: 500 }
+        const above = placePopover({ anchor: low, size: tall, viewport, insets })
+        expect(above).toMatchObject({ side: 'top', top: 28 + 8, left: 50 + 8 })
+        expect(above.maxHeight).toBe(500 - 4 - 8 - 28)
+    })
+
     it('treats an unmeasured surface as zero-sized rather than guessing', () => {
         const result = placePopover({ anchor, size: null, viewport })
         expect(result.left).toBe(400)
@@ -101,6 +125,9 @@ describe('placeSubmenu', () => {
         const lowRow = { ...row, y: 560 }
         const result = placeSubmenu({ parent, row: lowRow, size, viewport })
         expect(result.top).toBe(600 - 150 - 8)
+        const insets = { top: 28, left: 50, bottom: 24, right: 0 }
+        const clear = placeSubmenu({ parent, row: lowRow, size, viewport, insets })
+        expect(clear.top).toBe(600 - 150 - 8 - 24)
     })
 })
 

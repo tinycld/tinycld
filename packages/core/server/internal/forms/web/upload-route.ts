@@ -27,6 +27,7 @@ import { allowRequest, tooManyRequests } from '@tinycld/core/server/rate-limit'
 import { safeFileName } from '@tinycld/core/shared/internal/lib/safe-file-name'
 import { acceptProblem } from '@tinycld/core/shared/internal/lib/web-forms/accept'
 import {
+    EMPTY_FILE_TEXT,
     fieldLimitMb,
     fileTooLargeText,
     MB,
@@ -137,6 +138,11 @@ async function receive(request: Request, ctx: RouteContext<true>, publication: s
     const claimed = request.headers.get('content-type') ?? ''
     const { id: file, size, type } = stored
     const { field, client, name } = sent
+    // It would fill a required field with nothing
+    if (size === 0) {
+        await files.delete(file)
+        return fileRefusal(sent, 400, 'empty_file', EMPTY_FILE_TEXT)
+    }
     if (acceptProblem(field.accept, { name, claimed, found: type })) {
         await files.delete(file)
         return fileRefusal(sent, 400, 'invalid_file', wrongTypeText(name))

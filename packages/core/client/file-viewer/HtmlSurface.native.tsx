@@ -11,8 +11,9 @@ import {
     useHtmlSurface,
 } from '@tinycld/core/client/internal/file-viewer/use-html-surface'
 import { useSilence } from '@tinycld/core/client/internal/file-viewer/use-silence'
+import { useViews } from '@tinycld/core/client/internal/file-viewer/use-views'
 import { isPageAddress } from '@tinycld/core/client/internal/lib/is-page-address'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Platform, View } from 'react-native'
 import { WebView } from 'react-native-webview'
 
@@ -47,30 +48,6 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
     )
 }
 
-/** The views that one document can end before the user sees a text in its place. */
-const MAX_LOST = 3
-
-/**
- * The view of the document with this key. Each new document has a new view, so nothing that an old one tells or measures
- * counts for the next document.
- */
-function useViews(key: string) {
-    // The system ends the process of a view to get memory back. The view is then empty, and only a new one shows a page.
-    // A document can also be the cause itself, and then each new view would end too.
-    const [last, setLast] = useState({ key, lost: 0, retries: 0 })
-    const { lost, retries } = last.key === key ? last : { lost: 0, retries: 0 }
-    const view = `${key} ${lost} ${retries}`
-    const [silentView, setSilentView] = useState('')
-    return {
-        view,
-        isFailed: lost >= MAX_LOST,
-        isSilent: silentView === view,
-        onLost: () => setLast({ key, lost: lost + 1, retries }),
-        onSilent: () => setSilentView(view),
-        onRetry: () => setLast({ key, lost, retries: retries + 1 }),
-    }
-}
-
 interface DocumentViewProps
     extends Pick<ReturnType<typeof useHtmlSurface>, 'height' | 'isCut' | 'onMessage'> {
     name: string
@@ -102,8 +79,7 @@ function DocumentView(props: DocumentViewProps) {
             onLoadStart={({ nativeEvent: { url } }) => {
                 if (OTHER_PAGE.test(url)) onLost()
             }}
-            // Not on iOS yet: "Open items" of `CONVERSION.md`
-            onLoadEnd={Platform.OS === 'android' ? onLoadEnd : undefined}
+            onLoadEnd={onLoadEnd}
             // A long press on iOS would load the site of a link inside the app
             allowsLinkPreview={false}
             onContentProcessDidTerminate={onLost}

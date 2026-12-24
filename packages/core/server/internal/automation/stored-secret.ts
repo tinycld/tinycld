@@ -1,7 +1,7 @@
 // How a stored secret is read. It is not in `secrets.ts`, because that file needs `ferrobase:server`, and a unit test of
 // a step cannot load it.
 
-import type { ReadDb } from 'ferrobase:server'
+import type { AggregateDb, ReadDb } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import { secretParamOf } from '@tinycld/core/server/internal/automation/entries'
@@ -31,7 +31,7 @@ const MISSING = 'The signing secret of this action is missing. Enter it again.'
 
 interface Planned {
     /** It needs full authority. */
-    db: ReadDb
+    db: ReadDb & AggregateDb
     rule: Parameters<typeof runActor>[1]
     /** The one at the event. */
     owner: { id: string }
