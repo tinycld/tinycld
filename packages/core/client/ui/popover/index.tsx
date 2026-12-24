@@ -583,8 +583,8 @@ function OpenPopoverLayer({
         leavesFocus: pointerTransparent,
     })
     // For a sheet that opens above it. On native it has a window of its own, which is above all hosts and hides the rest
-    // from a screen reader by itself.
-    useFrontLayer(Platform.OS === 'web', 'root')
+    // from a screen reader by itself. A tooltip covers nothing: the page below it stays in use.
+    useFrontLayer(Platform.OS === 'web' && !pointerTransparent, 'root')
     useBlurOnClose(true, surfaceNode)
     // On web an unplaced surface is `visibility: hidden`, where focus() does
     // nothing, so the open's focus-in (above) and an `autoFocus` input's mount
