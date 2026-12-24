@@ -2,6 +2,7 @@ import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBrea
 import { NotificationRow } from '@tinycld/core/client/internal/components/notifications/NotificationRow'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
+import { UnavailableReason } from '@tinycld/core/client/internal/components/settings/members/MemberSection'
 import {
     type NotificationItem,
     useNewestNotifications,
@@ -9,10 +10,11 @@ import {
     useUnreadCount,
 } from '@tinycld/core/client/internal/lib/notify/use-notifications'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
-import { openPage } from '@tinycld/core/client/lib/open-page'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { type Shortcut, useRegisterShortcuts } from '@tinycld/core/client/lib/shortcuts'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { useServerActionState } from '@tinycld/core/client/lib/use-writes-available'
 import { Drawer, DrawerBackdrop, DrawerBody, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { Bell, X } from 'lucide-react-native'
@@ -105,66 +107,104 @@ function useNotificationList({ mutations, onClose }: ListProps) {
     const closeButton = useRef<ViewInstance>(null)
     const dismissButtons = useRef(new Map<string, ViewInstance>())
     const { markRead, dismiss, markAllRead } = mutations
+    const changes = useServerActionState()
 
-    const open = (item: NotificationItem, href: string | null) => {
-        if (!item.is_read) markRead.mutate(item.id)
-        if (href === null) return
+    const read = (item: NotificationItem) => {
+        // With no network the page still opens, and the row stays unread
+        if (!item.is_read && !changes.isDisabled) markRead.mutate(item.id)
+    }
+    const open = (item: NotificationItem) => {
+        read(item)
         // The page can be open already, and then no change of the page closes the list
         onClose()
-        openPage(href)
     }
     const dismissRow = (item: NotificationItem) => {
         const index = rows.indexOf(item)
         const neighbour = rows[index + 1] ?? rows[index - 1]
         const next = neighbour && dismissButtons.current.get(neighbour.id)
         const target = next ?? closeButton.current
-        target?.focus()
+        if (target) moveFocus(target)
         dismiss.mutate(item.id)
     }
     const readAll = () => {
         const newest = rows[0]?.created_at
         if (newest === undefined) return
-        closeButton.current?.focus()
+        if (closeButton.current) moveFocus(closeButton.current)
         markAllRead.mutate(newest)
     }
-    const canReadAll = rows.length > 0 && unreadCount > 0 && !markAllRead.isPending
+    const hasRows = rows.length > 0
+    const canReadAll = hasRows && unreadCount > 0 && !markAllRead.isPending
     return {
-        header: { closeButton, onClose, canReadAll, onReadAll: readAll },
-        content: { rows, ...state, dismissButtons, onOpen: open, onDismiss: dismissRow },
+        header: { closeButton, onClose, hasRows, canReadAll, changes, onReadAll: readAll },
+        content: {
+            rows,
+            ...state,
+            changes,
+            dismissButtons,
+            onRead: read,
+            onOpen: open,
+            onDismiss: dismissRow,
+        },
     }
 }
 
+/** If the server can take a change now, and why not. */
+type Changes = ReturnType<typeof useServerActionState>
+
 interface ListHeaderProps {
     closeButton: RefObject<ViewInstance | null>
+    hasRows: boolean
     canReadAll: boolean
+    changes: Changes
     onReadAll: () => void
     onClose: () => void
 }
 
-function ListHeader({ closeButton, canReadAll, onReadAll, onClose }: ListHeaderProps) {
+function ListHeader(props: ListHeaderProps) {
+    const { closeButton, hasRows, canReadAll, changes, onReadAll, onClose } = props
     return (
-        <View className="flex-row items-center gap-2 pl-2">
-            <Text
-                accessibilityRole="header"
-                numberOfLines={1}
-                className="min-w-0 flex-1 text-xl font-semibold text-foreground"
-            >
-                {TITLE}
-            </Text>
-            <ReadAllButton isVisible={canReadAll} onPress={onReadAll} />
-            <RowAction ref={closeButton} label="Close notifications" icon={X} onPress={onClose} />
+        <View className="pl-2">
+            <View className="flex-row items-center gap-2">
+                <Text
+                    accessibilityRole="header"
+                    numberOfLines={1}
+                    className="min-w-0 flex-1 text-xl font-semibold text-foreground"
+                >
+                    {TITLE}
+                </Text>
+                <ReadAllButton isVisible={canReadAll} changes={changes} onPress={onReadAll} />
+                <RowAction
+                    ref={closeButton}
+                    label="Close notifications"
+                    icon={X}
+                    onPress={onClose}
+                />
+            </View>
+            <UnavailableReason
+                testID="notifications-unavailable"
+                text={hasRows ? changes.accessibilityHint : undefined}
+            />
         </View>
     )
 }
 
-function ReadAllButton({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
+interface ReadAllButtonProps {
+    isVisible: boolean
+    changes: Changes
+    onPress: () => void
+}
+
+function ReadAllButton({ isVisible, changes, onPress }: ReadAllButtonProps) {
     const touchTarget = useTouchTarget()
     if (!isVisible) return null
+    const { isDisabled, accessibilityHint } = changes
     return (
         <Pressable
             accessibilityRole="button"
+            accessibilityHint={accessibilityHint}
+            disabled={isDisabled}
             onPress={onPress}
-            className={`justify-center rounded-md px-2 py-1.5 ${touchTarget} web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring`}
+            className={`justify-center rounded-md px-2 py-1.5 ${touchTarget} ${isDisabled ? 'opacity-40' : ''} web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring`}
         >
             <Text className="text-sm text-link">Mark all read</Text>
         </Pressable>
@@ -176,13 +216,15 @@ interface ListContentProps {
     isReady: boolean
     isError: boolean
     retry: () => Promise<void>
+    changes: Changes
     dismissButtons: RefObject<Map<string, ViewInstance>>
-    onOpen: (item: NotificationItem, href: string | null) => void
+    onRead: (item: NotificationItem) => void
+    onOpen: (item: NotificationItem) => void
     onDismiss: (item: NotificationItem) => void
 }
 
 function ListContent(props: ListContentProps) {
-    const { rows, isReady, isError, retry, dismissButtons, onOpen, onDismiss } = props
+    const { rows, isReady, isError, retry, changes, dismissButtons } = props
     if (!isReady) {
         return (
             <LoadingOrFailure
@@ -203,8 +245,10 @@ function ListContent(props: ListContentProps) {
             key={item.id}
             item={item}
             dismissRef={keepButton(item.id)}
-            onOpen={href => onOpen(item, href)}
-            onDismiss={() => onDismiss(item)}
+            changes={changes}
+            onRead={() => props.onRead(item)}
+            onOpen={() => props.onOpen(item)}
+            onDismiss={() => props.onDismiss(item)}
         />
     ))
 }
