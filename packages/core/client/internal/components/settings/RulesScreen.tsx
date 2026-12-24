@@ -13,16 +13,12 @@ import { useUrl } from '@tinycld/core/client/lib/use-url'
 import schema from '@tinycld/core/schema'
 import { router } from 'one'
 import { useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 
 export function RulesScreen() {
     return (
         <CoreSettingsScreen id="account-rules" title="Rules" help="core:rules">
-            <ScrollView contentContainerClassName="p-4">
-                <View className="w-full max-w-[640px] self-center">
-                    <RulesForRole />
-                </View>
-            </ScrollView>
+            <RulesForRole />
         </CoreSettingsScreen>
     )
 }
