@@ -4,7 +4,6 @@
 @tinycld/core/components/share/ShareLinkSignIn
 @tinycld/core/file-viewer/HtmlSurface
 @tinycld/core/file-viewer/PreviewModal
-@tinycld/core/file-viewer/Thumbnail
 @tinycld/core/file-viewer/fetch-rendered-html
 @tinycld/core/file-viewer/previews/PdfCanvasViewer
 @tinycld/core/file-viewer/upload-store

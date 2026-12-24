@@ -429,7 +429,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -2557,7 +2557,7 @@ await downloadFile(source)
 |---|---|
 | `collectionId`, `recordId`, `fileName` of a source | `fileId`. For an action such as "Open": `record` |
 | `useAuthedFileURL(source)` | `useFileUrl(source.fileId)` |
-| `useAuthedThumbnailURL(source, size)` | `useThumbnailUrl(source)`, with the size in `thumbnailSize`. It gives null when the file has no picture: show an icon |
+| `useAuthedThumbnailURL(source, size)` | `useThumbnailUrl(source)`, with the size in `thumbnailSize`. It gives null when the file has no picture: show an icon. `Thumbnail` does it |
 | `triggerBlobDownload`, and a save of bytes | `saveFile({ bytes, fileName, mimeType })` of `@tinycld/core/client/lib/save-file`. There is no `uti`: the extension gives the type |
 | `getFileToken()`, and `?token=` in an address | Nothing. For a stored file: `downloadFile`, or `useFileUrl`. For a route of a package that took the file token (`drive`: `lib/item-file-url.ts`, `lib/save-to-drive.ts`): let the route save the last changes and answer with the `fileId`, call it with `useServerFetch()`, then give that `fileId` to `downloadFile`. For bytes that the route makes: `useServerFetch()`, then `saveFile` |
 | `cleanFilename` | Nothing: a download makes a safe name of each `displayName` |
@@ -2570,7 +2570,37 @@ await downloadFile(source)
 - For a file that a visitor sees, `url` is the address of the public route. Then nothing asks for a signed URL.
 - On native, a download goes to the disk in parts of 8 MB, and then the share sheet opens. A route that does not know `Range` sends the full file. Then a fast network can put all of it in the memory of the app on iOS, and Android refuses a file over 8 MB.
 - On web, the browser takes the name in the answer of the server, which is the name at the upload, and not `displayName`. The bytes of `saveFile` have no answer, so they keep their name.
-- `registerPreview`, `registerShareEditor` and `registerPreviewAction` are for the top of a client module of a package. When two packages give the same type, the last one wins.
+
+**A thumbnail.** `<Thumbnail source={source} size={40} />` of `@tinycld/core/client/file-viewer/Thumbnail` is a square with the small picture, or with the icon of the type. It asks one time for a new address when the picture does not load. A screen reader skips it, so show the name of the file beside it. A `source` with a `url` always has the icon.
+
+**Give a preview, an action or a share editor.** The provider that called `registerPreview` at the start becomes an entry of the slot `core.previews` (see "Client slot"). One entry has all three:
+
+```ts
+// manifest.ts
+peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
+client: { slots: { 'core.previews': 'client/previews' } },
+```
+
+```ts
+// client/previews.ts
+import type { PreviewContribution } from '@tinycld/core/client/file-viewer/types'
+import { useOpenOrder } from './use-open-order'
+
+const contribution: PreviewContribution = {
+    previews: { 'text/csv': { load: () => import('./CsvPreview') } },
+    shareEditors: { 'text/csv': { load: () => import('./SharedCsv') } },
+    actions: { 'widgets.open': useOpenOrder },
+}
+export default contribution
+```
+
+- `CsvPreview.tsx` has the viewer as its default export, with the props `PreviewProps`. `SharedCsv.tsx` has the editor, with the prop `mount`. Each one loads when a file needs it. After a failed load, the next mount loads it again.
+- The module of the entry loads before the first preview of any file. So keep it small: no static import of a viewer or of an editor.
+- An action is a hook that gives a `PreviewAction`. Its key has the name of the package. An action that is not for each file has `isApplicable`.
+- A viewer of a package wins over each one of core, also `image/*` over a full type. When two packages give the same type, the last one in the order of the slot wins.
+- A screen that reads the registries itself (`getPreviewEntry`, `getShareEditor`, `getPreviewActionFactories`) waits until `usePreviewsReady()` of `@tinycld/core/client/file-viewer/use-previews-ready` is true. The actions are hooks, so the component that calls them mounts only then, and keeps the list of its first render.
+- `registerPreview`, `registerShareEditor` and `registerPreviewAction` are still there, for code that surely loads. They write to the same registries.
+- Until G25, an entry of a feature cannot import a type or a component of core. Leave out the type: `ferrobase types` and `tsc` still compare the entry with the slot.
 
 **What the file storage lane must measure and test**
 

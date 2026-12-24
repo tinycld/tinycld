@@ -32,7 +32,6 @@ export interface ThumbnailProps {
 }
 
 export interface PreviewRegistryEntry {
-    thumbnail?: ComponentType<ThumbnailProps>
     preview: ComponentType<PreviewProps>
     /** The CSS for the HTML that the server makes of this type, for a place that shows it with no `preview`. */
     htmlCss?: string
@@ -60,4 +59,20 @@ export interface PreviewAction {
     /** The files that have the button. With none, each file has it. */
     isApplicable?: (source: FilePreviewSource) => boolean
     onPress: (source: FilePreviewSource, context: PreviewActionContext) => void
+}
+
+/** A module that loads when a file needs it, with a component as its default export: `() => import('./CsvPreview')`. */
+export type LoadPart<Props extends object> = () => Promise<{ default: ComponentType<Props> }>
+
+/**
+ * The default export of an entry of the slot `core.previews`: what a package shows of its files. The module of the entry
+ * loads before the first preview of any file, so it is small and has the parts only as `load`.
+ */
+export interface PreviewContribution {
+    /** By the type (`text/csv`), the group (`image/*`), or `*` for all. */
+    previews?: Record<string, { load: LoadPart<PreviewProps>; htmlCss?: string }>
+    /** By the full type. */
+    shareEditors?: Record<string, { load: LoadPart<{ mount: EditorMount }> }>
+    /** By an id with the name of the package, such as `widgets.open`. Each function is a hook, as `registerPreviewAction` says. */
+    actions?: Record<string, () => PreviewAction>
 }
