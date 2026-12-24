@@ -37,11 +37,13 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   A sheet that opens while a layer above the tab bar is open (a centered Dialog,
   a Drawer, on web also a Popover) goes to the root host, so the last surface to
   open is on top, also when it is not declared in the other one. It keeps that
-  host until its next open. Two limits:
+  host until its next open, also while `keepsDraft` hides it. Limits:
   - On native, a Sheet or a Dialog that opens from a Popover or a Menu with
     `presentation="popover"` is below it. Close the Popover first.
-  - A surface that opens in the same render as the one around it can be below it.
-    Open the outer one first.
+  - A sheet that opens in the same render as the centered Dialog around it is
+    below it. Open the outer one first.
+  - A sheet above the tab bar that `keepsDraft` hides stays below a centered
+    Dialog that opens in that time and is still open on the way back.
 - **The screen reader.** While a Dialog, a Sheet or a Drawer is open on native, a
   screen reader reaches only the front one, and the messages and notices of the
   app. A package adds nothing for this. A panel that a package draws over its
@@ -294,9 +296,11 @@ hand-roll a third one.
 
 On native it can be swiped toward its own edge to dismiss, via
 `useSwipeToDismiss` (`core/client/ui/swipe-dismiss`), which a panel of a feature can
-use too. When the owner refuses the close, the panel comes back. The hook is
-anchor-aware, so a drawer on any edge gets the gesture from the anchor it already declares. Its thresholds and spring match `Sheet`'s
-so every edge surface settles identically. The gesture's `onEnd` is a worklet: it
+use too. When the owner refuses the close, the panel comes back. So close in
+`onClose` itself: when the owner closes later, for example after a request, the
+panel comes back and then closes. The hook is anchor-aware, so a drawer on any
+edge gets the gesture from the anchor it already declares. Its thresholds and
+spring match `Sheet`'s so every edge surface settles identically. The gesture's `onEnd` is a worklet: it
 runs on the UI thread, and there it can call only other worklets.
 `shouldDismissSwipe` (`should-dismiss.ts`) has the `'worklet'` mark for this
 reason, so all the gestures and the unit test use the same threshold.
@@ -312,9 +316,10 @@ of a record in the address, passes `closesOnNavigate={false}`. It goes with its
 route, and its `onClose` navigates: a close on the change of the path would
 navigate a second time.
 
-A `Drawer` draws below each Dialog, and an open Dialog makes it inert. The help
-drawer can open from a dialog, so `HelpDrawer` has a portal of its own in the
-root host. Another drawer that opens from a dialog needs the same.
+A `Drawer` draws below each centered Dialog, and below a Sheet that is in the root
+host (one that opened above such a dialog or above a drawer). These also make it
+inert. The help drawer can open from a dialog, so `HelpDrawer` has a portal of its
+own in the root host. Another drawer that opens from one of them needs the same.
 
 Migrating `Drawer` onto the overlay engine is still open; until then it keeps
 its own Escape handling and its own hard unmount on close.
