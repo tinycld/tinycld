@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
+import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { Text } from 'react-native'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 
 afterEach(cleanup)
@@ -18,6 +19,53 @@ function page(isOpen: boolean) {
         h(Sheet, { isOpen, onClose: () => {}, title: 'Sheet' }, h(Text, null, 'body'))
     )
 }
+
+describe('a sheet that opens from a button in a centered dialog', () => {
+    async function openAbove(props: { onRestoreFocus?: () => void } = {}) {
+        const pageOf = (isOpen: boolean) =>
+            h(
+                OverlayProvider,
+                null,
+                h(
+                    Dialog,
+                    { isOpen: true, onClose: () => {}, title: 'Dialog', presentation: 'dialog' },
+                    h('button', { id: 'opener', type: 'button' }, 'Open'),
+                    h('button', { id: 'other', type: 'button' }, 'Other')
+                ),
+                h(Sheet, { isOpen, onClose: () => {}, title: 'Sheet', ...props }, 'body')
+            )
+        const { rerender } = render(pageOf(false))
+        document.getElementById('opener')?.focus()
+        rerender(pageOf(true))
+        await nextFrame()
+        // The other ones are in the title of a surface
+        const backdrop = screen
+            .getAllByRole('button', { name: 'Close' })
+            .find(element => element.closest('[role="dialog"]') === null)
+        if (!backdrop) throw new Error('the sheet has no backdrop')
+        return { backdrop, close: () => rerender(pageOf(false)) }
+    }
+
+    // A browser moves the focus to the backdrop at the press, and happy-dom does not
+    it('gives the focus back after a press on its backdrop', async () => {
+        const { backdrop, close } = await openAbove()
+        backdrop.focus()
+        expect(document.activeElement).toBe(backdrop)
+        close()
+        await nextFrame()
+        expect(document.activeElement?.id).toBe('opener')
+    })
+
+    it('leaves the focus to its owner after a press on its backdrop', async () => {
+        const onRestoreFocus = vi.fn(() => document.getElementById('other')?.focus())
+        const { backdrop, close } = await openAbove({ onRestoreFocus })
+        backdrop.focus()
+        close()
+        await nextFrame()
+        expect(onRestoreFocus).toHaveBeenCalledOnce()
+        expect(document.activeElement?.id).toBe('other')
+    })
+})
 
 // The sheet keeps its surface, and the focus in it, while it moves out
 it('gives the focus back to the opener one frame after the close', async () => {

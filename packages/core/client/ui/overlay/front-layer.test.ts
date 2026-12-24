@@ -191,6 +191,29 @@ test('a sheet that stays open while the frame of the phone goes stays below the 
     expect(reachable()).toEqual(['dialog'])
 })
 
+// The sheet stays in the frame, and the rail comes beside it. React Native gives `aria-hidden` to each platform as
+// `accessibilityElementsHidden` and `importantForAccessibility`, but only on a `View`.
+test('a phone that turns on its side below an open sheet does not add the rail', () => {
+    const { rerender } = render(app(sheet()))
+    act(() => useWindowSizeStore.setState({ width: PHONE.height, height: PHONE.width }))
+    expect(screen.getByTestId('nav-home')).toBeTruthy()
+    expect(reachable()).toEqual(['sheet'])
+    act(() => useWindowSizeStore.setState(PHONE))
+    expect(reachable()).toEqual(['sheet'])
+    act(() => useWindowSizeStore.setState(TABLET))
+    rerender(app(sheet({ isOpen: false })))
+    expect(reachable()).toEqual(['page', 'nav-home', 'sidebar'])
+})
+
+test.each([
+    ['a phone on its side', { width: PHONE.height, height: PHONE.width }],
+    ['a tablet', TABLET],
+])('on %s, only a sheet that opens there', (_name, size) => {
+    useWindowSizeStore.setState(size)
+    render(app(sheet()))
+    expect(reachable()).toEqual(['sheet'])
+})
+
 test('in a wide window, a drawer hides the rail', () => {
     useWindowSizeStore.setState(TABLET)
     const { rerender } = render(app())

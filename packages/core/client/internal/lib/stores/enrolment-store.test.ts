@@ -120,6 +120,65 @@ test('an answer with no codes ends the step, and the notice tells how to get the
     useSignInNoticeStore.getState().clear()
 })
 
+test('a new secret that does not come keeps the lost answer in mind', async () => {
+    const { session } = await startEnrolment('user@tinycld.org')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    useEnrolmentStore.setState({ isAnswerLost: true })
+    const sending = vi.spyOn(globalThis, 'fetch')
+    sending.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await expect(newEnrolmentSecret()).rejects.toMatchObject({ code: 'offline' })
+    expect(useEnrolmentStore.getState().isAnswerLost).toBe(true)
+
+    // The server took the code of before, so the step is gone
+    sending.mockResolvedValueOnce(
+        Response.json(
+            { error: { code: 'pending_expired', message: 'text of the server' } },
+            { status: 401 }
+        )
+    )
+    await expect(newEnrolmentSecret()).rejects.toMatchObject({ code: 'pending_expired' })
+    expect(session.auth.state).toBe('signedOut')
+    expect(useSignInNoticeStore.getState().notice).toContain('New recovery codes')
+    expect(useEnrolmentStore.getState()).toEqual(START)
+    useSignInNoticeStore.getState().clear()
+
+    await session.signIn('user@tinycld.org', PASSWORD)
+    useEnrolmentStore.setState({ isAnswerLost: true })
+    await newEnrolmentSecret()
+    expect(useEnrolmentStore.getState()).toEqual(START)
+    await session.auth.signOut()
+})
+
+/** Leaves the step, as "Back to sign in" does, while the code is on its way. The answer then is `answer`. */
+async function leaveWhileSending(session: Session, code: string, answer: () => Promise<Response>) {
+    const { promise: sent, resolve: onSent } = Promise.withResolvers<void>()
+    const { promise: released, resolve: release } = Promise.withResolvers<void>()
+    const real = globalThis.fetch
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        if (!String(input).endsWith('/mfa/enrol/confirm')) return real(input, init)
+        onSent()
+        await released
+        return answer()
+    })
+    const result = confirmEnrolment(code).catch((error: unknown) => error)
+    await sent
+    leaveEnrolment()
+    void session.auth.signOut()
+    expect(useSignInNoticeStore.getState().notice).toContain('may be on already')
+    release()
+    await result
+    vi.restoreAllMocks()
+}
+
+test('a user who leaves while the code is on its way gets the notice, and nothing stays for the next sign-in', async () => {
+    const { session, code } = await startEnrolment('user@tinycld.org')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await leaveWhileSending(session, code, () => Promise.reject(new TypeError('Failed to fetch')))
+    expect(useSignInNoticeStore.getState().notice).toContain('may be on already')
+    expect(useEnrolmentStore.getState()).toEqual(START)
+    useSignInNoticeStore.getState().clear()
+})
+
 test('a refused code leaves nothing behind, and a sign-out during the request keeps the codes', async () => {
     const { session, code } = await startEnrolment('user@tinycld.org')
     const wrong = code === '000000' ? '000001' : '000000'
@@ -139,12 +198,17 @@ test('a refused code leaves nothing behind, and a sign-out during the request ke
     leaveEnrolment()
     expect(useSignInNoticeStore.getState().notice).toBeNull()
 
+    // “Back to sign in” during the request. The notice of a lost answer goes away when the codes come after all
     sending.mockImplementation(async (input, init) => {
         const response = await real(input, init)
-        if (String(input).endsWith('/mfa/enrol/confirm')) await session.auth.signOut()
+        if (String(input).endsWith('/mfa/enrol/confirm')) {
+            leaveEnrolment()
+            await session.auth.signOut()
+        }
         return response
     })
     await confirmEnrolment(code)
+    expect(useSignInNoticeStore.getState().notice).toBeNull()
     expect(session.auth.state).toBe('signedOut')
     const { recoveryCodes, mustSignInAgain } = useEnrolmentStore.getState()
     expect(recoveryCodes.length).toBeGreaterThan(1)

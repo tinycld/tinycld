@@ -8,6 +8,7 @@ import {
 import { AbandonedProvider } from '@tinycld/core/client/ui/overlay/covered'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { useBlurOnClose } from '@tinycld/core/client/ui/overlay/hold-native-focus'
+import { useSurfaceKeys } from '@tinycld/core/client/ui/overlay/surface-keys'
 import { useSurfaceShadow } from '@tinycld/core/client/ui/overlay/surface-shadow'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { useIsSheet } from '@tinycld/core/client/ui/overlay/use-is-sheet'
@@ -37,6 +38,7 @@ import {
     type ViewInstance,
 } from 'react-native'
 import { type Placement, placePopover, type Rect, type Size, sheetSideForAnchor } from './place'
+import { triggerName } from './trigger-name'
 
 export type PopoverPresentation = 'auto' | 'popover' | 'sheet'
 
@@ -99,6 +101,11 @@ export interface PopoverProps {
     /** Title of the sheet the surface becomes on a phone. */
     title?: string
     /**
+     * The name for a screen reader. Default: `title`, then the name of the `trigger` as far as its props give it (see
+     * trigger-name.ts). A surface with an `anchor` and no title needs it.
+     */
+    label?: string
+    /**
      * The edge that sheet rests on. Defaults to the edge NEAREST THE TRIGGER,
      * derived from the measured anchor: a trigger in the top half of the
      * viewport gets a top sheet, one in the bottom half a bottom sheet. Pass a
@@ -148,6 +155,7 @@ export function Popover({
     presentation = 'auto',
     width,
     title,
+    label = title ?? triggerName(trigger),
     sheetSide,
     sheetContentClassName,
     className,
@@ -189,12 +197,16 @@ export function Popover({
                         // The hook above asks for it
                         closesOnNavigate={false}
                         title={title}
+                        label={label}
                         side={sheetSide ?? derivedSide}
+                        onKeyDown={onKeyDown}
                         testID={testID}
                     >
                         <PopoverContext.Provider value={SHEET_CONTEXT(isOpen, close)}>
                             <Sheet.Body contentClassName={sheetContentClassName ?? 'px-4 pb-4'}>
-                                {children}
+                                <SheetContent role={role} label={label}>
+                                    {children}
+                                </SheetContent>
                             </Sheet.Body>
                         </PopoverContext.Provider>
                     </Sheet>
@@ -216,6 +228,7 @@ export function Popover({
                 className={className}
                 testID={testID}
                 role={role}
+                label={label}
                 onKeyDown={onKeyDown}
                 focus={focus}
                 pointerTransparent={pointerTransparent}
@@ -224,6 +237,24 @@ export function Popover({
                 {children}
             </PopoverLayer>
         </>
+    )
+}
+
+/** The sheet itself is a dialog, so the rows of a Menu need an element with its role around them. */
+function SheetContent({
+    role,
+    label,
+    children,
+}: {
+    role: PopoverProps['role']
+    label: string | undefined
+    children: ReactNode
+}) {
+    if (role !== 'menu') return children
+    return (
+        <View role="menu" aria-label={label}>
+            {children}
+        </View>
     )
 }
 
@@ -364,6 +395,7 @@ interface PopoverLayerProps {
     className?: string
     testID?: string
     role?: PopoverProps['role']
+    label?: string
     onKeyDown?: PopoverProps['onKeyDown']
     focus: 'trap' | 'none'
     pointerTransparent?: boolean
@@ -387,6 +419,7 @@ function OpenPopoverLayer({
     className,
     testID,
     role,
+    label,
     onKeyDown,
     focus,
     pointerTransparent,
@@ -555,18 +588,7 @@ function OpenPopoverLayer({
         if (node) moveFocusIn(node)
     }, [isShown, surfaceNode])
 
-    // A DOM listener rather than a prop: react-native's View has no
-    // `onKeyDown` in its types, and the surface only needs the key on web.
-    const onKeyDownRef = useRef(onKeyDown)
-    onKeyDownRef.current = onKeyDown
-    useEffect(() => {
-        if (Platform.OS !== 'web') return
-        const node = surfaceNode as unknown as HTMLElement | null
-        if (!node) return
-        const handler = (event: KeyboardEvent) => onKeyDownRef.current?.(event)
-        node.addEventListener('keydown', handler)
-        return () => node.removeEventListener('keydown', handler)
-    }, [surfaceNode])
+    useSurfaceKeys(surfaceNode, onKeyDown)
 
     const setSlotRef = useCallback((node: ViewInstance | null) => {
         if (Platform.OS !== 'web') return
@@ -613,6 +635,8 @@ function OpenPopoverLayer({
                 ref={setSurfaceRef}
                 testID={testID}
                 role={role}
+                // An element with no role takes no name
+                aria-label={role ? label : undefined}
                 tabIndex={-1}
                 pointerEvents={pointerTransparent ? 'none' : 'auto'}
                 className={surfaceClassName}

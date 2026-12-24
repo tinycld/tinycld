@@ -1,3 +1,4 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useSurfaceShadow } from '@tinycld/core/client/ui/overlay/surface-shadow'
@@ -55,6 +56,8 @@ export interface MenuProps {
     width?: number
     /** Title of the sheet the menu becomes on a phone. */
     title?: string
+    /** The name for a screen reader. Default: `title`, then the name of the trigger. See Popover's `label`. */
+    label?: string
     /**
      * The edge that sheet rests on. Defaults to the edge nearest the trigger,
      * derived from the measured anchor; pass a side to override that.
@@ -89,6 +92,7 @@ function MenuRoot({
     presentation = 'auto',
     width,
     title,
+    label,
     sheetSide,
     className,
     testID,
@@ -116,6 +120,7 @@ function MenuRoot({
             presentation={presentation}
             width={width}
             title={title}
+            label={label}
             sheetSide={sheetSide}
             sheetContentClassName="pb-2"
             className={className}
@@ -149,7 +154,11 @@ function handleMenuKeyDown(event: KeyboardEvent) {
     const leavesField =
         event.key === 'ArrowDown' && event.target instanceof HTMLInputElement && !event.isComposing
     if (isEditable(event.target) && !leavesField) return
-    const scope = (active?.closest('[role="menu"]') as HTMLElement | null) ?? surface
+    // In a sheet, the focus can be on its close button, which is outside the menu
+    const scope =
+        active?.closest<HTMLElement>('[role="menu"]') ??
+        surface.querySelector<HTMLElement>('[role="menu"]') ??
+        surface
     const rows = Array.from(scope.querySelectorAll<HTMLElement>(ROW_SELECTOR)).filter(
         row =>
             row.closest('[role="menu"]') === scope && row.getAttribute('aria-disabled') !== 'true'
@@ -498,13 +507,14 @@ function MenuRow({
     rowRef,
 }: MenuRowProps) {
     const { isSheet } = usePopoverContext()
+    const touchTarget = useTouchTarget()
     const activate = () => {
         if (!isDisabled) onActivate()
     }
     const textClass = `${isSheet ? 'text-[15px]' : 'text-[14px]'} ${
         isDestructive ? 'text-danger' : 'text-foreground'
     }`
-    const rowClass = `${isSheet ? SHEET_ROW_CLASS : ROW_CLASS} ${
+    const rowClass = `${isSheet ? `${SHEET_ROW_CLASS} ${touchTarget}` : ROW_CLASS} ${
         isDisabled ? '' : 'hover:bg-accent focus:bg-accent'
     } web:outline-none web:cursor-pointer`
     const content = (
@@ -800,6 +810,7 @@ function OpenableSub({ label, icon, leading, isDisabled = false, testID, childre
                 }}
             />
             <SubSurface
+                label={label}
                 panelRef={panelRef}
                 pendingFocus={pendingFocus}
                 isOpen={isOpen}
@@ -827,6 +838,7 @@ function focusFirstPanelRow(panelRef: React.MutableRefObject<ViewInstance | null
 }
 
 function SubSurface({
+    label,
     panelRef,
     pendingFocus,
     isOpen,
@@ -836,6 +848,7 @@ function SubSurface({
     onCloseKey,
     children,
 }: {
+    label: string
     panelRef: React.MutableRefObject<ViewInstance | null>
     /** Raised by an activation of the row: focus the first row once the panel shows. */
     pendingFocus: React.MutableRefObject<boolean>
@@ -921,6 +934,7 @@ function SubSurface({
         <View
             ref={panelRef}
             role="menu"
+            aria-label={label}
             onLayout={e => {
                 const { width, height } = e.nativeEvent.layout
                 setSize(prev =>

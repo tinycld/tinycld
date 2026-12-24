@@ -6,6 +6,8 @@ import { useExitLimit } from '@tinycld/core/client/ui/overlay/exit-limit'
 import type { ViewInstance } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
+const DURATION = 200
+
 beforeEach(() => {
     vi.useFakeTimers()
 })
@@ -15,37 +17,74 @@ afterEach(() => {
     document.body.replaceChildren()
 })
 
-/** A layer that goes: React takes its element away, and Reanimated plays the exit on a copy. */
-function closeLayer() {
-    const { result } = renderHook(() => useExitLimit(200))
+/** A layer on the screen. `close` does what React and Reanimated do: the exit plays on a copy, which has the children. */
+function openLayer() {
+    const { result } = renderHook(() => useExitLimit(DURATION))
     const element = document.createElement('div')
-    act(() => result.current(element as unknown as ViewInstance))
+    const child = document.createElement('p')
+    element.append(child)
     const copy = document.createElement('div')
-    const onEnd = vi.fn(() => copy.remove())
+    const animation = { playState: 'running' }
+    Object.assign(copy, { getAnimations: () => [animation] })
+    const onEnd = vi.fn(() => {
+        element.append(child)
+        copy.remove()
+        Object.assign(element, { dummyClone: undefined })
+    })
     copy.onanimationend = onEnd
-    document.body.append(copy)
-    Object.assign(element, { dummyClone: copy })
-    act(() => result.current(null))
-    return { element, copy, onEnd }
+    const setRef = (next: HTMLElement | null) =>
+        act(() => result.current(next as unknown as ViewInstance | null))
+    setRef(element)
+    const close = () => {
+        copy.append(child)
+        document.body.append(copy)
+        Object.assign(element, { dummyClone: copy })
+        setRef(null)
+    }
+    return { element, child, copy, animation, onEnd, setRef, close }
 }
 
-test('the copy stays for the exit, goes at the limit, and a late end does nothing', () => {
-    const { copy, onEnd } = closeLayer()
-    vi.advanceTimersByTime(200)
+test('the copy goes when only the end event is missing, and a late event does nothing', () => {
+    const { element, child, copy, animation, onEnd, close } = openLayer()
+    close()
+    vi.advanceTimersByTime(DURATION)
     expect(copy.isConnected).toBe(true)
-    vi.advanceTimersByTime(200)
+    animation.playState = 'finished'
+    vi.advanceTimersByTime(DURATION)
     expect(copy.isConnected).toBe(false)
+    // React can show the same element again, after a Suspense above it
+    expect(child.parentNode).toBe(element)
     copy.dispatchEvent(new Event('animationend'))
-    expect(onEnd).not.toHaveBeenCalled()
+    expect(onEnd).toHaveBeenCalledOnce()
+})
+
+test('an exit that starts late on a slow machine is not cut, up to five times its length', () => {
+    const { copy, close } = openLayer()
+    close()
+    vi.advanceTimersByTime(4 * DURATION)
+    expect(copy.isConnected).toBe(true)
+    vi.advanceTimersByTime(DURATION)
+    expect(copy.isConnected).toBe(false)
 })
 
 test('after an end in time, the limit does nothing', () => {
-    const { element, copy, onEnd } = closeLayer()
+    const { copy, onEnd, close } = openLayer()
+    close()
     copy.dispatchEvent(new Event('animationend'))
-    // Reanimated does this at the end
-    Object.assign(element, { dummyClone: undefined })
-    const remove = vi.spyOn(copy, 'remove')
-    vi.advanceTimersByTime(1_000)
+    vi.advanceTimersByTime(10 * DURATION)
     expect(onEnd).toHaveBeenCalledOnce()
-    expect(remove).not.toHaveBeenCalled()
+})
+
+// StrictMode takes the ref away and gives it back one time at the mount
+test('an element that comes back has no old limit', () => {
+    const { element, copy, animation, setRef, close } = openLayer()
+    setRef(null)
+    setRef(element)
+    vi.advanceTimersByTime(DURATION)
+    close()
+    animation.playState = 'finished'
+    vi.advanceTimersByTime(DURATION)
+    expect(copy.isConnected).toBe(true)
+    vi.advanceTimersByTime(DURATION)
+    expect(copy.isConnected).toBe(false)
 })

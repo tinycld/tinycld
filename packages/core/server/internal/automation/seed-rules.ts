@@ -1,4 +1,5 @@
 import type { SeedContext } from '@ferrobase/client/seed'
+import { putRule } from '@tinycld/core/server/internal/automation/seed-rule'
 
 /** More than one page of the history. */
 const OLD_RUNS = 25
@@ -14,7 +15,7 @@ export async function seedRules(ctx: SeedContext) {
     const owner = await ctx.users.get('user@tinycld.org')
     if (owner === null) throw new Error('the seed made no user user@tinycld.org')
     const rule = async (id: string, name: string, failed: number) => {
-        await ctx.put('core/rules', {
+        await putRule(ctx, {
             id,
             name,
             // Each trigger of core with a record is only for the organization

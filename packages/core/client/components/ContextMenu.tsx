@@ -129,7 +129,13 @@ function OpenContextMenu({
     if (!point) return null
     const rendered = typeof content === 'function' ? content() : content
     return (
-        <Menu isOpen anchor={point} onOpenChange={onOpenChange} presentation="popover">
+        <Menu
+            isOpen
+            anchor={point}
+            onOpenChange={onOpenChange}
+            presentation="popover"
+            label="Context menu"
+        >
             {/* A capture-phase press on any row marks the session chosen
                 before the row's own onSelect closes the menu. */}
             <View onTouchStart={onChoose} {...({ onMouseDownCapture: onChoose } as object)}>

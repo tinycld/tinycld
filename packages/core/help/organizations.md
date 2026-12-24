@@ -84,7 +84,10 @@ and member uses one seat, also before the person accepts the invite. A guest and
 disabled account use no seat.
 
 When all seats are in use, **Settings → Members** shows **User limit reached**. You
-can then invite only a guest.
+can then invite only a guest. You also cannot enable an account that needs a seat, or
+make a guest a member. To free a seat, disable or remove a person, or make a member a
+guest. All other changes still work, also when more seats are in use than the limit.
+A person who has an invite can still accept it.
 
 ## Find a member
 

@@ -46,8 +46,11 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
     that time and is still open on the way back. Escape asks the sheet first.
 - **The screen reader.** While a Dialog, a Sheet or a Drawer is open on native, a
   screen reader reaches only the front one, and the messages and notices of the
-  app. A package adds nothing for this. A panel that a package draws over its
-  page by hand does not hide the page: use a surface of the kit.
+  app. A package adds nothing for this. In the frame of the app, each bar beside
+  the page is in a `FrameBar` (`WorkspaceLayout.tsx`), so a bar that comes when a
+  phone turns below an open sheet is out of reach too, also on web. A panel that
+  a package draws over its page by hand does not hide the page: use a surface of
+  the kit.
 - **Contexts on native.** A Dialog, a Sheet and a phone Popover render in a host
   at the app root, so the declaring screen's React contexts do not reach them
   there. A package whose layer content reads its own context registers it once
@@ -128,7 +131,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   waits for that start. When a row of one layer closes it and opens another (the
   help search opens the help drawer), the second one gives the focus back to the
   element that opened the first. When a row of a menu in a dialog closes both and
-  opens a third layer, that is the element that opened the dialog. On native, a
+  opens a third layer, that is the element that opened the dialog. When a press on
+  the backdrop opens a question, "Keep editing" gives the focus to the surface
+  below the question, and not to the field that had it. On native, a
   surface that starts to close takes the focus from a text input in it, so that
   the keyboard closes (not proven on a device yet: `docs/v1/native-trial.md`). An
   input of the page below, or of a surface above, keeps the focus. A drawer does
@@ -141,8 +146,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   On web, Reanimated plays an `exiting` animation on a copy of the element, and
   only the end event of the browser takes the copy away. So each element of the
   kit with an `exiting` (the Drawer, and the backdrops of the Drawer and the
-  Dialog) has the ref of `useExitLimit` (`overlay/exit-limit.ts`), which takes
-  the copy away 100 ms after the end of the exit when the event does not come.
+  Dialog) has the ref of `useExitLimit` (`overlay/exit-limit.ts`). When the event
+  does not come, it takes the copy away about 100 ms after the exit. On a slow
+  machine it waits for an exit that still moves, up to five times its length.
   A Sheet has a timer of its own, and a Popover and a Menu have no exit.
 
 ## Dialog
@@ -186,8 +192,12 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   the opener, for a dialog whose opener may be gone by then (an action that
   re-renders the screen). It is called one frame after the dialog closes or
   unmounts. On web it follows the same rules as the default restore: it runs
-  only when the focus is then on the body, on nothing, or still inside the
-  closing dialog (a Sheet sliding out), and also when the opener is gone.
+  only when the focus is then on the body, on nothing, on a backdrop, or still
+  inside the closing dialog (a Sheet sliding out), and also when the opener is gone.
+  When one answer closes a question and the layer below it, the `onRestoreFocus`
+  of the lower layer runs, one time; without one, the opener of the lower layer
+  gets the focus. When both have one, do not rely on which of the two runs: let
+  both go to the same place.
   Native has no default restore, and there it always runs. A change of
   `initialFocusRef` while the dialog stays open does not call it. It also runs
   when the owner unmounts with the dialog still open (browser Back), when the
@@ -268,12 +278,17 @@ the whole chain when chosen.
   surface is a row. From a search field, ArrowDown goes to the first row, and
   ArrowUp goes back from there. While an input method is open, the arrows are
   for its words.
+- The name of the menu for a screen reader is `label`, or else `title`, or else
+  the name that the props of the trigger give: its `accessibilityLabel`, `label`
+  or text. Pass a `label` or a `title` when none of these is there: a menu with
+  an `anchor`, or a trigger that writes its text itself.
 - Controlled use and `anchor` work as on Popover. `ContextMenu` wraps a Menu
   in the right-click (web) and long-press (native) gestures; the menubar and
   the menus of a grid are controlled Menus in the single-open registry.
 - On the mobile breakpoint a Menu renders its items as a sheet hanging from
   the edge nearest its trigger, derived from the measured anchor exactly as a
-  Popover's is. Pin `presentation="popover"` for a menu of two or three items
+  Popover's is. The keys are the same there. With a finger, a row of the sheet is
+  44 px high. Pin `presentation="popover"` for a menu of two or three items
   beside its trigger, where a sheet would be heavier than the choice.
 
 ## Sheet

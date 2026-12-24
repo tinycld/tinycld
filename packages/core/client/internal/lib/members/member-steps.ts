@@ -22,8 +22,17 @@ export function linkOf(
 
 export type StepRefusals = Readonly<Record<string, { text: string; field?: string }>>
 
+// An invite, an enable and a new role can get it. The text of the server for `seat_refused` tells what to do, so it shows
+// as it is.
+const SEAT_CHECK_FAILED: StepRefusals = {
+    seat_check_failed: {
+        text: 'The server could not check if a seat is free. Nothing changed. Try again.',
+    },
+}
+
 /** `useAccountStep` for a call about a member: `refusals` has the texts, and the states are read again. */
-export function useMemberStep(refusals: StepRefusals) {
+export function useMemberStep(ownRefusals: StepRefusals) {
+    const refusals = { ...SEAT_CHECK_FAILED, ...ownRefusals }
     const accountStep = useAccountStep()
     const refreshStates = useRefreshMemberStates()
     return async <T>(work: (auth: Auth) => Promise<T>): Promise<T> => {

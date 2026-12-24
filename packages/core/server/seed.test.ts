@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { ORG_ROW_ID } from '@tinycld/core/shared/internal/lib/org-row'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const app = resolve(import.meta.dirname, '../../..')
 const binary = process.env.FERROBASE_BIN ?? resolve(app, '../ferrobase/ferrobase')
@@ -108,6 +108,7 @@ describe('the command `ferrobase seed`', () => {
     })
 
     afterEach(() => {
+        vi.unstubAllEnvs()
         rmSync(data, { recursive: true, force: true })
     })
 
@@ -125,6 +126,32 @@ describe('the command `ferrobase seed`', () => {
         const made = ferrobase(['auth', 'create-user', ...person], 'a long password of a person\n')
         expect(made.status, made.stderr).toBe(0)
     }
+
+    // The second run sets the seeded accounts back with updates, which are not of the kind `seed` for the limit of the seats
+    test('a second run enables a seeded account while others use each seat', () => {
+        vi.stubEnv('FERROBASE_PKG_CORE_MAX_USERS', '3')
+        const run = () => {
+            const { status, stderr } = seed('test')
+            expect(status, stderr).toBe(0)
+        }
+        const isDisabled = () => {
+            const database = new DatabaseSync(join(data, 'db/data.sqlite'), { readOnly: true })
+            try {
+                return database
+                    .prepare('SELECT disabled FROM users WHERE email = ?')
+                    .get('collaborator@tinycld.org')
+            } finally {
+                database.close()
+            }
+        }
+        run()
+        const disabled = ferrobase(['auth', 'disable', '--user', 'collaborator@tinycld.org'])
+        expect(disabled.status, disabled.stderr).toBe(0)
+        expect(isDisabled()).toEqual({ disabled: 1 })
+        createPerson('person@example.test')
+        run()
+        expect(isDisabled()).toEqual({ disabled: 0 })
+    })
 
     // Not with a server: its start takes more than ten times as long, and the refusal is the same
     test.each([
@@ -283,6 +310,55 @@ describe('the command `ferrobase seed`', () => {
         expect(formRows().publications).toMatchObject([
             { token: 'TestFormPublicationToken00000001' },
         ])
+    })
+
+    /** The rules, and what goes away with a rule, as `formRows`. */
+    function ruleRows() {
+        const database = new DatabaseSync(join(data, 'db/data.sqlite'), { readOnly: true })
+        try {
+            const all = (sql: string) => database.prepare(sql).all()
+            return {
+                rules: all('SELECT id, name, scope, owner FROM "core_rules" ORDER BY id'),
+                runs: all('SELECT id, rule FROM "core_rule_runs" ORDER BY id'),
+                secrets: all('SELECT id, rule, value FROM "core_rule_secrets" ORDER BY id'),
+            }
+        } finally {
+            database.close()
+        }
+    }
+
+    /** As an admin of the app, who becomes the owner of an organization rule with a change of what it does. */
+    function takeOrganizationRules() {
+        const database = new DatabaseSync(join(data, 'db/data.sqlite'))
+        const admin = 'SELECT id FROM users WHERE email = ?'
+        const take = `UPDATE "core_rules" SET owner = (${admin}) WHERE scope = 'org'`
+        try {
+            const { changes } = database.prepare(take).run('admin@tinycld.org')
+            expect(changes).toBe(2)
+        } finally {
+            database.close()
+        }
+    }
+
+    // No write of a seed gives a rule another owner
+    test.each([
+        ['test-rules', { rules: 2, secrets: 0 }],
+        ['test-automation', { rules: 4, secrets: 1 }],
+    ])('a second run of `%s` sets back a rule that another person owns now', (env, counts) => {
+        const run = () => {
+            const { status, stderr } = seed(env)
+            expect(status, stderr).toBe(0)
+            return ruleRows()
+        }
+        const first = run()
+        expect(first.rules).toHaveLength(counts.rules)
+        expect(first.secrets).toHaveLength(counts.secrets)
+        expect(first.runs.length).toBeGreaterThan(0)
+        takeOrganizationRules()
+        expect(ruleRows()).not.toEqual(first)
+        expect(run()).toEqual(first)
+        // The rows that the second run made again are still rows of the seed
+        expect(run()).toEqual(first)
     })
 
     test('runs again on a database that it filled, also after a person added a user', () => {

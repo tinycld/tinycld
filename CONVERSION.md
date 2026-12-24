@@ -940,6 +940,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | Of a `before` or `beforeCommit` hook, in the write of a user | The user | `full` | `hook` |
 | That a job or an `after` hook makes itself | `null` | `full` | `server` |
 | The same, through `db.as(user)` | `null` | `user` | `server` |
+| Of `hooks.offboard`, also when a user made the call | `null` | `full` | `hook` |
 | Of a seed | `null` | `full` | `server` |
 | Of a migration | No hook runs: a migration writes by SQL | | |
 | Of `/api/auth`, such as an admin who changes the role of a user | Only `after` on `users` runs. For a delete of a user, see "Offboard" | | |
@@ -1876,6 +1877,20 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 
 - **A test that sends writes in parallel** waits for each one, also after a refusal (`Promise.allSettled`). `Promise.all` ends at the first refusal, and the other writes then land in the next test.
 
+## Seats
+
+"The seat rule" in the README of Ferrobase. Core has the one hook of the app, in `packages/core/server/internal/quota/seats.ts`. A package adds no second one. The numbers and the write are in one transaction, so two invites at the same time cannot take the last seat together.
+
+- The limit is the setting `maxUsers` of core. 0 and a negative number are "no limit". The server does not start with a value that is not a whole number.
+- `packages/core/shared/internal/lib/quota/seat.ts` says which role takes a seat, for the hook and for the client. An owner, an admin and a member take one. A guest takes none. A new role takes one until this file says that it is free.
+- The hook refuses only a write that takes one more seat. With more seats in use than the limit, a member can still become an admin.
+- A new user of a seed and the first setup need no free seat.
+- **An enable, a new role or `superuser` with no caller is not checked** (`actor.kind` is `system`): a second run of a seed sets its users back in this way. So a job or an `after` hook that enables a user can pass the limit. When your server code does this for a person, do it with the rights of the caller. A new user that server code makes is checked, and the error has the code `seat_refused`.
+- `kind` is `invite`, `create`, `setup`, `seed`, `enable`, `role` or `superuser`. `seats` is `{ live, superusers, byRole }`, without the row of this user. The context has no `db`: the hook can read only `config`, and write to `log`.
+- The accept of an invite, a new name, a disable and a delete do not call it.
+- The client gets `seat_refused` (402) with the message of the hook, which the invite form and the drawer of a member show. Below `useAccountStep`, the error is a `SignInError` with the same `code`, so `isSeatRefused` of Ferrobase does not know it: compare `code`. Each other `throw` gives `seat_check_failed` (503).
+- Raw SQL, a migration and a command on a server that is off are not checked.
+
 ## Search
 
 | Old | New |
@@ -2218,6 +2233,7 @@ export default defineSeed(async ctx => {
 - **Never run `ferrobase seed` or `ferrobase dev --seed` on the data directory of a server: the passwords of the seed users are public.** Core refuses a database that has users and no seeded account. It cannot refuse a server that has no user yet, or a database that a seed filled before: a new run sets the public passwords again.
 - Await each `ctx.put`. Puts in a `Promise.all` are refused.
 - **A form** (`core/forms`): put the parsed definition, `definition: definitionSchema.parse({ … })`, with `definitionSchema` of `@tinycld/core/shared/lib/forms/definition`. The server stores the parsed one, so with another text each run of the seed writes the row again. Example: `packages/core/server/internal/forms/seed-rows.ts`.
+- **A rule** (`core/rules`): an admin who changes an organization rule becomes its owner, and a `ctx.put` that gives it another owner stops the seed with `rule_owner_fixed`. So before the `ctx.put`, read the rule with `ctx.db.get`, and delete it with `ctx.db.delete` when its `owner` is not the one of the seed. Its runs and secrets go with it, so put your own ones after the rule. Do this only for an id that comes from `ctx.id`, or for a fixed id in an environment that has only test data (`test-<word>`). With another id, the delete can remove a rule that a person made, before `ctx.put` can refuse it. Example: `packages/core/server/internal/automation/seed-rule.ts`.
 - Do not read a setting or a variable of the process in a seed. It is not in the key of the snapshot, so a server can start with old rows.
 - A write through `ctx.db` is not recorded. A second run does not set it back or delete it.
 - To seed a new directory by hand: `FERROBASE_HTTP_PUBLIC_URL=http://127.0.0.1:7100 ../ferrobase/ferrobase seed --app . --data ../seed-check --env test`. Without the variable, the command stops.
@@ -2814,27 +2830,6 @@ The pin `6fcd7676` has these, and no code of core uses them yet. The lane that n
 3. Build new native debug binaries with `node scripts/native-debug.mjs`: the pin and the patch of Reanimated (G96) changed the fingerprint of both platforms. The debug fingerprints are now `4768871a3dd1abaf30d6` (iOS) and `197e67fb4a73ba25ab7e` (Android).
 4. For the migration 0010 there is no other step: a migration is not in the fingerprint, and the next start of a test server makes a new seed snapshot.
 
-### Seats
-
-For lane 1a. "The seat rule" in the README. The app decides if a user may take a seat, in one hook. The numbers and the write are in one transaction, so two invites at the same time cannot take the last seat together:
-
-```ts
-import { config, hooks, reject } from 'ferrobase:server'
-
-hooks.beforeSeat(({ kind, user, seats }) => {
-    if (user.role === 'guest') return
-    const cap = config.get('cap')
-    if (typeof cap !== 'number') throw new Error('the setting cap is not a number')
-    const taken = seats.live - (seats.byRole.guest ?? 0)
-    if (taken >= cap) throw reject('seat_cap', `There is no free seat for this ${kind}.`)
-})
-```
-
-- `kind` is `invite`, `create`, `setup`, `seed`, `enable`, `role` or `superuser`. `seats` is `{ live, superusers, byRole }`, without the row of this user. The context has no `db`: the hook can read only `config`, and write to `log`.
-- The accept of an invite, a new name, a disable and a delete do not call it.
-- The client gets `seat_refused` (402) with your message. Test it with `isSeatRefused(error)` of `@ferrobase/client/auth`. Each other `throw` gives `seat_check_failed` (503).
-- Raw SQL, a migration and a command on a server that is off are not checked.
-
 ### The native audit of records
 
 For lane 1a, which decides if it replaces `auditCollection` of core. "The audit log" in the README. A package names its collections, and Ferrobase writes one row of the core collection `audit` for each changed record, in the transaction of the change and with the actor. It uses no time of a hook:
@@ -2949,6 +2944,43 @@ hooks.offboard(async ({ user, to, db }) => {
 - **The `after` hooks run after the commit, and their `user` is null** for all three rows of the table, also when a manager made the call (G82, the same test). The `before` hook of a write of `hooks.offboard` gets null too. Ferrobase says that from its #152, which is not in the pin, `user` of the `after` hooks is the signed-in caller of the delete route. No test of ours proves that yet. Until then, only `actor` of `hooks.offboard` says who deletes.
 - **So an `after` hook that sends a mail or a notification also does it here,** for each row that goes to the new owner. Look at each `after` hook of a marked collection. The hook cannot know that the write is a part of an offboard. A mark for that is planned in Ferrobase.
 - **What a `beforeCommit` hook keeps does not follow,** because no such hook sees these rows. Do that work in `hooks.offboard`, which is in the transaction. It runs after the marked fields change: a query there for the rows of the leaver finds none, and a query by the new owner also gets the rows that the new owner had before. So work for each record must read the rows in `hooks.offboard.before`. An `after` hook can lose its work when the server stops, and a `notifyUsers` in it needs a `key`: see "`after` is wrong for it" in the recipe of `notifyUsers`. This is so for a row that goes to the new owner and for a write of `hooks.offboard`. **No `notifyUsers` in a `beforeCommit` hook runs, so no such notification goes out, and no automation rule starts.** The audit log gets no entry for these rows. The storage counter of `registerStorageSources` stays with the leaver until the recount of the night: when a marked field is its `ownerField`, enqueue `storage-recount` in `hooks.offboard`.
+
+**A part of core.** Core has one `hooks.offboard` too. So each part of core with rows of a user gives a function, and the hook of core calls it. The example is `offboardRules` in `packages/core/server/internal/automation/offboard.ts`, with its test `offboard.test.ts`:
+
+```ts
+import { hooks } from 'ferrobase:server'
+import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
+
+hooks.offboard(async ({ user, to, db }) => ({
+    ...(await offboardRules({ user, to, db })),
+}))
+```
+
+- The function takes only what it needs of the context, and gives counts. All the counts of core are in one object, so each name says its part: `orgRulesMoved`, not `moved`.
+- The function decides if `to` can own its rows. A member cannot own a rule of the organization, so `offboardRules` then does the same as with no new owner, and counts it in `orgRulesNotMoved`.
+- Use one `db.batch` for many rows. `_in` takes at most 100 values. 100 personal rules with a secret and 50 rules of the organization took about 0.1 s.
+- **A `before` hook that keeps the owner of a row** sees the write of an offboard with `user` null, `authority` `full` and `origin` `hook`. The own write of a job has the origin `server`. A write of a `before` or `beforeCommit` hook looks the same as an offboard when no user made the first write. So also check the new owner, as `checkNewOwner` in `rules-guard.ts` does.
+- **Work that acts as a user can be at work during the delete.** `db.as(user)` does not look if the user is deleted. Read the user again in the transaction of the write, as `markedTransaction` in `marked-tx.ts` does.
+
+**The unread notifications of the leaver** (lane 1a). The hook of core also calls the function of lane 1e. It makes a job in the transaction of the delete: a stop of the server does not lose it, and a refusal or a dry run drops it. It gives no counts:
+
+```ts
+import { hooks } from 'ferrobase:server'
+import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
+
+hooks.offboard(async ({ user }) => {
+    await offboardNotifications({ user })
+})
+```
+
+Put the hook in `packages/core/server/internal/<area>/`, and import that area in `packages/core/server/index.ts`: a hook that this file does not reach never runs.
+
+In the same PR:
+
+- In `deleted-user.ts`, remove the `after` hook on `users` at the end, with its comment and the import of `hooks`.
+- In `deleted-user.test.ts`, remove `removeAfterHook`, the probe, and the call of `offboardNotifications` in `widgets`. If the call stays, the test is green when the hook of core forgets it. Keep the `hooks.offboard` of `widgets` with only its `reject`: core runs before `widgets`, by name, so the refusal still comes after the call. Correct the comment at the start of the test.
+
+With both hooks nothing breaks: the job has one key for each user, and a second run finds nothing. A feature package has nothing to do here.
 
 **The calls**
 
