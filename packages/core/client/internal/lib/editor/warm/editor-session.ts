@@ -117,6 +117,7 @@ interface Save {
 
 export type EditorSession = ReturnType<typeof createEditorSession>
 
+const noPress = () => {}
 const ownerNow = () => currentDb()?.key ?? null
 
 /** The value of the surface is a text that nobody sent yet, and not a record. */
@@ -163,13 +164,15 @@ export function createEditorSession(
     /** The editor, only while this surface has it and can show it. */
     let editor: RichEditorHandle | null = null
     let isFocused = false
-    let endPress = () => {}
+    let endPress = noPress
+    /** The editor that a press waits for. It was asked for its text, so that a page that says nothing has an end. */
+    let awaited: RichEditorHandle | null = null
     /** For which editor and record a surface with `startOpen` began its edit. */
     let startedWith: WarmEditorLease['acquire'] | null = null
 
     /** The state after the surface lost the editor or gave it back. */
     function forgetEditor(isTold: boolean) {
-        endPress()
+        stopPress()
         editor = null
         if (!isFocused) return
         isFocused = false
@@ -183,8 +186,37 @@ export function createEditorSession(
             const endLast = endPress
             endPress = focusInput.wantForPress()
             endLast()
+            awaited = null
         }
         open(at)
+        watchPress()
+    }
+
+    function stopPress() {
+        const end = endPress
+        endPress = noPress
+        awaited = null
+        end()
+    }
+
+    /** The keys of the user go nowhere until the page is ready, so the user must hear of a page that does not answer. */
+    function watchPress() {
+        const from = session?.handle
+        if (!from || editor || endPress === noPress || awaited === from) return
+        awaited = from
+        from.getHTML().catch(error => {
+            if (awaited !== from || editor) return
+            stopPress()
+            log.warn('core.editor.lazy', 'a press got no editor', {
+                error,
+                surfaceId: rules.surfaceId,
+            })
+            showErrorNotice({
+                title: 'The editor is not ready',
+                body: 'Try again in a moment.',
+                operation: 'core.editor.lazy.open',
+            })
+        })
     }
 
     function open(at?: Point) {
@@ -629,6 +661,7 @@ export function createEditorSession(
                 open(rules.openAt)
             }
             if (session && editor && session.saved === null) void begin(session, editor)
+            watchPress()
         },
         open: press,
         /** "Continue" of a row. A press on the edit button does not answer it. */
@@ -677,7 +710,7 @@ export function createEditorSession(
         },
         noteFocus(hasFocus: boolean) {
             isFocused = hasFocus
-            if (hasFocus) endPress()
+            if (hasFocus) stopPress()
         },
         /** Not only an open session: the surface also has an editor to type in. */
         isEditing: () => editor !== null,

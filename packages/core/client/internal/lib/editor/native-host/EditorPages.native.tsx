@@ -1,5 +1,5 @@
 import { One } from 'one'
-import { createRef, useCallback, useEffect, useSyncExternalStore } from 'react'
+import { createRef, useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import {
     AppState,
     Keyboard,
@@ -21,7 +21,7 @@ const hiddenInput = createRef<TextInputInstance>()
 
 /** They must be the first views of the app that can take the focus. */
 export function EditorFocusInput() {
-    if (Platform.OS !== 'android') return null
+    if (Platform.OS !== 'android') return <BlurForPress />
     return (
         <>
             <HiddenInput />
@@ -36,7 +36,8 @@ export function EditorFocusInput() {
  * is before JS hears of a press on a text. So on a screen with a text that the user can edit, this view takes the focus,
  * and the key goes away. It is not an input: it opens no keyboard, and it cannot take the focus after a touch.
  *
- * It comes and goes, because React Native does not take `focusable` back.
+ * It comes and goes, because React Native does not take `focusable` back. It is larger than the screen, so it is on no side
+ * of another view, and an arrow key does not find it.
  */
 function FocusGuard() {
     const isGuarded = useSyncExternalStore(
@@ -44,16 +45,32 @@ function FocusGuard() {
         focusInput.isGuarded,
         focusInput.isGuarded
     )
+    const [turn, setTurn] = useState(0)
+    // After a press on a text, the guard keeps the focus until the hidden input can take it. JS hears of the press first. With
+    // no press, the user moves with Tab. When React takes the view away, Android gives the focus to the first view that
+    // can take it, as with no guard, and the new view comes after that. A new view does not get the focus by itself, also
+    // when no other view can take it (`sizeChange` and `isLayoutValid` in View of Android). So each key gives one turn.
+    const pass = () => {
+        if (!focusInput.isWanted()) setTurn(last => last + 1)
+    }
     if (!isGuarded) return null
     return (
         <View
             focusable
             collapsable={false}
-            style={styles.parked}
+            key={turn}
+            onFocus={pass}
+            style={styles.guard}
             pointerEvents="none"
             importantForAccessibility="no-hide-descendants"
         />
     )
+}
+
+/** iOS has no hidden input, and a press on a text does not take the focus from another input. */
+function BlurForPress() {
+    useEffect(() => focusInput.onPress(() => TextInput.State.currentlyFocusedInput()?.blur()), [])
+    return null
 }
 
 /** The user can press on a text while another input has the focus. The keys must not go on to that input. */
@@ -172,6 +189,16 @@ const ANY = ['*']
 
 const styles = StyleSheet.create({
     parked: { position: 'absolute', left: -10000, top: 0, ...PARKED },
+    // Not from the size of its parent, which has no height: Android gives no focus to a view with no size. With no opacity,
+    // Android shows no mark of the focus.
+    guard: {
+        position: 'absolute',
+        left: -5000,
+        top: -5000,
+        width: 10000,
+        height: 10000,
+        opacity: 0,
+    },
     page: PARKED,
     view: { flex: 1 },
 })

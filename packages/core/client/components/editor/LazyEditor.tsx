@@ -20,6 +20,7 @@ import {
 import { useWarmEditor } from '@tinycld/core/client/internal/lib/editor/warm/use-warm-editor'
 import type { SurfaceId } from '@tinycld/core/client/internal/lib/editor/warm/warm-editor-store'
 import type { EditorCommands, EditorToolbarState } from '@tinycld/core/client/lib/editor/types'
+import { useFocusEffect } from 'one'
 import {
     type ComponentType,
     forwardRef,
@@ -316,7 +317,8 @@ export function useLazyEditor(props: LazyEditorProps): LazyEditorRenderSlots {
     })
 
     const { canEdit } = props
-    useEffect(() => (canEdit ? focusInput.guard() : undefined), [canEdit])
+    // Not for a page that is below this one in the stack: it stays mounted
+    useFocusEffect(() => (canEdit ? focusInput.guard() : undefined), [canEdit])
 
     const handle = useMemo<LazyEditorHandle>(
         () => ({

@@ -96,12 +96,20 @@ test('a press is told one time, when the device has the input enabled', () => {
     end()
 })
 
-test('a press that ended before the input is enabled is not told, and with no input nothing is told', () => {
+test('with no hidden input, as on iOS, a press is told at once', () => {
     const input = createFocusInput()
     const heard = vi.fn()
     input.onPress(heard)
-    input.wantForPress()()
+    input.want()
     expect(heard).not.toHaveBeenCalled()
+    input.wantForPress()
+    expect(heard).toHaveBeenCalledOnce()
+})
+
+test('a press that ended before the input is enabled is not told', () => {
+    const input = createFocusInput()
+    const heard = vi.fn()
+    input.onPress(heard)
     input.note({ isWanted: false, isReady: true })
     input.wantForPress()()
     input.want()
@@ -122,6 +130,20 @@ test('the guard stays until the last text that the user can edit goes away', () 
     endSecond()
     expect(input.isGuarded()).toBe(false)
     expect(heard).toHaveBeenCalledTimes(2)
+})
+
+test('the guard is away from the time when the hidden input can take the focus to the end of the edit', () => {
+    const input = createFocusInput()
+    input.note({ isWanted: false, isReady: true })
+    input.guard()
+    const end = input.wantForPress()
+    expect(input.isGuarded()).toBe(true)
+    input.note({ isWanted: true, isReady: false })
+    expect(input.isGuarded()).toBe(true)
+    input.note({ isWanted: true, isReady: true })
+    expect(input.isGuarded()).toBe(false)
+    end()
+    expect(input.isGuarded()).toBe(true)
 })
 
 beforeEach(() => {

@@ -30,7 +30,9 @@ export function createFocusInput() {
     function update() {
         const isWanted = wants.size > 0
         const isReady = shown === null || (shown.isWanted && shown.isReady)
-        const isGuarded = guards.size > 0
+        // In an edit the hidden input does this work, from the time when Android lets it take the focus
+        const isInputUp = isWanted && shown !== null && isReady
+        const isGuarded = guards.size > 0 && !isInputUp
         const isSame =
             isWanted === state.isWanted &&
             isReady === state.isReady &&
@@ -42,7 +44,7 @@ export function createFocusInput() {
     }
 
     function tellPress() {
-        if (!isPressNew || shown === null || !state.isReady) return
+        if (!isPressNew || !state.isReady) return
         isPressNew = false
         for (const listener of [...pressListeners]) listener()
     }
@@ -83,7 +85,10 @@ export function createFocusInput() {
             tellPress()
             return end
         },
-        /** After a press, when the hidden input can take the focus from another input. Returns the end of the listener. */
+        /**
+         * After a press, when the hidden input can take the focus from another input. At once when there is no hidden
+         * input, as on iOS. Returns the end of the listener.
+         */
         onPress: (listener: () => void) => listen(pressListeners, listener),
         /** The screen has a text that the user can edit. See `FocusGuard`. Returns the end of that. */
         guard: () => addTo(guards),

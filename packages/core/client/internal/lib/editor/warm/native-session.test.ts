@@ -11,6 +11,7 @@ import {
 import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
 import { startEditorPage } from '@tinycld/core/client/internal/lib/editor/rich/webview/page'
+import { onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
 import { Platform } from 'react-native'
 import {
@@ -24,6 +25,7 @@ import {
     vi,
 } from 'vitest'
 import { h } from '../../../../../../../tests/element'
+import { ScreenFocus } from '../../../../../../../tests/focus-effect'
 import { useEditorNeeded } from './use-editor-needed'
 
 // The rules of an edit with the editor of the native app. Its page answers later, and the user types in the meantime:
@@ -31,10 +33,12 @@ import { useEditorNeeded } from './use-editor-needed'
 
 vi.mock('one', async () => {
     const { createElement } = await import('react')
+    const { useFocusEffect } = await import('../../../../../../../tests/focus-effect')
     const PortalHost = () => createElement('i', { 'data-place': '' })
     return {
         One: { Storage: globalThis.localStorage, UI: { PortalHost } },
         router: { push: () => {}, replace: () => {} },
+        useFocusEffect,
     }
 })
 vi.mock('@tinycld/core/client/internal/lib/editor/rich/use-rich-editor', async () => {
@@ -418,6 +422,45 @@ describe('a page that stops', () => {
         expect(focusInput.isGuarded()).toBe(true)
         rerender(page(surface({ surfaceId: 'note:a', probe: newProbe(), canEdit: false })))
         expect(focusInput.isGuarded()).toBe(false)
+    })
+
+    test('a page below another one in the stack has no guard', () => {
+        const text = page(surface({ surfaceId: 'note:a', probe: newProbe() }))
+        const inFront = (value: boolean) => h(ScreenFocus.Provider, { value }, text)
+        const { rerender } = render(inFront(true))
+        expect(focusInput.isGuarded()).toBe(true)
+        rerender(inFront(false))
+        expect(focusInput.isGuarded()).toBe(false)
+        rerender(inFront(true))
+        expect(focusInput.isGuarded()).toBe(true)
+    })
+
+    test('a page that does not answer ends the need of a press, and the user hears of it', async () => {
+        const heard = vi.fn()
+        onTestFinished(onErrorNotice(heard))
+        stopBoots()
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
+        act(() => note.handle?.edit())
+        await pass(1000)
+        expect(focusInput.isWanted()).toBe(true)
+        expect(heard).not.toHaveBeenCalled()
+        await pass(3000)
+        expect(focusInput.isWanted()).toBe(false)
+        expect(heard).toHaveBeenCalledOnce()
+    })
+
+    test('a cancel before that says nothing', async () => {
+        const heard = vi.fn()
+        onTestFinished(onErrorNotice(heard))
+        stopBoots()
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
+        act(() => note.handle?.edit())
+        await pass(1000)
+        act(() => note.handle?.cancel())
+        await pass(3000)
+        expect(heard).not.toHaveBeenCalled()
     })
 
     test('a cancel before the page is ready ends the need for the hidden input', async () => {
