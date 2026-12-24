@@ -697,7 +697,7 @@ resetOnUserChange(useDraftStore)
     - The author of an old record shows by the kept name. Do not add `deleted` to that query.
     - A rule permits roles by name (`owner`, `admin`, `member`). Never write "not `guest`": `''` is not `guest` either.
     - Server code cannot delete a row of `users` (`user_delete_refused`). Use the admin API.
-    - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`, and no hook runs (G78).
+    - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`. Only `hooks.offboard` runs in the delete: see "Offboard" in "Available at this pin".
 - **What offboard may delete.** The owner decided this (2026-12-23): the row of a deleted user stays, so that all work keeps the name of its person.
     - Never delete or change a row that says who did something: an author, a creator, an actor of the audit log, a mention, the creator of a label, a past membership in a history. It keeps the id, and the UI reads the name from `users`. So never give such a field to a new owner.
     - What the user owns (a mailbox, a project, a calendar) goes to a new owner, or stays as it is. Offboard does not delete it. When a row has an owner and an author, give them two fields.
@@ -2268,7 +2268,7 @@ return <Image url={url} cacheKey={photo.image} onError={renew} className="size-2
 
 ## Available at this pin
 
-The pin `2e5c2431` has these, and no code of core uses them yet. The lane that needs one uses it, and moves the text to a recipe. The full text is in the `README.md` of Ferrobase, in the section that each part names.
+The pin `6fcd7676` has these, and no code of core uses them yet. The lane that needs one uses it, and moves the text to a recipe. The full text is in the `README.md` of Ferrobase, in the section that each part names.
 
 ### Seats
 
@@ -2359,6 +2359,96 @@ routes.get('/orders/report', async (request, ctx) => {
 - For a long list of ids, write `IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`.
 - `read.explain(query)` gives the plan of the query.
 - A field that the user may not read is null. The columns are `id` and the fields: there is no `_version`.
+
+### Offboard
+
+For lane 1a, and each package with rows that a user owns. "User delete and offboard" and "The offboard hooks" in the README. A delete of a user keeps the row in `users`. In the same transaction, each package gives the work of the leaver to a new owner, or cleans up. First read "What offboard may delete" in "The user and the server": it is the rule of the owner.
+
+**A field that goes to the new owner.** Mark it in the schema. It needs no migration. Only a single relation to `users` can have the mark:
+
+```ts
+owner: relation('users', { onDelete: 'setNull', offboard: 'reassign' })
+```
+
+Mark only the owner of a thing, never an author, a creator or an actor. For a table of memberships, use the hook.
+
+**The hook.** At most one `hooks.offboard.before` and one `hooks.offboard` for each package. The first runs before the marked fields change, the second after:
+
+```ts
+import { hooks, reject } from 'ferrobase:server'
+
+hooks.offboard(async ({ user, to, db }) => {
+    if (to?.role === 'guest') throw reject('guest_heir', 'A guest cannot take the orders.')
+    if (to === null) return
+    await db.create('widgets/notes', { title: `The orders of ${user.name}`, owner: to.id })
+    return { notesMade: 1 }
+})
+```
+
+- The context is `{ user, to, actor, options, dryRun, self, db }`. `to` is null when there is no new owner. `db` has full authority. The hook gives nothing, or a record of counts.
+- **All or nothing.** A `throw`, a time-out or a refusal stops the whole delete. The delete runs no `beforeCommit` hook and no `after` hook. `fetch` and `mail` are not there, and `jobs.enqueue` waits for the commit.
+
+**The calls**
+
+| Who | Client | HTTP |
+|---|---|---|
+| A manager deletes a user | `auth.admin.remove(id, { transferTo?, options?, dryRun? })` | `DELETE /api/auth/admin/users/{id}?transferTo=<id>&dryRun=true` |
+| A user deletes the own account | `auth.deleteAccount({ options?, dryRun? })` | `DELETE /api/auth/me?dryRun=true` |
+
+- Both need a new proof of the user: see "A route that needs a proof". The delete of the own account has no `transferTo`.
+- The answer is `{ reassigned, packages, dryRun }`, with the counts. `dryRun` does all the work and then takes it back, so a dialog can show the counts before the delete.
+- `options` is an object of at most 4,096 bytes, only for the hooks and the log.
+- Server code has `auth.admin.remove` and `auth.removeSelf`, in a route, a function or a listener with a signed-in user. `auth.admin.remove` asks for no proof there: your route must ask.
+- `ferrobase auth delete-user` needs a running server. `ctx.users.delete` of a seed runs the hooks with no new owner, and then removes the row.
+
+| Code | Cause |
+|---|---|
+| `transfer_target_invalid` (400) | The new owner is not there, is deleted or disabled, or is the leaver |
+| `invalid_request` (400) | Wrong `options` or a wrong key, or `transferTo` for the own account |
+| `not_allowed`, `reauth_required` (403) | No right over the user or an API token; no new proof |
+| `conflict` (409) | A marked field clashes with a unique index. `detail` is `{ field, index, package }` |
+| `offboard_refused` (409) | A package refused. `detail` is `{ package, reason, message }` |
+| `last_owner`, `last_superuser` (409) | The last owner or the last superuser |
+| `offboard_failed` (500) | A hook failed. The cause is only in the log of the server |
+| `server_busy`, `offboard_unavailable` (503) | No place for the hooks: send it again; the command line with no server |
+
+### A page in a frame of another website
+
+For lane 1b and `boards`. "A page in a frame of another site" in the README, and `docs/v1/gaps/g11.md`. No other website can show a page of the app in a frame, but a package can permit it for some pages:
+
+```ts
+import { pages } from 'ferrobase:server'
+
+pages.frameAncestors('/p/widgets/:token', async ({ params }, { admin }) => {
+    const embed = await admin.db.get('widgets/embeds', params.token)
+    return embed?.origins ?? 'none'
+})
+```
+
+- The answer is `'any'`, `'none'` or a list of at most 32 origins. A `throw`, a time-out or one wrong origin gives `'none'`. The function runs at each load of the page, with no user, and at most 4 run at one time: do one short read.
+- The pattern has fixed parts and `:name`. Not permitted: `*name`, `/`, and a first part `api`, `ws`, `ota`, `assets` or `_test`.
+- Test it with `test-server`. `dev` refuses each frame of another website.
+
+**The rules for such a page:**
+
+1. It has no link into the app. The policy holds only for the document that the server sent, and the server does not see where the page goes after that.
+2. It offers no sign-in. In the frame of another website there is no session, so its data comes from a public route.
+3. Each path that the pattern matches shows only this screen, also for a wrong token.
+4. The list has only origins of other websites. A page on another subdomain of our own domain gets the session cookie.
+5. In production, the list has only `https` origins.
+6. A message goes to the origin of the host page (`location.ancestorOrigins[0]`, else the origin of `document.referrer`), never to `'*'`.
+
+### Another origin for the requests of the page
+
+For each package whose client code calls another server. "Packages" in the README, `csp`. The policy of the page permits requests only to our server. The manifest adds at most 16 origins:
+
+```ts
+csp: { connectSrc: ['https://api.example.com', 'wss://push.example.com:8443'] }
+```
+
+- An origin has a scheme (`https` or `wss` in production), a host and an optional port. It has no path and no `*`. A wrong one is the error `manifest_csp`.
+- The list is fixed in the manifest. An origin that the operator gives in a setting, such as the DSN of the error reports, still needs `FERROBASE_HTTP_CSP`.
+- It changes only `connect-src`, not the pictures or the scripts.
 
 ## Imports between packages
 

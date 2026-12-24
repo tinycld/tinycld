@@ -187,7 +187,7 @@ xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhos
 `ferrobase-version.json`:
 
 ```json
-{ "commit": "2e5c243118c84e9e2c47449b6f5e4f71918672ba" }
+{ "commit": "6fcd7676a2c59111db35cf2d5523ef259974b19a" }
 ```
 
 - A lane that needs a newer Ferrobase changes this file in a PR of the `tinycld` repo.
