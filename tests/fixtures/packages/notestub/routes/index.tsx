@@ -1,7 +1,16 @@
+import { usePackage } from '@ferrobase/client/react'
+import { eq } from '@tanstack/db'
+import { useLiveQuery } from '@tanstack/react-db'
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { LazyEditor, type LazyEditorSlots } from '@tinycld/core/client/components/editor/LazyEditor'
+import { useAuth } from '@tinycld/core/client/lib/auth'
 import { useDraft, useDraftStore } from '@tinycld/core/client/lib/editor/warm'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
+import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
+import { useState } from 'react'
 import { Text, View } from 'react-native'
+import schema from '../schema'
 
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
@@ -30,10 +39,59 @@ function ReplyBox() {
     )
 }
 
+function useMyNotes() {
+    const { user } = useAuth()
+    const notes = usePackage('notestub').collection(schema.notes)
+    const { data } = useLiveQuery(q =>
+        q.from({ note: notes }).where(({ note }) => eq(note.owner, user.id))
+    )
+    const record = useNewRecordId()
+    const [draft, setDraft] = useState('')
+    const add = useMutation({
+        mutationFn: (title: string) =>
+            saveNewRecord(notes, record, {
+                insert: id => notes.insert({ id, title, owner: user.id }),
+                change: id =>
+                    notes.update(id, row => {
+                        row.title = title
+                    }),
+            }),
+        onSuccess: () => setDraft(''),
+    })
+    const submit = () => {
+        const title = draft.trim()
+        if (title && !add.isPending) add.mutate(title)
+    }
+    return { notes: data ?? [], draft, setDraft, submit }
+}
+
+/** The notes of the user. The server refuses a note of a user with read-only access to this package. */
+function Notes() {
+    const { notes, draft, setDraft, submit } = useMyNotes()
+    const rows = notes.map(({ id, title }) => (
+        <Text key={id} testID="notestub-note" className="text-foreground">
+            {title}
+        </Text>
+    ))
+    return (
+        <View className="gap-2">
+            <PlainInput
+                className="rounded-lg border border-border p-3 text-foreground"
+                value={draft}
+                onChangeText={setDraft}
+                onSubmitEditing={submit}
+                accessibilityLabel="New note"
+            />
+            {rows}
+        </View>
+    )
+}
+
 export default function NoteStubLanding() {
     return (
-        <View className="flex-1 bg-background p-4" testID="notestub-landing">
+        <View className="flex-1 gap-4 bg-background p-4" testID="notestub-landing">
             <EmptyState message="Note stub landing" />
+            <Notes />
             <ReplyBox />
         </View>
     )

@@ -35,6 +35,7 @@ This document lists each part of the test harness of today and gives its replace
    - A `debugger` statement stops a page in the e2e, because the debugger is on. The log then has the line `A page stops in a debugger`.
    - A test that failed gets one more look at its end.
    - A spec that freezes a page on purpose sets `test.use({ watchesFreezes: false })`.
+   - **A slow disk did not freeze a page.** Do not test it again. On 2026-12-24, in 7 deletes and 6 copies of a clone, a drawer opened and closed 6,270 times. A write of 4 KB with `fsync` had a median of 15 ms, and took up to 5.5 s in a copy and 4.1 s in a delete. The longest turn of a page took 1.1 s, with no freeze.
 
 ## How the uses were counted
 
@@ -147,7 +148,6 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1a org | `demo-lead`, `member-lifecycle`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
 | 1a org | `security-mfa` is done, but not its case with a passkey (old text: `git show origin/main:tests/e2e/security-mfa.spec.ts`) | Passkeys in Ferrobase |
 | 1a org | `admin-sign-in-help` is done in `member-drawer.spec.ts`, but a case that reads the mail of the reset link is not | G27 |
-| 1a org | `member-drawer.spec.ts`: a member with read-only access to a package writes, and the server refuses it. `use-package-access.test.ts` has the level that the drawer saves, and `org-pkgaccess.test.ts` has the refusal | A fixture package with a collection that package access controls. Lane 1a owns it |
 | A lane of a package with mailboxes | `invite-flow` is done, but one case went away: a person who accepts an invite gets a mailbox. Write it in the package (old text: `git show origin/main:tests/e2e/invite-flow.spec.ts`) | The package |
 | 1a org | The link in the mail that verifies or changes an email: no old spec. `email-links.spec.ts` covers the two pages with an unknown token, and with an answer of the spec | G27 |
 | 1a org | `admin-role-access` (what a member sees) | The settings screens |
@@ -227,10 +227,10 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 - Only the specs of core need the fixtures. A run that names only specs of features makes no link. Thus `--skip-build` needs a last build of the same kind.
 - `pnpm run dev` refuses to start while a link is in `packages/`. After a run that the system killed, delete the links.
 
-The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) and `notestub` (one page), for what needs two packages. Neither depends on the other. A new fixture is a directory in `tests/fixtures/packages/`, whose name ends with `stub`: `pnpm-workspace.yaml` leaves these out of the workspace, because pnpm would refuse `pnpm run` while the link is there. So pnpm installs no dependency of a fixture, and `lane.mjs` refuses a feature repo with such a name. It has the files of a feature: `package.json`, `manifest.ts` and the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`. Core code never names a fixture: `scripts/fixture-links.test.mjs` checks it.
+The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) and `notestub` (one page), for what needs two packages. Neither depends on the other. `notestub` also has server code and a collection: `notestub/notes` has an owner who can hand the notes over (`offboard: 'reassign'`), and the access to the package guards its writes. A person who has a note with the title "The only key" cannot leave with no new owner. `tests/e2e/note-stub.ts` has the steps for its page. A new fixture is a directory in `tests/fixtures/packages/`, whose name ends with `stub`: `pnpm-workspace.yaml` leaves these out of the workspace, because pnpm would refuse `pnpm run` while the link is there. So pnpm installs no dependency of a fixture, and `lane.mjs` refuses a feature repo with such a name. It has the files of a feature: `package.json`, `manifest.ts` and the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`. Core code never names a fixture: `scripts/fixture-links.test.mjs` checks it.
 
 - **Two places read the `tsconfig.json` of a fixture.** `tsc` reads it from the link, where `../../tsconfig.json` is the file of the app. The build of Ferrobase reads it from the real directory, where the same text is `tests/fixtures/tsconfig.json`, which extends the file of the app.
-- **`pnpm run check` compiles each fixture as a feature** (step "tsc of the fixture packages"): it links the fixtures, runs `ferrobase types` and `tsc` for each one and for its `server/`, and removes the links. `notestub/lib/core-types.tsx` proves there that the types of core reach a feature: an `@ts-expect-error` line with no error stops the step. A fixture with a `schema.ts` or migrations may need more: the lane that adds it extends the step.
+- **`pnpm run check` compiles each fixture as a feature** (step "tsc of the fixture packages"): it links the fixtures, runs `ferrobase types` and `tsc` for each one and for its `server/`, and removes the links. `notestub/lib/core-types.tsx` proves there that the types of core reach a feature: an `@ts-expect-error` line with no error stops the step. It also runs `ferrobase migrate check`, so a fixture with a `schema.ts`, as `notestub`, must have its migrations. `ferrobase migrate generate` needs the link of the fixture.
 - To check one fixture by hand, while it is linked (in an e2e run it is): `pnpm exec tsc --noEmit -p packages/shortcutstub`.
 
 These cases had to wait for the fixture packages, and no spec has them yet:

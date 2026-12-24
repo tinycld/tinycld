@@ -1,6 +1,5 @@
 // The drawer of a member: what a manager does with the account of another person. `org-roles.test.ts` covers which roles the
 // server permits, `members.spec.ts` the list, and `invite-flow.spec.ts` the invites. The mail of a reset link waits for G27.
-// A change of the access to a package has no case here yet: `use-package-access.test.ts` has its data.
 import type { Browser, Page } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
 import {
@@ -16,6 +15,7 @@ import {
 import { withSettings } from './harness/operator-settings'
 import { reactStatesWith, readableStores, recordPage } from './harness/readable'
 import { expect, type TestServer, test } from './harness/test'
+import { watchSaves } from './held-writes'
 import {
     appShell,
     expectSignedInAs,
@@ -29,6 +29,7 @@ import {
     TEST_USER_EMAIL,
     TEST_USER_NAME,
 } from './helpers'
+import { addNotes, notesOf, typeNote } from './note-stub'
 
 type Account = Pick<NewMember, 'email' | 'password'>
 
@@ -665,6 +666,41 @@ test('with no free seat, the server refuses a member role for a guest, and an en
         toast(page).filter({ hasText: 'The server could not check if a seat is free.' })
     ).toBeVisible()
     await context.close()
+})
+
+// `org-pkgaccess.test.ts` has each write that the server refuses
+test('a member with read-only access to an app reads there, and the server refuses a write', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const account = await newMember()
+    const member = await openAs(browser, account)
+    await addNotes(member.page, ['Before the change'])
+
+    const saves = watchSaves(page)
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    const level = (name: string) => page.getByTestId(`package-access-notestub-${name}`)
+    await expect(level('default')).toBeChecked()
+    await level('readonly').click()
+    await expect(level('readonly')).toBeChecked()
+    // The radio shows the new level before the server has it
+    await expect.poll(() => saves).toHaveLength(1)
+
+    await typeNote(member.page, 'Not permitted')
+    await expect(toast(member.page)).toContainText(
+        'Your access to the notestub package is read-only.'
+    )
+    await expect(notesOf(member.page)).toHaveText(['Before the change'])
+
+    // The open page of the member can write again at once
+    await level('default').click()
+    await expect.poll(() => saves).toHaveLength(2)
+    await typeNote(member.page, 'Permitted again')
+    await expect(notesOf(member.page)).toHaveCount(2)
+    await member.close()
 })
 
 test('the drawer shows the groups of the member, and the access to each app', async ({

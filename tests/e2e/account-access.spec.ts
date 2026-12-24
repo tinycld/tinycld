@@ -1,6 +1,6 @@
 // A user deletes the own account. `offboard.test.ts` of core has what the server does with the work. The servers of the
-// specs have two owners, and no fixture package keeps a user, so the refusals are answers that the spec writes: they have
-// the form that `offboard.test.ts` and `org-roles.test.ts` get from the server.
+// specs have two owners, so the refusal of the last one is an answer that the spec writes: it has the form that
+// `org-roles.test.ts` gets from the server. The refusal of a package is one of the fixture `notestub`.
 import type { Page, Route } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
 import { NEW_PASSWORD } from './harness/accounts'
@@ -16,6 +16,7 @@ import {
     signInWith,
     signOut,
 } from './helpers'
+import { addNotes, ONLY_KEY } from './note-stub'
 import { serverSwitch } from './server-switch'
 
 const OWN_ACCOUNT = '**/api/auth/me'
@@ -117,40 +118,32 @@ test('an admin and an owner read who can give their work away', async ({ page, n
     ).toBeVisible()
 })
 
-for (const { name, error, text } of [
-    {
-        name: 'the last owner',
-        error: { code: 'last_owner', message: 'text of the server' },
-        text: 'You are the last owner of the organization.',
-    },
-    {
-        name: 'a person that a package keeps',
-        error: {
-            code: 'offboard_refused',
-            message: 'text of the server',
-            detail: {
-                package: 'widgets',
-                reason: 'only_key',
-                message: 'You have the only key. Give the key to another person first.',
-            },
-        },
-        text: 'You have the only key.',
-    },
-]) {
-    test(`${name} reads why the account stays`, async ({ page, newMember }) => {
-        const account = await newMember()
-        await page.route(OWN_ACCOUNT, route =>
-            isDelete(route) ? route.fulfill({ status: 409, json: { error } }) : route.fallback()
-        )
-        await openDelete(page, account)
-        await emailField(page).fill(account.email)
-        await page.keyboard.press('ControlOrMeta+Enter')
-        await expect(question(page).getByRole('alert')).toContainText(text)
-        await expect(question(page)).not.toContainText('text of the server')
-        await expect(emailField(page)).toBeFocused()
-        await expect(confirmButton(page)).toBeEnabled()
-    })
+async function expectRefusal(page: Page, email: string, text: string) {
+    await emailField(page).fill(email)
+    await page.keyboard.press('ControlOrMeta+Enter')
+    await expect(question(page).getByRole('alert')).toContainText(text)
+    await expect(emailField(page)).toBeFocused()
+    await expect(confirmButton(page)).toBeEnabled()
 }
+
+test('the last owner reads why the account stays', async ({ page, newMember }) => {
+    const account = await newMember()
+    const error = { code: 'last_owner', message: 'text of the server' }
+    await page.route(OWN_ACCOUNT, route =>
+        isDelete(route) ? route.fulfill({ status: 409, json: { error } }) : route.fallback()
+    )
+    await openDelete(page, account)
+    await expectRefusal(page, account.email, 'You are the last owner of the organization.')
+    await expect(question(page)).not.toContainText('text of the server')
+})
+
+test('a person that a package keeps reads why the account stays', async ({ page, newMember }) => {
+    const account = await newMember()
+    await loginAs(page, account.email, account.password)
+    await addNotes(page, [ONLY_KEY])
+    await openDialog(page)
+    await expectRefusal(page, account.email, 'You have the only key. Give the key to another')
+})
 
 test('after a lost answer, the user reads that the account is still there, or that it is probably deleted', async ({
     page,

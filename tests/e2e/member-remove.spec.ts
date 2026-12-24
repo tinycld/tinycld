@@ -1,6 +1,5 @@
 // A manager removes a member for ever. `offboard.test.ts` of core has what the server does with the work, and
-// `org-roles.test.ts` who can do it. No package is in this app, so the counts of a package and its refusal are answers that
-// the spec writes: they have the form that `offboard.test.ts` gets from the server.
+// `org-roles.test.ts` who can do it. The counts and the refusal of a package are those of the fixture `notestub`.
 import type { Browser, Page, Route } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
 import { changeRole } from './harness/accounts'
@@ -8,14 +7,15 @@ import { expect, test } from './harness/test'
 import {
     login,
     loginAs,
+    navigateToPackage,
     openMembers,
     openSettingsItem,
     PHONE,
     sendInvite,
-    TEST_COLLABORATOR_EMAIL,
     TEST_USER_EMAIL,
     TEST_USER_NAME,
 } from './helpers'
+import { addNotes, notesOf, ONLY_KEY, typeNote } from './note-stub'
 
 const NAME = 'New User'
 const ONE_USER = '**/api/auth/admin/users/*'
@@ -43,7 +43,16 @@ async function expectRemoved(page: Page, email: string) {
     await expect(page.getByTestId('members-list')).toBeFocused()
 }
 
-const isDryRun = (route: Route) => route.request().url().includes('dryRun=true')
+type Account = { email: string; password: string }
+
+/** A browser of its own, signed in as `account`. */
+async function openAs(browser: Browser, { email, password }: Account) {
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    await loginAs(page, email, password)
+    return { page, close: () => context.close() }
+}
+
 const isDelete = (route: Route) => route.request().method() === 'DELETE'
 
 for (const { layout, viewport } of [
@@ -89,25 +98,16 @@ for (const { layout, viewport } of [
 
     test(`the work goes to a person that the owner chooses, ${layout}`, async ({
         page,
+        browser,
         newMember,
     }) => {
-        const leaver = await newMember()
+        const leaver = await newMember('admin')
         const guest = await newMember('guest')
+        const heir = await newMember()
+        const worker = await openAs(browser, leaver)
+        await makeOrgRule(worker.page)
+        await addNotes(worker.page, ['A bolt', ONLY_KEY, 'A nut'])
         await page.setViewportSize(viewport)
-        let isMember = true
-        await page.route(ONE_USER, async route => {
-            if (!isDelete(route) || !isDryRun(route)) return route.fallback()
-            // The first person is an owner and the second a member, who cannot own a rule of the organization
-            isMember = !isMember
-            const packages = {
-                core: isMember
-                    ? { orgRulesMoved: 0, orgRulesOff: 2, orgRulesNotMoved: 2 }
-                    : { orgRulesMoved: 2, orgRulesOff: 0, orgRulesNotMoved: 0 },
-                widgets: { keysHandedOver: 3, draftsClosed: 0 },
-            }
-            const reassigned = { 'widgets/parts.owner': 4 }
-            await route.fulfill({ json: { reassigned, packages, dryRun: true } })
-        })
         await login(page)
         await openRemoval(page, leaver.email)
         await page.getByTestId('work-give').click()
@@ -122,35 +122,41 @@ for (const { layout, viewport } of [
         await find.fill(TEST_USER_EMAIL)
         await page.getByTestId(`heir-${TEST_USER_EMAIL}`).click()
         await expect(page.getByTestId('heir-chosen')).toContainText(TEST_USER_NAME)
-        await expect(page.getByTestId('work-of-widgets')).toHaveText(
-            'widgetsParts4Keys handed over3'
+        await expect(page.getByTestId('work-of-notestub')).toHaveText(
+            'Note StubNotes3Keys handed over1'
         )
-        await expect(page.getByTestId('work-of-core')).toContainText('that get the new owner2')
+        await expect(page.getByTestId('work-of-core')).toContainText('that get the new owner1')
         await expect(page.getByTestId('rules-not-moved')).toHaveCount(0)
 
         await page.getByRole('button', { name: 'Choose another person', exact: true }).click()
         await expect(preview(page)).toHaveCount(0)
         await expect(confirmButton(page)).toBeDisabled()
-        await find.fill(TEST_COLLABORATOR_EMAIL)
-        await page.getByTestId(`heir-${TEST_COLLABORATOR_EMAIL}`).click()
-        await expect(page.getByTestId('rules-not-moved')).toContainText('2 rules')
+        // A member cannot own a rule of the organization
+        await find.fill(heir.email)
+        await page.getByTestId(`heir-${heir.email}`).click()
+        await expect(page.getByTestId('rules-not-moved')).toContainText('1 rule')
         await expect(confirmButton(page)).toBeEnabled()
+
+        await typeNote(worker.page, 'A note after the count')
+        await expect(notesOf(worker.page)).toHaveCount(4)
+        await worker.close()
 
         const sent = page.waitForRequest(request => request.method() === 'DELETE')
         await confirmButton(page).click()
         const { searchParams } = new URL((await sent).url())
         expect([...searchParams.keys()]).toEqual(['transferTo'])
         await expectRemoved(page, leaver.email)
-        // The server did the removal and found nothing of what the written count said
-        await expect(page.getByText('The work changed after the count.')).toBeVisible()
+        await expect(page.getByText(/The work changed after the count\..*Notes: 4/)).toBeVisible()
+
+        const owner = await openAs(browser, heir)
+        await navigateToPackage(owner.page, 'notestub')
+        await expect(notesOf(owner.page)).toHaveCount(4)
+        await owner.close()
     })
 }
 
-/** The member makes a rule of the organization, in a browser of their own. */
-async function makeOrgRule(browser: Browser, account: { email: string; password: string }) {
-    const context = await browser.newContext()
-    const page = await context.newPage()
-    await loginAs(page, account.email, account.password)
+/** An owner or an admin makes a rule of the organization. */
+async function makeOrgRule(page: Page) {
     await openSettingsItem(page, 'Rules')
     await page.getByTestId('rules-tab-org').click()
     await page.getByTestId('rule-new').click()
@@ -162,7 +168,6 @@ async function makeOrgRule(browser: Browser, account: { email: string; password:
     await page.getByTestId('rule-param-title').getByRole('textbox').fill('t')
     await page.getByTestId('rule-builder-save').click()
     await expect(page.getByTestId('rule-builder')).toHaveCount(0)
-    await context.close()
 }
 
 test('a chosen person who becomes a guest is not chosen any more', async ({
@@ -210,7 +215,9 @@ test('the server counts the work, and a count that failed keeps the button off',
 }) => {
     const account = await newMember('admin')
     const { email } = account
-    await makeOrgRule(browser, account)
+    const worker = await openAs(browser, account)
+    await makeOrgRule(worker.page)
+    await worker.close()
     await login(page)
     await askForProof(page, '/api/auth/admin/users/*')
     await openRemoval(page, email)
@@ -248,27 +255,34 @@ test('a dialog that closes with no removal gives the focus back', async ({ page,
     await expect(row(page, email)).toBeFocused()
 })
 
-test('a package that refuses tells why, and the member stays', async ({ page, newMember }) => {
-    const { email } = await newMember()
-    const message = 'This person has the only key. Give the key to another person first.'
-    let isRefused = true
-    await page.route(ONE_USER, route => {
-        if (!isDelete(route) || !isRefused) return route.fallback()
-        const detail = { package: 'widgets', reason: 'only_key', message }
-        const error = { code: 'offboard_refused', message: 'text of the server', detail }
-        return route.fulfill({ status: 409, json: { error } })
-    })
+test('a package that refuses tells why, and the member stays until the work has a new owner', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const account = await newMember()
+    const worker = await openAs(browser, account)
+    await addNotes(worker.page, [ONLY_KEY])
     await login(page)
-    await openRemoval(page, email)
+    await openRemoval(page, account.email)
     await nameField(page).fill(NAME)
     await page.keyboard.press('ControlOrMeta+Enter')
-    await expect(question(page).getByRole('alert')).toHaveText(message)
-    await expect(question(page)).not.toContainText('text of the server')
+    await expect(question(page).getByRole('alert')).toHaveText(
+        'This person has the only key. Give the key to another person first.'
+    )
     await expect(nameField(page)).toBeFocused()
+    // The member is still signed in and can still write
+    await typeNote(worker.page, 'A bolt')
+    await expect(notesOf(worker.page)).toHaveCount(2)
+    await worker.close()
 
-    isRefused = false
-    await page.keyboard.press('ControlOrMeta+Enter')
-    await expectRemoved(page, email)
+    const heir = await newMember()
+    await page.getByTestId('work-give').click()
+    await page.getByRole('textbox', { name: 'Find the new owner', exact: true }).fill(heir.email)
+    await page.getByTestId(`heir-${heir.email}`).click()
+    await expect(page.getByTestId('work-of-notestub')).toContainText('Keys handed over1')
+    await confirmButton(page).click()
+    await expectRemoved(page, account.email)
 })
 
 test('after a lost answer, the dialog tells if the person is still a member', async ({
