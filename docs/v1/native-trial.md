@@ -960,13 +960,32 @@ Not run: "New group" with the corrected kit, and iOS.
 1. The app gave the focus to the hidden input only when the page had its editor. That was 1.6 s after the press in this run.
 2. Before that, no view had the focus. At the first letter key, Android leaves touch mode and gives the focus to the first view in the tree that can take it (`ViewRootImpl.java:7311` and `:7328`, `View.java:15338`, `ViewGroup.java:3385`). That was the field "Above", and it got the key.
 
-The correction has unit tests only. The hidden input is now wanted from the press itself, before the editor opens, and until the editor is ready or the edit ends. A second view, `FocusGuard`, is in the tree before all other views while the screen has a text that the user can edit. A hardware key can come before JS knows of the press. Android then gives the focus to this view, and the key is dropped. Keys in this time are lost.
+**The fourth turn, the same day, 08:46 to 09:14.** Each run had a new start of the app, then the press and 20 letters with a hardware keyboard:
 
-What stays open:
+| Code | Case | Result |
+|---|---|---|
+| `59e3f23f4` | a field above the text | bad, 5 of 5: the field got 5 to 7 letters |
+| `59e3f23f4` | the same, and JS is busy for 3 s from before the press | bad, 3 of 3: the field got 19 or 20 letters |
+| `59e3f23f4` | a field below the text | good, 2 of 2 |
+| `726153555` | Tab, no edit open | bad, 2 of 2: Tab stops on the guard, which the user does not see |
+| a trial form near the last one | a field above, and the same with JS busy | no letter in the field, 1 of 1 each. These runs do not count: an old script was still there, and the code changed after them |
+| the same trial form | 8 times Tab, no edit open | no stop on the guard, 1 of 1 |
 
-- When another input already has the focus at the press, it gets the keys until JS handles the press. React Native has no property that makes a view take the focus at the touch itself (`ReactViewGroup.kt:283`).
+TalkBack did not start in time in this turn, so it has no result.
+
+**The correction.** The last form has unit tests only.
+
+- The hidden input is the first view in the tree that can take the focus. It is wanted from the press itself and until the page has the focus or the edit ends.
+- A hardware key can come before JS knows of the press. A second view after the hidden input, `FocusGuard`, then takes the focus, and the key is lost. It is there only while the page in front has a text that the user can edit, and not in an edit.
+- When the guard gets the focus with no press, the user moves with Tab. React then puts a new guard in its place, and Android gives the focus to the first view that can take it. A new guard does not take the focus by itself, from the source of Android (`View.java:25849` and `:14185`), so each key gives one change and no loop.
+- A screen reader does not get the guard (`importantForAccessibility`). An arrow key does not find it, because it is larger than the screen and so on no side of another view. Shift+Tab on the first view comes to the guard and goes back to the first view, so it does not go round to the last one. Each of these is from the source, and owed on a device.
+- When a page does not answer in 3 s, or the editor does not load, the hidden input goes away and the user gets a message.
+- iOS has no hidden input. There, a press on a text now takes the focus from another input, so its keys are lost and do not go into that input. The keyboard closes and opens again. Owed on iOS.
+
+**Known limits:**
+
+- A field that already has the focus keeps the keys until JS handles the press. It is where the user typed before. Android can also have given the focus to that field, for example after Enter opened the page. Enter in that moment can submit the field.
 - A native `Modal` is another window, and it has no guard.
-- The guard is one more stop for Tab on such a screen, and the user does not see it.
 
 **The arrow keys.** On Android, a web view gives an arrow key that its page does not use to the next view on that side. So the page now stops each arrow key with no modifier that has no place to go: at the start, at the end, at a selected image or line there, and on the other side in a text from right to left. A script pressed each arrow key at each place of small documents in Chromium on a Mac: 107 of 1608 presses had no use and were not stopped before the change, and 0 of 1756 after it. In a text from right to left, 4 presses beside a line or in a table are stopped although Chromium would move the caret. The end of the text and right to left did not run on a device.
 
