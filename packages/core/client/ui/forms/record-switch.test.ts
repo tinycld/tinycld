@@ -123,3 +123,17 @@ it('a value that another person takes away goes from the input too', async () =>
         written: { color: 'blue' },
     })
 })
+
+it('a new value that the user takes away before the answer of its save is a change', async () => {
+    const page = open({ ...first, record: { ...first.record, fields: {} } })
+    const set = (value: unknown) =>
+        act(() => page.now().form.setValue('color', value, { shouldDirty: true }))
+    set('blue')
+    const sent = await page.save()
+    if (!sent) throw new Error('nothing was sent')
+    set(null)
+    const cleared = { ...NOTHING, fields: { color: null }, written: { color: null } }
+    expect(await page.save()).toEqual(cleared)
+    act(() => page.now().markSaved(sent.written))
+    expect(await page.save()).toEqual(cleared)
+})
