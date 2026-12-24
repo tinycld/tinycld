@@ -148,7 +148,7 @@ describe('files on the editor', () => {
         const view = liveEditor()?.view
         if (!view) throw new Error('no editor')
         // This page has no layout
-        vi.spyOn(view, 'posAtCoords').mockReturnValue({ pos: 1, inside: 0 })
+        vi.spyOn(view, 'posAtCoords').mockReturnValue({ pos: 1, inside: 0, affinity: 1 })
         const { dom } = view
         /** True when the browser does nothing more with it. */
         function give(type: 'drop' | 'paste', given: Given) {

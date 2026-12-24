@@ -357,7 +357,7 @@ describe('files of the user', () => {
     function give(type: 'drop' | 'paste', given: Given) {
         const { view } = editorNow()
         // This page has no layout
-        vi.spyOn(view, 'posAtCoords').mockReturnValue({ pos: 1, inside: 0 })
+        vi.spyOn(view, 'posAtCoords').mockReturnValue({ pos: 1, inside: 0, affinity: 1 })
         const event = eventWith(type, given)
         view.dom.dispatchEvent(event)
         return event.defaultPrevented
