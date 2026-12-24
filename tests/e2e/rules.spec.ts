@@ -5,6 +5,7 @@ import { deleteUser, disableUser, newMemberOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
 import { holdWrites, watchSaves } from './held-writes'
 import {
+    findMember,
     helpTopicLink,
     layoutSizeOf,
     login,
@@ -311,8 +312,7 @@ test.describe('Rules', () => {
 
         await login(page, { startAt: server.url })
         await openMembers(page)
-        await page.getByRole('textbox', { name: 'Search members', exact: true }).fill(author.email)
-        await page.getByTestId(`member-row-${author.email}`).click()
+        await (await findMember(page, author.email)).click()
         const drawer = page.getByRole('dialog', { name: 'New User', exact: true })
         await expect(drawer).toContainText(author.email)
         await page.getByTestId('role-option-member').click()

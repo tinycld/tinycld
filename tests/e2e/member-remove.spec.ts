@@ -5,8 +5,11 @@ import { askForProof } from './ask-for-proof'
 import { changeRole } from './harness/accounts'
 import { expect, test } from './harness/test'
 import {
+    findMember,
     login,
     loginAs,
+    memberRow,
+    memberSearch,
     navigateToPackage,
     openMembers,
     openSettingsItem,
@@ -20,26 +23,26 @@ import { addNote, addNotes, notesOf, ONLY_KEY } from './note-stub'
 const NAME = 'New User'
 const ONE_USER = '**/api/auth/admin/users/*'
 
-const row = (page: Page, email: string) => page.getByTestId(`member-row-${email}`)
 const drawer = (page: Page) => page.getByRole('dialog', { name: NAME, exact: true })
 const question = (page: Page) => page.getByTestId('member-remove-dialog')
 const confirmButton = (page: Page) => page.getByTestId('member-remove-confirm')
 const nameField = (page: Page) => page.getByTestId('member-remove-name')
 const preview = (page: Page) => page.getByTestId('member-remove-preview')
-const search = (page: Page) => page.getByRole('textbox', { name: 'Search members', exact: true })
 
 async function openRemoval(page: Page, email: string) {
     await openMembers(page)
-    await search(page).fill(email)
-    await row(page, email).click()
+    await (await findMember(page, email)).click()
     await expect(drawer(page)).toContainText(email)
     await page.getByTestId('member-remove').click()
     await expect(question(page)).toBeVisible()
 }
 
+/** After `openRemoval`, whose search is still on: with no search, the row could also be out of the window of the list. */
 async function expectRemoved(page: Page, email: string) {
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(row(page, email)).toHaveCount(0)
+    await expect(memberSearch(page)).toHaveValue(email)
+    await expect(memberRow(page, email)).toHaveCount(0)
+    await expect(page.getByText('No member found', { exact: true })).toBeVisible()
     await expect(page.getByTestId('members-list')).toBeFocused()
 }
 
@@ -90,10 +93,9 @@ for (const { layout, viewport } of [
         await context.close()
 
         // The address is free again
-        await search(page).fill('')
+        await memberSearch(page).fill('')
         await sendInvite(page, { name: NAME, email: account.email, password: '' })
-        await search(page).fill(account.email)
-        await expect(row(page, account.email)).toContainText('Invited')
+        await expect(await findMember(page, account.email)).toContainText('Invited')
     })
 
     test(`the work goes to a person that the owner chooses, ${layout}`, async ({
@@ -252,7 +254,7 @@ test('a dialog that closes with no removal gives the focus back', async ({ page,
     await question(page).getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(page.getByTestId('member-remove')).toBeFocused()
     await page.keyboard.press('Escape')
-    await expect(row(page, email)).toBeFocused()
+    await expect(memberRow(page, email)).toBeFocused()
 })
 
 test('a package that refuses tells why, and the member stays until the work has a new owner', async ({

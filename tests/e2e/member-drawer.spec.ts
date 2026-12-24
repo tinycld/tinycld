@@ -20,8 +20,10 @@ import { watchSaves } from './held-writes'
 import {
     appShell,
     expectSignedInAs,
+    findMember,
     login,
     loginAs,
+    memberRow,
     openMembers,
     openSettings,
     openSettingsItem,
@@ -37,7 +39,6 @@ type Account = Pick<NewMember, 'email' | 'password'>
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
-const row = (page: Page, email: string) => page.getByTestId(`member-row-${email}`)
 const role = (page: Page, name: string) => page.getByTestId(`role-option-${name}`)
 const membersLink = (page: Page) => settingsLink(page, 'Members')
 const mfaStatus = (page: Page) => page.getByTestId('member-mfa-status')
@@ -49,8 +50,7 @@ const toast = (page: Page) => page.getByTestId('toast-card')
 async function openMember(page: Page, email: string, name = 'New User') {
     // The drawer of another person can have the same name, and it stays while it slides out
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await page.getByRole('textbox', { name: 'Search members', exact: true }).fill(email)
-    await row(page, email).click()
+    await (await findMember(page, email)).click()
     const drawer = dialog(page, name)
     await expect(drawer).toContainText(email)
     return drawer
@@ -101,8 +101,8 @@ for (const { layout, viewport } of [
         // The role moves the person to another place in the list
         await drawer.getByRole('button', { name: 'Close', exact: true }).click()
         await expect(drawer).toHaveCount(0)
-        await expect(row(page, account.email)).toContainText('Guest')
-        await expect(row(page, account.email)).toBeFocused()
+        await expect(memberRow(page, account.email)).toContainText('Guest')
+        await expect(memberRow(page, account.email)).toBeFocused()
         await member.close()
     })
 

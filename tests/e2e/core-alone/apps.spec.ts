@@ -1,7 +1,15 @@
 // The screens that list the apps, in an app with no package: Settings → Apps and the drawer of a member.
 // `use-hidden-apps.test.ts` has the change of an app, for the owner and for a member.
 import { expect, test } from '../harness/test'
-import { login, loginAs, openMembers, openSettings, openSettingsItem, PHONE } from '../helpers'
+import {
+    findMember,
+    login,
+    loginAs,
+    openMembers,
+    openSettings,
+    openSettingsItem,
+    PHONE,
+} from '../helpers'
 
 const START = { startAt: '/a/settings/apps' }
 
@@ -9,8 +17,7 @@ test('the drawer of a member says that no app is installed', async ({ page, newM
     const { email } = await newMember()
     await login(page)
     await openMembers(page)
-    await page.getByRole('textbox', { name: 'Search members', exact: true }).fill(email)
-    await page.getByTestId(`member-row-${email}`).click()
+    await (await findMember(page, email)).click()
     const drawer = page.getByRole('dialog', { name: 'New User', exact: true })
     await expect(drawer).toContainText(email)
     await expect(drawer).toContainText('No apps are installed.')
