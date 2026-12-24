@@ -96,12 +96,13 @@ export function autoFocusDataSet({
 /**
  * Focus `initial` if given, else — unless the focus is already inside — the
  * input that asked for focus (`autoFocusDataSet`), else the container's first
- * focusable, else the container itself. Web only.
+ * focusable, else the container itself. The last three also when `initial`
+ * takes no focus, as a disabled button. Web only.
  */
 export function moveFocusIn(container: HTMLElement, initial?: { focus: () => void } | null) {
     if (Platform.OS !== 'web') return
-    if (initial) initial.focus()
-    else if (!container.contains(document.activeElement)) {
+    initial?.focus()
+    if (!container.contains(document.activeElement)) {
         const asked = container.querySelector<HTMLElement>(AUTOFOCUS_SELECTOR)
         const target = asked ?? focusables(container)[0]
         if (target) target.focus()
@@ -157,6 +158,10 @@ export function useLayerFocus({
     containerRef.current = container
     const leavesFocusRef = useRef(leavesFocus)
     leavesFocusRef.current = leavesFocus
+    const moveInRef = useRef(() => {})
+    moveInRef.current = () => {
+        if (container) moveFocusIn(container, initialFocusRef?.current)
+    }
 
     // On web, `restoreOnClose` does it. In development, StrictMode runs the
     // cleanup of a layer that opens, and the effect again at once: the layer is
@@ -194,6 +199,7 @@ export function useLayerFocus({
             opener,
             below,
             onRestoreFocusRef,
+            moveInRef,
             holdsFocus: !leavesFocusRef.current,
             isClosed: false,
             isAnswered: false,
@@ -257,6 +263,8 @@ interface Layer {
      */
     below: Layer | undefined
     onRestoreFocusRef: RefObject<(() => void) | undefined>
+    /** Gives the focus to the element that takes it when the layer opens. */
+    moveInRef: RefObject<() => void>
     /** False for a tooltip. */
     holdsFocus: boolean
     isClosed: boolean
@@ -331,8 +339,10 @@ export const isInSameLayer = (one: HTMLElement, other: HTMLElement): boolean =>
 export function isUncovered(element: HTMLElement): boolean {
     const layer = openLayerAround(element)
     if (layer === undefined) return !hasOpenLayer()
-    return layer === open.findLast(({ holdsFocus }) => holdsFocus)
+    return layer === topLayer()
 }
+
+const topLayer = () => open.findLast(({ holdsFocus }) => holdsFocus)
 
 /** On web, Reanimated plays an exit on a copy that has the real children, and they go away with it. */
 function isInExitCopy(element: HTMLElement): boolean {
@@ -430,9 +440,17 @@ function restoreOnClose(layer: Layer, container: HTMLElement | null) {
         if (outermost && askOwner(outermost)) return
         // On `body`, nothing had the focus before the layer
         const before = opener === document.body ? null : opener
-        if (pageFocus?.takes(before)) return
-        if (before && canTakeFocus(before)) before.focus()
+        if (pageFocus?.takes(before) || before === null) return
+        if (canTakeFocus(before)) before.focus()
+        else focusTopLayer()
     })
+}
+
+/** For a layer that closed above it, and whose opener is gone. */
+function focusTopLayer() {
+    const top = topLayer()
+    // StrictMode closes a layer as it opens: that one has the focus already
+    if (top && !top.containerRef.current?.contains(document.activeElement)) top.moveInRef.current()
 }
 
 /** Calls the `onRestoreFocus` of the layer one time. False when it has none. */

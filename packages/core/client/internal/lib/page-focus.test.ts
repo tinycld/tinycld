@@ -23,6 +23,11 @@ const focused = () => document.activeElement
 const byId = (id: string) => document.getElementById(id) as HTMLElement
 const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
 const heading = (text = 'Title') => h(PageHeading, { key: text }, text)
+/** The text of the body or of the region can be the one of the heading, so the text of the focused element proves nothing. */
+const headingOf = (text: string) =>
+    [...document.querySelectorAll('[role="heading"]')].find(
+        ({ textContent }) => textContent === text
+    )
 const link = (id: string) => h('a', { key: id, id, href: `/${id}` }, id)
 const setRegion = (node: HTMLElement | null) => setPageRegion(node as unknown as HostInstance)
 
@@ -117,7 +122,7 @@ it('goes from the region to a heading that comes later', () => {
     goTo('/b', app)
     expect(focused()).toBe(byId('region'))
     app.draw(heading('Late'))
-    expect(focused()?.textContent).toBe('Late')
+    expect(focused()).toBe(headingOf('Late'))
     // Without it, a press on a plain text of the page would put the focus on the region
     expect(byId('region').hasAttribute('tabindex')).toBe(false)
 })
@@ -140,7 +145,7 @@ it('goes on from a link that stays when it opens another main heading', () => {
     byId('side').focus()
     byId('side').click()
     goTo('/b', app, link('side'), heading('Two'))
-    expect(focused()?.textContent).toBe('Two')
+    expect(focused()).toBe(headingOf('Two'))
 })
 
 it('stays on a link that stays when the main heading stays too', () => {
@@ -158,7 +163,7 @@ it('goes on from a row with no role, which runs its press with no click', () => 
     byId('row').focus()
     pressKey('Enter')
     goTo('/b', app, row(), heading('Two'))
-    expect(focused()?.textContent).toBe('Two')
+    expect(focused()).toBe(headingOf('Two'))
 
     expectBack()
     goTo('/a', app, row(), heading('One'))
@@ -193,14 +198,14 @@ it('goes to the heading that takes the place of what the user pressed', () => {
     byId('agree').focus()
     byId('agree').click()
     app.draw(heading('Opened'))
-    expect(focused()?.textContent).toBe('Opened')
+    expect(focused()).toBe(headingOf('Opened'))
 
     const form = () => h('input', { key: 'password', id: 'password' })
     app.draw(form())
     byId('password').focus()
     pressKey('Enter')
     app.draw(heading('Signed in'))
-    expect(focused()?.textContent).toBe('Signed in')
+    expect(focused()).toBe(headingOf('Signed in'))
 })
 
 for (const [name, field] of [
@@ -235,7 +240,7 @@ for (const [name, content, act] of [
         close(heading('Two'), opener())
         await nextFrame()
         await nextFrame()
-        expect(focused()?.textContent).toBe('Two')
+        expect(focused()).toBe(headingOf('Two'))
     })
 }
 
@@ -250,7 +255,7 @@ it('takes the focus from the opener when the page of the row comes after the lay
     await nextFrame()
     expect(focused()).toBe(byId('opener'))
     goTo('/b', app, heading('Two'), opener())
-    expect(focused()?.textContent).toBe('Two')
+    expect(focused()).toBe(headingOf('Two'))
 })
 
 it('leaves the opener its focus when the row of a layer changes only the detail', async () => {
@@ -322,7 +327,7 @@ it('gives a way back the pressed link only while it is there', () => {
     goTo('/b', app, heading('B'))
     expectBack()
     goTo('/a', app, heading('A'), link('one'))
-    expect(focused()?.textContent).toBe('A')
+    expect(focused()).toBe(headingOf('A'))
 })
 
 // The copy of a surface that plays its exit, and its backdrop
@@ -333,7 +338,7 @@ it('gives a way back no element that is inert', () => {
     expectBack()
     const copy = h('div', { key: 'copy', inert: true }, link('one'))
     goTo('/a', app, heading('A'), copy)
-    expect(focused()?.textContent).toBe('A')
+    expect(focused()).toBe(headingOf('A'))
 })
 
 it('does not take a move forward for a way back', () => {
@@ -344,7 +349,7 @@ it('does not take a move forward for a way back', () => {
     history.replaceState(null, '', '/caf%C3%A9')
     window.dispatchEvent(new PopStateEvent('popstate'))
     goTo('/a', app, heading('A'), link('one'))
-    expect(focused()?.textContent).toBe('A')
+    expect(focused()).toBe(headingOf('A'))
 
     byId('one').click()
     goTo('/b', app, heading('B'))
@@ -352,7 +357,7 @@ it('does not take a move forward for a way back', () => {
     expectBack()
     forgetBack()
     goTo('/a', app, heading('A'), link('one'))
-    expect(focused()?.textContent).toBe('A')
+    expect(focused()).toBe(headingOf('A'))
 })
 
 it('gives another user no pressed link', () => {
@@ -362,7 +367,7 @@ it('gives another user no pressed link', () => {
     keepPressesOf('another')
     expectBack()
     goTo('/a', app, heading('A'), link('one'))
-    expect(focused()?.textContent).toBe('A')
+    expect(focused()).toBe(headingOf('A'))
 })
 
 it('waits for the end of a layer, and then moves the focus one time', async () => {
@@ -374,14 +379,15 @@ it('waits for the end of a layer, and then moves the focus one time', async () =
     pageChanged()
     expect(focused()).toBe(byId('row'))
 
-    const moves: (string | null)[] = []
-    const note = ({ target }: Event) => moves.push((target as Element).textContent)
+    const moves: (EventTarget | null)[] = []
+    const note = ({ target }: Event) => moves.push(target)
     document.addEventListener('focusin', note)
     close(heading('B'))
     await nextFrame()
     await nextFrame()
     document.removeEventListener('focusin', note)
-    expect(moves).toEqual(['B'])
+    expect(moves).toHaveLength(1)
+    expect(moves[0]).toBe(headingOf('B'))
 })
 
 it('gives the opener its focus when no page changed', async () => {
@@ -397,8 +403,6 @@ describe('a layer that closes, and its opener', () => {
     const opener = (props: object = {}) =>
         h('button', { key: 'opener', id: 'opener', ...props }, 'Opener')
     const wrapped = (props: object) => h('div', { key: 'wrap', ...props }, opener())
-    /** The text of the body can be the one of the heading, so the text proves nothing. */
-    const mainHeading = () => document.querySelector('h1, [role="heading"]')
 
     /** The page with an opener that has the focus. */
     function showOpener(...above: ReactNode[]) {
@@ -428,7 +432,7 @@ describe('a layer that closes, and its opener', () => {
             app.openLayer()(heading('A'), ...left)
             await nextFrame()
             await nextFrame()
-            expect(focused()).toBe(mainHeading())
+            expect(focused()).toBe(headingOf('A'))
         })
     }
 
@@ -461,7 +465,7 @@ describe('a layer that closes, and its opener', () => {
             close(heading('A'))
             await nextFrame()
             await nextFrame()
-            expect(focused()).toBe(mainHeading())
+            expect(focused()).toBe(headingOf('A'))
         })
     }
 
@@ -472,7 +476,7 @@ describe('a layer that closes, and its opener', () => {
         await nextFrame()
         expect(focused()).toBe(byId('region'))
         app.draw(heading('Late'))
-        expect(focused()?.textContent).toBe('Late')
+        expect(focused()).toBe(headingOf('Late'))
     })
 
     it('leaves the focus to the owner of the layer', async () => {
@@ -489,7 +493,7 @@ describe('a layer that closes, and its opener', () => {
         close(heading('A'), h(ContentHeading, { key: 'sent' }, 'Sent'))
         await nextFrame()
         await nextFrame()
-        expect(focused()?.textContent).toBe('Sent')
+        expect(focused()).toBe(headingOf('Sent'))
     })
 
     it('moves no focus while a page is on its way, and then only when it does not come', async () => {
@@ -504,6 +508,6 @@ describe('a layer that closes, and its opener', () => {
         spy.mockReturnValue(null)
         ending.resolve(false)
         await nextFrame()
-        expect(focused()).toBe(mainHeading())
+        expect(focused()).toBe(headingOf('A'))
     })
 })

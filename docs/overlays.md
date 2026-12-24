@@ -163,8 +163,11 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   the page gets the focus: the main heading, or else the main region. A page with
   neither (a public page with no frame) leaves it on `body`, and so does a surface
   that opened while nothing had the focus. New content (`ContentHeading`) comes
-  before the start. Above another open surface nothing gets the focus, so give
-  such a surface an `onRestoreFocus` when its opener can go away.
+  before the start. Above another open surface, that surface gets the focus, on
+  the element that takes it when the surface opens.
+  Limit: the engine looks at the opener only at the close. When the opener goes
+  away later, for example after a slow delete, the focus falls to `body`. So close
+  the surface after the change, or give it an `onRestoreFocus`.
 - **Focus on native.** A surface that opens takes the focus from the field that
   has it, so that no key goes to a hidden field. The keyboard closes, or it stays
   for a field with `autoFocus` in the surface. When the surface closes, the
