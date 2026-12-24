@@ -30,6 +30,17 @@ it('has its policy, its base and its script before the fragment, which can swall
     expect(page).toContain('src="https://app.test/html-surface.js"')
 })
 
+it.each([
+    '<meta http-equiv="refresh" content="0;url=https://x.test">',
+    '<LINK rel=preconnect href=//x.test>',
+    '<iframe srcdoc="<p>x</p>">',
+    '<template shadowrootmode="closed">',
+])('takes the function from %s', tag => {
+    const page = pageOf(`<p>x</p>${tag}`)
+    expect(page).not.toContain(tag)
+    expect(page).toContain('<p>x</p><wbr ')
+})
+
 it('permits images of the server, and no connection and no form', () => {
     const page = pageOf('')
     for (const part of [

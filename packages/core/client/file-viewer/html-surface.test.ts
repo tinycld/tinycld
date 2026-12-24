@@ -59,11 +59,18 @@ it('takes no message with a wrong shape, and limits the height', () => {
     const { frame, send } = show()
     send(height(420))
     const wrong = [null, 'height', 900, [], {}, { type: 'height', height: 900 }]
-    const wrongHeights = [Number.NaN, Number.POSITIVE_INFINITY, -1, 0, '900', null, undefined]
+    const wrongHeights = [Number.NaN, Number.POSITIVE_INFINITY, -1, '900', null, undefined]
     for (const message of [...wrong, ...wrongHeights.map(height)]) send(message)
     expect(frame.style.height).toBe('420px')
     send(height(1e12))
     expect(frame.style.height).toBe('100000px')
+})
+
+it('does not keep the height of the last document for an empty one', () => {
+    const { frame, send } = show()
+    send(height(420))
+    send(height(0))
+    expect(frame.style.height).toBe('0px')
 })
 
 it.each(['https://x.test/a', 'HTTP://x.test', 'mailto:a@x.test'])('opens %s outside', href => {
@@ -100,7 +107,7 @@ it('says that images are missing, until another document comes', () => {
     const { container, send, rerender } = show()
     expect(container.textContent).toBe('')
     send({ source: SURFACE, type: 'images-blocked' })
-    expect(container.textContent).toBe('Images from other sites are not shown.')
+    expect(container.textContent).toBe('Some images are not shown.')
     rerender(h(HtmlSurface, { html: '<p>y</p>', css: '', ariaLabel: 'b' }))
     expect(container.textContent).toBe('')
 })

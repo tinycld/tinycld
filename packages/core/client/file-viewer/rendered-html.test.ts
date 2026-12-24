@@ -225,6 +225,17 @@ describe('useRenderedHtml', () => {
         expect(result.current.isLoading).toBe(false)
     })
 
+    it('gives the error of an address function that throws', async () => {
+        const broken = () => {
+            throw new Error('the file has no record')
+        }
+        const entry = entryOf({ renderedHtml: { [STUB]: broken } })
+        const { result, asked } = await show([page], [entry])
+        await waitFor(() => expect(result.current.error?.message).toBe('the file has no record'))
+        expect(result.current.isLoading).toBe(false)
+        expect(asked).toEqual([])
+    })
+
     it('waits for a source', async () => {
         const { result, rerender, asked } = await show([page])
         await waitFor(() => expect(asked).toHaveLength(1))

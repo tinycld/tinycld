@@ -1,6 +1,8 @@
 // The drop targets of the page. One set of listeners on the window decides for all of them, and not one set on each
 // element: React runs its handlers on the document, so only the window knows if an inner part already took the drag.
 // While there is a target, a drag of files that nobody takes is refused: a browser opens it in the place of the app.
+// One gap stays: over a part that stops the events, only the second `dragover` shows that nobody takes the drag, so a drop
+// between the first and the second one can still open the file.
 
 export interface DroppedFiles {
     /** With no folder: a browser gives a `File` for a folder too, and nothing can read it. */

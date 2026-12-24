@@ -44,7 +44,56 @@ test('the frame has the height of the document, which can also become shorter', 
     expect(await documentOf(page).locator('html').evaluate(isWide)).toBe(false)
     await show(page, '<div class="short">Short</div>', '.short { height: 200px }')
     await expect(frameOf(page)).toHaveCSS('height', '200px')
+    await show(page, '')
+    await expect(frameOf(page)).toHaveCSS('height', '0px')
 })
+
+test('the frame shows a part that has its own place', async ({ page }) => {
+    await openPage(page)
+    const css = '.low { position: absolute; top: 700px; left: 0; height: 100px }'
+    await show(page, '<p>Text</p><div class="low">Low</div>', css)
+    await expect(frameOf(page)).toHaveCSS('height', '800px')
+    // Not in a second place that scrolls
+    const surface = documentOf(page).locator('#surface')
+    expect(await surface.evaluate(node => node.scrollHeight - node.clientHeight)).toBe(0)
+    await show(page, '<div class="short">Short</div>', '.short { height: 200px }')
+    await expect(frameOf(page)).toHaveCSS('height', '200px')
+})
+
+const LOOPS = [
+    { name: 'grows a little', css: '.loop { height: calc(100vh + 1px) }' },
+    { name: 'doubles', css: '.loop { height: 200vh }' },
+    {
+        name: 'changes between two heights',
+        css: '.loop { height: 700px } @media (min-height: 500px) { .loop { height: 300px } }',
+    },
+]
+for (const { name, css } of LOOPS) {
+    test(`the frame stops when a document that follows its height ${name}`, async ({ page }) => {
+        await openPage(page)
+        await show(page, '<div class="loop">Loop</div>', css)
+        await expect(documentOf(page).getByText('Loop')).toBeVisible()
+        const heights = await frameOf(page).evaluate(async frame => {
+            const seen: number[] = []
+            const observer = new MutationObserver(() => seen.push(frame.clientHeight))
+            observer.observe(frame, { attributes: true, attributeFilter: ['style'] })
+            // Until the frame is at rest
+            let count = -1
+            while (count < seen.length) {
+                count = seen.length
+                await new Promise(resolve => setTimeout(resolve, 1000))
+                if (seen.length > 50) break
+            }
+            observer.disconnect()
+            return [...seen, frame.clientHeight]
+        })
+        expect(heights.length).toBeLessThan(10)
+        expect(heights.at(-1)).toBeLessThan(10_000)
+        // A new document starts again
+        await show(page, '<div class="short">Short</div>', '.short { height: 200px }')
+        await expect(frameOf(page)).toHaveCSS('height', '200px')
+    })
+}
 
 test('a link opens in a new tab, and one to a place in the document scrolls to it', async ({
     page,
@@ -73,25 +122,46 @@ test('a link opens in a new tab, and one to a place in the document scrolls to i
     await expect(inside.getByText('Text')).toBeAttached()
 })
 
-const HOSTILE: { name: string; html?: string; css?: string; press?: string }[] = [
+// A link that the script of core cannot see, or whose address it cannot read
+const RECT = '<rect width="200" height="30" />'
+// With no closed tree it is a link as each other one, so it has an address that the app does not open
+const HIDDEN_LINK = '<a href="about:blank#hostile" target="_self" style="display: block">Link</a>'
+
+/** The step presses the element with `data-press`, by its place: a selector does not see into a closed tree. */
+const HOSTILE: { name: string; html?: string; css?: string }[] = [
     { name: 'a script', html: '<script>window.isHostile = true</script>' },
     { name: 'a script file of our server', html: '<script src="/hostile.js"></script>' },
     { name: 'a script file of another server', html: `<script src="${OUTSIDE}/a.js"></script>` },
     { name: 'an event handler', html: '<img src="data:," onerror="window.isHostile = true">' },
     {
         name: 'an event handler of a button',
-        html: '<button onclick="window.isHostile = true">Press</button>',
-        press: 'Press',
+        html: '<button data-press onclick="window.isHostile = true">Press</button>',
+    },
+    {
+        name: 'a link in a closed tree',
+        html: `<div data-press><template shadowrootmode="closed">${HIDDEN_LINK}</template></div>`,
+    },
+    {
+        name: 'a link with an address that comes later',
+        html: `<svg data-press width="200" height="30"><a target="_self">${RECT}
+            <animate attributeName="href" values="/hostile;/hostile" dur="1s" repeatCount="indefinite" />
+        </a></svg>`,
+    },
+    {
+        name: 'a copy of a link',
+        html: `<svg width="0" height="0"><defs>
+            <a id="copied" href="/hostile" target="_self">${RECT}</a>
+        </defs></svg><svg data-press width="200" height="30"><use href="#copied" /></svg>`,
     },
     { name: 'a base', html: `<base href="${OUTSIDE}/"><img src="a.png">` },
     { name: 'a refresh', html: `<meta http-equiv="refresh" content="0;url=${OUTSIDE}/">` },
     { name: 'a refresh to our server', html: '<META/http-equiv=refresh content="0;url=/hostile">' },
     {
         name: 'a form',
-        html: '<form action="/hostile" method="post"><button>Send</button></form>',
-        press: 'Send',
+        html: '<form action="/hostile" method="post"><button data-press>Send</button></form>',
     },
     { name: 'a frame', html: `<iframe src="/hostile"></iframe><iframe src="${OUTSIDE}"></iframe>` },
+    { name: 'a set of frames', html: `<frameset><frame src="/hostile"></frameset>` },
     { name: 'a style file', html: `<link rel="stylesheet" href="${OUTSIDE}/a.css">` },
     {
         name: 'CSS that ends its element',
@@ -115,12 +185,14 @@ test('a hostile fragment runs no script, asks no other server and stays in its p
             frame.url().startsWith('chrome-error:') && frame.parentFrame()?.url() === 'about:srcdoc'
         if (frame.url() !== 'about:srcdoc' && !isBlocked) opened.push(frame.url())
     })
-    for (const { name, html = '', css, press } of HOSTILE) {
+    for (const { name, html = '', css } of HOSTILE) {
         await test.step(name, async () => {
             await show(page, `<p style="height: 333px">Before ${name}</p>${html}`, css)
             const text = documentOf(page).getByText(`Before ${name}`, { exact: true })
             await expect(text).toBeVisible()
-            if (press) await documentOf(page).getByRole('button', { name: press }).click()
+            if (html.includes('data-press')) {
+                await documentOf(page).locator('[data-press]').click()
+            }
             // A refresh starts after the load
             const isHostile = await text.evaluate(
                 () => new Promise(resolve => setTimeout(() => resolve('isHostile' in window), 250))
@@ -152,11 +224,9 @@ test('the fragment cannot reach the app', async ({ page }) => {
     expect(reached).toEqual([false, false, false])
 })
 
-test('images of our server come, and the app tells of the ones of other servers', async ({
-    page,
-}) => {
+test('images of our server come, and the app tells that others are missing', async ({ page }) => {
     const asked = await openPage(page)
-    const sentence = page.getByText('Images from other sites are not shown.')
+    const sentence = page.getByText('Some images are not shown.')
     await page.context().route('**/own.svg', route =>
         route.fulfill({
             contentType: 'image/svg+xml',
@@ -177,6 +247,15 @@ test('images of our server come, and the app tells of the ones of other servers'
     expect(asked).toEqual([])
     await show(page, '<p>Text</p>')
     await expect(sentence).toBeHidden()
+
+    // As with a store of files that sends the browser to its own address
+    await page
+        .context()
+        .route('**/moved.png', route =>
+            route.fulfill({ status: 302, headers: { Location: `${OUTSIDE}/a.png` } })
+        )
+    await show(page, '<img alt="moved" src="/moved.png">')
+    await expect(sentence).toBeVisible()
 })
 
 test('the print has the full document with its name, and no script, and leaves nothing', async ({
@@ -243,4 +322,26 @@ test('the print has the full document with its name, and no script, and leaves n
     await expect.poll(prints).toEqual([print, print])
     await expect(page.locator('iframe')).toHaveCount(1)
     expect({ asked, warnings }).toEqual({ asked: [], warnings: [] })
+})
+
+test('an image that never answers does not stop the print', async ({ page }) => {
+    await page.clock.install()
+    await openPage(page)
+    // No answer, also not a failure
+    await page.context().route('**/never.png', () => {})
+    await show(page, '<p>Before the image</p><img src="/never.png"><p>After the image</p>')
+    await page.getByRole('button', { name: 'Print' }).click()
+    const prints = await page.evaluateHandle(() => [] as string[])
+    const print = page.locator('iframe[sandbox*="allow-modals"]')
+    await expect(print.contentFrame().getByText('After the image')).toBeAttached()
+    await print.evaluate((frame: HTMLIFrameElement, texts) => {
+        const view = frame.contentWindow
+        view?.addEventListener('beforeprint', () => {
+            texts.push(view.document.body.innerText.replace(/\s+/g, ' '))
+        })
+    }, prints)
+    await page.clock.fastForward(15_000)
+    await expect(page.getByTestId('print-status')).toHaveText('success')
+    expect(await prints.jsonValue()).toEqual(['Before the image After the image'])
+    await expect(print).toHaveCount(0)
 })

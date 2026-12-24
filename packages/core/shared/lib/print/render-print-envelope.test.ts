@@ -49,6 +49,8 @@ describe('renderPrintEnvelope', () => {
         ['<META http-equiv="refresh" content="0;url=https://x.test">', '<wbr http-equiv='],
         ['<link rel=preconnect href=//x.test>', '<wbr rel='],
         ['<meta/http-equiv=refresh>', '<wbr/http-equiv='],
+        ['<iframe srcdoc="&lt;link rel=preconnect href=//x.test>">', '<wbr srcdoc='],
+        ['<Template shadowrootmode=closed>', '<wbr shadowrootmode='],
     ])('takes the function from %s', (tag, left) => {
         expect(renderPrintEnvelope(tag, '', '')).toContain(left)
     })

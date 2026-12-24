@@ -4,7 +4,7 @@ import { log } from '@tinycld/core/client/lib/logger'
 /** True when `printHtml` works on this platform. Hide the button when it does not. */
 export const canPrintHtml: boolean = true
 
-/** A picture that does not load must not stop the print. */
+/** After it, the page prints with what it has: the load stops, and a picture that did not come is missing. */
 const LOAD_LIMIT_MS = 15_000
 
 /**
@@ -17,7 +17,8 @@ let endLast = () => {}
 
 /**
  * Opens the print dialog of the browser with `page`, which `renderPrintEnvelope` makes. It resolves when the dialog
- * closes: a browser does not tell if the user printed. A second call ends the first one.
+ * closes: a browser does not tell if the user printed. A second call ends the first one. When the browser
+ * opens no dialog, it does not tell, and the promise resolves after some minutes.
  */
 export async function printHtml(page: string): Promise<void> {
     endLast()
@@ -43,6 +44,8 @@ export async function printHtml(page: string): Promise<void> {
         if (isEnded || view === null) return
         // After the event: the browser still works with the frame while the event runs
         view.addEventListener('afterprint', () => setTimeout(end))
+        // For the language of the hyphens and the quotes
+        view.document.documentElement.lang ||= document.documentElement.lang
         restoreTitle = showTitle(view.document.title)
         view.print()
         await ended
@@ -83,17 +86,22 @@ async function contentLoaded(frame: HTMLIFrameElement, loaded: Promise<void>): P
         await loaded
         const page = frame.contentDocument
         if (page === null) return
-        // For the language of the hyphens and the quotes
-        page.documentElement.lang ||= document.documentElement.lang
         const pictures = [...page.images].map(picture => {
             picture.loading = 'eager'
             return picture.decode().catch(() => {})
         })
         await Promise.all([page.fonts.ready, ...pictures])
     }
-    await inTime(load(), LOAD_LIMIT_MS, () => new Error('The page did not load in time')).catch(
-        error => log.warn('core.print', error instanceof Error ? error.message : String(error))
-    )
+    try {
+        await inTime(load(), LOAD_LIMIT_MS, () => new Error('The page did not load in time'))
+    } catch (error) {
+        // Null when the print ended in the meantime
+        const view = frame.contentWindow
+        if (view === null) return
+        log.warn('core.print', error instanceof Error ? error.message : String(error))
+        // A browser keeps the print of a page that still loads until the end of the load, which can never come
+        view.stop()
+    }
 }
 
 /** Some browsers name the file of a PDF after the page of the app, and not after the frame. */

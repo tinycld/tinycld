@@ -2,6 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react'
 import { HtmlSurface } from '@tinycld/core/client/file-viewer/HtmlSurface.native'
 import { canPrintHtml, printHtml } from '@tinycld/core/client/lib/print/print-html.native'
+import { useServersStore } from '@tinycld/core/client/lib/servers'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { h } from '../../../../tests/element'
 
@@ -11,38 +12,45 @@ interface WebViewProps {
     style: { height: number }
     onMessage: (event: { nativeEvent: { data: string } }) => void
     onShouldStartLoadWithRequest: (request: { url: string }) => boolean
+    onContentProcessDidTerminate: () => void
+    onRenderProcessGone: () => void
 }
 
-const device = vi.hoisted(() => ({ views: [] as unknown[], openURL: vi.fn() }))
+const device = vi.hoisted(() => ({ views: [] as unknown[], openURL: vi.fn(), mounted: vi.fn() }))
 
 // Node cannot load the native modules
-vi.mock('react-native-webview', () => ({
-    WebView: (props: unknown) => {
-        device.views.push(props)
-        return null
-    },
-}))
+vi.mock('react-native-webview', async () => {
+    const { useEffect } = await import('react')
+    return {
+        WebView: (props: unknown) => {
+            device.views.push(props)
+            useEffect(() => device.mounted(), [])
+            return null
+        },
+    }
+})
 vi.mock('react-native', async () => {
     const { createElement } = await import('react')
     const part = ({ children }: { children?: React.ReactNode }) =>
         createElement('div', null, children)
     return { Linking: { openURL: device.openURL }, Platform: { OS: 'ios' }, Text: part, View: part }
 })
-vi.mock('@tinycld/core/client/lib/server-address', () => ({
-    getResolvedAddress: () => 'https://app.test',
-}))
+vi.mock('one', () => ({ One: { Storage: localStorage } }))
 
 const shown = () => device.views.at(-1) as WebViewProps
 const send = (data: string) => act(() => shown().onMessage({ nativeEvent: { data } }))
 const message = (value: object) =>
     send(JSON.stringify({ source: 'tinycld-html-surface', ...value }))
 
-// `void`: Vitest calls a function that a hook returns
-beforeEach(() => void device.openURL.mockResolvedValue(undefined))
+beforeEach(() => {
+    device.openURL.mockResolvedValue(undefined)
+    useServersStore.setState({ active: 'https://app.test' })
+})
 afterEach(() => {
     cleanup()
     device.views.length = 0
     device.openURL.mockReset()
+    device.mounted.mockReset()
 })
 
 it('takes the height, and scrolls itself only while the height is not that of the document', () => {
@@ -57,6 +65,30 @@ it('takes the height, and scrolls itself only while the height is not that of th
     message({ type: 'height', height: 1e9 })
     expect(shown().style.height).toBe(100_000)
     expect(shown().scrollEnabled).toBe(true)
+    message({ type: 'height', height: 420 })
+    expect(shown().scrollEnabled).toBe(false)
+    // The document grows with the frame, so the script stopped
+    message({ type: 'height', height: 420, isCut: true })
+    expect(shown().style.height).toBe(420)
+    expect(shown().scrollEnabled).toBe(true)
+})
+
+it('takes its script from the new server when the user changes the server', () => {
+    render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    act(() => useServersStore.setState({ active: 'https://other.test' }))
+    expect(shown().source.html).toContain('src="https://other.test/html-surface.js"')
+    expect(shown().source.html).not.toContain('app.test')
+})
+
+it('has a new web view when the system ends the process of the old one', () => {
+    render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    message({ type: 'height', height: 420 })
+    expect(device.mounted).toHaveBeenCalledTimes(1)
+    act(() => shown().onContentProcessDidTerminate())
+    expect(device.mounted).toHaveBeenCalledTimes(2)
+    act(() => shown().onRenderProcessGone())
+    expect(device.mounted).toHaveBeenCalledTimes(3)
+    expect(shown().style.height).toBe(420)
 })
 
 it('loads no address, and opens a pressed link outside', () => {

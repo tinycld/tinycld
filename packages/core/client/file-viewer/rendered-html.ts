@@ -71,6 +71,19 @@ export async function fetchRenderedHtml(
     return { html: await response.text(), etag: response.headers.get('ETag') ?? undefined }
 }
 
+/** Null when the function of the package throws. The query calls it again, and so gets the error for the screen. */
+function pathForKey(
+    address: RenderedHtmlAddress,
+    source: FilePreviewSource,
+    options: RenderOptions
+) {
+    try {
+        return address(source, options)
+    } catch {
+        return null
+    }
+}
+
 const byName = ([a]: [string, string], [b]: [string, string]) => (a < b ? -1 : 1)
 
 /**
@@ -94,7 +107,7 @@ export function useRenderedHtml(
 
     // In one order, so that two objects with the same options are one entry
     const sorted = Object.entries(options).sort(byName)
-    const path = source && renderer?.(source, Object.fromEntries(sorted))
+    const path = source && renderer && pathForKey(renderer, source, Object.fromEntries(sorted))
     const queryKey = ['core.rendered-html', db.userId, source?.fileId, sorted, path ?? null]
     const isEnabled = isReady && source !== undefined
     const query = useQuery({

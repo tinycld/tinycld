@@ -10,9 +10,14 @@ export const escapeHtml = (text: string): string =>
 export const styleText = (css: string): string => css.replace(/<\/(?=style)/gi, '<\\/')
 
 /**
- * The fragment with a `<wbr>`, which does nothing, for each `<meta>` and `<link>`. No policy stops a `<meta>` that loads
- * another page, or a `<link>` that opens a connection and so tells another server who reads the document. A policy stops
- * all else. A text cannot hold `<meta` as such: the HTML of a text has `&lt;`.
+ * The fragment with a `<wbr>`, which does nothing, for each tag that no policy stops:
+ * - A `<meta>` can load another page.
+ * - A `<link>` can open a connection, and so tell another server who reads the document. An `<iframe>` can hold one in its
+ *   `srcdoc`, where this does not see it.
+ * - A `<template>` can make a closed tree, and our script does not see a link in it. No script takes a part of a template
+ *   here, so it has no other use.
+ *
+ * A policy stops all else. A text cannot hold `<meta` as such: the HTML of a text has `&lt;`.
  */
 export const withoutPageTags = (fragment: string): string =>
-    fragment.replace(/<(?:meta|link)(?=[\s/>])/gi, '<wbr')
+    fragment.replace(/<(?:meta|link|iframe|template)(?=[\s/>])/gi, '<wbr')

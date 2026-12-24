@@ -6,13 +6,13 @@ const SCRIPT = '/html-surface.js'
 /**
  * The document is light on a light sheet, also when the app is dark: a package that knows nothing of the dark mode gives
  * dark text. CSS with a `color-scheme` of its own wins. A `height` in percent would follow the height of the frame, which
- * follows the document.
+ * follows the document. The surface is the place of the parts with an absolute place, so that the script sees them.
  */
 const BASE_CSS = `
 :root { color-scheme: light; background: Canvas; color: CanvasText }
 html, body { height: auto !important }
 body { margin: 0 }
-#surface { overflow-x: auto }
+#surface { position: relative; overflow-x: auto }
 `
 
 interface SurfaceDocument {

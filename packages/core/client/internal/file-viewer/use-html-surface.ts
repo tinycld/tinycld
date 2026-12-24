@@ -1,10 +1,7 @@
 import { surfaceDocument } from '@tinycld/core/client/internal/file-viewer/surface-document'
-import {
-    MAX_SURFACE_HEIGHT,
-    readSurfaceMessage,
-} from '@tinycld/core/client/internal/file-viewer/surface-message'
+import { readSurfaceMessage } from '@tinycld/core/client/internal/file-viewer/surface-message'
+import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
 import { log } from '@tinycld/core/client/lib/logger'
-import { getResolvedAddress } from '@tinycld/core/client/lib/server-address'
 import { useMemo, useState } from 'react'
 import { Linking } from 'react-native'
 
@@ -21,26 +18,27 @@ const START_HEIGHT = 120
 
 /** What the surface does on web and on native. The two files differ only in the frame. */
 export function useHtmlSurface({ html, css }: HtmlSurfaceProps, lang?: string) {
+    const origin = useServerAddress() ?? ''
     const page = useMemo(
-        () => surfaceDocument({ html, css, origin: getResolvedAddress() ?? '', lang }),
-        [html, css, lang]
+        () => surfaceDocument({ html, css, origin, lang }),
+        [html, css, origin, lang]
     )
-    const [height, setHeight] = useState<number | null>(null)
+    const [{ height, isCut }, setSize] = useState({ height: START_HEIGHT, isCut: true })
     const [blockedPage, setBlockedPage] = useState<string | null>(null)
 
     /** For the data of a message from the frame of this surface, and from no other one. */
     const onMessage = (data: unknown) => {
         const message = readSurfaceMessage(data)
-        if (message?.type === 'height') setHeight(message.height)
+        if (message?.type === 'height') setSize(message)
         if (message?.type === 'images-blocked') setBlockedPage(page)
         if (message?.type === 'link') openOutside(message.href)
     }
     return {
         page,
         onMessage,
-        height: height ?? START_HEIGHT,
+        height,
         /** The frame does not show the full document, so it must scroll. */
-        isCut: height === null || height === MAX_SURFACE_HEIGHT,
+        isCut,
         isMissingImages: blockedPage === page,
     }
 }

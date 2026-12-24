@@ -3,7 +3,7 @@ import {
     type HtmlSurfaceProps,
     useHtmlSurface,
 } from '@tinycld/core/client/internal/file-viewer/use-html-surface'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { WebView } from 'react-native-webview'
 
@@ -11,10 +11,14 @@ import { WebView } from 'react-native-webview'
 export function HtmlSurface(props: HtmlSurfaceProps) {
     const { page, height, isCut, isMissingImages, onMessage } = useHtmlSurface(props)
     const source = useMemo(() => ({ html: page }), [page])
+    // The system ends the process of a view to get memory back. The view is then empty, and only a new one shows a page.
+    const [boot, setBoot] = useState(0)
+    const onLost = () => setBoot(last => last + 1)
     return (
         <View className="w-full">
             <MissingImages isVisible={isMissingImages} />
             <WebView<object>
+                key={boot}
                 accessibilityLabel={props.ariaLabel}
                 source={source}
                 onMessage={({ nativeEvent }) => onMessage(parsed(nativeEvent.data))}
@@ -23,6 +27,8 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
                 // Only the document itself. A pressed link comes as a message.
                 onShouldStartLoadWithRequest={({ url }) => url === 'about:blank'}
                 onOpenWindow={openNothing}
+                onContentProcessDidTerminate={onLost}
+                onRenderProcessGone={onLost}
                 scrollEnabled={isCut}
                 style={{ width: '100%', height }}
                 automaticallyAdjustContentInsets={false}
