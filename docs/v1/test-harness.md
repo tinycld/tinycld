@@ -208,7 +208,10 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 
 **A link in `packages/` changes the base set of that directory for each command, also for `dev`.** A running `dev` finds a new link with no restart (`README.md:2169`), and its database then records the stub packages. When the links are gone, the next start on that database stops with `package_removed` (`README.md:1173`). So `scripts/e2e.mjs` and `scripts/fixture-links.mjs` have these rules:
 
-- `pnpm run e2e` makes the links before its one build and removes them at its end, also after a failure or a signal. At its start it also removes links that a stopped run left.
+- `pnpm run e2e` makes the links before the build of its `app` specs and removes them at its end, also after a failure or a signal. It then writes the type files again (`ferrobase types`). At its start it also removes links that a killed run left.
+- One run at a time holds the fixtures of an app directory: its process id is in `.ferrobase/fixtures.pid`. A second e2e run or `check` is refused, and takes over only when the first process is gone.
+- A build that did not link the fixtures itself is refused while a link is there: the build step of `check`, `scripts/native-debug.mjs`, and `scripts/prove-imports.mjs` (web and `build-native`). A `ferrobase build` or `build-native` by hand has no such guard. The release build must do the same (`CONVERSION.md`, "Open items").
+- The specs of `tests/e2e/core-alone/` are of the app with no package: the start page and the screens that list the apps. They are the Playwright project `alone`, and `pnpm run e2e` builds the app for them into `../build-alone`, before it links the fixtures. A lane with a feature in `packages/` leaves them out, with a message.
 - The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone, and it stops when a clone has the name of a fixture.
 - The command refuses to start while a `dev` server runs on the same app directory. It knows only a server that `pnpm run dev` started: that writes its process id to `.ferrobase/dev.pid`. To do both at one time, use a second lane directory for the e2e run.
 - Only the specs of core need the fixtures. A run that names only specs of features makes no link. Thus `--skip-build` needs a last build of the same kind.

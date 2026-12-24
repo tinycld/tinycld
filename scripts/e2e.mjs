@@ -1,44 +1,74 @@
-// The e2e run: one web build, then Playwright, which starts a Ferrobase test server for each worker.
+// The e2e run: for each Playwright project that has specs in the arguments, one web build, then Playwright, which starts
+// a Ferrobase test server for each worker.
 //   pnpm run e2e [files…] [--skip-build] [-- playwright args]
-// A run with specs of core links the fixture packages into packages/ before the build, and removes the links at its
-// end. So `--skip-build` needs a last build of the same kind: with the fixtures, or without them.
+// `alone` (tests/e2e/core-alone) is the app with no package. `app` is all other specs: a run with specs of core links the
+// fixture packages into packages/ before its build, and removes the links at its end. Each project has its own build, so
+// `--skip-build` needs a last build of the same kind: for `app`, with the fixtures or without them.
 import './node-version.mjs'
 import { spawn, spawnSync } from 'node:child_process'
+import { readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
-import { buildApp } from './build-warnings.mjs'
-import { linkFixtures, needsFixtures, removeFixtureLinks } from './fixture-links.mjs'
+import { buildApp, MAPS_DIR } from './build-warnings.mjs'
+import { devProblem, holdFixtures, linkedFixtures, needsFixtures } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { startProjects } from './type-files.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FERROBASE = resolve(APP_DIR, '../ferrobase/ferrobase')
+const PLAYWRIGHT = join(APP_DIR, 'node_modules/.bin/playwright')
 const SKIP_BUILD = '--skip-build'
-
-const problem = pinProblem(APP_DIR)
-if (problem) {
-    console.error(problem)
-    process.exit(1)
+const BUILDS = {
+    alone: { out: '../build-alone', maps: '../build-alone-maps' },
+    app: { out: '../build', maps: MAPS_DIR },
 }
 
 // pnpm can hand the `--` of `pnpm run e2e -- …` to the script, and after a `--` Playwright reads an option as a file
-const args = process.argv.slice(2)
-const playwrightArgs = args.filter(arg => arg !== '--' && arg !== SKIP_BUILD)
-
-// A signal must not end this process before the links are gone and the servers are stopped. A signal that reaches only
-// this process goes on to Playwright, which takes the second SIGINT of one Ctrl-C as the same one.
-let playwright
-let isStopped = false
-for (const signal of ['SIGINT', 'SIGTERM']) {
-    process.on(signal, () => {
-        isStopped = true
-        playwright?.kill(signal)
-    })
+export function playwrightArguments(args) {
+    return args.filter(arg => arg !== '--' && arg !== SKIP_BUILD)
 }
 
-/** Writes the type files of the linked fixtures: the build refuses old ones. */
+/** The count in the output of `playwright test --list`. A list that failed gives none: it must not skip a project. */
+export function testCountOf({ status, stdout }) {
+    const count = status === 0 ? /^Total: (\d+) tests? in /m.exec(stdout)?.[1] : undefined
+    return count === undefined ? undefined : Number(count)
+}
+
+function countTests(project, args) {
+    const listed = spawnSync(
+        PLAYWRIGHT,
+        ['test', '--list', '--pass-with-no-tests', `--project=${project}`, ...args],
+        { cwd: APP_DIR, encoding: 'utf8' }
+    )
+    const count = testCountOf(listed)
+    if (count === undefined) {
+        throw new Error(`cannot list the specs:\n${listed.stdout}${listed.stderr}`)
+    }
+    return count
+}
+
+/** The packages in packages/ that are no fixture: with one, the app is not without a package. */
+function features() {
+    const linked = new Set(linkedFixtures(APP_DIR))
+    return readdirSync(join(APP_DIR, 'packages')).filter(
+        name => name !== 'core' && !name.startsWith('.') && !linked.has(name)
+    )
+}
+
+/** The projects to run. With no spec in any, `app` runs, so that Playwright says that it found none. */
+function projectsOf(args) {
+    const found = Object.keys(BUILDS).filter(project => countTests(project, args) > 0)
+    const [feature] = features()
+    if (feature !== undefined && found.includes('alone')) {
+        console.log(`No specs of the app with no package: it has packages/${feature}.`)
+        return found.filter(project => project !== 'alone')
+    }
+    return found.length > 0 ? found : ['app']
+}
+
+/** Writes the type files of the packages that are in packages/ now: the build refuses old ones. */
 function writeTypes() {
     startProjects(APP_DIR)
     const { status } = spawnSync(FERROBASE, ['types', '--app', '.'], {
@@ -48,21 +78,29 @@ function writeTypes() {
     return status === 0
 }
 
-async function build(hasFixtures) {
+async function build(project, hasFixtures) {
     await buildEditorPage(CORE_PAGE)
-    if (hasFixtures && !writeTypes()) return false
-    const { status, output } = buildApp(APP_DIR)
+    if (!writeTypes()) return false
+    const { status, output } = buildApp(APP_DIR, { ...BUILDS[project], hasFixtures })
     if (status === 'failed') console.error(output)
     return status !== 'failed'
 }
 
-function runPlaywright() {
+let playwright
+let isStopped = false
+
+function runPlaywright(project, args) {
+    const env = {
+        ...process.env,
+        FERROBASE_BIN: FERROBASE,
+        TINYCLD_E2E_BUILD: BUILDS[project].out,
+    }
     return new Promise(done => {
-        playwright = spawn(
-            join(APP_DIR, 'node_modules/.bin/playwright'),
-            ['test', ...playwrightArgs],
-            { cwd: APP_DIR, stdio: 'inherit', env: { ...process.env, FERROBASE_BIN: FERROBASE } }
-        )
+        playwright = spawn(PLAYWRIGHT, ['test', `--project=${project}`, ...args], {
+            cwd: APP_DIR,
+            stdio: 'inherit',
+            env,
+        })
         playwright.on('error', error => {
             console.error(`cannot run Playwright: ${error.message}`)
             done(1)
@@ -71,25 +109,59 @@ function runPlaywright() {
     })
 }
 
-async function run(hasFixtures) {
-    if (!args.includes(SKIP_BUILD) && !(await build(hasFixtures))) return 1
+async function runProject(project, { args, isBuilt, hasFixtures }) {
+    if (!isBuilt && !(await build(project, hasFixtures))) return 1
     // The build does not let a signal arrive. This does, before a long run starts.
     await setImmediate()
-    return isStopped ? 1 : runPlaywright()
+    return isStopped ? 1 : runPlaywright(project, playwrightArguments(args))
 }
 
-const hasFixtures = needsFixtures(args, APP_DIR)
-let unlink
-try {
-    // A run of features takes away the links of a stopped run, which would add the fixtures to its app
-    if (hasFixtures) unlink = await linkFixtures(APP_DIR)
-    else removeFixtureLinks(APP_DIR)
-} catch (error) {
-    console.error(error.message)
-    process.exit(1)
+async function run(args) {
+    const projects = projectsOf(playwrightArguments(args))
+    const hasFixtures = projects.includes('app') && needsFixtures(args, APP_DIR)
+    // Before the first project runs, and not after it
+    const problem = hasFixtures ? devProblem(APP_DIR) : undefined
+    if (problem) throw new Error(problem)
+
+    // It also takes away the links of a killed run, which would add the fixtures to the app of a run of features
+    const hold = holdFixtures(APP_DIR, { afterUnlink: writeTypes })
+    const isBuilt = args.includes(SKIP_BUILD)
+    let exitCode = 0
+    try {
+        // `alone` is first: it needs packages/ without the fixtures
+        for (const project of projects) {
+            if (isStopped) return 1
+            const links = project === 'app' && hasFixtures
+            if (links) hold.link()
+            const code = await runProject(project, { args, isBuilt, hasFixtures: links })
+            exitCode ||= code
+        }
+    } finally {
+        hold.release()
+    }
+    return exitCode
 }
-try {
-    process.exitCode = await run(hasFixtures)
-} finally {
-    await unlink?.()
+
+async function main() {
+    const problem = pinProblem(APP_DIR)
+    if (problem) throw new Error(problem)
+
+    // A signal must not end this process before the links are gone and the servers are stopped. A signal that reaches
+    // only this process goes on to Playwright, which takes the second SIGINT of one Ctrl-C as the same one.
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+        process.on(signal, () => {
+            isStopped = true
+            playwright?.kill(signal)
+        })
+    }
+    process.exitCode = await run(process.argv.slice(2))
+}
+
+if (import.meta.main) {
+    try {
+        await main()
+    } catch (error) {
+        console.error(error.message)
+        process.exitCode = 1
+    }
 }
