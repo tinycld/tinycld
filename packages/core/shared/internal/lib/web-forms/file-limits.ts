@@ -10,6 +10,7 @@ const DEFAULT_MAX_FILE_MB = 10
 export const fieldLimitMb = (field: { maxSizeMb?: number }, maxUploadMb: number) =>
     Math.min(field.maxSizeMb ?? DEFAULT_MAX_FILE_MB, maxUploadMb)
 
+export const EMPTY_FILE_TEXT = 'This file is empty.'
 export const wrongTypeText = (name: string) => `${name} is not an accepted type`
 export const fileTooLargeText = (name: string, limitMb: number) =>
     `${name} is larger than ${limitMb} MB`
@@ -55,6 +56,10 @@ export function fileLimitIssues(
         const limit = fieldLimitMb(field, maxUploadMb)
         for (const f of picked) {
             total += f.size
+            if (f.size === 0) {
+                issues.push({ path: [field.key], message: EMPTY_FILE_TEXT })
+                break
+            }
             if (!matchesAccept(field.accept, f.name, f.type)) {
                 issues.push({ path: [field.key], message: wrongTypeText(f.name) })
                 break

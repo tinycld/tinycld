@@ -6,5 +6,8 @@ export default defineManifest({
     version: '1.0.0',
     description: 'The second package of the specs of core',
     peerVersions: { ferrobase: '>=0.0.1 <1', core: '^1.0.0' },
-    client: { nav: { label: 'Note Stub', icon: 'notebook', order: 1000 } },
+    client: {
+        nav: { label: 'Note Stub', icon: 'notebook', order: 1000 },
+        slots: { 'core.sidebarAfterNavigation': 'sidebar/note' },
+    },
 })

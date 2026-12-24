@@ -11,7 +11,11 @@ const isCounted = (name: string) => !UNCOUNTED.has(name) && !name.startsWith('_'
 export function isSame(a: unknown, b: unknown): boolean {
     if (a === b) return true
     if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
-    if (Array.isArray(a) !== Array.isArray(b)) return false
+    if (Array.isArray(a) || Array.isArray(b)) {
+        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+        // By index: the names of the elements of a long list take much of the time of a hook
+        return a.every((value, index) => isSame(value, b[index]))
+    }
     const left = a as Values
     const right = b as Values
     const names = Object.keys(left)

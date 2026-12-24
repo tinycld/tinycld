@@ -12,6 +12,7 @@ import {
     rowsText,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import { type StepPayload, TOO_SLOW } from '@tinycld/core/server/internal/automation/runs'
+import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 const ATTEMPTS = 5
@@ -141,13 +142,11 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
     let made = 0
     let created = 0
     const tx = {
-        async get(collection: string, id: string) {
-            if (collection === 'users') {
-                if (world.isBusy) throw Object.assign(new Error('busy'), { code: 'server_busy' })
-                return { id, role: 'admin' }
-            }
-            return rules.find(rule => rule.id === id) ?? null
-        },
+        aggregate: aggregateUsers(() => {
+            if (world.isBusy) throw Object.assign(new Error('busy'), { code: 'server_busy' })
+            return rules.map(({ owner }) => ({ id: owner, role: 'admin' }))
+        }),
+        get: async (_collection: string, id: string) => rules.find(rule => rule.id === id) ?? null,
         find: async () => rules.filter(({ enabled }) => enabled),
         async create(_collection: string, values: Omit<TestRun, 'id'>) {
             created += 1

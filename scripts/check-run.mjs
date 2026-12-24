@@ -13,6 +13,54 @@ async function outcome(step) {
 }
 
 /**
+ * The steps that the CI runs in another job than `check-run`, to make that job shorter: the name of the step, and the
+ * job. `import-proof` makes the builds of its step and the native builds, with a command of its own. `unit-tests` is one
+ * job for each shard of Vitest. The job `check` of the workflow needs each job that is here.
+ */
+export const OTHER_JOBS = new Map([
+    ['vitest run', 'unit-tests'],
+    ['imports of the features', 'import-proof'],
+    ['imports of configs and specs', 'import-proof-testing'],
+])
+
+/** The steps of one job of the CI. With no job, all steps: only the CI divides them. */
+export function stepsOfJob(steps, job) {
+    if (job === undefined) return steps
+    const ofJob = steps.filter(([name]) => (OTHER_JOBS.get(name) ?? 'check-run') === job)
+    // No step would pass
+    if (ofJob.length === 0) throw new Error(`no step of \`check\` is in the CI job ${job}`)
+    return ofJob
+}
+
+/**
+ * The arguments of Vitest for `--shard <n>/<total>`. Only the job of Vitest has shards: with one, a run of all steps would
+ * pass without most of the tests.
+ */
+export function shardArgs(shard, job) {
+    if (shard === undefined) return []
+    if (job !== OTHER_JOBS.get('vitest run')) {
+        throw new Error('--shard is only for the CI job of Vitest')
+    }
+    const [, index, total] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard) ?? []
+    if (index === undefined || Number(index) > Number(total)) {
+        throw new Error(`--shard is <n>/<total>, with n from 1 to the total: ${shard}`)
+    }
+    return ['--shard', shard]
+}
+
+/**
+ * The outcome of a run of Vitest with a shard. It names the number of files, which `tests/shard-sequencer.ts` prints.
+ * Without that line, Vitest did not divide the files. The output shows also after a pass: the log of the CI is the only
+ * place with the time of each file.
+ */
+export function shardOutcome(outcome) {
+    if (outcome.status === 'failed') return outcome
+    const reason = /^shard \d+\/\d+: \d+ of \d+ test files$/m.exec(outcome.stdout)?.[0]
+    if (reason) return { ...outcome, reason, output: outcome.output ?? outcome.stdout }
+    return { status: 'failed', output: `Vitest did not name its shard.\n${outcome.stdout}` }
+}
+
+/**
  * The fixture step of `check`, while the fixtures are linked. The later `ferrobase types` and `migrate check` of
  * `check` do not see a fixture, so both run here: `types` also fails for a tracked file that it wrote again.
  */

@@ -1,9 +1,11 @@
-import { choiceA11y, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import { choiceA11y, describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useId } from 'react'
 import { type Control, type FieldValues, type Path, useWatch } from 'react-hook-form'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
 import { FieldError } from './FieldError'
+import { LiveNoteText } from './LiveNote'
 import { useController } from './use-form'
+import { useInputNote } from './use-input-note'
 
 export type RadioOption = {
     label: string
@@ -29,7 +31,8 @@ export type RadioInputProps<T extends FieldValues = Record<string, unknown>> = {
     layout?: 'list' | 'segmented'
     /**
      * The value of the option that stands for "no value": choosing it writes
-     * undefined into the form, and it is selected while the field has no value.
+     * null into the form, and it is selected while the field has no value. Not
+     * undefined: react-hook-form puts the first value back in its place.
      */
     clearValue?: string
     wrapperProps?: ViewProps
@@ -87,14 +90,24 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
         field,
         fieldState: { error },
     } = useController({ name, control })
-    // A controller falls back to the loaded value when the form value turns
-    // undefined, so a field that can be cleared is read through useWatch.
+    // A controller falls back to the loaded value when the form value is
+    // missing, so a field that can be cleared is read through useWatch.
     const watched = useWatch({ control, name })
     const value = clearValue === undefined ? field.value : (watched ?? clearValue)
+    const { note, noteId } = useInputNote({
+        name,
+        label,
+        control,
+        value,
+        kind: 'select',
+        options,
+        clearValue,
+        hideError,
+    })
     const ownErrorId = useId()
     const hasError = !!error
     const isSegmented = layout === 'segmented'
-    const choose = (choice: string) => field.onChange(choice === clearValue ? undefined : choice)
+    const choose = (choice: string) => field.onChange(choice === clearValue ? null : choice)
     const rows = options.map(option => {
         const isSelected = value === option.value
         const isDisabled = disabled || option.isDisabled === true
@@ -144,7 +157,10 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
             <View
                 accessibilityRole="radiogroup"
                 accessibilityLabel={label}
-                {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
+                {...invalidA11y(
+                    hasError,
+                    describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
+                )}
                 className={isSegmented ? 'flex-row flex-wrap gap-1.5' : ''}
             >
                 {rows}
@@ -152,6 +168,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
+            <LiveNoteText {...note} testID={`${name}-note`} className="" />
             <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )

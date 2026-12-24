@@ -1,3 +1,4 @@
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { type Control, TextInput } from '@tinycld/core/client/ui/form'
@@ -24,6 +25,7 @@ import {
     NumberText,
     optionsOf,
     PickMenu,
+    PlainNumberText,
     RemoveButton,
     RULE_INPUT_CLASS,
 } from './rule-parts'
@@ -139,17 +141,18 @@ function DateLiteral({
 function DaysText({
     days,
     onChange,
+    onBlur,
     testID,
     isVisible,
-}: { days: number; isVisible: boolean } & Omit<ValueInputProps, 'value' | 'onBlur'>) {
+}: { days: number; isVisible: boolean } & Omit<ValueInputProps, 'value'>) {
     if (!isVisible) return null
-    const write = (n: number | null) => onChange({ addDays: [{ today: [] }, Math.trunc(n ?? 0)] })
     return (
-        <NumberText
+        <PlainNumberText
             value={days}
-            onChange={write}
+            onChange={n => onChange({ addDays: [{ today: [] }, n] })}
+            onBlur={onBlur}
             label="Days from today"
-            emptyAs={0}
+            allowDecimal={false}
             testID={`${testID}-days`}
         />
     )
@@ -179,6 +182,7 @@ function DateValue({ value, onChange, onBlur, testID }: ValueInputProps) {
             <DaysText
                 days={days}
                 onChange={onChange}
+                onBlur={onBlur}
                 testID={testID}
                 isVisible={pick.mode === 'today_plus'}
             />
@@ -283,8 +287,9 @@ function SetValueInput({
     if (kind === 'number')
         return (
             <NumberText
-                value={typeof value === 'number' ? value : null}
+                value={typeof value === 'number' || typeof value === 'string' ? value : null}
                 onChange={onChange}
+                onBlur={onBlur}
                 label="Value"
                 testID={testID}
             />
@@ -331,6 +336,7 @@ function useActionOptions({ control, ruleIndex, index }: OptionsProps) {
 /** The options a set_options action leaves the target with. */
 function SetOptionsEditor(props: OptionsProps) {
     const { name, rows, remove, add, canRemove } = useActionOptions(props)
+    const finger = useFingerTarget()
     const t = `${props.ruleIndex}-${props.index}`
     const items = rows.map((row, i) => (
         <View key={row.id} className="flex-row items-end gap-2">
@@ -354,7 +360,7 @@ function SetOptionsEditor(props: OptionsProps) {
                 variant="outline"
                 size="sm"
                 onPress={add}
-                className="self-start"
+                className={`self-start ${finger}`}
                 testID={`form-action-option-add-${t}`}
             >
                 <ButtonText>Add option</ButtonText>

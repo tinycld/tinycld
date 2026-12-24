@@ -1,53 +1,9 @@
 import { chromium, expect, test } from '@playwright/test'
-import {
-    buildAndPublish,
-    fillAndSend,
-    savePublication,
-    submissionsNamed,
-    visitAnonymously,
-} from './web-forms-helpers'
+import { buildAndPublish, fillAndSend } from './web-forms-helpers'
 
 /**
- * Web forms end to end: an admin builds a form under the core "Web form" host,
- * publishes it and reads the embed code from the Publish tab; an anonymous
- * visitor fills the public page (directly, and inside an iframe on another
- * origin). Stored submissions are checked with a read-only REST call as the
- * admin. Destinations and the Submissions tab: web-forms-rules.spec.ts.
+ * The public page inside an iframe on another origin. The cases with no frame are in `tests/e2e/web-forms*.spec.ts`.
  */
-
-test('a visitor submits a published form with a file', async ({ page, browser }) => {
-    const url = await buildAndPublish(page, `Contact ${Date.now()}`)
-    const visitor = await visitAnonymously(browser, url)
-    await fillAndSend(visitor, visitor, 'Ada Lovelace')
-    await expect(visitor.getByTestId('web-form-confirmation')).toContainText('Thank you')
-    const rows = await submissionsNamed(page, 'Ada Lovelace')
-    expect(rows).toHaveLength(1)
-    expect(typeof rows[0].values.cv).toBe('string')
-})
-
-test('a required field shows its error and nothing is sent', async ({ page, browser }) => {
-    const url = await buildAndPublish(page, `Required ${Date.now()}`)
-    const visitor = await visitAnonymously(browser, url)
-    await visitor.getByTestId('form-wizard-next').click()
-    await expect(visitor.getByTestId('form-error-summary')).toBeVisible()
-    await expect(visitor.getByTestId('web-form-confirmation')).toBeHidden()
-})
-
-test('a disabled form says it is not available', async ({ page, browser }) => {
-    const url = await buildAndPublish(page, `Off ${Date.now()}`)
-    await page.getByTestId('web-form-enabled').click()
-    await savePublication(page)
-    const visitor = await visitAnonymously(browser, url)
-    await expect(visitor.getByTestId('web-form-gone')).toBeVisible()
-})
-
-test('proof of work: the form still sends', async ({ page, browser }) => {
-    const url = await buildAndPublish(page, `Pow ${Date.now()}`, { pow: true })
-    const visitor = await visitAnonymously(browser, url)
-    await fillAndSend(visitor, visitor, 'Grace Hopper')
-    await expect(visitor.getByTestId('web-form-confirmation')).toBeVisible()
-    expect(await submissionsNamed(page, 'Grace Hopper')).toHaveLength(1)
-})
 
 /**
  * Frames the form on a page served from hostOrigin (synthesized with
@@ -124,40 +80,4 @@ test('a site not on the list cannot frame the form', async ({ page }) => {
     } finally {
         await blocked.browser.close()
     }
-})
-
-test('Send is off while sending, so a second click sends nothing', async ({ page, browser }) => {
-    const url = await buildAndPublish(page, `Double ${Date.now()}`)
-    const visitor = await visitAnonymously(browser, url)
-    await visitor.getByLabel('Name', { exact: true }).fill('Double Click')
-    const send = visitor.getByTestId('form-wizard-next')
-    await send.click()
-    // While it sends (at least the 3 s minimum fill time), Send is off and says so.
-    await expect(send).toBeDisabled()
-    await expect(send).toContainText('Sending')
-    await send.click({ force: true })
-    await expect(visitor.getByTestId('web-form-confirmation')).toBeVisible()
-    expect(await submissionsNamed(page, 'Double Click')).toHaveLength(1)
-})
-
-test('a file over the field limit is refused before upload', async ({ page, browser }) => {
-    const url = await buildAndPublish(page, `Big ${Date.now()}`, { cvMaxSizeMb: 1 })
-    const visitor = await visitAnonymously(browser, url)
-    let posted = false
-    visitor.on('request', r => {
-        if (r.url().includes('/submit') && r.method() === 'POST') posted = true
-    })
-    await visitor.getByLabel('Name', { exact: true }).fill('Too Big')
-    const chooser = visitor.waitForEvent('filechooser')
-    await visitor.locator('[data-testid$="-pick"]').click()
-    await (await chooser).setFiles({
-        name: 'big.pdf',
-        mimeType: 'application/pdf',
-        buffer: Buffer.alloc(2 * 1024 * 1024, 1),
-    })
-    await visitor.getByTestId('form-wizard-next').click()
-    // Named at the field and in the error summary.
-    await expect(visitor.getByText(/big\.pdf is larger than 1 MB/)).toHaveCount(2)
-    await expect(visitor.getByTestId('web-form-confirmation')).toBeHidden()
-    expect(posted).toBe(false)
 })

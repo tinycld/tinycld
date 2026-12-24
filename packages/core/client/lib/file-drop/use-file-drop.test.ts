@@ -25,8 +25,8 @@ function Zone({ isEnabled = true, isMounted = true, onFiles }: ZoneProps) {
 
 const fileItem = (name: string, isDirectory = false) => ({
     kind: 'file',
-    getAsFile: () => new File(['x'], name),
-    webkitGetAsEntry: () => ({ isDirectory }),
+    getAsFile: (): File | null => new File(['x'], name),
+    webkitGetAsEntry: () => ({ isDirectory, name }),
 })
 
 function send(type: 'dragenter' | 'dragover' | 'drop', element: Element, items = [fileItem('a')]) {
@@ -103,4 +103,11 @@ it('tells the user of a folder, and calls nothing for a drop with no file', () =
     expect(dropped).toEqual([['b']])
     send('drop', zone(), [])
     expect(dropped).toHaveLength(1)
+})
+
+it('names a file that the browser does not give', () => {
+    const { zone, dropped } = show()
+    send('drop', zone(), [fileItem('b'), { ...fileItem('c'), getAsFile: () => null }])
+    expect(dropped).toEqual([['b']])
+    expect(useToastStore.getState().toasts.map(({ body }) => body)).toEqual(['c'])
 })

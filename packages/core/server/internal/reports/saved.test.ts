@@ -143,39 +143,72 @@ describe('the definition of a report', () => {
         )
     })
 
-    /** A definition of `bytes` with as many copies of `unit` as possible. */
-    const dense = (bytes: number, unit: JsonValue) => {
-        const empty = { source: 'widgets.orders', text: '', rows: [] as JsonValue[] }
-        const length = Math.floor((bytes - 200) / (bytesOf(unit) + 1))
-        const rows = Array.from({ length }, () => unit)
-        const rest = bytes - bytesOf({ ...empty, rows })
-        return { ...empty, rows, text: 'x'.repeat(rest) }
-    }
     const MOST = 128 * 1024
+    const MOST_PARTS = 16_000
+    const tooLarge = (message: string) => ({ ...refused('spec_too_large', 'spec'), message })
+    const TOO_MANY_BYTES = tooLarge('The definition of a report has at most 128 KiB.')
+    const TOO_MANY_PARTS = tooLarge('The definition of a report has at most 16,000 parts.')
 
-    // Small objects take the most time of the hooks for each byte. Without the limit, they end in `hook_timeout`
-    test.each([
-        ['empty objects', {}],
-        ['objects with a key', { a: 1 }],
-    ])('128 KiB of %s are saved, and one byte more is refused', async (_name, unit) => {
-        const { id } = await make(author, { spec: dense(MOST, unit) })
-        expect((await stored(author, id)).spec_size).toBe(MOST)
-        await update(author, REPORTS, id, { title: 'Changed' })
-        // The last value differs, so a comparison goes through all of them. A broken report has the most work
+    /** A definition of 128 KiB with `count` parts, of values that have `parts` each. `end` is its last character. */
+    const dense = (
+        count: number,
+        parts: number,
+        valueAt: (index: number) => JsonValue,
+        end = 'x'
+    ) => {
+        // The definition, its three keys and their values
+        const free = count - 7
+        const length = Math.floor(free / parts)
+        const rest = Array.from({ length: free - length * parts }, () => null)
+        const rows = [...Array.from({ length }, (_, index) => valueAt(index)), ...rest]
+        const spec = { source: 'widgets.orders', rows, text: '' }
+        return { ...spec, text: end.padStart(MOST - bytesOf(spec), 'x') }
+    }
+
+    // The forms that take the most time of the hooks. An object with new keys takes more than one with the same keys
+    test.each<[string, number, (index: number) => JsonValue]>([
+        ['empty objects', 1, () => ({})],
+        ['lists in lists', 5, () => [[[[[]]]]]],
+        ['objects with a new key', 3, index => ({ [index.toString(36)]: {} })],
+    ])('128 KiB with 16,000 parts of %s are saved, and one part more is refused', async (_name, parts, valueAt) => {
+        const spec = dense(MOST_PARTS, parts, valueAt)
+        const { id } = await make(publisher, { spec })
+        expect((await stored(publisher, id)).spec_size).toBe(MOST)
+        await update(publisher, REPORTS, id, { title: 'Changed' })
+        await update(publisher, REPORTS, id, { published: true })
         await serverUpdate(id, { broken: { reason: 'gone' } })
-        const last = dense(MOST, unit)
-        last.rows[last.rows.length - 1] = ''
-        await update(author, REPORTS, id, { spec: last })
-        expect((await stored(author, id)).broken).toBeNull()
+        // Only the end differs, so a comparison goes through all parts. A broken report has the most work
+        await update(publisher, REPORTS, id, { spec: dense(MOST_PARTS, parts, valueAt, 'y') })
+        expect((await stored(publisher, id)).broken).toBeNull()
 
-        const isRefused = refused('spec_too_large', 'spec')
-        // A frame of a client has at most 1 MiB, so nobody sends much more than the last
-        for (const bytes of [MOST + 1, 256 * 1024, 1_040_000]) {
-            const spec = dense(bytes, unit)
-            await expect(make(author, { spec })).rejects.toMatchObject(isRefused)
-            await expect(update(author, REPORTS, id, { spec })).rejects.toMatchObject(isRefused)
-        }
-        await remove(author, REPORTS, id)
+        const over = dense(MOST_PARTS + 1, parts, valueAt)
+        await expect(make(publisher, { spec: over })).rejects.toMatchObject(TOO_MANY_PARTS)
+        await expect(update(publisher, REPORTS, id, { spec: over })).rejects.toMatchObject(
+            TOO_MANY_PARTS
+        )
+        await remove(publisher, REPORTS, id)
+    })
+
+    // One text: far more parts than the limit end in `hook_timeout` on a slow server, before the hook runs (G120). A frame
+    // of a client has at most 1 MiB, so nobody sends much more than the last
+    test.each([
+        MOST + 1,
+        256 * 1024,
+        1_040_000,
+    ])('a definition of %i bytes is refused', async bytes => {
+        const spec = { ...SPEC, text: '' }
+        spec.text = 'x'.repeat(bytes - bytesOf(spec))
+        const { id } = await make(author)
+        await expect(make(author, { spec })).rejects.toMatchObject(TOO_MANY_BYTES)
+        await expect(update(author, REPORTS, id, { spec })).rejects.toMatchObject(TOO_MANY_BYTES)
+    })
+
+    test('too many parts from server code fail with the name of the report', async () => {
+        const { id } = await make(author)
+        const spec = { ...SPEC, rows: Array.from({ length: MOST_PARTS }, () => 0) }
+        await expect(serverUpdate(id, { spec })).rejects.toMatchObject(
+            tooLarge(`The definition of the report ${id} has at most 16,000 parts.`)
+        )
     })
 
     test('the limit counts bytes, not characters', async () => {
@@ -343,6 +376,32 @@ describe('a write of server code', () => {
         const { id } = await make(author)
         await expect(serverUpdate(id, { spec: { source: ' ' } })).rejects.toMatchObject(nameOf(id))
         expect(await stored(author, id)).toMatchObject({ spec: SPEC, source: SPEC.source })
+    })
+
+    test.each([
+        ['title', ' ', 'title_required', 'The report widgets.texts needs a title.'],
+        [
+            'title',
+            'x'.repeat(201),
+            'title_too_long',
+            'The title of the report widgets.texts has at most 200 characters.',
+        ],
+        [
+            'description',
+            'x'.repeat(2_001),
+            'description_too_long',
+            'The description of the report widgets.texts has at most 2,000 characters.',
+        ],
+    ])('a wrong %s fails with the name of the report', async (field, text, reason, message) => {
+        const isRefused = { ...refused(reason, field), message }
+        const shipped = report(publisher, { shipped_key: 'widgets.texts', published: true })
+        const values = { [field]: text }
+        await expect(serverCreate({ ...shipped, ...values })).rejects.toMatchObject(isRefused)
+        await serverCreate(shipped)
+        await expect(serverUpdate(shipped.id, values)).rejects.toMatchObject(isRefused)
+        expect((await stored(boss, shipped.id)).title).toBe('Sales')
+        // The key is unique, and nobody can delete a shipped report
+        await serverUpdate(shipped.id, { shipped_key: null })
     })
 
     test('a report can get more than 200 shares', async () => {

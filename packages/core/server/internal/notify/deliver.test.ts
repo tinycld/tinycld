@@ -20,6 +20,7 @@ import {
     settleJobs,
     startWithJobs,
 } from '@tinycld/core/server/internal/test-server'
+import { offName, SWITCHES_APP } from '@tinycld/core/shared/internal/lib/notify/switches'
 import { afterAll, aroundEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // The delivery in a real server, for a package that has its own jobs.
@@ -406,6 +407,29 @@ const copyNotification = (row: Notification, count: number) =>
         database.exec('COMMIT')
     })
 
+/** With these details, each read and each write that gives the whole row ends the call (G121). */
+const LARGE_DETAILS = JSON.stringify(Array(400_000).fill({}))
+/** Over the 1 MiB of an answer of `db.aggregate`, and below the memory of a call. */
+const LARGE_BODY = 'x'.repeat(2 * 1024 * 1024)
+
+/** Past the server, which cannot write such a row. */
+const makeLarge = (rows: { id: string }[], { details = '', body = '' }) =>
+    withDatabase(database => {
+        const change = database.prepare(
+            `UPDATE core_notifications
+            SET details = coalesce(nullif(?, ''), details), body = coalesce(nullif(?, ''), body)
+            WHERE id = ?`
+        )
+        for (const { id } of rows) change.run(details, body, id)
+    })
+
+/** As `statesOf`, but it reads no other field. A row that is not there gives undefined. */
+const storedStatesOf = (rows: { id: string }[]) =>
+    withDatabase(database => {
+        const find = database.prepare('SELECT push_state FROM core_notifications WHERE id = ?')
+        return rows.map(({ id }) => find.get(id)?.push_state)
+    })
+
 async function addDevice(user: SignedIn) {
     const answer = await ask(() =>
         user.fetch('/api/push/devices', {
@@ -535,6 +559,11 @@ const setMode = (mode: string | null) => post('widgets/mode', { mode })
 const refuseJobs = (jobs: string | null) => post('widgets/refused-jobs', { jobs })
 /** For the mode `silent`. */
 const setNoMoreTime = (isOver: boolean) => post('widgets/no-more-time', { isOver })
+const savePreference = (user: User, name: string) =>
+    post('widgets/create', {
+        address: 'core/user_preferences',
+        record: { app: SWITCHES_APP, name, user: user.id, value: false },
+    })
 const setNotification = (id: string, set: object) =>
     post('widgets/update', { address: 'core/notifications', id, set })
 
@@ -650,6 +679,23 @@ describe('withdraw', () => {
         expect(await titled('Very known', stranger)).toEqual([])
         // A hook has 100 ms, and the delete of these rows needs more
         expect(testLog()).toContain(`the jobs of the hook: 1 for delete ${note.id}`)
+    })
+
+    test('a large row does not keep the row of another user', async () => {
+        const users = copyUsers('member', 2)
+        const note = await makeNote('Large and small', null)
+        const record = { collection: 'widgets/notes', id: note.id }
+        await send(
+            users.map(({ id }) => id),
+            { ...ready(note.title), record }
+        )
+        await jobsDone()
+        const rows = (await Promise.all(users.map(user => titled(note.title, user)))).flat()
+        expect(rows).toHaveLength(2)
+        makeLarge(rows.slice(0, 1), { details: LARGE_DETAILS })
+        await post('widgets/delete', { address: 'widgets/notes', id: note.id })
+        await jobsDone()
+        expect(storedStatesOf(rows)).toEqual([undefined, undefined])
     })
 
     test('two withdraws of one record at one time do not fail', async () => {
@@ -868,6 +914,17 @@ describe('one time for each user', () => {
         expect(await count('With no key')).toEqual({ rows: 2, pushes: 2 })
     })
 
+    test('a second call with the key of a large row still reaches another user', async () => {
+        const [first, second] = copyUsers('member', 2)
+        const key = `test:${newId()}`
+        await send([first.id], ready('Large with a key'), { key })
+        await jobsDone()
+        makeLarge(await titled('Large with a key', first), { details: LARGE_DETAILS })
+        await send([first.id, second.id], ready('Large with a key'), { key })
+        await jobsDone()
+        expect(await titled('Large with a key', second)).toHaveLength(1)
+    })
+
     test('one event with two types gives one of each', async () => {
         const key = `test:${newId()}`
         const note = await makeNote('Two types', reader)
@@ -985,15 +1042,7 @@ describe('the switches', () => {
 
     test('a type that one admin switched off still reaches the other', async () => {
         const [quiet] = copyUsers('admin', 1)
-        await post('widgets/create', {
-            address: 'core/user_preferences',
-            record: {
-                app: 'notifications',
-                name: 'preferences',
-                user: quiet.id,
-                value: { [TYPE]: false },
-            },
-        })
+        await savePreference(quiet, offName(TYPE))
         await post('core/administrators', { title: 'Not to each admin' })
         await jobsDone()
         expect(await titled('Not to each admin', admin)).toHaveLength(1)
@@ -1002,6 +1051,49 @@ describe('the switches', () => {
         expect(await isMuted(quiet, TYPE)).toEqual({ isMuted: true })
         expect(await isMuted(quiet, 'automation')).toEqual({ isMuted: false })
         expect(await isMuted(admin, TYPE)).toEqual({ isMuted: false })
+    })
+
+    // A user can write 1 MiB in each of these, and no code can catch the end of a run at its memory
+    test('large values of a user do not stop the delivery to the others', async () => {
+        const [quiet, loud, other] = copyUsers('member', 3)
+        for (const user of [quiet, loud]) await savePreference(user, 'preferences')
+        await savePreference(quiet, offName('widgets_ready'))
+        withDatabase(database => {
+            const change = database.prepare(
+                'UPDATE core_user_preferences SET value = ? WHERE "user" IN (?, ?)'
+            )
+            expect(change.run(LARGE_DETAILS, quiet.id, loud.id).changes).toBe(3)
+        })
+        const title = 'With large preferences'
+        await send([quiet.id, loud.id, other.id], ready(title))
+        await jobsDone()
+        expect(await titled(title, quiet)).toEqual([])
+        expect(await titled(title, loud)).toHaveLength(1)
+        expect(await titled(title, other)).toHaveLength(1)
+    })
+
+    test('large avatar texts of users do not stop the delivery to the others', async () => {
+        const users = copyUsers('member', 20)
+        withDatabase(database => {
+            // As in `copyUsers`
+            database.function('ferrobase_auth_scope', () => 1)
+            const change = database.prepare(
+                'UPDATE users SET avatar_crop = ?, avatar_color = ?, avatar_emoji = ? WHERE id = ?'
+            )
+            const text = 'x'.repeat(1024 * 1024)
+            // The last one is as before
+            for (const { id } of users.slice(0, -1)) change.run(text, text, text, id)
+        })
+        const title = 'With large avatars'
+        await send(
+            users.map(({ id }) => id),
+            ready(title)
+        )
+        await jobsDone()
+        const rows = await post<Notification[]>('widgets/rows', {
+            where: { title: { _eq: title } },
+        })
+        expect(rows.map(({ user }) => user).sort()).toEqual(users.map(({ id }) => id).sort())
     })
 })
 
@@ -1071,9 +1163,39 @@ describe('a push that fails', () => {
         expect(pushesOf(row)).toHaveLength(pushed)
         const keys = pushesOf(row).map(({ payload }) => payload.android.collapse_key)
         expect(keys).toEqual(Array(pushed).fill(row.id))
-        // After a run that ended early, only Ferrobase can write a line
-        const lines = linesOf(directory, row.id, 'core does not try again')
-        expect(lines).toHaveLength(mode === 'stop' ? 0 : 1)
+        expect(linesOf(directory, row.id, 'core does not try again')).toHaveLength(1)
+        // A fifth run that comes to its end writes the line, and the job is done. After one that is cut, a sixth does it
+        const pushRuns = failedRuns().filter(line => line.includes(PUSH))
+        expect(pushRuns).toHaveLength(mode === 'stop' ? 5 : 4)
+    })
+
+    // Only one push is open after the first cut, so it gets no new job, and each run of this job is cut
+    test('the only open push of a job that is cut at each try has one line', async () => {
+        await setMode(`cut:${stranger.id}`)
+        await send([reader.id, stranger.id], ready('Cut at each try'))
+        await idle()
+        const [known] = await titled('Cut at each try', reader)
+        const [open] = await titled('Cut at each try', stranger)
+        expect(await statesOf([known, open])).toEqual(['sent', 'waiting'])
+        const lines = () => linesOf(directory, open.id, 'core does not try again')
+        for (const tries of [2, 3, 4, 5]) {
+            await advance((nextRun() ?? 0) - (await advance(0)))
+            await idle()
+            expect(await sendsOf(open)).toBe(tries)
+        }
+        expect(lines()).toHaveLength(0)
+        const wait = (nextRun() ?? 0) - (await advance(0))
+        expect(wait).toBeGreaterThan(0)
+        // 160 s with the 10 s of a server that is not of a test
+        expect(wait).toBeLessThanOrEqual(16 * NO_LIMITS.JOB_RETRY_BASE_MS)
+        await advance(wait)
+        await idle()
+        expect(lines()).toHaveLength(1)
+        expect(nextRun()).toBeUndefined()
+        expect(await stateOf(open)).toBe('no_answer')
+        expect(await allSendsOf([known, open])).toEqual([1, 5])
+        expect([pushesOf(known).length, pushesOf(open).length]).toEqual([1, 0])
+        await settle('the run is cut')
     })
 
     test('no answer, and then a good service', async () => {
@@ -1199,6 +1321,101 @@ describe('a push that fails', () => {
         expect(await sendsOf(last)).toBe(2)
         expect(await stateOf(last)).toBe(state)
         expect(linesOf(directory, last.id, 'core does not try again')).toHaveLength(1)
+    })
+
+    // Core reads no details, but the write of the result gives them back and ends the run. With two of them, the next run
+    // still has one beside the good row
+    test('rows with large details do not stop the push of another user', async () => {
+        const users = copyUsers('member', 3)
+        copyDevices(users, 1)
+        const rows = await waitingRows('Large details', users)
+        const [large, [good]] = [rows.slice(0, 2), rows.slice(2)]
+        const before = pushesOf(good).length
+        makeLarge(large, { details: LARGE_DETAILS })
+        const until = (await advance(0)) + 60 * MINUTE
+        await enqueue(PUSH, { ids: rows.map(({ id }) => id), until })
+        await jobsDone('out_of_memory')
+        expect(await stateOf(good)).toBe('sent')
+        expect(pushesOf(good).length).toBeGreaterThan(before)
+        for (const row of large) {
+            // One of the first job, and one of a run that the other large row cut before the state was there. A run after a
+            // cut writes first, but core can catch the error of that write, and then it sends one more time. That is good
+            // enough: core makes no such row
+            expect(await sendsOf(row)).toBeLessThanOrEqual(3)
+            // The large answer ends the run, or is an error that core catches. Then the state is there, and nothing is lost
+            const lines = storedStatesOf([row])[0] === 'sent' ? 0 : 1
+            expect(linesOf(directory, row.id, 'core does not try again')).toHaveLength(lines)
+        }
+    })
+
+    // One of them can cut each run, so it must be alone. Here none has a result after the first run
+    test('after a cut, each push that is open gets a job of its own', async () => {
+        const users = copyUsers('member', 3)
+        copyDevices(users, 1)
+        const rows = await waitingRows('Each in its own job', users)
+        const before = rows.map(row => pushesOf(row).length)
+        const ids = rows.map(({ id }) => id)
+        const jobsOfRows = () => waitingPushes(rows).map(({ payload }) => JSON.parse(payload))
+        await setMode('stop')
+        const until = (await advance(0)) + 60 * MINUTE
+        await enqueue(PUSH, { ids, until })
+        await idle()
+        expect(jobsOfRows()).toEqual([{ ids, until }])
+
+        // With this answer each new job waits for its turn, so the test can see it
+        await setMode('limited')
+        await advance((nextRun() ?? 0) - (await advance(0)))
+        await settle('the run is cut')
+        const alone = ids.map(id => ({ ids: [id], until, tries: { [id]: 1 }, isAfterCut: true }))
+        const found = jobsOfRows()
+        expect(found).toHaveLength(alone.length)
+        expect(found).toEqual(expect.arrayContaining(alone))
+
+        const [bad, ...others] = rows
+        await setMode(`stop:${users[0].id}`)
+        await jobsDone('the run is cut')
+        expect(await statesOf(others)).toEqual(['sent', 'sent'])
+        expect(await stateOf(bad)).toBe('no_answer')
+        // Each of the others has the push one time, and the bad one has none
+        const added = rows.map((row, index) => pushesOf(row).length - before[index])
+        expect(added).toEqual([0, 1, 1])
+        expect(linesOf(directory, bad.id, 'core does not try again')).toHaveLength(1)
+    })
+
+    test('a push that waits for its turn after a cut still writes before it sends', async () => {
+        const [user] = copyUsers('member', 1)
+        copyDevices([user], 1)
+        const [row] = await waitingRows('Its turn after a cut', [user])
+        await setMode('limited')
+        const until = (await advance(0)) + 60 * MINUTE
+        await enqueue(PUSH, { ids: [row.id], until, isAfterCut: true })
+        await settle()
+        const [next] = waitingPushes([row])
+        expect(JSON.parse(next.payload)).toMatchObject({ ids: [row.id], isAfterCut: true })
+        expect(await stateOf(row)).toBe('no_answer')
+        await setMode(null)
+        await jobsDone()
+        expect(await stateOf(row)).toBe('sent')
+    })
+
+    test('a text or a record over the limits gets no push, and another user does', async () => {
+        const users = copyUsers('member', 3)
+        copyDevices(users, 1)
+        const rows = await waitingRows('Large text', users)
+        makeLarge(rows.slice(0, 1), { body: LARGE_BODY })
+        await setNotification(rows[1].id, {
+            record_collection: 'widgets/notes',
+            record_id: 'x'.repeat(201),
+        })
+        const until = (await advance(0)) + 60 * MINUTE
+        await enqueue(PUSH, { ids: rows.map(({ id }) => id), until })
+        await jobsDone()
+        expect(storedStatesOf(rows)).toEqual(['invalid', 'invalid', 'sent'])
+        // With the one of the first job
+        expect(await allSendsOf(rows)).toEqual([1, 1, 2])
+        for (const { id } of rows.slice(0, 2)) {
+            expect(linesOf(directory, id, 'over the limits')).toHaveLength(1)
+        }
     })
 
     test('no answer about the access before each push', async () => {
@@ -1439,15 +1656,7 @@ describe('a delivery that fails at each try', () => {
     test('the user gets an empty row', async () => {
         const [loser, quiet] = copyUsers('member', 2)
         copyDevices([loser], 1)
-        await post('widgets/create', {
-            address: 'core/user_preferences',
-            record: {
-                app: 'notifications',
-                name: 'preferences',
-                user: quiet.id,
-                value: { widgets_breaks: false },
-            },
-        })
+        await savePreference(quiet, offName('widgets_breaks'))
         for (const user of [loser, quiet]) await send([user.id], breaks('Lost', user))
         await jobsDone('no answer')
 
@@ -1489,7 +1698,7 @@ describe('a delivery that fails at each try', () => {
         expect(testLog()).not.toContain('The secret text')
     })
 
-    // A user cannot save another row with no title. This one is as `the user gets an empty row` finds it
+    // The row is as `the user gets an empty row` finds it
     test('the user can dismiss the empty row, and not say that the push went out', async () => {
         const user = await ask(() => server.signIn({ role: 'member' }))
         const row = await post<{ id: string }>('widgets/create', {
@@ -1508,11 +1717,11 @@ describe('a delivery that fails at each try', () => {
         const client = { id: user.id, connection: await connectAs(server, user) }
         try {
             await update(client, 'core/notifications', row.id, { is_dismissed: true })
-            // With a title, so that only the rule of the state refuses it
-            const sent = { title: 'Sent', push_state: 'sent' }
-            await expect(update(client, 'core/notifications', row.id, sent)).rejects.toMatchObject(
-                denied
-            )
+            for (const [field, value] of Object.entries({ push_state: 'sent', title: 'Sent' })) {
+                await expect(
+                    update(client, 'core/notifications', row.id, { [field]: value })
+                ).rejects.toMatchObject(denied)
+            }
         } finally {
             client.connection.close()
         }

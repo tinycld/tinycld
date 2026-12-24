@@ -775,9 +775,10 @@ describe('the labels', () => {
 
     test('that are too large make no request', async () => {
         const users = await newUsers(1)
-        const large = Array.from({ length: 20 }, (_, index) => ({
+        const large = Array.from({ length: 12 }, (_, index) => ({
             name: `x${index}`,
-            assignWhen: 'w'.repeat(2_000),
+            // The limit of a request is in bytes, and this character has three
+            assignWhen: '€'.repeat(2_000),
             autoAction: false,
         }))
         await makeLabels(large, users[0])
@@ -1499,10 +1500,15 @@ describe('the budget', () => {
         expect(asked).toHaveLength(1)
     })
 
-    test('has the default for a wrong setting', async () => {
-        await save('monthly_budget_usd', -1)
-        await save('auto_action_threshold', 0.2)
-        await save('full_evidence_threshold', '0.1')
+    // `settings.test.ts` has the default for a wrong one that is stored
+    test('has the default when the server refused a wrong setting', async () => {
+        for (const [name, value] of [
+            ['monthly_budget_usd', -1],
+            ['auto_action_threshold', 0.2],
+            ['full_evidence_threshold', '0.1'],
+        ] as const) {
+            await expect(save(name, value)).rejects.toMatchObject({ reason: 'bad_setting' })
+        }
         expect(await request('widgets/facts')).toEqual({ available: true, threshold: 0.9 })
         const done = await classify({ subject: UNSURE, body: '[jev:Junk]' })
         expect(done).toMatchObject({ stage: 'full' })

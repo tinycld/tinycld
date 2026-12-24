@@ -3,6 +3,8 @@ import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { ferrobaseOptional } from '@ferrobase/client/vite'
 import { configDefaults, defineConfig } from 'vitest/config'
+// With the extension: Node loads this file too (`scripts/check.mjs`), and does not add one
+import { ShardSequencer } from './tests/shard-sequencer.ts'
 
 // A feature has its client code in the root of the package. Core has a folder for each side, and a test is beside its
 // module there.
@@ -102,7 +104,12 @@ const COMPILER_PLUGIN = createRequire(inApp('node_modules/@vxrn/compiler/package
 // The build of the app runs the React Compiler on each file, and the tests do not. A fault that only compiled code has
 // needs it: a component of such a test is in a file `<name>.compiled.tsx`, and the module that corrects the fault is in
 // this list.
-const COMPILED = [/\.compiled\.tsx?$/, /\/ui\/form\/use-form-errors\.ts$/]
+const COMPILED = [
+    /\.compiled\.tsx?$/,
+    /\/ui\/form\/use-form-errors\.ts$/,
+    /\/ui\/forms\/FormRenderer\.tsx$/,
+    /\/forms-builder\/(Canvas\.tsx|PublishErrors\.tsx|rule-parts\.tsx|use-editor-form\.ts)$/,
+]
 
 const compiledFiles = {
     name: 'compiled-files',
@@ -163,6 +170,8 @@ export default defineConfig({
     test: {
         include,
         passWithNoTests: true,
+        // For `--shard`, which only the CI gives
+        sequence: { sequencer: ShardSequencer },
         // Here and not in a project, so that the two projects share one build
         globalSetup: inApp('tests/server-build-setup.ts'),
         projects: [

@@ -3,10 +3,17 @@ import { useHasPageBehind } from '@tinycld/core/client/internal/lib/use-has-page
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useOverlayLayer, wasConsumedByLayerDismissal } from '@tinycld/core/client/ui/overlay'
+import { LayerFocusHolder } from '@tinycld/core/client/ui/overlay/focus-holder'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
-import { useBlurOnOpen } from '@tinycld/core/client/ui/overlay/hold-native-focus'
+import { useBlurOnClose, useBlurOnOpen } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { type ReactNode, useEffect, useState } from 'react'
-import { type GestureResponderEvent, Pressable, StyleSheet, View } from 'react-native'
+import {
+    type GestureResponderEvent,
+    Pressable,
+    StyleSheet,
+    View,
+    type ViewInstance,
+} from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
     runOnJS,
@@ -91,6 +98,8 @@ function DrawerPanel({ children }: { children: ReactNode }) {
     const pressBackdrop = useDrawerLayer(isOpen, () => setDrawerOpen(false))
     const frontLayer = useFrontLayer(isOpen, 'page')
     useBlurOnOpen(isOpen)
+    const [panel, setPanel] = useState<ViewInstance | null>(null)
+    useBlurOnClose(isOpen, panel)
     const wasOpened = useWasOpened(isOpen)
     const { left } = useDeviceInsets()
     const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: position.value }] }))
@@ -116,10 +125,12 @@ function DrawerPanel({ children }: { children: ReactNode }) {
                 >
                     <Backdrop position={position} onPress={pressBackdrop} />
                     <Animated.View
+                        ref={setPanel}
                         testID="mobile-drawer-panel"
                         className="absolute bottom-0 left-0 top-0 bg-sidebar-background"
                         style={[{ width: PANEL_WIDTH, paddingLeft: left }, panelStyle]}
                     >
+                        <LayerFocusHolder isActive={isOpen} />
                         <DrawerContent isMounted={wasOpened} isOpen={isOpen}>
                             {children}
                         </DrawerContent>
