@@ -4,13 +4,10 @@
 @tinycld/core/lib/event-sources/registry
 @tinycld/core/lib/event-sources/types
 @tinycld/core/lib/event-sources/use-event-source-module
-@tinycld/core/lib/notifications  as `lib/notify`
-@tinycld/core/lib/notify
-@tinycld/core/lib/notify/channels/types
-@tinycld/core/lib/notify/composed
-@tinycld/core/lib/notify/dispatcher
-@tinycld/core/lib/notify/events
-@tinycld/core/lib/notify/registry
+@tinycld/core/lib/notifications  the notifications of the device come with the native push
+@tinycld/core/lib/notify/channels/types  it goes away
+@tinycld/core/lib/notify/composed  it goes away: the slot `core.notifyEvents` has the events
+@tinycld/core/lib/notify/dispatcher  it is internal: import `client/lib/notify`
 @tinycld/core/lib/packages/server-notification-types  it goes away
 @tinycld/core/lib/realtime/client
 @tinycld/core/lib/realtime/use-realtime-room

@@ -85,7 +85,7 @@ test('the reads have a limit, and "Mark all read" reaches the rows after it', as
     })
 
     write.mockClear()
-    act(() => result.current.markAllRead.mutate())
+    act(() => result.current.markAllRead.mutate(second.created_at))
     await until(({ unread, markAllRead }) => {
         expect(markAllRead.isSuccess).toBe(true)
         expect(unread).toBe(0)
@@ -96,9 +96,17 @@ test('the reads have a limit, and "Mark all read" reaches the rows after it', as
     expect(notices).toEqual([])
 })
 
-test('a row that is gone gives no error', async () => {
+test('a row that comes after the press stays unread, and a row that is gone gives no error', async () => {
     const { until, result } = await openAs('user@tinycld.org')
-    const [row] = result.current.list.rows
+    const [row, second] = result.current.list.rows
+    // As a press before the newest row came
+    act(() => result.current.markAllRead.mutate(second.created_at))
+    await until(({ unread, markAllRead }) => {
+        expect(markAllRead.isSuccess).toBe(true)
+        expect(unread).toBe(1)
+    })
+    expect(result.current.list.rows[0]).toMatchObject({ id: row.id, is_read: false })
+
     act(() => {
         result.current.dismiss.mutate(row.id)
         result.current.markRead.mutate('01JRVE5SEEDEDRVE000000000Z')

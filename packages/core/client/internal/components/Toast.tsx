@@ -1,6 +1,7 @@
 import { railWidth } from '@tinycld/core/client/components/workspace/rail-width'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { loadNotifyEvents } from '@tinycld/core/client/internal/lib/notify/events-store'
 import { type Toast as ToastType, useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
@@ -70,6 +71,10 @@ function showNotice({ title, body, action }: ErrorNotice) {
 export function ToastRenderer() {
     const toasts = useToastStore(s => s.toasts)
     useEffect(() => onErrorNotice(showNotice), [])
+    useEffect(() => {
+        // Before the first event, which can be that there is no network
+        void loadNotifyEvents()
+    }, [])
     const placement = useToastPlacement()
     const inertExemptRef = useInertExempt()
 

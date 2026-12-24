@@ -1,6 +1,6 @@
 // The bell, the list of notifications and their settings. The fixture package `notestub` asks for the notifications, as a
 // feature does. The rows that no client can ask for are in `notification-rows.spec.ts`.
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { readFirstFrame, watchFirstFrame } from './first-frame-helpers'
 import type { NewMember } from './harness/accounts'
 import { expect, test } from './harness/test'
@@ -23,8 +23,7 @@ const rows = (page: Page) => page.getByTestId('notification-row')
 const button = (page: Page, name: string) => list(page).getByRole('button', { name, exact: true })
 const unread = (count: number) =>
     count === 0 ? 'Notifications' : `Notifications (${count} unread)`
-const typeSwitch = (page: Page, type: string) =>
-    page.getByTestId(`notification-type-${type}`).getByRole('switch')
+const typeSwitch = (page: Page, type: string) => page.getByTestId(`notification-type-${type}`)
 
 const signIn = (page: Page, { email, password }: NewMember) => loginAs(page, email, password)
 
@@ -51,8 +50,8 @@ test('the bell counts a new notification, and a press on it opens its page', asy
     await bell(page).click()
     await expect(rows(page)).toContainText('Note ready')
     await expect(rows(page)).toContainText('The note that you asked for is there.')
-    // The icon of the package in the rail
-    await expect(rows(page).locator('svg.lucide-notebook')).toBeVisible()
+    const icon = (part: Locator) => part.locator('svg path').first().getAttribute('d')
+    expect(await icon(rows(page))).toBe(await icon(page.getByTestId('nav-notestub')))
     await rows(page).click()
     await expect(page.getByRole('heading', { name: 'About', exact: true })).toBeVisible()
     await expect(page).toHaveURL(/\/a\/settings\/about$/)

@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { FerrobaseError } from '@ferrobase/client'
-import { log } from '@tinycld/core/client/lib/logger'
 import type { NotifyInput } from '@tinycld/core/client/lib/notify'
 import { beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest'
 
@@ -28,7 +26,10 @@ vi.mock('ferrobase:packages', () => ({
     packages: [],
     slot: (name: string) => (name === 'core.notifyEvents' ? app.entries : []),
 }))
-vi.mock('@tinycld/core/client/lib/data', () => ({ currentDb: () => app.user }))
+vi.mock('@tinycld/core/client/lib/data', () => ({
+    currentDb: () => app.user,
+    subscribeDb: () => () => {},
+}))
 
 const EVENTS = {
     'gizmos.widget_broke': { channels: ['toast'], variant: 'warning' },
@@ -47,12 +48,15 @@ const loaded = (events: unknown, name?: string) => give(async () => ({ default: 
 const signIn = (userId = 'u1'): User => ({ userId, connection: { call: vi.fn(async () => ({})) } })
 
 let logged: ReturnType<typeof vi.spyOn>
+let FerrobaseError: typeof import('@ferrobase/client').FerrobaseError
 
-beforeEach(() => {
-    // The events that are loaded stay for the life of the app
+beforeEach(async () => {
+    // The events that are loaded stay for the life of the app. The modules below must be those of the new start
     vi.resetModules()
     app.entries = [loaded(EVENTS)]
     app.user = signIn()
+    ;({ FerrobaseError } = await import('@ferrobase/client'))
+    const { log } = await import('@tinycld/core/client/lib/logger')
     logged = vi.spyOn(log, 'error').mockImplementation(() => {})
     return () => vi.restoreAllMocks()
 })
