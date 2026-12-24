@@ -21,5 +21,6 @@
     },
     // The shell and core. Each feature has its own project, which knows the entries of its peers
     "include": ["*.ts", "app", "config", "lib", "migrations", "packages/core", "tests"],
-    "exclude": ["node_modules"]
+    // A package of the tests is a feature too: `package-entry.test.ts` of core compiles it
+    "exclude": ["node_modules", "tests/fixtures"]
 }

@@ -41,6 +41,26 @@ export interface ScratchApp {
  * by its path in the package. For a test of code that must run in the engine of the server.
  */
 export function makeScratchApp(files: Record<string, string>): ScratchApp {
+    const app = copyApp()
+    for (const [path, text] of Object.entries({ 'manifest.ts': MANIFEST, ...files })) {
+        const file = join(app.dir, 'packages/widgets', path)
+        mkdirSync(dirname(file), { recursive: true })
+        writeFileSync(file, text)
+    }
+    return app
+}
+
+/** A copy of the app with only core and one package of `tests/fixtures/packages`. */
+export function makeFixtureApp(name: string): ScratchApp {
+    const app = copyApp()
+    const copy = join(app.dir, 'packages', name)
+    cpSync(join(root, 'tests/fixtures/packages', name), copy, { recursive: true })
+    // Its `tsconfig.json` extends this generated file (`startProjects` of `scripts/type-files.mjs`)
+    writeFileSync(join(copy, 'tsconfig.ferrobase.json'), '{}')
+    return app
+}
+
+function copyApp(): ScratchApp {
     const scratch = mkdtempSync(join(tmpdir(), 'tinycld-scratch-app-'))
     const app = join(scratch, 'app')
     const paths = [
@@ -58,11 +78,6 @@ export function makeScratchApp(files: Record<string, string>): ScratchApp {
     symlinkSync(join(root, 'node_modules'), join(app, 'node_modules'))
     // `@ferrobase/client` is `link:../ferrobase/client`
     symlinkSync(resolve(root, '../ferrobase'), join(scratch, 'ferrobase'))
-    for (const [path, text] of Object.entries({ 'manifest.ts': MANIFEST, ...files })) {
-        const file = join(app, 'packages/widgets', path)
-        mkdirSync(dirname(file), { recursive: true })
-        writeFileSync(file, text)
-    }
 
     function run(command: string[], env: Record<string, string> = {}) {
         const { status, stdout, stderr } = spawnSync(binary, [...command, '--app', app], {
