@@ -8,10 +8,13 @@ import {
     applyDefaults,
     type EvalContext,
     evaluate,
-    type FormState,
     type FormValues,
 } from '@tinycld/core/shared/lib/forms/logic'
-import { isWrongHidden, prepareValues } from '@tinycld/core/shared/lib/forms/values'
+import {
+    isWrongHidden,
+    prepareValues,
+    withoutHiddenWrongValues,
+} from '@tinycld/core/shared/lib/forms/values'
 
 export interface RuledForm {
     def: FormDefinition
@@ -178,12 +181,23 @@ export function settleHidden(form: RuledForm, start: FormValues, mode: HiddenVal
     return { values, state }
 }
 
-/** The state of the form of a record. `stored` is as in `HiddenValues`. */
-export const stateOfRecord = (
-    form: RuledForm,
-    values: FormValues,
-    stored: Readonly<FormValues>
-): FormState => settleHidden(form, values, { isPublic: false, stored }).state
+/** The state of the form of a record, and what a save sends of its values. `stored` is as in `HiddenValues`. */
+export function settleRecord(form: RuledForm, values: FormValues, stored: Readonly<FormValues>) {
+    const { def, host } = form
+    const { values: settled, state } = settleHidden(form, values, { isPublic: false, stored })
+    // A choice can take its own value out of its options. Without that value it is an option again, so the state alone
+    // does not say that it was left out
+    const isLeftOut = ({ key }: FormField) =>
+        !state.fields[key]?.visible && !sameValue(settled[key], values[key])
+    const leftOut = def.fields.filter(isLeftOut)
+    /** `draft` has the same values, maybe in the form that a save gives them. */
+    const sentOf = (draft: FormValues): FormValues => {
+        const sent = withoutHiddenWrongValues(def, host, state, draft, stored)
+        for (const { key } of leftOut) delete sent[key]
+        return sent
+    }
+    return { state, sentOf }
+}
 
 /** The first values of a public page. The renderer finds the values that a rule hides by itself. */
 export const firstPublicValues = (form: RuledForm): FormValues =>

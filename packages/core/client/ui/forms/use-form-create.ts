@@ -1,7 +1,7 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { useForm } from '@tinycld/core/client/ui/form'
-import { stateOfRecord } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
+import { settleRecord } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import {
     applyDefaults,
@@ -19,7 +19,6 @@ import {
     splitValues,
     type TableRow,
     tableColumnsOf,
-    withoutHiddenWrongValues,
 } from '@tinycld/core/shared/lib/forms/values'
 import { useEffect, useRef, useState } from 'react'
 import type { ZodTypeAny } from 'zod'
@@ -129,13 +128,13 @@ export function useCreateFromChoices(
     const submit = async (): Promise<SplitValues | null> => {
         if (!definition) return null
         const none = emptyTablesOf(definition, host)
-        const state = stateOfRecord({ def: definition, host, ctx: context }, form.getValues(), none)
+        const ruled = { def: definition, host, ctx: context }
+        const { state, sentOf } = settleRecord(ruled, form.getValues(), none)
         schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
         let out: SplitValues | null = null
         await form.handleSubmit(values => {
-            const sent = withoutHiddenWrongValues(definition, host, state, values, none)
             // A table that is not sent has no rows, and a total over it is 0
-            const complete = prepareValues(definition, host, { ...none, ...sent })
+            const complete = prepareValues(definition, host, { ...none, ...sentOf(values) })
             const split = splitValues(host, definition, complete)
             out = withoutComputedColumns(host, split)
         })()

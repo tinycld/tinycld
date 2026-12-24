@@ -4,7 +4,7 @@ import { isRecord } from '@tinycld/core/client/lib/errors'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { useForm } from '@tinycld/core/client/ui/form'
 import type { Positions } from '@tinycld/core/shared/internal/lib/forms/live-draft'
-import { stateOfRecord } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
+import { settleRecord } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
 import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import { rowsOf } from '@tinycld/core/shared/internal/lib/forms/sent-changes'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
@@ -28,7 +28,6 @@ import {
     type SplitValues,
     splitValues,
     tableColumnsOf,
-    withoutHiddenWrongValues,
 } from '@tinycld/core/shared/lib/forms/values'
 import type { ZodTypeAny } from 'zod'
 import { withoutComputedColumns } from './client-columns'
@@ -238,8 +237,9 @@ export function useEditFromChoices(
         const typed = copyValues(live.typed())
         const draft = completeTables(definition, host, typed)
         const known = live.expected()
-        const state = stateOfRecord({ def: definition, host, ctx: context }, draft, known)
-        const sent = withoutHiddenWrongValues(definition, host, state, draft, known)
+        const ruled = { def: definition, host, ctx: context }
+        const { state, sentOf } = settleRecord(ruled, draft, known)
+        const sent = sentOf(draft)
         // For a field that is not sent, a total reads the value that the server has. The live value can lack an answered save
         const current = prepareValues(definition, host, { ...known, ...sent })
         schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)

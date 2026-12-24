@@ -197,6 +197,25 @@ describe('useFormCreate', () => {
         act(() => result.current.form.setValue('name', 'Small'))
         expect((await result.current.submit())?.fields).toEqual({})
     })
+    it('leaves out a hidden choice whose own value takes it out of its options', async () => {
+        const options = ['x', 'y'].map(value => ({ value, label: value }))
+        const size = { key: 'size', kind: 'select', page: 'main', label: 'Size', options }
+        const definition = definitionSchema.parse({
+            ...plain.definition,
+            fields: [...plain.definition.fields, { ...size, hidden: true }],
+            rules: [
+                {
+                    key: 'r1',
+                    when: [{ field: 'size', op: 'is', value: 'x' }],
+                    actions: [{ action: 'set_options', field: 'size', options: [options[1]] }],
+                },
+            ],
+        })
+        const form = { id: 'f3', definition }
+        const choices = { forms: [form], defaultForm: form, isReady: true }
+        const { result } = renderCreate('f3', { name: 'N', size: 'x' }, gizmos, choices)
+        expect((await result.current.submit())?.fields).toEqual({})
+    })
     it('returns null and sets errors when required fields are empty', async () => {
         const { result } = renderCreate('f2')
         const split = await result.current.submit()
