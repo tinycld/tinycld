@@ -9,16 +9,16 @@ import {
 } from '@tinycld/core/client/internal/lib/setup/wizard-logic'
 import { useStepAnswersStore } from '@tinycld/core/client/internal/lib/stores/step-answers-store'
 import { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-branding'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { useReadCommittedUrl } from '@tinycld/core/client/lib/use-url'
 import type { WizardState } from '@tinycld/core/shared/internal/lib/setup-wizard'
-import { router } from 'one'
 import { useRef, useState } from 'react'
 
 /** The address of one page of the setup: the param of a step, `next` or `done`. */
 export const setupHref = (param: string) => appHref(`setup/${param}`)
 
-export const openSetupStep = (id: string) => router.push(setupHref(stepIdToParam(id)))
+export const openSetupStep = (id: string) => openPage(setupHref(stepIdToParam(id)))
 
 // With no row, no step is done. The first action makes the row, with its own time.
 const NOTHING_DONE = newWizardState('')
@@ -87,6 +87,6 @@ export function useGoOn(param: string) {
     return () => {
         const here = readUrl()?.pathname
         // Pushed and not replaced, so that Back of the browser opens the last step again
-        if (here === undefined || here === setupHref(param)) router.push(setupHref('next'))
+        if (here === undefined || here === setupHref(param)) openPage(setupHref('next'))
     }
 }

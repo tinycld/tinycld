@@ -7,6 +7,7 @@ import { expect, test } from './harness/test'
 import { holdWrites, watchSaves } from './held-writes'
 import {
     clickSidebarItem,
+    layoutSizeOf,
     login,
     navigateToPackage,
     openSettings,
@@ -302,28 +303,37 @@ test('a refused acceptance leaves the package closed, and a second press sends n
     await expect(stubNav(page)).toHaveCount(0)
 })
 
-test('the server refuses another version of the terms, and the owner reads what to do', async ({
-    page,
-}) => {
-    // An app of an old build sends an old version. No screen of this build can, so the test changes the version on the way.
-    await page.routeWebSocket('**/ws', socket => {
-        const server = socket.connectToServer()
-        socket.onMessage(message => {
-            const frame = JSON.parse(String(message))
-            const isDecision = frame.t === 'write' && String(message).includes('terms_version')
-            if (isDecision) frame.ops[0].row.terms_version = '0'
-            server.send(isDecision ? JSON.stringify(frame) : message)
+// No other spec shows the action of a notice, so its size for a finger is tested here too
+test.describe('with a finger', () => {
+    test.use({ viewport: PHONE, hasTouch: true })
+
+    test('the server refuses another version of the terms, and the owner reads what to do', async ({
+        page,
+    }) => {
+        // An app of an old build sends an old version. No screen of this build can, so the test changes the version on the way.
+        await page.routeWebSocket('**/ws', socket => {
+            const server = socket.connectToServer()
+            socket.onMessage(message => {
+                const frame = JSON.parse(String(message))
+                const isDecision = frame.t === 'write' && String(message).includes('terms_version')
+                if (isDecision) frame.ops[0].row.terms_version = '0'
+                server.send(isDecision ? JSON.stringify(frame) : message)
+            })
         })
+        await login(page, { startAt: TERMS_STUB.path, landed: termsReview(page) })
+        await page.getByTestId('pkg-terms-agree').click()
+        const notice = page.getByTestId('toast-card')
+        await expect(notice).toContainText('This app is not up to date')
+        await expect(notice).toContainText('The terms of this app changed.')
+        await expect(termsReview(page)).toBeVisible()
+        await expect(stubNav(page)).toHaveCount(0)
+        const loadAgain = notice.getByRole('button', { name: 'Load again', exact: true })
+        const size = await layoutSizeOf(loadAgain)
+        expect(size.width).toBeGreaterThanOrEqual(44)
+        expect(size.height).toBeGreaterThanOrEqual(44)
+        const loaded = page.waitForEvent('load')
+        await loadAgain.click()
+        await loaded
+        await expect(termsReview(page)).toBeVisible()
     })
-    await login(page, { startAt: TERMS_STUB.path, landed: termsReview(page) })
-    await page.getByTestId('pkg-terms-agree').click()
-    const notice = page.getByTestId('toast-card')
-    await expect(notice).toContainText('This app is not up to date')
-    await expect(notice).toContainText('The terms of this app changed.')
-    await expect(termsReview(page)).toBeVisible()
-    await expect(stubNav(page)).toHaveCount(0)
-    const loaded = page.waitForEvent('load')
-    await notice.getByRole('button', { name: 'Load again', exact: true }).click()
-    await loaded
-    await expect(termsReview(page)).toBeVisible()
 })

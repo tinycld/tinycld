@@ -29,9 +29,10 @@ import {
 } from '@tinycld/core/client/internal/lib/setup/wizard-logic'
 import { useIsAfter } from '@tinycld/core/client/internal/lib/use-is-after'
 import { useLandingRedirect } from '@tinycld/core/client/lib/landing-redirect'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
-import { type ErrorBoundaryProps, type Href, router } from 'one'
+import type { ErrorBoundaryProps, Href } from 'one'
 import { useCallback, useEffect, useState } from 'react'
 import { View } from 'react-native'
 
@@ -140,7 +141,7 @@ function EndPage({ setup }: { setup: Setup }) {
     // The setup is the work of the owner. An admin sees no step that is only for the owner, so an admin cannot end it.
     const openApp = () => {
         if (isOwner) void run(state => completeWizard(state, new Date().toISOString()))
-        else router.push(APP)
+        else openPage(APP)
     }
     // The save shows at once, and a refusal takes it back: the user goes when the server has it
     if (setup.isOver && !isBusy) return <SendOn param="done" href={APP} />

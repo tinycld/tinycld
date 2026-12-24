@@ -258,6 +258,9 @@ function ToastBody({
     )
 }
 
+// The target of a finger takes the padding of the card, and some of the text above it, which is no target
+const BELOW_TEXT = '-mt-2.5 -mb-3.5 justify-center'
+
 function ToastAction({
     action,
     color,
@@ -265,9 +268,14 @@ function ToastAction({
     action?: { label: string; onPress: () => void }
     color: string
 }) {
+    const touchTarget = useTouchTarget()
     if (!action) return null
     return (
-        <Pressable onPress={action.onPress} accessibilityRole="button" style={{ marginTop: 4 }}>
+        <Pressable
+            onPress={action.onPress}
+            accessibilityRole="button"
+            className={touchTarget ? `${touchTarget} ${BELOW_TEXT}` : 'mt-1'}
+        >
             <Text style={{ fontSize: 13, fontWeight: '600', color }}>{action.label}</Text>
         </Pressable>
     )

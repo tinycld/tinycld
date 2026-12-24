@@ -35,10 +35,7 @@ const setup = vi.hoisted(() => ({
     target: undefined as unknown,
     role: { isReady: true, isError: false, isAdmin: true, isOwner: true, retry: () => {} },
 }))
-vi.mock('one', async importOriginal => ({
-    ...(await importOriginal<object>()),
-    router: { push: setup.push },
-}))
+vi.mock('@tinycld/core/client/lib/open-page', () => ({ openPage: setup.push }))
 vi.mock('@tinycld/core/client/lib/use-url', () => ({
     useReadCommittedUrl: () => () => null,
 }))
