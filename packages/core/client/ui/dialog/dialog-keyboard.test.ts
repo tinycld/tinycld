@@ -1,0 +1,131 @@
+// @vitest-environment happy-dom
+//
+// A centered dialog above the soft keyboard. A document of a test has no layout, so the test gives the size of the host.
+import { act, cleanup, render, screen } from '@testing-library/react'
+import { Dialog, type DialogProps } from '@tinycld/core/client/ui/dialog'
+import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
+import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
+import { useSafeAreaInsets } from 'one'
+import { Keyboard, Platform, Text } from 'react-native'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { h } from '../../../../../tests/element'
+import { setOS } from '../../../../../tests/native-os'
+
+type Listener = (event: { endCoordinates: { screenY: number }; duration: number }) => void
+
+const webOS = Platform.OS
+const listeners = new Map<string, Listener>()
+// An iPhone on its side: the keyboard leaves 200 of the 402
+const HOST = { x: 0, y: 0, width: 874, height: 402 }
+const KEYBOARD_TOP = 200
+
+beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+        ...HOST,
+        left: 0,
+        top: 0,
+        right: HOST.width,
+        bottom: HOST.height,
+        toJSON: () => HOST,
+    })
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(HOST.height)
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(HOST.width)
+    vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: Listener) => {
+        listeners.set(name, listener)
+        return { remove: () => listeners.delete(name) }
+    }) as unknown as typeof Keyboard.addListener)
+})
+
+afterEach(() => {
+    cleanup()
+    resetLayers()
+    listeners.clear()
+    vi.restoreAllMocks()
+    vi.mocked(useSafeAreaInsets).mockReturnValue({ top: 0, right: 0, bottom: 0, left: 0 })
+    Platform.OS = webOS
+})
+
+function openDialog(props: Partial<DialogProps> = {}) {
+    const dialog = h(
+        Dialog,
+        {
+            isOpen: true,
+            onClose: () => {},
+            title: 'Cog',
+            presentation: 'dialog',
+            testID: 'dialog',
+            ...props,
+        },
+        h(Text, null, 'content')
+    )
+    render(h(OverlayProvider, null, dialog))
+}
+
+const maxHeight = () => screen.getByTestId('dialog').style.maxHeight
+
+const lift = () => {
+    const { transform } = screen.getByTestId('dialog').style
+    const [, y] = /^translateY\((.+)px\)$/.exec(transform) ?? []
+    if (y === undefined) throw new Error(`no lift in "${transform}"`)
+    return Number.parseFloat(y)
+}
+
+/** React Native Web gives the place of a view one task later. */
+async function moveKeyboard(name: string, screenY: number) {
+    await act(async () => {
+        listeners.get(name)?.({ endCoordinates: { screenY }, duration: 0 })
+        await new Promise(resolve => setTimeout(resolve, 10))
+    })
+}
+
+describe.each([
+    ['ios', 'keyboardWillShow', 'keyboardWillHide'],
+    ['android', 'keyboardDidShow', 'keyboardDidHide'],
+] as const)('on %s', (os, shows, hides) => {
+    beforeEach(() => {
+        setOS(os)
+    })
+
+    test('a centered dialog is not higher than the room above the keyboard', async () => {
+        openDialog()
+        expect(maxHeight()).toBe('')
+        await moveKeyboard(shows, KEYBOARD_TOP)
+        expect(maxHeight()).toBe('200px')
+        await moveKeyboard(hides, HOST.height)
+        expect(maxHeight()).toBe('')
+    })
+
+    test('it stays below the status bar', async () => {
+        vi.mocked(useSafeAreaInsets).mockReturnValue({ top: 30, right: 0, bottom: 0, left: 0 })
+        openDialog()
+        await moveKeyboard(shows, KEYBOARD_TOP)
+        expect(maxHeight()).toBe('170px')
+    })
+
+    test('a centered dialog rises by half of the keyboard, and comes back', async () => {
+        openDialog()
+        await moveKeyboard(shows, KEYBOARD_TOP)
+        expect(lift()).toBe(-(HOST.height - KEYBOARD_TOP) / 2)
+        await moveKeyboard(hides, HOST.height)
+        expect(lift()).toBeCloseTo(0)
+    })
+
+    test('a dialog at the top ends above the keyboard, and does not rise', async () => {
+        openDialog({ placement: 'top' })
+        await moveKeyboard(shows, KEYBOARD_TOP)
+        expect(lift()).toBeCloseTo(0)
+        // The free part above it is 6% of the window, which is 768 px high in a unit test
+        expect(Number.parseFloat(maxHeight())).toBeCloseTo(KEYBOARD_TOP - 768 * 0.06)
+    })
+
+    test('a `full` dialog does not change', async () => {
+        openDialog({ size: 'full' })
+        await moveKeyboard(shows, KEYBOARD_TOP)
+        expect(maxHeight()).toBe('')
+    })
+})
+
+test('on web, a dialog does not listen to a keyboard', () => {
+    openDialog()
+    expect(listeners.size).toBe(0)
+})

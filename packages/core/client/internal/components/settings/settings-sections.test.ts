@@ -1,4 +1,5 @@
 import { automationSettingsLinks } from '@tinycld/core/client/internal/components/settings/links/automation'
+import { orgSettingsLinks } from '@tinycld/core/client/internal/components/settings/links/org'
 import { settingsSections } from '@tinycld/core/client/internal/components/settings/settings-sections'
 import { Box } from 'lucide-react-native'
 import { describe, expect, test } from 'vitest'
@@ -92,6 +93,21 @@ describe('settingsSections', () => {
         }
         const rules = automationSettingsLinks.find(({ path }) => path === 'rules')
         expect(rules?.isForGuests).toBe(false)
+    })
+
+    test('only an owner who is a superuser sees a row for superusers', () => {
+        const all = [...links, { ...link('system-robots', 'System'), isForSuperusers: true }]
+        const idsOf = (role: string | null, isSuperuser?: boolean) =>
+            settingsSections(role, all, [], isSuperuser)
+                .flatMap(({ rows }) => rows)
+                .map(({ path }) => path)
+        expect(idsOf('owner', true)).toContain('system-robots')
+        for (const ids of [idsOf('owner'), idsOf('owner', false), idsOf('admin', true)]) {
+            expect(ids).not.toContain('system-robots')
+        }
+        expect(orgSettingsLinks.find(({ path }) => path === 'sign-in-security')).toMatchObject({
+            isForSuperusers: true,
+        })
     })
 
     test('a row has the address below the settings page', () => {

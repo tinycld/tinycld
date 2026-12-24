@@ -207,7 +207,9 @@ function PersonRow({ testID, person, isDisabled = false, isFirst, children }: Pe
             testID={testID}
             className={`min-h-14 flex-row items-center gap-3 py-1.5 pl-3 pr-2 ${isFirst ? '' : 'border-t border-border'}`}
         >
-            <Avatar user={person} size={28} dimmed={isDisabled} />
+            <View aria-hidden>
+                <Avatar user={person} size={28} dimmed={isDisabled} />
+            </View>
             <View className="min-w-0 flex-1">
                 <Text className="text-base text-foreground" numberOfLines={1}>
                     {person.name}

@@ -9,7 +9,9 @@ import { expect, inject, onTestFailed, vi } from 'vitest'
 
 export type { TestServer }
 
-const app = resolve(import.meta.dirname, '../../../..')
+export const app = resolve(import.meta.dirname, '../../../..')
+
+export const coreBinary = () => process.env.FERROBASE_BIN ?? resolve(app, '../ferrobase/ferrobase')
 
 // Before a test can replace it with a fake one
 const { setTimeout: startTimer } = globalThis
@@ -45,7 +47,7 @@ export async function untilPasses<T>(check: () => T | Promise<T>): Promise<T> {
 
 /** The server of a server test of core, with the seed of `env`. The test stops it in `afterAll`. */
 export async function startCoreServer(env = 'test'): Promise<TestServer> {
-    const binary = process.env.FERROBASE_BIN ?? resolve(app, '../ferrobase/ferrobase')
+    const binary = coreBinary()
     const prebuilt = await serverBuild(inject('serverBuildDir'), binary)
     return startServer({ app, env, binary, prebuilt })
 }

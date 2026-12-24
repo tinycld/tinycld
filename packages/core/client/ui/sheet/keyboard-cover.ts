@@ -35,6 +35,15 @@ export function keyboardLiftFor(side: 'top' | 'bottom', overlap: number, padding
     return Math.max(0, overlap - paddingBottom)
 }
 
+/**
+ * How far a centered dialog rises over the keyboard: its middle goes to the
+ * middle of the room between the status bar and the keyboard.
+ */
+export function centeredLiftFor(overlap: number, topReserve: number) {
+    'worklet'
+    return Math.max(0, (overlap - topReserve) / 2)
+}
+
 /** The sheet's height cap while the keyboard covers part of the host. */
 export function keyboardCap({
     side,
@@ -56,7 +65,7 @@ interface Cover {
 }
 
 /**
- * Keeps a sheet clear of the soft keyboard.
+ * Keeps a sheet or a centered dialog clear of the soft keyboard.
  *
  * A KeyboardAvoidingView cannot do this here: it pads its own bottom edge, but
  * the sheet is positioned absolutely against that edge, and an absolute child

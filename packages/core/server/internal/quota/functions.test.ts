@@ -157,10 +157,11 @@ describe('the free storage with no limit of the organization', () => {
 })
 
 describe('the seats', () => {
-    const { users } = serverWith({ maxUsers: 5 })
+    // Three seats for the seed, and one for each user of `serverWith` but the guest
+    const { users } = serverWith({ maxUsers: 6 })
 
     test.each(['owner', 'admin', 'member'] as const)('the role %s gets the limit', async role => {
-        expect(await seatLimit(users[role])).toEqual({ limit: 5 })
+        expect(await seatLimit(users[role])).toEqual({ limit: 6 })
     })
 
     test('a guest is refused', async () => {
