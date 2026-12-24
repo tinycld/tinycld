@@ -50,10 +50,15 @@ export async function activeUsers(
     const lists = ids === undefined ? [undefined] : [...groupsOf([...new Set(ids)], MOST_VALUES)]
     const found: Reader[] = []
     for (const some of lists) {
-        for await (const part of idParts(activeOf(db, { roles, ids: some }), most)) {
+        const ask = activeOf(db, { roles, ids: some })
+        // At most 100 ids are one part, without the count of `idParts`. A delivery to one user reads this each time
+        const parts = some === undefined ? idParts(ask, most) : [await idsOf(ask)]
+        for await (const part of parts) {
+            if (part.length === 0) continue
             const roleOf = new Map<string, string>()
             const range = rangeOf(part[0], part[part.length - 1])
             for (const role of roles ?? ROLE_ORDER) {
+                if (part.every(id => roleOf.has(id))) break
                 const same = await idsOf(activeOf(db, { roles: [role], ids: some }), [range])
                 for (const id of same) roleOf.set(id, role)
             }
