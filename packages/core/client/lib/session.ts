@@ -10,9 +10,8 @@ import { getKeyValueStorage } from '@tinycld/core/client/internal/lib/key-value-
 import { type LatestWrites, latestWrites } from '@tinycld/core/client/internal/lib/latest-writes'
 import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
-import { progressFetch } from '@tinycld/core/client/internal/lib/progress-fetch'
-import { withSecondRefresh } from '@tinycld/core/client/internal/lib/second-refresh'
 import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
+import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
@@ -109,9 +108,6 @@ interface OpenAuth {
     /** Another `Auth` takes its place: from now on it writes no token. */
     retire: () => void
 }
-
-// The interim of G114. When the gap closes, `progressFetch` alone is sufficient.
-const sessionFetch = withSecondRefresh(progressFetch)
 
 function authOf(url: string, writes: LatestWrites): OpenAuth {
     const { storage, retire } = writes.open()
