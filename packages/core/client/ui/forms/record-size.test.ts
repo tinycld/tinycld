@@ -393,6 +393,77 @@ describe('a form that changes while a person types', () => {
         expect(notices).toEqual([LOST_CHANGE])
     })
 
+    const memo = field('memo', 'text')
+    const fuller = formOf('f', [note, size, memo])
+
+    it.each([
+        ['no value', {}],
+        ['null', { size: null, memo: null }],
+        ['an empty text', { memo: '' }],
+    ])('says nothing of a text and a number typed and cleared again: %s', async (_, stored) => {
+        const { page, show, patch } = start([fuller], { note: 'a', ...stored })
+        for (const [key, value] of Object.entries({ size: '42', memo: 'x' })) {
+            await type(page, key, value)
+            await type(page, key, '')
+        }
+        await act(async () => show({ forms: [narrow] }))
+        await patch()
+        expect(notices).toEqual([])
+    })
+
+    it('says that a stored value which the user cleared stays', async () => {
+        const { page, show, patch } = start([wide], live.fields)
+        await type(page, 'size', '')
+        await act(async () => show({ forms: [narrow] }))
+        await patch()
+        expect(notices).toEqual([LOST_CHANGE])
+    })
+
+    it('says nothing of an input of a new record that the user cleared again', async () => {
+        let create: Create | undefined
+        const element = (forms: Forms) =>
+            createElement(CreatePage, {
+                forms,
+                onRender: now => {
+                    create = now
+                },
+            })
+        const page = render(element([fuller]))
+        for (const [key, value] of Object.entries({ size: '42', memo: 'x' })) {
+            await type(page, key, value)
+            await type(page, key, '')
+        }
+        await act(async () => page.rerender(element([narrow])))
+        await act(async () => {
+            await create?.submit()
+        })
+        expect(notices).toEqual([])
+    })
+
+    it.each([
+        ['in the same form', false],
+        ['that went along to another form', true],
+    ])('says nothing of a default that the user did not touch, %s', async (_, isSwitched) => {
+        let create: Create | undefined
+        const element = (forms: Forms) =>
+            createElement(CreatePage, {
+                forms,
+                onRender: now => {
+                    create = now
+                },
+            })
+        const first = { id: 'f', definition: { ...wide.definition, defaults: { size: 5 } } }
+        const page = render(element([first, formOf('g', [note, size])]))
+        expect(inputOf(page, 'size').value).toBe('5')
+        if (isSwitched) await act(async () => create?.switchForm('g'))
+        expect(inputOf(page, 'size').value).toBe('5')
+        await act(async () => page.rerender(element([narrow, other])))
+        await act(async () => {
+            await create?.submit()
+        })
+        expect(notices).toEqual([])
+    })
+
     it('says nothing of a value that the form which the user chose does not have', async () => {
         let create: Create | undefined
         const forms = [wide, other]

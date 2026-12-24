@@ -30,6 +30,13 @@ export const isLostValueGone = (key: string | null, before: LostSource, now: Los
     !hasField(now, key) &&
     (hasField(before, key) || !sameValue(storedValue(before, key), storedValue(now, key)))
 
+const isNothing = (value: unknown) =>
+    value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)
+
+/** True when the user loses something with `typed`, over `before`. An input that the user cleared again can hold an empty text or null. */
+export const isOtherContent = (typed: unknown, before: unknown) =>
+    !(isNothing(typed) && isNothing(before)) && !sameValue(typed, before)
+
 /** The keys of `lost` that the user does not know yet. `told` has the lost values of the save before. */
 export const newKeysOf = (lost: FormValues, told: FormValues) =>
     Object.keys(lost).filter(key => !(key in told && sameValue(told[key], lost[key])))

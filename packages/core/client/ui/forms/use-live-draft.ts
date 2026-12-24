@@ -22,7 +22,7 @@ import { rowsOf } from '@tinycld/core/shared/internal/lib/forms/sent-changes'
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { UseFormReturn } from 'react-hook-form'
-import { newKeysOf } from './use-lost-field'
+import { isOtherContent, newKeysOf } from './use-lost-field'
 
 type Form = UseFormReturn<FormValues>
 
@@ -296,7 +296,7 @@ export function useLiveDraft(input: Input) {
         /** What the user has in the form now, or had when the form went to another record. */
         typed,
         /** True when the server does not have the value of the user, also for a field that left the form. */
-        isChanged: (field: string) => !sameValue(typed()[field], expected()[field]),
+        isChanged: (field: string) => isOtherContent(typed()[field], expected()[field]),
         /**
          * The fields of `values` that left the form with a change of the user, one time for each change. One that a save
          * on its way has is not lost yet.
@@ -310,7 +310,7 @@ export function useLiveDraft(input: Input) {
                     .flatMap(({ changes }) => changes.map(({ field }) => field))
             )
             const isLost = (key: string) =>
-                !fields.includes(key) && !sent.has(key) && !sameValue(values[key], known[key])
+                !fields.includes(key) && !sent.has(key) && isOtherContent(values[key], known[key])
             const told = draft.toldLost
             draft.toldLost = Object.fromEntries(
                 Object.entries(values).filter(([key]) => isLost(key))
