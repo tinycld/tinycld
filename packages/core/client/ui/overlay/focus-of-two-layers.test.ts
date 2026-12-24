@@ -1,0 +1,143 @@
+// @vitest-environment happy-dom
+//
+// One answer can close a question and the layer below it, and one press can close a layer and open the next one. The
+// real surfaces, because a Sheet stays on the page while it slides out, and a Dialog and a Drawer do not.
+import { OverlayProvider as DrawerHost } from '@gluestack-ui/core/overlay/creator'
+import { act, cleanup, render } from '@testing-library/react'
+import { Dialog } from '@tinycld/core/client/ui/dialog'
+import { Drawer, DrawerBody, DrawerContent } from '@tinycld/core/client/ui/drawer'
+import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
+import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
+import { Sheet } from '@tinycld/core/client/ui/sheet'
+import type { ReactElement, ReactNode } from 'react'
+import { View } from 'react-native'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { h } from '../../../../../tests/element'
+
+afterEach(() => {
+    cleanup()
+    resetLayers()
+})
+
+interface SurfaceProps {
+    isOpen: boolean
+    onRestoreFocus?: () => void
+    children?: ReactNode
+}
+
+const onClose = () => {}
+const dialog = ({ children, ...props }: SurfaceProps) =>
+    h(Dialog, { ...props, onClose, title: 'Dialog', presentation: 'dialog' }, children)
+const sheet = ({ children, ...props }: SurfaceProps) =>
+    h(Sheet, { ...props, onClose, title: 'Sheet' }, children)
+const drawer = ({ children, ...props }: SurfaceProps) =>
+    h(Drawer, { ...props, onClose }, h(DrawerContent, null, h(DrawerBody, null, children)))
+const LOWER: Record<string, (props: SurfaceProps) => ReactElement> = { sheet, dialog, drawer }
+const QUESTION: Record<string, (props: SurfaceProps) => ReactElement> = { sheet, dialog }
+
+const button = (id: string) => h('button', { id, key: id, type: 'button' }, id)
+const focus = (id: string) => document.getElementById(id)?.focus()
+const focused = () => document.activeElement?.id
+const page = (...children: ReactNode[]) =>
+    h(
+        GestureHandlerRootView,
+        null,
+        h(OverlayProvider, null, h(DrawerHost, null, h(View, null, ...children)))
+    )
+
+/** The focus moves in the frame after a close, and the surface of a drawer mounts some commits after its open. */
+async function settle() {
+    for (let frame = 0; frame < 3; frame += 1) {
+        await act(() => new Promise<void>(done => requestAnimationFrame(() => done())))
+    }
+}
+
+const CASES = Object.keys(LOWER).flatMap(lower =>
+    Object.keys(QUESTION).flatMap(question =>
+        ['in it', 'beside it'].map(place => [lower, question, place] as const)
+    )
+)
+
+describe.each(CASES)('a %s below a question as a %s %s', (lowerName, questionName, place) => {
+    /** Opens the two layers, and closes both in one commit. */
+    async function closeBoth({ isOpenerGone = false, onRestoreFocus }: CloseOptions) {
+        const root = (isLowerOpen: boolean, isQuestionOpen: boolean, hasOpener = true) => {
+            const question = h(
+                View,
+                { key: 'question' },
+                QUESTION[questionName]({ isOpen: isQuestionOpen, children: button('discard') })
+            )
+            const field = h('input', { id: 'field', key: 'field' })
+            const lower = LOWER[lowerName]({
+                isOpen: isLowerOpen,
+                onRestoreFocus,
+                children: h(View, null, field, place === 'in it' ? question : null),
+            })
+            return page(
+                hasOpener ? button('opener') : null,
+                button('other'),
+                h(View, { key: 'lower' }, lower),
+                place === 'in it' ? null : question
+            )
+        }
+        const { rerender } = render(root(false, false))
+        focus('opener')
+        rerender(root(true, false))
+        await settle()
+        focus('field')
+        rerender(root(true, true))
+        await settle()
+        focus('discard')
+        expect(focused()).toBe('discard')
+        rerender(root(false, false, !isOpenerGone))
+        await settle()
+    }
+    interface CloseOptions {
+        isOpenerGone?: boolean
+        onRestoreFocus?: () => void
+    }
+
+    it('gives the focus to the opener of the lower one', async () => {
+        await closeBoth({})
+        expect(focused()).toBe('opener')
+    })
+
+    it.each([
+        ['the opener is there', false],
+        ['the opener is gone', true],
+    ])('leaves the focus to the owner of the lower one when %s', async (_, isOpenerGone) => {
+        const onRestoreFocus = vi.fn(() => focus('other'))
+        await closeBoth({ isOpenerGone, onRestoreFocus })
+        expect(onRestoreFocus).toHaveBeenCalledOnce()
+        expect(focused()).toBe('other')
+    })
+
+    it('asks the owner one time, also when it moves no focus', async () => {
+        const onRestoreFocus = vi.fn()
+        await closeBoth({ onRestoreFocus })
+        expect(onRestoreFocus).toHaveBeenCalledOnce()
+    })
+})
+
+// The sheet slides out with its backdrop, and the backdrop is gone when the dialog closes
+it('a press on a backdrop that closes a sheet and opens a dialog keeps the opener', async () => {
+    const root = (open: 'sheet' | 'dialog' | null) =>
+        page(
+            button('opener'),
+            h(View, { key: 'sheet' }, sheet({ isOpen: open === 'sheet', children: 'first' })),
+            h(View, { key: 'dialog' }, dialog({ isOpen: open === 'dialog', children: 'second' }))
+        )
+    const { rerender } = render(root(null))
+    focus('opener')
+    rerender(root('sheet'))
+    await settle()
+    const backdrop = document.querySelector<HTMLElement>('[data-overlay-backdrop]')
+    backdrop?.focus()
+    expect(document.activeElement).toBe(backdrop)
+    rerender(root('dialog'))
+    await vi.waitFor(() => expect(backdrop?.isConnected).toBe(false))
+    rerender(root(null))
+    await settle()
+    expect(focused()).toBe('opener')
+})
