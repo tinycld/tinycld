@@ -687,6 +687,36 @@ test.describe('on a phone', () => {
         await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-1')
     })
 
+    test('a note that comes at the end moves no row, and is read after the rows', async ({
+        page,
+    }) => {
+        const answers = await holdAnswers(page, BETA)
+        await login(page)
+        await navigateToPackage(page, ALPHA)
+        await openUserMenu(page)
+        await page.getByTestId('nav-search').tap()
+        await palette(page).getByRole('button', { name: 'Remove Search Alpha' }).tap()
+        answers.start()
+        await page.keyboard.type('minutes')
+        await expect(rows(page)).toHaveCount(20)
+        await answers.arrived()
+        const topOf = async () => (await rows(page).first().boundingBox())?.y
+        const before = await topOf()
+
+        answers.release()
+        const note = liveNote(page, 'has more results')
+        await expect(note).toBeInViewport()
+        expect(await topOf()).toBe(before)
+        const list = palette(page).getByRole('listbox', { name: 'Results' })
+        const isAfter = await note.evaluate(
+            (element, before) =>
+                before !== null &&
+                (before.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+            await list.elementHandle()
+        )
+        expect(isAfter).toBe(true)
+    })
+
     test('the close button closes it', async ({ page }) => {
         await login(page)
         await openUserMenu(page)
