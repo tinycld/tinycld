@@ -150,7 +150,8 @@ for (const { layout, options, isPhone } of [
             await serveTopic(page, TABLES)
             await page.getByRole('button', { name: 'Open help', exact: true }).click()
             const last = drawer(page, 'Servers').getByText('Yesterday', { exact: true })
-            // The drawer comes in from the side
+            // The drawer comes in from the side. Until all of it is in the window, the layers around it are too wide
+            await expect(drawer(page, 'Servers')).toBeInViewport({ ratio: 1 })
             await expect(last).toBeInViewport({ ratio: 1 })
             expect(await wideParents(last)).toEqual([])
         })
