@@ -1,7 +1,7 @@
 import type { ReadDb } from 'ferrobase:server'
 import { type Decision, decide, isOff } from '@tinycld/core/server/internal/notify/decide'
 import { kindOf } from '@tinycld/core/server/internal/notify/entries'
-import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
+import type { NotificationKind, RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 import { activeUsers } from '@tinycld/core/server/internal/notify/people'
 
 /** The stored values by user. A user without one is not in it. At most 100 users. */
@@ -28,6 +28,14 @@ export async function isMuted(
     return isOff((await preferencesOf(db, [userId])).get(userId), type)
 }
 
+export interface Question {
+    type: string
+    userIds: string[]
+    record: RecordRef | null
+    /** False: `canRead` is not asked, and counts as yes. Only for a row that says nothing of the record. */
+    asksRecord?: boolean
+}
+
 /**
  * `decide` for each of the users, with the stored values of now. At most 100 users: their values come in one read, because
  * a read for each user is slow (docs/v1/notify-speed.md). `db` needs full authority.
@@ -35,9 +43,11 @@ export async function isMuted(
 export async function decideFor(
     db: ReadDb,
     pkg: string,
-    { type, userIds, record }: { type: string; userIds: string[]; record: RecordRef | null }
+    { type, userIds, record, asksRecord = true }: Question
 ): Promise<Map<string, Decision>> {
-    const kind = kindOf(pkg, type)
+    const known = kindOf(pkg, type)
+    const kind: NotificationKind | undefined =
+        known?.access === 'record' && !asksRecord ? { ...known, access: 'self' } : known
     const readers = await activeUsers(db, { ids: userIds })
     const readerOf = new Map(readers.map(reader => [reader.id, reader]))
     const preferences = await preferencesOf(db, userIds)

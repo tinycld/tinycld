@@ -369,11 +369,11 @@ export default function WidgetsLayout() {
 
 **A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame comes with the fixture packages (G25, G33).
 
-1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back and the check of the role. The children bring their own scroll view. `help` takes the id of a help topic, which a later task shows. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
+1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back, the check of the role, and the scroll view with its column. The children bring no scroll view: with a second one, the padding is there two times. A screen with a long virtual list has `isVirtualList` on the frame, and the list then scrolls itself and has its own padding and column, as `MembersScreen`: in the scroll view of the frame, each row would be in the page. `help` takes the id of a help topic, and shows an icon beside the title that opens it. Leave it out until the topic exists. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
 
 ```tsx
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
-import { ScrollView, Text } from 'react-native'
+import { Text } from 'react-native'
 
 export function WidgetsSettings() {
     return (
@@ -385,11 +385,7 @@ export function WidgetsSettings() {
 
 // The queries and the `useForm` go here: they run only for a role that may open the screen
 function WidgetsForm() {
-    return (
-        <ScrollView contentContainerClassName="p-4">
-            <Text className="text-foreground">The fields of the form</Text>
-        </ScrollView>
-    )
+    return <Text className="text-foreground">The fields of the form</Text>
 }
 ```
 
@@ -520,7 +516,19 @@ const step = (await steps[0]?.load())?.default // SetupStep | undefined
 
 ## Help topic
 
-**The help viewer is not there yet.** The build reads and checks the topics, and the functions below work: `openHelp` changes the state of the drawer. No drawer, page or search box shows it yet. They come later in lane 1g, with `HelpIcon`.
+The user reads the topics in the drawer (`openHelp`, `HelpIcon`), on the pages below `/a/help`, and with the search (⌘/, `HelpSearchButton`). The frame of the app has the drawer and the search, so a package adds neither.
+
+```tsx
+import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
+import { HelpSearchButton } from '@tinycld/core/client/components/help/HelpSearchButton'
+
+<HelpIcon topic="widgets:orders" />
+<HelpSearchButton />
+```
+
+`HelpIcon` stands beside the title or the control that the topic explains, also in a dialog. `HelpSearchButton` is for the toolbar of a package.
+
+**On web, the body of a topic is plain text with its Markdown marks until G79 closes.** A link in the body does not work there, and an image does not show. So write no e2e spec that needs one. On native, `MarkdownRenderer` shows the body.
 
 The files stay in `help/` of the package, one `<id>.md` for each topic. The manifest needs no key for them. An example, `packages/widgets/help/orders.md`:
 
@@ -581,18 +589,34 @@ export default { url: 'https://github.com/tinycld/widgets', template: 'bug.yml' 
 | Old | New |
 |---|---|
 | `@tinycld/core/lib/help/…`: `open-help`, `search-store`, `types`, `use-report-issue` | `@tinycld/core/client/lib/help/…`, with the same names. A feature can import them after G25 |
+| `HelpIcon`, `HelpSearchButton` of `@tinycld/core/components/help/…` | `@tinycld/core/client/components/help/…`, with the same props. The space around the icon is part of the button now: 44 px for a finger |
+| `HelpDrawer`, `HelpSearchPalette` | Nothing: the frame of the app has them |
 | `openHelp('widgets:orders')`, `closeHelp()` | The same |
 | `openHelpPackage(pkgSlug)`, `useReportIssue(pkgSlug)` | The same, with the name of the package |
 | `pkgSlug`, `topicId` and `body` of a `HelpTopic` | `topic` is the part of the id after the `:`. A topic has no body: it is a file of its own, which loads when a reader opens the topic |
 | `packageName` and `pkgSlug` of a `HelpGroup` | `label` and `name` |
 | `keyPrefix: mail.` | `hiddenWhen`, with a `bool` key of the package |
 | `lib/help/tokens.ts` of core, with `{{mail-host}}` | `client.helpTokens` of the package that has the value. With no value, `{{mail-host}}` gave the host of the server. It now gives `your-mail-host` |
-| `useHelpGroupForPackage(pkgSlug)` | Core only: `useHelpGroups().find(group => group.name === name)` |
+| `useHelpGroupForPackage(pkgSlug)` | Core only: `useHelpGroup(name)` |
 | `parseHelpTopicId(id)` | `helpLinkTarget(href)` of `@ferrobase/client/packages` gives the id of a `help://` link, or null. The two parts of an id are `name` of the group and `topic` of the topic |
 | `MarkdownRenderer` of `@tinycld/core/components/help/MarkdownRenderer` | `@tinycld/core/client/components/MarkdownRenderer`, with the same props, on native only until G79. With no `onLinkPress`, a link to a topic or to a page of the server opens in the app, and a file below `/api/` or a link with `#token=` opens outside. A text that costs too much to parse shows as plain text. Only `https:`, `http:` and `mailto:` open outside, and no longer `tel:` or another scheme |
 | `openHelpLink` of the same file | `@tinycld/core/client/lib/help/open-help` |
 | `repository: { url, issueTemplate }` of the manifest | The slot `core.issueAddress`, `{ url, template }` |
 | `help: { directory: 'help' }` of the manifest | Nothing: `help/` is the default |
+
+**A Markdown text that costs too much.** `marked` reads the rest of a block again for each mark with no end. So 15 KB of `*a ` took 1.2 s to parse, and a deep list or quote of 5 KB filled the stack. A person can write such a text, and then it stops the app of each reader. `MarkdownRenderer` counts the work first (`packages/core/client/internal/lib/markdown/parse-cost.ts`), and shows the text as plain text when it is over a limit:
+
+| Limit | Value |
+|---|---|
+| Work: the characters that the parser reads, and reads again | 50 million units. One unit is about 1 ns |
+| Lists, quotes and marks in each other | 20 levels |
+| Boxes of tasks, lines with no `>` between lines of a quote, and escaped brackets | 2000 of each |
+| One mark, such as `****` | 999 characters |
+
+- **How it was measured:** in Node 26 on a computer that was busy with other work, with texts of 15, 60 and 200 KB for each method of the tokenizer, and with 12,630 random texts of 40 KB. A refused text took less than about 110 ms. The work was not measured on a phone, which is slower. The time to draw a long text does not count.
+- **What stays Markdown:** 200 KB of prose with bold text, lists, tables, code and quotes.
+- **What a person can meet:** a table with more than about 50,000 cells, or one paragraph with more than about 4000 bold words, links and code spans, shows as plain text.
+- **For an editor that writes Markdown:** its texts have the same limits when `MarkdownRenderer` shows them. Escape a `*`, a `_` and a `[` that the user typed as text, but note that more than 2000 `\[` are over the limit.
 
 ## Mutation
 
@@ -713,6 +737,7 @@ resetOnUserChange(useDraftStore)
 - A web page cannot send a request to another server: the page policy refuses it. So `probeServer` is only for native.
 - The app refuses plain `http` to another machine. An Android emulator reaches a local server at `http://127.0.0.1:<port>`, after `adb reverse tcp:<port> tcp:<port>`.
 - On Android, a reload from `dev` during the start of the app gives a red screen (`Failed to install Nitro`): close the app and start it again (G81).
+- **Each lane builds a new Android binary when it takes `v1` with `patches/react-native-reanimated@4.8.1.patch` (G96).** In a binary from before the patch, a numeric field on the first page after a start gets no digits, and the delete key does nothing in any field. Run `pnpm install`, stop `dev`, and run `node scripts/native-debug.mjs android --device <serial>`. The patch has only Android code, so the iOS binary stays.
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password`, `/a/setup`, `/a/verify-email` and `/a/confirm-email`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
 - **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET`, `FERROBASE_AUTH_URLS_SETUP`, `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
 
@@ -773,8 +798,8 @@ return author ? <Avatar user={author} size={24} /> : null
 | `name`, `email`, `colorKey={user.id}`, `emoji`, `color={user.avatar_color}` and `avatar={useAvatarUrl(user)}` of `Avatar` | `user={user}`, the row of `users`. The component gets the picture itself |
 | A person with no account | `user={{ name, email }}` |
 | `color` for a person who only looks at a page | The same. It is only for a color that is not of the user |
-| `OrgLogo` for the organization | The same, from `@tinycld/core/client/components/OrgLogo`, with `org={useOrgInfo().org}` |
-| `avatar={{ fileUrl, crop }}` for another logo, or for a file that is not saved yet | `AvatarCircle` of the same file, with `picture={{ url, crop }}` |
+| `OrgLogo` for the organization | The same, from `@tinycld/core/client/components/OrgLogo`, with `org={useOrgInfo().org}`. It is a `squircle` now, as the frame in the settings, and no circle |
+| `avatar={{ fileUrl, crop }}` for another logo, or for a file that is not saved yet | `AvatarCircle` of the same file, with `picture={{ url, crop }}`. For a logo, add `ground="neutral"`: a neutral surface is then behind a transparent picture, and the color stays behind the initials |
 | An item of `AvatarStack`: `{ key, name, color, colorKey }` | `{ key, user: { id, name }, color }` |
 | `avatarColor(key)`, a hex color | The name of a color, from `AVATAR_COLORS`. The class is `bg-avatar-<name>` |
 | `softAvatarColors(key)` | `palette="soft"`, or the classes `bg-avatar-<name>-soft` and `text-avatar-<name>-soft-foreground` |
@@ -788,16 +813,16 @@ return author ? <Avatar user={author} size={24} /> : null
 - The server makes no thumbnail of a HEIC or SVG file, so such a picture shows the initials.
 - **Known cost.** On web, each load of the page and each renewal of the URL (one each hour) gives a new signed address. The cache of the browser then has no match, and each picture loads again. Native has a cache key that stays the same. Each picture also has its own sign request, so a list of 50 persons with a picture sends 50. Measure before the people list of lane 1a.
 
-**The choice and the crop of a photo or a logo.** `AvatarSection.tsx` and `use-avatar-editor.ts` in `packages/core/client/internal/components/settings/profile/` are the example.
+**The choice and the crop of a photo or a logo.** In `packages/core/client/internal/components/settings/`, `profile/AvatarSection.tsx` with `profile/use-avatar-editor.ts` is the example for a photo, and `OrgLogoSection.tsx` with `use-logo-editor.ts` for a logo. `picture/` has what the two share.
 
 | Old | New |
 |---|---|
-| `pickAvatarImage()`, then `downscaleImage(uri)` | `const pickAvatarImage = usePickAvatarImage()` of `@tinycld/core/client/lib/avatar-upload`. Its result is ready for the crop and for the upload: a PNG or a JPEG of at most 1024 px |
+| `pickAvatarImage()`, then `downscaleImage(uri)` | `const pickAvatarImage = usePickAvatarImage()` of `@tinycld/core/client/lib/avatar-upload`. Its result is ready for the crop and for the upload: a PNG or a JPEG of at most 1024 px. For a logo, give `{ sources: ['photoLibrary', 'documents'], maxEdge: 512 }` |
 | An address or a file from another place | `prepareAvatarImage(picked)`, with an entry of `pickFiles` |
 | `AvatarCropper` with its own modal | `AvatarCropper` is the content of a `Dialog`. It brings the footer. `shape="squircle"` is for a logo |
 | The upload in the record | `uploadFile(avatarUploadFile(image, 'avatar'))`, then one write with the file and the crop |
 
-- Call `image.release()` one time, when nothing uses the picture: after a cancel, at the end of the upload, and when the screen goes away with the dialog open. Also when no dialog takes it: the user changed or went to another page while the app read the photo, or a newer photo is there already. `use-photo-pick.ts` beside the example does that.
+- Call `image.release()` one time, when nothing uses the picture: after a cancel, at the end of the upload, and when the screen goes away with the dialog open. Also when no dialog takes it: the user changed or went to another page while the app read the photo, or a newer photo is there already. `picture/use-photo-pick.ts` does that.
 - A large photo needs some seconds. `pickAvatarImage(onPicked)` calls `onPicked` when the user chose the file: show a text from then on, and disable the button.
 - For a new crop of a stored file, keep the id of the file from the opening of the dialog. When the row has another id at the save, write nothing and tell the user.
 - `prepareAvatarImage(picked)` deletes the file of the picker on a device: it is a copy of the full photo in the cache. Do not use `picked` after it.
@@ -807,7 +832,8 @@ return author ? <Avatar user={author} size={24} /> : null
 - Do not set the height of the content of the dialog: `AvatarCropper` measures the room, and puts the controls beside the frame on a low screen.
 - **Write the id of a new file with `{ optimistic: false }`** when the row then shows a thumbnail. The server gives a thumbnail only when the record has the file. An optimistic row asks for it too early, gets a 404, and shows the initials.
 - An update after an upload needs the row in the store, and the user can leave the screen before that. Hold the row with a live query from the press until the write ends, as `holdUser` of `packages/core/client/internal/lib/hold-user.ts` does.
-- A PNG of 1024 px can have 4 MB. When the field permits less, compare `size` of the upload file with `maxBytes` before the upload.
+- A PNG of 1024 px can have 4 MB (measured in Chromium with noise: 4.0 MiB with alpha, 3.4 MiB without). One of 512 px has 1.0 MiB at most. When the field permits less than 4 MB, give a smaller `maxEdge`. Also compare `size` of the upload file with `maxBytes` before the dialog opens, as `withinLogoLimit` of `use-logo-editor.ts` does.
+- When the upload went well and only the save failed, keep the id of the file for the next try. `use-logo-editor.ts` shows "Try again" for that. After `invalid_row`, forget the id: the server deletes a file that no record has after 24 hours.
 
 ## Language of the server code
 
@@ -1072,10 +1098,47 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 **The push.** It is not certain, and the row is what counts.
 
+- One job sends the pushes of up to 8 users, all at one time, so a user with no answer does not stop the others. It writes the result of each one in its row, in `push_state`. A run sends only the rows with no end, so a run that stops in the middle does not send the others again.
+- When no device of a user got the push, or when there is no answer in 8 s, it is sent again after 10, 20, 40 and 80 s: 5 tries for each user. Before each try, core asks for the access again. A row that the user read or dismissed in the meantime gets no push.
+- When another push of the job waits for its turn (the next point), the next try is 30 to 120 s later. The count of tries goes on.
+- When one device has it, it is not sent again.
 - It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. After one hour, also after a stop of the server, it does not go out.
-- A push that failed on all devices of a user is sent again a few times, as a job that fails. When one device has it, it is not sent again.
-- When a push has no answer in 8 s, it is not sent again: the first one can still reach the device. It can also be lost, because the server sends to only 16 devices at one time.
-- The pushes of a call to many users start in groups of 40, one second apart.
+
+**A second push with the same key.** After no answer, a device can get the push two times. Both have the id of the row as `collapseKey`.
+
+- iOS: the second one replaces the first, because Ferrobase sends the key as `apns-collapse-id`. Core sets no sound. The documents of Apple do not say if the device alerts again.
+- Android: when the first one is still on its way, the second can replace it. When the first one shows, the user sees two. To replace it, FCM needs `notification.tag`, and Ferrobase does not send that. The channel of the app decides about the sound.
+
+**The state of the push.** Only the server writes `push_state`.
+
+| `push_state` | Meaning | Is it a failure? |
+|---|---|---|
+| `null` | No push is owed: the user read or dismissed the row, lost the access, or switched the type off | No |
+| `waiting` | No send has a result yet | No |
+| `sent` | At least one device has it | No |
+| `no_device` | The user has no device that takes a push | No |
+| `refused` | The service refused it for all devices. After the fifth try this is the end | Yes |
+| `invalid` | Ferrobase refuses the message, or no package gives the type at the time of the push. Core does not try again. The log says which | Yes |
+| `no_answer` | The last try has no result. A device can have the push. It can also be that `canRead` threw, and core sent nothing | Yes |
+| `expired` | It waited more than one hour | Yes |
+| `not_delivered` | The notification itself is lost. The row has no title, no text and no record | Yes |
+
+- After the fifth try, the log has one line with the ids. When the fifth run itself stops in the middle, the state is `no_answer` and core writes no line. After an error or the limit of 10 s, Ferrobase writes `job_failed`. After a stop of the server it writes nothing.
+- **Who sees it:** the user has the field in the own row, and an administrator of the server sees it in the database. No screen shows it now. A screen that lists notifications must show a fixed text for `not_delivered`, because its title is empty.
+
+**A delivery that is lost.** The delivery has 5 tries too. They fail when `canRead` throws each time, or when the server is too busy. A group of users that fails goes on as two halves, so one user with an error does not stop the others. After the fifth try, the next run does this. When the database refuses it, up to 4 more runs try it, for more than an hour:
+
+- Each user who has no row gets one with `not_delivered`. Core could not ask for the access, so the row says nothing of the record. A disabled user and a user who switched the type off get none.
+- The owner and the admins get one notification for all losses of an hour: `core.notification.delivery_failed`. It has the type, the package and the record id of the first loss, and no text. The log has one line for each loss, with the ids of the users.
+
+**What can still go wrong:**
+
+- The database refuses all writes until the last run ends. Then the row, the mark or the notice is not there. The log has `job_failed`, but not when a stop of the server ended the last run.
+- A push service gives no answer. Then the push jobs of a crowd hold the places for jobs, and other jobs wait. See "The push of a crowd" in `docs/v1/notify-speed.md`.
+- A burst of losses over the end of an hour gives two notices, because the hour is that of the clock.
+- The run stops after a device has the push and before the state is in the row. The next try sends it again. Core tries that write again until 8 s are over.
+- One device of a user is slow and the others are not. Ferrobase gives no result for each device, so all get the second push.
+- A call outside a transaction, to more than 5,000 users, stops between two jobs. The later users get nothing. Call it in a transaction, or call it again with the same `key`.
 
 | Old | New |
 |---|---|
@@ -2752,7 +2815,7 @@ export default contribution
 - Give a `file` field for large files no small `maxBytes`.
 - After G20: the same on native.
 
-**Owner of an old section:** `legacy/core/components/settings/OrgBrandingSection.tsx` is of lane 1g. For the crop of a photo or a logo, see "Avatar".
+For the crop of a photo or a logo, see "Avatar".
 
 ## Imports of core
 
@@ -2818,6 +2881,16 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
     - If you can, change `data` at once. A drag starts from `data`, so an order that still waits for its save is lost when the user drags a row.
 - A callback of a gesture runs on the UI thread. Do not write `runOnJS(true)`. Call JS with `runOnJS(fn)()`.
 - `useSwipeToDismiss` gives an empty style while it is disabled. Do not read a value from it.
+
+**A page with a field**
+
+- **A page with a field has `KeyboardScrollView` of `@tinycld/core/client/components/KeyboardScrollView` in place of `ScrollView`.** It takes the same props. With a plain `ScrollView`, the keyboard covers the end of the page on both platforms, and the first press on a button only closes the keyboard.
+- On Android it ends at the top of the keyboard. On iOS it uses `automaticallyAdjustKeyboardInsets`. On the web it is a plain `ScrollView`. Add no `KeyboardAvoidingView` and no margin for the keyboard.
+- `CoreSettingsScreen` brings it, but not with `isVirtualList`. **Remove the page `ScrollView` of a settings screen of core, with its padding**, or the screen has both two times.
+- It fills its parent, so the parent must have a height. Do not put it inside another scroll view.
+- These have it already: `CoreSettingsScreen` (not with `isVirtualList`), and `FormRenderer` with `scroll`. The screen of a package in `client.settings` brings its own.
+- Not in a sheet or a dialog: use `Sheet.Body` and `Dialog.Body`. A sheet rises above the keyboard itself. In a `Drawer` with a field, use it in place of `DrawerBody`, with `className="mb-6 mt-4 flex-1"`.
+- A screen with an editor has `EditorScrollView`: see "Text editor".
 
 **Other rules**
 
@@ -2937,7 +3010,7 @@ onCommit={text => {
 
 **On native**, the editor is a web view that moves from surface to surface. The code of a surface is the same.
 
-- **A screen with an editor** has `EditorScrollView` in place of `ScrollView`. Without it, the keyboard covers the line in which the user types.
+- **A screen with an editor** has `EditorScrollView` in place of `ScrollView`, also when the screen has other fields. Without it, the keyboard covers the line in which the user types.
 - **What ends an edit:** a save or a cancel button of the screen, a press on another surface, or a change to another page. A phone has no Escape key, so each surface shows its own buttons to save and to cancel. A press outside and the back button of Android only close the keyboard, or do nothing.
 - **Keys during a move** to another surface are lost for about 200 ms (G22 in `FERROBASE-GAPS.md`).
 - **A page of a feature**, for an editor with a schema of its own: `buildEditorPage` of `scripts/build-editor-page.mjs` builds it, and `useWebViewEditor` shows it. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token. The page must stop each press on a link itself (`preventDefault` in a `click` listener for `a[href]`): on Android, a web view that gets no answer from the app in 250 ms loads the address, and the text is gone.
@@ -3005,7 +3078,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/shared/lib/emoji/` | After G50 |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
-| `MarkdownRenderer` on web, with its e2e spec. Today it throws there, so no screen shows it on web | The PR that raises the pin to a commit with G79. See "Next pin raise" in `FERROBASE-GAPS.md` |
+| `MarkdownRenderer` on web, with its e2e spec. Today it throws there, so no screen shows it on web, and a help topic is plain text there (`HelpBody.web.tsx`) | The PR that raises the pin to a commit with G79. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
@@ -3014,7 +3087,10 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | An invite of a demo user sends no mail. Today it does. The places are the two calls with `sendMail: true`, in `packages/core/client/lib/members/use-invite-member.ts` and `packages/core/client/internal/components/members/use-invite-link.ts` | Lane 1a, after `isDemoUser` |
 | The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
-| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Only a text of the text editor comes back (see "Text editor"). Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
+| A `tinycld://` link that comes while the app starts is lost (G49). The user gets the start page, and a second tap on the link works. A link that starts a stopped app works. The measurements are in "A link that does nothing on Android" in `docs/v1/native-trial.md` | Nobody: owner decision of 2026-12-23. A test or a hand step sends a link only to a stopped app, or to one whose first page shows |
+| Settings → Members: on a phone, the keyboard can cover the end of the list during a search. The list is a virtual list, so it does not have `KeyboardScrollView`. From the code, not tested on a device | Lane 1g, with its next native run |
+| The report of G96 to the Reanimated project. The text is in "The text of the report" in `docs/v1/native-trial.md` | The owner files it |
+| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Only a text of the text editor comes back (see "Text editor"). Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once. Decided by the owner: an update must never delete the local draft of the text editor, in each of the two ways | Open: the owner decides |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
 | The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |

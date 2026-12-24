@@ -1,5 +1,5 @@
 import { log } from '@tinycld/core/client/lib/logger'
-import { type RefObject, useEffect, useRef } from 'react'
+import { type RefObject, useEffect, useInsertionEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 
 const FOCUSABLE =
@@ -157,12 +157,19 @@ export function useLayerFocus({
         }
     }, [isActive])
 
-    // Keyed on `isActive` alone, and declared before the focus-in effect so
-    // that on the commit that opens the layer it reads the opener before the
-    // focus moves in.
+    // React focuses an `autoFocus` input as it puts the surface on the page,
+    // and only an insertion effect runs before that.
+    const activeAtOpenRef = useRef<HTMLElement | null>(null)
+    useInsertionEffect(() => {
+        if (Platform.OS !== 'web' || !isActive || typeof document === 'undefined') return
+        activeAtOpenRef.current = document.activeElement as HTMLElement | null
+    }, [isActive])
+
+    // Keyed on `isActive` alone. In the commit that closes one layer and opens
+    // another, the cleanup of the first runs before this.
     useEffect(() => {
         if (Platform.OS !== 'web' || !isActive || typeof document === 'undefined') return
-        const previous = document.activeElement as HTMLElement | null
+        const previous = openerOf(activeAtOpenRef.current)
         return () => {
             if (!restoreRef.current) return
             restoreOnClose(previous, containerRef.current, onRestoreFocusRef)
@@ -206,6 +213,36 @@ export function useLayerFocus({
     }, [isActive, container, initialFocusRef, trap])
 }
 
+interface ClosingLayer {
+    container: HTMLElement
+    opener: HTMLElement | null
+}
+
+/** The layers that closed in this frame, each with the element that opened it. */
+let closing: readonly ClosingLayer[] = []
+
+/**
+ * The element that gets the focus back from a layer that opens now. A layer
+ * that opens from a row of a closing one (the help search, whose row opens the
+ * drawer) takes the opener of the closing one: the row is gone by then. That
+ * opener can be in a closing layer too (a menu in a dialog, whose row closes
+ * both), and then the opener of the outer layer counts.
+ */
+function openerOf(
+    active: HTMLElement | null,
+    layers: readonly ClosingLayer[] = closing
+): HTMLElement | null {
+    const isGone = active === null || active === document.body || !active.isConnected
+    const layer =
+        layers.find(({ container }) => container.contains(active)) ??
+        (isGone ? layers.at(-1) : undefined)
+    if (layer === undefined) return active
+    return openerOf(
+        layer.opener,
+        layers.filter(other => other !== layer)
+    )
+}
+
 /**
  * Web: at the layer's close, hand the focus back to `previous` (or call the
  * owner's `onRestoreFocus`), if nothing else has claimed it.
@@ -217,6 +254,11 @@ function restoreOnClose(
 ) {
     // A layer whose surface never mounted never took the focus.
     if (!container) return
+    const closed = { container, opener: previous }
+    closing = [...closing, closed]
+    nextFrame(() => {
+        closing = closing.filter(layer => layer !== closed)
+    })
     const canRestorePrevious =
         previous?.isConnected === true && typeof previous.focus === 'function'
     if (!onRestoreFocusRef.current && !canRestorePrevious) return

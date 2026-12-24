@@ -1,6 +1,8 @@
 import {
+    endLandingMove,
     forgetLandingStep,
     hasLandingStep,
+    isOnTheWay,
     noteLandingStep,
 } from '@tinycld/core/client/internal/lib/landing-step'
 import { useReadCommittedUrl, useUrl } from '@tinycld/core/client/lib/use-url'
@@ -38,27 +40,38 @@ export function useLandingRedirect(from: string, href: Href | null): void {
         // With a noted step, the move of this visit is on its way
         if (pathname !== from || target === null || hasLandingStep(from)) return
         // The router has the path of a move before its page is on the screen
-        const isHere = () => (readCommittedUrl()?.pathname ?? pathname) === from
-        return sendOn(from, JSON.parse(target) as Href, isHere)
+        const readPath = () => readCommittedUrl()?.pathname ?? pathname
+        return sendOn(from, JSON.parse(target) as Href, readPath)
     }, [target, pathname, from, readCommittedUrl])
+}
+
+/** Notes the move until the router has the full path, or another one. The landing page is gone before that. */
+function noteMove(from: string, to: string, readPath: () => string): void {
+    noteLandingStep(from, to)
+    const stop = router.subscribe(() => {
+        const path = readPath()
+        if (path === from || isOnTheWay(path, to)) return
+        endLandingMove(to)
+        stop()
+    })
 }
 
 /**
  * `router.replace` waits for the file of the page and then moves the user, also one who went to another page in that
  * time. So the file comes first here, and the move has no wait. It gives the function that stops all of it.
  */
-function sendOn(from: string, href: Href, isHere: () => boolean): () => void {
+function sendOn(from: string, href: Href, readPath: () => string): () => void {
     const address = Link.resolveHref(href)
     let isStopped = false
     let pause: ReturnType<typeof setTimeout> | undefined
 
     // A user who is on the way to another page can still press Back before it shows, and no render tells that
     const whenHere = (act: () => void) => {
-        if (isHere()) act()
+        if (readPath() === from) act()
         else pause = setTimeout(whenHere, RETURN_PAUSE_MS, act)
     }
     const move = () => {
-        noteLandingStep(from, pathOf(address))
+        noteMove(from, pathOf(address), readPath)
         router.replace(href)
     }
     // The server can have a new version, without this file. A new document gets the files of that version.

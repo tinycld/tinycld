@@ -14,7 +14,7 @@ import { View } from 'react-native'
 
 export function StorageScreen() {
     return (
-        <CoreSettingsScreen id="storage" title="Storage" help="core:storage">
+        <CoreSettingsScreen id="storage" title="Storage" help="core:storage" isVirtualList>
             <StorageSettings />
         </CoreSettingsScreen>
     )
