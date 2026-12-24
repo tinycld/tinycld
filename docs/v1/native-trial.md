@@ -955,23 +955,23 @@ The corrections of the faults of Android. "The state of the input" is `adb shell
 
 | Step | Correct result | iOS | Android |
 |---|---|---|---|
-| 21a. **Do this one first.** Trial page: touch **Prompt**, `input text abc`, then `input keyevent KEYCODE_ENTER`, which closes the dialog. Read the state of the input. Then `KEYCODE_SPACE` | the view with the focus has no text and no role (`FocusPark`), or no view has the focus. Space presses nothing. Before the correction, a button got the focus and Space pressed it. Then the same on its side, where **Prompt** is a centered dialog | no such rule | not done |
-| 22. **Settings**, **Groups**, **New group**. Touch **Name**, so that the soft keyboard is open, type a name on the soft keyboard and touch **Save**. Read the state of the input with the drawer open. Close the drawer and read it again. Then the same with the name from `input text` | `mInputShown=false` each time, and no field of the page has the focus. Do it with and without the commit that makes the hidden input of the editor not editable outside an edit. **When it fails with that commit, the blur of the kit comes too late:** write down the view with the focus | no fault | not done |
-| 23. The same as step 1, with `input text abc` in place of the keys, while the dialog is open. Then `input keyevent KEYCODE_SPACE` and `KEYCODE_ENTER`, two times each | the name has no new letter, no button is pressed, and the soft keyboard stays closed. The served view is the input in the dialog, not **Name**. The same for **Drawer** and **Sidebar** of the trial page | not done | not done |
-| 24. Trial page: touch "Page field", then **Sheet**, which has a field with `autoFocus` | the soft keyboard stays open, and `input text abc` goes to "Sheet field" | not done | not done |
-| 25. Trial page: open **Dialog**, touch "Dialog field 1", `input text abc`, `input keyevent KEYCODE_BACK` until the dialog is closed. Then `KEYCODE_SPACE` and `KEYCODE_ENTER`, two times each. Do the same with **Cancel** in place of the back button, and with **Drawer** | nothing is pressed and no layer opens. The view with the focus has no text and no role, or no view has the focus. Then `KEYCODE_TAB`: the next view that can take the focus gets it | no such rule | not done |
-| 26. Trial page: open **Drawer**, touch **Message**, wait until it is gone, then `input text abc` and `KEYCODE_TAB` | the drawer stays, and the focus goes to a control of the drawer | not done | not done |
+| 21a. **Do this one first.** Trial page: touch **Prompt**, `input text abc`, then `input keyevent KEYCODE_ENTER`, which closes the dialog. Read the state of the input. Then `KEYCODE_SPACE` | the view with the focus has no text and no role (`FocusPark`), or no view has the focus. Space presses nothing. Before the correction, a button got the focus and Space pressed it. Then the same on its side, where **Prompt** is a centered dialog | no such rule | passed, two times upright and one time on its side: `FocusPark` has the focus |
+| 22. **Settings**, **Groups**, **New group**. Touch **Name**, so that the soft keyboard is open, type a name on the soft keyboard and touch **Save**. Read the state of the input with the drawer open. Close the drawer and read it again. Then the same with the name from `input text` | `mInputShown=false` each time, and no field of the page has the focus. Do it with and without the commit that makes the hidden input of the editor not editable outside an edit. **When it fails with that commit, the blur of the kit comes too late:** write down the view with the focus | no fault | passed with that commit, 6 of 6, with the drawer open: the input of the drawer that holds the focus has it. Read the picture or `dumpsys window`, because `mInputShown` stays true for some seconds. After the drawer closed, only step 35 read the state. Without that commit, and with `input text`: not done |
+| 23. The same as step 1, with `input text abc` in place of the keys, while the dialog is open. Then `input keyevent KEYCODE_SPACE` and `KEYCODE_ENTER`, two times each | the name has no new letter, no button is pressed, and the soft keyboard stays closed. The served view is the input in the dialog, not **Name**. The same for **Drawer** and **Sidebar** of the trial page | not done | with **Dialog**, **Drawer** and **Sidebar**: no letter in "Page field", and nothing is pressed. **Failed:** with **Drawer**, a key opens the soft keyboard in later runs. "New group": not done |
+| 24. Trial page: touch "Page field", then **Sheet**, which has a field with `autoFocus` | the soft keyboard stays open, and `input text abc` goes to "Sheet field" | not done | passed |
+| 25. Trial page: open **Dialog**, touch "Dialog field 1", `input text abc`, `input keyevent KEYCODE_BACK` until the dialog is closed. Then `KEYCODE_SPACE` and `KEYCODE_ENTER`, two times each. Do the same with **Cancel** in place of the back button, and with **Drawer** | nothing is pressed and no layer opens. The view with the focus has no text and no role, or no view has the focus. Then `KEYCODE_TAB`: the next view that can take the focus gets it | no such rule | **Drawer** with the back button: passed. **Dialog** with **Cancel**: nothing is pressed and no view has the focus, but **failed**: the first key opens the soft keyboard. The first `KEYCODE_TAB` then gives no view the focus (one run). With a text in "Dialog field 1": not done |
+| 26. Trial page: open **Drawer**, touch **Message**, wait until it is gone, then `input text abc` and `KEYCODE_TAB` | the drawer stays, and the focus goes to a control of the drawer | not done | passed. The keys opened the soft keyboard: the fault of step 23 |
 | 27. On its side: **Settings**, **Groups**, **New group**, touch **Name**, then **Description**. Then with the largest text size of the system | no full-screen editor. The field with the focus, **Cancel** and **Save** are above the keyboard. The title can be away. The typed text and the focus stay when the keyboard opens and closes. Write down the height of the room | not done | not done |
 | 28. On its side: **Settings**, **Security**, **Change password**, and the trial page with **Sheet** | the same | not done | not done |
 | 29. Trial page: touch **Message**, then touch the text "Trial", the icon and the free part of the card, each above a button of the page | the button takes each press | not done | not done |
 | 30. **Settings**, **Security**, **Set up an authenticator app**, touch **Code** | **Turn on** is above the keyboard, and one press on it works. Then the same in the sign-in that asks for the second step | not done. The page of iOS has no correction | not done |
 | 31. On its side, turned left and right: the user menu of the rail | its top is below the clock, its foot is above the bar of the system, and a scroll reaches **Sign out** | not done | not done |
-| 32. **New group** upright: the list of `uiautomator dump --compressed`. Then the **More** sheet | one "Close" in each. In a sheet with a title it is the button of the title, and in **More** it is "Close menu". On iOS, the list of the Xcode test | not done | not done |
-| 33. On its side, turned left and right, and upright: trial page, **Full**. Touch "Full field 1", scroll, touch **Cancel** | **Cancel** is above the keyboard, with no empty strip between the two, and one press on it works. With the keyboard closed, the dialog is as before | not done | not done |
-| 34. On its side: trial page, **Dialog**, touch "Dialog field 1". When the title row is away, the list of the accessibility elements | one "Close": the backdrop. When the keyboard closes, it is the button of the title | not done | not done |
-| 35. Steps 22 and 25 with the animations of the system off (`settings put global animator_duration_scale 0`), and with `input text abc` in "Add a person" of the drawer of a group before the drawer closes. Then the drawer of the help: open it from a help icon, close it, and press `KEYCODE_SPACE` | the same results. A drawer has no exit then, and only the later task keeps its field until the blur | no such rule | not done |
+| 32. **New group** upright: the list of `uiautomator dump --compressed`. Then the **More** sheet | one "Close" in each. In a sheet with a title it is the button of the title, and in **More** it is "Close menu". On iOS, the list of the Xcode test | not done | passed |
+| 33. On its side, turned left and right, and upright: trial page, **Full**. Touch "Full field 1", scroll, touch **Cancel** | **Cancel** is above the keyboard, with no empty strip between the two, and one press on it works. With the keyboard closed, the dialog is as before | not done | passed on both sides, with a space of about 5 dp above the keyboard. The room shows one field. The scroll and upright: not done |
+| 34. On its side: trial page, **Dialog**, touch "Dialog field 1". When the title row is away, the list of the accessibility elements | one "Close": the backdrop. When the keyboard closes, it is the button of the title | not done | passed |
+| 35. Steps 22 and 25 with the animations of the system off (`settings put global animator_duration_scale 0`), and with `input text abc` in "Add a person" of the drawer of a group before the drawer closes. Then the drawer of the help: open it from a help icon, close it, and press `KEYCODE_SPACE` | the same results. A drawer has no exit then, and only the later task keeps its field until the blur | no such rule | step 22: passed, 2 of 2. The drawer of a group with a text in the field: passed, the keyboard is closed and no view has the focus. The help: nothing is pressed, but nobody read the keyboard after the key. Step 25: not done |
 | 36. An emulator with API 29 or older: trial page, **Dialog**, scroll it, and touch **Message** one time. Then **More** in the tab bar, and **Settings** in it | one press works each time. The keys of a hardware keyboard can go to the hidden field of the page there: this is a known limit | no such rule | not done |
-| 37. Trial page: **Sidebar**, close it with a press beside it, then `KEYCODE_SPACE`. Then open it, touch a field in it, and turn the device until the screen is wide | nothing is pressed, and the soft keyboard stays closed. Known limit: after the turn the keyboard can stay open, because the sidebar goes in the task of its blur | no such rule | not done |
+| 37. Trial page: **Sidebar**, close it with a press beside it, then `KEYCODE_SPACE`. Then open it, touch a field in it, and turn the device until the screen is wide | nothing is pressed, and the soft keyboard stays closed. Known limit: after the turn the keyboard can stay open, because the sidebar goes in the task of its blur | no such rule | closed with the back button: passed. After the turn the keyboard is closed (one run), but the next key opens it: the fault of step 25. A press beside the sidebar: not done |
 
 ```tsx
 import { LazyEditor } from '@tinycld/core/client/components/editor/LazyEditor'
@@ -1013,7 +1013,7 @@ export default function OverlayTrial() {
     const message = <Button title="Message" onPress={showMessage} />
     const page = (
         <ScrollView keyboardShouldPersistTaps="handled">
-            <TextInput placeholder="Page field" />
+            <TextInput disableFullscreenUI placeholder="Page field" />
             <LazyEditor
                 readView={<Text>Edit</Text>}
                 value=""
@@ -1031,7 +1031,7 @@ export default function OverlayTrial() {
             <Dialog {...props('Full')} title="Full" presentation="dialog" size="full">
                 <Dialog.Body>
                     {LINES.map(line => (
-                        <TextInput key={line} placeholder={`Full field ${line}`} />
+                        <TextInput disableFullscreenUI key={line} placeholder={`Full field ${line}`} />
                     ))}
                 </Dialog.Body>
                 <Dialog.Footer>
@@ -1043,7 +1043,7 @@ export default function OverlayTrial() {
                     {button('Sheet')}
                     {message}
                     {LINES.map(line => (
-                        <TextInput key={line} placeholder={`Dialog field ${line}`} />
+                        <TextInput disableFullscreenUI key={line} placeholder={`Dialog field ${line}`} />
                     ))}
                 </Dialog.Body>
                 <Dialog.Footer>
@@ -1055,7 +1055,7 @@ export default function OverlayTrial() {
                 <DrawerContent>{message}</DrawerContent>
             </Drawer>
             <Sheet {...props('Sheet')}>
-                <TextInput autoFocus placeholder="Sheet field" />
+                <TextInput disableFullscreenUI autoFocus placeholder="Sheet field" />
                 {message}
             </Sheet>
             <Dialog {...props('Error')} title="Error" presentation="dialog">
@@ -1070,7 +1070,13 @@ export default function OverlayTrial() {
             />
         </ScrollView>
     )
-    return <PackageSidebar sidebar={<Text>The sidebar</Text>}>{page}</PackageSidebar>
+    const sidebar = (
+        <>
+            <Text>The sidebar</Text>
+            <TextInput disableFullscreenUI placeholder="Sidebar field" />
+        </>
+    )
+    return <PackageSidebar sidebar={sidebar}>{page}</PackageSidebar>
 }
 ```
 
@@ -1118,7 +1124,7 @@ The corrections of the faults of iOS:
 | A centered dialog above the keyboard | passed upright. In landscape: see the faults |
 | The rail beside an open sheet after a turn | passed: it is not in the list, and it comes back with its full height |
 
-Faults. The kit has a correction for each one but the first, whose cause is in the hidden input of the editor. **No device ran the corrections yet:** steps 21a to 37 above. What changed:
+Faults. The kit has a correction for each one but the first, whose cause is in the hidden input of the editor. For the corrections on a device, see "The second run on Android of 2026-12-24". What changed:
 
 - The keyboard that stays after **Save**: a second possible cause is in the kit. React Native sends the blur at the end of the JS task. The removal of the views waits from its commit on, and a synchronous mount from the UI thread takes it earlier: for example a layout animation of Reanimated (`notifyDelegatesOfUpdates` in `executeLayoutAnimationsRequests`), or a state update of a scroll view (`UIManager::updateState`). This is read in the source and not seen on a device. On Android each layer that goes away now stays until a later JS task: a dialog, a sheet, a popover, a menu and a drawer, also the drawer of the help and with reduced motion. The form of a new group closes and does not go away at once. A gap stays for the sidebar when its package goes away, or when a turn makes the screen wide, while it is open (step 37).
 - Keys to a hidden field: each layer has a hidden input that takes the focus and asks for no keyboard, and the app starts with a view that takes the focus and does nothing for a key (`ui/overlay/focus-holder.tsx`). Without the second one, Android gives the focus to the first button or field of the page when the view with the focus goes away while a hardware keyboard is in use.
@@ -1141,6 +1147,27 @@ Faults. The kit has a correction for each one but the first, whose cause is in t
 The phone turned with an open drawer to both landscape positions and back: the drawer and its text stayed. The More drawer goes away at a turn to landscape and does not come back.
 
 The start: with the server away, "The server does not answer" shows, and the app goes to the first package by itself when the server is back. With the live connection held, the first package shows in about 3 seconds. A press on **More** during the start gave no result that proves something: not done.
+
+### The second run on Android of 2026-12-24
+
+The device and the binary of the first run, with a plain bundle of `026c6b79` and the commit `13c813b1`, which makes the hidden input of the editor not editable outside an edit. Temporary pages gave a screen with **Groups** and an open reply box, and the layers that no screen has. The steps are in the table above. Steps 27 to 31 and 36: not done.
+
+| Step | Android |
+|---|---|
+| **New group** on a screen with an open reply box: a name on the soft keyboard, **Save** | passed, 8 of 8, two of them with the animations off. The keyboard closes in about half a second, and the focus is not in the web view. In one of the runs, logcat had 8 lines with `Unable to find viewState`. Nobody read which command they name |
+| **Forms**, **Rename…** in the menu of a form. Type, **Cancel**, and open it again at once | the first text shows. **Failed:** the keyboard does not open |
+| The link prompt of the editor. Type, **Cancel**, and open it again at once. Then the return key | the first text shows, and the keyboard opens. After the return key the editor has the focus and the link. The soft keyboard is closed, and opens at the next key |
+| The session ends on the server while the drawer of a group is open, with a text in its field and the keyboard open | the sign-in shows, and the keyboard is closed |
+| The same, while the app is in the background. A video of the return | each frame that was examined shows only the sign-in |
+| A drawer above a centered dialog, a dialog above a drawer, a popover and a sheet from a dialog, a popover from a drawer | the new layer is at the top, and only it is in the list. The back button closes only the top one |
+
+| Fault | Weight | Cause | Proposal |
+|---|---|---|---|
+| A row of a menu opens a dialog with a field: the field has the focus, and the keyboard does not open. A press on the field opens it. Seen with **Rename…**, each time in 7 runs. `v1` at `617def2b` has the same fault, 3 of 3 | medium | A menu is a window of its own. The field asks for the keyboard one time, while that window still has the focus. Logcat: `Ignoring showSoftInput() as view=… is not served`. The window of the app gets the focus 0.2 to 0.6 s after the press | Open the dialog when the window of the menu is gone, or ask for the keyboard again when the window of the app gets the focus |
+| A layer closes after a touch (**Cancel**), and then a key of a hardware keyboard comes: the soft keyboard opens with no field, and stays until the back button. `v1` at `617def2b` has it too (one run) | low | After a touch, `FocusPark` cannot take the focus, so no view has it. The keyboard app still serves the last input, which is gone, and shows itself at the key | Make a view with no text take the focus after a touch too. This needs native code |
+| **Drawer** is open and no field is in use: a key opens the soft keyboard. The first run did not show it, and each later run did. It also occurs with `show_ime_with_hard_keyboard` 0 | low | `LayerFocusHolder` is a text input. `showSoftInputOnFocus={false}` stops only the request of the app, not the one of the keyboard app (`SHOW_SOFT_INPUT_FROM_IME`) | A holder with the input type "none". React Native has no property for it |
+
+The two faults with a key are seen with the keys of `adb`. No real hardware keyboard ran.
 
 ### The second run on iOS of 2026-12-24
 
