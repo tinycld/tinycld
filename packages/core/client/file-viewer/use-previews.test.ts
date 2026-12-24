@@ -137,7 +137,7 @@ describe('a type with a document that the server makes', () => {
     const DOCUMENT_AS_TYPED = 'Application/X-Order; charset=utf-8'
     const REASON =
         'This document cannot be shown on Android yet. Download it, or open it in a browser.'
-    const address = () => '/api/pkg/cogs/render'
+    const address = () => '/api/cogs/render'
     const cogs = () =>
         entryOf('cogs', {
             previews: {

@@ -19,7 +19,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vi
 const OWNER = 'user@tinycld.org'
 const MEMBER = 'collaborator@tinycld.org'
 const PASSWORD = 'TestUser1234!'
-const ROUTE = '/api/pkg/notes/export'
+const ROUTE = '/api/notes/export'
 
 let server: TestServer
 
@@ -72,8 +72,15 @@ test('it sends the request as the signed-in user, and gives an error status to t
     const serverFetch = fetchOfUser()
     const own = await serverFetch('/api/auth/sessions')
     expect(own.status).toBe(200)
-    const missing = await serverFetch('/api/pkg/no-such-package/route')
-    expect(missing.status).toBe(404)
+    // The second answer is of a package that is there, so the first one is for the absent package and not for its route
+    for (const [path, message] of [
+        ['/api/no-such-package/route', 'no route has this path'],
+        ['/api/core/no-such-route', 'no such route'],
+    ]) {
+        const missing = await serverFetch(path)
+        expect(missing.status).toBe(404)
+        expect(await missing.json()).toEqual({ error: { code: 'not_found', message } })
+    }
 
     await currentSession()?.auth.signOut()
     await expect(serverFetch('/api/auth/sessions')).rejects.toMatchObject({ code: 'other_user' })
