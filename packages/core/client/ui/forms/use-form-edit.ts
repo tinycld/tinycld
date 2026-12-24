@@ -233,7 +233,12 @@ export function useEditFromChoices(
         complete,
     })
     const lostSource: LostSource = { definition, stored: record[host.fieldsColumn] }
-    const { lostField, keepLostMessage } = useLostField(form, lostSource)
+    const { lostField, keepLostMessage, sayLostChanges } = useLostField(
+        form,
+        lostSource,
+        'update record',
+        live.isChanged
+    )
     const showError = formErrorHandler(host, form, 'update record', lostField)
     const showErrorOfLeft = formErrorHandler(host, NO_FORM, 'update record', lostField)
 
@@ -333,6 +338,9 @@ export function useEditFromChoices(
                 isOk ? [] : dirtyKeys
             )
         }
+        // Also when another field stops the save: the check took the message above the form away
+        const keys = definition.fields.map(f => f.key)
+        sayLostChanges(live.newLostFields(typed, keys))
         if (!isOk) return null
         sayUnsaved(unsaved, typed, by)
         const written: FormValues = Object.fromEntries(dirtyKeys.map(key => [key, typed[key]]))

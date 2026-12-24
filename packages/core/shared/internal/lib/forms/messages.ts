@@ -24,6 +24,10 @@ export const NOT_IN_FORM = 'field_not_in_form'
 export const notInFormText = (name: string) =>
     `"${shortName(name)}" is not a field of the form of this record now, so these changes were not saved.`
 
+/** About this field only: it must stay true when the next save has the other changes. */
+export const lostChangeText = (name: string) =>
+    `"${shortName(name)}" is not a field of the form of this record now, so your change to it was not saved.`
+
 /** 10000 as `10,000`. The engine of the server has no `Intl`. */
 export const grouped = (count: number) => String(count).replace(/\B(?=(\d{3})+$)/g, ',')
 

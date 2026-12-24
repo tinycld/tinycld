@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { FerrobaseError } from '@ferrobase/client'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { forgetSaves } from '@tinycld/core/client/internal/lib/forms/record-saves'
 import { checkHostRecord } from '@tinycld/core/server/internal/forms/check-record'
 import { NOT_IN_FORM } from '@tinycld/core/shared/internal/lib/forms/messages'
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import { createElement } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
     AutoEditPage,
     type Create,
@@ -21,10 +22,21 @@ import type { PatchResult } from './use-form-edit'
 
 // The form of a record with its real inputs, and the check of the server on what the form sends.
 
+/** The messages that the shell shows outside the form. */
+let notices: string[] = []
+let stopNotices = () => {}
+beforeEach(() => {
+    notices = []
+    stopNotices = onErrorNotice(({ body }) => notices.push(body))
+})
 afterEach(() => {
     cleanup()
     forgetSaves()
+    stopNotices()
 })
+
+const LOST_CHANGE =
+    '"The size" is not a field of the form of this record now, so your change to it was not saved.'
 
 const field = (key: string, kind: string, more: object = {}) => ({
     key,
@@ -295,15 +307,22 @@ describe('a form that changes while a person types', () => {
         expect(inputOf(page, 'note').value).toBe('typed')
 
         await act(async () => show(change))
-        expect(aboveForm(page)).toBeNull()
+        // No other place says that nothing is saved
+        expect(aboveForm(page)).toContain(LOST_SIZE)
+        expect(notices).toEqual([])
         expect(page.queryByTestId('form-field-size')).toBeNull()
         expect(inputOf(page, 'note').value).toBe('typed')
         expect(inputOf(page, 'title').value).toBe('New')
         const second = await patch()
         expect(aboveForm(page)).toBeNull()
+        expect(notices).toEqual([LOST_CHANGE])
         expect(second?.columns).toEqual({ title: 'New' })
         expect(second?.fields).toEqual({ note: 'typed', size: 1 })
         expect(await refusalOf(second, stored, formsNow)).toBeNull()
+        act(() => now().markSaved(second?.written ?? {}))
+        await type(page, 'note', 'typed more')
+        await patch()
+        expect(notices).toEqual([LOST_CHANGE])
     })
 
     it('shows the message until the next save when the change came before the refusal', async () => {
@@ -317,8 +336,23 @@ describe('a form that changes while a person types', () => {
         expect(aboveForm(page)).toContain(LOST_SIZE)
         await type(page, 'note', 'typed more')
         expect(aboveForm(page)).toContain(LOST_SIZE)
+        expect(notices).toEqual([])
         expect((await patch())?.fields).toEqual({ note: 'typed more', size: 1 })
         expect(aboveForm(page)).toBeNull()
+        expect(notices).toEqual([LOST_CHANGE])
+    })
+
+    it('says nothing of a change that a save on its way has, until the server refuses it', async () => {
+        const { page, now, show, patch } = start([wide], live.fields)
+        await type(page, 'size', '42')
+        const early = await patch()
+        await act(async () => show({ forms: [narrow] }))
+        await type(page, 'note', 'typed')
+        await patch()
+        expect(notices).toEqual([])
+        act(() => now().markFailed(early?.written ?? {}))
+        await patch()
+        expect(notices).toEqual([LOST_CHANGE])
     })
 
     it('takes the message away when the live record has the value that the save lacked', async () => {
@@ -335,6 +369,76 @@ describe('a form that changes while a person types', () => {
         const second = await patch()
         expect(second?.fields).toEqual({ note: 'typed', size: 2 })
         expect(await refusalOf(second, newer, [narrow])).toBeNull()
+        expect(notices).toEqual([])
+    })
+
+    it('says it of a value that the user took along to another form of a new record', async () => {
+        let create: Create | undefined
+        const element = (forms: Forms) =>
+            createElement(CreatePage, {
+                forms,
+                onRender: now => {
+                    create = now
+                },
+            })
+        const second = (fields: object[]) => formOf('g', fields)
+        const page = render(element([wide, second([note, size])]))
+        await type(page, 'title', 'T')
+        await type(page, 'size', '42')
+        await act(async () => create?.switchForm('g'))
+        await act(async () => page.rerender(element([wide, second([note])])))
+        await act(async () => {
+            await create?.submit()
+        })
+        expect(notices).toEqual([LOST_CHANGE])
+    })
+
+    it('says nothing of a value that the form which the user chose does not have', async () => {
+        let create: Create | undefined
+        const forms = [wide, other]
+        const onRender = (now: Create) => {
+            create = now
+        }
+        const page = render(createElement(CreatePage, { forms, onRender }))
+        await type(page, 'title', 'T')
+        await type(page, 'size', '42')
+        await act(async () => create?.switchForm('g'))
+        await act(async () => {
+            await create?.submit()
+        })
+        expect(notices).toEqual([])
+    })
+
+    it('says one time that the value of a new record was not saved', async () => {
+        let create: Create | undefined
+        const element = (forms: Forms) =>
+            createElement(CreatePage, {
+                forms,
+                onRender: now => {
+                    create = now
+                },
+            })
+        const page = render(element([wide]))
+        await type(page, 'title', 'T')
+        await type(page, 'size', '42')
+        const refusal = new FerrobaseError('rejected', 'text of the server', undefined, {
+            reason: NOT_IN_FORM,
+            field: 'fields.size',
+        })
+        await act(async () => create?.onError(refusal))
+        await act(async () => page.rerender(element([narrow])))
+        expect(create?.form.getFieldState('root').error?.message).toContain(LOST_SIZE)
+        expect(notices).toEqual([])
+        let result: unknown
+        const submit = () =>
+            act(async () => {
+                result = await create?.submit()
+            })
+        await submit()
+        expect(result).toMatchObject({ columns: { title: 'T' }, fields: {} })
+        expect(create?.form.getFieldState('root').error).toBeUndefined()
+        await submit()
+        expect(notices).toEqual([LOST_CHANGE])
     })
 
     it('says the same of a new record, until the live form comes', async () => {
@@ -365,6 +469,7 @@ describe('a form that changes while a person types', () => {
         const result = await patch()
         expect(result?.fields).toEqual({ note: 'typed', size: 1 })
         expect(await refusalOf(result, live, [narrow])).toBeNull()
+        expect(notices).toEqual([LOST_CHANGE])
     })
 
     it.each([
@@ -472,9 +577,21 @@ describe('a field that leaves a form that saves by itself', () => {
         await refuseLast()
         expect(aboveForm(page)).toContain(LOST)
         expect(sentBy(saves)).toEqual([FIRST])
+        expect(notices).toEqual([])
         await show({ forms: [narrow] })
         expect(sentBy(saves)).toEqual([FIRST, SECOND])
         expect(aboveForm(page)).toBeNull()
+        expect(notices).toEqual([LOST_CHANGE])
+    })
+
+    it('says nothing when the user did not change the lost field', async () => {
+        const { page, saves, show, refuseLast } = await startAuto({ note: 'typed' })
+        await refuseLast()
+        expect(aboveForm(page)).toContain(LOST)
+        await show({ forms: [narrow] })
+        expect(saves).toHaveLength(2)
+        expect(aboveForm(page)).toBeNull()
+        expect(notices).toEqual([])
     })
 
     it('sends them one time only, and then waits for the user', async () => {
@@ -491,6 +608,7 @@ describe('a field that leaves a form that saves by itself', () => {
         await settle()
         expect(sentBy(saves).at(-1)).toEqual(['w', { note: 'typed more', size: 2 }])
         expect(aboveForm(page)).toBeNull()
+        expect(notices).toEqual([LOST_CHANGE])
     })
 
     it('sends nothing when the user changed only the lost field', async () => {
@@ -500,15 +618,18 @@ describe('a field that leaves a form that saves by itself', () => {
         await show({ forms: [narrow] })
         expect(saves).toHaveLength(1)
         expect(aboveForm(page)).toBeNull()
+        expect(notices).toEqual([LOST_CHANGE])
     })
 
     it('sends them when the live form came during the save', async () => {
         const { page, saves, show, refuseLast } = await startAuto(both)
         await show({ forms: [narrow] })
         expect(sentBy(saves)).toEqual([FIRST])
+        expect(notices).toEqual([])
         await refuseLast()
         expect(sentBy(saves)).toEqual([FIRST, SECOND])
         expect(aboveForm(page)).toBeNull()
+        expect(notices).toEqual([LOST_CHANGE])
     })
 
     it('sends them also when the user then left the record', async () => {
@@ -519,6 +640,7 @@ describe('a field that leaves a form that saves by itself', () => {
         expect(sentBy(saves)).toEqual([FIRST, SECOND])
         expect(inputOf(page, 'note').value).toBe('other')
         expect(aboveForm(page)).toBeNull()
+        expect(notices).toEqual([LOST_CHANGE])
     })
 
     it('sends them one time when the user leaves the record while they go out', async () => {
@@ -529,5 +651,6 @@ describe('a field that leaves a form that saves by itself', () => {
         await act(async () => saves.at(-1)?.end())
         await settle()
         expect(sentBy(saves)).toEqual([FIRST, SECOND])
+        expect(notices).toEqual([LOST_CHANGE])
     })
 })

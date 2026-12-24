@@ -1,3 +1,5 @@
+import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { lostChangeText } from '@tinycld/core/shared/internal/lib/forms/messages'
 import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
@@ -28,11 +30,22 @@ export const isLostValueGone = (key: string | null, before: LostSource, now: Los
     !hasField(now, key) &&
     (hasField(before, key) || !sameValue(storedValue(before, key), storedValue(now, key)))
 
+/** The keys of `lost` that the user does not know yet. `told` has the lost values of the save before. */
+export const newKeysOf = (lost: FormValues, told: FormValues) =>
+    Object.keys(lost).filter(key => !(key in told && sameValue(told[key], lost[key])))
+
 /**
  * Takes the message about a lost field away when the live form or the live record comes, because the next save does not
  * send the old value. When they came before the refusal, the message stays until the next save: else nobody would see it.
+ * It also stays when the user changed the field: the live form can come before anybody reads it. Then the next save calls
+ * `sayLostChanges`.
  */
-export function useLostField({ clearErrors, getFieldState }: Form, source: LostSource) {
+export function useLostField(
+    { clearErrors, getFieldState }: Form,
+    source: LostSource,
+    operation: string,
+    isChanged: (key: string) => boolean
+) {
     const labels = useRef(new Map<string, string>())
     const now = useRef(source)
     const shown = useRef<{ key: string; message: string; source: LostSource }>(null)
@@ -46,6 +59,7 @@ export function useLostField({ clearErrors, getFieldState }: Form, source: LostS
     useEffect(() => {
         const lost = shown.current
         if (isKept.current || !lost || !isLostValueGone(lost.key, lost.source, source)) return
+        if (isChanged(lost.key)) return
         shown.current = null
         // Another error can have its place
         if (getFieldState('root').error?.message === lost.message) clearErrors('root')
@@ -61,5 +75,14 @@ export function useLostField({ clearErrors, getFieldState }: Form, source: LostS
     const keepLostMessage = () => {
         isKept.current = true
     }
-    return { lostField, keepLostMessage }
+    /** Outside the form, because the field and the message above the form are gone. */
+    const sayLostChanges = (keys: readonly string[]) => {
+        for (const key of keys)
+            showErrorNotice({
+                title: "Your change wasn't saved",
+                body: lostChangeText(labels.current.get(key) ?? key),
+                operation,
+            })
+    }
+    return { lostField, keepLostMessage, sayLostChanges }
 }

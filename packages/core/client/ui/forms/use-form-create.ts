@@ -4,6 +4,7 @@ import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host
 import { useForm } from '@tinycld/core/client/ui/form'
 import { recordSizeProblem } from '@tinycld/core/shared/internal/lib/forms/record-size'
 import { settleRecord } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
+import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import {
     applyDefaults,
@@ -29,7 +30,7 @@ import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
 import { sayTablesNotSaved, unsavedTablesOf } from './hidden-tables'
-import { useLostField } from './use-lost-field'
+import { newKeysOf, useLostField } from './use-lost-field'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 import { hiddenKeysOf, useSizeError } from './use-size-error'
 import { useTableErrors } from './use-table-errors'
@@ -100,11 +101,29 @@ export function useCreateFromChoices(
     const { schemaRef, resolver } = useSchemaRefResolver(initialSchema, read)
     const form = useForm<FormValues>({ resolver, defaultValues: start, mode: 'onSubmit' })
     useTableErrors(form, definition, host)
-    const { lostField } = useLostField(form, { definition, stored: null })
+    /** The values of fields that left the form, which the user knows are lost. */
+    const toldLost = useRef<FormValues>({})
+    /** The values that are not of the user. After a change of the form, the user's own ones are in `filledFrom` too. */
+    const given = useRef<FormValues>(start)
+    const isChanged = (key: string) => !sameValue(read(form.getValues())[key], given.current[key])
+    const { lostField, sayLostChanges } = useLostField(
+        form,
+        { definition, stored: null },
+        'create record',
+        isChanged
+    )
+    const sayNewLostChanges = (def: FormDefinition) => {
+        const typed = read(form.getValues())
+        const isLost = (key: string) => !def.fields.some(f => f.key === key) && isChanged(key)
+        const told = toldLost.current
+        toldLost.current = Object.fromEntries(Object.entries(typed).filter(([key]) => isLost(key)))
+        sayLostChanges(newKeysOf(toldLost.current, told))
+    }
 
     const fill = useCallback(
-        (values: FormValues) => {
+        (values: FormValues, notOfUser = values) => {
             filledFrom.current = values
+            given.current = notOfUser
             form.reset(fillMissing(values, Object.keys(form.getValues())))
         },
         [form]
@@ -135,7 +154,10 @@ export function useCreateFromChoices(
                     ? completeTableRows(columns, value as TableRow[])
                     : value
         }
-        fill(startingValues(next.definition, host, context, kept))
+        fill(
+            startingValues(next.definition, host, context, kept),
+            startingValues(next.definition, host, context, {})
+        )
         seededFormId.current = nextId
         setFormId(nextId)
     }
@@ -172,6 +194,7 @@ export function useCreateFromChoices(
         // The problem is of the values of this submit, and the check of one field comes later
         schemaRef.current = schema
         noteSize(sizeProblem)
+        sayNewLostChanges(definition)
         return out
     }
 
