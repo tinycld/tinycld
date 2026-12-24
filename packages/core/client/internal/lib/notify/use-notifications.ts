@@ -9,8 +9,13 @@ import { performMutations, useMutation } from '@tinycld/core/client/lib/mutation
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import schema from '@tinycld/core/schema'
 
-/** The bell counts no further, so it reads no more rows. */
-const MOST_COUNTED = 100
+/** The largest number on the bell. For more, it shows this one and a plus. */
+const MOST_NAMED = 99
+/**
+ * The rows that the bell reads. It is one more than the plus needs: when the user reads or dismisses a row, the next one
+ * comes only after an answer of the server, and the plus must not go away until then.
+ */
+const MOST_COUNTED = MOST_NAMED + 2
 const MOST_SHOWN = 50
 /** The rows of one write of "Mark all read". */
 const PART = 200
@@ -19,7 +24,7 @@ const MOST_REFUSALS = 5
 
 const useNotificationRows = () => usePackage('core').collection(schema.notifications)
 
-/** The number of unread notifications, at most 100. `unreadText` gives its text. */
+/** The number of unread notifications, at most `MOST_COUNTED`. `unreadText` gives its text. */
 export function useUnreadCount(): number {
     const rows = useNotificationRows()
     const { data } = useMyLiveQuery(
@@ -38,7 +43,7 @@ export function useUnreadCount(): number {
 
 export function unreadText(count: number): string {
     if (count === 0) return ''
-    return count < MOST_COUNTED ? String(count) : `${MOST_COUNTED - 1}+`
+    return count > MOST_NAMED ? `${MOST_NAMED}+` : String(count)
 }
 
 function useNewestRows() {
