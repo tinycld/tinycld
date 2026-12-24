@@ -40,11 +40,16 @@ function OpenPicker<Role extends string>(props: OpenPickerProps<Role>) {
     }
     return (
         <Dialog isOpen onClose={onClose} title="Add a group" size="md">
-            <View className="gap-3 px-5 pb-2">
+            <View className="px-5 pb-2">
                 <SearchField label="Search groups" value={query} onChange={setQuery} autoFocus />
-                <RolePicker roles={roles} selected={role} onChange={setRole} />
             </View>
-            <Results query={query} excludeIds={excludeIds} onPick={pick} />
+            {/* The roles scroll too: above the keyboard of a phone on its side, they would leave no room for the groups */}
+            <Dialog.Body contentClassName="pb-3">
+                <View className="px-5 pt-1 pb-2">
+                    <RolePicker roles={roles} selected={role} onChange={setRole} />
+                </View>
+                <Results query={query} excludeIds={excludeIds} onPick={pick} />
+            </Dialog.Body>
         </Dialog>
     )
 }
@@ -97,10 +102,9 @@ function Results({ query, excludeIds, onPick }: ResultsProps) {
     const text = query.trim().toLowerCase()
     const found = free.filter(({ name }) => name.toLowerCase().includes(text))
     if (found.length === 0) return <Note text="No group found" />
-    const rows = found.map(({ id, name, description }) => (
+    return found.map(({ id, name, description }) => (
         <GroupRow key={id} id={id} name={name} description={description} onAdd={() => onPick(id)} />
     ))
-    return <Dialog.Body contentClassName="pb-3">{rows}</Dialog.Body>
 }
 
 const Note = ({ text }: { text: string }) => (
