@@ -169,7 +169,7 @@ export function useLayerFocus({
     // another, the cleanup of the first runs before this.
     useEffect(() => {
         if (Platform.OS !== 'web' || !isActive || typeof document === 'undefined') return
-        const previous = openerOf(surfaceOfBackdrop(activeAtOpenRef.current))
+        const previous = originOf(surfaceOfBackdrop(activeAtOpenRef.current)).opener
         open = [...open, containerRef]
         return () => {
             open = open.filter(other => other !== containerRef)
@@ -218,9 +218,15 @@ export function useLayerFocus({
 /** The surfaces of the open layers, the last one on top. */
 let open: readonly RefObject<HTMLElement | null>[] = []
 
-/** A press on a backdrop can open a question above its layer. The layer then has the focus, and not its backdrop. */
+/**
+ * A press on a backdrop can open a question above its layer. The layer then has the focus, and not its backdrop. When
+ * the press closes the layer and opens the next one, the layer is a closing one.
+ */
 function surfaceOfBackdrop(active: HTMLElement | null) {
-    const surface = isBackdrop(active) ? open.at(-1)?.current : null
+    if (!isBackdrop(active)) return active
+    const closed = closing.at(-1)
+    if (closed) return closed.container
+    const surface = open.at(-1)?.current
     // An element with no `tabindex` takes no focus
     return surface?.hasAttribute('tabindex') ? surface : active
 }
@@ -228,6 +234,9 @@ function surfaceOfBackdrop(active: HTMLElement | null) {
 interface ClosingLayer {
     container: HTMLElement
     opener: HTMLElement | null
+    onRestoreFocusRef: RefObject<(() => void) | undefined>
+    /** Its owner moved the focus, for this layer or for a question above it. */
+    isAnswered: boolean
 }
 
 /** The layers that closed in this frame, each with the element that opened it. */
@@ -238,20 +247,23 @@ let closing: readonly ClosingLayer[] = []
  * that opens from a row of a closing one (the help search, whose row opens the
  * drawer) takes the opener of the closing one: the row is gone by then. That
  * opener can be in a closing layer too (a menu in a dialog, whose row closes
- * both), and then the opener of the outer layer counts.
+ * both), and then the opener of the outer layer counts. `outermost` is that
+ * layer, if there is one.
  */
-function openerOf(
+function originOf(
     active: HTMLElement | null,
-    layers: readonly ClosingLayer[] = closing
-): HTMLElement | null {
+    layers: readonly ClosingLayer[] = closing,
+    outermost?: ClosingLayer
+): { opener: HTMLElement | null; outermost?: ClosingLayer } {
     const isGone = active === null || active === document.body || !active.isConnected
     const layer =
         layers.find(({ container }) => container.contains(active)) ??
         (isGone ? layers.at(-1) : undefined)
-    if (layer === undefined) return active
-    return openerOf(
+    if (layer === undefined) return { opener: active, outermost }
+    return originOf(
         layer.opener,
-        layers.filter(other => other !== layer)
+        layers.filter(other => other !== layer),
+        layer
     )
 }
 
@@ -266,16 +278,23 @@ function restoreOnClose(
 ) {
     // A layer whose surface never mounted never took the focus.
     if (!container) return
-    const closed = { container, opener: previous }
+    const closed: ClosingLayer = {
+        container,
+        opener: previous,
+        onRestoreFocusRef,
+        isAnswered: false,
+    }
     const closedBefore = closing
     closing = [...closing, closed]
     nextFrame(() => {
         closing = closing.filter(layer => layer !== closed)
     })
     // An answer can close the question and the layer below it. A Sheet below is
-    // still there while it slides out, but the focus in it would go with it.
-    const target = () =>
-        openerOf(
+    // still there while it slides out, but the focus in it would go with it. So
+    // the question restores for the lower layer, whose own restore finds the
+    // focus in the question. Either of the two can close first.
+    const origin = () =>
+        originOf(
             previous,
             [...closedBefore, ...closing].filter(layer => layer !== closed)
         )
@@ -299,11 +318,22 @@ function restoreOnClose(
     // inside it, so the re-check counts that as unclaimed too.
     nextFrame(() => {
         if (!isUnclaimed(container)) return
-        const latest = onRestoreFocusRef.current
-        if (latest) return callRestoreFocus(latest)
-        const opener = target()
+        if (askOwner(closed)) return
+        const { opener, outermost } = origin()
+        if (outermost && askOwner(outermost)) return
         if (opener?.isConnected) opener.focus()
     })
+}
+
+/** Calls the `onRestoreFocus` of the layer one time. False when it has none. */
+function askOwner(layer: ClosingLayer): boolean {
+    const onRestoreFocus = layer.onRestoreFocusRef.current
+    if (!onRestoreFocus) return false
+    if (!layer.isAnswered) {
+        layer.isAnswered = true
+        callRestoreFocus(onRestoreFocus)
+    }
+    return true
 }
 
 /**

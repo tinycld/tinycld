@@ -219,7 +219,8 @@ describe('the focus on close', () => {
         expect(document.activeElement).toBe(byId('opener'))
     })
 
-    // "Discard" closes the question and the sheet below it, which stays on the page while it slides out
+    // "Discard" closes the question and the sheet below it. On a phone both are sheets, which stay on the page while they
+    // slide out
     it.each([
         ['the question first', ['question', 'sheet'] as const],
         ['the sheet first', ['sheet', 'question'] as const],
@@ -242,7 +243,6 @@ describe('the focus on close', () => {
         expect(document.activeElement).toBe(byId('field'))
         rerender({ open: ['sheet', 'question'] })
         expect(document.activeElement).toBe(byId('discard'))
-        surfaces.question.remove()
         rerender({ open: [] })
         await nextFrame()
         expect(document.activeElement).toBe(byId('opener'))

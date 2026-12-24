@@ -128,7 +128,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   waits for that start. When a row of one layer closes it and opens another (the
   help search opens the help drawer), the second one gives the focus back to the
   element that opened the first. When a row of a menu in a dialog closes both and
-  opens a third layer, that is the element that opened the dialog. On native, a
+  opens a third layer, that is the element that opened the dialog. When a press on
+  the backdrop opens a question, "Keep editing" gives the focus to the surface
+  below the question, and not to the field that had it. On native, a
   surface that starts to close takes the focus from a text input in it, so that
   the keyboard closes (not proven on a device yet: `docs/v1/native-trial.md`). An
   input of the page below, or of a surface above, keeps the focus. A drawer does
@@ -182,6 +184,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   unmounts. On web it follows the same rules as the default restore: it runs
   only when the focus is then on the body, on nothing, on a backdrop, or still
   inside the closing dialog (a Sheet sliding out), and also when the opener is gone.
+  When one answer closes a question and the layer below it, the `onRestoreFocus`
+  of the lower layer runs, one time, unless the question has its own; without one,
+  the opener of the lower layer gets the focus.
   Native has no default restore, and there it always runs. A change of
   `initialFocusRef` while the dialog stays open does not call it. It also runs
   when the owner unmounts with the dialog still open (browser Back), when the
