@@ -28,28 +28,22 @@ export function createFocusInput() {
     const pressListeners = new Set<(isPageReady: boolean) => void>()
     /** The end of each press, and who must hear when it does not come from the caller. */
     const presses = new Map<() => void, (() => void) | undefined>()
-    const guards = new Set<object>()
     let shown: Shown | null = null
+    let hasWindow = true
+    const windowListeners = new Set<() => void>()
     let hasFocus = false
     /** A press that the hidden input did not hear of yet. */
     let newPress: Press | null = null
     /** The input that had the focus at that press. */
     let inputAtPress: object | null = null
     let otherFocused: () => object | null = () => null
-    let state = { isWanted: false, isReady: true, isGuarded: false }
+    let state = { isWanted: false, isReady: true }
 
     function update() {
         const isWanted = wants.size > 0
         const isReady = shown === null || (shown.isWanted && shown.isReady)
-        // In an edit the hidden input does this work, from the time when Android lets it take the focus
-        const isInputUp = isWanted && shown !== null && isReady
-        const isGuarded = guards.size > 0 && !isInputUp
-        const isSame =
-            isWanted === state.isWanted &&
-            isReady === state.isReady &&
-            isGuarded === state.isGuarded
-        if (isSame) return
-        state = { isWanted, isReady, isGuarded }
+        if (isWanted === state.isWanted && isReady === state.isReady) return
+        state = { isWanted, isReady }
         for (const listener of [...listeners]) listener()
         tellPress()
     }
@@ -69,18 +63,16 @@ export function createFocusInput() {
         for (const listener of [...pressListeners]) listener(isPageReady)
     }
 
-    function addTo(reasons: Set<object>): () => void {
+    /** A page has the focus, or will get it. Returns the end of that. */
+    function want(): () => void {
         const own = {}
-        reasons.add(own)
+        wants.add(own)
         update()
         return () => {
-            reasons.delete(own)
+            wants.delete(own)
             update()
         }
     }
-
-    /** A page has the focus, or will get it. Returns the end of that. */
-    const want = () => addTo(wants)
 
     function endPresses() {
         for (const [end, onEnd] of [...presses]) {
@@ -122,14 +114,24 @@ export function createFocusInput() {
             }
         },
         otherFocused: () => otherFocused(),
-        /** The screen has a text that the user can edit. See `FocusGuard`. Returns the end of that. */
-        guard: () => addTo(guards),
-        isGuarded: () => state.isGuarded,
         /** The app is in the background, and the page may never get the focus. */
         endPresses,
         isWanted: () => state.isWanted,
         /** False while there is a hidden input and Android does not let it take the focus yet. */
         isReady: () => state.isReady,
+        /**
+         * Android: if the window of the app has the focus. A menu is a window of its own, and it still has the focus when
+         * the user chose "Edit" in it.
+         */
+        noteWindow(next: boolean) {
+            const isBack = !hasWindow && next
+            hasWindow = next
+            if (!isBack) return
+            for (const listener of [...windowListeners]) listener()
+        },
+        hasWindow: () => hasWindow,
+        /** The window of the app has the focus again. Returns the end of the listener. */
+        onWindowBack: (listener: () => void) => listen(windowListeners, listener),
         /** What the hidden input is on the device. Null when there is none, as on iOS. */
         note(next: Shown | null) {
             shown = next

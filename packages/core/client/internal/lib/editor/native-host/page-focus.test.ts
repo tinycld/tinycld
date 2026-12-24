@@ -125,6 +125,53 @@ test.each([
     expect(give).not.toHaveBeenCalled()
 })
 
+// Android ignores an input that asks for the keyboard while the window of a menu has the focus
+test('a focus from a row of a menu is given again, as a first one, when the window of the app has the focus', async () => {
+    const { focus, input, give, firsts } = setup()
+    focus.show()
+    await settle()
+    input.noteWindow(false)
+    focus.focus('end')
+    focus.note(true)
+    // An editor in a popover: its own window has the focus
+    expect(give).toHaveBeenCalledOnce()
+    input.noteWindow(true)
+    input.noteWindow(false)
+    input.noteWindow(true)
+    expect(give.mock.calls).toEqual([['end'], ['keep']])
+    expect(firsts).toEqual([true, true])
+})
+
+const NOT_AGAIN: Record<string, (focus: Focus, input: Input) => void> = {
+    'the edit ended': focus => focus.setWritable(false),
+    'another edit began': focus => focus.reset(),
+    'the app was in the background': focus => focus.endHold(),
+    'the user went to another input': (_focus, input) => input.lookAtOthers(() => ({})),
+}
+
+test.each(Object.keys(NOT_AGAIN))('that focus is not given again when %s', async name => {
+    const { focus, input, give } = setup()
+    focus.show()
+    await settle()
+    input.noteWindow(false)
+    focus.focus('end')
+    NOT_AGAIN[name](focus, input)
+    input.noteWindow(true)
+    await settle()
+    expect(give).toHaveBeenCalledOnce()
+})
+
+test('a window that comes back gives no focus that nobody asked for behind it', async () => {
+    const { focus, input, give } = setup()
+    focus.show()
+    await settle()
+    focus.focus('end')
+    focus.note(true)
+    input.noteWindow(false)
+    input.noteWindow(true)
+    expect(give).toHaveBeenCalledOnce()
+})
+
 test.each([
     ['is not given when the user goes to another input in the meantime', true],
     ['is given when that input had the focus at the request', false],

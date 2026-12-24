@@ -26,7 +26,6 @@ import {
     vi,
 } from 'vitest'
 import { h } from '../../../../../../../tests/element'
-import { ScreenFocus } from '../../../../../../../tests/focus-effect'
 import { useEditorNeeded } from './use-editor-needed'
 
 // The rules of an edit with the editor of the native app. Its page answers later, and the user types in the meantime:
@@ -34,12 +33,10 @@ import { useEditorNeeded } from './use-editor-needed'
 
 vi.mock('one', async () => {
     const { createElement } = await import('react')
-    const { useFocusEffect } = await import('../../../../../../../tests/focus-effect')
     const PortalHost = () => createElement('i', { 'data-place': '' })
     return {
         One: { Storage: globalThis.localStorage, UI: { PortalHost } },
         router: { push: () => {}, replace: () => {} },
-        useFocusEffect,
     }
 })
 vi.mock('@tinycld/core/client/internal/lib/editor/rich/use-rich-editor', async () => {
@@ -416,24 +413,6 @@ describe('a page that stops', () => {
         act(() => liveEditor()?.commands.blur())
         await pass(100)
         expect(focusInput.isWanted()).toBe(false)
-    })
-
-    test('a screen with a text that the user can edit has the guard of the focus', () => {
-        const { rerender } = render(page(surface({ surfaceId: 'note:a', probe: newProbe() })))
-        expect(focusInput.isGuarded()).toBe(true)
-        rerender(page(surface({ surfaceId: 'note:a', probe: newProbe(), canEdit: false })))
-        expect(focusInput.isGuarded()).toBe(false)
-    })
-
-    test('a page below another one in the stack has no guard', () => {
-        const text = page(surface({ surfaceId: 'note:a', probe: newProbe() }))
-        const inFront = (value: boolean) => h(ScreenFocus.Provider, { value }, text)
-        const { rerender } = render(inFront(true))
-        expect(focusInput.isGuarded()).toBe(true)
-        rerender(inFront(false))
-        expect(focusInput.isGuarded()).toBe(false)
-        rerender(inFront(true))
-        expect(focusInput.isGuarded()).toBe(true)
     })
 
     /** A press on a text whose page starts only with `load`, and then says nothing more. */

@@ -1,5 +1,4 @@
 import { DraftRow } from '@tinycld/core/client/internal/components/editor/DraftRow'
-import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
 import {
     clearDraft,
@@ -20,7 +19,6 @@ import {
 import { useWarmEditor } from '@tinycld/core/client/internal/lib/editor/warm/use-warm-editor'
 import type { SurfaceId } from '@tinycld/core/client/internal/lib/editor/warm/warm-editor-store'
 import type { EditorCommands, EditorToolbarState } from '@tinycld/core/client/lib/editor/types'
-import { useFocusEffect } from 'one'
 import {
     type ComponentType,
     forwardRef,
@@ -315,10 +313,6 @@ export function useLazyEditor(props: LazyEditorProps): LazyEditorRenderSlots {
             lease
         )
     })
-
-    const { canEdit } = props
-    // Not for a page that is below this one in the stack: it stays mounted
-    useFocusEffect(() => (canEdit ? focusInput.guard() : undefined), [canEdit])
 
     const handle = useMemo<LazyEditorHandle>(
         () => ({

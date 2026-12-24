@@ -7,7 +7,14 @@ export const SETTLE_MS = 50
 interface PageFocusOptions {
     input: Pick<
         FocusInput,
-        'want' | 'isReady' | 'subscribe' | 'onBlur' | 'otherFocused' | 'endPresses'
+        | 'want'
+        | 'isReady'
+        | 'subscribe'
+        | 'onBlur'
+        | 'otherFocused'
+        | 'endPresses'
+        | 'hasWindow'
+        | 'onWindowBack'
     >
     /** The place of the editor in the window, or null when it cannot be measured. */
     place: () => Promise<{ x: number; y: number } | null>
@@ -46,6 +53,8 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
     // An input of the app had the focus at the last request
     let isFromInput = false
     let inputAtRequest: object | null = null
+    // The last focus was given while the window of a menu had the focus
+    let isGivenBehindWindow = false
     let places = 0
     let isMoving = false
     let isSettled = false
@@ -76,7 +85,23 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
         hadFocus = false
         isGiven = false
         measured = null
+        isGivenBehindWindow = false
         updateInput()
+    }
+
+    /**
+     * Android ignores an input that asks for the keyboard while the window of the app does not have the focus, and the kit
+     * does not ask again for the hidden input (`keyboard-after-window.ts`). So the page gets the focus a second time, as a
+     * first one. It does not wait for the window: an editor can be in a popover, which is the other window itself.
+     */
+    function giveAgain() {
+        if (!isGivenBehindWindow) return
+        isGivenBehindWindow = false
+        if (!isWritable || places === 0) return
+        isFirst = true
+        wanted ??= 'keep'
+        updateInput()
+        void run()
     }
 
     function giveNow(position: FocusPosition) {
@@ -90,6 +115,7 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
         isGiven = true
         isHandedOver = false
         measured = null
+        isGivenBehindWindow = !input.hasWindow()
         give(position, isFirst || isFromInput)
         isFromInput = false
         wasGiven = true
@@ -200,6 +226,7 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
             isGiven = false
             measured = null
             isHandedOver = isHandover
+            isGivenBehindWindow = false
             updateInput()
         },
         /** The page is gone, or the app is in the background. Nothing says then that the wait is over. */
@@ -212,7 +239,11 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
         },
         /** Follows the hidden input. Returns the end of that. */
         watchInput() {
-            const ends = [input.subscribe(() => void run()), input.onBlur(noteInputBlur)]
+            const ends = [
+                input.subscribe(() => void run()),
+                input.onBlur(noteInputBlur),
+                input.onWindowBack(giveAgain),
+            ]
             return () => {
                 for (const end of ends) end()
             }

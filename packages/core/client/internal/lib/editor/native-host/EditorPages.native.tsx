@@ -1,6 +1,6 @@
 import { markAsNoUserField } from '@tinycld/core/client/ui/overlay/user-field'
 import { One } from 'one'
-import { createRef, useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { createRef, useCallback, useEffect, useSyncExternalStore } from 'react'
 import {
     AppState,
     Keyboard,
@@ -32,7 +32,24 @@ function otherInput() {
     return focused === hiddenInput.current ? null : (focused ?? null)
 }
 
-/** They must be the first views of the app that can take the focus. */
+function useWindowFocus() {
+    useEffect(() => {
+        if (Platform.OS !== 'android') return
+        const blur = AppState.addEventListener('blur', () => focusInput.noteWindow(false))
+        const focus = AppState.addEventListener('focus', () => focusInput.noteWindow(true))
+        return () => {
+            blur.remove()
+            focus.remove()
+            focusInput.noteWindow(true)
+        }
+    }, [])
+}
+
+/**
+ * It must be the first input of the app. Only `FocusPark` of the kit is before it, which takes no focus after a touch. With
+ * a hardware keyboard and no focus in the app, the first key gives the focus to that one (`leaveTouchMode` in ViewRootImpl
+ * of Android), and the key goes away. So also a key that comes before JS hears of a press on a text goes into no field.
+ */
 export function EditorFocusInput() {
     useEffect(() => focusInput.lookAtOthers(otherInput), [])
     useEffect(() => {
@@ -41,50 +58,8 @@ export function EditorFocusInput() {
         })
         return () => subscription.remove()
     }, [])
-    if (Platform.OS !== 'android') return <BlurForPress />
-    return (
-        <>
-            <HiddenInput />
-            <FocusGuard />
-        </>
-    )
-}
-
-/**
- * With no focus in the app, the first key of a hardware keyboard gives the focus to the first view that can take it
- * (`leaveTouchMode` in ViewRootImpl of Android), and the key goes there. When JS is busy, as after a start of the app, that
- * is before JS hears of a press on a text. So on a screen with a text that the user can edit, this view takes the focus,
- * and the key goes away. It is not an input: it opens no keyboard, and it cannot take the focus after a touch.
- *
- * It comes and goes, because React Native does not take `focusable` back. It is larger than the screen, so it is on no side
- * of another view, and an arrow key does not find it.
- */
-function FocusGuard() {
-    const isGuarded = useSyncExternalStore(
-        focusInput.subscribe,
-        focusInput.isGuarded,
-        focusInput.isGuarded
-    )
-    const [turn, setTurn] = useState(0)
-    // After a press on a text, the guard keeps the focus until the hidden input can take it. JS hears of the press first. With
-    // no press, the user moves with Tab. When React takes the view away, Android gives the focus to the first view that
-    // can take it, as with no guard, and the new view comes after that. A new view does not get the focus by itself, also
-    // when no other view can take it (`sizeChange` and `isLayoutValid` in View of Android). So each key gives one turn.
-    const pass = () => {
-        if (!focusInput.isWanted()) setTurn(last => last + 1)
-    }
-    if (!isGuarded) return null
-    return (
-        <View
-            focusable
-            collapsable={false}
-            key={turn}
-            onFocus={pass}
-            style={styles.guard}
-            pointerEvents="none"
-            importantForAccessibility="no-hide-descendants"
-        />
-    )
+    useWindowFocus()
+    return Platform.OS === 'android' ? <HiddenInput /> : <BlurForPress />
 }
 
 /**
@@ -211,16 +186,6 @@ const ANY = ['*']
 
 const styles = StyleSheet.create({
     parked: { position: 'absolute', left: -10000, top: 0, ...PARKED },
-    // Not from the size of its parent, which has no height: Android gives no focus to a view with no size. With no opacity,
-    // Android shows no mark of the focus.
-    guard: {
-        position: 'absolute',
-        left: -5000,
-        top: -5000,
-        width: 10000,
-        height: 10000,
-        opacity: 0,
-    },
     page: PARKED,
     view: { flex: 1 },
 })

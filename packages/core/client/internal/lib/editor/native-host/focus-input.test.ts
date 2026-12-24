@@ -169,33 +169,18 @@ test('a press goes on when the other input had the focus before it', () => {
     expect(input.isWanted()).toBe(true)
 })
 
-test('the guard stays until the last text that the user can edit goes away', () => {
+test('the end of another window is told one time', () => {
     const input = createFocusInput()
     const heard = vi.fn()
-    input.subscribe(heard)
-    expect(input.isGuarded()).toBe(false)
-    const endFirst = input.guard()
-    const endSecond = input.guard()
-    endFirst()
-    expect(input.isGuarded()).toBe(true)
-    expect(input.isWanted()).toBe(false)
-    endSecond()
-    expect(input.isGuarded()).toBe(false)
-    expect(heard).toHaveBeenCalledTimes(2)
-})
-
-test('the guard is away from the time when the hidden input can take the focus to the end of the edit', () => {
-    const input = createFocusInput()
-    input.note({ isWanted: false, isReady: true })
-    input.guard()
-    const end = input.wantForPress()
-    expect(input.isGuarded()).toBe(true)
-    input.note({ isWanted: true, isReady: false })
-    expect(input.isGuarded()).toBe(true)
-    input.note({ isWanted: true, isReady: true })
-    expect(input.isGuarded()).toBe(false)
-    end()
-    expect(input.isGuarded()).toBe(true)
+    input.onWindowBack(heard)
+    input.noteWindow(true)
+    input.noteWindow(false)
+    expect(input.hasWindow()).toBe(false)
+    expect(heard).not.toHaveBeenCalled()
+    input.noteWindow(true)
+    input.noteWindow(true)
+    expect(input.hasWindow()).toBe(true)
+    expect(heard).toHaveBeenCalledOnce()
 })
 
 beforeEach(() => {

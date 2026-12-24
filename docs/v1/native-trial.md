@@ -891,7 +891,7 @@ The correction: an edit always uses the hidden input until its page had the focu
 
 In that last plain edit, the page got its focus a second time 2 ms after it said that it had the first one. From the code, the web view got the size of its place in the 0.3 s between the two, and Android can take the focus away at that layout. The message of the page does not tell if its focus came before the layout or after it, so the second focus stays. The new rule does not change it: the keyboard was not open yet, so the hidden input still takes part.
 
-**A correction for the keys that go into another input.** The key is still lost. `EditorFocusInput` (`EditorPages.native.tsx`) is the hidden input of Android, now before all other views of the app. When the web view leaves its place, Android looks for the first view that can take the focus, and finds this input.
+**A correction for the keys that go into another input.** The key is still lost. `EditorFocusInput` (`EditorPages.native.tsx`) is the hidden input of Android, now before all other inputs of the app. When the web view leaves its place after a touch, Android looks for the first view that can take the focus, and finds this input. `FocusPark` of the kit came later and is before it. After a key of a hardware keyboard, Android finds that one, and the keys go away there. The moves did not run again with it.
 
 - **When it can take the focus** (`focus-input.ts`, `page-focus.ts`). From the request for the focus until the page says that it lost it. During a move and after a press on another text, it stays until the page says that it has the focus at its new place. Only events end this time, and no timer: the end of the edit, the loss of the page, the app in the background, or a press on another input while the hidden input has the focus. An open edit with no focus is not in this time: a page pushed over the edit, a dialog over it, or a reply box that waits. The first code had a limit of 0.5 s in place of the events, and that was too short for a slow phone. The form with events ran on the emulator in the second table.
 - **`editable` does it.** An input that is not `editable` is not enabled, and Android gives it no focus. When it has the focus at the change, Android takes the focus away and closes the keyboard. `focusable` has no effect on an input of React Native on Android.
@@ -992,7 +992,7 @@ Not run: "New group" with the corrected kit, and iOS.
 
 TalkBack did not start in time in this turn, so it has no result.
 
-**The fifth turn, the same day, 10:10 to 10:24.** The code was `5a03ccb4c`, with a load of 15 to 62. The runs had a new start of the app as before:
+**The fifth turn, the same day, 10:10 to 10:24.** The code was `5a03ccb4c`, with a load of 15 to 62. It had a guard of its own, `FocusGuard`, and not yet `FocusPark` of the kit. So its results for the first keys and for Tab are not results of the code of now. The runs had a new start of the app as before:
 
 | Case | Result |
 |---|---|
@@ -1008,12 +1008,12 @@ TalkBack did not start in time in this turn, so it has no result.
 
 The cause of the bad case: JS hears of a focus only by an event (`_onFocus`, `TextInput.js:427`), in the order of what the user did. So at the press it did not know of the field, and some frames later, when the hidden input was enabled, it did. The app then took each input for one of before the press. Now the app compares it with the input at the press, and a new one ends the press. A request that waits for the place of the page does the same. Not run on a device yet.
 
-**The correction.**
+**The correction.** The form with `FocusPark` did not run on a device.
 
-- The hidden input is the first view in the tree that can take the focus. It is wanted from the press itself and until the page has the focus or the edit ends.
-- A hardware key can come before JS knows of the press. A second view after the hidden input, `FocusGuard`, then takes the focus, and the key is lost. It is there only while the page in front has a text that the user can edit, and not in an edit.
-- When the guard gets the focus with no press, the user moves with Tab. React then puts a new guard in its place, and Android gives the focus to the first view that can take it. A new guard does not take the focus by itself, from the source of Android (`View.java:25849` and `:14185`), so each key gives one change and no loop.
-- A screen reader does not get the guard (`importantForAccessibility`). An arrow key does not find it, because it is larger than the screen and so on no side of another view. Shift+Tab on the first view comes to the guard and goes back to the first view, so it does not go round to the last one. Each of these is from the source, and owed on a device.
+- The hidden input is the first input in the tree. It is wanted from the press itself and until the page has the focus or the edit ends.
+- A hardware key can come before JS knows of the press. Then `FocusPark` of the kit (`ui/overlay/focus-holder.tsx`) takes the focus, and the key is lost. It is the first view in the tree that can take the focus after a key (`ViewRootImpl.java:7311`, `View.java:15338`).
+- The guard of the fifth turn is gone. It gave the focus away, and Android would give it to `FocusPark`. The next Tab would come to the guard again, so Tab would never get to the page (`FocusFinder.java:385`). With no guard, Shift+Tab goes from the first view to `FocusPark` and then round to the last view.
+- "Edit" or "Reply" in a menu: a menu is a window of its own, and the window of the app gets the focus 0.2 to 0.6 s after the press. Android opens no keyboard for an input of the app before that (`InputMethodManager.java:2451`). So a focus that was given before that is given a second time when the window of the app has the focus (`blur` and `focus` of `AppState`). The app does not wait with the first one, because an editor in a popover is in the other window itself.
 - When a page does not answer in 3 s after it is loaded, or the editor does not load, the hidden input goes away and the user gets a message. The start of the page has a limit of 10 s. When the process of the page stops during the wait, the app waits for the new page, and only a second stop gives the message. A press that ended in the background gives no message.
 - A page that comes late does not take the focus from an input that the user went to during the wait, and that user gets no message. A kept text that comes after the page had the focus does not take it back either.
 - iOS has no hidden input. There, a press on a text takes the focus from another input only when its page is not ready. Its keys are then lost and do not go into that input, and the keyboard closes and opens again. When the page is ready, the keyboard stays, and keys can go into the other input until the page has the focus. Owed on iOS.
@@ -1023,8 +1023,7 @@ The cause of the bad case: JS hears of a focus only by an event (`_onFocus`, `Te
 
 - A field that already has the focus keeps the keys until JS handles the press. It is where the user typed before. Android can also have given the focus to that field, for example after Enter opened the page. Enter in that moment can submit the field.
 - When the user goes to another input in the moment in which the app gives the focus to the hidden input or the page, JS does not know of it yet, and the text takes the focus.
-- Shift+Tab does not go past the first view of a page with a text that the user can edit.
-- A native `Modal` is another window, and it has no guard.
+- A native `Modal` is another window. It has no hidden input of its own, so the first key can go into a field of that window.
 
 **The arrow keys.** On Android, a web view gives an arrow key that its page does not use to the next view on that side. So the page now stops each arrow key with no modifier that has no place to go: at the start, at the end, at a selected image or line there, and on the other side in a text from right to left. A script pressed each arrow key at each place of small documents in Chromium on a Mac: 107 of 1608 presses had no use and were not stopped before the change, and 0 of 1756 after it. In a text from right to left, 4 presses beside a line or in a table are stopped although Chromium would move the caret. The end of the text and right to left did not run on a device.
 

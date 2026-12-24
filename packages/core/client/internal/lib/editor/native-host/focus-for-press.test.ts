@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { isUserField } from '@tinycld/core/client/ui/overlay/user-field'
-import { Platform, TextInput } from 'react-native'
+import { AppState, Platform, TextInput } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../../../../tests/element'
 import { EditorFocusInput } from './EditorPages.native'
@@ -18,12 +18,19 @@ Object.assign(TextInput.State, {
 })
 
 const webOS = Platform.OS
+/** The web build of React Native refuses the events `blur` and `focus` of Android. */
+const appEvents = new Map<string, () => void>()
 beforeEach(() => {
     Platform.OS = 'ios'
+    vi.spyOn(AppState, 'addEventListener').mockImplementation((event, listener) => {
+        appEvents.set(event, () => listener('active'))
+        return { remove: () => appEvents.delete(event) }
+    })
 })
 afterEach(() => {
     focusInput.endPresses()
     cleanup()
+    vi.restoreAllMocks()
     Platform.OS = webOS
 })
 
@@ -56,6 +63,25 @@ test.each([
     await act(() => new Promise(resolve => setTimeout(resolve, 100)))
     expect(document.activeElement === field).toBe(!isBefore)
     expect(focusInput.isWanted()).toBe(isBefore)
+})
+
+test('on Android, the app knows when the window of a menu has the focus', () => {
+    Platform.OS = 'android'
+    render(h(EditorFocusInput))
+    appEvents.get('blur')?.()
+    expect(focusInput.hasWindow()).toBe(false)
+    appEvents.get('focus')?.()
+    expect(focusInput.hasWindow()).toBe(true)
+    // The next app begins with the focus
+    appEvents.get('blur')?.()
+    cleanup()
+    expect(focusInput.hasWindow()).toBe(true)
+    expect(appEvents.size).toBe(0)
+})
+
+test('iOS does not tell of the focus of a window, so the app does not listen', () => {
+    render(h(EditorFocusInput))
+    expect([...appEvents.keys()]).toEqual(['change'])
 })
 
 test('the kit knows that the hidden input is no field of the user', () => {
