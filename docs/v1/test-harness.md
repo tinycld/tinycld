@@ -36,6 +36,10 @@ This document lists each part of the test harness of today and gives its replace
    - A test that failed gets one more look at its end.
    - A spec that freezes a page on purpose sets `test.use({ watchesFreezes: false })`.
    - **A slow disk did not freeze a page.** Do not test it again. On 2026-12-24, in 7 deletes and 6 copies of a clone, a drawer opened and closed 6,270 times. A write of 4 KB with `fsync` had a median of 15 ms, and took up to 5.5 s in a copy and 4.1 s in a delete. The longest turn of a page took 1.1 s, with no freeze.
+   - **A known cause on macOS (2026-12-24):** the main thread of Chromium waits for the compositor, and the compositor waits for a tile. The thread that draws the tile has the lowest priority (`QOS_CLASS_BACKGROUND`) and gets no CPU on a busy machine. That it had no CPU is a conclusion from the signs; what waits for what is in the native stacks. It is not a fault of the page.
+   - **How to recognise it:** the record says `No JavaScript stopped`, and the renderer has the state `R` and almost no CPU time. In the native stacks, the main thread ends in the offsets `+ 1857592`, `+ 1864248`, `+ 811728` (only Chromium 156.0.8078.4), and a `ThreadPoolBackgroundWorker` is in a drawing function, for example `CTFontDrawGlyphs`. Then make the load of the machine lower. Do not change the test.
+   - **Provoked** with a page of a sliding text panel, under a load that comes and goes: 33 stops in 200 s, the longest 67 s. A constant load gave none. A launch switch of Chromium prevents it, but only the tests would have it: the owner decides (`task-freeze-watch-report.md` of lane 1a, "Round 5").
+   - **Open: Linux.** A freeze in CI has no native record yet. There, look at the state and the time "ready with no CPU" of the main thread and of `ThreadPoolBackgro…`.
 
 ## How the uses were counted
 
