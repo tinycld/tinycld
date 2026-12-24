@@ -1,5 +1,5 @@
-// The help: the hub, the page of a topic, the drawer and the search. Until G79 the web shows the body of a topic as plain
-// text, so no case presses a link of a body.
+// The help: the hub, the page of a topic, the drawer and the search. The cases of the body of a topic, such as its links
+// and its tables, are in `help-markdown.spec.ts`.
 import type { Page } from '@playwright/test'
 import { readFirstFrame, watchFirstFrame } from './first-frame-helpers'
 import { expect, test } from './harness/test'
@@ -61,7 +61,7 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             await hubField(page).fill('signing')
             await topicLink(page, 'Signing in').click()
             await expect(heading(page, 'Signing in')).toBeVisible()
-            await expect(page.getByText('If you forgot your password')).toBeVisible()
+            await expect(heading(page, 'If you forgot your password')).toBeVisible()
             await expect(page).toHaveURL(/\/a\/help\/core\/signing-in$/)
             await expect(page).toHaveTitle('TinyCld: Test Organization — Help — Signing in')
             await page.getByTestId('help-back').click()
@@ -75,7 +75,7 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             await openSettingsItem(page, 'Servers')
             await helpIcon(page).click()
             const topic = drawer(page, 'Servers')
-            await expect(topic.getByText('To add a server', { exact: false })).toBeVisible()
+            await expect(topic.getByRole('heading', { name: 'To add a server' })).toBeVisible()
             await expect(topic).toBeInViewport({ ratio: 1 })
 
             // The text is longer than the drawer
@@ -186,7 +186,7 @@ test('the hub opens the topic of the themes', async ({ page }) => {
     await topicLink(page, 'Light and dark themes').click()
     await expect(page).toHaveURL(/\/a\/help\/core\/themes$/)
     await expect(heading(page, 'Light and dark themes')).toBeVisible()
-    await expect(page.getByText('To choose the accent color')).toBeVisible()
+    await expect(heading(page, 'To choose the accent color')).toBeVisible()
 })
 
 test('the page of a package has its topics, and an address with no topic says so', async ({

@@ -148,7 +148,6 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1d automation | `menu-pointer-focus`: the focus stays in the search while the options come | A way to hold the answer of a live query. The search itself, with the arrow keys and Enter, is in `tests/e2e/rules.spec.ts` |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1f search and sharing | `search-palette` | The search, and its fixture packages |
-| 1g settings and help | `help` (the image of a topic) | G79 |
 | 1g settings and help | `package-terms-owner`, `package-terms-blocked`, `admin`, `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 

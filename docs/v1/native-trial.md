@@ -535,7 +535,12 @@ Three repairs were necessary:
 
 - The image of `react-native-marked` asks for the size of the picture again after each answer, with no end. Core draws its own. An SVG picture with no largest height still uses the component of the library, and did not run.
 - **By hand on Android:** each part of the table that did not run. Also check with TalkBack that it reads each link in a paragraph.
-- **On web it works since `2e5c2431` (G79).** On 2026-12-23, a temporary page of a production build showed headings with their level, a numbered list, a table with no sideways scroll, a shortcut, links and the text of a picture, in Chromium at 1280 and at 390 px. A press on a link and the dark theme were not tried. The policy of the page (`img-src 'self' data: blob:`) refuses a picture of another address. The body of a help topic is still plain text on web. That and the e2e spec are open: see "Open work for what the pin has" in `FERROBASE-GAPS.md`.
+- **On web it works since `2e5c2431` (G79),** and the help shows it. `tests/e2e/help-markdown.spec.ts` covers it. On 2026-12-23, the page and the drawer were looked at in Chromium, in light and in dark, at 1280 and at 390 px.
+- **By hand on iOS and Android, because it changed after the run above:**
+  - A picture of another server does not load, and its text shows in its place. With no text, nothing shows. When the picture is a link, its text is the link.
+  - The pictures of a topic still show, in a release binary too.
+  - A heading of the first two levels has one line below it, also with a link in the heading.
+  - A table and a code block have a space above them. A quote is not paler than the text around it.
 
 ## The help
 

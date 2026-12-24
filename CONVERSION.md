@@ -533,7 +533,7 @@ import { HelpSearchButton } from '@tinycld/core/client/components/help/HelpSearc
 
 `HelpIcon` stands beside the title or the control that the topic explains, also in a dialog. `HelpSearchButton` is for the toolbar of a package.
 
-**On web, the body of a topic is plain text with its Markdown marks** until lane 1g deletes `HelpBody.web.tsx` (G79 is in the pin). A link in the body does not work there, and an image does not show. So write no e2e spec that needs one. On native, `MarkdownRenderer` shows the body.
+`MarkdownRenderer` shows the body of a topic, on web and on native. A spec can press its links and read its headings by their level: `tests/e2e/help-markdown.spec.ts` has examples.
 
 The files stay in `help/` of the package, one `<id>.md` for each topic. The manifest needs no key for them. An example, `packages/widgets/help/orders.md`:
 
@@ -565,6 +565,7 @@ The address is `{{server-host}}`, and the shop is at `{{widgets-host}}`.
   ```
 
 - **Images** are below `help/`. The dark version of `images/order.png` is `images/order.dark.png`, and the viewer takes it by itself.
+- **An image of another server does not load,** on web and on native. Its text shows in its place, and with no text nothing shows. This is so for each text of `MarkdownRenderer`: the policy of the web page permits only images of its own server, and another server would learn who reads the text. `transformImageUri` does not get such an address. On web, the address that it gives must also be one of this server.
 - `ferrobase package check` does not read the topics. `ferrobase build` does, so `pnpm run check` finds these errors:
 
 | Error | Cause |
@@ -3358,8 +3359,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
-| `MarkdownRenderer` on web, with its e2e spec. It works there since `2e5c2431`, but no screen shows it yet: a help topic is plain text there (`HelpBody.web.tsx`). The files and the cases are in "Open work for what the pin has" of `FERROBASE-GAPS.md` | Lane 1g, with the help screens |
-| `MarkdownRenderer` on Android. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
+| `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
