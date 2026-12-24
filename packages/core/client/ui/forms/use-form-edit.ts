@@ -34,7 +34,7 @@ import { withoutComputedColumns } from './client-columns'
 import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
-import { copyValues, useLiveDraft } from './use-live-draft'
+import { copyValues, useLiveDraft, withoutFilled } from './use-live-draft'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 import { useTableErrors } from './use-table-errors'
 
@@ -196,7 +196,10 @@ export function useEditFromChoices(
               recordSchema
           )
         : buildSchema(EMPTY_DEFINITION, host, EMPTY_STATE, schemas)
-    const { schemaRef, resolver } = useSchemaRefResolver(initialSchema)
+    // The schema of a host must not find null for a value that the record lacks
+    const { schemaRef, resolver } = useSchemaRefResolver(initialSchema, held =>
+        withoutFilled(held, values)
+    )
     // Not the `values` prop: react-hook-form merges a list of it by index, so an edit would go into another row
     const form = useForm<FormValues>({
         resolver,
