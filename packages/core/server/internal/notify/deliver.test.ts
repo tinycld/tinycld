@@ -932,12 +932,14 @@ describe('the transaction of the caller', () => {
         expect(await titled('admins of a create', member)).toEqual([])
     })
 
-    // The groups of so many users are in `groups.test.ts`, and "each user of a crowd" has their deliveries. Here the job can
-    // make no group, so it waits, and the test can read it
+    // Only the one job of the hook. `groups.test.ts` has the groups of 1,001 users, and "each user of a crowd" delivers to 90.
+    // The server refuses the first group here, so the job fails and waits for its next try, and the test can read it
     test('a hook sends to 1,001 users', async () => {
         await refuseJobs('groups')
         await makeNote('crowd of a create', reader)
         await idle()
+        // It tried to make groups, and not to deliver to all of them
+        expect(failedRuns()).toEqual([expect.stringContaining('no job now')])
         // All hooks have 100 ms together. With one job, a caller that stops leaves nobody out
         expect(testLog()).toContain('the jobs of the hook: 1 for crowd of a create')
         const [job, ...others] = waitingJobs()
@@ -1015,12 +1017,16 @@ test('each user of a crowd gets one row and one push', async () => {
     const [first, last] = [guests.slice(0, CROWD_DEVICES), guests.slice(-1)]
     copyDevices([...first, ...last], 1)
     const ids = guests.map(({ id }) => id)
-    await send(ids, ready('For all'))
+    const key = newId()
+    await send(ids, ready('For all'), { key })
     await settle()
     const rows = await post<Notification[]>('widgets/rows', {
         where: { title: { _eq: 'For all' } },
     })
     expect(rows.map(({ user }) => user).sort()).toEqual([...ids].sort())
+    // Each group has the key of the call. With another one, a second call with this key would give a second row
+    const ofKey = ids.map(user => notificationId('widgets', key, 'widgets_ready', user))
+    expect(rows.map(({ id }) => id).sort()).toEqual((await Promise.all(ofKey)).sort())
     const pushed = rows.flatMap(pushesOf).map(({ user }) => user)
     expect(pushed.sort()).toEqual([...first, ...last].map(({ id }) => id).sort())
     const withDevice = rows.filter(({ push_state }) => push_state === 'sent')
@@ -1568,6 +1574,30 @@ describe('a delivery that fails at each try', () => {
             expect(waitingJobs().filter(({ name }) => name === DELIVER)).toHaveLength(1)
         }
         // What becomes of the one who is alone now: see "no answer about the access of one user"
+    })
+
+    // More users than one group has, so the loss needs two transactions
+    test('each user of a job that could never make its groups gets the empty row', async () => {
+        const users = copyUsers('member', 41)
+        const ids = users.map(({ id }) => id)
+        await refuseJobs('groups')
+        await send(ids, ready('Never in groups'))
+        await idle()
+        for (let run = 2; run <= 5; run += 1) {
+            await advance((nextRun() ?? 0) - (await advance(0)))
+            await idle()
+        }
+        expect(failedRuns()).toEqual(Array(5).fill(expect.stringContaining('no job now')))
+        // The next run only writes the loss. The delivery to the administrators is a small group too
+        await refuseJobs(null)
+        await jobsDone('no job now')
+        const rows = await post<Notification[]>('widgets/rows', { where: { user: { _in: ids } } })
+        expect(rows.map(({ user }) => user).sort()).toEqual([...ids].sort())
+        expect(new Set(rows.map(({ push_state }) => push_state))).toEqual(
+            new Set(['not_delivered'])
+        )
+        const lines = linesOf(directory, 'core does not try again')
+        for (const id of ids) expect(lines.filter(line => line.includes(id))).toHaveLength(1)
     })
 
     test('a user who is disabled in the meantime gets no row', async () => {
