@@ -59,7 +59,7 @@ interface NewMailOptions {
 **Headers**
 
 - `autoSubmitted` is `auto-generated` when a call gives none. `no` writes `Auto-Submitted: no`.
-- The name of `header` is `X-` and then letters, digits or `-`. It is at most 64 bytes, and it does not start with `X-Ferrobase-`. The value is at most 256 bytes. Another name or value is `invalid_request`.
+- The name of `header` is `X-` and then letters, digits or `-`. It is at most 64 bytes, and it does not start with `X-Ferrobase-`. The value is at most 256 bytes. It can have characters that are not ASCII: the server encodes it (RFC 2047). Another name or value is `invalid_request`.
 - Each mail also has `X-Ferrobase-Origin: package/<name>`.
 
 **Limits**
@@ -70,17 +70,27 @@ interface NewMailOptions {
 | Bytes of all attachments before the encoding, and the memory of the call | `mail.maxAttachmentBytes`, 10 MiB | `attachment_too_large` |
 | Another limit | | `limit_exceeded` |
 
-Our limit of 10 recipients of a report stays our own rule.
+The default of `mail.maxMessageBytes` goes from 15 to 20 MiB (at most 35 MiB), so 10 MiB of attachments fit with the text and the HTML. Our limit of 10 recipients of a report stays our own rule.
+
+**A send that fails**
+
+| Code | Cause | What we know |
+|---|---|---|
+| `mail_deferred` | A failure before or during the connection, TLS or the sign-in, a 4xx reply to MAIL, RCPT or DATA, or a 4xx reply to the end of the data | The mail was not accepted. A new try is safe |
+| `mail_failed` | The connection closed or ran out of time after the end of the data and before a reply | The mail was possibly sent. No automatic new try: a person can decide to send again |
+| `mail_refused` | All recipients are refused, at least one with a 5xx reply | The refused addresses get no mail |
 
 **Other facts**
 
 - One call counts as 1 in `mail.sendsPerMinute`.
 - Native code makes the base64 text of an attachment, so it is not in the JavaScript heap.
 - An attachment by the id of a stored file is not a part of this change.
-- The answer has `refused: string[]`. The call fails with `mail_refused` only when the server refuses all recipients.
+- The answer of a send that does not fail has `refused: string[]`.
 - The line in `captured-mail.jsonl` has To, Cc, Bcc, the sender name, the reply address, `autoSubmitted`, the header, and `{ name, type, bytes, sha256 }` of each attachment. A test can then assert them.
 
 **Our choice for a report.** A report that a person sends by hand has `autoSubmitted: 'no'` and `replyTo` = that person, so an "I am away" reply reaches them. A scheduled report keeps the default.
+
+A scheduled report tries again only after `mail_deferred`. A person who sends by hand sees one of three texts: "try again later" (`mail_deferred`), "possibly sent" (`mail_failed`), or the refused addresses (`mail_refused`).
 
 ## Interim
 
