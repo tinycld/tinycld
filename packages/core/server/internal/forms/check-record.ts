@@ -278,46 +278,50 @@ const isNeverRequired = (column: TableColumn) =>
 
 const rowsOf = (rows: unknown) => (Array.isArray(rows) ? rows : []).filter(isObject)
 
-const rowsById = (rows: unknown) =>
-    new Map(
-        rowsOf(rows).flatMap(row => (typeof row.id === 'string' ? [[row.id, row] as const] : []))
-    )
-
-/** The ids that more than one row has. */
-function repeatedIds(rows: unknown) {
-    const seen = new Set<unknown>()
-    const repeated = new Set<unknown>()
-    for (const { id } of rowsOf(rows)) {
-        if (seen.has(id)) repeated.add(id)
-        seen.add(id)
+/** The stored rows by their id, and the ids that more than one of them has. */
+function storedRows(rows: unknown) {
+    const byId = new Map<string, Row>()
+    const repeated = new Set<string>()
+    for (const row of rowsOf(rows)) {
+        if (typeof row.id !== 'string') continue
+        if (byId.has(row.id)) repeated.add(row.id)
+        byId.set(row.id, row)
     }
-    return repeated
+    return { byId, repeated }
 }
 
+interface Columns {
+    byKey: ReadonlyMap<string, TableColumn>
+    required: readonly TableColumn[]
+}
+
+// The two loops over the rows run for thousands of rows in a hook, so they make no list and no function for a row
 function rowProblem(
     label: string,
-    columns: readonly TableColumn[],
+    { byKey, required }: Columns,
     row: Row,
     old: Row | undefined
 ): string | null {
-    const same = new Set(
-        Object.keys(row).filter(
-            key => old !== undefined && Object.hasOwn(old, key) && isSame(old[key], row[key])
-        )
-    )
-    const isUnchanged = (key: string) =>
-        same.has(key) || (old !== undefined && !Object.hasOwn(old, key) && !Object.hasOwn(row, key))
-    for (const [key, cell] of Object.entries(row)) {
-        if (key === 'id' || isUnchanged(key)) continue
-        const column = columns.find(c => c.key === key)
+    // Most rows of a write are as they were
+    if (old !== undefined && isSame(old, row)) return null
+    for (const key in row) {
+        if (key === 'id') continue
+        const cell = row[key]
+        if (old !== undefined && Object.hasOwn(old, key) && isSame(old[key], cell)) continue
+        const column = byKey.get(key)
         if (column === undefined) return `${label} has an unknown column ${key}`
         if (column.kind === 'computed' || cell === null) continue
         const problem = PROBLEM_BY_KIND[column.kind](column, cell)
         if (problem !== null) return `${label}: ${problem}`
     }
-    for (const column of columns) {
-        if (!column.required || isNeverRequired(column) || isUnchanged(column.key)) continue
-        if (isBlank(own(row, column.key))) return `${label}: ${column.label} is required`
+    for (const column of required) {
+        const { key } = column
+        const isUnchanged =
+            old !== undefined &&
+            (Object.hasOwn(old, key)
+                ? Object.hasOwn(row, key) && isSame(old[key], row[key])
+                : !Object.hasOwn(row, key))
+        if (!isUnchanged && isBlank(own(row, key))) return `${label}: ${column.label} is required`
     }
     return null
 }
@@ -333,16 +337,22 @@ function tableProblem(
     stored: unknown
 ): string | null {
     if (!Array.isArray(value)) return `${label} must be a list of rows`
-    const storedRows = rowsById(stored)
+    const before = storedRows(stored)
+    const checked: Columns = {
+        byKey: new Map(columns.map(c => [c.key, c])),
+        required: columns.filter(c => c.required && !isNeverRequired(c)),
+    }
+    const seen = new Set<string>()
+    let isRepeated = false
     for (const row of value) {
         if (!isObject(row)) return `${label} has a bad row`
         const { id } = row
         if (typeof id !== 'string' || id === '') return `${label} has a row without an id`
-        const problem = rowProblem(label, columns, row, storedRows.get(id))
+        const problem = rowProblem(label, checked, row, before.byId.get(id))
         if (problem !== null) return problem
+        if (seen.has(id) && !before.repeated.has(id)) isRepeated = true
+        seen.add(id)
     }
-    const before = repeatedIds(stored)
-    const isRepeated = [...repeatedIds(value)].some(id => !before.has(id))
     return isRepeated ? `${label} has two rows with the same id` : null
 }
 
