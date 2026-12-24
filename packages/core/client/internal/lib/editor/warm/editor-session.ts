@@ -247,10 +247,20 @@ export function createEditorSession(
         }
         await Promise.all(own.waiting.map(({ isRead }) => isRead))
         if (session !== own || !editor) return
-        const shown = await showKept(own, editor, own.waiting)
+        const shown = await showKept(own, editor, waitingNow(own))
         // The caret is behind what the user typed in the meantime
         if (shown?.hasTyped === false && session === own) editor?.focus(own.at ?? 'end')
         void startDraft(own, shown)
+    }
+
+    /**
+     * The surface can move to another parent in one render. The edit before then still has the text when this one takes
+     * it, and puts back the one of before. An empty result is a text that is saved, and the record has it soon.
+     */
+    function waitingNow({ waiting, value }: Session): KeptText[] {
+        if (waiting.every(({ state }) => state !== 'done')) return waiting
+        const now = textsToShow(rules.surfaceId, value, isDraft(rules) && value.trim() !== '')
+        return now.length > 0 ? now : waiting
     }
 
     /** From now on the device gets each change. `shown` is the result of `showKept`. */

@@ -679,6 +679,21 @@ describe('a last text that the device does not take', () => {
             expect(row()?.textContent).toContain(OLDER)
         })
 
+        // The new edit takes the text while the old one still has it
+        test('it is not saved yet after a move to another parent', async () => {
+            const save = vi.fn(async () => {})
+            const cancel = vi.fn()
+            const props = { startOpen: true, onCommit: save, onCancel: cancel }
+            const { rerender } = await olderNote(props)
+            const moved = surface({ surfaceId: 'note:a', probe, value: 'one', ...props })
+            await act(async () => rerender(page(h('section', {}, moved))))
+            await editorOf('note:a', 'one more')
+            await eventually(() => expect(row()?.textContent).toContain(OLDER))
+            await act(async () => probe.handle?.submit())
+            expect(save).toHaveBeenCalledExactlyOnceWith('one more')
+            expect(cancel).not.toHaveBeenCalled()
+        })
+
         test('Continue makes it a usual edit, which a leave saves', async () => {
             const save = vi.fn(async () => {})
             const { leave } = await olderNote({ commitOnDisplace: true, onCommit: save })
