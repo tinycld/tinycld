@@ -20,23 +20,32 @@ export type ComputeExpr =
 
 const varRef = z.strictObject({ var: keySchema })
 
-export const computeExprSchema: z.ZodType<ComputeExpr> = z.lazy(() =>
-    z.union([
-        z.number(),
-        varRef,
-        z.strictObject({ add: z.array(computeExprSchema).min(2) }),
-        z.strictObject({ sub: z.tuple([computeExprSchema, computeExprSchema]) }),
-        z.strictObject({ mul: z.array(computeExprSchema).min(2) }),
-        z.strictObject({ div: z.tuple([computeExprSchema, computeExprSchema]) }),
-        z.strictObject({
-            round: z.tuple([computeExprSchema, z.number().int().min(0).max(6)]),
-        }),
-        z.strictObject({ min: z.array(computeExprSchema).min(1) }),
-        z.strictObject({ max: z.array(computeExprSchema).min(1) }),
-        z.strictObject({ sumOf: z.tuple([varRef, keySchema]) }),
-        z.strictObject({ count: z.tuple([varRef]) }),
-    ])
-)
+function exprSchemaWith(number: z.ZodType<number>): z.ZodType<ComputeExpr> {
+    const expr: z.ZodType<ComputeExpr> = z.lazy(() =>
+        z.union([
+            number,
+            varRef,
+            z.strictObject({ add: z.array(expr).min(2) }),
+            z.strictObject({ sub: z.tuple([expr, expr]) }),
+            z.strictObject({ mul: z.array(expr).min(2) }),
+            z.strictObject({ div: z.tuple([expr, expr]) }),
+            z.strictObject({ round: z.tuple([expr, z.number().int().min(0).max(6)]) }),
+            z.strictObject({ min: z.array(expr).min(1) }),
+            z.strictObject({ max: z.array(expr).min(1) }),
+            z.strictObject({ sumOf: z.tuple([varRef, keySchema]) }),
+            z.strictObject({ count: z.tuple([varRef]) }),
+        ])
+    )
+    return expr
+}
+
+export const computeExprSchema = exprSchemaWith(z.number())
+
+/**
+ * A formula in the builder. NaN is a part whose typed text is no number: the builder keeps the other parts, and
+ * `computeExprSchema` refuses it at the save.
+ */
+export const draftExprSchema = exprSchemaWith(z.union([z.number(), z.nan()]))
 
 export interface ExprRefs {
     vars: string[]

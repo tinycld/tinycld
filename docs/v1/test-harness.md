@@ -136,7 +136,7 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | `openAccountSecurity` | In `@tinycld/core/e2e-helpers` |
 | `email-log-helpers.ts` | Lane 1a, after G27 |
 | `shownReport`, `inStatement`, `waitForTableFit`, `report-view-helpers.ts`, `reports-helpers.ts` | Lane 1c |
-| `web-forms-helpers.ts` | `tests/e2e/web-forms-helpers.ts` has the helpers of the builder. The helpers for publishing are in `legacy/` (lane 1b) |
+| `web-forms-helpers.ts` | `tests/e2e/web-forms-helpers.ts` has the helpers of the builder, `public-form-helpers.ts` those of publishing and of the public page. The old file stays in `legacy/` for the specs that are there |
 | `e2e-setup-helpers.ts` of core (read it with `git show origin/main:core/e2e-setup-helpers.ts`), `package-terms-helpers.ts` | Lane 1g |
 | `first-frame-helpers.ts`, `slow-frames.ts` | In `tests/e2e/`, for the specs of core. `readFirstFrame` also reads the animations of the elements in the surface |
 | `realtimeOutage` | With the live documents |
@@ -155,7 +155,7 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | A lane of a package with mailboxes | `invite-flow` is done, but one case went away: a person who accepts an invite gets a mailbox. Write it in the package (old text: `git show origin/main:tests/e2e/invite-flow.spec.ts`) | The package |
 | 1a org | The link in the mail that verifies or changes an email: no old spec. `email-links.spec.ts` covers the two pages with an unknown token, and with an answer of the spec | G27 |
 | 1a org | `admin-role-access` (what a member sees) | The settings screens |
-| 1b forms | `forms-table`, `web-forms`, `web-forms-phone-layout`, `web-forms-rules`, `web-forms-select`, `web-forms-widths` | The screens of the lane, and the fixture package of the forms |
+| 1b forms | `forms-table`, `web-forms` (the two cases with a frame), `web-forms-rules` | The screens of the lane, and the fixture package of the forms |
 | 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1g settings and help | `package-terms-owner`, `package-terms-blocked`, `admin`, `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
@@ -266,6 +266,24 @@ These cases had to wait for the fixture packages, and no spec has them yet:
 | Assembly with `@tinycld/bootstrap` | Both workflows | 5 jobs | The steps of `workspace.md`: core first, then the feature in `packages/<name>` | - |
 | The Go toolchain, its cache, `go mod download` | Both workflows | 5 jobs | Get the pinned `ferrobase` binary and its client | G28 |
 | Action `configure-test-env`: Playwright browser and web bundle | `.github/actions/configure-test-env/action.yml` | 2 jobs | The `e2e` job of the v1 workflows installs the browser itself, and `ferrobase build` replaces the bundle part. The action is not on `v1` | - |
+
+### The jobs of `check` in the CI of core
+
+`pnpm run check` on a computer runs all steps. The CI divides them between three jobs, and `scripts/check-run.mjs` has the list:
+
+- `check-run` runs all steps but two, with `pnpm run check --ci-job check-run`.
+- `import-proof` runs `prove-imports.mjs` for the lists in `packages/core/exports/`. It makes the builds of the step "imports of the features" and also the native builds.
+- `import-proof-testing` runs the step "imports of configs and specs".
+
+The job `check` needs all three. It passes only when each one has the result `success`: a job that was skipped or cancelled is a failure.
+
+### The speed of a run
+
+**Do not compare the speed of two commits by the time of a job.** The runners of GitHub differ by about 1.5 for the same tree. On 2026-12-24, one tree took 720 s and 1,020 s in `check-run`, and another tree took 681 s and 937 s. In such a pair, almost all test files and all long steps change by about the same factor.
+
+Compare the ratio of two steps of the same job: the time of `vitest run` divided by the time of `tsc --noEmit`. It was between 27 and 30 in 21 jobs of that day, on fast and on slow runners. The time of a step is the difference between its line in the log and the line of the step before it. A ratio that leaves this range shows a change of the code, or of the tests.
+
+The first step of `.github/actions/ferrobase` prints the processor of the runner (`lscpu`, `nproc`).
 
 ## Not verified
 

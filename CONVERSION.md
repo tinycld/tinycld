@@ -1329,6 +1329,143 @@ hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
 
 **A form host MUST have this rule** for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. With no rule, each client can set the total, and nothing tells you. Core cannot see the rule until G84 closes, so write a test for each such column: a client write with a value that is not the default gets `rule_denied`. `formHostHooks` does keep a computed key of the JSON column, which a field rule cannot name. Such a key has the same table as above: a write with the rights of a user does not change it, and one with full authority does. The refusal has no error: the write passes and the key keeps its value.
 
+## Edit form of a form host
+
+`useFormEdit` holds the form over a live record. It merges the changes of other people: rows by their id and by cell, any other value as one value. The user keeps each own change, and a message under the field names the other value. Test: `packages/core/client/ui/forms/use-form-edit-live.test.ts`.
+
+`tables` holds the rows from your live query with their stored positions, through `storedRowsOf(lines, lineMapper)`. Leave a table out until its rows have loaded. The argument before it holds the same for each checklist with `storage: 'rows'`: its mapper gives `text` and `done`.
+
+The host of the example has the column `title` and the table `lines`, with the number column `qty`.
+
+`packages/widgets/schema.ts`:
+
+```ts
+import { and, collection, defineSchema, int, json, relation, text } from '@ferrobase/client/schema'
+
+const signedIn = { read: () => and(), create: () => and(), update: () => and(), delete: () => and() }
+
+export default defineSchema({
+    orders: collection({
+        fields: { title: text({ required: true }), form: text(), fields: json() },
+        rules: signedIn,
+    }),
+    order_lines: collection({
+        fields: {
+            parent: relation('orders', { required: true, onDelete: 'cascade' }),
+            qty: int({ required: true, default: 0 }),
+            position: int({ required: true, default: 0 }),
+        },
+        rules: signedIn,
+    }),
+})
+```
+
+`packages/widgets/client/use-order-edit.ts`:
+
+```ts
+import type { FerrobaseRow } from '@ferrobase/client'
+import { usePackage } from '@ferrobase/client/react'
+import { useAuth } from '@tinycld/core/client/lib/auth'
+import type { FormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
+import { atomic, useMutation } from '@tinycld/core/client/lib/mutations'
+import { type PatchResult, useAutoPatch, useFormEdit } from '@tinycld/core/client/ui/forms'
+import { toDateString } from '@tinycld/core/shared/lib/dates'
+import {
+    type StoredRows,
+    storedRowsOf,
+    type TableRowMapper,
+    updatedFieldsOf,
+} from '@tinycld/core/shared/lib/forms/table-rows'
+import schema from '../schema'
+
+type Order = FerrobaseRow<typeof schema.orders>
+type Line = FerrobaseRow<typeof schema.order_lines>
+type LineFields = Pick<Line, 'qty' | 'position'>
+
+const lineMapper: TableRowMapper<Line, LineFields> = {
+    toRow: line => ({ qty: line.qty }),
+    positionOf: line => line.position,
+    toRecord: (row, position) => ({ qty: Number(row.qty ?? 0), position }),
+}
+
+/** The id is that of the record of the patch: the form can have another record when the write starts. */
+type OrderPatch = Omit<PatchResult, 'written'> & { id: string }
+
+/** `lines` is `undefined` until its live query has loaded. */
+function useOrderForm(host: FormHost, order: Order, lines: Line[] | undefined) {
+    const { user } = useAuth()
+    const orders = usePackage('widgets').collection(schema.orders)
+    const orderLines = usePackage('widgets').collection(schema.order_lines)
+    const tables: Record<string, StoredRows> = lines
+        ? { lines: storedRowsOf(lines, lineMapper) }
+        : {}
+    const context = { today: toDateString(new Date()), userId: user.id }
+    const edit = useFormEdit(host, order, context, {}, tables)
+
+    const write = ({ id, columns, fields, tableWrites }: OrderPatch) =>
+        atomic(() => {
+            const custom = Object.keys(fields).length > 0 ? { fields } : {}
+            const changes = { ...columns, ...custom }
+            if (Object.keys(changes).length > 0)
+                orders.update(id, draft => {
+                    Object.assign(draft, changes)
+                })
+            const plan = tableWrites.lines
+            if (!plan) return
+            for (const { row, position } of plan.insert)
+                orderLines.insert({ id: row.id, parent: id, ...lineMapper.toRecord(row, position) })
+            for (const update of plan.update)
+                orderLines.update(update.id, draft => {
+                    Object.assign(draft, updatedFieldsOf(lineMapper, update))
+                })
+            for (const lineId of plan.remove) orderLines.delete(lineId)
+        })
+    return { edit, write }
+}
+
+/** A screen with a Save button. */
+export function useOrderEdit(host: FormHost, order: Order, lines: Line[] | undefined) {
+    const { edit, write } = useOrderForm(host, order, lines)
+    const save = useMutation({
+        mutationFn: (result: PatchResult & { id: string }) => write(result),
+        onSuccess: (_saved, result) => edit.markSaved(result.written),
+        onError: edit.onError,
+    })
+    const onSave = async () => {
+        const result = await edit.patch()
+        if (result) save.mutate({ ...result, id: order.id })
+    }
+    return { edit, onSave, isSaving: save.isPending }
+}
+
+/** A screen with no Save button: each change saves itself. */
+export function useOrderAutoSave(host: FormHost, order: Order, lines: Line[] | undefined) {
+    const { edit, write } = useOrderForm(host, order, lines)
+    // No `onError`: then a refusal is a message, also when the user left the record
+    const save = useMutation({ mutationFn: write })
+    useAutoPatch(edit, async split => {
+        await save.mutateAsync({ ...split, id: order.id })
+    })
+    return edit
+}
+```
+
+- **The id goes in the variables, not in `write`.** `useMutation` takes the `mutationFn` of the last render. When the user goes to another order while a save waits, a `write` that reads `order.id` puts the changes of the first order in the second one.
+
+- **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written)`. `useAutoPatch` does this for you. The answer is necessary. With no answer, the form waits five minutes. In that time, the next save sends the changed cells again, but it does not insert a new row again. So when the save was refused and nobody told the form, the user loses that new row if they leave the form before the five minutes are over. A refusal after the five minutes still counts: the edits come back.
+- Give back the same `written` object. It names the save and its record. The form ignores an object that it does not know, a copy also.
+- The variables of the mutation are the result of `patch()`, with the id of its record. `edit.onError` gets them from TanStack Query, and finds the save by them. Without them, it takes each open save of the record as refused.
+- **Another record in the same form:** the form drops the edits that nobody sent. `useAutoPatch` sends a change that waits to the `save` of its own record. A screen with a Save button asks the user first. An answer for the record before changes nothing in the new one, and its error is a message.
+- **`useAutoPatch(edit, save)`** runs one save at a time for a record, also when the user leaves the record and comes back, or closes the screen and opens it again. The form then starts with the changes that still wait. So `save` must always end.
+- **A refused save after the user left the record:** no form is there to show it, and the edits are gone. So `save` itself tells the user. Call the `mutateAsync` of a `useMutation` with no `onError`, as in `useOrderAutoSave`: that shows a message.
+- **`save` must `await` the `mutateAsync`.** Without the `await` (or with `mutate`), the form takes the save as done before the server answered. Then a refused change is no longer an edit, so the form does not send it again, and two saves of one record can run at the same time. `save` gives nothing back, so `useAutoPatch(edit, save.mutateAsync)` does not compile.
+- **Two presses at one time:** the second `patch()` waits for the first, and does not insert a new row again. A changed cell is in both. So disable the button while the save runs.
+- **A `set_value` rule acts only after an act of the user in this form.** For a change of another client, that client or the server sets the value.
+- Write an update with `updatedFieldsOf`, never with `toRecord` of the whole row: that sets back what another person wrote in the other cells.
+- A checklist with `storage: 'rows'` also has its plan in `tableWrites`. Write that plan, and not the items in `rows`: these have the items of other people too, and a compare with your live rows can insert a saved item again.
+- **Positions:** a plan numbers the rows 0, 1, 2. Two people who save at the same moment can leave a gap, or one position two times. The next save of the table puts that right, because it compares with the stored positions of `storedRowsOf`. The rows are in the order of their positions and then of their ids, so each client shows the same order. A screen that only reads uses `tableRowsOf`.
+- The JSON column is written whole. Two people who save different custom fields at the same moment still overwrite each other.
+
 ## Package access
 
 An owner or an admin sets the level of a user in a package: `full`, `readonly` or `none`. An owner and an admin always have `full`. A member has `full`, and a row of `core/org_pkg_access` can lower it. A guest has `none`, and a row can raise it. Test: `packages/core/server/org-pkgaccess.test.ts`.
@@ -3736,7 +3873,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
     - **Hooks, routes and jobs** are in `server/internal/<area>/`, and `server/index.ts` imports them. Example: the route in `packages/core/server/internal/shell/public-config.ts`, with the line `import './internal/shell/public-config'` in `packages/core/server/index.ts`.
     - **A public pure function** is in `server/<area>/`, with a line in `packages/core/exports/<area>.txt`. Example: `packages/core/server/quota/storage-source.ts`, which lane 1f adds and a feature imports as `@tinycld/core/server/quota/storage-source`. It does not reach `ferrobase:server`: the hook of the feature gives it `ctx`. Only the type of `ctx` comes from there, with `import type { RouteContext } from 'ferrobase:server'`. `import { type RouteContext }` is refused.
 - To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell and, for the texts of `server/` and `shared/`, the server code of core. The shell may import more than a feature: `packages/core/server/internal/package-imports.test.ts` shows what the build refuses to a feature.
-- `pnpm run check` proves the texts of `packages/core/exports/` with the type check, the web build and the server build. The CI job `import-proof` also makes the iOS and Android bundles. The texts that only Node loads are in `scripts/import-texts-testing.txt`.
+- `pnpm run check` proves the texts of `packages/core/exports/` with the type check, the web build and the server build. In the CI, the job `import-proof` does this, and it also makes the iOS and Android bundles. The texts that only Node loads are in `scripts/import-texts-testing.txt`, and the job `import-proof-testing` proves them.
 - **The proof checks the paths, not the names.** A path can be there without a name that your code imports. `tsc` shows it when the feature is in `packages/`.
 
 ## UI kit
@@ -3811,7 +3948,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
 | `SortableList` in a browser: the steps by keyboard | Lane 1g, with the fixture packages. The drag is in `tests/e2e/rules.spec.ts`. `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
-| The form inputs of `@tinycld/core/client/ui/form` | Lane 1b, with the e2e of the public form page, which is the first screen with all inputs. The form kit (`client/ui/forms`) has unit tests of its hooks only |
+| The form inputs of `@tinycld/core/client/ui/form` | Lane 1b. Done for the inputs that a public form draws: `tests/e2e/web-forms*.spec.ts`. The record modes, the row kinds and the host cells of `client/ui/forms` wait for a record form |
 
 ## Text editor
 
@@ -3952,6 +4089,7 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - A date is a number: milliseconds since 1970 UTC. For a day with no time, use a `text` field with `YYYY-MM-DD`.
 - **`NumberInput` keeps each typed text.** A text that is no number, such as `1,2,3`, stays in the field as a text, and a number outside `min` and `max` comes too. So the zod schema of the form must refuse both, with a text for the user: `z.number('Enter a number').min(0, 'Enter 0 or more')`. In the old app, the input dropped a wrong key, and the user could save another number. With `onChangeText` (`books`: `AdjustmentLineCells.tsx`), the caller must refuse a text that is no number and give `error`.
 - A component of a form host (`BuiltinFieldProps`) gets `isInvalid` and `errorId`. Put them on its input for a screen reader: `{...invalidA11y(isInvalid ?? false, errorId)}`, of `@tinycld/core/client/lib/a11y-state`.
+- In such a component, and from `form.watch` of a form of the engine, a value that is missing can be null, and not only `undefined`. Compare with `== null` or use `??`, and never `=== undefined`. A save gets no null that the user did not make.
 - An empty optional field is null, not `''` or `0`.
 - For a field that `docs/v1/schema-inventory.md` marks `(check)`, read what writes it, then choose `int` or `real`.
 - `min`, `max` and `pattern` have no replacement in the schema. Put them in the zod schema of the form. `required` refuses null, but takes an empty text. To refuse an empty text, use `ne(row.title, '')` in the rule.

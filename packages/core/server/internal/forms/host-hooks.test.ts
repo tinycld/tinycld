@@ -18,7 +18,11 @@ import {
     makeScratchApp,
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // The server code of core in the copy of the app is the package `formsstub` here, with the imports that a package has: its collections are in the schema of core, and it binds the hooks to them.
@@ -167,7 +171,9 @@ beforeAll(async () => {
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     edit('server/index.ts', text => `${text}import './probe'\n`)
     allowSql(app)
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    server = await startWithJobs(() =>
+        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    )
     clients = testClients(server)
     owner = await clients.signIn('owner')
     member = await clients.signIn('member')
@@ -238,7 +244,7 @@ const call = (name: string, args: Row) => owner.connection.call(name, args)
 /** A write with full authority and no user. */
 async function serverChange(id: string, set: Row) {
     await call('core.probeUpdate', { id, set })
-    await server.jobs.idle()
+    await settleJobs(server)
 }
 /** An owner deletes the account. */
 async function leave({ id, connection }: SignedInClient) {

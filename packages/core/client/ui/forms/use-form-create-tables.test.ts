@@ -9,6 +9,7 @@ import {
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import { describe, expect, it } from 'vitest'
 import { useCreateFromChoices } from './use-form-create'
+import { useFormState } from './use-form-state'
 
 const orderForm = { id: 'o1', definition: orderDefinition }
 const orders = { forms: [orderForm], defaultForm: orderForm, isReady: true }
@@ -60,14 +61,30 @@ describe('useFormCreate with tables', () => {
         )
     })
 
-    it('refuses a wrong number in a hidden table with its error, and loses no row', async () => {
+    it('sends no rows of a hidden table with a wrong number, and its total and the rules read none', async () => {
         const definition = definitionSchema.parse({
             ...orderDefinition,
+            fields: [
+                ...orderDefinition.fields,
+                { key: 'why', kind: 'text', page: 'main', label: 'Why', required: true },
+                {
+                    key: 'count',
+                    kind: 'computed',
+                    page: 'main',
+                    label: 'Count',
+                    expression: { count: [{ var: 'lines' }] },
+                },
+            ],
             rules: [
                 {
                     key: 'r',
                     when: [{ field: 'name', op: 'eq', value: 'Hide' }],
                     actions: [{ action: 'hide', field: 'lines' }],
+                },
+                {
+                    key: 'r2',
+                    when: [{ field: 'count', op: 'eq', value: 0 }],
+                    actions: [{ action: 'hide', field: 'why' }],
                 },
             ],
         })
@@ -89,16 +106,23 @@ describe('useFormCreate with tables', () => {
                 split = await result.current.submit()
             })
         await submit()
-        expect(split).toBeNull()
-        expect(result.current.form.getFieldState('lines').error?.message).toBe(
-            'Lines: Qty must be a number'
-        )
+        expect(split?.tables.lines).toEqual([])
+        expect(split?.fields.count).toBe(0)
+        // The screen says the same
+        const screen = renderHook(() =>
+            useFormState(definition, orderFormHost, result.current.form, ctx, true)
+        ).result.current
+        expect(screen.computed.count).toBe(0)
+        expect(screen.state.fields.why.visible).toBe(false)
+
         act(() => result.current.form.setValue('lines.1.qty' as string, 1))
+        act(() => result.current.form.setValue('why', 'x'))
         await submit()
         expect(split?.tables.lines).toEqual([
             { id: 'r1', item: 'gear', qty: 2, rate: 3, amount: 6 },
             { id: 'r2', item: 'cog', qty: 1, rate: 3, amount: 3 },
         ])
+        expect(split?.fields.count).toBe(2)
     })
 })
 

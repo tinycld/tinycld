@@ -13,6 +13,25 @@ async function outcome(step) {
 }
 
 /**
+ * The steps that the CI runs in another job than `check-run`, to make that job shorter: the name of the step, and the
+ * job. `import-proof` makes the builds of its step and the native builds, with a command of its own. The required job
+ * `check` needs each job that is here.
+ */
+export const OTHER_JOBS = new Map([
+    ['imports of the features', 'import-proof'],
+    ['imports of configs and specs', 'import-proof-testing'],
+])
+
+/** The steps of one job of the CI. With no job, all steps: only the CI divides them. */
+export function stepsOfJob(steps, job) {
+    if (job === undefined) return steps
+    const ofJob = steps.filter(([name]) => (OTHER_JOBS.get(name) ?? 'check-run') === job)
+    // No step would pass
+    if (ofJob.length === 0) throw new Error(`no step of \`check\` is in the CI job ${job}`)
+    return ofJob
+}
+
+/**
  * The fixture step of `check`, while the fixtures are linked. The later `ferrobase types` and `migrate check` of
  * `check` do not see a fixture, so both run here: `types` also fails for a tracked file that it wrote again.
  */

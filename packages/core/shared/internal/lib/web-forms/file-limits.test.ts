@@ -30,6 +30,13 @@ describe('fileLimitIssues', () => {
         expect(fileLimitIssues(def, { cv: 'b' }, files, 25)).toEqual([])
     })
 
+    it('refuses a file with no bytes', () => {
+        const files = { a: file('none.pdf', 'application/pdf', 0) }
+        expect(fileLimitIssues(def, { cv: 'a' }, files, 25)).toEqual([
+            { path: ['cv'], message: 'This file is empty.' },
+        ])
+    })
+
     it('names a file over its field limit', () => {
         const files = { a: file('big.pdf', 'application/pdf', 2 * MB) }
         expect(fileLimitIssues(def, { cv: 'a' }, files, 25)).toEqual([

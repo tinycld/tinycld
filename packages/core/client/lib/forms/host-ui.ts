@@ -62,9 +62,10 @@ export interface BuiltinFieldProps {
     /** Only when the component draws a table cell: `value` and `onChange` are then the cell's. */
     table?: TableCellContext
     /**
-     * The value has an error. The form shows its text under the component, in the element with the id `errorId`. Put
-     * both on the input: `{...invalidA11y(isInvalid ?? false, errorId)}`. `errorId` is absent where the form shows no
-     * error: for a pinned row, and for a built-in with `chrome: 'bare'` on a record.
+     * The value has an error. Put both on the input: `{...invalidA11y(isInvalid ?? false, errorId)}`. `errorId` has the
+     * ids of the texts that the form shows under the component now: the error, a note about a change of another person,
+     * or both with a space between them. So it can be there with no error: use it only for the input. A pinned row and
+     * a built-in with `chrome: 'bare'` on a record get no id of an error, because the form shows none for them.
      */
     isInvalid?: boolean
     errorId?: string

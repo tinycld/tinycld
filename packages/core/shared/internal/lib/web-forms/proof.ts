@@ -4,6 +4,8 @@
 export const STAMP_MIN_AGE_MS = 3000
 export const STAMP_LIFE_MS = 2 * 60 * 60 * 1000
 export const POW_LIFE_MS = 10 * 60 * 1000
+/** A submit takes the ticket of an upload for this long. */
+export const TICKET_LIFE_MS = 2 * 60 * 60 * 1000
 /** The largest number of a challenge, which sets how much work a proof takes. */
 export const POW_MAX_NUMBER = 50_000
 

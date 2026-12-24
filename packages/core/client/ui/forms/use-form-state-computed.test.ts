@@ -27,7 +27,7 @@ function useHarness() {
     const form = useForm<FormValues>({
         defaultValues: { parts: [{ id: 'a', label: 'A', qty: 2 }] },
     })
-    return { form, ...useFormState(def, gizmos, form.control, ctx) }
+    return { form, ...useFormState(def, gizmos, form, ctx) }
 }
 
 const page = 'main'
@@ -60,7 +60,7 @@ function sumWithHiddenText(isStored: boolean) {
     const { result } = renderHook(() => {
         const form = useForm<FormValues>({ defaultValues: { name: 'N', count: 3, other: 4 } })
         const args = [undefined, undefined, undefined, isStored] as const
-        return { form, ...useFormState(sumDef, gizmos, form.control, ctx, ...args) }
+        return { form, ...useFormState(sumDef, gizmos, form, ctx, ...args) }
     })
     expect(result.current.computed.sum).toBe(7)
     act(() => result.current.form.setValue('count', '12 kg'))

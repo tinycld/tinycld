@@ -1,16 +1,55 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
-import { runSteps, typesWithLinks } from './check-run.mjs'
+import { steps as allSteps } from './check.mjs'
+import { OTHER_JOBS, runSteps, stepsOfJob, typesWithLinks } from './check-run.mjs'
 import { LOCK_FILE, takeLock } from './clone-lock.mjs'
 import { DEV_PID_FILE, holdFixtures, linkedFixtures } from './fixture-links.mjs'
 import { tempApp } from './temp-app.mjs'
 
 const ok = () => ({ status: 'ok' })
 const quiet = () => {}
+
+const CI_JOBS = ['check-run', ...OTHER_JOBS.values()]
+
+test('the jobs of the CI together run each step of `check` one time', () => {
+    assert.deepEqual(stepsOfJob(allSteps, undefined), allSteps)
+    const names = steps => steps.map(([name]) => name).sort()
+    assert.deepEqual(names(CI_JOBS.flatMap(job => stepsOfJob(allSteps, job))), names(allSteps))
+    // A step with a new name would go back to `check-run`, and the other job would have nothing
+    for (const [name, job] of OTHER_JOBS) assert.deepEqual(names(stepsOfJob(allSteps, job)), [name])
+    assert.throws(() => stepsOfJob(allSteps, 'fruit'), /no step of `check` is in the CI job fruit/)
+})
+
+/** The lines of each job of the workflow. */
+function jobsOfWorkflow() {
+    const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8')
+    const [, ...parts] = workflow.split(/^ {2}([\w-]+):\n/m)
+    const jobs = new Map()
+    for (let at = 0; at < parts.length; at += 2) jobs.set(parts[at], parts[at + 1])
+    return jobs
+}
+
+test('the workflow runs the steps of each job, and `check` is green only when each job passed', () => {
+    const jobs = jobsOfWorkflow()
+    // This job also makes the native builds, so it does not start `check`
+    const commands = new Map([
+        ['import-proof', 'node scripts/prove-imports.mjs packages/core/exports'],
+    ])
+    const required = jobs.get('check')
+    assert.match(required, /^ {4}if: always\(\)$/m)
+    assert.ok(required.includes(`    needs: [${CI_JOBS.join(', ')}]\n`))
+    for (const job of CI_JOBS) {
+        const command = commands.get(job) ?? `pnpm run check --ci-job ${job}`
+        assert.ok(jobs.get(job).includes(`        run: ${command}\n`), job)
+        const variable = job.toUpperCase().replaceAll('-', '_')
+        assert.ok(required.includes(`          ${variable}: \${{ needs.${job}.result }}\n`), job)
+        assert.ok(required.includes(`          test "$${variable}" = success\n`), job)
+    }
+})
 
 test('`check` is refused while an e2e run holds the clone, and runs no step', async t => {
     const app = tempApp(t)
@@ -105,8 +144,8 @@ test('`check` is refused at its start while a dev server runs, and runs no step'
     assert.ok(!existsSync(join(app, LOCK_FILE)))
 })
 
-// The real `check.mjs`, on a copy of the scripts: `--package` asks for a package that is in packages/
-test('`check --package` is refused too while a dev server runs', t => {
+/** An empty app with a copy of the scripts, for a run of the real `check.mjs`. */
+function appWithScripts(t) {
     const app = tempApp(t)
     const own = join(import.meta.dirname, '..')
     cpSync(join(own, 'scripts'), join(app, 'scripts'), { recursive: true })
@@ -117,15 +156,32 @@ test('`check --package` is refused too while a dev server runs', t => {
     ]) {
         symlinkSync(join(own, from), to)
     }
+    return app
+}
+
+const checkIn = (app, ...args) =>
+    spawnSync(process.execPath, ['scripts/check.mjs', ...args], { cwd: app, encoding: 'utf8' })
+
+// In a new clone, no step ran before it. The app is empty, so the proof itself cannot pass
+test('the job of the configs and the specs writes the projects of the fixture packages itself', t => {
+    const app = appWithScripts(t)
+    const fixture = join(app, 'tests/fixtures/packages/fruit')
+    mkdirSync(fixture, { recursive: true })
+    writeFileSync(join(fixture, 'tsconfig.json'), '{ "extends": "./tsconfig.ferrobase.json" }')
+    const { stdout, stderr } = checkIn(app, '--ci-job', 'import-proof-testing')
+    assert.match(stdout, /^failed {2}imports of configs and specs$/m, stderr)
+    assert.ok(existsSync(join(fixture, 'tsconfig.ferrobase.json')), stdout)
+})
+
+// `--package` asks for a package that is in packages/
+test('`check --package` is refused too while a dev server runs', t => {
+    const app = appWithScripts(t)
     mkdirSync(join(app, 'packages/fruit'))
     writeFileSync(join(app, 'packages/fruit/manifest.ts'), '')
     mkdirSync(join(app, '.ferrobase'))
     writeFileSync(join(app, DEV_PID_FILE), `${process.pid}\n`)
 
-    const run = spawnSync(process.execPath, ['scripts/check.mjs', '--package', 'fruit'], {
-        cwd: app,
-        encoding: 'utf8',
-    })
+    const run = checkIn(app, '--package', 'fruit')
     assert.match(run.stderr, /a dev server runs/)
     assert.equal(run.stdout, '')
     assert.equal(run.status, 1)

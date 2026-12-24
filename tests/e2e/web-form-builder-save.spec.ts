@@ -139,6 +139,33 @@ test('keeps the error of an edit that is made while a save runs', async ({ page 
     await expect(page.getByTestId('form-errors')).toBeVisible()
 })
 
+test('a placeholder that the user cleared stays empty', async ({ page }) => {
+    const { writes } = await dirtyForm(page)
+    const saveForm = async () => {
+        await page.getByTestId('form-save').click()
+        await writes.accept()
+        await expect(page.getByTestId('form-save')).toContainText('Save')
+        await expect(page.getByTestId('form-save')).toBeDisabled()
+    }
+    await select(page, 'draft_note', 'Draft note')
+    const placeholder = propControl(page, 'placeholder')
+    await placeholder.fill('Old hint')
+    await saveForm()
+    // The panel must take the stored hint as its first value
+    await page.reload()
+    await select(page, 'draft_note', 'Draft note')
+    await expect(placeholder).toHaveValue('Old hint')
+
+    await placeholder.fill('')
+    await saveForm()
+    await expect(placeholder).toHaveValue('')
+    await propControl(page, 'label').first().fill('Final note')
+    await saveForm()
+    await page.reload()
+    await select(page, 'draft_note', 'Final note')
+    await expect(placeholder).toHaveValue('')
+})
+
 test('is clean after a save during which nothing changes', async ({ page }) => {
     const { writes } = await dirtyForm(page)
     await page.getByTestId('form-save').click()
