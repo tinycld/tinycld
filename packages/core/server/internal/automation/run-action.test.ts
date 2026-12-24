@@ -36,7 +36,10 @@ async function prepare(act: (ctx: ActionContext) => Promise<void>) {
     const db = {
         as: () => userDb,
         async transaction(run: (tx: unknown) => Promise<unknown>) {
-            const answer = await run({ as: () => userDb })
+            const answer = await run({
+                as: () => userDb,
+                get: async (_collection: string, id: string) => ({ id, role: 'member' }),
+            })
             committed.push('commit')
             return answer
         },
