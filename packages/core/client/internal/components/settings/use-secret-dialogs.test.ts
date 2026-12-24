@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 //
 // On web a page goes away with its state, so no e2e reaches this. On native the page stays mounted below the next one.
-import { act, cleanup, renderHook } from '@testing-library/react'
+import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { useSecretDialogs } from '@tinycld/core/client/internal/components/settings/use-secret-dialogs'
-import { createElement, type ReactNode } from 'react'
+import { WhenGone } from '@tinycld/core/client/internal/components/settings/WhenGone'
+import { createElement, Fragment, type ReactNode, StrictMode } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ScreenFocus } from '../../../../../../tests/focus-effect'
 
@@ -40,6 +41,57 @@ test('the answer of the form opens the dialog with the secret', () => {
     expect(result.current.secret).toBe('key')
     act(() => result.current.dropSecret())
     expect(result.current.secret).toBeNull()
+})
+
+test('an open dialog keeps its secret', () => {
+    const { result } = renderDialogs()
+    act(() => result.current.openSecret('secret', 'key'))
+    act(() => result.current.dropSecret())
+    expect(result.current.secret).toBe('key')
+})
+
+test('the late end of an old dialog does not take the secret of the next one', () => {
+    const { result } = renderDialogs()
+    act(() => result.current.openSecret('secret', 'first'))
+    const { dropSecret } = result.current
+    act(() => result.current.close())
+    act(() => result.current.openSecret('secret', 'second'))
+    act(dropSecret)
+    expect(result.current.secret).toBe('second')
+})
+
+test('the next form takes the secret away', () => {
+    const { result } = renderDialogs()
+    act(() => result.current.openSecret('secret', 'key'))
+    act(() => result.current.close())
+    act(() => result.current.open('form'))
+    act(() => result.current.dropSecret())
+    expect(result.current.secret).toBeNull()
+})
+
+test.each([
+    { mode: 'in StrictMode', Mode: StrictMode },
+    { mode: 'with no StrictMode', Mode: Fragment },
+])('the content of an open dialog can mount again, $mode', ({ Mode }) => {
+    let dialogs: ReturnType<typeof useSecretDialogs<'form' | 'secret', never, string>> | null = null
+    const current = () => {
+        if (dialogs === null) throw new Error('the list did not render')
+        return dialogs
+    }
+    // An open sheet gets another `host` when its place in the page changes
+    function List({ host }: { host: string }) {
+        dialogs = useSecretDialogs<'form' | 'secret', never, string>('form')
+        if (!dialogs.dialog.isOpen || dialogs.secret === null) return null
+        return createElement(WhenGone, { key: host, run: dialogs.dropSecret })
+    }
+    const tree = (host: string) => createElement(Mode, null, createElement(List, { host }))
+    const { rerender } = render(tree('root'))
+    act(() => current().openSecret('secret', 'key'))
+    expect(current().secret).toBe('key')
+    rerender(tree('sheet'))
+    expect(current().secret).toBe('key')
+    act(() => current().close())
+    expect(current().secret).toBeNull()
 })
 
 test('an answer that comes after the user left the page is dropped, and the form closes', () => {
