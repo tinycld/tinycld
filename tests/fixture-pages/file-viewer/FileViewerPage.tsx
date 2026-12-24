@@ -5,15 +5,16 @@ import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useFiles } from '@tinycld/core/client/lib/use-files'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { FolderInput, Star, StarOff } from 'lucide-react-native'
+import { Copy, FolderInput, Star, StarOff } from 'lucide-react-native'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 
-/** Uploads files, and opens them in the viewer with the actions of the page: two, and a third one for a file with a star. */
+/** Uploads files, and opens them in the viewer with the actions of the page: two, and two more for a file with a star. */
 export default function FileViewerPage() {
     const { sources, choose } = useUploadedFiles()
     const [openAt, setOpenAt] = useState<number | null>(null)
     const [starred, setStarred] = useState('')
+    const [copies, setCopies] = useState(0)
     const actions: PreviewAction[] = [
         {
             id: 'fixture.star',
@@ -34,6 +35,13 @@ export default function FileViewerPage() {
             isApplicable: ({ displayName }) => displayName === starred,
             onPress: () => setStarred(''),
         },
+        {
+            id: 'fixture.copy',
+            icon: Copy,
+            label: 'Make a copy',
+            isApplicable: ({ displayName }) => displayName === starred,
+            onPress: () => setCopies(count => count + 1),
+        },
     ]
     const stepTo = (index: number) => (sources[index] ? () => setOpenAt(index) : undefined)
     const at = openAt ?? 0
@@ -49,6 +57,7 @@ export default function FileViewerPage() {
             </Button>
             {buttons}
             <Text testID="starred">{starred}</Text>
+            <Text testID="copies">{copies}</Text>
             <PreviewModal
                 isVisible={openAt !== null}
                 source={sources[at] ?? null}

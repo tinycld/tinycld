@@ -102,16 +102,16 @@ function MoreMenu({ onFocusLost, children }: Omit<MoreActionsProps, 'isVisible'>
         // The elements are still on the page here
         return () => {
             const active = document.activeElement
-            if (active === trigger || active?.closest('[role="menu"]')) onFocusLost()
+            // In the sheet of a phone, the rows have no element with the role of a menu around them
+            if (active === trigger || active?.closest('[role="menu"], [role="menuitem"]')) {
+                onFocusLost()
+            }
         }
     }, [onFocusLost])
     return (
         <Menu
             trigger={<ToolbarButton ref={button} icon={MoreHorizontal} label="More actions" />}
             placement="bottom-end"
-            // Not the sheet of a phone: a sheet that opens from a Dialog with `presentation="dialog"` draws below that
-            // Dialog, so nobody can press it. This line goes away when the overlay kit is corrected.
-            presentation="popover"
         >
             {children}
         </Menu>

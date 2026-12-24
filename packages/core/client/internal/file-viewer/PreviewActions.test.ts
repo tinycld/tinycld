@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { registerPreviewAction } from '@tinycld/core/client/file-viewer/preview-action-registry'
 import type { PreviewAction } from '@tinycld/core/client/file-viewer/types'
 import { PreviewToolbar } from '@tinycld/core/client/internal/file-viewer/PreviewToolbar'
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
+import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import { Box } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
@@ -26,11 +27,19 @@ afterEach(cleanup)
 function show(width: number, actions: PreviewAction[]) {
     act(() => useWindowSizeStore.getState().setSize(width, 844))
     const props = { source, onClose: () => {}, onNext: () => {}, actions }
-    const toolbar = h(PreviewToolbar, props)
-    return render(h(GestureHandlerRootView, null, h(OverlayProvider, null, toolbar)))
+    // In a dialog, as in the viewer: the page itself is inert while the sheet of the menu is open
+    const viewer = h(
+        Dialog,
+        { isOpen: true, onClose: () => {}, title: 'a.csv', header: null, presentation: 'dialog' },
+        h(PreviewToolbar, props)
+    )
+    return render(h(GestureHandlerRootView, null, h(OverlayProvider, null, viewer)))
 }
 
-const buttons = () => screen.getAllByRole('button').map(button => button.getAttribute('aria-label'))
+const buttons = () =>
+    within(screen.getByRole('dialog'))
+        .getAllByRole('button')
+        .map(button => button.getAttribute('aria-label'))
 
 it('puts what does not fit on a phone in a menu, and keeps the other buttons', () => {
     show(390, [actionOf('One'), actionOf('Two')])

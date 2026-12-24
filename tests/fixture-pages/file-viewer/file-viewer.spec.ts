@@ -322,7 +322,7 @@ test.describe('on a phone', () => {
         await expect(viewer(page).getByText(long)).toBeInViewport()
         await expect(viewer(page).getByText('The first line')).toBeVisible()
 
-        // Now there are three actions, and the places are for two
+        // Now there are four actions, and the places are for two
         await button(page, 'Star').tap()
         const more = button(page, 'More actions')
         await expect(more).toBeInViewport({ ratio: 1 })
@@ -332,7 +332,11 @@ test.describe('on a phone', () => {
             await expect(button(page, name)).toBeInViewport({ ratio: 1 })
         }
         await more.tap()
-        await expect(page.getByRole('menuitem')).toHaveText(['Move to folder', 'Remove star'])
+        await expect(page.getByRole('menuitem')).toHaveText([
+            'Move to folder',
+            'Remove star',
+            'Make a copy',
+        ])
         // The arrow is for the menu now
         await page.keyboard.press('ArrowRight')
         await expect(viewer(page).getByText('The first line')).toBeVisible()
@@ -354,5 +358,49 @@ test.describe('on a phone', () => {
         await page.getByRole('menuitem', { name: 'Move to folder' }).tap()
         await expect(page.getByRole('menuitem')).toHaveCount(0)
         await expect(viewer(page)).toBeHidden()
+    })
+
+    test('the actions that do not fit are in a sheet above the viewer, which closes alone', async ({
+        page,
+    }) => {
+        await openFiles(page, [
+            textFile('one.txt', 'text/plain', 'The first file'),
+            textFile('two.txt', 'text/plain', 'The second file'),
+        ])
+        await button(page, 'Star').tap()
+        const more = button(page, 'More actions')
+        const row = page.getByRole('menuitem', { name: 'Make a copy' })
+        const sheet = page.getByRole('dialog').filter({ has: row })
+        const openSheet = async () => {
+            await more.tap()
+            await expect(sheet).toBeInViewport({ ratio: 1 })
+        }
+        const expectOnlyViewer = async () => {
+            await expect(sheet).toHaveCount(0)
+            await expect(viewer(page).getByText('The first file')).toBeVisible()
+            await expect(more).toBeFocused()
+        }
+
+        await openSheet()
+        await row.tap()
+        await expectOnlyViewer()
+        await expect(page.getByTestId('copies')).toHaveText('1')
+
+        await openSheet()
+        // The next file is there, but the arrow is not for the viewer now
+        await page.keyboard.press('ArrowRight')
+        await expect(sheet).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expectOnlyViewer()
+
+        await openSheet()
+        // The sheet hangs from the top, so this is outside of it
+        await page.touchscreen.tap(PHONE.width / 2, PHONE.height - 40)
+        await expectOnlyViewer()
+        await expect(page.getByTestId('copies')).toHaveText('1')
+
+        // The arrow is for the viewer again
+        await page.keyboard.press('ArrowRight')
+        await expect(viewer(page).getByText('The second file')).toBeVisible()
     })
 })
