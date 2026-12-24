@@ -107,18 +107,20 @@ This repo names no code outside it that serves more than one organization. This 
 All data of a collection goes through live queries and collection writes. Never add a route or a server function to read or write rows that a rule can protect.
 
 - **Get a collection** with `usePackage('<package>').collection(schema.<name>)` from `@ferrobase/client/react`. The schema is the `schema.ts` of the package. For `users`, use `useUsers()` from `@tinycld/core/client/lib/use-users`, never `ferrobaseSchema.users`. For another built-in collection, use `useFerrobaseCollection({ collection: ferrobaseSchema.<name> })` with no package. In a rule (`exists`), use `ferrobaseTables.users`, which has only the built-in fields. `ferrobaseSchema` and `ferrobaseTables` are from `@ferrobase/client/schema`.
-- **Read** with `useLiveQuery` from `@tanstack/react-db`. For rows of the signed-in user, use `useMyLiveQuery` from `@tinycld/core/client/lib/use-my-live-query`, which gives `userId`. A page outside the sign-in gate (`/p/...`) has no user, so it cannot use these hooks.
+- **Read** with `useLiveQuery` from `@tanstack/react-db`. For rows of the signed-in user, use `useMyLiveQuery` from `@tinycld/core/client/lib/use-my-live-query`, which gives `userId`. Give each live query a `queryKey` with its name and each value that it uses, and no secret: the lint rule `live-query-key` refuses a query with no key. A page outside the sign-in gate (`/p/...`) has no user, so it cannot use these hooks.
 - **Write the query in the screen.** Make a shared hook only when three or more screens need the same query.
 - **One query for related data.** Never join the results of two `useLiveQuery` calls with a `Map`. Use `materialize()` of `@tanstack/react-db` in the `select`:
   ```ts
-  const { data } = useLiveQuery(query =>
-      query.from({ card: cards }).select(({ card }) => ({
-          ...card,
-          author: materialize(
-              query.from({ u: users }).where(({ u }) => eq(u.id, card.author)).findOne()
-          ),
-      }))
-  )
+  const { data } = useLiveQuery({
+      queryKey: ['cards-with-author'],
+      query: query =>
+          query.from({ card: cards }).select(({ card }) => ({
+              ...card,
+              author: materialize(
+                  query.from({ u: users }).where(({ u }) => eq(u.id, card.author)).findOne()
+              ),
+          })),
+  })
   ```
   A related row that is missing, or that the user may not read, gives `undefined` and does not remove the parent.
 - **Use a `left` join only to filter or sort by the related row. Never use an `inner` join.** The smaller store loads first and with no filter, and a row that a new membership makes readable can stay missing until a reload.
@@ -192,7 +194,7 @@ pnpm run e2e --skip-build <files…>  # only when no source file changed since t
 - Give all spec files to one `e2e` command, because each command makes a build.
 - **When a check or a test fails, find the root cause and correct it there.** Do not ask if it is your fault, if it failed before, or if `v1` fails too: the answer does not change the work. Never get to green with a second run, a longer timeout, a serial run, a skip, a revert or a merge around it. A warning is a failure. When the correction is out of scope, stop and say so.
 - **Test UI behavior with e2e, not with unit tests.** Unit tests are for server code, for scripts, and for logic whose cases e2e cannot reach cheaply (order, merge, time). Do not mock our own components or functions.
-- Vitest runs only `lib/**/*.test.ts`, `packages/*/server/**/*.test.ts`, `packages/*/lib/**/*.test.ts`, and in core all of `client/` and `shared/`: a test is beside its module. A `.test.ts` or `.test.tsx` file in another place does not run, and `pnpm run check` fails and names it. Tests of `scripts/` are `*.test.mjs`. A server test starts a real server with `startServer` of `@ferrobase/client/testing`.
+- Vitest runs only `packages/*/server/**/*.test.ts`, `packages/*/lib/**/*.test.ts`, and in core each `*.test.ts` of `client/` and `shared/`: a test is beside its module. A `.test.ts` file in another place does not run, and a `.test.tsx` file runs in no place: `pnpm run check` fails and names it. Tests of `scripts/` are `*.test.mjs`. A server test starts a real server with `startServer` of `@ferrobase/client/testing`.
 
 ### e2e
 

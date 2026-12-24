@@ -54,6 +54,21 @@ This document lists each part of the test harness of today and gives its replace
      The first trace of a browser gives nothing of a page that hangs (measured on macOS, also with a wait of 12 s). So the harness takes one empty trace at the start of the browser of each worker. It takes less than 0.1 s, and no test waits for it. When it fails, the log has one line with `A freeze in this worker can have no trace`. A browser that a spec starts itself gets no empty trace.
    - **Open: Linux.** A freeze in CI has no native record yet. There, look at the state and the time "ready with no CPU" of the main thread and of `ThreadPoolBackgro…`. The stack of a thread from `/proc/<pid>/task/<tid>/` and `/proc/<pid>/mem` needs `sudo`, and a test of it on Linux: a machine, or a CI job on a branch that freezes one page. It is not built.
    - **Two freezes in CI** (runs 51418787873 and 51582857733) were real, and never ended. In the second, no thread waited for a CPU and there was no thread `ThreadPoolBackg…`, so it is not the cause on macOS. Both have the same picture: a `fill` on a field of a sheet that had just opened, about 0.2 s before. The cause is not known.
+9. **The browser draws nothing in advance** (`tests/e2e/harness/browser-args.ts`). `playwright.config.ts` gives the browser of the specs the switch `SmallerInterestArea:size_in_pixels/0`. Chromium then draws only the parts of a page that are in view. Without it, Chromium also draws 3000 px around the view.
+   - **Why.** On macOS, Chromium draws these other parts on a thread of the lowest priority. The main thread can wait for that thread, and on a busy machine the thread gets no CPU. The page then hangs, also when the test does nothing wrong. A freeze with native stacks had this cause.
+   - **What it does not do.** It goes around the wait and does not correct it. **The cause of the freezes in CI, on Linux, is not found.** The second freeze of the point above had no such thread, so the switch possibly does not help there. The watch and the trace stay on: a freeze with the switch still gives a record.
+   - **The browser of a user has no such switch.** Nothing changes there, and a very busy Mac can still show the wait.
+   - **Measured** on macOS, with a made load that came and went, and a small page with a panel that slides in. The number of stops over 0.5 s, without and with the switch:
+
+     | Load in each period, time | Without | With |
+     |---|---|---|
+     | 2.5 of 3 s, 200 s | 33 | 0 |
+     | 6 of 7 s, 200 s | 26 | 0 |
+     | 2.5 of 3 s, 100 s | 4 or more | 0 |
+
+     Limits: three pages for each side, and pages under one load stop together, so the stops are not independent. Not measured: our own specs, and Linux. In the two runs of 200 s, the side with the switch did not have the feature that Playwright sets. In the run of 100 s, both sides had it.
+   - **The features of Playwright.** The last `--enable-features` replaces the earlier ones, so ours has a copy of the list of Playwright. `browser-args.spec.ts` compares the copy with the installed Playwright, and counts the parts that the browser draws. When it fails after an update, correct `PLAYWRIGHT_FEATURES`, or look for a new name of the switch in Chromium.
+   - A `launchOptions` with `args` in a spec, or in the config of a feature, replaces the switch. Put `BROWSER_ARGS` of `@tinycld/core/e2e-helpers` in it too.
 
 ## How the uses were counted
 
@@ -207,6 +222,15 @@ These specs also sign in as a superuser, but the paragraph does not name them. T
 | Signs in as a superuser through REST | `text/tests/comments.spec.ts`, `suggestion-thread-flow.spec.ts` | 2 specs | Seeded users and rows | - |
 | Install and first-boot specs | `tests/install/`, 3 specs | 3 specs | Package operations of Ferrobase have tests of their own. The `org` lane decides which specs stay | - |
 
+**Raw writes of a signed-in user are not superuser writes.** A spec makes them with `auth.fetch` of `ownerOf` (`tests/e2e/harness/accounts.ts`), on the data API of the server, only for a setup that the test is not about. A comment in the spec says why.
+
+| Setup | File | Why not through the UI |
+|---|---|---|
+| 51 to 1,001 labels, for a log of more than one page and for its limits | `tests/e2e/audit-log.spec.ts` | The form makes one label at a time |
+| A label that an API token made | `tests/e2e/audit-log.spec.ts` | A program makes it, and no screen does |
+| An access to an app that was there and is gone, of a person with no name | `tests/e2e/audit-log.spec.ts` | The test is about its entries in the log |
+| A setting with a secret | `tests/e2e/audit-log.spec.ts` | No screen of core stores one |
+
 ## Stubs for unit tests
 
 These are the files of `tests/` in the workspace root of the old stack (the directory that holds the clones of `main`). The rule stays: UI behavior has e2e tests, and a unit test is only for a very complex hook or for code with no UI.
@@ -272,8 +296,8 @@ This case had to wait for the fixture packages, and no spec has it yet:
 |---|---|---|---|---|
 | Job `checks`: lint, types, unit tests, core isolation | `.github/workflows/ci.yml` (tinycld) | Each PR and push | One script of core: `ferrobase types`, `package check`, `migrate check`, `tsc`, biome, `ferrobase build`, `playwright --list`, core isolation | G29 |
 | Job `go`: build and test of the server, core, the PocketBase fork and the CLI | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Remove the server parts. TS server code has vitest tests on `@ferrobase/client/testing`. The Go CLI does not build on `v1` and has no job, because its `go.mod` needs `core/server/backup/format`, which goes with `core/server/`. No lane converts it: Ferrobase gets a remote command line (G34), and the commands of core and of the packages are then TypeScript, with vitest server tests | G34 |
-| Job `e2e-plan`: selects the specs and the shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Remove the job. Each PR runs all specs, in two shards with `--shard` (Plan 1, Task 7). `scripts/e2e-select.ts` goes to `legacy/`, and no job uses it | - |
-| Job `e2e`: assembly, stubs, bundle, server, Playwright shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Each of the two shards builds one time, then `test-server --prebuilt` for each worker, because there are few specs today. Share `../tinycld-build` through an artifact when the build time matters | G26 |
+| Job `e2e-plan`: selects the specs and the shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Remove the job. Each PR runs all specs, in four shards with `--shard` (Plan 1, Task 7). `scripts/e2e-select.ts` goes to `legacy/`, and no job uses it | - |
+| Job `e2e`: assembly, stubs, bundle, server, Playwright shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Each of the four shards makes its own builds, which take about 16 s, then `test-server --prebuilt` for each worker. The last shard is the longest, because the tests with their own `seedEnv` go last: when it is too slow, add one more shard. Share `../tinycld-build` through an artifact when the build time matters | G26 |
 | Job `e2e-result`: one check with a fixed name | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Keep | - |
 | Job `check`: assembly, types, unit tests, Go build and tests | `mail/.github/workflows/ci.yml` | Each PR to `main` and push | The script of core for the package `mail`, and the vitest server tests. The Go steps go away with the Go code | G29 |
 | Job `e2e`: assembly, bundle, Playwright | `mail/.github/workflows/ci.yml` | Each PR to `main` and push | As the `e2e` job of `tinycld`, with the specs of `mail` | G26 |

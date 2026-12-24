@@ -51,15 +51,42 @@ test('an invite link signs the new user in, one time', async ({ page, server, br
     await again.close()
 })
 
-test('an invite tells the signed-in user that it signs them out', async ({ page, server }) => {
+test('an invite tells the signed-in user when it signs them out', async ({ page, server }) => {
     const { email, path } = await inviteAsOwner(server, 'member')
     await login(page)
     await page.goto(path)
     await expect(page.getByTestId('invite-signs-out')).toHaveText(
-        `You are signed in as ${TEST_USER_NAME}. This signs you out.`
+        `You are signed in as ${TEST_USER_NAME}. You are signed out of this account when the sign-in to the new one is complete, or when you stop it with “Back to sign in”.`
     )
     await acceptInvite(page)
     await expectSignedInAs(page, email)
+})
+
+test('an invite signs the user out only at the end of the sign-in, or with "Back to sign in"', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const left = await inviteAsOwner(server, 'member')
+    const stopped = await inviteAsOwner(server, 'member')
+    await page.goto(server.url)
+    await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
+    await expect(appShell(page)).toBeVisible()
+    await requireMfa(server)
+
+    await page.goto(`${server.url}${left.path}`)
+    await acceptInvite(page)
+    await expect(page.getByTestId('enroll-step')).toBeVisible()
+    await page.goto(server.url)
+    await expectSignedInAs(page, TEST_USER_EMAIL)
+
+    await page.goto(`${server.url}${stopped.path}`)
+    await acceptInvite(page)
+    await page.getByTestId('enroll-back').click()
+    await expect(page.getByTestId('identifier')).toBeVisible()
+    await page.goto(server.url)
+    await expect(page.getByTestId('identifier')).toBeVisible()
+    await expect(appShell(page)).toHaveCount(0)
 })
 
 test('a second link in the same tab opens its own invite', async ({ page, server }) => {
@@ -214,6 +241,8 @@ test('a server that requires a second factor sets it up after the invite', async
     // The codes show one time, so the app waits until the user has them
     await expect(page.getByTestId('recovery-codes')).toBeVisible()
     await expect(appShell(page)).toHaveCount(0)
+    const heading = page.getByRole('heading', { name: 'Two-step verification is on', level: 1 })
+    await expect(heading).toBeFocused()
     const shown = await page.getByTestId('recovery-codes').innerText()
     const codes = shown.match(RECOVERY_CODE) ?? []
     expect(codes.length).toBeGreaterThan(1)

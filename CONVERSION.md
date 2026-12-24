@@ -167,7 +167,7 @@ read: row =>
 - Make two unique indexes, `['part', 'user']` and `['part', 'group_id']`. Then a second grant is a `conflict`.
 - When the rules of two collections name each other, give one of them a type: `const parts: CollectionDefinition<typeof partFields> = collection({ … })`. Else TypeScript cannot find the types.
 - The full schema is `packages/core/client/internal/lib/groups/access-schema.fixture.ts`, with its test `packages/core/client/lib/groups/use-group-grants.test.ts`.
-- For the screen, use `useGroupGrants` of `@tinycld/core/client/lib/groups/use-group-grants` and `GroupShareSection` of `@tinycld/core/client/components/groups/GroupShareSection`. `isForResource` is now a condition of the query, such as `grant => eq(grant.part, partId)`. Each change that fails shows a message. A load that failed gives `isError`, which the section needs: without it, the failure looks like "no group has access".
+- For the screen, use `useGroupGrants` of `@tinycld/core/client/lib/groups/use-group-grants` and `GroupShareSection` of `@tinycld/core/client/components/groups/GroupShareSection`. `isForResource` is now a condition of the query, such as `grant => eq(grant.part, partId)`, and `queryKey` has each value that it uses: `[partId]`. Each change that fails shows a message. A load that failed gives `isError`, which the section needs: without it, the failure looks like "no group has access".
 - A guest can read a grant, but not the name or the members of a group.
 
 ## pbtsdb query to the Ferrobase adapter
@@ -179,16 +179,19 @@ import { useLiveQuery } from '@tanstack/react-db'
 import schema from '../schema'
 
 const orders = usePackage('widgets').collection(schema.orders)
-const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
-    q.from({ order: orders }).where(({ order }) => eq(order.status, 'open'))
-)
+const { data, isLoadingError, isCrashed } = useLiveQuery({
+    queryKey: ['open-orders'],
+    query: q => q.from({ order: orders }).where(({ order }) => eq(order.status, 'open')),
+})
 ```
+
+Give each live query a `queryKey` with its name and each value that it uses (`['orders-of', customerId]`), and no secret. Without it, each render builds the query again, and the lint rule `live-query-key` refuses it. With a value that is absent in the key, the screen keeps the old rows when the value changes.
 
 | Old | New |
 |---|---|
 | `useStore('orders')` | `usePackage('widgets').collection(schema.orders)` |
 | `useStore('users')` | `useUsers()` of `@tinycld/core/client/lib/use-users`. Never `ferrobaseSchema.users`: it does not have the fields of the app, and two handles for `users` disturb each other |
-| `useMyLiveQuery((q, { userId }) => …)` | The same, from `@tinycld/core/client/lib/use-my-live-query` |
+| `useMyLiveQuery((q, { userId }) => …)` | The same, from `@tinycld/core/client/lib/use-my-live-query`, with `{ queryKey }` as the second argument. The hook adds the user to the key |
 | `useRecord(collection, id)` | The same, from `@tinycld/core/client/lib/use-record` |
 | `materialize()` | The same |
 | `.innerJoin()` | `materialize()` in the `select`. Use a `left` join only to filter or sort by the related row |
@@ -238,13 +241,15 @@ import schema from '../schema'
 
 function useOpenOrders() {
     const orders = usePackage('widgets').collection(schema.orders)
-    const { data, isLoading, isLoadingError, isCrashed } = useLiveQuery(q =>
-        q
-            .from({ order: orders })
-            .where(({ order }) => eq(order.status, 'open'))
-            .orderBy(({ order }) => order.due)
-            .limit(200)
-    )
+    const { data, isLoading, isLoadingError, isCrashed } = useLiveQuery({
+        queryKey: ['open-orders'],
+        query: q =>
+            q
+                .from({ order: orders })
+                .where(({ order }) => eq(order.status, 'open'))
+                .orderBy(({ order }) => order.due)
+                .limit(200),
+    })
     const close = useMutation({
         mutationFn: function* (id: string) {
             yield orders.update(id, draft => {
@@ -330,7 +335,7 @@ A list with its detail beside it keeps one `PageHeading` while the detail change
 - On web, a field with `autoFocus` that mounts with the content keeps the focus. On native this is not proved: see `docs/v1/native-trial.md`.
 - Below an open layer, the heading waits for the end of the layer. In the open layer, such as a form in a `Dialog`, it takes the focus at once. The first focus in a layer that opens is the one of the layer, so give the first content there `takesFocusOnMount={false}`.
 - The heading gets the focus and the screen reader says it, so add no live region for it.
-- On native only the cursor of the screen reader moves. Scroll the page yourself. In a `Drawer` on native the heading also waits for the end of the drawer, so do not use it there.
+- On native only the cursor of the screen reader moves. Scroll the page yourself. In a `Drawer` on native the heading also waits for the end of the drawer, so do not use it there. In a dialog with a question above it, the heading asks for the cursor at once and does not wait, so it can miss it.
 
 ```tsx
 import { PageStack } from '@tinycld/core/client/components/PageStack'
@@ -797,7 +802,7 @@ export function useCreateOrder(close: () => void) {
 ```
 
 - "File field" has a full form with its inputs.
-- Import `useForm` from `@tinycld/core/client/ui/form`, and give `handleMutationErrorsWithForm` its own `setError`, not a wrapper of it. Then a refusal that comes after the form left the screen shows as a message. Put this handler in the options of `useMutation`: an `onError` of `mutate(values, { onError })` does not run after the form is gone.
+- Import `useForm` from `@tinycld/core/client/ui/form`, and give `handleMutationErrorsWithForm` its own `setError`, not a wrapper of it. Then a refusal that comes after the form left the screen shows as a message. On native a form also counts as left while its page is below another page. Put this handler in the options of `useMutation`: an `onError` of `mutate(values, { onError })` does not run after the form is gone.
 - **A create form uses one id for its record at each try.** The answer of a save can get lost (`unknown_outcome`): the server can have the record, and the form stays open. With a new id for each try, the second save makes a second record.
     - `useNewRecordId()` gives the record of the form, and `saveNewRecord(collection, record, { insert, change })` does the save. After a lost answer, the next save first looks if the server has the record. If the record is there, it runs `change`, so the newest text wins. If not, it runs `insert`. With no lost answer before it, a save shows a clash of a unique index at once. Both are in `@tinycld/core/client/lib/new-record`. `packages/core/client/internal/components/labels/LabelFormDialog.tsx` with `createLabel` of `client/lib/labels/use-label-mutations.ts` is a full example.
     - **The collection needs a `read` rule and an `update` rule for the person who creates.** Without `read`, the look never finds the record, and the save ends with a `conflict`. Without `update`, the server refuses each save after a lost answer that stored the record.
@@ -828,7 +833,7 @@ export function useCreateOrder(close: () => void) {
 
 ## Form over a stored row
 
-**A form that changes a stored row uses `useLiveForm`** of `@tinycld/core/client/ui/forms`: each settings form, and each dialog that edits a row. For a record of a form host, use `useFormEdit` (see "Edit form of a form host"). A form that makes a row uses `useForm` (see "Mutation"). Do not use the `values` or the `defaultValues` of `useForm` with a stored row, with or without `keepDirtyValues`: when another person saves while the form is open, the next save writes over it with no word.
+**A form that changes a stored row uses `useLiveForm`** of `@tinycld/core/client/ui/forms`: each settings form, and each dialog that edits a row. For a record of a form host, use `useFormEdit` (see "Edit form of a form host"). A form that makes a row uses `useForm` (see "Mutation"). One dialog that makes and also changes a row can use `useLiveForm` for the two (`GroupFormDialog.tsx`). Do not use the `values` or the `defaultValues` of `useForm` with a stored row, with or without `keepDirtyValues`: when another person saves while the form is open, the next save writes over it with no word.
 
 What the hook does when another person saves:
 
@@ -1354,6 +1359,7 @@ The first four are CPU time: the time in which the hook and its calls of the dat
 - **Private rows need the same care.** When a manager cannot read each row of a collection, redact the fields that say something private. Example: `packages/core/server/internal/org/audit.ts` hides the `name` of a personal label.
 - A name in `redact` or `label` that is no field of the collection fails each write of a user with `server_error`. A wrong name from `redactRecord` fails only the writes of the records for which it returns that name. The server log has the name. So test one write of each collection in the log, and one of a record for each name that `redactRecord` can return.
 - When only some records have a secret, use `redactRecord: record => ['value']`. An update hides the fields that it gives for the old or the new record.
+- The log cuts a text after 2,000 characters, other JSON after 64 KiB, and the label after 200 characters. The value then ends with `… [cut, 9000 characters in all]`. When a json field can have a long text as its value, name it in `jsonFields`: the text then has the limit of JSON. The log does not cut the `metadata` of `auditEvent`, so give it short values.
 - `label` is the field that names the record, or a list of fields, joined with `:`. Without it, the first of `name`, `title`, `label` and `address` that has a value is used. Give `[]` when that field is a relation: the entry would show an id. The label never shows a redacted field.
 - A write with no user (see the table above) gives no entry. When a person must see it in the log, call `auditEvent` with a `db` of full authority. Use it also for an event that is no change of a record, with a verb of your own. `key` is required: a second call with the same key, verb and record writes nothing. In an `after` hook it is `${record.id}:${seq}`, and in a job `job.id`. Never use a value that a client can choose, such as a date field: a client could then stop an entry. Put no secret in it. `null` says that your code does not run again, as in a route or a function:
 
@@ -1388,8 +1394,12 @@ The first four are CPU time: the time in which the hook and its calls of the dat
   )
   ```
 
-- When the `actor` of an `auditEvent` does not exist, the entry has no actor.
-- **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. On a development machine (Apple Silicon, 14 cores, under load) the log alone took about 40 ms of the clock for 500 inserts and 55 ms for 500 updates. The limit is CPU time now, and this is not measured again, and not on a slow server. See "Limits" for what happens above the limit.
+- When the `actor` of an `auditEvent` does not exist, the entry has no actor, and its `actor_name` is an empty text. The screen shows "Unknown person". With `actor: null` the name is null too, and the screen shows "System".
+- The screen (**Settings**, **Audit log**) shows the address of a collection and a verb in plain words: `widgets/parts` as "Widgets: parts", `backup.created` as "Backup created". So choose names that a person can read. When the words of an address are not clear, give `typeName`: `auditCollection({ hooks }, 'widgets/part_uses', { typeName: 'Use of a part' })`. The filters have each verb and type that is in the log (`core.auditFacets`), and need no list.
+- **A record of two ids has no name of its own.** Give `labelRecords`, which gets all records of one write and reads the names of the users and the groups with `findNamed`. The example is `group_members` in `packages/core/server/internal/org/audit.ts`. Read each collection one time for all records, and never one time for each record. Each manager reads the label, and it stays as it was at the time of the write.
+- The field `via` is `api_token` or `impersonation` when the user did not write in a session of their own. The screen says it. It is null for each other entry, also for one of `auditEvent`.
+- **A write with an app password has no `via`.** That is Basic auth, as DAV and mail use it. Its session has the kind `server`, which does not say how the person signed in (`crates/ferrobase-auth/src/basic.rs`). So the entry looks like a change that the person made in the app. The first package with DAV or mail must look at this case.
+- **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. The log alone uses this much CPU time for a write of `core/labels`: 45 to 50 ms for 500 inserts, 55 to 60 ms for 500 updates, 90 to 100 ms for 1,000 inserts, and 100 to 110 ms for 1,000 updates. So a write of 1,000 updates can get `hook_timeout`, and 1,000 inserts are at the limit. These are the smallest limits at which 5 of 5 writes passed (measured on 2026-12-24 at `6fcd7676`, Apple Silicon, 14 cores, load 8 to 13, while another lane had the other slot for heavy runs). It is not measured on a slow server. A write of 200 records uses 30 ms or less, which leaves time for a slower server and for your hooks. That is measured in the same way (load 23 to 26) for inserts of `core/labels` and `core/org_pkg_access`, and for inserts and deletes of `group_members` in 200 groups, whose labels read the names. All records were of one person: the names of 200 persons need one more read. See "Limits" for what happens above the limit.
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
 - `audit.RegisterCollections` with many names is one call for each collection.
 
@@ -3227,9 +3237,9 @@ Each sign-in helper waits for the frame of the shell, but `signInWith` does not 
 - It makes these calls to the server from Node: the sign-in of the owner of the seed, the invite (`POST /api/auth/admin/users`), and the accept of the invite. Use it in place of the invite screens when the invite is not the subject.
 - **The user stays in the database of the worker.** So a spec must not count the users of a shared server. Look for the row of your user by its email, or count on a server of your own.
 - **The helpers keep one session of the owner of the seed on each server.** So a spec must not count the sessions of that owner. Look for the session of this browser, or sign in as a `newMember` and count its sessions.
-- **One server takes 30 requests that can send a mail in 15 minutes from one client address, and 3 in an hour for one email address** (G26). These count: an invite, a new invite link, a reset link of an admin, a reset request on the sign-in form, an email verification, an email change and a sign-in code. The specs of a worker share the number.
-  - `newMember`, `inviteAsOwner` and `resetLinkAsOwner` send each request from a new client address (`server.fetchFrom`), so the 30 do not stop them. A page keeps its own address.
-  - The requests of a page all have one address, so they count together. Past a limit, the sign-in form shows the usual answer and the server sends no mail.
+- **One server takes 30 requests that can send a mail in 15 minutes from one client address, and 3 in an hour for one email address** (G26). These count: an invite, a new invite link, a reset link of an admin, a reset request on the sign-in form, an email verification, an email change and a sign-in code.
+  - `newMember`, `inviteAsOwner` and `resetLinkAsOwner` send each request from a new client address (`server.fetchFrom`), so the 30 do not stop them.
+  - Each browser context has a client address of its own, from the harness. All pages of one context have the same address, so their requests count together. Past a limit, the sign-in form shows the usual answer and the server sends no mail.
   - Ways out: an account of the seed, users in a seed environment, or a server of your own.
 
 **Two users at the same time.** The second one gets a browser context of their own:
@@ -3875,7 +3885,7 @@ The pin `6fcd7676` has these. No code of core uses them yet, but for the SQL rea
 
 ### The native audit of records
 
-For lane 1a, which decides if it replaces `auditCollection` of core. "The audit log" in the README. A package names its collections, and Ferrobase writes one row of the core collection `audit` for each changed record, in the transaction of the change and with the actor. It uses no time of a hook:
+**It does not replace `auditCollection` of core** (lane 1a, 2026-12-24): see the list. Do not use it for a collection that must show in the audit log of the settings. "The audit log" in the README. A package names its collections, and Ferrobase writes one row of the core collection `audit` for each changed record, in the transaction of the change and with the actor. It uses no time of a hook:
 
 ```ts
 import { registries } from 'ferrobase:server'
@@ -3892,7 +3902,7 @@ registries.provide('ferrobase.audit', { collection: 'orders', fields: ['title', 
 
 ### Sign-in events
 
-For lane 1a. "Auth" in the README. The log of the sign-ins, the resets and the changes of an account, in a function or in a route with a user:
+"Auth" in the README. The audit log of the settings shows them, with `auth.admin.events`. The log of the sign-ins, the resets and the changes of an account, in a function or in a route with a user:
 
 ```ts
 import { rpc } from 'ferrobase:server'
@@ -4442,12 +4452,13 @@ Work that is decided but not done. The PR that closes an item removes it here.
 
 | Item | When, and by whom |
 |---|---|
+| The form of a group (`GroupFormDialog.tsx`) uses the shared pattern for a form that edits a live record. Today it has its own code: it sends only the fields that the user changed, and it does not show a change of another manager while it is open | Lane 1a, after lane 1b has the shared pattern |
 | **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). TalkBack does not go past "Link" in an open edit, also with the old code (Task 4j). Not run yet: a press in an open edit, a kept draft that shows, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
-| **Two admins can lose a change in the forms that do not use `useLiveForm` yet** (see "Form over a stored row"). The same is true for one user on two devices. (1) The name of the organization and the brand color (`use-branding-form.ts`), the storage limit (`LimitForm.tsx`) and the numbers of the classifier (`use-classifier-form.ts`) keep a typed value with no note when another admin saves that field, and the next save writes over the value of the other. (2) The dialogs of a group (`GroupFormDialog.tsx`) and of a label (`LabelFormDialog.tsx`) take the row one time, at the opening, and save all fields. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch, with no word. (3) The builder of the automation rules has the fault of (2): it takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1a: the settings forms (the name, the brand color, the storage limit). Lane 1d: the classifier, the label dialog and the rule builder. Lane 1g: the groups and members |
+| **Two admins can lose a change in the forms that do not use `useLiveForm` yet** (see "Form over a stored row"). The same is true for one user on two devices. (1) The numbers of the classifier (`use-classifier-form.ts`) keep a typed value with no note when another admin saves that field, and the next save writes over the value of the other. (2) The dialog of a label (`LabelFormDialog.tsx`) takes the row one time, at the opening, and saves all fields. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch, with no word. (3) The builder of the automation rules has the fault of (2): it takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1d |
 | The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |

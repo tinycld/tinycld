@@ -499,6 +499,19 @@ Android, 2026-12-24, the device of "The run on Android of 2026-12-24". These par
 | Profile: a photo of the library, a drag, a turn with the dialog open, **Save**, **Remove** | works |
 | **Change email** | the note with the new address shows. No mail was sent |
 
+### The audit log
+
+**Not run on a device.** `tests/e2e/audit-log.spec.ts` covers the web at both sizes. By hand on iOS and Android, as an owner, with a second device of an admin:
+
+1. Open **Settings**, **Audit log**. The rows scroll, and no row is wider than the screen. The times are in the time zone and the format of the phone.
+2. Touch a change: it opens in place. Scroll it away and back: it is still open, and no other row is.
+3. Type three characters in the search, then touch a row while the keyboard is open. The first touch opens the row.
+4. **All types** opens a menu that scrolls when it is long. **All dates** opens a sheet with a calendar. Choose a day.
+5. Leave the log open, and change a label on the other device. **Show new changes** comes at the bottom, above the tab bar, and no row moves. Touch it: the list goes to the top, with the new change.
+6. Put the app in the background, change a label on the other device, and come back. The button comes.
+7. **Sign-in events**: a sign-in of the phone has the name "App on iOS" or "App on Android". Open another screen, sign in on the other device as a member, and come back: the new event shows.
+8. With VoiceOver and TalkBack: does the reader say that a row is open or closed, and does it say that new changes came? Touch **Show new changes**: does the cursor go to the list?
+
 ### The password, the second factor, the devices and the app passwords
 
 The e2e specs `change-password`, `security-mfa`, `signed-in-devices` and `sign-in-security` cover the web at both sizes. The results of iOS and Android are below the steps. By hand on iOS and Android, as a user with a password and no authenticator app:
@@ -1035,6 +1048,7 @@ Do each step with VoiceOver on iOS and TalkBack on Android, in the layout of a p
 | "Use an authenticator app" in the sign-in of an organization that requires a second step | the heading "Set up an authenticator app" | not run | not run |
 | A `ContentHeading` that mounts together with a field that has `autoFocus`. No screen of core has one, so change one for the trial | the field. The app reads which field has the focus before the native event comes, so the heading can take the cursor. Write down the order | not run | not run |
 | "Delete" in the menu of a form in the list of the forms, then "Delete" in the question. The row with the menu goes away | the place that the system chooses. The app moves the cursor only on the web. Write down if it is lost, or at the top of the screen | not run | not run |
+| Settings, Security, "New recovery codes", then confirm the dialog. Also on a tablet, where the dialog is not a sheet | "Save your recovery codes", and the cursor stays there | not run | not run |
 
 A way back does not put the cursor on the row that the user pressed, as the web does.
 
@@ -1373,7 +1387,7 @@ The phone upright, the same device and bundle. A second client had a session of 
 | After that | the session on the second client ended, and the user cannot sign in |
 | The files of the app | the file of the drafts is gone, also with a text that was not saved. No file has the name or the email. The server stays in the list of servers. The keychain was not read: after a new start, the app is signed out |
 
-One thing stayed on the device in this run: `tinycld_theme.owner` and `tinycld_workspace.owner` kept the address of the server and the id of the deleted user, until the next user signed in. An ordinary sign-out also kept them. `lib/store-reset.ts` now removes them at a sign-out. No device ran this yet: delete an account, and look for its id in the files of the app.
+One thing stayed on the device in this run: `tinycld_theme.owner` and `tinycld_workspace.owner` kept the address of the server and the id of the deleted user, until the next user signed in. An ordinary sign-out also kept them. `lib/store-reset.ts` now removes them at a sign-out, and at the next start when the server ended the session while the app was closed. No device ran this yet: delete an account, and look for its id in these files. The id can stay in `ferrobase.user.<hash>`: Ferrobase keeps it after a session that the server ended.
 
 ## Gestures
 
@@ -1555,6 +1569,7 @@ The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with
 | Back after Save | no question |
 
 - Not run: a drag of a field, a real phone, a tablet, a release bundle.
+- **Owed on iOS and Android: a late refusal.** Unit tests have it, with the real navigators and no device. Make the server slow, change a form on a page of the settings to a value that the server refuses, press Save, and open another page at once. The new page must show one message, "Something went wrong in the form you left". Then go back before the answer: the error must show in the form, with no message.
 - `idb` cannot press on the simulator of Xcode 27.2: it does not find `SimulatorKit`.
 
 ## The rule builder

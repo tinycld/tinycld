@@ -9,7 +9,7 @@ import { useTotp } from '@tinycld/core/client/internal/components/settings/secur
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
-import { useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { Text, View, type ViewInstance } from 'react-native'
 
 const REQUIRED_TEXT =
@@ -36,6 +36,15 @@ export function TotpSection() {
     // Each step takes away the button that had the focus
     const focusSection = () => {
         if (section.current) moveFocus(section.current)
+    }
+    // The dialog can call the function of an earlier render, so the function reads the state of now
+    const hasCodes = useRef(false)
+    useLayoutEffect(() => {
+        hasCodes.current = totp.codes !== null
+    }, [totp.codes])
+    // The heading of new codes takes the focus itself
+    const focusAfterNewCodes = () => {
+        if (!hasCodes.current) focusSection()
     }
     const cancel = () => {
         totp.cancel()
@@ -98,7 +107,7 @@ export function TotpSection() {
                 change={totp.regenerate}
                 texts={REGENERATE_REFUSALS}
                 onChanged={totp.onChanged}
-                onRestoreFocus={focusSection}
+                onRestoreFocus={focusAfterNewCodes}
             />
         </SettingsGroup>
     )
