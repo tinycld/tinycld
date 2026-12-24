@@ -3,7 +3,7 @@
 
 interface Step {
     to: string
-    /** The router had another path than the one of the landing page after the move. */
+    /** One had another path than the one of the landing page after the move. */
     hasLeft: boolean
 }
 
@@ -43,7 +43,7 @@ export function forgetLandingStep(from: string): void {
 /** True when the app already sent the user on in this visit of the landing page. */
 export const hasLandingStep = (from: string): boolean => steps.has(from)
 
-/** True when the move of this visit took the router away from the landing page. */
+/** True when the move of this visit took One away from the landing page. */
 export const hasLeftLanding = (from: string): boolean => steps.get(from)?.hasLeft === true
 
 /** True when the app, and not the user, went from `from` to `to`. */
