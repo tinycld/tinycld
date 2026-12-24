@@ -619,15 +619,15 @@ Three repairs were necessary:
 
 **A replace can lose the pages behind it (native, also in a release build).** This is a fault of One 2.24.0, from its source: `linkTo` in `src/router/router.ts` and `getNativeStackReplaceAction.ts`. A `replace` opens its page as the only page of the app in three cases:
 
-- **The module of the page did not load yet since the start of the app.** One tests this itself (`linkToColdRoute.test.ts`). A trial of that source, with its native target in a document of a test, showed it, and an Android emulator did with `ferrobase dev`: see the first row of the table.
+- **The module of the page did not load yet since the start of the app.** One tests this itself (`linkToColdRoute.test.ts`). A trial of that source, with its native target in a document of a test, showed it, and an Android emulator did with `ferrobase dev`: see the first row of the table. This case does not occur for `useLandingRedirect` now: it loads the module of the page before it moves. One exception, from the source and only in a development build: One forgets a module 500 ms after its load when no page uses it, so the case can occur for a user who leaves in the wait and comes back later. `landing-redirect-native.test.ts` proves it with the real source of One. **Open:** the proof on a device after the correction. For each other `replace`, the case stays.
 - **The page is already open, also with another query.** So a move must not run two times. The trial showed it, and a device did in a development build: see "The setup steps".
 - **The move goes into or out of `/a`, `/a/settings` or `/a/help`,** from or to a page that is not in one of them. These pages are in the group `(app)`. This is on each such move, and from the source only.
 
-After that, the system back of Android closes the app. On iOS, the swipe has nothing to go back to. `push` and `navigate` do not have the fault, and the web does not have it. A patch of One is a decision of the owner, so the fault stays. The places in the app that replace a page:
+After that, the system back of Android closes the app. On iOS, the swipe has nothing to go back to. `push` and `navigate` do not have the fault, and the web does not have it. A patch of One is a decision of the owner, so the fault of One stays. The places in the app that replace a page:
 
 | Place | What is behind it |
 |---|---|
-| **The start page of a package, with `useLandingRedirect`** | **The app that the user came from.** The first press on a tab opens the start page, and that page replaces itself with a page that did not load yet. Back then closes the app and does not open the first app again. A later visit is correct. Seen on Android on 2026-12-24 with temporary code in a fixture package: back closed the app at the first visit, and opened the app before at the second. On that day, no package in this repo has such a start page yet |
+| **The start page of a package, with `useLandingRedirect`** | **The app that the user came from.** Corrected, with no run on a device after the correction. Before it, the first press on a tab opened the start page, and that page replaced itself with a page that did not load yet. Seen on Android on 2026-12-24 with temporary code in a fixture package: back closed the app at the first visit, and opened the app before at the second. On that day, no package in this repo has such a start page yet |
 | `/` (`Landing`) | At the start of the app, nothing |
 | `/a` (`Landing`) | After "Go to the start page", the logo of the rail or a press that leaves the terms: the page of that press. It is lost on each move to an app |
 | `/a/setup/next`, and a step that is hidden or not known | The step before. It stays: all steps are one page, which loaded already |
@@ -651,7 +651,7 @@ The moves of the third case, the most frequent first. The order is an estimate f
 7. `AuthGate`, from a page of `(app)` to `/a/connect` or `/a/setup`. The user must not go back to the pages behind.
 8. `/a/setup/<step>` for a user who is not an admin, to `/a`. Only from a link or a typed address.
 
-A feature lane that needs the page before must open the last page itself with `openPage`, and not the start page of its package.
+A feature lane that needs the page before can use `useLandingRedirect` in the start page of its package. With another `replace` it must open the last page itself with `openPage`, and not the start page.
 
 **Not run:** a real phone, a release binary, a tablet or a phone in landscape, a change of the theme of the device while the app runs, the notice on iOS, and the return of the connection on a device: `ferrobase dev` loads the app again when it starts. The e2e specs test the last one on web.
 
