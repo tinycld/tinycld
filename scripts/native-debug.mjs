@@ -20,6 +20,7 @@ import {
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { linksProblem } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { checkLockfile } from './lockfile.mjs'
 
@@ -44,8 +45,9 @@ export function parseArguments([platform, ...options]) {
 }
 
 // The reasons to stop before a build that takes many minutes
-export function blockersOf({ platform, env, javaRelease, freeGb, lockfile }) {
-    const blockers = []
+export function blockersOf({ platform, env, javaRelease, freeGb, lockfile, fixtures }) {
+    // `one prebuild` links the native modules of each package in packages/
+    const blockers = fixtures ? [fixtures] : []
     if (freeGb < NEED_GB) {
         blockers.push(`A native build needs ${NEED_GB} GB of free disk, and ${freeGb} GB are free.`)
     }
@@ -256,6 +258,7 @@ function main() {
         javaRelease: readIfPresent(join(env.JAVA_HOME ?? '', 'release')),
         freeGb: Math.floor((disk.bavail * disk.bsize) / 1024 ** 3),
         lockfile: checkLockfile(appDir),
+        fixtures: linksProblem(appDir),
     })
     if (blockers.length > 0) throw new Error(blockers.join('\n'))
 

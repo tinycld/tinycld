@@ -1,6 +1,31 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { buildOutcome } from './build-warnings.mjs'
+import { buildApp, buildOutcome } from './build-warnings.mjs'
+
+function appWithLinkedFixture(t) {
+    const scratch = mkdtempSync(join(tmpdir(), 'tinycld-build-'))
+    t.after(() => rmSync(scratch, { recursive: true, force: true }))
+    const app = join(scratch, 'app')
+    mkdirSync(join(app, 'packages'), { recursive: true })
+    mkdirSync(join(app, 'tests/fixtures/packages/notestub'), { recursive: true })
+    symlinkSync('../tests/fixtures/packages/notestub', join(app, 'packages/notestub'))
+    return app
+}
+
+// The app of the test has no Ferrobase beside it, so a build that starts says "cannot run"
+test('a build is refused while a fixture package is linked', t => {
+    const { status, output } = buildApp(appWithLinkedFixture(t))
+    assert.equal(status, 'failed')
+    assert.match(output, /packages\/notestub is a link to a fixture package/)
+})
+
+test('a run that linked the fixtures itself builds them', t => {
+    const { output } = buildApp(appWithLinkedFixture(t), { hasFixtures: true })
+    assert.match(output, /^cannot run /)
+})
 
 // Recorded from `ferrobase build --app . --out ../build --json` at the pin of 2026-12-21, without the file lists
 const VITE = {

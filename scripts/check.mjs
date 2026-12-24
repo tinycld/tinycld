@@ -15,13 +15,12 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { setImmediate } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
 import { buildApp, MAPS_DIR } from './build-warnings.mjs'
 import { featureNames } from './core-isolation.mjs'
-import { devProblem, fixtureNames, linkFixtures } from './fixture-links.mjs'
+import { fixtureNames, holderProblem, withFixtures } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { checkLockfile } from './lockfile.mjs'
 import { coreOutcome, sourcesOf } from './one-core.mjs'
@@ -93,29 +92,14 @@ function featureTypes() {
 }
 
 // The fixture packages are features for this step: it links them, so their types are those that a feature gets
+// With a dev server or an e2e run on the app it fails: no other step proves the types that a feature gets
 async function fixtureTypes() {
     if (only !== undefined) return skipped('--package names one feature')
-    const dev = devProblem(APP_DIR)
-    if (dev) return skipped(dev)
-
-    // A signal must not end this process before the links are gone. `spawnSync` hands it over after the command.
-    let signal
-    const stop = received => {
-        signal = received
-    }
-    const signals = ['SIGINT', 'SIGTERM']
-    for (const name of signals) process.on(name, stop)
-    const unlink = await linkFixtures(APP_DIR)
-    try {
+    return withFixtures(APP_DIR, () => {
         startProjects(APP_DIR)
         const written = ferrobase('types')
         return written.status === 'failed' ? written : typesOf(fixtureNames(APP_DIR))
-    } finally {
-        await unlink()
-        await setImmediate()
-        for (const name of signals) process.off(name, stop)
-        if (signal) process.kill(process.pid, signal)
-    }
+    })
 }
 
 function typesOf(names) {
@@ -198,6 +182,9 @@ function isolation() {
 let isBuilt = false
 
 function build() {
+    // It refuses linked fixtures. A run that has none yet also builds into `../build`.
+    const held = holderProblem(APP_DIR)
+    if (held) return { status: 'failed', output: held }
     const outcome = buildApp(APP_DIR)
     isBuilt = outcome.status === 'ok'
     return outcome

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import {
     existsSync,
     mkdirSync,
@@ -16,31 +16,62 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 import { findReferences, trackedFiles } from './core-isolation.mjs'
-import { devProblem, fixtureNames, linkFixtures, needsFixtures } from './fixture-links.mjs'
+import {
+    devProblem,
+    fixtureNames,
+    HOLDER_FILE,
+    holderProblem,
+    holdFixtures,
+    linksProblem,
+    needsFixtures,
+    withFixtures,
+} from './fixture-links.mjs'
 
 const APP_DIR = resolve(import.meta.dirname, '..')
 const scratch = mkdtempSync(join(tmpdir(), 'tinycld-fixture-links-'))
-after(() => rmSync(scratch, { recursive: true, force: true }))
+const sleepers = []
+after(() => {
+    for (const child of sleepers) child.kill()
+    rmSync(scratch, { recursive: true, force: true })
+})
 
-function makeApp({ fixtures = ['shortcutstub', 'notestub'], devPid } = {}) {
+/** The process id of a process that runs until the end of this file. */
+function livePid() {
+    const child = spawn(process.execPath, ['--eval', 'setInterval(() => {}, 1000)'], {
+        stdio: 'ignore',
+    })
+    sleepers.push(child)
+    return child.pid
+}
+
+const gonePid = () => spawnSync(process.execPath, ['--eval', '']).pid
+
+function makeApp({ fixtures = ['shortcutstub', 'notestub'], devPid, holderPid } = {}) {
     const app = mkdtempSync(join(scratch, 'app-'))
     mkdirSync(join(app, 'packages/core'), { recursive: true })
+    mkdirSync(join(app, '.ferrobase'))
     for (const name of fixtures) {
         mkdirSync(join(app, 'tests/fixtures/packages', name), { recursive: true })
         writeFileSync(join(app, 'tests/fixtures/packages', name, 'manifest.ts'), '')
     }
-    if (devPid !== undefined) {
-        mkdirSync(join(app, '.ferrobase'))
-        writeFileSync(join(app, '.ferrobase/dev.pid'), `${devPid}\n`)
-    }
+    if (devPid !== undefined) writeFileSync(join(app, '.ferrobase/dev.pid'), `${devPid}\n`)
+    if (holderPid !== undefined) writeFileSync(join(app, HOLDER_FILE), `${holderPid}\n`)
     return app
 }
 
 const packagesOf = app => readdirSync(join(app, 'packages')).sort()
 
-test('links each fixture package, and the returned function removes the links', async () => {
+/** A run that was killed: its links and its holder file stay. */
+function killedRun(app) {
+    holdFixtures(app).link()
+    writeFileSync(join(app, HOLDER_FILE), `${gonePid()}\n`)
+}
+
+test('links each fixture package, and `release` removes the links and the holder file', () => {
     const app = makeApp()
-    const unlink = await linkFixtures(app)
+    const hold = holdFixtures(app)
+    assert.deepEqual(packagesOf(app), ['core'])
+    hold.link()
     assert.deepEqual(packagesOf(app), ['core', 'notestub', 'shortcutstub'])
     assert.ok(existsSync(join(app, 'packages/shortcutstub/manifest.ts')))
     // Relative, so that the link stays right when the lane directory moves
@@ -48,60 +79,148 @@ test('links each fixture package, and the returned function removes the links', 
         readlinkSync(join(app, 'packages/shortcutstub')),
         '../tests/fixtures/packages/shortcutstub'
     )
-    await unlink()
+    assert.equal(readFileSync(join(app, HOLDER_FILE), 'utf8'), `${process.pid}\n`)
+    hold.release()
     assert.deepEqual(packagesOf(app), ['core'])
+    assert.ok(!existsSync(join(app, HOLDER_FILE)))
     assert.ok(existsSync(join(app, 'tests/fixtures/packages/shortcutstub/manifest.ts')))
-    await unlink()
+    hold.release()
 })
 
-test('removes a link of a stopped run, and keeps a clone, a file and a link to another place', async () => {
+test('a second run is refused while the first holds the fixtures, and changes nothing', () => {
+    const app = makeApp()
+    const first = holdFixtures(app)
+    first.link()
+    assert.throws(
+        () => holdFixtures(app),
+        new RegExp(`process ${process.pid}, \\.ferrobase/fixtures\\.pid`)
+    )
+    assert.deepEqual(packagesOf(app), ['core', 'notestub', 'shortcutstub'])
+    first.release()
+})
+
+test('a holder in another process is refused, also before it made its links', () => {
+    const pid = livePid()
+    const app = makeApp({ holderPid: pid })
+    assert.match(holderProblem(app), new RegExp(`process ${pid},`))
+    assert.throws(() => holdFixtures(app), /holds the fixture packages/)
+    assert.equal(readFileSync(join(app, HOLDER_FILE), 'utf8'), `${pid}\n`)
+})
+
+test('takes over from a run that was killed', () => {
+    const app = makeApp()
+    killedRun(app)
+    assert.equal(holderProblem(app), undefined)
+    const hold = holdFixtures(app)
+    // Its links go at once: a run of features must not build with them
+    assert.deepEqual(packagesOf(app), ['core'])
+    assert.equal(readFileSync(join(app, HOLDER_FILE), 'utf8'), `${process.pid}\n`)
+    hold.release()
+})
+
+test('`release` keeps the holder file of another run', () => {
+    const app = makeApp()
+    const hold = holdFixtures(app)
+    writeFileSync(join(app, HOLDER_FILE), '1\n')
+    hold.release()
+    assert.equal(readFileSync(join(app, HOLDER_FILE), 'utf8'), '1\n')
+})
+
+test('calls `afterUnlink` one time, after the links are gone', () => {
+    const app = makeApp()
+    const seen = []
+    const hold = holdFixtures(app, { afterUnlink: () => seen.push(packagesOf(app)) })
+    hold.release()
+    assert.deepEqual(seen, [])
+
+    const second = holdFixtures(app, { afterUnlink: () => seen.push(packagesOf(app)) })
+    second.link()
+    second.unlink()
+    second.release()
+    assert.deepEqual(seen, [['core']])
+})
+
+test('keeps a clone, a file and a link to another place', () => {
     const app = makeApp()
     const elsewhere = mkdtempSync(join(scratch, 'elsewhere-'))
-    // No cleanup: the run stopped
-    await linkFixtures(app)
+    killedRun(app)
     mkdirSync(join(app, 'packages/mail/.git'), { recursive: true })
     writeFileSync(join(app, 'packages/notes.txt'), '')
     symlinkSync(elsewhere, join(app, 'packages/other'))
-    await (await linkFixtures(app))()
+    const hold = holdFixtures(app)
+    hold.link()
+    hold.release()
     assert.deepEqual(packagesOf(app), ['core', 'mail', 'notes.txt', 'other'])
     assert.equal(realpathSync(join(app, 'packages/other')), realpathSync(elsewhere))
 })
 
-test('removes the link of a fixture that is gone', async () => {
+test('removes the link of a fixture that is gone', () => {
     const app = makeApp()
-    await linkFixtures(app)
+    killedRun(app)
     rmSync(join(app, 'tests/fixtures/packages/notestub'), { recursive: true })
-    await (await linkFixtures(app))()
+    holdFixtures(app).release()
     assert.deepEqual(packagesOf(app), ['core'])
 })
 
-test('a clone with the name of a fixture stops the run, and nothing changes', async () => {
+test('a clone with the name of a fixture stops the link, and nothing changes', () => {
     const app = makeApp()
-    await linkFixtures(app)
-    rmSync(join(app, 'packages/shortcutstub'))
     mkdirSync(join(app, 'packages/shortcutstub'))
-    await assert.rejects(linkFixtures(app), /packages\/shortcutstub is not a link/)
-    assert.deepEqual(packagesOf(app), ['core', 'notestub', 'shortcutstub'])
+    const hold = holdFixtures(app)
+    assert.throws(() => hold.link(), /packages\/shortcutstub is not a link/)
+    assert.deepEqual(packagesOf(app), ['core', 'shortcutstub'])
+    hold.release()
 })
 
-test('a link to another place with the name of a fixture stops the run', async () => {
+test('a link to another place with the name of a fixture stops the link', () => {
     const app = makeApp()
     symlinkSync(mkdtempSync(join(scratch, 'elsewhere-')), join(app, 'packages/notestub'))
-    await assert.rejects(linkFixtures(app), /packages\/notestub is not a link to a fixture/)
+    const hold = holdFixtures(app)
+    assert.throws(() => hold.link(), /packages\/notestub is not a link to a fixture/)
     assert.deepEqual(packagesOf(app), ['core', 'notestub'])
+    hold.release()
 })
 
-test('a dev server on the same app stops the run', async () => {
+test('a dev server on the same app stops the link, and not a run without fixtures', () => {
     const app = makeApp({ devPid: process.pid })
-    await assert.rejects(linkFixtures(app), /a dev server runs/)
+    const hold = holdFixtures(app)
+    assert.throws(() => hold.link(), /a dev server runs/)
     assert.deepEqual(packagesOf(app), ['core'])
+    hold.release()
 })
 
-test('a pid file whose process is gone does not count', async () => {
-    const { pid } = spawnSync(process.execPath, ['--eval', ''])
-    const app = makeApp({ devPid: pid })
+test('a pid file whose process is gone does not count', () => {
+    const app = makeApp({ devPid: gonePid() })
     assert.equal(devProblem(app), undefined)
-    await (await linkFixtures(app))()
+    const hold = holdFixtures(app)
+    hold.link()
+    hold.release()
+})
+
+test('a build that did not link the fixtures is refused while a link is there', () => {
+    const app = makeApp()
+    assert.equal(linksProblem(app), undefined)
+    killedRun(app)
+    assert.match(linksProblem(app), /packages\/\w+ is a link to a fixture package/)
+})
+
+test('`withFixtures` gives the result of a function that sees the links, and lets go after it', async () => {
+    const app = makeApp()
+    const listeners = process.listenerCount('SIGINT')
+    const outcome = await withFixtures(app, () => ({ status: 'ok', seen: packagesOf(app) }))
+    assert.deepEqual(outcome, { status: 'ok', seen: ['core', 'notestub', 'shortcutstub'] })
+    assert.deepEqual(packagesOf(app), ['core'])
+    assert.ok(!existsSync(join(app, HOLDER_FILE)))
+    assert.equal(process.listenerCount('SIGINT'), listeners)
+})
+
+test('`withFixtures` fails with the reason when it cannot link, and takes its signal handlers away', async () => {
+    const app = makeApp({ devPid: process.pid })
+    const listeners = process.listenerCount('SIGINT')
+    const outcome = await withFixtures(app, () => assert.fail('there are no links'))
+    assert.equal(outcome.status, 'failed')
+    assert.match(outcome.output, /a dev server runs/)
+    assert.ok(!existsSync(join(app, HOLDER_FILE)))
+    assert.equal(process.listenerCount('SIGINT'), listeners)
 })
 
 test('only a run of nothing but specs of features needs no fixture', () => {
@@ -137,7 +256,7 @@ test('each fixture package has the tsconfig.json of "Types of a feature"', () =>
     }
 })
 
-// `core-isolation.mjs` sees only what is in packages/, and no check runs while the fixtures are linked
+// `core-isolation.mjs` knows the packages that are in packages/: in a check it does not know the fixtures
 test('only the specs name a fixture package', () => {
     const packages = fixtureNames(APP_DIR).map(name => ({ name, collections: [] }))
     assert.ok(packages.length > 1)

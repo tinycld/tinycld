@@ -22,6 +22,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { addPage, makeScratchApp } from '../packages/core/server/internal/scratch-app.ts'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
+import { linksProblem } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 
 const FERROBASE = '../ferrobase/ferrobase'
@@ -330,7 +331,8 @@ async function main() {
     const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
     const { file, mode } = parseArguments(process.argv.slice(2))
     const texts = textsOf(contentOf(file))
-    const problem = pinProblem(appDir)
+    // Its builds are of the app, and must not hold a fixture package
+    const problem = pinProblem(appDir) ?? linksProblem(appDir)
     if (problem) throw new Error(problem)
     await buildEditorPage(CORE_PAGE)
 

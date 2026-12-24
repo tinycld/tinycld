@@ -214,6 +214,19 @@ test('blockersOf names each thing that is missing', () => {
     }
 })
 
+test('blockersOf refuses a build that would hold a fixture package', () => {
+    const fixtures = 'packages/notestub is a link to a fixture package.'
+    const blockers = blockersOf({
+        platform: 'ios',
+        env: {},
+        javaRelease: '',
+        freeGb: 18,
+        lockfile: { status: 0 },
+        fixtures,
+    })
+    assert.deepEqual(blockers, [fixtures])
+})
+
 test('errorLines gives each error of a log one time', t => {
     const dir = mkdtempSync(join(tmpdir(), 'tinycld-native-debug-'))
     t.after(() => rmSync(dir, { recursive: true, force: true }))
