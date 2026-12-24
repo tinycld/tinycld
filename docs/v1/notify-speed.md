@@ -12,12 +12,13 @@ The time to deliver a notification, in the Go code and in the TypeScript code. T
 | Case | Runs of each | Before: median (lowest to highest) | After: median (lowest to highest) | Load |
 |---|---|---|---|---|
 | The delivery to one user | 30 of 50 users | 0.84 ms (0.74 to 0.9) | 0.82 ms (0.74 to 0.9) | 30 to 34 |
-| The delivery to a group of 40, for each user | 30 | 0.13 ms (0.1 to 0.1) | 0.13 ms (0.1 to 0.2) | 25 to 27 |
+| The delivery to a group of 40, for each user | 30 | 0.13 ms (0.10 to at most 0.15) | 0.13 ms (0.10 to at most 0.23) | 25 to 27 |
 | One user, from the HTTP call to the last job | 30 | 90 ms (88 to 92) | 91 ms (90 to 93) | 31 to 33 |
 | 1,000 users, from the HTTP call to the last job | 5 | 0.8 s (0.6 to 0.9), without the pushes | 2.4 s (2.3 to 3.8), with the pushes | 25 to 53 |
 | A route that does nothing | 30 of 10 calls | 28.7 ms (28 to 30) | 29.0 ms (28 to 30) | 33 to 46 |
 
 - **Go, one user:** 0.24 ms (median of 12 runs of 1,000, 0.22 to 0.33), directly before and after the runs for one user. The load was 28 to 53. At a higher load, 12 other runs gave 0.42 ms.
+- The clock of the server code has steps of 1 ms. That is 0.02 ms for each user in the runs for one user, and 0.025 ms in a group of 40.
 - The change costs no time that we can see. Before it, the pushes of the last group of 1,000 users started 24 s after the call.
 - The write of the caller does not wait for this work: `notifyUsers` only puts a job in the transaction.
 
@@ -42,7 +43,7 @@ The target is 0.48 ms. The transaction, the row and the job alone take 0.56 ms. 
 
 ## The start of a call
 
-Each job, route and `after` hook gets a new runtime of QuickJS, which loads the server code again. Ferrobase keeps no runtime (`idle_runtimes: 0`), and an app cannot set this. The calls share a quarter of the cores: 3 threads here. While one call loads, the other calls of its thread wait.
+This is gap G105. At the pin of these runs, each job, route and `after` hook gets a new runtime of QuickJS, which loads the server code again. Ferrobase keeps no runtime (`idle_runtimes: 0`), and an app cannot set this. Production will keep runtimes: see "Kept runtimes" in `CONVERSION.md`. These times were not measured with them. The calls share a quarter of the cores: 3 threads here. While one call loads, the other calls of its thread wait.
 
 A sample of 3 s of a server that answers an empty route shows where these threads work (2,418 samples with work):
 
@@ -73,11 +74,11 @@ One job sends the pushes of up to 8 users, all at one time. 8 is the most sends 
 
 Before, the pushes of each group started one second after those of the group before, because a push with no answer in 8 s was lost. Now core sends it again, so this delay is gone.
 
-**When a push service gives no answer, other jobs wait.** Each push job then holds its place for 8 s. A server with 14 cores has 12 places for jobs, for all packages. 1,000 users make 125 push jobs. By calculation, that is about 80 s for each of the 5 tries, and in this time any other job waits for a place too. This was not run.
+**When a push service gives no answer, other jobs wait.** Each push job then holds its place for 8 s. A server with 14 cores has 12 places for jobs, for all packages. In a test with 120 users and no answer, 12 push jobs ran and 3 waited. The delivery to another user waited too. It came after the pushes ended, so it was late and not lost. The test held the pushes open, so it does not show how long the wait is. By calculation, 1,000 users make 125 push jobs, and that is about 80 s for each of the 5 tries.
 
 Core has no limit for it, because each one that we found is worse:
 
-- Ferrobase has no limit for one kind of job. `jobs.define` takes only `attempts`. A `key` allows one job that waits, and does not count one that runs.
+- Ferrobase has no limit for one kind of job (G111 in `FERROBASE-GAPS.md`). `jobs.define` takes only `attempts`. A `key` allows one job that waits, and does not count one that runs.
 - With a lock in the database, a job must start to see that it is not its turn. Each start costs about 30 ms of CPU.
 - With one job after the other, the users with an answer wait for those with none.
 - With a delay between the jobs, each crowd waits, also on a good day.
@@ -112,6 +113,6 @@ The benchmark files are not in a repository. Three test servers ran at one time:
 
 **The two sides are not the same work.** The Go time has no job. The TypeScript code also checks that the user is active, looks for a row that is there, and makes the push job. The Go code reads the devices in the same call.
 
-**Not measured:** a kind with `canRead`, users with devices, a push service with no answer, and a server on Linux.
+**Not measured:** a kind with `canRead`, users with devices, the length of the wait when a push service gives no answer, and a server on Linux.
 
 **Only here, and in no test:** the time in a hook, which has 100 ms. `deliver.test.ts` runs with no such limit and only counts the jobs that a hook makes.

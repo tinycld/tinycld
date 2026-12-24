@@ -1116,10 +1116,10 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 - When one device has it, it is not sent again.
 - It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. After one hour, also after a stop of the server, it does not go out.
 
-**A second push with the same key.** After no answer, a device can get the push two times. Both have the id of the row as `collapseKey`.
+**A second push with the same key.** Each try with no answer can have reached the device, so a device can get the push up to five times. All have the id of the row as `collapseKey`.
 
-- iOS: the second one replaces the first, because Ferrobase sends the key as `apns-collapse-id`. Core sets no sound. The documents of Apple do not say if the device alerts again.
-- Android: when the first one is still on its way, the second can replace it. When the first one shows, the user sees two. To replace it, FCM needs `notification.tag`, and Ferrobase does not send that. The channel of the app decides about the sound.
+- iOS: the later one replaces the one before, because Ferrobase sends the key as `apns-collapse-id`. Core sets no sound. The documents of Apple do not say if the device alerts again.
+- Android: when one is still on its way, a later one can replace it. When one shows, the next one shows beside it. To replace it, FCM needs `notification.tag`, and Ferrobase does not send that (G109). The channel of the app decides about the sound.
 
 **The state of the push.** Only the server writes `push_state`.
 
