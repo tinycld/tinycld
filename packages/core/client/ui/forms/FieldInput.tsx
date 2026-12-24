@@ -465,7 +465,13 @@ function hasHostComponent(resolved: Resolved, ui: FormHostUi | null): boolean {
     return Boolean(name && ui?.components[name])
 }
 
-/** The canvas never mounts a host component: it stands in for the package's own UI. */
+/** The kind of the control that core draws, or `custom` when a component of the host draws the field. */
+export function drawnKind(host: FormHost, field: FormField, ui: FormHostUi | null): string {
+    const resolved = resolveKind(host, field)
+    return hasHostComponent(resolved, ui) ? 'custom' : resolved.kind
+}
+
+/** The canvas never mounts a host component:it stands in for the package's own UI. */
 function DesignPlaceholder({ host }: { host: FormHost }) {
     return (
         <View className="rounded-md border border-dashed border-border px-3 py-2">

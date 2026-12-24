@@ -13,8 +13,16 @@ import {
 } from 'react-hook-form'
 import { type LayoutChangeEvent, ScrollView, Text, View } from 'react-native'
 import { FieldCell } from './FieldCell'
-import { FieldInput, hasPinnedRow, PinnedHostRow, rendersBare, rendersOwnLabel } from './FieldInput'
+import {
+    drawnKind,
+    FieldInput,
+    hasPinnedRow,
+    PinnedHostRow,
+    rendersBare,
+    rendersOwnLabel,
+} from './FieldInput'
 import { FormLayout } from './FormLayout'
+import { FieldNote } from './LiveNote'
 import { type SubmitSummaryKind, submitSummary } from './submit-summary'
 import { useContainerWidth } from './use-container-width'
 import { useFormState } from './use-form-state'
@@ -151,6 +159,14 @@ function Cell(props: CellProps) {
     const fieldState = state.fields[field.key]
     const { errors } = useRhfFormState({ control: form.control, name: field.key })
     const error = design?.errors?.[field.key] ?? fieldErrorText(errors, field.key)
+    const note = (
+        <FieldNote
+            control={form.control}
+            fieldKey={field.key}
+            kind={drawnKind(host, field, ui)}
+            options={fieldState?.options ?? (field.kind === 'select' ? field.options : undefined)}
+        />
+    )
     return (
         <FieldCell
             fieldKey={field.key}
@@ -158,6 +174,7 @@ function Cell(props: CellProps) {
             description={field.description}
             required={fieldState?.required ?? false}
             error={error}
+            note={note}
             width={field.width}
             narrowWidth={field.narrowWidth}
             containerWidth={containerWidth}

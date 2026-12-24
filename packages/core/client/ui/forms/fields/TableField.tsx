@@ -1,3 +1,4 @@
+import { useFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import type {
     BuiltinFieldProps,
@@ -20,6 +21,7 @@ import {
 } from '@tinycld/core/client/ui/form'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
+import type { FieldNotes } from '@tinycld/core/shared/internal/lib/forms/live-draft'
 import type { HostTableColumn } from '@tinycld/core/shared/lib/forms/definition'
 import type { HostInsertShortcuts, HostRowKind } from '@tinycld/core/shared/lib/forms/host'
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
@@ -28,6 +30,8 @@ import { EllipsisVertical, Plus } from 'lucide-react-native'
 import { type ComponentType, type ReactNode, useState } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'
 import { type HostInstance, Platform, Pressable, Text, View, type ViewStyle } from 'react-native'
+import { LiveNoteText } from '../LiveNote'
+import { cellNoteText, rowNoteText } from '../live-note-text'
 import { NARROW_BELOW } from '../widths'
 import { DateField } from './DateField'
 import { formatComputed } from './format-computed'
@@ -85,6 +89,8 @@ interface TableBase {
     insertShortcuts?: HostInsertShortcuts
     /** The wide grid's header slots: the first kind's columns, or every column. */
     slots: readonly HostTableColumn[]
+    /** What another person did to the lines that the user changed. */
+    notes: FieldNotes | undefined
 }
 
 interface CellProps {
@@ -153,7 +159,21 @@ function gridSlots(base: TableBase, row: TableRow): GridSlot[] {
     return [...slots, ...rest]
 }
 
-/** A cell under no header column: its own column's key and size. */
+/** Under a cell that the user and another person changed: the other value. */
+function CellNote({ base, row, column }: Pick<CellProps, 'base' | 'row' | 'column'>) {
+    const cells = base.notes?.cells[row.id]
+    if (!cells || !(column.key in cells)) return null
+    const message = cellNoteText(column, row[column.key], cells[column.key])
+    return <LiveNoteText message={message} testID={`${base.ids}-note-${row.id}-${column.key}`} />
+}
+
+/** Under a row: another person removed it, or changed a cell that the row does not draw. */
+function RowNote({ base, row }: Pick<RowProps, 'base' | 'row'>) {
+    const message = rowNoteText(base.notes, row, rowColumns(base, row))
+    return <LiveNoteText message={message} testID={`${base.ids}-note-${row.id}`} />
+}
+
+/** A cell under no header column:its own column's key and size. */
 const spanSlotOf = (column: HostTableColumn): GridSlot => ({
     key: column.key,
     place: 'span',
@@ -638,6 +658,7 @@ function GridSlotCell({ base, table, row, index, slot }: RowProps & { slot: Grid
     return (
         <CellSlot table={table} row={row} column={slot.column} style={style} testID={testID}>
             <CellInput base={base} table={table} column={slot.column} row={row} index={index} />
+            <CellNote base={base} row={row} column={slot.column} />
         </CellSlot>
     )
 }
@@ -662,11 +683,13 @@ function GridRow(props: RowProps) {
         <View
             testID={`${base.ids}-row-${row.id}`}
             onBlur={onBlur}
-            style={GRID_ROW_STYLE}
-            className="flex-row items-start py-1 border-b border-border"
+            className="py-1 border-b border-border"
         >
-            {cells}
-            <GridRowMenu {...props} />
+            <View style={GRID_ROW_STYLE} className="flex-row items-start">
+                {cells}
+                <GridRowMenu {...props} />
+            </View>
+            <RowNote base={base} row={row} />
         </View>
     )
 }
@@ -685,6 +708,7 @@ function CardCell(props: CellProps) {
         <CellSlot table={props.table} row={props.row} column={props.column} className="mb-2">
             <CardLabel text={label} />
             <CellInput {...props} />
+            <CellNote base={props.base} row={props.row} column={props.column} />
         </CellSlot>
     )
 }
@@ -723,6 +747,7 @@ function CardRow(props: RowProps) {
                 <RowMenu {...props} />
             </View>
             {cells}
+            <RowNote base={base} row={row} />
         </View>
     )
 }
@@ -943,6 +968,7 @@ export function TableField(props: TableFieldProps) {
         rowShortcuts,
         insertShortcuts: props.insertShortcuts,
         slots: slotsOf(columns, rowKinds),
+        notes: useFieldNotes(props.control, name),
     }
     // 0 means not measured yet: lay out wide, as FieldCell does.
     const isNarrow = props.containerWidth > 0 && props.containerWidth < NARROW_BELOW

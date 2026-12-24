@@ -121,3 +121,11 @@ Some tables have keys that act on the row that has the focus:
 | ⌥M | Open the menu of the row |
 
 Press ⇧? to see the keys of the screen.
+
+## When two people edit the same record
+
+The changes of the other person come into your form while you type. Your own changes stay.
+
+- If you both changed the same field or cell, a message under it names the other value. A save writes your value. To keep the other value, type it.
+- If the other person removed a line that you changed, the line stays with a message. A save adds it again. To accept the removal, remove the line.
+- If you removed a line that the other person changed, it stays removed, and a message below the table says so.

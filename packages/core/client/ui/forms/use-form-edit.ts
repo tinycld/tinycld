@@ -1,19 +1,23 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { useForm } from '@tinycld/core/client/ui/form'
+import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
+import { rowsOf } from '@tinycld/core/shared/internal/lib/forms/sent-changes'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
 import { type EvalContext, evaluate, type FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import {
-    completeTableRows,
+    computedCellsOf,
     planTableWrites,
     type TableWritePlan,
 } from '@tinycld/core/shared/lib/forms/table-rows'
 import {
     buildSchema,
     type ChecklistItem,
+    completeTables,
     computedKeysOf,
     type HostSchemas,
+    isHostTable,
     mergeValues,
     prepareValues,
     type SplitValues,
@@ -26,6 +30,7 @@ import { withoutComputedColumns } from './client-columns'
 import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
+import { copyValues, useLiveDraft } from './use-live-draft'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 
 /**
@@ -37,47 +42,51 @@ import { useSchemaRefResolver } from './use-schema-ref-resolver'
  * the server writes those. The host writes the record and the rows of its
  * tables in one `atomic` call.
  *
- * The record is a live row, so the `values` prop updates when another client
- * edits it, and react-hook-form resets to it while keeping what the user is
- * typing. `patch()` validates only the dirty keys and returns null when one is
+ * The record is a live row. When another client edits it, the hook merges the
+ * change into the form: a list whose rows have ids merges by the id of the row
+ * and by cell, and any other value is one value. What the user changed stays;
+ * where both changed the same thing, the field shows a message with the other
+ * value, and a save writes the value of the user.
+ *
+ * `patch()` validates only the changed keys and returns null when one is
  * invalid. It does not mark anything saved: the host writes the result, then
- * calls `markSaved(written)` with the result's `written` map in the mutation's
- * `onSuccess`. A failed write therefore leaves the keys dirty and a retry sends
- * them again. `written` holds only the dirty keys and the values that were
- * sent, so an edit made while the write was in flight stays dirty. For a host
- * table, `tables` holds the rows the host loaded, `patch()` returns the changed
- * rows in `tables` (computed cells filled) and the write plan in `tableWrites`,
- * and the host writes both before `markSaved`.
+ * calls `markSaved(result.written)` in the mutation's `onSuccess`, and gives
+ * `onError` to the mutation. A host that catches the error itself calls
+ * `markFailed(result.written)`. Each save must get one of the two: until then its
+ * changes count as edits of the user, and its new rows as rows that the server
+ * has, for five minutes at most. After a failed write everything is
+ * still an edit, and the next patch sends it again. `written` holds only the
+ * changed keys and the values that were sent, so an edit made while the write
+ * was in flight stays an edit. Give back that same object: it names the save.
+ *
+ * For a host table, `tables` holds the rows the host loaded, `patch()` returns
+ * the rows in `tables` (computed cells filled) and the write plan in
+ * `tableWrites`. An update has only the cells that the user changed, so write it
+ * with `updatedFieldsOf`: the whole row would set back what another person wrote.
  */
 export type PatchResult = SplitValues & {
     written: FormValues
-    /** For each host table in this patch: the rows to insert, update and remove, against the `tables` passed in. */
+    /** For each host table in this patch: the rows to insert, update and remove, against the rows that the server has. */
     tableWrites: Record<string, TableWritePlan>
 }
 
-/** Plain objects with their keys sorted, so the comparison below ignores key order. */
-function withSortedKeys(value: unknown): unknown {
-    if (Array.isArray(value)) return value.map(withSortedKeys)
-    if (value === null || typeof value !== 'object') return value
-    const proto = Object.getPrototypeOf(value)
-    if (proto !== Object.prototype && proto !== null) return value
-    const record = value as Record<string, unknown>
-    return Object.fromEntries(
-        Object.keys(record)
-            .sort()
-            .map(key => [key, withSortedKeys(record[key])])
-    )
+/** The values without the tables whose rows are not loaded: they say nothing about the rows. */
+function loadedValues(host: FormHostDef, def: FormDefinition | undefined, values: FormValues) {
+    const out = { ...values }
+    for (const f of def?.fields ?? [])
+        if (isHostTable(host, f) && out[f.key] === undefined) delete out[f.key]
+    return out
 }
 
-// Core builds a table row id first (`newTableRow`) and a host's live row id last
-// (`tableRowsOf`), so the same row reaches markSaved with its keys in another order.
-const sameValue = (a: unknown, b: unknown) =>
-    JSON.stringify(withSortedKeys(a)) === JSON.stringify(withSortedKeys(b))
+function computedCellsIn(host: FormHostDef, def: FormDefinition | undefined, key: string) {
+    const field = def?.fields.find(f => f.key === key)
+    return computedCellsOf(field && tableColumnsOf(host, field))
+}
 
 function tableWritesOf(
     def: FormDefinition,
     host: FormHostDef,
-    before: Record<string, TableRow[]>,
+    before: FormValues,
     after: Record<string, TableRow[]>
 ): Record<string, TableWritePlan> {
     const out: Record<string, TableWritePlan> = {}
@@ -85,7 +94,7 @@ function tableWritesOf(
         const rows = after[f.key]
         const columns = tableColumnsOf(host, f)
         if (!rows || !columns) continue
-        out[f.key] = planTableWrites(completeTableRows(columns, before[f.key] ?? []), rows, columns)
+        out[f.key] = planTableWrites(rowsOf(before[f.key]) ?? [], rows, columns)
     }
     return out
 }
@@ -140,27 +149,34 @@ export function useEditFromChoices(
           )
         : buildSchema(EMPTY_DEFINITION, host, EMPTY_STATE, schemas)
     const { schemaRef, resolver } = useSchemaRefResolver(initialSchema)
+    // Not the `values` prop: react-hook-form merges a list of it by index, so an edit would go into another row
     const form = useForm<FormValues>({
         resolver,
-        values,
-        resetOptions: { keepDirtyValues: true },
+        defaultValues: copyValues(values),
         mode: 'onBlur',
     })
+    const complete = (given: FormValues) =>
+        definition ? completeTables(definition, host, given) : given
+    const live = useLiveDraft({
+        form,
+        recordId: record.id,
+        values: loadedValues(host, definition, values),
+        isReady: definition !== undefined,
+        computedOf: key => computedCellsIn(host, definition, key),
+        readDraft: () => complete(copyValues(form.getValues())),
+    })
+    const showError = formErrorHandler(host, form, 'update record')
 
-    const markSaved = (written: FormValues) => {
-        for (const [key, value] of Object.entries(written)) {
-            // The user kept typing during the write: this key is still dirty.
-            if (!sameValue(form.getValues(key), value)) continue
-            // resetField acts only on a registered field. A field on a page the user never
-            // opened has no Controller yet, so it is registered here first.
-            form.register(key)
-            form.resetField(key, { defaultValue: form.getValues(key) })
-        }
-    }
+    const markSaved = (written: FormValues) =>
+        live.noteSaved({ written, values: complete(copyValues(written)) })
 
     const patch = async (): Promise<PatchResult | null> => {
         if (!definition) return null
-        const current = prepareValues(definition, host, form.getValues())
+        // Taken before the check, which waits: the user can type during it
+        const typed = copyValues(form.getValues())
+        const draft = completeTables(definition, host, typed)
+        const known = live.expected()
+        const current = prepareValues(definition, host, draft)
         schemaRef.current = buildSchema(
             definition,
             host,
@@ -168,9 +184,11 @@ export function useEditFromChoices(
             schemas,
             recordSchema
         )
+        const computedKeys = computedKeysOf(definition, host)
+        // Compared here and not read from react-hook-form, which knows nothing of a save on its way
         const dirtyKeys = definition.fields
             .map(f => f.key)
-            .filter(key => form.getFieldState(key).isDirty)
+            .filter(key => !computedKeys.includes(key) && !sameValue(draft[key], known[key]))
         // Only the dirty keys are validated: a field an admin tightened later must not
         // block an unrelated edit.
         const ok = await form.trigger(dirtyKeys)
@@ -179,20 +197,26 @@ export function useEditFromChoices(
         const written: FormValues = {}
         for (const key of dirtyKeys) {
             changed[key] = current[key]
-            written[key] = form.getValues(key)
+            written[key] = typed[key]
         }
         // A total moves when the rows under it do; it is never dirty itself. One that
         // reads rows not passed in kept its stored value, so it is not written.
-        for (const key of computedKeysOf(definition, host))
-            if (!sameValue(current[key], values[key])) changed[key] = current[key]
+        for (const key of computedKeys)
+            if (!sameValue(current[key], known[key])) changed[key] = current[key]
         const split = withoutComputedColumns(host, splitValues(host, definition, changed))
         const stored = (record[host.fieldsColumn] ?? {}) as Record<string, unknown>
         const hasCustom = Object.keys(split.fields).length > 0
+        // The JSON column is written whole, so a saved key that the live record lacks must be in it
+        const late = Object.fromEntries(
+            Object.entries(known).filter(([key, value]) => !sameValue(value, values[key]))
+        )
+        const lateFields = splitValues(host, definition, late).fields
+        if (dirtyKeys.length > 0) live.noteSent(known, { written, values: complete(written) })
         return {
             ...split,
-            fields: hasCustom ? { ...stored, ...split.fields } : {},
+            fields: hasCustom ? { ...stored, ...lateFields, ...split.fields } : {},
             written,
-            tableWrites: tableWritesOf(definition, host, tables, split.tables),
+            tableWrites: tableWritesOf(definition, host, known, split.tables),
         }
     }
 
@@ -203,7 +227,11 @@ export function useEditFromChoices(
         fallback,
         patch,
         markSaved,
-        onError: formErrorHandler(host, form, 'update record'),
+        markFailed: live.noteFailed,
+        onError: (error: unknown) => {
+            live.noteFailed()
+            showError(error)
+        },
         isReady,
     }
 }

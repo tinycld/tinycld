@@ -7,6 +7,7 @@ import {
     planTableWrites,
     type TableRowMapper,
     tableRowsOf,
+    updatedFieldsOf,
 } from './table-rows'
 
 const columns: TableColumn[] = [
@@ -121,11 +122,23 @@ describe('planTableWrites', () => {
         expect(planTableWrites([a, b, c], [edited, a], [])).toEqual({
             insert: [],
             update: [
-                { row: edited, position: 0 },
-                { row: a, position: 1 },
+                {
+                    id: 'c',
+                    cells: { item: 'C2' },
+                    position: 0,
+                    before: { row: c, position: 2 },
+                },
+                { id: 'a', cells: {}, position: 1, before: { row: a, position: 0 } },
             ],
             remove: ['b'],
         })
+    })
+
+    it('an update has only the cells that changed, and no position when the row stays', () => {
+        const stored = { ...a, qty: 1, note: 'theirs' }
+        expect(planTableWrites([stored], [{ ...stored, qty: 2 }], []).update).toEqual([
+            { id: 'a', cells: { qty: 2 }, before: { row: stored, position: 0 } },
+        ])
     })
 
     it('treats a cell that went from missing to null as changed', () => {
@@ -145,7 +158,31 @@ describe('planTableWrites', () => {
         const stored = { id: 'a', label: 'A', qty: 1, done: null }
         const edited = { ...stored, qty: 3, double: 6 }
         expect(planTableWrites([stored], [edited], columns).update).toEqual([
-            { row: edited, position: 0 },
+            { id: 'a', cells: { qty: 3, double: 6 }, before: { row: stored, position: 0 } },
         ])
+    })
+
+    it('a row that only moved carries no computed cell', () => {
+        const stored = { id: 'a', label: 'A', qty: 1, done: null }
+        const filled = { ...stored, double: 2 }
+        expect(planTableWrites([b, stored], [filled, b], columns).update[0]).toEqual({
+            id: 'a',
+            cells: {},
+            position: 0,
+            before: { row: stored, position: 1 },
+        })
+    })
+})
+
+describe('updatedFieldsOf', () => {
+    const before = { row: { id: 'a', item: 'A' }, position: 1 }
+
+    it('has only the fields that the update changes', () => {
+        expect(updatedFieldsOf(mapper, { id: 'a', cells: { item: 'B' }, before })).toEqual({
+            item: 'B',
+        })
+        expect(updatedFieldsOf(mapper, { id: 'a', cells: {}, position: 0, before })).toEqual({
+            position: 0,
+        })
     })
 })

@@ -45,7 +45,7 @@ describe('useFormEdit with a host table', () => {
         expect(patch?.columns).toEqual({})
         expect(patch?.tableWrites.lines).toEqual({
             insert: [],
-            update: [{ row: edited, position: 0 }],
+            update: [{ id: 'a', cells: { qty: 3, amount: 9 }, before: { row: a, position: 0 } }],
             remove: [],
         })
         expect(patch?.written).toEqual({ lines: [{ ...a, qty: 3 }, b] })
@@ -60,7 +60,7 @@ describe('useFormEdit with a host table', () => {
         })
         expect(patch?.tableWrites.lines).toEqual({
             insert: [],
-            update: [{ row: b, position: 0 }],
+            update: [{ id: 'b', cells: {}, position: 0, before: { row: b, position: 1 } }],
             remove: ['a'],
         })
         expect(patch?.columns).toEqual({})
@@ -94,7 +94,13 @@ describe('useFormEdit with a host table', () => {
         })
         expect(patch?.tableWrites.lines).toEqual({
             insert: [],
-            update: [{ row: { id: 'b', item: 'cog', qty: 2, rate: 6, amount: 12 }, position: 1 }],
+            update: [
+                {
+                    id: 'b',
+                    cells: { qty: 2, amount: 12 },
+                    before: { row: stored.lines[1], position: 1 },
+                },
+            ],
             remove: [],
         })
     })
@@ -120,7 +126,7 @@ describe('useFormEdit with a host table', () => {
             patch = await result.current.patch()
         })
         expect(patch?.tables.lines?.[0].scan).toBe('x.pdf')
-        expect(patch?.tableWrites.lines?.update[0].row.scan).toBe('x.pdf')
+        expect(patch?.tableWrites.lines?.update[0].before.row.scan).toBe('x.pdf')
     })
 
     it('markSaved leaves a saved table clean', async () => {

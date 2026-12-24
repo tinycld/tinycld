@@ -21,10 +21,11 @@ afterEach(() => {
 function setUp(patchResult: PatchResult | null) {
     const save = vi.fn(async () => {})
     const markSaved = vi.fn()
+    const markFailed = vi.fn()
     const patch = vi.fn(async (): Promise<PatchResult | null> => patchResult)
     const hook = renderHook(() => {
         const form = useForm<FormValues>({ defaultValues: { name: 'a', sev: 'low' } })
-        useAutoPatch({ form, patch, markSaved }, save, 300)
+        useAutoPatch({ form, patch, markSaved, markFailed }, save, 300)
         return form
     })
     return { hook, save, markSaved, patch }
@@ -81,9 +82,10 @@ describe('useAutoPatch', () => {
             })
         )
         const markSaved = vi.fn()
+        const markFailed = vi.fn()
         const hook = renderHook(() => {
             const form = useForm<FormValues>({ defaultValues: { name: 'a' } })
-            useAutoPatch({ form, patch, markSaved }, save, 300)
+            useAutoPatch({ form, patch, markSaved, markFailed }, save, 300)
             return form
         })
         act(() => hook.result.current.setValue('name', 'b', { shouldDirty: true }))
@@ -122,6 +124,8 @@ describe('useAutoPatch', () => {
             throw failure
         })
         const markSaved = vi.fn()
+        const markFailed = vi.fn()
+        const written = { name: 'b' }
         const patch = vi.fn(
             async (): Promise<PatchResult | null> => ({
                 columns: { name: 'b' },
@@ -129,12 +133,12 @@ describe('useAutoPatch', () => {
                 rows: {},
                 tables: {},
                 tableWrites: {},
-                written: { name: 'b' },
+                written,
             })
         )
         const hook = renderHook(() => {
             const form = useForm<FormValues>({ defaultValues: { name: 'a' } })
-            useAutoPatch({ form, patch, markSaved }, save, 300)
+            useAutoPatch({ form, patch, markSaved, markFailed }, save, 300)
             return form
         })
         act(() => hook.result.current.setValue('name', 'b', { shouldDirty: true }))
@@ -143,6 +147,7 @@ describe('useAutoPatch', () => {
         })
         expect(logged.mock.calls).toEqual([['[forms.auto-patch]', failure]])
         expect(markSaved).not.toHaveBeenCalled()
+        expect(markFailed.mock.calls).toEqual([[written]])
         expect(hook.result.current.getFieldState('name').isDirty).toBe(true)
     })
 

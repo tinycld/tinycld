@@ -1,0 +1,360 @@
+import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
+import { changedCells, mergeRows } from '@tinycld/core/shared/lib/forms/merge-rows'
+import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
+import { sameValue } from './same-value'
+import {
+    changesOf,
+    inOrder,
+    inverseOf,
+    rowKeyOf,
+    rowsOf,
+    type SentChange,
+    showsChange,
+    startingFrom,
+    targetOf,
+    withChange,
+    withChanges,
+} from './sent-changes'
+
+/**
+ * How long a save counts as on its way when nobody tells how it ended. The client of the database answers each write in
+ * 60 s; the rest is for an upload before the write.
+ */
+export const UNANSWERED_SAVE_MS = 5 * 60_000
+
+/**
+ * How long the live values can be behind the answer to a save. After it they are the truth: another person can have
+ * undone the save before the live values ever had it.
+ */
+export const ANSWERED_SAVE_MS = 30_000
+
+/** What `patch` gave to the host. */
+export interface Sent {
+    /** The object that names the save. */
+    written: FormValues
+    /** The same values, with each table row complete. */
+    values: FormValues
+}
+
+interface Save {
+    /** The object that `patch` gave to the host: it names the save. */
+    written: FormValues
+    changes: readonly SentChange[]
+    /**
+     * `sent`: the store can show the changes and take them back, so they stay changes of the user.
+     * `failed`: the same, until the store took them back.
+     * `saved`: the server has them, so live values without them are only late.
+     */
+    state: 'sent' | 'failed' | 'saved'
+    /** The time of the save, and then of its answer. */
+    at: number
+}
+
+/** What a form over a live record must remember between two values of the record. The draft itself is in the form. */
+export interface LiveDraft {
+    /** The last values of the record that were merged, as the store gave them. */
+    live: FormValues
+    /** What the user's draft is compared with: `live` with each late save, and without each save on its way. */
+    base: FormValues
+    /** The values that the user changed. It differs from `base` only where another person changed the same thing. */
+    origin: FormValues
+    saves: readonly Save[]
+}
+
+/** A state, and the values that the form must have with it. */
+export interface Merged {
+    state: LiveDraft
+    draft: FormValues
+}
+
+/** The computed cells of a table field. */
+export type ComputedCells = (field: string) => ReadonlySet<string>
+
+export const startDraft = (live: FormValues): LiveDraft => ({
+    live,
+    base: live,
+    origin: live,
+    saves: [],
+})
+
+/** The values that the server has, as far as the form knows: a save that the store shows already counts. */
+export function knownValues({ live, saves }: LiveDraft): FormValues {
+    return withChanges(
+        saves.filter(save => save.state === 'saved').flatMap(save => save.changes),
+        live
+    )
+}
+
+/**
+ * What the next save starts from: `knownValues`, with the rows that a save on its way inserts and removes. A cell can be
+ * written two times, but a second insert of a row is an error or a second row.
+ */
+export function expectedValues({ live, saves }: LiveDraft): FormValues {
+    const changes = saves.flatMap(save => {
+        if (save.state === 'saved') return save.changes
+        if (save.state === 'failed') return []
+        return save.changes.filter(({ kind }) => kind === 'insert' || kind === 'remove')
+    })
+    return withChanges(changes, live)
+}
+
+/** True for a changed cell of a row that a save on its way inserts: the live rows cannot have the row yet. */
+function isOfUnansweredRow(change: SentChange, saves: readonly Save[]): boolean {
+    if (change.kind !== 'cell') return false
+    return saves.some(
+        ({ state, changes }) =>
+            state === 'sent' &&
+            changes.some(
+                c => c.kind === 'insert' && c.field === change.field && c.row.id === change.row
+            )
+    )
+}
+
+/** Drops each save, and each change of one, that says nothing more about the live values. */
+function openSaves(saves: readonly Save[], live: FormValues, now: number): Save[] {
+    // A save starts from the result of the one before it, so each one is laid over the live values before the next
+    const values = { ...live }
+    const out: Save[] = []
+    for (const save of saves) {
+        const limit = save.state === 'sent' ? UNANSWERED_SAVE_MS : ANSWERED_SAVE_MS
+        if (now - save.at > limit) continue
+        if (save.state === 'saved') {
+            const late = save.changes.filter(change => {
+                if (isOfUnansweredRow(change, saves)) return true
+                const value = values[change.field]
+                // An order of rows that are gone can show both
+                const isLate = showsChange(inverseOf(change), value) && !showsChange(change, value)
+                if (!isLate) return false
+                values[change.field] = withChange(change, values[change.field])
+                return true
+            })
+            if (late.length > 0) out.push({ ...save, changes: late })
+            continue
+        }
+        const isShown = save.changes.some(change => showsChange(change, values[change.field]))
+        if (save.state === 'sent' || isShown) out.push(save)
+    }
+    // Late saves that together change nothing (a value that went back) must not hide what another person writes next
+    return out.flatMap(save => {
+        if (save.state !== 'saved') return [save]
+        const changes = save.changes.filter(
+            c => isOfUnansweredRow(c, saves) || !sameValue(values[c.field], live[c.field])
+        )
+        return changes.length > 0 ? [{ ...save, changes }] : []
+    })
+}
+
+/** `values` without the changes that the store shows, but that the server did not take yet. */
+function withoutUnanswered(saves: readonly Save[], values: FormValues): FormValues {
+    const out = { ...values }
+    for (const save of [...saves].reverse()) {
+        if (save.state === 'saved') continue
+        for (const back of inOrder(save.changes.map(inverseOf))) {
+            const isShown = showsChange(inverseOf(back), out[back.field])
+            if (isShown) out[back.field] = withChange(back, out[back.field])
+        }
+    }
+    return out
+}
+
+function mergeField(
+    base: unknown,
+    origin: unknown,
+    draft: unknown,
+    live: unknown,
+    computed: ReadonlySet<string>
+): { value: unknown; origin: unknown } {
+    if (sameValue(draft, live)) return { value: draft, origin: live }
+    if (sameValue(base, live)) return { value: draft, origin }
+    if (sameValue(draft, base)) return { value: live, origin: live }
+    const rows = {
+        base: rowsOf(base),
+        origin: rowsOf(origin),
+        draft: rowsOf(draft),
+        live: rowsOf(live),
+    }
+    if (rows.base && rows.origin && rows.draft && rows.live) {
+        const merged = mergeRows({
+            base: rows.base,
+            origin: rows.origin,
+            draft: rows.draft,
+            live: rows.live,
+            computed,
+        })
+        // No value and a list with no rows are the same rows, and the user did not change one into the other
+        const isLive = sameValue(merged.rows, rows.live)
+        return { value: isLive ? live : merged.rows, origin: merged.origin }
+    }
+    return { value: draft, origin }
+}
+
+/** Takes new live values into the form. */
+export function receive(
+    state: LiveDraft,
+    draft: FormValues,
+    given: FormValues,
+    computedOf: ComputedCells,
+    now: number
+): Merged {
+    const live = { ...state.live, ...given }
+    const saves = openSaves(state.saves, live, now)
+    const next = { ...state, live, saves }
+    const base = withoutUnanswered(saves, knownValues(next))
+    const origin: FormValues = {}
+    const values = { ...draft }
+    for (const field of Object.keys(base)) {
+        const merged = mergeField(
+            state.base[field],
+            state.origin[field],
+            draft[field],
+            base[field],
+            computedOf(field)
+        )
+        values[field] = merged.value
+        origin[field] = merged.origin
+    }
+    return { state: { ...next, base, origin }, draft: values }
+}
+
+/** Notes that the host got a save, which starts from `from`. */
+export function noteSent(
+    state: LiveDraft,
+    from: FormValues,
+    sent: Sent,
+    computedOf: ComputedCells,
+    now: number
+): LiveDraft {
+    return { ...state, saves: [...state.saves, sentSave(from, sent, computedOf, now)] }
+}
+
+function sentSave(from: FormValues, sent: Sent, computedOf: ComputedCells, now: number): Save {
+    const { written, values } = sent
+    const changes = Object.keys(values).flatMap(field =>
+        changesOf(field, from[field], values[field], computedOf(field))
+    )
+    return { written, changes, state: 'sent', at: now }
+}
+
+/** A change of a later save, which now starts from what the server took. None when it took the same. */
+function after(taken: ReadonlyMap<string, SentChange>, change: SentChange): SentChange[] {
+    const before = taken.get(targetOf(change))
+    if (!before || !('to' in before) || !('to' in change) || before.kind !== change.kind)
+        return [change]
+    if (sameValue(before.to, change.to)) return []
+    return [startingFrom(change, before.to)]
+}
+
+/** The server has the save. */
+export function noteSaved(
+    state: LiveDraft,
+    draft: FormValues,
+    sent: Sent,
+    computedOf: ComputedCells,
+    now: number
+): Merged {
+    // Not in the list: the time of the save was over
+    const save =
+        state.saves.find(s => s.written === sent.written) ??
+        sentSave(knownValues(state), sent, computedOf, now)
+    const at = state.saves.indexOf(save)
+    const targets = new Map(save.changes.map(change => [targetOf(change), change] as const))
+    const saves = state.saves.flatMap((other, i) => {
+        if (other === save) return []
+        // An earlier save that never got an answer must not take back what this one wrote
+        if (at < 0 || i < at) {
+            if (other.state === 'saved') return [other]
+            const isOpen = (c: SentChange) => !targets.has(targetOf(c)) && !targets.has(rowKeyOf(c))
+            return [{ ...other, changes: other.changes.filter(isOpen) }]
+        }
+        return [{ ...other, changes: other.changes.flatMap(c => after(targets, c)) }]
+    })
+    saves.splice(at < 0 ? saves.length : at, 0, { ...save, state: 'saved', at: now })
+    // Also the later saves that have their answer: they start from the result of this one
+    const landed = saves
+        .slice(at < 0 ? -1 : at)
+        .filter(({ state }) => state === 'saved')
+        .flatMap(({ changes }) => changes)
+    const next: LiveDraft = {
+        ...state,
+        saves,
+        // What the user has now started from these values, also where another person changed the same thing
+        base: withChanges(landed, state.base),
+        origin: withChanges(landed, state.origin),
+    }
+    return receive(next, draft, next.live, computedOf, now)
+}
+
+/** The server refused `written`, or each save on its way. The changes are still in the form. */
+export function noteFailed(
+    state: LiveDraft,
+    draft: FormValues,
+    written: FormValues | undefined,
+    computedOf: ComputedCells,
+    now: number
+): Merged {
+    // The server has no row of a failed insert, so no later change of such a row can be shown or taken back
+    const missing = new Set<string>()
+    const saves = state.saves.map(save => {
+        const changes = save.changes.filter(change => !missing.has(rowKeyOf(change)))
+        const isFailed = save.state === 'sent' && (!written || save.written === written)
+        if (!isFailed) return { ...save, changes }
+        for (const change of changes) if (change.kind === 'insert') missing.add(rowKeyOf(change))
+        return { ...save, changes, state: 'failed' as const, at: now }
+    })
+    return receive({ ...state, saves }, draft, state.live, computedOf, now)
+}
+
+/** What another person did to a field that the user changed too. */
+export interface FieldNotes {
+    /** A field with one value: the other value. */
+    theirs?: { value: unknown }
+    /** A field with rows: the other values, by the id of the row and the cell. The form can lack such a row: the user removed it. */
+    cells: Record<string, Record<string, unknown>>
+    /** The rows that another person removed. */
+    goneRows: string[]
+}
+
+function rowNotes(origin: TableRow[], base: TableRow[], computed: ReadonlySet<string>): FieldNotes {
+    const now = new Map(base.map(row => [row.id, row] as const))
+    const notes: FieldNotes = { cells: {}, goneRows: [] }
+    for (const row of origin) {
+        const theirs = now.get(row.id)
+        if (!theirs) {
+            notes.goneRows.push(row.id)
+            continue
+        }
+        const cells = changedCells(row, theirs, computed)
+        if (Object.keys(cells).length > 0) notes.cells[row.id] = cells
+    }
+    return notes
+}
+
+/**
+ * The notes of each field that has one. A value that a save on its way overwrites has none until the answer: the server
+ * can store another form of what the user typed, and that is not a change of another person.
+ */
+export function notesOf(
+    { base, origin, saves }: LiveDraft,
+    computedOf: ComputedCells
+): Record<string, FieldNotes> {
+    const sent = saves.filter(save => save.state === 'sent').flatMap(save => save.changes)
+    const out: Record<string, FieldNotes> = {}
+    for (const field of Object.keys(base)) {
+        if (sameValue(base[field], origin[field])) continue
+        const values = { [field]: origin[field] }
+        const mine = sent.filter(
+            c => c.field === field && (c.kind === 'value' || c.kind === 'cell')
+        )
+        const before = withChanges(mine, values)[field]
+        const now = withChanges(mine, { [field]: base[field] })[field]
+        if (sameValue(before, now)) continue
+        const [rows, theirs] = [rowsOf(before), rowsOf(now)]
+        if (!rows || !theirs) {
+            out[field] = { theirs: { value: now }, cells: {}, goneRows: [] }
+            continue
+        }
+        const notes = rowNotes(rows, theirs, computedOf(field))
+        if (notes.goneRows.length > 0 || Object.keys(notes.cells).length > 0) out[field] = notes
+    }
+    return out
+}

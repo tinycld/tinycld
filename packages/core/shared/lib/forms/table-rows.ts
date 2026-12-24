@@ -1,12 +1,14 @@
+import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import type { TableColumn } from './definition'
+import { changedCells } from './merge-rows'
 import type { TableRow } from './values'
 
 /**
  * How a host keeps a table built-in's rows (`storage: 'rows'`) in its own
  * collection. Core never writes those rows. The host reads its records into
  * table rows with `tableRowsOf`, hands them to `useFormEdit`, and writes the
- * plan `patch()` returns (or `planTableWrites([], rows, columns)` on create), mapping
- * each row back with `toRecord`. Positions are dense indexes, 0 first: a host
+ * plan `patch()` returns (or `planTableWrites([], rows, columns)` on create): a
+ * new row with `toRecord`, an update with `updatedFieldsOf`. Positions are dense indexes, 0 first: a host
  * that stores another numbering renumbers its rows before it relies on a plan.
  */
 export interface TableRowMapper<R extends { id: string }, W = Partial<R>> {
@@ -32,26 +34,36 @@ export interface TableRowWrite {
     position: number
 }
 
+/** A change of a stored row. Another person can write the other cells at the same time, so they are not in it. */
+export interface TableRowUpdate {
+    id: string
+    /** The cells that changed, and the computed cells that follow from them. Empty for a row that only moved. */
+    cells: Record<string, unknown>
+    /** The new position. Absent when the row stays at its position. */
+    position?: number
+    /** The row before the change, for `updatedFieldsOf`. */
+    before: TableRowWrite
+}
+
 export interface TableWritePlan {
     insert: TableRowWrite[]
-    update: TableRowWrite[]
+    update: TableRowUpdate[]
     remove: string[]
 }
 
-function sameCells(a: TableRow, b: TableRow, ignored: ReadonlySet<string>): boolean {
-    const keys = new Set([...Object.keys(a), ...Object.keys(b)])
-    for (const key of keys) {
-        if (ignored.has(key)) continue
-        if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) return false
-    }
-    return true
+const NO_CELLS: ReadonlySet<string> = new Set()
+
+/** The keys of the computed columns, which the engine fills. */
+export function computedCellsOf(columns: readonly TableColumn[] | undefined): ReadonlySet<string> {
+    if (!columns) return NO_CELLS
+    return new Set(columns.filter(c => c.kind === 'computed').map(c => c.key))
 }
 
 /**
  * What the host writes so its rows match `after`; a row's position is its index
- * there. Computed `columns` are left out of the comparison: the form fills them
+ * there. Computed `columns` alone never make an update: the form fills them
  * on every row, and a stored row may not hold them, so comparing them would
- * rewrite every row. A written row still carries its computed cells. `columns`
+ * rewrite every row. An updated row still carries its changed computed cells. `columns`
  * is required: a host that left it out would rewrite rows with stale computed cells.
  */
 export function planTableWrites(
@@ -59,18 +71,39 @@ export function planTableWrites(
     after: readonly TableRow[],
     columns: readonly TableColumn[]
 ): TableWritePlan {
-    const computed = new Set(columns.filter(c => c.kind === 'computed').map(c => c.key))
+    const computed = computedCellsOf(columns)
     const stored = new Map(before.map((row, position) => [row.id, { row, position }] as const))
     const plan: TableWritePlan = { insert: [], update: [], remove: [] }
     after.forEach((row, position) => {
         const old = stored.get(row.id)
-        if (!old) plan.insert.push({ row, position })
-        else if (old.position !== position || !sameCells(old.row, row, computed))
-            plan.update.push({ row, position })
+        if (!old) {
+            plan.insert.push({ row, position })
+            return
+        }
+        const hasEdit = Object.keys(changedCells(old.row, row, computed)).length > 0
+        const isMoved = old.position !== position
+        if (!hasEdit && !isMoved) return
+        const cells = hasEdit ? changedCells(old.row, row, NO_CELLS) : {}
+        plan.update.push({ id: row.id, cells, ...(isMoved ? { position } : {}), before: old })
     })
     const kept = new Set(after.map(row => row.id))
     plan.remove = before.filter(row => !kept.has(row.id)).map(row => row.id)
     return plan
+}
+
+/**
+ * The fields of the record that an update changes. Write only these: `toRecord` of the whole row would set back a cell
+ * that another person changed.
+ */
+export function updatedFieldsOf<R extends { id: string }, W extends object>(
+    mapper: TableRowMapper<R, W>,
+    { cells, position, before }: TableRowUpdate
+): Partial<W> {
+    const old = mapper.toRecord(before.row, before.position)
+    const next = mapper.toRecord({ ...before.row, ...cells }, position ?? before.position)
+    const out: Partial<W> = { ...next }
+    for (const field in next) if (sameValue(old[field], next[field])) delete out[field]
+    return out
 }
 
 /**

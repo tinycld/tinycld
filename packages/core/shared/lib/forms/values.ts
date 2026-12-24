@@ -389,8 +389,8 @@ export function computedKeysOf(def: FormDefinition, host: FormHostDef): string[]
     return def.fields.filter(f => resolveKind(host, f).kind === 'computed').map(f => f.key)
 }
 
-/** What a write sends: every table's rows completed (a cleared number is null), then the computed values. */
-export function prepareValues(
+/** The values with every table's rows completed: a cleared number is null. */
+export function completeTables(
     def: FormDefinition,
     host: FormHostDef,
     values: FormValues
@@ -402,5 +402,14 @@ export function prepareValues(
         if (columns && Array.isArray(rows))
             out[f.key] = completeTableRows(columns, rows as TableRow[])
     }
-    return applyComputed(def, host, out)
+    return out
+}
+
+/** What a write sends: every table's rows completed, then the computed values. */
+export function prepareValues(
+    def: FormDefinition,
+    host: FormHostDef,
+    values: FormValues
+): FormValues {
+    return applyComputed(def, host, completeTables(def, host, values))
 }

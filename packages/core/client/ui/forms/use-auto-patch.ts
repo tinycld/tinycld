@@ -2,7 +2,7 @@ import { log } from '@tinycld/core/client/lib/logger'
 import { useEffect, useRef } from 'react'
 import type { PatchResult, useFormEdit } from './use-form-edit'
 
-type Edit = Pick<ReturnType<typeof useFormEdit>, 'form' | 'patch' | 'markSaved'>
+type Edit = Pick<ReturnType<typeof useFormEdit>, 'form' | 'patch' | 'markSaved' | 'markFailed'>
 
 export const AUTO_PATCH_DELAY_MS = 400
 
@@ -10,8 +10,8 @@ export const AUTO_PATCH_DELAY_MS = 400
  * Saves an edit form as the user changes it: each change restarts a short
  * timer; when it fires, `patch()` collects the dirty keys, `save` writes them
  * and the keys are marked saved. A change that lands while a save is in
- * flight waits for it, so two writes never race. A `reset` (the live row
- * arriving) leaves nothing dirty, so it saves nothing.
+ * flight waits for it, so two writes never race. A change of another person that
+ * comes into the form saves nothing.
  *
  * `save` may throw: the error is logged, the keys stay dirty, and the next
  * change (or unmount) tries again. Pending changes are flushed on unmount.
@@ -41,14 +41,19 @@ export function useAutoPatch(
             const { edit: current, save: write } = latest.current
             if (!isDirty.current) return
             inFlight.current = (async () => {
+                let sent: PatchResult['written'] | undefined
                 try {
                     const result = await current.patch()
                     if (!result) return
                     const { written, ...split } = result
+                    // Another person can have made the same change, so there can be nothing left to write
+                    if (Object.keys(written).length === 0) return
+                    sent = written
                     await write(split)
                     current.markSaved(written)
                 } catch (err) {
                     log.error('forms.auto-patch', err)
+                    if (sent) current.markFailed(sent)
                 }
             })().finally(() => {
                 inFlight.current = null
@@ -70,14 +75,16 @@ export function useAutoPatch(
             formState: { values: true, isDirty: true },
             callback: state => {
                 isDirty.current = Boolean(state.isDirty)
-                if (isDirty.current) schedule()
+                // A change of the user has the name of its field. One of another person has none, and must not start
+                // a save: a save that the server refuses would start itself again for each change that comes in.
+                if (isDirty.current && state.name) schedule()
             },
         })
         return () => {
             unsubscribe()
-            if (!timer.current) return
-            clearTimeout(timer.current)
+            if (timer.current) clearTimeout(timer.current)
             timer.current = null
+            // Also with no timer: a refused save left its changes in the form
             void run()
         }
     }, [edit.form, delayMs])

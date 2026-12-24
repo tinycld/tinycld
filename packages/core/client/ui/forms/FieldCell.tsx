@@ -11,6 +11,8 @@ export interface FieldCellProps {
     description?: string
     required: boolean
     error?: string
+    /** What another person did to the field; under the input, also of a bare cell, which draws no error. */
+    note?: ReactNode
     width: FieldWidth
     /** The width below NARROW_BELOW; absent keeps the default mapping (see `effectiveWidth`). */
     narrowWidth?: FieldWidth
@@ -154,6 +156,7 @@ export function FieldCell({
     description,
     required,
     error,
+    note,
     width,
     narrowWidth,
     containerWidth,
@@ -183,6 +186,7 @@ export function FieldCell({
                 testID={cellTestID}
             >
                 {children}
+                {note}
             </View>
         )
     }
@@ -206,6 +210,7 @@ export function FieldCell({
             </View>
             {children}
             <CellDescription text={description} />
+            {note}
             <CellError message={error} testID={`${cellTestID}-error`} />
             <DropBar fieldKey={fieldKey} side={dropIndicator} isFullWidth={effective === 'full'} />
         </View>

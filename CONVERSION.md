@@ -1163,6 +1163,49 @@ hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
 
 **A form host MUST have this rule** for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. With no rule, each client can set the total, and nothing tells you. Core cannot see the rule until G84 closes, so write a test for each such column: a client write with a value that is not the default gets `rule_denied`. `formHostHooks` does keep a computed key of the JSON column, which a field rule cannot name, so in the work of a user a job or an `after` hook writes that key, or a `before` hook that is registered after `formHostHooks`: it changes `record`, and nothing checks the value (G86).
 
+## Edit form of a form host
+
+`useFormEdit` holds the form over a live record. It merges the changes of other people: rows by their id and by cell, any other value as one value. The user keeps each own change, and a message under the field names the other value. Test: `packages/core/client/ui/forms/use-form-edit-live.test.ts`.
+
+`tables` holds the rows from your live query, through `tableRowsOf(lines, lineMapper)`. Leave a table out until its rows have loaded.
+
+```tsx
+const edit = useFormEdit(host, order, context, {}, isReady ? { lines: tableRowsOf(lines, lineMapper) } : {})
+const save = useMutation({
+    mutationFn: (result: PatchResult) =>
+        atomic(() => {
+            const { columns, fields, tableWrites } = result
+            const custom = Object.keys(fields).length > 0 ? { fields } : {}
+            const changes = { ...columns, ...custom }
+            if (Object.keys(changes).length > 0)
+                orders.update(order.id, draft => {
+                    Object.assign(draft, changes)
+                })
+            const plan = tableWrites.lines
+            if (!plan) return
+            for (const { row, position } of plan.insert)
+                orderLines.insert({ id: row.id, parent: order.id, ...lineMapper.toRecord(row, position) })
+            for (const update of plan.update)
+                orderLines.update(update.id, draft => {
+                    Object.assign(draft, updatedFieldsOf(lineMapper, update))
+                })
+            for (const id of plan.remove) orderLines.delete(id)
+        }),
+    onSuccess: (_saved, result) => edit.markSaved(result.written),
+    onError: edit.onError,
+})
+const onSave = async () => {
+    const result = await edit.patch()
+    if (result) save.mutate(result)
+}
+```
+
+- **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written)`. `useAutoPatch` does this for you. Until the answer, the form does not insert a sent row again.
+- Give back the same `written` object. It names the save.
+- Write an update with `updatedFieldsOf`, never with `toRecord` of the whole row: that sets back what another person wrote in the other cells.
+- Positions are dense, 0 first.
+- The JSON column is written whole. Two people who save different custom fields at the same moment still overwrite each other.
+
 ## Package access
 
 An owner or an admin sets the level of a user in a package: `full`, `readonly` or `none`. An owner and an admin always have `full`. A member has `full`, and a row of `core/org_pkg_access` can lower it. A guest has `none`, and a row can raise it. Test: `packages/core/server/org-pkgaccess.test.ts`.
