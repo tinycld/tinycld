@@ -63,7 +63,15 @@ const WORDS = [
     '[l](/x)',
     '!',
 ]
-const CODES = ['1. x', '- y\n\n# z', '\tgo\n\t\tx\ty', '```\nin\n```', '  a\n\n\n b', '* * *', '**b**']
+const CODES = [
+    '1. x',
+    '- y\n\n# z',
+    '\tgo\n\t\tx\ty',
+    '```\nin\n```',
+    '  a\n\n\n b',
+    '* * *',
+    '**b**',
+]
 const MARKS = ['bold', 'italic', 'strike', 'code', 'link']
 
 const isEmphasized = (node?: JSONContent) =>
@@ -198,7 +206,8 @@ describe('a random document', () => {
             const page = document.createElement('div')
             page.innerHTML = reader.render(markdown)
             const place = `seed ${seed}:\n${markdown}`
-            const count = (type: string) => JSON.stringify(json).split(`{"type":"${type}"`).length - 1
+            const count = (type: string) =>
+                JSON.stringify(json).split(`{"type":"${type}"`).length - 1
             expect(page.querySelectorAll('hr').length, place).toBe(count('horizontalRule'))
             expect(page.querySelectorAll('li').length, place).toBe(
                 count('listItem') + count('taskItem')
