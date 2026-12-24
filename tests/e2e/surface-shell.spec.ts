@@ -82,8 +82,7 @@ test('the shell gives the messages of the document to the app', async ({ browser
         css: 'a { display: block; height: 40px } .tall { height: 700px } p { margin: 0 } #end { height: 20px }',
         origin: ORIGIN,
     })
-    await view.setContent(surfaceShell({ page, key, origin: ORIGIN, title: 'Report "1" <b>' }))
-    await expect(view.locator('iframe')).toHaveAttribute('title', 'Report "1" <b>')
+    await view.setContent(surfaceShell({ page, key, origin: ORIGIN }))
     const messages = () => messagesOf(told, key)
     const source = 'tinycld-html-surface'
     await expect.poll(messages).toContainEqual({ source, key, type: 'images-blocked' })
@@ -276,7 +275,7 @@ for (const [name, html] of ESCAPES) {
         }))
         expect(found).toEqual({
             parts: ['IFRAME'],
-            names: ['title', 'sandbox', 'srcdoc'],
+            names: ['sandbox', 'srcdoc'],
             // The parser puts another character in the place of a NUL
             srcdoc: page.replaceAll('\0', '\ufffd'),
             isHostile: false,

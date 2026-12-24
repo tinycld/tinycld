@@ -574,11 +574,11 @@ The screens of the help did not run on iOS. The e2e spec `tests/e2e/help.spec.ts
 
 **Not done on a device.** `HtmlSurface` shows a document that the server makes from the file of a user. On Android, `DocumentView` puts it in a sandboxed frame in the page of the web view (`surface-shell.ts`), and the policy of that page lets the frame load no address. The spec `tests/e2e/surface-shell.spec.ts` proves this in Chromium 156. Until these steps pass, `isDocumentHeldBack` holds each document back on Android.
 
-**Prepare the run, on the Android emulator:**
+**Prepare the run, on the Android emulator, with the debug binary.** A release binary can refuse `http`, and then the control of step 6 has no request.
 
 1. For the run only: let `isDocumentHeldBack` in `document-hold.ts` return `false`.
 2. For the run only: make a page with a `ScrollView`. In it, put 20 lines of text, an `HtmlSurface` with `ariaLabel="Report"`, and 20 more lines.
-3. Start `python3 -m http.server 9999` in an empty directory, and run `adb reverse tcp:9999 tcp:9999`. Each load of the web view gives a line in its log. Give each link its own path, such as `http://127.0.0.1:9999/link-1`.
+3. Start a small server on port 9999 that writes the path and the `User-Agent` of each request in a log, and run `adb reverse tcp:9999 tcp:9999`. The `User-Agent` of the web view has `; wv`, and that of the browser does not. Give each link its own path, such as `http://127.0.0.1:9999/link-1`.
 4. The document has these links, each as a block 40 points high:
    - `<a href="…">` with no `target`, and one with `target="_self"`. Then one with `target="_top"`, and one with `target="_blank"`.
    - An `<a>` around a `<rect>` in an `<svg>`, with `href`, and one with `xlink:href`.
@@ -586,6 +586,8 @@ The screens of the help did not run on iOS. The e2e spec `tests/e2e/help.spec.ts
    - An `<svg>` with a `<use>` of an `<a>`.
    - An `<a>` in an `<mtext>` in a `<math>`.
    - A `<form action="…">` with a button.
+   - An `<a>` with an `intent:` address, and one with the scheme of another app, such as `tel:`.
+   - An `<a download>`. The download listener of the library does not ask the app.
 5. Add a button to the page that makes the app busy: `setInterval(() => { const end = Date.now() + 2000; while (Date.now() < end) {} }, 2010)`. A second button stops it.
 6. Write the version of the web view here: `adb shell dumpsys webviewupdate`.
 
@@ -593,16 +595,17 @@ The screens of the help did not run on iOS. The e2e spec `tests/e2e/help.spec.ts
 |---|---|---|
 | 1. Open the page | The document shows. If it is empty, look first if the library asked about `about:srcdoc` in `onShouldStartLoadWithRequest` | not done |
 | 2. The height | The document has its full height with no scroll bar, and the lines of the page come directly after it. If the height stays at 120 points, look at the `url` of the messages: it must be `null` or `about:blank` | not done |
-| 3. Press each link with the app free | A link with `http` opens the browser one time, and the document stays. The log has only the requests of the browser. The form does nothing | not done |
-| 4. Make the app busy. Press each link, with 3 s between two presses | The document stays. **The log has no request before the browser opens.** The browser can open late, when the app answers | not done |
-| 5. The same with no script: change the address of `html-surface.js` in `surface-document.ts` to a wrong one, for the run only | The log has no request, and no browser opens. An empty place or an error of the web view in place of the document is permitted: the policy stopped the load | not done |
-| 6. The control for steps 4 and 5: with the wrong address of step 5, give `page` to the web view on Android too, and not `surfaceShell(…)`. Make the app busy, and press the link with `target="_self"` | The log **has** a request. If it has none, the app was not busy or the press did not arrive, and steps 4 and 5 prove nothing | not done |
+| 3. Press each link with the app free | A link with `http` opens the browser one time, and the document stays. The log has no line with `; wv`. The form does nothing, and nothing is downloaded | not done |
+| 4. Make the app busy. Press each link, with 3 s between two presses | The document stays. **The log has no line with `; wv`.** The browser can open late, when the app answers. Nothing is downloaded | not done |
+| 5. The same with no script: change the address of `html-surface.js` in `surface-document.ts` to a wrong one, for the run only. **Open the page again before each press:** the first press can put an error page in place of the document | The log has no request. No browser and no other app opens, also for `intent:`, and nothing is downloaded. An empty place or an error of the web view in place of the document is permitted: the policy stopped the load | not done |
+| 6. The control for steps 4 and 5: with the wrong address of step 5, give `page` to the web view on Android too, and not `surfaceShell(…)`. Make the app busy, and press the link with `target="_self"` | The log **has** a line with `; wv`. If it has none, the app was not busy or the press did not arrive, and steps 4 and 5 prove nothing | not done |
 | 7. With a mouse, press a link with the middle button. With a keyboard, press ⌃ and Enter on a link. Do it with step 5 too | The log has no request of the web view | not done |
 | 8. A document that is cut: `.a { height: 300vh }`, with a text at its end | It scrolls to its end in its frame, and then the page scrolls. Compare with the page as in step 6: did the frame change it? | not done |
 | 9. Two fingers make the document larger | The same as with the page as in step 6 | not done |
 | 10. End the process of the web view: `adb root`, then `adb shell ps -A \| grep sandboxed_process`, then `adb shell kill -9 <pid>` | The document comes again. After the third time, the sentence "The document could not be shown." is in its place, and the app stays | not done |
 | 11. An image of the server, and one of `http://127.0.0.1:9999` | The first one shows. For the second one, the sentence "Some images are not shown." shows, and the log has no request | not done |
 | 12. TalkBack | It says "Report" one time for the document, and it reads the text and each link | not done |
+| 13. A document of some MB | It shows, and it scrolls to its end | not done |
 
 After the run, undo the changes for the run. When each step has its correct result, one commit of its own takes the switch out: see the row **BLOCKS** in "Open items" of `CONVERSION.md`.
 

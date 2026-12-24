@@ -30,13 +30,13 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
 /** It has an export only for its test on Android, where `HtmlSurface` does not draw it yet. */
 export function DocumentView(props: HtmlSurfaceProps) {
     const { page, key, origin, height, isCut, isMissingImages, onMessage } = useHtmlSurface(props)
-    const title = props.ariaLabel
+    // Of the document only, and not of its name: a new source loads the document again
     const source = useMemo(
         () => ({
             // On iOS, no load starts before the app answers, so the document needs no frame there
-            html: Platform.OS === 'android' ? surfaceShell({ page, key, origin, title }) : page,
+            html: Platform.OS === 'android' ? surfaceShell({ page, key, origin }) : page,
         }),
-        [page, key, origin, title]
+        [page, key, origin]
     )
     // The system ends the process of a view to get memory back. The view is then empty, and only a new one shows a page.
     // A document can also be the cause itself, and then each new view would end too.
@@ -49,7 +49,7 @@ export function DocumentView(props: HtmlSurfaceProps) {
             <SurfaceNotice isVisible={isMissingImages} text={IMAGES_MISSING} />
             <WebView<object>
                 key={lost}
-                accessibilityLabel={props.ariaLabel}
+                accessibilityLabel={props.ariaLabel ?? 'Document'}
                 source={source}
                 onMessage={({ nativeEvent: { url, data } }) => {
                     if (isPageAddress(url)) onMessage(parsed(data))

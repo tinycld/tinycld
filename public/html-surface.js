@@ -8,7 +8,7 @@
 //
 // With no answer for this file, a document on web has no guard of its links. That is accepted: a document cannot cause it,
 // the policy of the app permits no page of another site in a frame, and the pages of the app refuse to be in one. On
-// Android, the policy of the page around it (`surface-shell.ts`) permits no address at all.
+// Android, the policy of the page around it (`surface-shell.ts`) permits no address in a frame.
 ;(() => {
     const method = (type, name) => Function.prototype.call.bind(type.prototype[name])
     const getter = (type, name) =>

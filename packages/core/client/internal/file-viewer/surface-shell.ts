@@ -6,8 +6,6 @@ interface SurfaceShell {
     page: string
     key: string
     origin: string
-    /** The name of the document for a screen reader. */
-    title?: string
 }
 
 /** The same place as the full view. The document scrolls in the frame, so the shell itself never scrolls. */
@@ -26,8 +24,11 @@ const RELAY = `addEventListener('message', ({ source, data }) => {
  * cannot load an address, also when its own script did not come.
  *
  * A `srcdoc` frame also gets the policy of its parent. So this one permits what the document needs, and nothing more.
+ *
+ * The frame has no `title`: the web view has the name of the document, and a name here would load the document again when it
+ * changes.
  */
-export function surfaceShell({ page, key, origin, title = 'Document' }: SurfaceShell): string {
+export function surfaceShell({ page, key, origin }: SurfaceShell): string {
     const nonce = newNonce()
     const policy = [...policyParts(origin, [key, nonce]), "frame-src 'none'"].join('; ')
     return [
@@ -37,6 +38,6 @@ export function surfaceShell({ page, key, origin, title = 'Document' }: SurfaceS
         `<style>${CSS}</style>`,
         // Before the frame, so that no message is lost
         `<script nonce="${nonce}">${RELAY}</script>`,
-        `</head><body><iframe title="${escapeHtml(title)}" sandbox="allow-scripts" srcdoc="${escapeHtml(page)}"></iframe></body></html>`,
+        `</head><body><iframe sandbox="allow-scripts" srcdoc="${escapeHtml(page)}"></iframe></body></html>`,
     ].join('\n')
 }
