@@ -6,11 +6,17 @@ import { login, openUserMenu, PHONE } from './helpers'
 const WIDE = { width: 1280, height: 720 }
 const SETTINGS_FILE = /\/assets\/route-a-settings-(?!package)[^/]+\.js$/
 
-/** Holds the file of the settings page, where the start page sends a user of an app with no package. */
-async function holdSettings(page: Page) {
+/**
+ * Holds the file of the settings page, where the start page sends a user of an app with no package. The first
+ * `failures` requests for it fail at once.
+ */
+async function holdSettings(page: Page, failures: number) {
     const { promise: isReleased, resolve: release } = Promise.withResolvers<void>()
     const { promise: isAsked, resolve: ask } = Promise.withResolvers<void>()
+    let requests = 0
     await page.route(SETTINGS_FILE, async route => {
+        requests += 1
+        if (requests <= failures) return route.abort()
         ask()
         await isReleased
         await route.continue()
@@ -19,8 +25,8 @@ async function holdSettings(page: Page) {
 }
 
 /** Signs in, and gives the app at its start page, which waits for the file of the settings. */
-async function loginAtStart(page: Page) {
-    const held = await holdSettings(page)
+async function loginAtStart(page: Page, { failures = 0 } = {}) {
+    const held = await holdSettings(page, failures)
     await login(page)
     await held.isAsked
     await expect(page).toHaveURL(/\/$/)
@@ -103,5 +109,24 @@ test.describe('on a phone', () => {
         await expectFileOfSettings(page, release)
         await expect(page).toHaveURL(/\/a\/connect$/)
         await expect(back).toBeVisible()
+    })
+
+    test('the page that the user chose keeps its text when the file loads again after a failure', async ({
+        page,
+    }) => {
+        const { release } = await loginAtStart(page, { failures: 1 })
+        await openUserMenu(page)
+        await page.getByTestId('drawer-add-server').click()
+        const address = page.getByTestId('server-address')
+        await address.fill('cloud.example.com')
+        await expectFileOfSettings(page, release)
+        await expect(page).toHaveURL(/\/a\/connect$/)
+        await expect(address).toHaveValue('cloud.example.com')
+    })
+
+    test('the app opens when the file fails one time', async ({ page }) => {
+        const { release } = await loginAtStart(page, { failures: 1 })
+        release()
+        await expect(settings(page)).toBeVisible()
     })
 })

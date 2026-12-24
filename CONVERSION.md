@@ -295,7 +295,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 | `useRouter()`, `router` of `expo-router` | `router` of `one`: `push`, `replace`, `navigate`, `back` |
 | `usePathname`, `useSegments`, `useGlobalSearchParams` | `useUrl()` of `@tinycld/core/client/lib/use-url`. Lint refuses the hooks of `one` |
 | `useLocalSearchParams` for the parameters of its own route | `useParams` of `one` |
-| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. Do not use `router.replace` in an effect: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way |
+| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit, and loads a file that did not come again. Do not use `router.replace` in an effect: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed |
 | `<Link asChild>` around a `Pressable` | `PressableLink` of `@tinycld/core/client/components/PressableLink`. With `<Link asChild>`, the browser loads the whole app again |
 | `<Link>` with text | `Link` of `one` |
 | `orgHref('<package>')`, `/a/<package>` as text | `packageHref('<package>')` |

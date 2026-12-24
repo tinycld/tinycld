@@ -13,5 +13,8 @@ export function forgetLandingStep(from: string): void {
     steps.delete(from)
 }
 
+/** True when the app already sent the user on in this visit of the landing page. */
+export const hasLandingStep = (from: string): boolean => steps.has(from)
+
 /** True when the app, and not the user, went from `from` to `to`. */
 export const isLandingStep = (from: string, to: string): boolean => steps.get(from) === to
