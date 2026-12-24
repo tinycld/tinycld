@@ -4,9 +4,9 @@ import {
 } from '@tinycld/core/client/internal/components/workspace/DrawerRow'
 import { canSwitchInPlace } from '@tinycld/core/client/internal/lib/server-handoff'
 import { useSavedServers } from '@tinycld/core/client/internal/lib/use-saved-servers'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { CONNECT_HREF } from '@tinycld/core/client/lib/org-routes'
 import { Plus, Server } from 'lucide-react-native'
-import { router } from 'one'
 import { Text } from 'react-native'
 
 interface ServersDrawerSectionProps {
@@ -50,7 +50,7 @@ export function ServersDrawerSection({ onNavigate }: ServersDrawerSectionProps) 
                 testID="drawer-add-server"
                 label="Add server"
                 Icon={Plus}
-                onPress={() => onNavigate(() => router.push(CONNECT_HREF))}
+                onPress={() => onNavigate(() => openPage(CONNECT_HREF))}
             />
         </>
     )

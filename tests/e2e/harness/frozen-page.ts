@@ -277,25 +277,39 @@ async function openPage(
     const session = await context.newCDPSession(page)
     let isDebuggerOn = false
     let hasDialog = false
-    let hasCommits = false
     let pauses = 0
     let pausing: PromiseWithResolvers<void> | undefined
     let pausedByOther: NodeJS.Timeout | undefined
     let asked: PromiseWithResolvers<string> | undefined
     let mainFrame: string | undefined
-    const navigating = new Set<string>()
+    // The document that each frame waits for. A frame has one navigation at a time, so a new one takes the place.
+    const navigating = new Map<string, string>()
+    const commit = ({ id, loaderId }: { id: string; loaderId: string }) => {
+        if (navigating.get(id) === loaderId) navigating.delete(id)
+    }
 
-    session.on('Page.frameStartedNavigating', ({ frameId }) => navigating.add(frameId))
-    session.on('Page.frameNavigated', ({ frame }) => {
-        hasCommits = true
-        navigating.delete(frame.id)
+    session.on('Page.frameStartedNavigating', ({ frameId, loaderId, navigationType }) => {
+        // A step in the history of one document waits for no server, and it gives no commit
+        if (/samedocument$/i.test(navigationType)) navigating.delete(frameId)
+        else navigating.set(frameId, loaderId)
     })
-    // A download and an empty answer end a navigation with no new document
+    session.on('Page.frameNavigated', ({ frame }) => commit(frame))
+    // A download, an empty answer and a stop end a navigation with no new document. Measured: it does not come for the old
+    // document while a navigation waits.
     session.on('Page.frameStoppedLoading', ({ frameId }) => navigating.delete(frameId))
-    // In the first load of a page, the commit can come before the answer to `Page.enable`. The session then gets no event
-    // of it, but Playwright does. Playwright also tells of a change of only the address, so this is not for later loads.
+    // The first commit can come before the answer to `Page.enable`, and the session then gets no event of it. The answer
+    // to `Page.getFrameTree` names that document, but a freeze in its first script can keep the answer back. Playwright
+    // sees the commit. It also tells of a change of only the address, which needs no answer from the server.
+    let hasFirstAnswer = false
+    page.on('response', response => {
+        const request = response.request()
+        const isRedirect = response.status() >= 300 && response.status() < 400
+        if (isRedirect || !request.isNavigationRequest()) return
+        if (request.frame() === page.mainFrame()) hasFirstAnswer = true
+    })
     page.on('framenavigated', frame => {
-        if (!hasCommits && frame === page.mainFrame()) navigating.clear()
+        const isFirst = mainFrame === undefined && hasFirstAnswer
+        if (isFirst && frame === page.mainFrame()) navigating.clear()
     })
     session.on('Page.javascriptDialogOpening', () => {
         hasDialog = true
@@ -335,6 +349,7 @@ async function openPage(
     session.send('Page.getFrameTree').then(
         ({ frameTree }) => {
             mainFrame = frameTree.frame.id
+            commit(frameTree.frame)
         },
         () => undefined
     )
