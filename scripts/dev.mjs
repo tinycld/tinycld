@@ -74,6 +74,7 @@ function stopWithThisProcess(server) {
     })
     guard.unref()
     guard.stdin.unref()
+    return guard
 }
 
 function spawnDev(options) {
@@ -89,7 +90,7 @@ function spawnDev(options) {
 export function main(appDir = APP_DIR, { problemOf, spawnServer = spawnDev } = {}) {
     const server = startServer(appDir, { problemOf, spawnServer })
     const pidFile = join(appDir, DEV_PID_FILE)
-    if (server.pid !== undefined) stopWithThisProcess(server)
+    const guard = server.pid === undefined ? undefined : stopWithThisProcess(server)
     // The server sees each change from its start, so a page that is written during its first build is not lost
     const pages = watchEditorPages(appDir)
 
@@ -110,6 +111,8 @@ export function main(appDir = APP_DIR, { problemOf, spawnServer = spawnDev } = {
         pages.stop()
     })
     server.on('exit', code => {
+        // The process id of the server is free now, and another process can get it
+        guard?.kill('SIGKILL')
         rmSync(pidFile, { force: true })
         process.exitCode = exitCodeOf(code, { wasStopped })
         pages.stop()
