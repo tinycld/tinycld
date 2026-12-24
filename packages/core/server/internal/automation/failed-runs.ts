@@ -27,8 +27,9 @@ async function tellRuleIsOff(tx: Tx, rule: Rule, { log, notify }: FailureServer)
     const request = {
         type: 'automation_disabled',
         title: 'A rule was turned off',
-        body: `“${fitText(rule.name, NAME)}” failed ${FAILED_RUNS_LIMIT} times in a row and is now off. To turn it on again, go to Settings, Automation.`,
-        // Owed by Task 13: `path`, the page of the rules
+        body: `“${fitText(rule.name, NAME)}” failed ${FAILED_RUNS_LIMIT} times in a row and is now off. To turn it on again, go to Settings, Rules.`,
+        // The page opens the rule
+        path: `/a/settings/rules?rule=${rule.id}`,
     }
     // With the version, a rule that goes off again later tells again
     const options = { key: `automation_disabled:${rule.id}:${rule._version}` }

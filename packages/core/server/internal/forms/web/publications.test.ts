@@ -38,8 +38,9 @@ provideFormHost({
 
 rpc.define('core.probeLive', async ({ token }, ctx) => livePublication(ctx.admin.db, token))
 
-rpc.define('core.probeCreate', async ({ id, form, token }, ctx) => {
-    await ctx.admin.db.create('core/form_publications', { id, form, token })
+rpc.define('core.probeCreate', async ({ id, form, token, asUser }, ctx) => {
+    const db = asUser ? ctx.db : ctx.admin.db
+    await db.create('core/form_publications', { id, form, token })
 })
 
 rpc.define('core.probeSubmission',async ({ form, publication }, ctx) => {
@@ -168,16 +169,19 @@ describe('the token and the defaults', () => {
         expect(await read(made.id as string)).toMatchObject({ token: made.token })
     })
 
-    // The types of Ferrobase say that `user` is null for a write with full authority, but the server gives the caller of
-    // the function there. The hook trusts a write with no user, so this test shows a change at a raise of the pin.
-    test('a function of a user cannot choose a token with full authority', async () => {
-        const id = newId()
+    // The hook has the caller of the function as its user for both writes, so only the authority tells them apart
+    test('a function of a user chooses a token only with full authority', async () => {
         const chosen = 'b'.repeat(32)
-        const form = await createForm()
-        await admin.connection.call('core.probeCreate', { id, form, token: chosen })
-        const made = await read(id)
-        expect(made.token).toMatch(TOKEN)
-        expect(made.token).not.toBe(chosen)
+        const make = async (asUser: boolean) => {
+            const id = newId()
+            const form = await createForm()
+            await admin.connection.call('core.probeCreate', { id, form, token: chosen, asUser })
+            return (await read(id)).token
+        }
+        expect(await make(false)).toBe(chosen)
+        const made = await make(true)
+        expect(made).toMatch(TOKEN)
+        expect(made).not.toBe(chosen)
     })
 
     test('an empty token makes a new one, and another change keeps it', async () => {

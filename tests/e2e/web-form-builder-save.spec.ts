@@ -73,6 +73,29 @@ test('shows a refused save on its field, with no message outside the form', asyn
     await expect(notices(page)).toHaveCount(0)
 })
 
+test('shows a refused save in the card of its rule', async ({ page }) => {
+    const { writes } = await dirtyForm(page)
+    await page.getByTestId('form-tab-rules').click()
+    await page.getByTestId('form-rule-add').click()
+    await page.getByTestId('form-cond-add-0').click()
+    await page.getByRole('textbox', { name: 'Condition value' }).fill('a')
+    await page.getByTestId('form-action-add-0').click()
+    await page.getByTestId('form-save').click()
+    await writes.refuse({ code: 'rejected', field: 'definition.rules.0.actions.0.field' })
+    await expect(page.getByTestId('form-rule-error-0')).toHaveText('text of the server')
+    await expect(page.getByTestId('form-errors')).toContainText('text of the server')
+
+    // A later refusal, at another part of the same rule
+    await page.getByTestId('form-save').click()
+    await writes.refuse({
+        code: 'rejected',
+        field: 'definition.rules.0.match',
+        message: 'another text',
+    })
+    await expect(page.getByTestId('form-rule-error-0')).toHaveText('another text')
+    await expect(page.getByTestId('form-errors')).toContainText('another text')
+})
+
 test('keeps the edits that are made while a save runs', async ({ page }) => {
     const { writes, name } = await dirtyForm(page)
     const save = page.getByTestId('form-save')
@@ -94,6 +117,8 @@ test('keeps the edits that are made while a save runs', async ({ page }) => {
     // The next save sends it
     await save.click()
     await writes.accept()
+    // "Saving…" is disabled too, and the guard still holds the edit then
+    await expect(save).toContainText('Save')
     await expect(save).toBeDisabled()
     await page.getByTestId('form-back').click()
     await page.locator('[data-testid^="forms-open-"]').filter({ hasText: name }).click()
@@ -118,6 +143,7 @@ test('is clean after a save during which nothing changes', async ({ page }) => {
     const { writes } = await dirtyForm(page)
     await page.getByTestId('form-save').click()
     await writes.accept()
+    await expect(page.getByTestId('form-save')).toContainText('Save')
     await expect(page.getByTestId('form-save')).toBeDisabled()
     await expect(page.getByTestId('form-changed-elsewhere')).toHaveCount(0)
     await page.getByTestId('form-back').click()

@@ -1,2 +1,1 @@
 # Lane 1d
-@tinycld/core/components/rules/RulesPanel

@@ -1,7 +1,7 @@
 // The `test` of each spec: it gives each worker a Ferrobase test server of its own, so a spec cannot change the
 // data of a spec in another worker. Specs in one worker share the database of its server.
 import { type SeedStart, startServer, type TestServer } from '@ferrobase/client/testing'
-import { test as base } from '@playwright/test'
+import { type BrowserContext, test as base } from '@playwright/test'
 import { type NewMember, type NewMemberRole, newMemberOf } from './accounts'
 import { attachFrozenPages, watchFrozenPages } from './frozen-page'
 
@@ -26,9 +26,16 @@ interface WorkerFixtures {
     seedClock: SeedStart
 }
 
-// `app` and `prebuilt` are relative: the command runs Playwright in the root of the app
+// `app` and `prebuilt` are relative: the command runs Playwright in the root of the app. `trustProxy` is for `fetchFrom` in
+// `accounts.ts`: a page sends no `X-Forwarded-For`, so it keeps its address
 const start = (env: string) =>
-    startServer({ app: '.', prebuilt: '../build', env, binary: process.env.FERROBASE_BIN })
+    startServer({
+        app: '.',
+        prebuilt: '../build',
+        env,
+        binary: process.env.FERROBASE_BIN,
+        trustProxy: true,
+    })
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({
     seedEnv: ['test', { option: true, scope: 'worker' }],
@@ -50,10 +57,18 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     baseURL: async ({ server }, use) => {
         await use(server.url)
     },
-    context: async ({ context }, use, testInfo) => {
-        const frozenPages = watchFrozenPages(context)
+    context: async ({ browser, context }, use, testInfo) => {
+        const watches = [watchFrozenPages(context)]
+        // A second person of the test has a context of their own
+        const watch = (other: BrowserContext) => {
+            watches.push(watchFrozenPages(other))
+        }
+        browser.on('context', watch)
         await use(context)
-        await attachFrozenPages(testInfo, frozenPages)
+        browser.off('context', watch)
+        await attachFrozenPages(testInfo, async () =>
+            (await Promise.all(watches.map(frozenPages => frozenPages()))).flat()
+        )
     },
     newMember: async ({ server }, use) => {
         await use(role => newMemberOf(server, role))

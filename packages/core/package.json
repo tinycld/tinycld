@@ -3,5 +3,23 @@
     "version": "1.0.0",
     "private": true,
     "license": "AGPL-3.0-only",
-    "type": "module"
+    "type": "module",
+    "exports": {
+        "./client/*": "./client/*",
+        "./client/internal/*": {
+            "types": "./client/internal/*"
+        },
+        "./server/*": "./server/*",
+        "./server/internal/*": {
+            "types": "./server/internal/*"
+        },
+        "./shared/*": "./shared/*",
+        "./shared/internal/*": {
+            "types": "./shared/internal/*"
+        },
+        "./schema": "./schema.ts",
+        "./e2e-helpers": "./e2e-helpers.ts",
+        "./playwright-config": "./playwright-config.ts",
+        "./vitest-config": "./vitest-config.ts"
+    }
 }

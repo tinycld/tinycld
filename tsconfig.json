@@ -19,5 +19,7 @@
         "types": ["react", "vite/client"],
         "lib": ["dom", "esnext"]
     },
-    "exclude": ["node_modules", "legacy", "cli"]
+    // The shell and core. Each feature has its own project, which knows the entries of its peers
+    "include": ["*.ts", "app", "config", "lib", "migrations", "packages/core", "tests"],
+    "exclude": ["node_modules"]
 }

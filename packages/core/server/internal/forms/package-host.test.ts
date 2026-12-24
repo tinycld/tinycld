@@ -20,8 +20,8 @@ import type { TestServer } from '@tinycld/core/server/internal/test-server'
 import { CUSTOM_KINDS } from '@tinycld/core/shared/lib/forms/definition'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
-// A host of a package, with built-in fields. A package cannot import a file of core before G25 closes, so the server
-// code of core in the copy of the app provides the host. The function writes what no hook lets a client write: the
+// A host of a package, with built-in fields. The server code of core in the copy of the app provides the host, as a
+// package does with the same import. The function writes what no hook lets a client write: the
 // states that an update of a package leaves.
 const PROBE = `
 import { rpc } from 'ferrobase:server'

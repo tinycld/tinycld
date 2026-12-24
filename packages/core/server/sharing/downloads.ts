@@ -7,8 +7,8 @@ const MINUTE = 60 * 1000
 /**
  * Rules for `allowRequest`. The key of `link` and `attachment` is the token of the link, from the checked link: a wrong
  * token must not get an entry in `kv`. Never use the token of a session as the key: a visitor can open many sessions, and
- * each one would have its own count. So all visitors of a link share these counts, until a route knows the address of
- * the client (G19). The key of `code` is the email.
+ * each one would have its own count. So all visitors of a link share these counts. A route knows the network of the client
+ * (`ctx.client.network`), and lane 1f adds a limit for each one. The key of `code` is the email.
  */
 export const SHARE_LIMITS = {
     link: { name: 'share-link', limit: 60, windowMs: MINUTE },

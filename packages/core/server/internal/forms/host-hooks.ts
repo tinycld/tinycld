@@ -1,6 +1,6 @@
 // The hooks of the collection of a form host. A package binds them, because core cannot hook a collection of a package
 // that is not its peer. So this file takes `reject` and `log` from the package, and works with the `db` of its hook.
-import type { log as serverLog, reject as serverReject, Tx } from 'ferrobase:server'
+import type { HookAuthority, log as serverLog, reject as serverReject, Tx } from 'ferrobase:server'
 import {
     type Checked,
     checkHostRecord,
@@ -18,8 +18,8 @@ export interface HostHookDeps {
 
 interface HookContext {
     record: Row
-    /** The person who caused the write. Null for a write that no person caused, such as one of a job or a seed. */
-    user: { readonly id: string } | null
+    /** `user` when the rules of a user ran for the write, as for each write of a client. `full` when no rule ran. */
+    authority: HookAuthority
     db: Tx
 }
 
@@ -42,10 +42,10 @@ async function definitionOf(db: Tx, host: FormHostDef, id: unknown) {
  * A computed built-in column over rows, or one that reads such a column, has no guard here: the collection of the host
  * must have `fieldRules: { <column>: { write: () => or() } }`, or a client can set it.
  *
- * A write with a `user` is checked as a write of a client, so it cannot set a value of the server in the JSON column or
- * the text of an editor room. Server code that writes for a user has that `user` too, also through `ctx.admin.db` and
- * in a hook of the user's write. So a package writes such a value from a job or from an `after` hook, which have no
- * `user`, or changes `record` in a `before` hook that it registers after these, which nothing checks (G86).
+ * A write with the rights of a user cannot set a value of the server in the JSON column or the text of an editor room:
+ * one of a client, and also one of `ctx.db` and `db.as(user)`. A write with full authority can, as for a field rule:
+ * one of `ctx.admin.db`, and of the `db` of a hook or a job. So can a `before` hook that the package registers after
+ * these: it changes `record`, and nothing checks the value.
  */
 export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef): HostHooks {
     const { formColumn } = host
@@ -105,18 +105,19 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
         }
     }
 
-    async function check({ record, user, db }: HookContext, old: Row | null) {
+    async function check({ record, authority, db }: HookContext, old: Row | null) {
         record[formColumn] ||= await ensureDefaultForm(db, host)
         const definition = await formOf(db, record)
+        const isTrusted = authority === 'full'
         const oldForm =
-            user === null || old === null ? null : await oldFormOf(db, record, old, definition)
+            isTrusted || old === null ? null : await oldFormOf(db, record, old, definition)
         const checked = await checkHostRecord({
             host,
             definition,
             siblings: () => siblings(db),
             record,
             old,
-            client: user === null ? null : { oldForm },
+            client: isTrusted ? null : { oldForm },
         })
         if (checked.isUnreadable) throw unreadable()
         const [problem] = Object.entries(checked.errors)

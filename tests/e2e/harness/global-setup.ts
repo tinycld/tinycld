@@ -15,15 +15,10 @@ const LINKS = {
     FERROBASE_AUTH_URLS_EMAIL_CHANGE: 'http://127.0.0.1/a/confirm-email#token={token}',
 }
 
-// Interim: the test server then reads the client address from `X-Forwarded-For`, which only the Node client of
-// `accounts.ts` sends (see `nextAddress` there). A page sends no such header and keeps its address. Only this process, its
-// workers and their test servers have the setting: `dev`, `serve` and the build are never children of it.
-const TRUSTED_PROXY = { FERROBASE_HTTP_TRUSTED_PROXY: '127.0.0.1/32' }
-
 export default function globalSetup() {
     if (!existsSync(resolve(APP_DIR, '../build/build.json'))) {
         throw new Error('there is no web build in ../build: run `pnpm run e2e`, which builds it')
     }
     process.env.FERROBASE_BIN ??= resolve(APP_DIR, '../ferrobase/ferrobase')
-    Object.assign(process.env, LINKS, TRUSTED_PROXY)
+    Object.assign(process.env, LINKS)
 }

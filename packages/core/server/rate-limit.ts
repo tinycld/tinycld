@@ -1,22 +1,25 @@
 // The request limits of public routes. The caller gives its own `db` and `kv`, because the keys of `kv` are of one
-// package.
-//
-// Ferrobase builds `kv.limit({ key, max, windowMs })`, atomic. When it is in the pin (planned for the third pin raise),
-// the body of `allowRequest` becomes a call of it, outside `db.transaction`. This module stays the one place of the
-// limits of public routes. Do not add functions to it.
+// package. This module is the one place of the limits of public routes. Do not add functions to it.
 
 import type { Db, kv } from 'ferrobase:server'
 
 export interface RateRule {
     /** Keeps the counts of one limit apart from the counts of another. It has no `:`. */
     name: string
+    /** With no `cost`, a whole number from 1 to 1,000,000. */
     limit: number
     /** A whole number, at most 30 days: the longest life of an entry of `kv`. */
     windowMs: number
+    /**
+     * What the request takes of the limit, such as its bytes. Give it in each request of a rule or in none: the requests
+     * with a cost have a count of their own.
+     */
     cost?: number
 }
 
 const LONGEST_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
+/** The largest `max` of `kv.limit`. */
+const MOST_REQUESTS = 1_000_000
 
 /** The most bytes of a key of `kv`. */
 const KV_KEY_BYTES = 512
@@ -25,16 +28,21 @@ const WINDOW_BYTES = 17
 
 /**
  * True when the request of `key` fits in the present window of the rule, and then it counts. A refused request does
- * not count. It throws on a wrong rule: that is an error of the code of the caller.
+ * not count. It throws on a wrong rule: that is an error of the code of the caller. Call it outside `db.transaction`: a
+ * transaction that fails takes the count back.
  */
 export async function allowRequest(
     server: { db: Db; kv: typeof kv },
-    { name, limit, windowMs, cost = 1 }: RateRule,
+    { name, limit, windowMs, cost }: RateRule,
     key: string
 ): Promise<boolean> {
     checkRule({ name, limit, windowMs, cost })
     const prefix = await entryPrefix(name, key)
-    // In one transaction, so that requests at the same time cannot read the same count
+    if (cost === undefined) {
+        return (await server.kv.limit({ key: prefix, max: limit, windowMs })).allowed
+    }
+    // `kv.limit` counts each request as 1. In one transaction, so that requests at the same time cannot read the same
+    // count
     return server.db.transaction(async () => {
         const now = Date.now()
         const window = Math.floor(now / windowMs)
@@ -47,12 +55,20 @@ export async function allowRequest(
 }
 
 // A wrong number must not reach the count: NaN passes each comparison, and a negative cost gives requests back
-function checkRule({ name, limit, windowMs, cost }: Required<RateRule>) {
+function checkRule({ name, limit, windowMs, cost }: RateRule) {
     const wrong = (problem: string) => new Error(`rate limit "${name}": ${problem}`)
     // With `:`, a name and a key can give the entry of another name
     if (name.includes(':')) throw wrong('name must not contain ":"')
-    if (!Number.isFinite(cost) || cost < 0) throw wrong('cost must be a finite number of 0 or more')
-    if (!Number.isFinite(limit)) throw wrong('limit must be a finite number')
+    if (cost === undefined) {
+        if (!Number.isInteger(limit) || limit < 1 || limit > MOST_REQUESTS) {
+            throw wrong('limit must be a whole number from 1 to 1,000,000 with no cost')
+        }
+    } else {
+        if (!Number.isFinite(cost) || cost < 0) {
+            throw wrong('cost must be a finite number of 0 or more')
+        }
+        if (!Number.isFinite(limit)) throw wrong('limit must be a finite number')
+    }
     if (!Number.isInteger(windowMs) || windowMs < 1 || windowMs > LONGEST_WINDOW_MS) {
         throw wrong('windowMs must be a whole number from 1 to 30 days')
     }
