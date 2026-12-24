@@ -1,4 +1,5 @@
 import { newId } from '@ferrobase/client'
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { choiceA11y, groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
@@ -46,6 +47,7 @@ interface ViewProps {
 
 function Row({ item, store, disabled, testID }: ViewProps & { item: ChecklistItem }) {
     const fg = useThemeColor('foreground')
+    const finger = useFingerTarget()
     const Icon = item.done ? Check : Square
     const textClass = item.done ? 'text-muted-foreground line-through' : 'text-foreground'
     return (
@@ -56,6 +58,7 @@ function Row({ item, store, disabled, testID }: ViewProps & { item: ChecklistIte
                 {...choiceA11y('checkbox', item.done, disabled)}
                 accessibilityLabel={item.text}
                 testID={`${testID}-toggle-${item.id}`}
+                className={finger}
             >
                 <Icon size={18} color={fg} />
             </Pressable>
@@ -66,6 +69,7 @@ function Row({ item, store, disabled, testID }: ViewProps & { item: ChecklistIte
                 accessibilityRole="button"
                 accessibilityLabel={`Remove ${item.text}`}
                 testID={`${testID}-remove-${item.id}`}
+                className={finger}
             >
                 <X size={16} color={fg} />
             </Pressable>

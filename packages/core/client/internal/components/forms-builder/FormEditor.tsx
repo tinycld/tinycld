@@ -184,6 +184,7 @@ function EditorHeader({ title, isDirty, isSaving, onBack, onPreview, onSave }: H
                 shortcut={{ keys: '$mod+s', scope: 'compose', allowInInputs: true }}
                 serverAction
                 size="sm"
+                className={target}
                 onPress={onSave}
                 isDisabled={!isDirty || isSaving}
                 testID="form-save"

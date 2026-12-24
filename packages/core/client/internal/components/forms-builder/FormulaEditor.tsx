@@ -1,3 +1,4 @@
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import {
     addOperand,
@@ -356,13 +357,14 @@ function AddPart({
     label: string
     testID: string
 }) {
+    const finger = useFingerTarget()
     if (!isVisible) return null
     return (
         <Button
             variant="outline"
             size="sm"
             onPress={onPress}
-            className="self-start"
+            className={`self-start ${finger}`}
             accessibilityLabel={label}
             testID={testID}
         >

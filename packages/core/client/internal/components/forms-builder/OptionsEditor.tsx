@@ -136,6 +136,7 @@ function useOptions(control: Control<DraftDefinition>, name: OptionsPath) {
 
 export function OptionsEditor({ control, name }: OptionsEditorProps) {
     const { rows, actionsFor, add } = useOptions(control, name)
+    const finger = useFingerTarget()
     const items = rows.map((row, index) => (
         <OptionRow
             key={row.id}
@@ -154,7 +155,7 @@ export function OptionsEditor({ control, name }: OptionsEditorProps) {
                 size="sm"
                 onPress={add}
                 testID="form-option-add"
-                className="self-start"
+                className={`self-start ${finger}`}
             >
                 <ButtonText>Add option</ButtonText>
             </Button>

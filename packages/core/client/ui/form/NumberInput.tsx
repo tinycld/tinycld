@@ -1,3 +1,4 @@
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
@@ -318,7 +319,8 @@ function NumberInputView({
     const iconColor = useThemeColor('foreground')
     const focusProps = useCoveredInputProps({ autoFocus, editable: !disabled })
 
-    const stepSize = isCompact ? 'size-8' : 'size-11'
+    const isFinger = useCoarsePointer()
+    const stepSize = isCompact && !isFinger ? 'size-8' : 'size-11'
     const rowClass = hideSteppers
         ? 'flex-row items-center'
         : `flex-row items-center ${isCompact ? 'self-start gap-1.5' : 'gap-2'}`

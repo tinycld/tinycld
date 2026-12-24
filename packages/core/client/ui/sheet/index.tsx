@@ -1,3 +1,4 @@
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useIsInOverlayDrawer } from '@tinycld/core/client/ui/drawer/overlay-context'
@@ -414,6 +415,7 @@ function SheetHeader({
 }) {
     const mutedColor = useThemeColor('muted')
     const side = useContext(SheetSideContext)
+    const finger = useFingerTarget()
     if (!title) return null
     // A bottom sheet's drag handle sits above the title; a top sheet's handle is
     // at the far end, so the title needs its own room below the screen edge.
@@ -429,7 +431,7 @@ function SheetHeader({
                 accessibilityLabel="Close"
                 onPress={onClose}
                 hitSlop={8}
-                className="rounded-md p-0.5 -mr-1 -mt-0.5 hover:bg-foreground/10"
+                className={`rounded-md p-0.5 -mr-1 -mt-0.5 hover:bg-foreground/10 ${finger}`}
             >
                 <X size={16} color={mutedColor} strokeWidth={2.2} />
             </Pressable>

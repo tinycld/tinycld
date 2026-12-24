@@ -1,4 +1,5 @@
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
@@ -147,8 +148,14 @@ function ColumnRow({ row, children }: { row: ColumnRowModel; children: ReactNode
 }
 
 function AddColumn({ onPick }: { onPick: (kind: TableColumnKind) => void }) {
+    const finger = useFingerTarget()
     const trigger = (
-        <Button variant="outline" size="sm" className="self-start mt-1" testID="form-column-add">
+        <Button
+            variant="outline"
+            size="sm"
+            className={`self-start mt-1 ${finger}`}
+            testID="form-column-add"
+        >
             <ButtonText>Add column</ButtonText>
         </Button>
     )

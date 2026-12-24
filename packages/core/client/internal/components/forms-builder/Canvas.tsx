@@ -1,3 +1,4 @@
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { useForm, useFormErrors } from '@tinycld/core/client/ui/form'
@@ -101,12 +102,13 @@ interface DragHandleProps {
 function DragHandle({ fieldKey, label, drag }: DragHandleProps) {
     const { handlers } = useDragHandle(drag, fieldKey)
     const muted = useThemeColor('muted-foreground')
+    const finger = useFingerTarget()
     return (
         <View
             {...handlers}
             accessibilityRole="button"
             accessibilityLabel={`Drag ${label}`}
-            className="mr-1"
+            className={`mr-1 ${finger}`}
             style={HANDLE_STYLE}
             testID={`form-handle-${fieldKey}`}
         >
@@ -203,6 +205,7 @@ export function Canvas({ editor, context, drag }: CanvasProps) {
     const adding = useAddField(editor)
     const ui = useHostUi(editor.host ?? undefined)
     const addNewPage = () => editor.apply(def => addPage(def, 'New page'))
+    const finger = useFingerTarget()
     if (!editor.host || !definition) return null
     const design = designOptionsFor({
         editor,
@@ -227,7 +230,7 @@ export function Canvas({ editor, context, drag }: CanvasProps) {
                 variant="ghost"
                 size="sm"
                 onPress={addNewPage}
-                className="self-start mt-2"
+                className={`self-start mt-2 ${finger}`}
                 testID="form-add-page"
             >
                 <ButtonText>Add page</ButtonText>

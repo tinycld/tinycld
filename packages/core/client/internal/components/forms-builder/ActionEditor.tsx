@@ -1,3 +1,4 @@
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { type Control, TextInput } from '@tinycld/core/client/ui/form'
@@ -335,6 +336,7 @@ function useActionOptions({ control, ruleIndex, index }: OptionsProps) {
 /** The options a set_options action leaves the target with. */
 function SetOptionsEditor(props: OptionsProps) {
     const { name, rows, remove, add, canRemove } = useActionOptions(props)
+    const finger = useFingerTarget()
     const t = `${props.ruleIndex}-${props.index}`
     const items = rows.map((row, i) => (
         <View key={row.id} className="flex-row items-end gap-2">
@@ -358,7 +360,7 @@ function SetOptionsEditor(props: OptionsProps) {
                 variant="outline"
                 size="sm"
                 onPress={add}
-                className="self-start"
+                className={`self-start ${finger}`}
                 testID={`form-action-option-add-${t}`}
             >
                 <ButtonText>Add option</ButtonText>
