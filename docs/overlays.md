@@ -175,6 +175,12 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   API 30 there is no hidden input, because a `ScrollView` there would use the first
   press only to take the focus from it. The focus does not go back to the button
   that opened the surface: React Native 0.88 can focus only a text input there.
+- **A field that opens from a menu on Android.** A Menu and a Popover are a window
+  of their own. A field with `autoFocus` in a Dialog that opens from one asks for
+  the keyboard while that window still has the focus, and Android ignores it. So
+  the kit asks again when the window of the app gets the focus
+  (`overlay/keyboard-after-window.native.ts`). A package adds nothing for this. No
+  device ran it yet.
 - **A removed layer on Android.** React Native sends a blur at the end of the JS
   task, and the removal of a view in the same task can come before it, also from a
   microtask or an effect. So the content of each layer that goes away stays until a
