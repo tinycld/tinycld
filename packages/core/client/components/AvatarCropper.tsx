@@ -17,8 +17,8 @@ export interface AvatarCropperProps {
     /** Read one time. Give the cropper a new `key` for another picture. */
     initialCrop?: CropRect
     /**
-     * Runs after each move. Keep the crop above the `Dialog`, and give it back as `initialCrop`: when a turn of the phone
-     * changes the sheet to a centered dialog, the content of the dialog starts again.
+     * Runs after each move. A turn of the phone does not need it: an open dialog keeps its form and its content. With
+     * the crop above the `Dialog`, and given back as `initialCrop`, the frame also stays if the content mounts again.
      */
     onCropChange?: (crop: CropRect) => void
     /** The shape that the picture has later. `squircle` is for a logo. */

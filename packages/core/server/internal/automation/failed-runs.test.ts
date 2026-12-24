@@ -37,7 +37,8 @@ const none = { changes: [], warnings: [], toUsers: [], toAdministrators: [] }
 const REQUEST = {
     type: 'automation_disabled',
     title: 'A rule was turned off',
-    body: '“My rule” failed 20 times in a row and is now off. To turn it on again, go to Settings, Automation.',
+    body: '“My rule” failed 20 times in a row and is now off. To turn it on again, go to Settings, Rules.',
+    path: '/a/settings/rules?rule=r',
 }
 const KEY = { key: 'automation_disabled:r:7' }
 
@@ -78,7 +79,7 @@ test('a long name keeps the text that says what to do', async () => {
     const { toUsers } = await count({ ...LAST, name: 'n'.repeat(5000) }, failed)
     const body = String(toUsers[0]?.[1].body)
     expect(body.length).toBeLessThan(1000)
-    expect(body).toMatch(/^“n+…” failed 20 times .* go to Settings, Automation\.$/)
+    expect(body).toMatch(/^“n+…” failed 20 times .* go to Settings, Rules\.$/)
 })
 
 test.each<ActionResult['status']>([

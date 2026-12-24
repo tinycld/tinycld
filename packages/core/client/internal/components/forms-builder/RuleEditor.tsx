@@ -1,8 +1,10 @@
 import { MatchPillPair } from '@tinycld/core/client/internal/components/rules/MatchPillPair'
 import { RuleCard } from '@tinycld/core/client/internal/components/rules/RuleCard'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { useFormErrors } from '@tinycld/core/client/ui/form'
+import type { DraftDefinition } from '@tinycld/core/shared/internal/lib/forms/builder'
 import type { ReactNode } from 'react'
-import { useFieldArray, useFormState, useWatch } from 'react-hook-form'
+import { type FieldErrors, useFieldArray, useWatch } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
 import { ActionEditor } from './ActionEditor'
 import { ConditionEditor, conditionFields, firstOperator } from './ConditionEditor'
@@ -85,10 +87,13 @@ function RuleError({ message, testID }: { message: string | undefined; testID: s
     )
 }
 
+// It takes all errors: the part of one rule stays the same object, so compiled code would keep its old text
+const messageOfRule = (errors: FieldErrors<DraftDefinition>, index: number) =>
+    firstMessage(errors.rules?.[index])
+
 function useRuleEditor(editor: Editor, index: number) {
     const { control } = editor.form
-    const { errors } = useFormState({ control, name: `rules.${index}` })
-    const error = firstMessage(errors.rules?.[index])
+    const error = messageOfRule(useFormErrors({ control }), index)
     const match = useWatch({ control, name: `rules.${index}.match` }) ?? 'all'
     const when = useFieldArray({ control, name: `rules.${index}.when` })
     const actions = useFieldArray({ control, name: `rules.${index}.actions` })

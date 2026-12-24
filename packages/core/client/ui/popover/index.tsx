@@ -1,4 +1,3 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
 import {
     moveFocusIn,
@@ -11,6 +10,7 @@ import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { useBlurOnClose } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { useSurfaceShadow } from '@tinycld/core/client/ui/overlay/surface-shadow'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
+import { useIsSheet } from '@tinycld/core/client/ui/overlay/use-is-sheet'
 import { Sheet, type SheetSide } from '@tinycld/core/client/ui/sheet'
 import React, {
     createContext,
@@ -170,8 +170,7 @@ export function Popover({
     )
     const close = useCallback(() => setOpen(false), [setOpen])
     const triggerRef = useRef<ViewInstance | null>(null)
-    const isMobile = useBreakpoint() === 'mobile'
-    const isSheet = presentation === 'sheet' || (presentation === 'auto' && isMobile)
+    const isSheet = useIsSheet(presentation, isOpen)
 
     const triggerElement = useTriggerElement(trigger, triggerRef, isOpen, setOpen)
     const resolvedAnchor: PopoverAnchor = anchor ?? triggerRef

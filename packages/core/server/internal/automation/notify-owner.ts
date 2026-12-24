@@ -10,28 +10,9 @@ import {
     currentRecord,
     type PlannedStep,
 } from '@tinycld/core/server/internal/automation/run-action'
-import { fitTitle, MAX_PATH } from '@tinycld/core/server/internal/notify/request'
-import { safePath } from '@tinycld/core/server/internal/notify/safe-path'
-import { hasOpenEscape } from '@tinycld/core/shared/internal/lib/automation/outgoing'
-import { renderTemplate } from '@tinycld/core/shared/internal/lib/automation/template'
-import { z } from '@tinycld/core/shared/internal/lib/zod-config'
-
-/**
- * The link as the rule has it, with its placeholders. `safePath` needs `/a` with its end, or `/p/` with a character, so a
- * placeholder cannot come before the page is sure. The values of a run can still make it unsafe: `pathOf` asks again.
- */
-const pageLink = z
-    .string()
-    .trim()
-    .refine(link => link === '' || safePath(link) !== null, {
-        abort: true,
-        error: 'Enter a page of this app, such as /a/settings. A placeholder can only be after /a/ or /p/.',
-    })
-    .refine(link => !hasOpenEscape(link), { error: 'In a link, write the sign % as %25.' })
-    // Without its placeholders it has the length that no run can go below
-    .refine(link => renderTemplate(link, () => '').length <= MAX_PATH, {
-        error: `A link has at most ${MAX_PATH} characters.`,
-    })
+import { fitTitle } from '@tinycld/core/server/internal/notify/request'
+import { pageLink } from '@tinycld/core/shared/internal/lib/automation/outgoing'
+import { MAX_PATH, safePath } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 
 // The delivery throws for these mistakes too, with a text for a developer
 function titleOf(filled: string) {

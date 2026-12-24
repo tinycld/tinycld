@@ -7,7 +7,12 @@ import {
     targetOf,
 } from '@tinycld/core/server/internal/automation/checks'
 import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
-import { allEntries, canRun, type Entry } from '@tinycld/core/server/internal/automation/entries'
+import {
+    allEntries,
+    canRun,
+    type Entry,
+    isOrgOnly,
+} from '@tinycld/core/server/internal/automation/entries'
 import type { SchemaShape } from '@tinycld/core/server/internal/automation/parts'
 import type {
     CatalogAction,
@@ -61,7 +66,12 @@ function catalogTrigger(entry: Entry, trigger: TriggerDef): CatalogTrigger {
     const fields = exposedFields(parts.schema, trigger).map(field =>
         catalogField(parts.schema, trigger.collection, field)
     )
-    return { ...shared, collection: trigger.collection, fields: [...fields, ...extra] }
+    return {
+        ...shared,
+        collection: trigger.collection,
+        ...(isOrgOnly(entry, trigger) && { orgOnly: true }),
+        fields: [...fields, ...extra],
+    }
 }
 
 /** The type of a param. The checks of the load found its field and its target. */

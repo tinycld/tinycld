@@ -3,10 +3,10 @@ import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useIsInOverlayDrawer } from '@tinycld/core/client/ui/drawer/overlay-context'
 import {
     LayerScope,
-    OverlayPortal,
-    useHasSheetHost,
+    PlacedPortal,
     useLayerFocus,
     useOverlayLayer,
+    useOverlayPlace,
     wasConsumedByLayerDismissal,
 } from '@tinycld/core/client/ui/overlay'
 import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
@@ -144,12 +144,11 @@ function SheetRoot({
     const surfaceBg = useThemeColor(surface)
     const handleColor = useThemeColor('border')
     const insets = useDeviceInsets()
-    const hasSheetHost = useHasSheetHost()
     // The context is for a sheet that mounts open together with its Drawer: its
     // effects run first, so the Drawer is not in the list of the layers yet.
     const hostAtOpen = useSheetHost(isOpen)
-    const host = useIsInOverlayDrawer() ? 'root' : hostAtOpen
-    const rendersInSheetHost = host === 'sheet' && hasSheetHost
+    const place = useOverlayPlace(useIsInOverlayDrawer() ? 'root' : hostAtOpen)
+    const rendersInSheetHost = place.host === 'sheet'
     // The OS setting, read once at start as reanimated's own animations read
     // it. Reduced, the sheet is drawn at rest and leaves at once.
     const isReducedMotion = useReducedMotion()
@@ -303,7 +302,9 @@ function SheetRoot({
         ],
     }))
 
-    if (!mounted && !isAbandoned) return <>{watcher}</>
+    // Also with `isOpen` alone: a sheet that shows again on the way back to its
+    // page is not `mounted` in this render, and must keep its content.
+    if (!mounted && !isKeptOpen) return <>{watcher}</>
 
     return (
         <>
@@ -311,7 +312,7 @@ function SheetRoot({
                 mounts its content again in the root host, and the watcher would
                 then take the new path as the one of the open. */}
             {watcher}
-            <OverlayPortal host={host}>
+            <PlacedPortal place={place}>
                 <LayerScope onEscape={close} isActive={isOpen} isHidden={!mounted}>
                     <View
                         ref={keyboard.hostRef}
@@ -392,7 +393,7 @@ function SheetRoot({
                         </GestureDetector>
                     </View>
                 </LayerScope>
-            </OverlayPortal>
+            </PlacedPortal>
         </>
     )
 }

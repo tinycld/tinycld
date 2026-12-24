@@ -121,6 +121,20 @@ describe('notifications', () => {
         }
     })
 
+    test('no client says what became of the push', async () => {
+        for (const client of users) {
+            const row = await insert(client, 'core/notifications', notification(client))
+            for (const push_state of ['sent', 'waiting', 'not_delivered']) {
+                await expect(
+                    update(client, 'core/notifications', row.id, { push_state })
+                ).rejects.toMatchObject(denied)
+                await expect(
+                    insert(client, 'core/notifications', { ...notification(client), push_state })
+                ).rejects.toMatchObject(denied)
+            }
+        }
+    })
+
     test('no empty type, package or title', async () => {
         for (const client of users) {
             const row = await insert(client, 'core/notifications', notification(client))
