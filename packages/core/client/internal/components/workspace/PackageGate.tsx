@@ -17,9 +17,20 @@ interface PackageGateProps {
 /** Mounts something of a package only while the package may show. Otherwise it says why it does not. */
 export function PackageGate({ name, children }: PackageGateProps) {
     const gate = usePackageGate(name)
-    if (gate === 'open') return children
+    const isHidden = gate === 'hidden'
     // No package has the gate `terms` yet, and it has no screen
-    return gate === 'hidden' ? <TurnedOffApp /> : <LoadingState />
+    const isLoading = gate !== 'open' && !isHidden
+    return (
+        <>
+            {/* The owner can close the page that the user reads. The region is there before its text, because a screen
+                reader can miss one that comes with the text. */}
+            <View accessibilityLiveRegion="polite" className={isHidden ? 'flex-1' : ''}>
+                <TurnedOffApp isVisible={isHidden} />
+            </View>
+            {isLoading ? <LoadingState /> : null}
+            {gate === 'open' ? children : null}
+        </>
+    )
 }
 
 /** `PackageGate` for the page of the address. */
@@ -31,7 +42,8 @@ export function PageGate({ children }: { children: ReactNode }) {
     return <PackageGate name={name}>{children}</PackageGate>
 }
 
-function TurnedOffApp() {
+function TurnedOffApp({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
     return (
         <View testID="app-turned-off" className="flex-1 items-center justify-center p-5">
             <Text accessibilityRole="header" className="pb-2 text-lg text-muted-foreground">

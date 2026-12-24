@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { HelpModule, PackageHelpTopic } from 'ferrobase:packages'
 import { createCollection, localOnlyCollectionOptions } from '@tanstack/db'
-import { onlineManager } from '@tanstack/react-query'
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { useHelpBody } from '@tinycld/core/client/internal/lib/help/use-help-body'
 import { useHelpSearch } from '@tinycld/core/client/internal/lib/help/use-help-search'
@@ -126,6 +126,16 @@ describe('useHelpGroups', () => {
             rows.insert({ id: 'h1', package: 'shop' })
         })
         expect(result.current).toEqual([])
+    })
+
+    it('has each topic where nobody is signed in, such as in the setup of a new server', () => {
+        const client = createQueryClient()
+        const { result } = renderHook(topicIds, {
+            wrapper: ({ children }: { children: ReactNode }) =>
+                createElement(QueryClientProvider, { client }, children),
+        })
+        expect(result.current).toEqual(['shop:orders', 'shop:cards'])
+        expect(answered).not.toHaveBeenCalled()
     })
 
     it('does not find a hidden topic by its id', async () => {

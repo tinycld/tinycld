@@ -6,7 +6,7 @@ import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
 import { mergeOrder } from '@tinycld/core/client/internal/lib/package-order'
 import { useSavedPackageOrder } from '@tinycld/core/client/internal/lib/use-saved-package-order'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
-import type { NavPackage } from '@tinycld/core/client/lib/packages'
+import { type NavPackage, useSortedPackages } from '@tinycld/core/client/lib/packages'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { RotateCcw } from 'lucide-react-native'
@@ -21,7 +21,9 @@ const labelOf = (entry: NavPackage) => entry.label
  */
 export function AppOrder() {
     const apps = useOpenApps()
+    const installed = useSortedPackages().map(keyOf)
     const { names, setNames, isReady, isError, retry } = useSavedPackageOrder()
+    const save = (order: NavPackage[]) => setNames(mergeOrder(names, installed, order.map(keyOf)))
     if (apps.length < 2) return null
     return (
         <SettingsGroup title="Order of the apps">
@@ -34,7 +36,7 @@ export function AppOrder() {
                 data={apps}
                 keyExtractor={keyOf}
                 labelOf={labelOf}
-                onReorder={order => setNames(mergeOrder(names, order.map(keyOf)))}
+                onReorder={save}
                 renderItem={({ item }) => <AppRow entry={item} isDisabled={!isReady} />}
             />
             <ResetButton isVisible={names.length > 0} onPress={() => setNames([])} />

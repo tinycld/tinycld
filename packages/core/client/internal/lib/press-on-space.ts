@@ -11,5 +11,7 @@ export function pressOnSpace(event: KeyDownEvent, press: () => void): void {
     if (event.nativeEvent.key !== ' ') return
     // Space scrolls the page
     event.preventDefault()
+    // A held key sends the event again and again, and each one would change the choice back
+    if ('repeat' in event.nativeEvent && event.nativeEvent.repeat) return
     press()
 }
