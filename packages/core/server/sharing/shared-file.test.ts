@@ -155,6 +155,8 @@ describe('the disposition', () => {
         const response = await get(await store('image/svg+xml', { text, name: 'a.png' }))
         expect(response.headers.get('content-disposition')).toMatch(/^attachment;/)
         expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+        // To its end, as in `kindOf`
+        expect(await response.text()).toBe(text)
     })
 
     test('no name can add a header or a parameter, in the engine of the server too', async () => {
@@ -164,6 +166,7 @@ describe('the disposition', () => {
             'attachment; filename="a__ filename__b.html.txt"; ' +
                 "filename*=UTF-8''a%22%3B%20filename%3D%22b.html.txt"
         )
+        expect(await response.text()).toBe('the bytes')
     })
 })
 

@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test'
 import { renameElsewhere } from './harness/accounts'
 import { readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
-import { login, loginAs, TEST_USER_NAME } from './helpers'
+import { expectSignedInAs, login, loginAs, TEST_USER_EMAIL, TEST_USER_NAME } from './helpers'
 
 const INVALID_LINK = 'This link is no longer valid'
 const SIGNED_IN = `You are signed in as ${TEST_USER_NAME}. This link can be for another account.`
@@ -92,7 +92,7 @@ for (const { path, request, token, action, done, help } of PAGES) {
             await button(page, action).click()
             await expect(page.getByText(done, { exact: true })).toBeVisible()
             await button(page, `Continue as ${TEST_USER_NAME}`).click()
-            await expect(page.getByTestId('settings-index')).toBeVisible()
+            await expectSignedInAs(page, TEST_USER_EMAIL)
         })
 
         test('a server that does not answer leaves the link open', async ({ page }) => {

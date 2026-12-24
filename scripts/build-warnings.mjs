@@ -1,6 +1,7 @@
 // The web build of `check` and `e2e`: `ferrobase build`, where each warning but one is a failure.
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
+import { linksProblem } from './fixture-links.mjs'
 
 // The app needs vite.config.ts for the native projects, so this one warning is expected in each build
 const EXPECTED = 'vite_config_ignored'
@@ -8,10 +9,15 @@ const EXPECTED = 'vite_config_ignored'
 // Beside `../build`, because Ferrobase refuses maps inside it. No server serves them: they hold our source text.
 export const MAPS_DIR = '../build-maps'
 
-/** Each build replaces both directories, so the maps are always those of the files in `../build`. */
-export function buildApp(appDir) {
+/**
+ * Each build replaces both directories, so the maps are always those of the files in `out`. It refuses linked fixture
+ * packages, unless the caller linked them itself (`hasFixtures`).
+ */
+export function buildApp(appDir, { hasFixtures = false, out = '../build', maps = MAPS_DIR } = {}) {
+    const problem = hasFixtures ? undefined : linksProblem(appDir)
+    if (problem) return { status: 'failed', output: problem }
     const binary = resolve(appDir, '../ferrobase/ferrobase')
-    const args = ['build', '--app', '.', '--out', '../build', '--source-maps', MAPS_DIR, '--json']
+    const args = ['build', '--app', '.', '--out', out, '--source-maps', maps, '--json']
     const result = spawnSync(binary, args, {
         cwd: appDir,
         // The progress lines of the build are not warnings, and each line that is left is a failure

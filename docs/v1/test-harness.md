@@ -116,6 +116,7 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | Old helper | State |
 |---|---|
 | `isPackageLinked`, `appShell`, `packageScreen`, `login`, `signInAsCollaborator`, `clearSession`, `loginAs`, `navigateToPackage`, `openSettingsItem`, `clickSidebarItem`, and the `TEST_…` accounts | In `@tinycld/core/e2e-helpers` |
+| `expectSignedInAs` | New in `@tinycld/core/e2e-helpers`. `login` and `loginAs` now open `/a/settings` (`SETTINGS_PATH`), not `/`: an e2e run has the fixture packages, so `/` opens `shortcutstub` |
 | `createInvitedUser` as a set-up, `createSecondUser`, `freshMember`, `shareMember` | Replaced by `newMember` |
 | `totp-helpers.ts` | Replaced by `totpCode` and `userWithTotp` |
 | `trackRealtimeClients`, `settleRealtimeReleases`, `realtime-release.ts` and its spec, `auth-key-helpers.ts` | Deleted |
@@ -135,11 +136,10 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 
 | Lane | Specs | They wait for |
 |---|---|---|
-| Base, Task 21 | `keyboard-shortcuts`, `shortcut-button`, `leave-guard-replay` | The fixture packages, so G33 |
 | Base | `password-reset`: the mail goes out, and its link works | G27. `invite-links.spec.ts` covers the link itself, a bad token, and that the form gives the same answer for each address |
 | 1a org | `change-password`, `demo-lead`, `member-lifecycle`, `security-mfa`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
 | 1a org | `admin-sign-in-help` is done in `member-drawer.spec.ts`, but a case that reads the mail of the reset link is not | G27 |
-| 1a org | `member-drawer.spec.ts`: a member with read-only access to a package writes, and the server refuses it. `use-package-access.test.ts` has the level that the drawer saves, and `org-pkgaccess.test.ts` has the refusal | The fixture packages, so G33 |
+| 1a org | `member-drawer.spec.ts`: a member with read-only access to a package writes, and the server refuses it. `use-package-access.test.ts` has the level that the drawer saves, and `org-pkgaccess.test.ts` has the refusal | A fixture package with a collection that package access controls. Lane 1a owns it |
 | A lane of a package with mailboxes | `invite-flow` is done, but one case went away: a person who accepts an invite gets a mailbox. Write it in the package (old text: `git show origin/main:tests/e2e/invite-flow.spec.ts`) | The package |
 | 1a org | The link in the mail that verifies or changes an email: no old spec. `email-links.spec.ts` covers the two pages with an unknown token, and with an answer of the spec | G27 |
 | 1a org | `password-reveal` (the form that changes the password), `admin-role-access` (what a member sees) | The settings screens |
@@ -205,17 +205,29 @@ The `tinycld` repo has more stubs of the same kind in `tests/*-stub.*`. The same
 
 A linked fixture package is outside `packages/`, but it is inside the app, so its imports find the `node_modules` of the app. A small package `fixt` with one route, linked in this way in the copy of `workspace.md`, gave exit 0 for `ferrobase build`, and its route was in the output.
 
-**A link in `packages/` changes the base set of that directory for each command, also for `dev`.** A running `dev` finds a new link with no restart (`README.md:2169`), and its database then records the stub packages. When the links are gone, the next start on that database stops with `package_removed` (`README.md:1173`). So these rules apply. **Not built yet (Task 21):** `scripts/e2e.mjs` makes no link and removes none.
+**A link in `packages/` changes the base set of that directory for each command, also for `dev`.** A running `dev` finds a new link with no restart (`README.md:2169`), and its database then records the stub packages. When the links are gone, the next start on that database stops with `package_removed` (`README.md:1173`). So `scripts/e2e.mjs` and `scripts/fixture-links.mjs` have these rules:
 
-- The e2e command makes the links at its start and removes them at its end, also after a failure or an interrupt. At its start it also removes links that a stopped run left.
-- The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone.
-- The command refuses to start while a `dev` server runs on the same app directory. To do both at one time, use a second lane directory for the e2e run.
-- Only the specs of core need the fixtures. The e2e run of a feature makes no link.
-- An option of `scripts/e2e.mjs` makes the links before the one build. There is no second build.
+- `pnpm run e2e` makes the links before the build of its `app` specs and removes them at its end, also after a failure or a signal. It then writes the type files again (`ferrobase types`). At its start it also removes links that a killed run left.
+- One lock covers `packages/` and `../build` of a clone (`scripts/clone-lock.mjs`, file `.ferrobase/fixtures.pid`). An e2e run, `check`, `native-debug`, `prove-imports` and `lane.mjs add` hold it from start to end; `dev` holds it while it starts. `check` passes its hold to the `prove-imports` that it starts, and only a child of the holder can use it. That child starts no further build when `check` is gone.
+- In one clone, only one of these runs at a time: a second one is refused with the process and command of the holder. `dev` cannot start during a `check` or an e2e run, and `check` and an e2e run with specs of core are refused while `dev` runs. Use another lane to do both.
+- A lock of a process that is gone, or whose pid another process got, is taken over, so a killed run blocks nothing. If no run is alive and the lock still refuses, delete `.ferrobase/fixtures.pid`.
+- A `ferrobase build` or `build-native` by hand takes no lock.
+- A build that did not link the fixtures itself is refused while a link is there: the build step of `check`, `scripts/native-debug.mjs`, and `scripts/prove-imports.mjs` (web and `build-native`). A `ferrobase build` or `build-native` by hand has no such guard. The release build must do the same (`CONVERSION.md`, "Open items").
+- The specs of `tests/e2e/core-alone/` are of the app with no package: the start page and the screens that list the apps. They are the Playwright project `alone`, and `pnpm run e2e` builds the app for them into `../build-alone`, before it links the fixtures. A lane with a feature in `packages/` leaves them out, with a message.
+- The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone, and it stops when a clone has the name of a fixture.
+- The command refuses to start while a `dev` server runs on the same app directory. It knows only a server that `pnpm run dev` started: that writes its process id to `.ferrobase/dev.pid`. To do both at one time, use a second lane directory for the e2e run.
+- Only the specs of core need the fixtures. A run that names only specs of features makes no link. Thus `--skip-build` needs a last build of the same kind.
+- `pnpm run dev` refuses to start while a link is in `packages/`. After a run that the system killed, delete the links.
 
-These cases wait for the fixture packages, because core has no package with a page:
+The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) and `notestub` (one page), for what needs two packages. Neither depends on the other. A new fixture is a directory in `tests/fixtures/packages/`, whose name ends with `stub`: `pnpm-workspace.yaml` leaves these out of the workspace, because pnpm would refuse `pnpm run` while the link is there. So pnpm installs no dependency of a fixture, and `lane.mjs` refuses a feature repo with such a name. It has the files of a feature: `package.json`, `manifest.ts` and the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`. Core code never names a fixture: `scripts/fixture-links.test.mjs` checks it.
 
-- A spec for each of `navigateToPackage`, `packageScreen`, `clickSidebarItem` and `openSettingsItem`.
+- **Two places read the `tsconfig.json` of a fixture.** `tsc` reads it from the link, where `../../tsconfig.json` is the file of the app. The build of Ferrobase reads it from the real directory, where the same text is `tests/fixtures/tsconfig.json`, which extends the file of the app.
+- **`pnpm run check` compiles each fixture as a feature** (step "tsc of the fixture packages"): it links the fixtures, runs `ferrobase types` and `tsc` for each one and for its `server/`, and removes the links. `notestub/lib/core-types.tsx` proves there that the types of core reach a feature: an `@ts-expect-error` line with no error stops the step. A fixture with a `schema.ts` or migrations may need more: the lane that adds it extends the step.
+- To check one fixture by hand, while it is linked (in an e2e run it is): `pnpm exec tsc --noEmit -p packages/shortcutstub`.
+
+These cases had to wait for the fixture packages, and no spec has them yet:
+
+- A spec for each of `packageScreen`, `clickSidebarItem` and `openSettingsItem`.
 - A real settings screen of a package in `PackageSettingsScreen`.
 - The order of the apps on the Appearance screen, which shows only with two or more apps: a drag, and the steps by keyboard only (the order of the rail, the focus after each step, the order after a reload), at both sizes.
 - A hidden app, in two browsers and at both sizes. The owner clears the app in Settings → Apps. For a member with an open page, `nav-<name>` goes with no reload, and the page shows "This app is turned off." The links of its settings and its help go too. The owner shows the app again, and all of it comes back. Also: all apps hidden (the start page opens the settings), the card with the keyboard, and the order of the apps, which leaves a hidden app out and keeps its place.
