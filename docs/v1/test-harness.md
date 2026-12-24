@@ -28,7 +28,7 @@ This document lists each part of the test harness of today and gives its replace
 6. **A spec moves time with `server.clock.advance(ms)`,** not with a sleep. The clock never goes back, so a spec that moves it uses a second server. It moves the jobs and the timers, and not the time of sessions, tokens and invites (G75). A server test waits for its jobs with `settleJobs(server)` (`packages/core/server/internal/test-server.ts`), which also moves the clock to the next try of a job that failed (G101). Each step past a minute costs more than it shows: see "Tests with jobs" in `CONVERSION.md`.
 7. **A link in a mail has no port,** because the port of a server is not known before its start (`tests/e2e/harness/global-setup.ts`). A spec takes only the part after `#` from it.
 8. **The harness watches each page during the test** (`tests/e2e/harness/frozen-page.ts`), also the pages of a context that the spec makes, in the test or in `beforeAll`. It does not watch during `beforeAll` itself, and not a browser that a spec starts itself. It asks each page for an answer every 500 ms. A page with no answer in 1.5 s is frozen:
-   - The harness writes `frozen-page-<n>.txt` in the directory of the test in `test-results/`: the JS stacks, the CPU time of each process of the browser, the load and the free memory, if the browser process answers, and when the page answered again. One more file for each process has the state of its threads. On macOS these files need much CPU, so a run makes them for one freeze at a time, and a worker for two freezes at most. Each part starts with the time of its look, and says so when the freeze ended before the look did.
+   - The harness writes `frozen-page-<n>.txt` in the directory of the test in `test-results/`: the JS stacks, the CPU time of each process of the browser, the load and the free memory, if the browser process answers, and when the page answered again. One more file for each process has the state of its threads. On macOS these files need much CPU, so a run makes them for one freeze at a time, and a worker for two freezes at most. A record with no such files gives the reason. The spec of the watch freezes pages on purpose, and it takes no turn from the other specs. Each part starts with the time of its look, and says so when the freeze ended before the look did.
    - A page that waits in the browser gives no stack during the freeze. "The first JavaScript after the wait" can name the code that waited.
    - The test does not fail because of it, and the log has one line with `A page froze` after the name of the test. CI keeps the files of a run that passed too.
    - A held clock, a dialog, a navigation that waits for its server, a closed page and an offline context give no record. The harness does not see a freeze during such a dialog or navigation, and there is no limit for its time. It sees one after the navigation, also when the navigation failed or stopped. A change of only the address is no navigation.
@@ -39,7 +39,21 @@ This document lists each part of the test harness of today and gives its replace
    - **A known cause on macOS (2026-12-24):** the main thread of Chromium waits for the compositor, and the compositor waits for a tile. The thread that draws the tile has the lowest priority (`QOS_CLASS_BACKGROUND`) and gets no CPU on a busy machine. That it had no CPU is a conclusion from the signs; what waits for what is in the native stacks. It is not a fault of the page.
    - **How to recognise it:** the record says `No JavaScript stopped`, and the renderer has the state `R` and almost no CPU time. In the native stacks, the main thread ends in the offsets `+ 1857592`, `+ 1864248`, `+ 811728` (only Chromium 156.0.8078.4), and a `ThreadPoolBackgroundWorker` is in a drawing function, for example `CTFontDrawGlyphs`. Then make the load of the machine lower. Do not change the test.
    - **Provoked** with a page of a sliding text panel, under a load that comes and goes: 33 stops in 200 s, the longest 67 s. A constant load gave none. A launch switch of Chromium prevents it, but only the tests would have it: the owner decides (`task-freeze-watch-report.md` of lane 1a, "Round 5").
-   - **Open: Linux.** A freeze in CI has no native record yet. There, look at the state and the time "ready with no CPU" of the main thread and of `ThreadPoolBackgro…`.
+   - **What the frames wait for.** During a freeze, the harness takes a trace of 0.5 s and writes one line for each renderer with frames. For the first 3 freezes of a test, the trace stays beside the record as `frozen-page-<n>.trace.json`; `chrome://tracing` and Perfetto open it. A trace has the addresses of the pages, as the text record has.
+
+     | The line says | Meaning |
+     |---|---|
+     | a commit is ready, and it waits for a pending tree | The picture of the known cause on macOS: the main thread waits for the compositor, and the compositor waits for the tiles of the picture before |
+     | a commit is ready, and there is no pending tree | The compositor has a commit that it does not do. If the main thread waits for it is in the native stacks |
+     | a frame waits for the main thread | The main thread did not answer the frame. The trace does not say why: a loop, or a wait, also for the browser. See the stacks |
+     | a pending tree is not active | Often the tiles are not ready. No commit waits |
+     | not decided | No frame in the trace, too few states, a state that changed, or no trace. The line gives the reason |
+
+     The line does not say which page a renderer has. With more than one renderer, compare the process id with the other parts.
+
+     The first trace of a browser gives nothing of a page that hangs (measured on macOS, also with a wait of 12 s). So the harness takes one empty trace at the start of the browser of each worker. It takes less than 0.1 s, and no test waits for it. When it fails, the log has one line with `A freeze in this worker can have no trace`. A browser that a spec starts itself gets no empty trace.
+   - **Open: Linux.** A freeze in CI has no native record yet. There, look at the state and the time "ready with no CPU" of the main thread and of `ThreadPoolBackgro…`. The stack of a thread from `/proc/<pid>/task/<tid>/` and `/proc/<pid>/mem` needs `sudo`, and a test of it on Linux: a machine, or a CI job on a branch that freezes one page. It is not built.
+   - **Two freezes in CI** (runs 51418787873 and 51582857733) were real, and never ended. In the second, no thread waited for a CPU and there was no thread `ThreadPoolBackg…`, so it is not the cause on macOS. Both have the same picture: a `fill` on a field of a sheet that had just opened, about 0.2 s before. The cause is not known.
 
 ## How the uses were counted
 
@@ -266,6 +280,24 @@ This case had to wait for the fixture packages, and no spec has it yet:
 | Assembly with `@tinycld/bootstrap` | Both workflows | 5 jobs | The steps of `workspace.md`: core first, then the feature in `packages/<name>` | - |
 | The Go toolchain, its cache, `go mod download` | Both workflows | 5 jobs | Get the pinned `ferrobase` binary and its client | G28 |
 | Action `configure-test-env`: Playwright browser and web bundle | `.github/actions/configure-test-env/action.yml` | 2 jobs | The `e2e` job of the v1 workflows installs the browser itself, and `ferrobase build` replaces the bundle part. The action is not on `v1` | - |
+
+### The jobs of `check` in the CI of core
+
+`pnpm run check` on a computer runs all steps. The CI divides them between three jobs, and `scripts/check-run.mjs` has the list:
+
+- `check-run` runs all steps but two, with `pnpm run check --ci-job check-run`.
+- `import-proof` runs `prove-imports.mjs` for the lists in `packages/core/exports/`. It makes the builds of the step "imports of the features" and also the native builds.
+- `import-proof-testing` runs the step "imports of configs and specs".
+
+The job `check` needs all three. It passes only when each one has the result `success`: a job that was skipped or cancelled is a failure.
+
+### The speed of a run
+
+**Do not compare the speed of two commits by the time of a job.** The runners of GitHub differ by about 1.5 for the same tree. On 2026-12-24, one tree took 720 s and 1,020 s in `check-run`, and another tree took 681 s and 937 s. In such a pair, almost all test files and all long steps change by about the same factor.
+
+Compare the ratio of two steps of the same job: the time of `vitest run` divided by the time of `tsc --noEmit`. It was between 27 and 30 in 21 jobs of that day, on fast and on slow runners. The time of a step is the difference between its line in the log and the line of the step before it. A ratio that leaves this range shows a change of the code, or of the tests.
+
+The first step of `.github/actions/ferrobase` prints the processor of the runner (`lscpu`, `nproc`).
 
 ## Not verified
 
