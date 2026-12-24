@@ -73,7 +73,7 @@ const TEXTS: Partial<Record<string, string>> = {
 
 // The route takes no id, so a second try makes a second password
 const ANSWER_LOST =
-    'The server did not answer. It can have made an app password that nobody can see now. Look at your list of app passwords, and revoke it there. Then create a new one.'
+    'The answer of the server did not arrive here, or the app cannot read it. The server can have made an app password that nobody can see now. Look at your list of app passwords, and revoke it there. Then create a new one.'
 
 function tellAnswerLost(error: unknown): never {
     throw isUnreached(error) ? new UserError(ANSWER_LOST) : error

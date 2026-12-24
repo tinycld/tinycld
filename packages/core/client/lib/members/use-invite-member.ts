@@ -28,6 +28,11 @@ export interface NewInvite {
     person: InvitedPerson
     /** Null when the answer with the link got lost: `InviteLinkPanel` then offers a new one. */
     link: MemberLink | null
+    /**
+     * The first try made the invite, and the user changed the email or the role after it: the change was not used. The
+     * role is the one that the person got.
+     */
+    droppedChange?: { role: string }
 }
 
 const REFUSALS = {
@@ -38,25 +43,31 @@ const REFUSALS = {
 }
 
 const NOT_MADE =
-    'The server did not answer, and the invite was not made a moment ago. Choose Invite again: the person gets only one invite.'
+    'The server did not answer, and the invite was not made a moment ago. Choose Invite again: the app first looks if the invite is made now.'
 const NOT_KNOWN =
-    'The server did not answer, so it is not known if the invite is made. Choose Invite again: the person gets only one invite.'
-
-const isConflict = (error: unknown) => error instanceof SignInError && error.code === 'conflict'
+    'The server did not answer, so it is not known if the invite is made. Choose Invite again: the app first looks if it is made.'
 
 // An id starts with its time, in 10 characters
 const beforeId = (id: string) => `${id.slice(0, 10)}${'0'.repeat(16)}`
 
-/** Asks the server for the invite with this id, after an answer that got lost. Null when the server does not have it. */
+/**
+ * Asks the server for the invite with this id, after an answer that got lost. Null when the server does not have it. The
+ * values are those of the form now, which can be newer than the invite.
+ */
 function useFindInvite() {
     const accountStep = useAccountStep()
-    return async (id: string): Promise<NewInvite | null> => {
+    return async (id: string, values: InviteValues): Promise<NewInvite | null> => {
         try {
             // The ids are in order, so the page starts with the persons of that millisecond
             const { users } = await accountStep(auth => auth.admin.users({ after: beforeId(id) }))
             const found = users.find(user => user.id === id)
             if (!found) return null
-            return { person: { id, name: found.name, email: found.email ?? '' }, link: null }
+            const { name, role } = found
+            const email = found.email ?? ''
+            const isSame =
+                email.toLowerCase() === values.email.toLowerCase() && role === values.role
+            const invite = { person: { id, name, email }, link: null }
+            return isSame ? invite : { ...invite, droppedChange: { role } }
         } catch (error) {
             if (isSessionEnd(error)) throw error
             throw new SignInError('offline', { text: NOT_KNOWN })
@@ -108,10 +119,11 @@ export function useInviteMember({ isAtLimit, onInvited }: InviteMemberOptions) {
         defaultValues: { name: '', email: '', role: isAtLimit ? 'guest' : 'member' },
         operation: 'members.invite',
         isReusable: true,
-        save: async ({ name, email, role: newRole }) => {
+        save: async values => {
+            const { name, email, role: newRole } = values
             const { id, isMaybeSaved: isRepeat } = store.getState()
             // First, and not after a refusal: the own invite can also cause another one, such as "no seat is free"
-            const stored = isRepeat ? await findInvite(id) : null
+            const stored = isRepeat ? await findInvite(id, values) : null
             if (stored) return stored
             const person = { id, email, ...(name === '' ? {} : { name }) }
             try {
@@ -123,9 +135,8 @@ export function useInviteMember({ isAtLimit, onInvited }: InviteMemberOptions) {
             } catch (cause) {
                 const isLost = isAnswerLost(cause)
                 if (isLost) store.setState({ id, isMaybeSaved: true })
-                // The lost request can also come between the look and this one
-                const isOwnConflict = isRepeat && isConflict(cause)
-                const made = isLost || isOwnConflict ? await findInvite(id) : null
+                // The lost request can also come between the look and this one, and then cause any refusal
+                const made = isLost || isRepeat ? await findInvite(id, values) : null
                 if (made) return made
                 throw isLost ? new SignInError('offline', { text: NOT_MADE }) : cause
             }

@@ -383,6 +383,32 @@ for (const { lost, isStored } of [
     })
 }
 
+test('a user who puts the old name back after a lost answer gets the old name', async ({
+    page,
+}) => {
+    const writes = await holdWrites(page)
+    await login(page)
+    await openGroups(page)
+    await makeGroup(page, 'First name')
+    await button(page, 'Edit group').click()
+    const form = dialog(page, 'Edit group')
+    await field(page, 'Name').fill('Second name')
+    writes.start()
+    await button(page, 'Save').click()
+    await writes.loseAnswer()
+    await expect(form).toContainText('Your change may be saved: look before you try again.')
+    writes.stop()
+
+    await field(page, 'Name').fill('First name')
+    await button(page, 'Save').click()
+    await expect(form).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    // What the server has, and not what this page believes
+    await page.reload()
+    await expect(row(page, 'First name')).toBeVisible()
+    await expect(row(page, 'Second name')).toHaveCount(0)
+})
+
 test('a second press after a lost answer puts a person in the group one time', async ({ page }) => {
     const writes = await holdWrites(page)
     await login(page)

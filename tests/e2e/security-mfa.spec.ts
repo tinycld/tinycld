@@ -374,9 +374,11 @@ test('after a lost answer, the user knows that an app password can be there that
     await page.getByPlaceholder('Thunderbird on my laptop').fill('Unseen')
     await page.getByTestId('app-password-send').click()
     const form = page.getByRole('dialog', { name: 'Create an app password' })
-    await expect(form.getByRole('alert')).toContainText(
-        'Look at your list of app passwords, and revoke it there'
+    const alert = form.getByRole('alert')
+    await expect(alert).toContainText(
+        'The answer of the server did not arrive here, or the app cannot read it.'
     )
+    await expect(alert).toContainText('Look at your list of app passwords, and revoke it there')
     await form.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(appPasswords(page)).toHaveCount(1)
     await appPasswords(page).getByLabel('Revoke Unseen').click()
