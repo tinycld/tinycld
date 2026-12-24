@@ -40,6 +40,23 @@ export function selectedA11y(selected: boolean, disabled?: boolean): Accessibili
 }
 
 /**
+ * An input whose value is wrong: aria-invalid on web, and the id of the element with the error text. React Native has
+ * no such state, so on native only the error text itself is spoken, by `FieldError`.
+ */
+export function invalidA11y(isInvalid: boolean, errorId: string | undefined) {
+    return isInvalid ? { 'aria-invalid': true, 'aria-describedby': errorId } : {}
+}
+
+/** A group of controls that is one field, such as a list of checkboxes. `errorId` only while it has an error. */
+export function groupA11y(label: string | undefined, errorId: string | undefined) {
+    return {
+        role: 'group' as const,
+        accessibilityLabel: label,
+        ...invalidA11y(errorId !== undefined, errorId),
+    }
+}
+
+/**
  * A toggle button that is on or off (Bold, Watch, a filter chip): aria-pressed
  * on web. React Native has no pressed state, so native keeps `selected`.
  */

@@ -229,7 +229,7 @@ test('a save that is refused after the user left the screen gives a message ther
     await page.goBack()
     await expect(page.getByTestId('settings-index')).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await writes.refuse('conflict', 'name')
+    await writes.refuse({ code: 'conflict', field: 'name' })
     const toast = page.getByTestId('toast-card')
     await expect(toast).toContainText('Something went wrong in the form you left')
     await expect(toast).toContainText('Name: Another group has this name')

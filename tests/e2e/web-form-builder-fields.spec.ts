@@ -487,13 +487,40 @@ test('previews the draft with its defaults', async ({ page }) => {
     await propControl(page, 'required').click()
     await addField(page, firstPage, 'toggle', 'Flag')
     await pickDefault(page, 'on')
+    await propControl(page, 'required').click()
+    await addField(page, firstPage, 'textarea', 'Details')
+    await propControl(page, 'required').click()
+    await addField(page, firstPage, 'select', 'Kind')
+    await propControl(page, 'required').click()
+    await addField(page, firstPage, 'select', 'Tags')
+    await propControl(page, 'multiple').click()
+    await propControl(page, 'required').click()
+    await addField(page, firstPage, 'checklist', 'Tasks')
+    await propControl(page, 'required').click()
+    await addField(page, firstPage, 'table', 'Parts')
+    await propControl(page, 'required').click()
 
     await page.getByTestId('form-preview').click()
     const dialog = page.getByTestId('form-preview-dialog')
-    await expect(dialog.getByRole('switch', { name: 'Flag' })).toBeChecked()
-    // One page: Done checks the values
+    const flag = dialog.getByRole('switch', { name: 'Flag' })
+    await expect(flag).toBeChecked()
+    await flag.click()
+    // One page: Done checks the values, and each input tells its own error to a screen reader
     await dialog.getByRole('button', { name: 'Done', exact: true }).click()
-    await expect(dialog.getByRole('alert')).not.toHaveCount(0)
+    const wrong = [
+        { input: dialog.getByTestId('form-input-name'), text: 'Name is required' },
+        { input: flag, text: 'Flag is required' },
+        { input: dialog.getByTestId('form-input-details'), text: 'Details is required' },
+        { input: dialog.getByLabel('Kind: Choose…'), text: 'Kind is required' },
+        { input: dialog.getByRole('group', { name: 'Tags' }), text: 'Tags is required' },
+        { input: dialog.getByRole('group', { name: 'Tasks' }), text: 'Tasks is required' },
+        { input: dialog.getByRole('group', { name: 'Parts' }), text: 'Parts is required' },
+    ]
+    for (const { input, text } of wrong) {
+        await expect(input).toHaveAttribute('aria-invalid', 'true')
+        await expect(input).toHaveAccessibleDescription(text)
+    }
+    await expect(dialog.getByRole('alert')).toHaveCount(wrong.length)
 
     // A window that becomes narrow drops the phone frame
     await dialog.getByTestId('form-preview-phone').click()

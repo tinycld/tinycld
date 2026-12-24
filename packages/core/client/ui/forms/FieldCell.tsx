@@ -1,3 +1,4 @@
+import { FieldError } from '@tinycld/core/client/ui/form/FieldError'
 import type { FieldWidth } from '@tinycld/core/shared/lib/forms/definition'
 import type { ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
@@ -11,6 +12,8 @@ export interface FieldCellProps {
     description?: string
     required: boolean
     error?: string
+    /** The id of the error text. The input in the cell gets the same `errorId`. */
+    errorId?: string
     width: FieldWidth
     /** The width below NARROW_BELOW; absent keeps the default mapping (see `effectiveWidth`). */
     narrowWidth?: FieldWidth
@@ -133,15 +136,6 @@ function DropBar({ fieldKey, side, isFullWidth }: DropBarProps) {
     )
 }
 
-function CellError({ message, testID }: { message?: string; testID: string }) {
-    if (!message) return null
-    return (
-        <Text className="text-destructive text-xs mt-1" accessibilityRole="alert" testID={testID}>
-            {message}
-        </Text>
-    )
-}
-
 // Under the input, so the inputs of a row line up whether or not a field has a hint.
 function CellDescription({ text }: { text?: string }) {
     if (!text) return null
@@ -154,6 +148,7 @@ export function FieldCell({
     description,
     required,
     error,
+    errorId,
     width,
     narrowWidth,
     containerWidth,
@@ -206,7 +201,12 @@ export function FieldCell({
             </View>
             {children}
             <CellDescription text={description} />
-            <CellError message={error} testID={`${cellTestID}-error`} />
+            <FieldError
+                message={error}
+                id={errorId}
+                testID={`${cellTestID}-error`}
+                className="mt-1"
+            />
             <DropBar fieldKey={fieldKey} side={dropIndicator} isFullWidth={effective === 'full'} />
         </View>
     )

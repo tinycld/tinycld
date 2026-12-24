@@ -560,28 +560,70 @@ Not run, or not known:
 
 ## The file pickers
 
-The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary used the bundle of `ferrobase dev`. A temporary page called `pickFiles` of `usePickFiles()` and showed each result. A script pressed. **Android was not run.**
+The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary used the bundle of `ferrobase dev`. A temporary page called `pickFiles` of `usePickFiles()` and showed each result. A script pressed. Android ran on the same day in the same way, on an emulator with API 37.
 
-| Step | iOS |
-|---|---|
-| The default sources | the sheet shows three rows and rests on the tab bar |
-| A press beside the sheet, or a swipe down | `[]` |
-| Photo library: one photo, then two photos and a video | the files come in the order of the selection |
-| Photo library with `image/*` | shows no video |
-| Photo library with `multiple: false` | the press on a photo ends the choice, with one file |
-| Documents: one file, also with `multiple: false` | one file, with its own name |
-| Documents with `application/pdf` | opens with no sheet. A text file is gray and a press does not select it |
-| The control to close the library or the documents, or a swipe down on them | `[]` |
-| Camera, permission refused | the toast "Camera access required" and `[]`. The next time there is no question of the system, only the toast |
-| Camera, permission given | the camera opens. Its control to close gives `[]` |
-| A public page (`/p/...`) | the sheet rests at the bottom of the screen, above the home indicator. A press beside it, a swipe and the choice of a photo work |
-| `uploadFile` of two photos, a video and a PDF | each has an id, and the size of the server is the size of the result |
+| Step | iOS | Android |
+|---|---|---|
+| The default sources | the sheet shows three rows and rests on the tab bar | the sheet shows three rows |
+| A press beside the sheet, or a swipe down (iOS) or the system back (Android) | `[]` | `[]` |
+| Photo library: one photo, then two photos and a video | the files come in the order of the selection | the same |
+| Photo library with `image/*` | shows no video | shows no video |
+| Photo library with `multiple: false` | the press on a photo ends the choice, with one file | a second press replaces the first, and "Done" ends the choice, with one file |
+| Documents: one file, also with `multiple: false` | one file, with its own name | one file, with its own name. `multiple: false` was not run |
+| Documents with `application/pdf` | opens with no sheet. A text file is gray and a press does not select it | opens with no sheet, and shows only the PDF |
+| The control to close the library or the documents, a swipe down on them (iOS), or the system back (Android) | `[]` | `[]` |
+| Camera, permission refused | the toast "Camera access required" and `[]`. The next time there is no question of the system, only the toast | the same toast and `[]`. After one refusal, the system asks again |
+| Camera, permission given | the camera opens. Its control to close gives `[]` | a photo comes as `IMG_<uuid>.jpg`, and `uploadFile` stores it. The system back gives `[]` |
+| A public page (`/p/...`) | the sheet rests at the bottom of the screen, above the home indicator. A press beside it, a swipe and the choice of a photo work | the sheet, a photo, a document and the camera work with no user |
+| `uploadFile` of two photos, a video and a PDF | each has an id, and the size of the server is the size of the result | the same, and the server has the same bytes (SHA-256) |
 
 - The sheet stays open below the system picker, and closes after it. A new request after each of these cases works.
 - The library gives a name such as `IMG_<uuid>.png`, and not the name of the photo.
 - The type of the server can be another one than the type of the picker: for one video the picker gave `video/mp4`, and the server found `video/quicktime`.
-- The simulator of Xcode 27.2 opens the screen of the camera, but its shutter did nothing. So a photo from the camera was not tested.
-- Not run: many documents in one choice, a real phone, a tablet, a release bundle.
+- The simulator of Xcode 27.2 opens the screen of the camera, but its shutter did nothing. So on iOS a photo from the camera was not tested.
+- Not run: a camera that the user refused two times on Android, many documents in one choice, a real phone, a tablet, a release bundle.
+
+## Download and save of a file
+
+The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary used the bundle of `ferrobase dev`. A temporary page called `downloadFile`, `downloadFromUrl` and `saveFile`. A script pressed. Android ran on the same day in the same way, on an emulator with API 37.
+
+| Step | iOS | Android |
+|---|---|---|
+| An image with the name `Ü 100% #1? photo` (iOS), `Müller Foto 😀` (Android) | the share sheet shows the name and the type. "Save Image" asks for the permission, and the image is in Photos | the file has the name on the disk, and the sheet opens. No target saves it on the device (G95) |
+| A PDF with the name `Q1/Q2 report` | the sheet shows `Q1_Q2 report`. "Save to Files" gives the same bytes | the sheet shows `Q1_Q2 report.pdf`, and Print shows the page |
+| A stored file of 100 MB, the limit of the server | the file on the disk has each byte | not run |
+| 150 MB and 600 MB from a second server | the sheet shows the file | **the first form of the code ended the app after 72 MB.** After the correction, both have their full size on the disk |
+| 150 MB from a server that does not know `Range` | works | **ended the app** after 17 MB, and after 43 MB with a server of about 10 MB/s. Now refused over 8 MB. The refusal was not run on a device |
+| The sheet closed with no choice | no message | no message |
+| A connection that is cut, and a file that is not there | one toast each, and no part of the file stays | the same |
+| Two downloads at once | the second sheet opens after the first one closes | the same |
+| `saveFile` from a row of a menu | the sheet opens after the menu closes | not run |
+| A download of 12 s, with the app in the background after some seconds | the sheet opens when the user comes back | not run |
+| The downloads of an earlier start of the app | not run | two old directories went, and a recent one stayed |
+
+The memory of the app on Android, before the download and at its highest (`dumpsys meminfo`):
+
+| Download | Full app (PSS) | Java heap | Result |
+|---|---|---|---|
+| 150 MB, the first form | 818 MB, not read at the end | 20 MB, 106 MB | the app ended |
+| 150 MB, corrected | 800 MB, 828 MB | 19 MB, 43 MB | the sheet opened |
+| 600 MB, corrected | 792 MB, 843 MB | 16 MB, 53 MB | the full size is on the disk |
+| 150 MB with no `Range` | 803 MB, 858 MB | 18 MB, 75 MB | the app ended |
+| 150 MB with no `Range`, about 10 MB/s | 803 MB, 869 MB | 11 MB, 82 MB | the app ended |
+
+- **On Android, `fetch` of One ends the app in a large download (G94).** The error is an `OutOfMemoryError` on a thread of OkHttp, and no `catch` in JS gets it. So `downloadToFile` calls `gc()` of Hermes after each part of 8 MB. One call took about 38 ms in a debug binary. Hermes has `gc` in a release build too, by its source, but no release build was run.
+
+- **`fetch` of One has no backpressure.** With one request, 600 MB from the same computer raised the highest memory of the app from 698 MB to 1.3 GB. With one request for each 8 MB it went from 676 MB to 725 MB, so `downloadFile` does that.
+- A server that does not know `Range` still gets one request for all, as the route of a share link until G63. Android refuses such a file over 8 MB.
+- iOS can stop an app in the background before a long download ends. The user then sees the toast for a server that could not be reached. This was not tested.
+- In Chromium, the same page gave each file as a download, and the app stayed open. Safari and Firefox were not run.
+- Not run: a server with a bucket, a real phone, a tablet, a release bundle.
+
+## The decimal sign of the region
+
+The date of this run is 2026-12-23, on the same simulator, with the region Germany. `new Intl.NumberFormat().format(1.5)` gives `1,5`, with the device in English and in German. In Settings, Storage, the text `1,5` in the limit gives 1.5. The app has only English, so `Intl` has the locale `en-DE` in both cases.
+
+**On Android the same step failed (G96).** The emulator had API 37, and the app had the language `en-DE`. `Intl` gives `1,5`, and the comma of the keyboard becomes a point in the field. But the digits and the delete key did nothing, also with `en-US`. A plain `TextInput` with `decimal-pad` or `numeric` does the same. So `1,5` in the limit was not tested there.
 
 ## The form builder
 

@@ -3,8 +3,16 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { definitionSchema } from './definition'
 import { defaultDefinitionFor, hostDefSchema } from './host'
-import { evaluate } from './logic'
-import { buildSchema, type HostSchemas, isSubmittedKind, mergeValues, splitValues } from './values'
+import { evaluate, type FormValues } from './logic'
+import {
+    buildSchema,
+    type HostSchemas,
+    isSubmittedKind,
+    mergeValues,
+    prepareValues,
+    splitValues,
+    withoutHiddenWrongNumbers,
+} from './values'
 
 const def = definitionSchema.parse({
     ...defaultDefinitionFor(widgetHost),
@@ -320,8 +328,75 @@ describe('buildSchema messages', () => {
         expect(messageFor({ name: '' }, 'name')).toBe('Name is required')
         expect(messageFor({ name: 'n', count: null }, 'count')).toBe('Count is required')
     })
-    it('keeps the type message for a value of the wrong kind', () => {
-        expect(messageFor({ name: 'n', count: 'many' }, 'count')).not.toBe('Count is required')
+    it.each([
+        ['', 'Count is required'],
+        ['1.2,5', 'Enter a number'],
+        [-1, 'Enter 0 or more'],
+        [11, 'Enter 10 or less'],
+        [10, undefined],
+    ])('says what is wrong with the number %j', (count, message) => {
+        expect(messageFor({ name: 'n', count }, 'count')).toBe(message)
+    })
+    it('takes a cleared number that is not required, and the write sends null', () => {
+        const values = { name: 'n', severity: 'low', count: '' }
+        expect(messageFor(values, 'count')).toBeUndefined()
+        expect(prepareValues(def, widgetHost, values).count).toBeNull()
+        expect(prepareValues(def, widgetHost, { name: 'n' })).not.toHaveProperty('count')
+    })
+})
+
+describe('withoutHiddenWrongNumbers', () => {
+    const lines = {
+        key: 'lines',
+        kind: 'table',
+        page: 'main',
+        label: 'Lines',
+        columns: [{ key: 'qty', kind: 'number', label: 'Qty', max: 10 }],
+    }
+    const form = definitionSchema.parse({ ...def, fields: [...def.fields, lines] })
+    const shown = evaluate(form, {}, ctx)
+    const hidden = {
+        ...shown,
+        fields: Object.fromEntries(
+            Object.keys(shown.fields).map(key => [key, { visible: false, required: false }])
+        ),
+    }
+    const row = (qty: unknown) => ({ name: 'n', lines: [{ id: 'r1', qty }] })
+
+    it.each(['1.2,5', 11])('leaves out the number field with %j only while it is hidden', count => {
+        const values = { name: 'n', count }
+        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values)).toEqual({ name: 'n' })
+        expect(withoutHiddenWrongNumbers(form, widgetHost, shown, values)).toEqual(values)
+    })
+    it('keeps a stored number that is above a limit that an admin made lower', () => {
+        const values = { count: 40 }
+        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values, values)).toEqual(values)
+        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values, { count: 3 })).toEqual(
+            {}
+        )
+    })
+    it('refuses a text in a number cell of a hidden table, and names the table and the column', () => {
+        const messagesFor = (values: FormValues) =>
+            buildSchema(form, widgetHost, hidden)
+                .safeParse(values)
+                .error?.issues.map(({ path, message }) => [path, message])
+        expect(messagesFor(row('12 kg'))).toEqual([[['lines'], 'Lines: Qty must be a number']])
+        // The server knows if a number above the limit is a stored one
+        for (const qty of [5, 11, '', null, undefined])
+            expect(messagesFor(row(qty))).toBeUndefined()
+        for (const values of [{}, { lines: null }]) expect(messagesFor(values)).toBeUndefined()
+    })
+    it.each([
+        { count: 5 },
+        { count: '' },
+        { count: null },
+        {},
+        row(5),
+        row(''),
+        row('12 kg'),
+        { lines: null },
+    ])('keeps %j', values => {
+        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values)).toEqual(values)
     })
 })
 
