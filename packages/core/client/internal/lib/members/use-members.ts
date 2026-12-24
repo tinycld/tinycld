@@ -45,23 +45,25 @@ export const statesInterval = (
 
 function useMemberRows() {
     const users = useUsers()
-    return useLiveQuery(query =>
-        query
-            .from({ user: users })
-            .where(({ user }) => eq(user.deleted, false))
-            .select(({ user }) => ({
-                id: user.id,
-                name: user.name,
-                email: user.email,
-                role: user.role,
-                disabled: user.disabled,
-                email_verified: user.email_verified,
-                avatar: user.avatar,
-                avatar_crop: user.avatar_crop,
-                avatar_color: user.avatar_color,
-                avatar_emoji: user.avatar_emoji,
-            }))
-    )
+    return useLiveQuery({
+        queryKey: ['member-rows'],
+        query: query =>
+            query
+                .from({ user: users })
+                .where(({ user }) => eq(user.deleted, false))
+                .select(({ user }) => ({
+                    id: user.id,
+                    name: user.name,
+                    email: user.email,
+                    role: user.role,
+                    disabled: user.disabled,
+                    email_verified: user.email_verified,
+                    avatar: user.avatar,
+                    avatar_crop: user.avatar_crop,
+                    avatar_color: user.avatar_color,
+                    avatar_emoji: user.avatar_emoji,
+                })),
+    })
 }
 
 type MemberRow = NonNullable<ReturnType<typeof useMemberRows>['data']>[number]
