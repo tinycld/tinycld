@@ -84,10 +84,7 @@ test('a step that the user opens during a save wins over the next one', async ({
     await expectSetupStep(page, BAD)
 })
 
-test('a step that the user leaves during its save is done', async ({
-    page,
-    startSecondServer,
-}) => {
+test('a step that the user leaves during its save is done', async ({ page, startSecondServer }) => {
     const server = await startSecondServer()
     const writes = await holdWrites(page)
     await openSetup(page, server)
