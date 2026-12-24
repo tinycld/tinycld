@@ -1,0 +1,31 @@
+import { HtmlSurface } from '@tinycld/core/client/file-viewer/HtmlSurface'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { printHtml } from '@tinycld/core/client/lib/print/print-html'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { renderPrintEnvelope } from '@tinycld/core/shared/lib/print/render-print-envelope'
+import { useState } from 'react'
+import { ScrollView, Text } from 'react-native'
+
+/** Shows and prints the fragment and the CSS of its two fields. */
+export default function RenderedHtmlPage() {
+    const [html, setHtml] = useState('')
+    const [css, setCss] = useState('')
+    const print = useMutation({
+        mutationFn: () => printHtml(renderPrintEnvelope(html, css, 'Report <1>')),
+    })
+    return (
+        <ScrollView className="flex-1" testID="page">
+            <textarea aria-label="CSS" value={css} onChange={event => setCss(event.target.value)} />
+            <textarea
+                aria-label="HTML"
+                value={html}
+                onChange={event => setHtml(event.target.value)}
+            />
+            <Button onPress={() => print.mutate()}>
+                <ButtonText>Print</ButtonText>
+            </Button>
+            <Text testID="print-status">{print.status}</Text>
+            <HtmlSurface html={html} css={css} ariaLabel="Document" />
+        </ScrollView>
+    )
+}

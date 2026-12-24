@@ -25,6 +25,7 @@ export default defineManifest({
         slotTypes: {
             ...sidebarSlots,
             issueAddress: 'client/lib/help/types#IssueAddress',
+            previews: 'client/file-viewer/types#PreviewContribution',
             setupSteps: 'client/lib/setup/types#SetupStep',
             terms: 'shared/lib/terms#PackageTerms',
         },

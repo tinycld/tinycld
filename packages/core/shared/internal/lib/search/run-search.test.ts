@@ -84,10 +84,14 @@ describe('the packages', () => {
         ])
     })
 
-    test('asks no package when no term is left', async () => {
+    test.each([
+        ['no term is left', [HALF_PAIR], [HALF_PAIR]],
+        ['there are only excluded terms', [], ['draft']],
+        ['only the excluded terms are left', [HALF_PAIR], ['draft']],
+    ])('asks no package when %s', async (_case, include, exclude) => {
         const call = vi.fn(async () => answerOf(1))
         const onFailure = vi.fn()
-        const nothing = { include: [HALF_PAIR], exclude: [HALF_PAIR], limit: 20 }
+        const nothing = { include, exclude, limit: 20 }
         expect(await runSearch({ call, packages, request: nothing, onFailure })).toEqual({
             rows: [],
             failed: [],

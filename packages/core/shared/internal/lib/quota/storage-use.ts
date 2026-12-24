@@ -7,13 +7,16 @@ interface Counter {
 export const sumBytes = (counters: readonly Counter[]): number =>
     counters.reduce((sum, { bytes }) => sum + bytes, 0)
 
-/** Each user with the sum of the counters in `usage`: the largest first, then by email. */
-export function usersByUse<
-    User extends { readonly email?: string | null; readonly usage: readonly Counter[] },
->(users: readonly User[]) {
-    return users
-        .map(({ usage, ...user }) => ({ ...user, bytes: sumBytes(usage) }))
-        .sort((a, b) => b.bytes - a.bytes || (a.email ?? '').localeCompare(b.email ?? ''))
+/**
+ * The users of all pages. A user whose use became less between two reads is in both pages, and the later one has the
+ * newer number.
+ */
+export function usersOfPages<User extends { readonly id: string }>(
+    pages: readonly { readonly users: readonly User[] }[]
+): User[] {
+    const users = pages.flatMap(page => page.users)
+    const lastPlaces = new Map(users.map(({ id }, index) => [id, index]))
+    return users.filter(({ id }, index) => lastPlaces.get(id) === index)
 }
 
 /** As the server, which refuses a write that passes the limit. A limit of 0 is "no limit". */
