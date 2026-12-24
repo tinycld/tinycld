@@ -5,6 +5,10 @@
  * A generation is one edit of one surface. Each message about a text has it, because a message can come when the other
  * side is at the next one already.
  */
+import {
+    MAX_NAME_LENGTH,
+    NAMES_SHOWN,
+} from '@tinycld/core/client/internal/lib/file-drop/dropped-files'
 import * as z from 'zod/mini'
 
 const generation = z.number()
@@ -106,6 +110,15 @@ export const keySchema = z.object({ generation, key: z.enum(['submit', 'link', '
 /** Page to host: a press on a link in a text that the user cannot change. */
 export const APP_LINK = 'link'
 export const linkPressSchema = z.object({ address: z.string() })
+
+/** Page to host: the files of a paste or a drop that the page does not take, from `notAddedOf`, which cuts them. */
+export const APP_FILES_LEFT = 'files-left'
+export const filesLeftSchema = z.object({
+    names: z.array(z.string().check(z.maxLength(MAX_NAME_LENGTH))).check(z.maxLength(NAMES_SHOWN)),
+    count: z.number(),
+    hasFolder: z.boolean(),
+    hasLostPictures: z.boolean(),
+})
 
 /**
  * Page to host: an error in the page, which nobody would see there. `doing` is a fixed text, and `name` is the type of

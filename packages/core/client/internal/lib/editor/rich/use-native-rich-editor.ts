@@ -1,6 +1,7 @@
 import { followLink } from '@tinycld/core/client/internal/lib/editor/native-host/open-link'
 import { registerEditorOverlay } from '@tinycld/core/client/internal/lib/editor/overlay/editor-overlay-registry'
 import { publishUiMessage } from '@tinycld/core/client/internal/lib/editor/overlay/ui-message-bus'
+import { tellNotAdded } from '@tinycld/core/client/internal/lib/file-drop/drop-messages'
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { UI_POPOVER_DISMISS_ON_SCROLL } from '@tinycld/core/client/lib/editor/message-bus/popover-protocol'
 import { makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
@@ -110,6 +111,7 @@ export function useNativeRichEditor(options: UseRichEditorOptions = {}): RichEdi
             fileUrl: signedAddress,
             onKey,
             onLink: followLink,
+            onFilesLeft: tellNotAdded,
         })
     )
 

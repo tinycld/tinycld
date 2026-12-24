@@ -1,10 +1,15 @@
 // @vitest-environment happy-dom
+import {
+    eventWith,
+    fileOf,
+    type Given,
+} from '@tinycld/core/client/internal/lib/file-drop/test-transfer'
 import { type EditorMessage, makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
 import { decodeUpdate, encodeUpdate } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
 import type { Editor } from '@tiptap/core'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
-import type { PageConfig, PageContent, ReadRequest } from './messages'
+import { filesLeftSchema, type PageConfig, type PageContent, type ReadRequest } from './messages'
 import { startEditorPage } from './page'
 
 const CONFIG: PageConfig = {
@@ -344,6 +349,57 @@ test('an error says what the page did, and not what the text is', () => {
     })
     send(makeMessage('document', 'set', { generation: 1, format: 'html', text: 'secret' }))
     expect(onError.mock.calls).toEqual([['document/set', expect.any(RangeError)]])
+})
+
+describe('files of the user', () => {
+    const png = fileOf('a.png', 'image/png')
+    /** True when the browser does nothing more with it. */
+    function give(type: 'drop' | 'paste', given: Given) {
+        const { view } = editorNow()
+        // This page has no layout
+        vi.spyOn(view, 'posAtCoords').mockReturnValue({ pos: 1, inside: 0, affinity: 1 })
+        const event = eventWith(type, given)
+        view.dom.dispatchEvent(event)
+        return event.defaultPrevented
+    }
+
+    for (const type of ['drop', 'paste'] as const) {
+        test(`a ${type} sends their names to the host, because the page takes no file`, () => {
+            start(1, markdown('a'))
+            expect(give(type, { files: [png, fileOf('b.pdf')] })).toBe(true)
+            expect(lastOf('files-left')).toEqual({
+                names: ['a.png', 'b.pdf'],
+                count: 2,
+                hasFolder: false,
+                hasLostPictures: false,
+            })
+            expect(read(1, ['markdown'])).toEqual({ texts: ['a'] })
+        })
+
+        test(`a ${type} is only a text when the file is a picture of that text`, () => {
+            start(1, markdown(''))
+            give(type, { files: [png], plain: 'two', html: '<p>two</p>' })
+            expect(read(1, ['markdown'])).toEqual({ texts: ['two'] })
+            expect(ofType('files-left')).toEqual([])
+        })
+    }
+
+    test('a long list with long names passes the check of the host', () => {
+        start(1, markdown('a'))
+        const files = Array.from({ length: 500 }, () => fileOf('😀'.repeat(120)))
+        give('paste', { files })
+        const left = filesLeftSchema.parse(lastOf('files-left'))
+        expect(left.count).toBe(500)
+        expect(left.names).toHaveLength(3)
+    })
+
+    test('a picture on the disk of the user does not come in the text', () => {
+        start(1, markdown(''))
+        give('paste', { html: '<p>two</p><img src="file:///C:/clip/image001.png">' })
+        expect(read(1, ['markdown'])).toEqual({ texts: ['two'] })
+        const left = { names: [], count: 0, hasFolder: false, hasLostPictures: true }
+        expect(lastOf('files-left')).toEqual(left)
+    })
 })
 
 describe('an image', () => {
