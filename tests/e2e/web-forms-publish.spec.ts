@@ -1,10 +1,13 @@
 /** The Publish tab of the builder: what it keeps, what it says, and who sees it. */
+import type { Browser, Page } from '@playwright/test'
+import type { NewMember } from './harness/accounts'
 import { expect, test } from './harness/test'
+import { holdWrites } from './held-writes'
 import { login, loginAs, openSettings, settingsLink } from './helpers'
 import { savePublication } from './public-form-helpers'
 import { createForm, openFormsSettings } from './web-forms-helpers'
 
-async function openPublishTab(page: Parameters<typeof login>[0]) {
+async function openPublishTab(page: Page) {
     await login(page)
     await openFormsSettings(page)
     await createForm(page, `Publish ${Date.now()}`)
@@ -12,26 +15,114 @@ async function openPublishTab(page: Parameters<typeof login>[0]) {
     await expect(page.getByTestId('web-form-publish')).toBeVisible()
 }
 
-test('text that is typed stays when another tab saves', async ({ page }) => {
+const message = (page: Page) => page.getByTestId('web-form-confirmation-input')
+const messageNote = (page: Page) => page.getByTestId('web-form-confirmation-input-note')
+const days = (page: Page) => page.getByTestId('web-form-retention')
+const saveButton = (page: Page) => page.getByTestId('web-form-save')
+
+/** A second admin, in a browser of their own, on the Publish tab that `page` shows. */
+async function openAsSecondAdmin(page: Page, browser: Browser, admin: NewMember) {
+    const context = await browser.newContext()
+    const other = await context.newPage()
+    await loginAs(other, admin.email, admin.password, { startAt: page.url() })
+    await other.getByTestId('form-tab-publish').click()
+    await expect(other.getByTestId('web-form-embed-code')).toBeVisible()
+    return other
+}
+
+test('a typed text stays when another admin saves, and a note has the text of the other', async ({
+    page,
+    browser,
+    newMember,
+}) => {
     await openPublishTab(page)
     await savePublication(page)
-    const confirmation = page.getByTestId('web-form-confirmation-input')
-    await confirmation.fill('My own words')
-
-    const other = await page.context().newPage()
-    // The one legitimate goto: the first load of a new tab
-    await other.goto(page.url())
-    await other.getByTestId('form-tab-publish').click()
-    await other.getByTestId('web-form-retention').fill('30')
+    const other = await openAsSecondAdmin(page, browser, await newMember('admin'))
+    await message(page).fill('My own words')
+    await message(other).fill('Their words')
+    await days(other).fill('30')
     await savePublication(other)
 
-    await expect(page.getByTestId('form-changed-elsewhere')).toBeVisible()
-    await expect(confirmation).toHaveValue('My own words')
-    await expect(page.getByTestId('web-form-retention')).toHaveValue('30')
+    const note = messageNote(page)
+    await expect(note).toHaveText('Another person changed this to Their words')
+    await expect(note).toHaveRole('alert')
+    await expect(message(page)).toHaveAccessibleDescription(
+        'Another person changed this to Their words'
+    )
+    await expect(message(page)).toHaveValue('My own words')
+    // A field that the user did not change follows, with no note
+    await expect(days(page)).toHaveValue('30')
+    await expect(page.getByTestId('web-form-retention-note')).toHaveCount(0)
+
     await savePublication(page)
-    await expect(page.getByTestId('form-changed-elsewhere')).toHaveCount(0)
-    await expect(other.getByTestId('web-form-confirmation-input')).toHaveValue('My own words')
-    await expect(other.getByTestId('web-form-retention')).toHaveValue('30')
+    await expect(note).toHaveCount(0)
+    await expect(message(other)).toHaveValue('My own words')
+    await expect(days(other)).toHaveValue('30')
+    await other.context().close()
+})
+
+test('a typed text that the other admin saved too is no change', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    await openPublishTab(page)
+    await savePublication(page)
+    const other = await openAsSecondAdmin(page, browser, await newMember('admin'))
+    await message(page).fill('The same words')
+    await expect(saveButton(page)).toBeEnabled()
+    await message(other).fill('The same words')
+    await savePublication(other)
+    await expect(saveButton(page)).toBeDisabled()
+
+    await message(other).fill('Later words')
+    await savePublication(other)
+    await expect(message(page)).toHaveValue('Later words')
+    await days(page).fill('30')
+    await savePublication(page)
+    await expect(days(other)).toHaveValue('30')
+    await expect(message(other)).toHaveValue('Later words')
+    await other.context().close()
+})
+
+test('a text that is typed during the save stays a change', async ({ page }) => {
+    const writes = await holdWrites(page)
+    await openPublishTab(page)
+    await savePublication(page)
+    writes.start()
+    await message(page).fill('First words')
+    await saveButton(page).click()
+    await writes.arrived()
+    await message(page).fill('Second words')
+    await days(page).fill('30')
+    await writes.accept()
+    writes.stop()
+    await expect(saveButton(page)).toBeEnabled()
+    await expect(message(page)).toHaveValue('Second words')
+    await expect(days(page)).toHaveValue('30')
+    await expect(messageNote(page)).toHaveCount(0)
+    await savePublication(page)
+})
+
+test('after a refused save the text can be saved again, and leaving asks', async ({ page }) => {
+    const writes = await holdWrites(page)
+    await openPublishTab(page)
+    await savePublication(page)
+    writes.start()
+    await message(page).fill('Refused words')
+    await saveButton(page).click()
+    await writes.refuse({ code: 'forbidden', message: 'You cannot change this now' })
+    writes.stop()
+    await expect(page.getByText('You cannot change this now')).toBeVisible()
+    await expect(message(page)).toHaveValue('Refused words')
+    await expect(messageNote(page)).toHaveCount(0)
+    await expect(saveButton(page)).toBeEnabled()
+
+    await page.getByTestId('form-back').click()
+    await expect(page.getByText('Discard changes?')).toBeVisible()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await savePublication(page)
+    await expect(message(page)).toHaveValue('Refused words')
 })
 
 test('a save writes only what its admin changed, after both saved', async ({ page }) => {
@@ -41,8 +132,6 @@ test('a save writes only what its admin changed, after both saved', async ({ pag
     // The one legitimate goto: the first load of a new tab
     await other.goto(page.url())
     await other.getByTestId('form-tab-publish').click()
-    const message = (tab: typeof page) => tab.getByTestId('web-form-confirmation-input')
-    const days = (tab: typeof page) => tab.getByTestId('web-form-retention')
 
     await message(other).fill('First message')
     await savePublication(other)
@@ -57,23 +146,6 @@ test('a save writes only what its admin changed, after both saved', async ({ pag
     await expect(days(page)).toHaveValue('30')
     await expect(message(page)).toHaveValue('The newest message')
     await expect(message(other)).toHaveValue('The newest message')
-})
-
-test('Reload drops what is typed, and takes what the other admin saved', async ({ page }) => {
-    await openPublishTab(page)
-    await savePublication(page)
-    const confirmation = page.getByTestId('web-form-confirmation-input')
-    await confirmation.fill('My own words')
-    const other = await page.context().newPage()
-    // The one legitimate goto: the first load of a new tab
-    await other.goto(page.url())
-    await other.getByTestId('form-tab-publish').click()
-    await other.getByTestId('web-form-confirmation-input').fill('Their words')
-    await savePublication(other)
-    await page.getByTestId('form-reload').click()
-    await expect(confirmation).toHaveValue('Their words')
-    await expect(page.getByTestId('form-changed-elsewhere')).toHaveCount(0)
-    await expect(page.getByTestId('web-form-save')).toBeDisabled()
 })
 
 test('the draft stays over a change of tab, and leaving the editor asks', async ({ page }) => {

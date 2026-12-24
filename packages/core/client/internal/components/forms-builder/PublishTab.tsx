@@ -6,7 +6,6 @@ import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { NumberInput, TextInput, Toggle } from '@tinycld/core/client/ui/form'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
-import { ChangedElsewhere } from './ChangedElsewhere'
 import { PublishErrors } from './PublishErrors'
 
 type Publication = ReturnType<typeof usePublication>
@@ -90,7 +89,6 @@ function PublishPanel({ publication: p }: Omit<PublishTabProps, 'isVisible'>) {
                 <Text className="text-foreground text-lg font-semibold">Publish</Text>
                 <HelpIcon topic="core:forms" />
             </View>
-            <ChangedElsewhere isVisible={p.isChangedElsewhere} onReload={p.reload} />
             <PublishErrors control={control} />
             <Toggle
                 control={control}
