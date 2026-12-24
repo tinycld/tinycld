@@ -14,6 +14,7 @@ import {
     textOfUse,
 } from '@tinycld/core/client/internal/lib/refusals'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { type NewRecord, saveNewRecord } from '@tinycld/core/client/lib/new-record'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
 
 const useUserGroups = () => useFerrobaseCollection({ collection: ferrobaseSchema.user_groups })
@@ -87,7 +88,12 @@ export function useGroupsOfMember(userId: string) {
 // The name is the only unique field, and the error names it
 const NAME_IN_USE = 'Another group has this name'
 
-const CREATE_TEXTS = { rule_denied: 'You cannot make a group.', conflict: NAME_IN_USE }
+const CREATE_TEXTS = {
+    rule_denied: 'You cannot make a group.',
+    conflict: NAME_IN_USE,
+    // A save with a lost answer made the group, and another person deleted it
+    not_found: 'Another person deleted this group. Save again to make it.',
+}
 const UPDATE_TEXTS = { rule_denied: 'You cannot change this group.', conflict: NAME_IN_USE }
 const GONE_TEXTS = { not_found: 'This group does not exist now.' }
 
@@ -104,25 +110,46 @@ interface SaveOptions {
     onError: (error: unknown, changes: SentGroup) => void
 }
 
-/** Makes a group, or writes the changed values of the group `groupId`. It gives the id. */
-export function useSaveGroup(groupId: string | undefined, { onSuccess, onError }: SaveOptions) {
+/**
+ * Writes the changed values of the group `groupId`, or makes `record`, which comes from `useNewRecordId`. It gives the id.
+ */
+export function useSaveGroup(
+    groupId: string | undefined,
+    record: NewRecord,
+    { onSuccess, onError }: SaveOptions
+) {
     const groups = useUserGroups()
     const texts = groupId === undefined ? CREATE_TEXTS : UPDATE_TEXTS
     return useMutation({
-        mutationFn: function* (changes: SentGroup) {
-            const id = groupId ?? newId()
-            yield groupId === undefined
-                ? groups.insert({ id, name: '', description: null, ...columnsOf(changes) })
-                : groups.update(id, draft => {
-                      Object.assign(draft, columnsOf(changes))
-                  })
+        mutationFn: async (changes: SentGroup) => {
+            if (groupId !== undefined) {
+                const update = groups.update(groupId, draft => {
+                    Object.assign(draft, columnsOf(changes))
+                })
+                await saved(update, () => false)
+                return groupId
+            }
+            // The record has another id after the save
+            const { id } = record.store.getState()
+            // All values, also the empty ones: a save with a lost answer can have stored a text that the user removed
+            const values = { name: '', description: null, ...columnsOf(changes) }
+            await saveNewRecord(groups, record, {
+                insert: () => groups.insert({ id, ...values }),
+                change: () =>
+                    groups.update(id, draft => {
+                        Object.assign(draft, values)
+                    }),
+            })
             return id
         },
         onSuccess,
         onError: (error, changes) => {
             // The form goes away with the group, so the message must be outside it
-            if (isGone(error)) showRefusal('groups.update', GONE_TEXTS)(error)
-            else onError(explained(error, texts), changes)
+            if (groupId !== undefined && isGone(error)) {
+                showRefusal('groups.update', GONE_TEXTS)(error)
+            } else {
+                onError(explained(error, texts), changes)
+            }
         },
     })
 }

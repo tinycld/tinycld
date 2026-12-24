@@ -1,11 +1,9 @@
+import {
+    AUDIT_PAGE_SIZE,
+    auditWindowSize,
+    hasMoreAuditPages,
+} from '@tinycld/core/client/lib/audit-log-page'
 import { describe, expect, it } from 'vitest'
-import { AUDIT_PAGE_SIZE, auditWindowSize, hasMoreAuditPages } from '../../lib/audit-log-page'
-
-// The paging arithmetic only, which is all these assertions can guard: they
-// exercise two pure functions and would still pass if the screen stopped calling
-// them. That the query actually carries `limit(auditWindowSize(page))` — and the
-// search predicates — is asserted by mounting the screen in
-// audit-log-query.mount.test.tsx.
 
 describe('auditWindowSize', () => {
     it('asks for one page first, then one more page per press', () => {

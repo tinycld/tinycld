@@ -14,9 +14,12 @@ import {
     login,
     loginAs,
     navigateToPackage,
+    newInvitedUser,
+    openMembers,
     openSettings,
     openUserMenu,
     PHONE,
+    sendInvite,
     shellUser,
     signInAsCollaborator,
     signInWith,
@@ -96,11 +99,12 @@ test('one server takes more invites than its limit for one address, with one ses
     expect((await listSessions()).length).toBe(before)
 })
 
-test('the server still limits a client that names no address of its own', async ({
+test('the server still limits a client that names no address, and a page has its own', async ({
+    browser,
     startSecondServer,
 }) => {
     const { url } = await startSecondServer()
-    // The default `fetch`, so no header of `accounts.ts`: this is what a page is for the server
+    // The default `fetch`, so no header of the harness: the server sees the address of this machine
     const owner = createAuth({ url, storage: memoryStorage(), plainStorage: memoryStorage() })
     await owner.signIn(TEST_USER_EMAIL, TEST_USER_PASSWORD)
     const invite = () => {
@@ -109,6 +113,13 @@ test('the server still limits a client that names no address of its own', async 
     }
     for (let count = 0; count < 30; count++) await invite()
     await expect(invite()).rejects.toMatchObject({ code: 'rate_limited' })
+
+    const context = await browser.newContext({ baseURL: url })
+    const page = await context.newPage()
+    await login(page)
+    await openMembers(page)
+    await sendInvite(page, newInvitedUser('Unlimited'))
+    await context.close()
 })
 
 test('a call after the end of the session of the owner makes a new one', async ({
