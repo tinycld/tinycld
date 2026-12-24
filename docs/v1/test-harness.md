@@ -147,7 +147,6 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
 | 1d automation | `menu-pointer-focus`: the focus stays in the search while the options come | A way to hold the answer of a live query. The search itself, with the arrow keys and Enter, is in `tests/e2e/rules.spec.ts` |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
-| 1f search and sharing | `search-palette` | The search, and its fixture packages |
 | 1g settings and help | `package-terms-owner`, `package-terms-blocked`, `admin`, `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 
@@ -201,7 +200,8 @@ The `tinycld` repo has more stubs of the same kind in `tests/*-stub.*`. The same
 | Helper or pattern today | File | Uses | v1 replacement | Gap |
 |---|---|---|---|---|
 | Scripts that write the packages `shortcut-stub`, two search stubs, `forms-host-stub`, `salesstub` and `termsstub` | `tests/scripts/scaffold-*.ts` | 5 CI steps | Fixture packages in the `tinycld` repo, in `tests/fixtures/packages/<name>/`. The e2e run links each one to `packages/<name>`. Ferrobase accepts such a link (`workspace.md`, row 1). Names have no hyphen: `shortcutstub`, `formsstub` | - |
-| Sources that the search and report stubs register from Go | `tests/scripts/reports-stub/`, `scaffold-search-stubs.ts` | 5 CI steps | TS entries in the registry of core | G5 |
+| Sources that the report stubs register from Go | `tests/scripts/reports-stub/` | 5 CI steps | TS entries in the registry of core | G5 |
+| Sources that the search stubs register from Go | `scaffold-search-stubs.ts` (removed) | 1 CI step | `defineSearch` and an entry in the slot `core.search`, in the fixture packages `searchalphastub` and `searchbetastub` | - |
 
 A linked fixture package is outside `packages/`, but it is inside the app, so its imports find the `node_modules` of the app. A small package `fixt` with one route, linked in this way in the copy of `workspace.md`, gave exit 0 for `ferrobase build`, and its route was in the output.
 
@@ -219,7 +219,12 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 - Only the specs of core need the fixtures. A run that names only specs of features makes no link. Thus `--skip-build` needs a last build of the same kind.
 - `pnpm run dev` refuses to start while a link is in `packages/`. After a run that the system killed, delete the links.
 
-The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) and `notestub` (one page), for what needs two packages, and `filestub`: the pages for the file viewer, a drop of files and a rendered document, with a viewer in the slot `core.previews` and a route that makes a document. `filestub` has no `nav`, so the rail stays as it is, and its specs open a page by its address at the sign-in. No fixture depends on another one. A new fixture is a directory in `tests/fixtures/packages/`, whose name ends with `stub`: `pnpm-workspace.yaml` leaves these out of the workspace, because pnpm would refuse `pnpm run` while the link is there. So pnpm installs no dependency of a fixture, and `lane.mjs` refuses a feature repo with such a name. It has the files of a feature: `package.json`, `manifest.ts` and the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`. Core code never names a fixture: `scripts/fixture-links.test.mjs` checks it.
+The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) and `notestub` (one page), for what needs two packages, and these:
+
+- `searchalphastub` and `searchbetastub` give rows to the search. In `searchalphastub`, the word `fail-alpha` makes the search fail, and `flood-alpha` gives too many matches.
+- `filestub` has the pages for the file viewer, a drop of files and a rendered document, with a viewer in the slot `core.previews` and a route that makes a document. It has no `nav`, so the rail stays as it is, and its specs open a page by its address at the sign-in.
+
+No fixture depends on another one. A new package with a `nav` goes last in the rail (`order`), because the first one is the start page of the app. A phone has four tabs, so the next package goes in the More drawer. A new fixture is a directory in `tests/fixtures/packages/`, whose name ends with `stub`: `pnpm-workspace.yaml` leaves these out of the workspace, because pnpm would refuse `pnpm run` while the link is there. So pnpm installs no dependency of a fixture, and `lane.mjs` refuses a feature repo with such a name. It has the files of a feature: `package.json`, `manifest.ts` and the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`. Core code never names a fixture: `scripts/fixture-links.test.mjs` checks it.
 
 - **Two places read the `tsconfig.json` of a fixture.** `tsc` reads it from the link, where `../../tsconfig.json` is the file of the app. The build of Ferrobase reads it from the real directory, where the same text is `tests/fixtures/tsconfig.json`, which extends the file of the app.
 - **`pnpm run check` compiles each fixture as a feature** (step "tsc of the fixture packages"): it links the fixtures, runs `ferrobase types` and `tsc` for each one and for its `server/`, and removes the links. `notestub/lib/core-types.tsx` proves there that the types of core reach a feature: an `@ts-expect-error` line with no error stops the step. A fixture with a `schema.ts` or migrations may need more: the lane that adds it extends the step.

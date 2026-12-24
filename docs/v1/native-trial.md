@@ -1022,3 +1022,28 @@ Faults that this run found:
 4. **A save that gets no answer in time showed a text for developers** ("the write may or may not be stored"). Each new save of a new rule also made a new id, so a second save after a lost answer made a second rule. Corrected: the draft has one id, and `rules.spec.ts` tests it. **A run on a device is owed.**
 
 - Not run: VoiceOver, a tablet, a real push, a real phone, a release bundle.
+
+## The search
+
+**Nothing of it ran on a device.** `tests/e2e/search-palette.spec.ts` covers the web at both sizes. No package of the app gives a search yet, so put `searchalphastub` and `searchbetastub` of `tests/fixtures/packages/` in `packages/` of a copy of the app.
+
+| Step | Correct result | iOS | Android |
+|---|---|---|---|
+| Phone: More, then Search | the search has the full screen, its top line is below the camera, and the keyboard opens | owed | owed |
+| Safari on an iPhone: the same | the keyboard opens with no second touch | owed | - |
+| Type a word at once | no letter gets lost | owed | owed |
+| `minutes`, then scroll to the last row | the row shows above the keyboard, and one touch opens its record. The keyboard closes | owed | owed |
+| ⌫ with no text after a label | the label goes away. A label also goes with one touch | owed | owed |
+| The back button. The first press closes only the keyboard | the search closes | no button | owed |
+| Turn the phone with a typed text | the text stays, and nothing is below the camera | owed | owed |
+| Tablet: Search in the bar at the left | a dialog opens, and the label of the open app is in it | owed | owed |
+| Tablet with a keyboard: `/` outside a text field | iOS: the search opens, and the field does not get the `/`. Android: nothing, because the app gets no shortcut there | owed | owed |
+| Tablet with a keyboard: open the search with a touch, type a word, then ↵ at once | the first row of that word opens, when it comes | owed | owed |
+| VoiceOver and TalkBack | after a search it reads the number of results and the notes one time. Each row is a button, and a label reads "Remove" and its name | owed | owed |
+| Airplane mode, then a word | after 5 seconds a note names each app that did not answer | owed | owed |
+
+What a hardware keyboard does, from the code of today (not from a run):
+
+- **↵ opens the first row, and ⌫ removes the last label.** The native text field tells the app only of these two keys and of the characters.
+- **↑ and ↓ do not move the selection**, on iOS and on Android. A touch opens another row.
+- **Esc does not close the search.** On iOS, `ShortcutsProvider` compares the key with the key codes of Android, and iOS has other codes. Android gives the app no shortcuts. The close button closes the search, and on Android the back button too.
