@@ -205,7 +205,7 @@ const hooksThatRepeat = hooks => ({
                     await body(tx)
                     throw new Error('the server stops')
                 })
-                await run({ ...event, db: { find: (...args) => db.find(...args), transaction } }).catch(error => kv.set('stopped', error.message))
+                await run({ ...event, db: { aggregate: (...args) => db.aggregate(...args), transaction } }).catch(error => kv.set('stopped', error.message))
             }
             await run({ ...event, db })
             if (how === 'two times') await run({ ...event, db })

@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
+import { fakeRuleReads } from '@tinycld/core/server/internal/automation/fake-rule-reads'
 import { endLostRuns } from '@tinycld/core/server/internal/automation/lost-runs'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { startRequested } from '@tinycld/core/server/internal/automation/request-run'
@@ -260,7 +261,7 @@ describe('when the last attempt cannot write the end of a run', () => {
         }
         const transaction = () => Promise.reject(new Error('the disk is full'))
         const log = { warn: vi.fn(), error: vi.fn() }
-        const db = { get, transaction } as unknown as Db
+        const db = { ...fakeRuleReads(() => [RULE]), get, transaction } as unknown as Db
         const server = { log, checkOffRule: vi.fn() }
         return { db, log, server: server as unknown as EngineServer & typeof server }
     }

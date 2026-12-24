@@ -12,6 +12,7 @@ import {
     type Subject,
 } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import type { EngineServer, EventChange } from '@tinycld/core/server/internal/automation/on-changes'
+import { headOf } from '@tinycld/core/server/internal/automation/rule-reads'
 import { TOO_SLOW } from '@tinycld/core/server/internal/automation/runs'
 
 export const FAILED_EVENT_JOB = 'automation-failed-event'
@@ -89,7 +90,7 @@ export async function writeFailedEvent(
         await countFailedEvaluation(tx, ruleId, ended({ isFailure: true }), server)
     }
     try {
-        const rule = await db.get('core/rules', ruleId)
+        const rule = await headOf(db, ruleId)
         // Also a run with an error tells the owner about the record
         if (rule === null || (await accessOf(rule, subject, db)) === null) return
         await db.transaction(write, { key: 'write-the-failed-run' })

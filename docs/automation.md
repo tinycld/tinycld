@@ -179,6 +179,9 @@ the load of the server code, so you see it at the first start.
 - An action writes with the rules of the owner. Put each check in the `create`,
   `update` and `delete` rules of the collection. In `run`, use `db` and `write` of
   the context, not `db` of `ferrobase:server`: that one has full authority.
+- **Each read of the context asks for the owner again.** When the owner is
+  deleted, disabled or without the role during the action, `db.get`, `db.find`,
+  `files` and `write` throw, and the action ends with this reason.
 - **A rule of the organization sees each field that the trigger names,** also a
   field with a read rule. So name such a field only when a rule needs it. Its
   actions have the access of the owner or admin who has the rule.
@@ -417,6 +420,11 @@ One job starts the rules for an event. It has five attempts, in about 150 s.
   count. Each rule gets it one time in an hour at most.
   - A personal rule gets it only if `owners` works, and if its owner can read the
     record. If `owners` fails, only the log says it.
+  - One job at a time writes these errors, and a next job goes on where it
+    stopped. So each rule gets its error, also when very many people have a rule.
+    `owners` gets one call for each record, and not one in each job. When a job
+    can write no error in all its attempts, no next job comes, and the log says
+    where it stopped.
   - The owner and the admins of the organization get a notification of the type
     `automation_disabled`. It comes one time in a day at most for each trigger.
     It names the package and the trigger, and no record.
@@ -433,6 +441,17 @@ history of the rule. When a rule of the organization goes off, and its owner is
 disabled or is no owner or admin of the organization any more, each
 administrator gets the notification. A rule that goes off again later tells
 again.
+
+**A rule that is too large to run goes off at its first event.** No save takes
+such a rule, so only a write past the server can make one. The engine reads the
+field `size` of the rule before the rule itself, because a full rule can use all
+the memory of a job, and that ends the job for the rules of all people. The most
+is `RULE_COST` in `limits.ts`, and a rule with no `size` counts as too large. The
+rule gets one run with the reason and no record, and its owner gets the same
+notification. The owner can make it smaller or delete it. When the server cannot
+turn it off, because the write of the row takes too long, the rule stays on and
+does not run. Its owner hears it one time in a day at most. A personal rule of a
+deleted person stays as it is, and no job tries to turn it off for its size.
 
 ## Receiving webhooks
 

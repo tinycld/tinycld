@@ -15,24 +15,45 @@ export const isFailed = ({ status }: ActionResult) => status === 'error'
 // The name must not push the end of the text, which says what to do, over the limit of the delivery
 const NAME = { characters: 200, bytes: 800 }
 
+const CAUSES = {
+    failed: {
+        title: 'A rule was turned off',
+        text: `failed ${FAILED_RUNS_LIMIT} times in a row and is now off. To turn it on again, go to Settings, Rules.`,
+    },
+    tooLarge: {
+        title: 'A rule was turned off',
+        text: 'is too large to run and is now off. To make it smaller and turn it on again, go to Settings, Rules.',
+    },
+    tooLargeAndOn: {
+        title: 'A rule does not run',
+        text: 'is too large to run. To make it smaller or delete it, go to Settings, Rules.',
+    },
+}
+
 /**
- * Tells the owner that the engine turned the rule off. `rule` is the row after that write. It is a part of `tx`, so
- * nobody is told of a write that is undone.
+ * Tells the owner that the engine does not run the rule any more. It is a part of `tx`, so nobody is told of a write that
+ * is undone. `time` is another text for each time that the same rule stops, so that a later one tells again.
  */
-async function tellRuleIsOff(tx: Tx, rule: Rule, { log, notify }: FailureServer): Promise<void> {
-    log.warn('automation.rule_off', 'a rule failed too many times and was turned off', {
+export async function tellRuleStopped(
+    tx: Tx,
+    rule: Pick<Rule, 'id' | 'name' | 'scope' | 'owner'>,
+    { cause, time }: { cause: keyof typeof CAUSES; time: string },
+    { log, notify }: FailureServer
+): Promise<void> {
+    log.warn('automation.rule_off', 'the engine does not run a rule any more', {
         ruleId: rule.id,
+        cause,
     })
+    const { title, text } = CAUSES[cause]
     // No value of a record and no text of an error: core shows the text with no check of the access
     const request = {
         type: 'automation_disabled',
-        title: 'A rule was turned off',
-        body: `“${fitText(rule.name, NAME)}” failed ${FAILED_RUNS_LIMIT} times in a row and is now off. To turn it on again, go to Settings, Rules.`,
+        title,
+        body: `“${fitText(rule.name, NAME)}” ${text}`,
         // The page opens the rule
         path: `/a/settings/rules?rule=${rule.id}`,
     }
-    // With the version, a rule that goes off again later tells again
-    const options = { key: `automation_disabled:${rule.id}:${rule._version}` }
+    const options = { key: `automation_disabled:${rule.id}:${time}` }
     // An owner who lost the role cannot turn a rule of the organization on
     if (rule.scope === 'org' && 'refused' in (await ruleActor(tx, rule))) {
         await notify.notifyAdministrators(request, options)
@@ -64,5 +85,6 @@ export async function countEnd(tx: Tx, rule: Rule, isFailure: boolean, server: F
         failed_runs: failedRuns,
         ...(isOff && { enabled: false }),
     })
-    if (isOff) await tellRuleIsOff(tx, updated, server)
+    if (!isOff) return
+    await tellRuleStopped(tx, updated, { cause: 'failed', time: `${updated._version}` }, server)
 }

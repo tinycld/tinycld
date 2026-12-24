@@ -1,6 +1,9 @@
-// The job for events of which the functions of a package could not say if they are for a rule, or for whom. No rule has
+// The jobs for events of which the functions of a package could not say if they are for a rule, or for whom. No rule has
 // the fault. A broken package fails for each event, so the history gets few rows of it, and the administrators hear of
 // it.
+//
+// One job at a time writes the rows. When it has no more time, a next one goes on after its place, so the rules of other
+// triggers do not wait for all of it.
 
 import type { Db } from 'ferrobase:server'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
@@ -12,9 +15,15 @@ import {
     type Subject,
 } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import {
+    ownersOfPart,
+    type StoredOwners,
+    storeOwners,
+} from '@tinycld/core/server/internal/automation/event-owners'
+import {
     createFailedRun,
     failedSubject,
 } from '@tinycld/core/server/internal/automation/failed-event'
+import { storedAnswer } from '@tinycld/core/server/internal/automation/job-answers'
 import { PACKAGE_TIME } from '@tinycld/core/server/internal/automation/limits'
 import {
     type DispatchPayload,
@@ -22,8 +31,19 @@ import {
     type EventChange,
     eventsOf,
 } from '@tinycld/core/server/internal/automation/on-changes'
-import { groupsAfter, groupsOf } from '@tinycld/core/server/internal/automation/rule-groups'
-import { JOB_TIME, type Rule } from '@tinycld/core/server/internal/automation/runs'
+import {
+    type GroupsReader,
+    groupsReader,
+    type Place,
+    placeInGroup,
+    type RuleGroup,
+} from '@tinycld/core/server/internal/automation/rule-groups'
+import {
+    countRules,
+    type RuleCounts,
+    type RuleHead,
+} from '@tinycld/core/server/internal/automation/rule-reads'
+import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
 import { withinTime } from '@tinycld/core/server/internal/time-limit'
 
 export const BROKEN_TRIGGER_JOB = 'automation-broken-trigger'
@@ -31,10 +51,26 @@ export const BROKEN_TRIGGER_ATTEMPTS = 5
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
 const NOT_KNOWN = 'The server could not find out if this event is for this rule.'
+const NEXT_KEY = 'broken-trigger-next'
+
+/** Where a job is. The rules of the organization come first, and then for each change those of its owners. */
+interface BrokenPlace {
+    isOrgDone: boolean
+    /** The index of the change. */
+    change: number
+    /** There as soon as the package gave them. `part` is the one at work. */
+    owners?: StoredOwners & { part: number }
+    /** The last rule that is done, in the organization or in the part of the owners. */
+    after?: Place
+    /** The personal rules that have their row, from the start of this change on. */
+    done: number
+}
 
 export interface BrokenTriggerPayload
     extends Pick<DispatchPayload, 'triggerRef' | 'changes' | 'facts' | 'sourceRule'> {
     firedAt: number
+    /** Not in the first job. */
+    place?: BrokenPlace
 }
 
 /** At most one time each day for a trigger. */
@@ -55,6 +91,163 @@ async function tellAdministrators(
     await db.transaction(tell, { key: 'tell-the-administrators' })
 }
 
+const nobody: ReadonlySet<string> = new Set<string>()
+/** Before the first person, so the reader does not read the rules of the organization again. */
+const BEFORE_PEOPLE: Place = { scope: 'personal', owner: '' }
+
+interface Walk {
+    trigger: Subject['trigger']
+    changes: readonly EventChange[]
+    counts: RuleCounts
+    groupsFor: GroupsReader
+    firedAt: number
+    isLast: boolean
+    db: Db
+    server: EngineServer
+}
+
+/** What one attempt did. */
+interface Progress {
+    place: BrokenPlace
+    /** Whether a rule has its row, or needs none. */
+    isUseful: boolean
+    /** The rules whose row could not be written. */
+    failed: string[]
+    failure?: { error: unknown }
+}
+
+/** Gives false when the owner of the rule may not hear of the event. */
+async function writeRow(
+    rule: RuleHead,
+    change: EventChange,
+    owners: ReadonlySet<string>,
+    { trigger, firedAt, db, server: { kv } }: Walk
+): Promise<boolean> {
+    // With the row in one transaction, so a rule has one row, also when two jobs come to it
+    const mark = `automation.broken-trigger-row:${rule.id}`
+    if ((await kv.get(mark)) !== null) return true
+    // Also a run with an error tells the owner about the record
+    const subject = failedSubject(trigger, change, owners)
+    if ((await accessOf(rule, subject, db)) === null) return false
+    await db.transaction(
+        async tx => {
+            if (!(await kv.set(mark, true, { ifAbsent: true, ttl: HOUR }))) return
+            await createFailedRun(tx, rule.id, change, firedAt, NOT_KNOWN)
+        },
+        { key: `broken-trigger-of-${rule.id}` }
+    )
+    return true
+}
+
+/** Goes over the rules, and gives false when no time is left. */
+async function writeRows(
+    groups: readonly RuleGroup[],
+    change: EventChange,
+    owners: ReadonlySet<string>,
+    walk: Walk,
+    progress: Progress,
+    isLate: () => boolean
+): Promise<boolean> {
+    for (const { place: ofGroup, rules } of groups) {
+        for (const rule of rules) {
+            // Not before the first one, so each job does a part
+            const isStarted = progress.isUseful || progress.failed.length > 0
+            if (isStarted && isLate()) return false
+            let isWritten = false
+            try {
+                isWritten = await writeRow(rule, change, owners, walk)
+                progress.isUseful = true
+            } catch (error) {
+                progress.failure ??= { error }
+                progress.failed.push(rule.id)
+            }
+            const { place } = progress
+            const isCounted = isWritten && rule.scope === 'personal'
+            progress.place = {
+                ...place,
+                after: placeInGroup(ofGroup, rule),
+                done: place.done + (isCounted ? 1 : 0),
+            }
+        }
+    }
+    return true
+}
+
+/** The people of the event who have a rule. Null when the package does not say who they are: the log then has it. */
+async function peopleOf(
+    change: EventChange,
+    { trigger, counts, changes, groupsFor, isLast, db, server }: Walk,
+    { place }: Progress
+): Promise<StoredOwners | null> {
+    const record = await recordAtEvent(trigger.entry, change)
+    let unknown: unknown = new Error('the function did not end')
+    const ask = async () => {
+        if (record === null) return []
+        const { db: ofPackage } = trigger.entry.parts.server
+        const owners = await withinTime(PACKAGE_TIME, () =>
+            ownersOf(trigger, record, ofPackage)
+        ).catch(error => {
+            unknown = error
+            return null
+        })
+        if (owners === null) return null
+        const groups = await groupsFor({ after: BEFORE_PEOPLE }, owners)
+        return groups.flatMap(({ place }) => (place.scope === 'personal' ? [place.owner] : []))
+    }
+    const stored = await storeOwners(`change-${place.change}`, ask, isLast, db, server)
+    if (stored !== null) return stored
+    // Nobody knows who may hear of the event. The other events do not ask: the function can fail for each one
+    server.log.error('automation.dispatch', 'the errors of some personal rules are missing', {
+        trigger: trigger.ref,
+        records: changes.map(({ id }) => id),
+        personalRules: counts.personal - place.done,
+        ...kindOfError(unknown),
+    })
+    return null
+}
+
+/** Goes on from the place of `progress`. It gives false when a next job must go on. */
+async function goOver(walk: Walk, progress: Progress, isLate: () => boolean): Promise<boolean> {
+    const { changes, counts, groupsFor, server } = walk
+    const write = (
+        groups: readonly RuleGroup[],
+        change: EventChange,
+        owners: ReadonlySet<string>
+    ) => writeRows(groups, change, owners, walk, progress, isLate)
+    const [first] = changes
+    if (first === undefined) return true
+    // They need no function of the package, which can end the job. Each event is an event for all of them
+    if (!progress.place.isOrgDone) {
+        const ofOrg = await groupsFor(progress.place, nobody)
+        if (!(await write(ofOrg, first, nobody))) return false
+        progress.place = { isOrgDone: true, change: 0, done: 0 }
+    }
+    for (const [index, change] of changes.entries()) {
+        if (index < progress.place.change) continue
+        if (index > progress.place.change) {
+            progress.place = { isOrgDone: true, change: index, done: 0 }
+        }
+        if (counts.personal === 0) return true
+        if (progress.place.owners === undefined) {
+            if (progress.isUseful && isLate()) return false
+            const stored = await peopleOf(change, walk, progress)
+            if (stored === null) return true
+            progress.place = { ...progress.place, owners: { ...stored, part: 0 } }
+        }
+        for (;;) {
+            const { owners, after = BEFORE_PEOPLE } = progress.place
+            if (owners === undefined || owners.part >= owners.parts) break
+            const people = await ownersOfPart(owners, owners.part, server)
+            const personal = await groupsFor({ after }, people)
+            if (!(await write(personal, change, people))) return false
+            const { after: _done, ...place } = progress.place
+            progress.place = { ...place, owners: { ...owners, part: owners.part + 1 } }
+        }
+        if (progress.place.done >= counts.personal) return true
+    }
+    return true
+}
+
 /** It is safe to run again. `attempt` is 1 for the first time that it runs. */
 export async function writeBrokenTrigger(
     payload: BrokenTriggerPayload,
@@ -64,8 +257,8 @@ export async function writeBrokenTrigger(
 ) {
     const end = Date.now() + JOB_TIME
     const isLast = attempt >= BROKEN_TRIGGER_ATTEMPTS
-    const { kv, log } = server
-    const { triggerRef, sourceRule, firedAt } = payload
+    const { log, jobs } = server
+    const { triggerRef, firedAt } = payload
     const changes = eventsOf(payload)
     const ids = { trigger: triggerRef, records: changes.map(({ id }) => id) }
     const trigger = findTrigger(triggerRef)
@@ -73,102 +266,46 @@ export async function writeBrokenTrigger(
         log.warn('automation.dispatch', 'the trigger of a failed event is gone', ids)
         return
     }
-    let failure: { error: unknown } | undefined
-    /** The rules that have their row, and those that need it from the next attempt. */
-    const done = new Set<string>()
-    const open = new Set<string>()
+    // An earlier attempt made the next job, and the server stopped after that
+    if (attempt > 1 && (await storedAnswer(db, NEXT_KEY)) !== null) return
 
-    const write = async (rule: Rule, change: EventChange, owners: ReadonlySet<string>) => {
-        const mark = `automation.broken-trigger-row:${rule.id}`
-        if ((await kv.get(mark)) !== null) {
-            done.add(rule.id)
-            return
-        }
-        const subject = failedSubject(trigger, change, owners)
-        // Also a run with an error tells the owner about the record
-        if ((await accessOf(rule, subject, db)) === null) return
-        await db.transaction(
-            async tx => {
-                if (!(await kv.set(mark, true, { ifAbsent: true, ttl: HOUR }))) return
-                await createFailedRun(tx, rule.id, change, firedAt, NOT_KNOWN)
-            },
-            { key: `broken-trigger-of-${rule.id}` }
-        )
-        done.add(rule.id)
-    }
-    const writeAll = async (
-        rules: readonly Rule[],
-        change: EventChange,
-        owners: ReadonlySet<string>
-    ) => {
-        for (const rule of rules) {
-            if (done.has(rule.id) || open.has(rule.id)) continue
-            open.add(rule.id)
-            if (Date.now() >= end) continue
-            try {
-                await write(rule, change, owners)
-                open.delete(rule.id)
-            } catch (error) {
-                failure ??= { error }
-            }
-        }
-    }
-
+    const start = payload.place ?? { isOrgDone: false, change: 0, done: 0 }
+    const progress: Progress = { place: start, isUseful: false, failed: [] }
+    let isEnd = false
     try {
-        await tellAdministrators(trigger, db, server)
+        if (payload.place === undefined) await tellAdministrators(trigger, db, server)
     } catch (error) {
-        failure = { error }
+        progress.failure = { error }
     }
-    const found = await db.find('core/rules', {
-        where: { _and: [{ trigger_ref: { _eq: triggerRef } }, { enabled: { _eq: true } }] },
-    })
-    const groups = groupsOf(found.filter(({ id }) => id !== sourceRule))
-    // These first: they need no function of the package, which can end the job
-    for (const change of changes) {
-        const ofOrg = groupsAfter(groups, change.after).filter(({ place }) => place.scope === 'org')
-        await writeAll(
-            ofOrg.flatMap(({ rules }) => rules),
-            change,
-            new Set()
-        )
+    try {
+        // No full rule: the row in the history needs none, and a large one would end this job for all the others
+        const counts = await countRules(db, triggerRef, payload.sourceRule)
+        const groupsFor = groupsReader(db, payload, counts)
+        const walk = { trigger, changes, counts, groupsFor, firedAt, isLast, db, server }
+        isEnd = await goOver(walk, progress, () => Date.now() >= end)
+    } catch (error) {
+        progress.failure ??= { error }
     }
-    for (const change of changes) {
-        const personal = groupsAfter(groups, change.after).flatMap(({ place, rules }) =>
-            place.scope === 'personal' ? rules : []
-        )
-        if (personal.every(({ id }) => done.has(id))) continue
-        try {
-            // The function can be what ended the attempts before this one
-            if (isLast) throw new Error('the function did not end')
-            const record = await recordAtEvent(trigger.entry, change)
-            if (record === null) continue
-            const { db: ofPackage } = trigger.entry.parts.server
-            const owners = await withinTime(PACKAGE_TIME, () =>
-                ownersOf(trigger, record, ofPackage)
-            )
-            await writeAll(
-                personal.filter(({ owner }) => owners.has(owner)),
-                change,
-                owners
-            )
-        } catch (error) {
-            // Nobody knows who may hear of the event. The other events do not ask: the function can fail for each one
-            log.error('automation.dispatch', 'the errors of some personal rules are missing', {
-                ...ids,
-                personalRules: personal.length,
-                ...kindOfError(error),
-            })
-            break
-        }
-    }
-    if (open.size === 0 && failure === undefined) return
-    if (isLast) {
+    // The next attempt goes from the same place, and what has a row takes little time
+    const { failure, failed, place, isUseful } = progress
+    if (failure !== undefined && !isLast) throw failure.error
+
+    const isStopped = !isEnd && !isUseful
+    if (failure !== undefined) {
         // No attempt comes after this one, so this line is all that says it
         log.error('automation.dispatch', 'the error of some rules is not in their history', {
             ...ids,
-            ruleIds: [...open],
-            ...(failure && kindOfError(failure.error)),
+            ruleIds: failed,
+            // No next job: it would fail too, and the jobs would not come to an end
+            ...(isStopped && { isStopped, place }),
+            ...kindOfError(failure.error),
         })
     }
-    throw failure?.error ?? new Error('the job has no more time')
+    if (!isEnd && !isStopped) {
+        const next: BrokenTriggerPayload = { ...payload, place }
+        await db.transaction(async () => void (await jobs.enqueue(BROKEN_TRIGGER_JOB, next)), {
+            key: NEXT_KEY,
+        })
+    }
+    if (failure !== undefined) throw failure.error
 }

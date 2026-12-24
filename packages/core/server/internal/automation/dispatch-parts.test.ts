@@ -5,6 +5,7 @@ import type { Db } from 'ferrobase:server'
 import type { TriggerParts } from '@tinycld/core/server/automation/registry'
 import type { BrokenTriggerPayload } from '@tinycld/core/server/internal/automation/broken-trigger'
 import type { FailedEventPayload } from '@tinycld/core/server/internal/automation/failed-event'
+import { fakeRuleReads } from '@tinycld/core/server/internal/automation/fake-rule-reads'
 import {
     type DispatchPayload,
     type EngineServer,
@@ -127,6 +128,8 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
     const waiting: DispatchPayload[] = []
     const failed: FailedEventPayload[] = []
     const broken: BrokenTriggerPayload[] = []
+    /** How many jobs of a broken trigger wait after each other. */
+    const brokenJobs: number[] = []
     const notes = new Map<string, { value: unknown; end: number }>()
     const steps: string[][] = []
     const parted: number[] = []
@@ -148,7 +151,7 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
             }
             return rules.find(rule => rule.id === id) ?? null
         },
-        find: async () => rules.filter(({ enabled }) => enabled),
+        ...fakeRuleReads(() => rules),
         async create(_collection: string, values: Omit<TestRun, 'id'>) {
             created += 1
             world.onCreate()
@@ -249,14 +252,20 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         for (const payload of failed.splice(0)) {
             await attemptAll((attempt, db) => writeFailedEvent(payload, attempt, db, server))
         }
-        // At one time, as on a server with more than one place for jobs
-        await Promise.all(
-            broken
-                .splice(0)
-                .map(payload =>
-                    attemptAll((attempt, db) => writeBrokenTrigger(payload, attempt, db, server))
-                )
-        )
+        brokenJobs.push(broken.length)
+        while (broken.length > 0) {
+            // At one time, as on a server with more than one place for jobs
+            await Promise.all(
+                broken
+                    .splice(0)
+                    .map(payload =>
+                        attemptAll((attempt, db) =>
+                            writeBrokenTrigger(payload, attempt, db, server)
+                        )
+                    )
+            )
+            brokenJobs.push(broken.length)
+        }
         return attempts
     }
     const addEvents = (records: readonly string[]) => {
@@ -281,6 +290,7 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         log,
         notify,
         parted,
+        brokenJobs,
         runJob,
         runAll,
         /** The rules of each list of runs whose actions go one after the other. */
@@ -708,20 +718,107 @@ describe('when a function of the package fails', () => {
         expect(lines.filter(line => 'ruleIds' in line)).toEqual([])
     })
 
-    test('the log has the rules for which no attempt had time', async () => {
-        const org = many(6, id => ofOrg(id))
-        const { world, runAll, runs, log } = await start(org, { accepts: broken })
-        let now = 0
-        vi.spyOn(Date, 'now').mockImplementation(() => now)
-        world.onCreate = () => {
-            now += 6_000
+    describe('and one job has no time for all the errors', () => {
+        const people = Array.from({ length: 30 }, (_, index) => `person-${index}`)
+        const personal = people.flatMap(owner =>
+            [0, 1, 2].map(index => of(owner, `${owner}-rule-${index}`))
+        )
+        const all = [...many(6, id => ofOrg(id)), ...personal]
+        const rulesOf = (lines: readonly { rule: string }[]) => lines.map(({ rule }) => rule).sort()
+
+        /** Each row takes 1 s, and a job has 5 s. */
+        async function startSlow(parts: TriggerParts, changes?: string[]) {
+            const started = await start(all, { accepts: broken, ...parts }, changes)
+            const clock = { now: 0 }
+            vi.spyOn(Date, 'now').mockImplementation(() => clock.now)
+            started.world.onCreate = () => {
+                clock.now += 1_000
+            }
+            const lost = () =>
+                started.log.error.mock.calls
+                    .map(([, , extra]) => extra)
+                    .filter(line => 'ruleIds' in line)
+            return { ...started, clock, lost }
         }
-        await runAll()
-        expect(runs.map(({ rule }) => rule)).toEqual(idsOf(org.slice(0, 5)))
-        expect(log.error).toHaveBeenLastCalledWith('automation.dispatch', expect.any(String), {
-            trigger: 'stub:card-added',
-            records: ['c0'],
-            ruleIds: ['005'],
+
+        test('the next jobs go on, and ask the package one time', async () => {
+            const owners = vi.fn(() => people)
+            const { runAll, runs, lost, brokenJobs } = await startSlow({ owners })
+            await runAll()
+            expect(rulesOf(runs)).toEqual(idsOf(all).sort())
+            expect(owners).toHaveBeenCalledTimes(1)
+            // One job at a time, so the jobs of other triggers have a place
+            expect(Math.max(...brokenJobs)).toBe(1)
+            expect(brokenJobs.length).toBeGreaterThan(10)
+            expect(lost()).toEqual([])
+        })
+
+        test('a person whose event is a later one has the error of that event', async () => {
+            const owners = ({ id }: { id: string }) =>
+                id === 'c0' ? people.slice(0, 10) : people.slice(5)
+            const { runAll, runs } = await startSlow({ owners }, ['c0', 'c1'])
+            await runAll()
+            expect(rulesOf(runs)).toEqual(idsOf(all).sort())
+            const first = runs.filter(({ record_id }) => record_id === 'c0')
+            expect(first).toHaveLength(6 + 10 * 3)
+        })
+
+        test.each(['before', 'after'])('a stop %s a write gives one line', async at => {
+            const { world, runAll, runs } = await startSlow({ owners: () => people })
+            let writes = 0
+            let isDown = false
+            // The first attempt of each job writes nothing after its third row
+            const stop = (key: string, attempt: number) => {
+                if (attempt > 1) isDown = false
+                else if (key.startsWith('broken-trigger-of-')) writes += 1
+                if (attempt > 1 || writes === 0) return
+                isDown ||= writes % 3 === 0
+                if (isDown) throw new Error('a stop')
+            }
+            if (at === 'before') world.beforeTransaction = stop
+            else world.afterTransaction = stop
+            await runAll()
+            expect(rulesOf(runs)).toEqual(idsOf(all).sort())
+        })
+
+        test('a stop after the start of the next job gives one next job', async () => {
+            const { world, runAll, runs, brokenJobs } = await startSlow({ owners: () => people })
+            let stops = 0
+            world.afterTransaction = (key, attempt) => {
+                if (key !== 'broken-trigger-next' || attempt > 1) return
+                stops += 1
+                throw new Error('a stop')
+            }
+            await runAll()
+            expect(rulesOf(runs)).toEqual(idsOf(all).sort())
+            expect(stops).toBeGreaterThan(10)
+            expect(Math.max(...brokenJobs)).toBe(1)
+        })
+
+        test('a rule whose error cannot be written holds back no other one', async () => {
+            const { world, runAll, runs, lost } = await startSlow({ owners: () => people })
+            world.beforeTransaction = key => {
+                if (key === 'broken-trigger-of-person-3-rule-1') throw new Error('too slow')
+            }
+            await runAll()
+            const others = idsOf(all).filter(id => id !== 'person-3-rule-1')
+            expect(rulesOf(runs)).toEqual(others.sort())
+            expect(lost()).toMatchObject([{ ruleIds: ['person-3-rule-1'] }])
+        })
+
+        test('the jobs end when nothing can be written', async () => {
+            const { world, clock, runAll, runs, lost, brokenJobs } = await startSlow({
+                owners: () => people,
+            })
+            world.beforeTransaction = key => {
+                if (!key.startsWith('broken-trigger-of-')) return
+                clock.now += 1_000
+                throw new Error('the disk is full')
+            }
+            await runAll()
+            expect(runs).toEqual([])
+            expect(brokenJobs).toEqual([1, 0])
+            expect(lost()).toMatchObject([{ records: ['c0'], error: 'Error', isStopped: true }])
         })
     })
 

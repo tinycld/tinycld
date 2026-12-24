@@ -10,7 +10,11 @@ import {
     BROKEN_TRIGGER_JOB,
     type BrokenTriggerPayload,
 } from '@tinycld/core/server/internal/automation/broken-trigger'
-import { conditionTime, OWNER_TIME } from '@tinycld/core/server/internal/automation/condition-time'
+import {
+    type ConditionTime,
+    conditionTime,
+    OWNER_TIME,
+} from '@tinycld/core/server/internal/automation/condition-time'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import { isPassing, kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import {
@@ -29,7 +33,7 @@ import {
     type FailedEventPayload,
 } from '@tinycld/core/server/internal/automation/failed-event'
 import { storeAnswer, storedAnswer } from '@tinycld/core/server/internal/automation/job-answers'
-import { PACKAGE_TIME } from '@tinycld/core/server/internal/automation/limits'
+import { PACKAGE_TIME, PLANS_COST } from '@tinycld/core/server/internal/automation/limits'
 import {
     DISPATCH_JOB,
     type DispatchPayload,
@@ -40,12 +44,17 @@ import {
 } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Row } from '@tinycld/core/server/internal/automation/parts'
 import {
-    groupsAfter,
-    groupsOf,
+    type GroupsReader,
+    groupsReader,
     type Place,
     placeInGroup,
     type RuleGroup,
 } from '@tinycld/core/server/internal/automation/rule-groups'
+import {
+    countRules,
+    type RuleCounts,
+    type RuleHead,
+} from '@tinycld/core/server/internal/automation/rule-reads'
 import {
     JOB_TIME,
     MAX_RUNS,
@@ -53,6 +62,7 @@ import {
     STEP_JOB,
     type StepPayload,
 } from '@tinycld/core/server/internal/automation/runs'
+import { mayRead } from '@tinycld/core/server/internal/automation/too-large'
 import { withinTime } from '@tinycld/core/server/internal/time-limit'
 
 const MAX_CHANGES = 50
@@ -65,8 +75,9 @@ const WRITE_TIME = 800
 /** What each change of a job needs. */
 interface Dispatch {
     trigger: Subject['trigger']
-    /** All the groups of the trigger, in their order. */
-    groups: readonly RuleGroup[]
+    /** How many rules are on for the trigger. */
+    counts: RuleCounts
+    groupsFor: GroupsReader
     payload: DispatchPayload
     /** When the job starts no more work. */
     end: number
@@ -99,7 +110,7 @@ interface Tried {
 }
 
 interface Part {
-    runs: { rule: Rule; run: Evaluated }[]
+    runs: { rule: Pick<Rule, 'id' | 'name'>; run: Evaluated }[]
     /** The place where a next job goes on, when rules remain. */
     handOverAfter?: Place
     /** The place is inside the rules of a person, whose conditions used this time. */
@@ -131,7 +142,27 @@ async function noteOf(db: Db, { kv }: EngineServer) {
     return (tried: Tried) => kv.set(key, tried, { ttl: TRIED_TTL })
 }
 
-/** Evaluates the groups until the job has no more time or the transaction has no more room. */
+/** Reads the full rule and evaluates it. Null when it has no run for the event. */
+async function evaluateHead(
+    { id }: RuleHead,
+    subject: Subject,
+    db: Db,
+    server: EngineServer,
+    sharedTime: ConditionTime | undefined
+) {
+    const rule = await db.get('core/rules', id)
+    // A person can change it after the job read the list
+    if (!rule?.enabled || rule.trigger_ref !== subject.trigger.ref) return null
+    const run = await evaluate(rule, subject, db, server, sharedTime)
+    // Not the full rule: the memory of the job is not enough for all of them
+    const { name, stop_processing } = rule
+    return run && { rule: { id, name }, run, isStop: run.plan !== null && !!stop_processing }
+}
+
+/**
+ * Evaluates the groups until the job has no more time, the transaction has no more room, or the plans take too much
+ * memory.
+ */
 async function evaluatePart(
     groups: readonly RuleGroup[],
     subject: Subject,
@@ -144,6 +175,7 @@ async function evaluatePart(
     const runs: Part['runs'] = []
     const note = attempt === LAST_TRY ? await noteOf(db, server) : undefined
     let last: Place | undefined
+    let plansCost = 0
     for (const { place, rules } of groups) {
         const isFull = runs.length + rules.length > room
         // The first group always runs, so the jobs come to an end
@@ -153,24 +185,38 @@ async function evaluatePart(
         const isPersonal = place.scope === 'personal'
         const spent = { ms: usedTimeOf(change, place) }
         const sharedTime = isPersonal ? conditionTime(OWNER_TIME, spent) : undefined
+        const before = last
         last = place
         let isStopped = false
-        // The rules of a person share a time and a stop, and their actions go in one order. So the first attempt never
-        // cuts them (`RULES_OF_PERSON`), and a smaller one gives all three to the next job.
+        // The rules of a person share a time and a stop, and their actions go in one order. So the first attempt cuts
+        // them only when their plans are large (`RULES_OF_PERSON`), and a cut gives all three to the next job.
         const taken = rules.slice(0, room)
-        for (const rule of taken) {
-            await note?.({ ruleId: rule.id, step: 'evaluates' })
-            const run = await evaluate(rule, subject, db, server, sharedTime).catch(async error => {
-                // A read that a slow server ended is no fault of the rule
-                if (isPassing(error)) await note?.({ ruleId: rule.id, step: 'reads' })
+        for (const [index, head] of taken.entries()) {
+            const { id: ruleId } = head
+            // A read that a slow server ended is no fault of the rule
+            const onError = async (error: unknown) => {
+                if (isPassing(error)) await note?.({ ruleId, step: 'reads' })
                 throw error
-            })
-            const tried: Tried = { ruleId: rule.id, step: run === null ? 'done' : 'writes' }
+            }
+            await note?.({ ruleId, step: 'evaluates' })
+            const isReadable = await mayRead(db, head, server).catch(onError)
+            const cost = isReadable ? (head.size ?? 0) : 0
+            if (plansCost > 0 && plansCost + cost > PLANS_COST) {
+                const previous = taken[index - 1]
+                if (previous === undefined) return { runs, handOverAfter: before }
+                return { runs, handOverAfter: placeInGroup(place, previous), usedTime: spent.ms }
+            }
+            const found = isReadable
+                ? await evaluateHead(head, subject, db, server, sharedTime).catch(onError)
+                : null
+            const tried: Tried = { ruleId, step: found === null ? 'done' : 'writes' }
             // One more time: with the step before it, the rule would have the fault of a slow server
             await note?.(tried).catch(() => note(tried))
-            if (run === null) continue
+            if (found === null) continue
+            const { rule, run, isStop } = found
             runs.push({ rule, run })
-            if (run.plan === null || !rule.stop_processing) continue
+            if (run.plan !== null) plansCost += cost
+            if (!isStop) continue
             if (!isPersonal) return { runs }
             // One event can belong to many users, and nobody stops the rules of another one
             isStopped = true
@@ -184,9 +230,6 @@ async function evaluatePart(
     }
     return { runs }
 }
-
-const ofOwners = (groups: readonly RuleGroup[], owners: ReadonlySet<string>) =>
-    groups.filter(({ place }) => place.scope === 'org' || owners.has(place.owner))
 
 /** What the rules run for, or null when the change is no event of the trigger. */
 async function subjectOf(
@@ -278,10 +321,10 @@ async function dispatchChange(
     onAnswer: () => Promise<void> | void
 ) {
     const { id, collection } = change
-    const { trigger, groups, payload, attempt } = given
+    const { trigger, groupsFor, payload, attempt } = given
     const subject = await subjectOf(change, given, server)
     await onAnswer()
-    const remaining = subject && ofOwners(groupsAfter(groups, change.after), subject.owners)
+    const remaining = subject && (await groupsFor(change, subject.owners))
     if (attempt > 1) {
         const owners = remaining?.flatMap(({ place }) =>
             place.scope === 'personal' ? [place.owner] : []
@@ -351,7 +394,7 @@ async function giveUpRule(
 ): Promise<GivenUp> {
     const tried = await triedRule(db, server)
     // With no note, the server ended the tries before the first rule. That one gets the error, so the jobs come to an end
-    const isTried = ({ id }: Rule) => tried === null || id === tried.ruleId
+    const isTried = ({ id }: RuleHead) => tried === null || id === tried.ruleId
     const found = groups.findIndex(({ rules }) => rules.some(isTried))
     const group = groups[found]
     const rule = group?.rules.find(isTried)
@@ -378,12 +421,11 @@ async function giveUpRule(
 async function giveUp(
     change: EventChange,
     owners: readonly string[] | null,
-    { trigger, groups, payload }: Dispatch,
+    { trigger, groupsFor, payload }: Dispatch,
     db: Db,
     server: EngineServer
 ) {
-    const remaining =
-        owners === null ? [] : ofOwners(groupsAfter(groups, change.after), new Set(owners))
+    const remaining = owners === null ? [] : await groupsFor(change, new Set(owners))
     const { next, failed, isAgain }: GivenUp =
         remaining.length > 0 ? await giveUpRule(remaining, change, db, server) : { next: {} }
     const { id, collection, operation, changed } = change
@@ -420,16 +462,15 @@ async function giveUp(
 async function giveUpEvents(
     changes: readonly EventChange[],
     others: readonly EventChange[],
-    { trigger, groups, payload }: Dispatch,
+    { trigger, counts, payload }: Dispatch,
     db: Db,
     server: EngineServer
 ) {
-    const rules = groups.flatMap(group => group.rules)
     server.log.error('automation.dispatch', 'the rules of some events could not start', {
         trigger: trigger.ref,
         records: changes.map(({ id }) => id),
-        organizationRules: rules.filter(({ scope }) => scope === 'org').length,
-        personalRules: rules.filter(({ scope }) => scope === 'personal').length,
+        organizationRules: counts.org,
+        personalRules: counts.personal,
     })
     const { triggerRef, sourceRule, facts } = payload
     const broken: BrokenTriggerPayload = {
@@ -602,13 +643,12 @@ export async function dispatch(
         return
     }
     try {
-        const found = await db.find('core/rules', {
-            where: { _and: [{ trigger_ref: { _eq: triggerRef } }, { enabled: { _eq: true } }] },
-        })
         // A rule does not start itself
-        const groups = groupsOf(found.filter(({ id }) => id !== sourceRule))
-        if (groups.length === 0) return await startWaiting(changes, db, server)
-        await dispatchAll(changes, { trigger, groups, payload, end, attempt }, db, server)
+        const counts = await countRules(db, triggerRef, sourceRule)
+        if (counts.org + counts.personal === 0) return await startWaiting(changes, db, server)
+        const groupsFor = groupsReader(db, payload, counts)
+        const given = { trigger, counts, groupsFor, payload, end, attempt }
+        await dispatchAll(changes, given, db, server)
     } catch (error) {
         // No attempt comes after this one, so this line is all that says it
         if (attempt >= DISPATCH_ATTEMPTS) {

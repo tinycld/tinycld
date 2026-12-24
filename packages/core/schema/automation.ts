@@ -53,7 +53,8 @@ const isNamed = (row: RowProxy<typeof ruleFields>) => and(ne(row.name, ''), ne(r
 const rules = collection({
     fields: ruleFields,
     indexes: [
-        { fields: ['trigger_ref', 'enabled'] },
+        // With all fields that the job of an event counts, lists and sorts by, for the same reason as the next one
+        { fields: ['trigger_ref', 'enabled', 'scope', 'owner', 'position', 'id', 'size'] },
         // With all fields that the delete of a user counts and lists by, so that it reads no rule: they can be large
         { fields: ['owner', 'scope', 'enabled', 'id'] },
         { fields: ['enabled', 'next_run_at'] },

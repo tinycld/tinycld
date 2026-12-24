@@ -1,5 +1,6 @@
 import type { Db } from 'ferrobase:server'
 import type { TriggerParts } from '@tinycld/core/server/automation/registry'
+import { fakeRuleReads } from '@tinycld/core/server/internal/automation/fake-rule-reads'
 import {
     type EngineServer,
     type EventChange,
@@ -63,15 +64,17 @@ async function prepare(
         }
     )
     const run = { id: 'run', rule: 'r', collection: 'stub/cards', record_id: 'c', ...ofRun }
+    // At each read, because a test can change the list
+    const known = () => rules.map(rule => ({ ...RULE, ...rule }))
     const update = vi.fn()
     const create = vi.fn(async (_collection: string, _values: object) => run)
     const tx = {
         async get(collection: string, id: string) {
             if (collection === 'users') return { id, role: 'admin' }
-            if (collection === 'core/rules') return RULE
+            if (collection === 'core/rules') return known().find(rule => rule.id === id) ?? RULE
             return { ...run, finished_at: null, run_plan: null }
         },
-        find: async () => rules,
+        ...fakeRuleReads(known),
         create,
         update,
     }

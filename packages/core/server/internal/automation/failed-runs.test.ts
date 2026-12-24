@@ -49,7 +49,7 @@ test('the 20th failure in a row turns the rule off, and its owner is told one ti
     })
     expect(await count(LAST, failed)).toEqual({
         changes: [{ failed_runs: 20, enabled: false }],
-        warnings: [['automation.rule_off', expect.any(String), { ruleId: 'r' }]],
+        warnings: [['automation.rule_off', expect.any(String), { ruleId: 'r', cause: 'failed' }]],
         toUsers: [[['ada'], REQUEST, KEY]],
         toAdministrators: [],
     })

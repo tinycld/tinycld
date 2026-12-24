@@ -3,11 +3,14 @@
 import type { Db } from 'ferrobase:server'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { requestRun } from '@tinycld/core/server/internal/automation/request-run'
+import { dueRules } from '@tinycld/core/server/internal/automation/rule-reads'
 import { JOB_TIME, type Rule } from '@tinycld/core/server/internal/automation/runs'
+import { mayRead } from '@tinycld/core/server/internal/automation/too-large'
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
 
 export const SCHEDULES_JOB = 'automation-schedules'
-const BATCH = 100
+/** Each job looks at all the rules that are due, and only then takes the first ones. */
+const BATCH = 1_000
 
 export interface SchedulesPayload {
     /** The last rule of the batch before. A rule that could not start stays due, and must not hold the others back. */
@@ -44,30 +47,13 @@ function runRule(id: string, at: number, db: Db, server: EngineServer) {
 
 export async function runDueRules({ after }: SchedulesPayload, db: Db, server: EngineServer) {
     const end = Date.now() + JOB_TIME
-    const isLater = after && {
-        _or: [
-            { next_run_at: { _gt: after.at } },
-            { _and: [{ next_run_at: { _eq: after.at } }, { id: { _gt: after.id } }] },
-        ],
-    }
-    const due = await db.find('core/rules', {
-        where: {
-            _and: [
-                { enabled: { _eq: true } },
-                { next_run_at: { _lte: Date.now() } },
-                ...(isLater ? [isLater] : []),
-            ],
-        },
-        orderBy: [
-            { field: 'next_run_at', direction: 'asc' },
-            { field: 'id', direction: 'asc' },
-        ],
-        limit: BATCH,
-    })
+    const due = await dueRules(db, after, BATCH)
     let done = 0
-    for (const { id: ruleId, next_run_at } of due) {
+    for (const head of due) {
+        const { id: ruleId, at } = head
         try {
-            const isRead = await runRule(ruleId, Number(next_run_at), db, server)
+            const isRead =
+                !(await mayRead(db, head, server)) || (await runRule(ruleId, at, db, server))
             if (!isRead) {
                 server.log.warn(
                     'automation.schedule',
@@ -87,7 +73,7 @@ export async function runDueRules({ after }: SchedulesPayload, db: Db, server: E
     const last = due[done - 1]
     const hasMore = done < due.length || due.length === BATCH
     if (!hasMore || !last) return
-    const next: SchedulesPayload = { after: { at: Number(last.next_run_at), id: last.id } }
+    const next: SchedulesPayload = { after: { at: last.at, id: last.id } }
     // With its own key: a job that runs again can find another batch
     await db.transaction(() => server.jobs.enqueue(SCHEDULES_JOB, next), {
         key: `schedule-next-${last.id}`,

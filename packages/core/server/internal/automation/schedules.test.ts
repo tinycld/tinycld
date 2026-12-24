@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
+import { fakeRuleReads } from '@tinycld/core/server/internal/automation/fake-rule-reads'
 import {
     runDueRules,
     type SchedulesPayload,
@@ -267,13 +268,8 @@ describe('the job with a fake database', () => {
                 throw new Error('no run')
             },
         }
-        // Each call gives the next rules, as the database does with the cursor of the call
-        const rest = [...rules]
         const db = {
-            find: vi.fn(
-                async (_: string, { limit }: { limit: number; where: unknown; orderBy: unknown }) =>
-                    rest.splice(0, limit)
-            ),
+            ...fakeRuleReads(() => rules),
             transaction: (run: (handle: typeof tx) => unknown) => run(tx),
         }
         const server = {
@@ -283,24 +279,25 @@ describe('the job with a fake database', () => {
         }
         const run = (payload: SchedulesPayload = {}) =>
             runDueRules(payload, ...([db, server] as unknown as [never, never]))
-        return { tx, db, server, run }
+        return { tx, server, run }
     }
 
     test('a full batch hands the rules after it to a new job, and the last batch does not', async () => {
-        const ids = Array.from({ length: 101 }, (_, index) => `rule-${1000 + index}`)
-        const { tx, db, server, run } = fake(ids.map(id => due(id, '* * * * *')))
+        const idOf = (index: number) => `${1_000 + index}`.padStart(26, '0')
+        const ids = Array.from({ length: 1_001 }, (_, index) => idOf(index))
+        // The order is that of the times and then of the ids. The first by its id is the last by its time
+        const [first = '', ...others] = ids
+        const rules = ids.map(id => ({
+            ...due(id, '* * * * *'),
+            next_run_at: id === first ? 2 : 1,
+        }))
+        const { tx, server, run } = fake(rules)
         await run()
-        expect(tx.update).toHaveBeenCalledTimes(100)
-        const after = { at: 1, id: 'rule-1099' }
-        // With another order, the filter of the cursor passes over rules that did not run
-        expect(db.find.mock.calls[0]?.[1].orderBy).toEqual([
-            { field: 'next_run_at', direction: 'asc' },
-            { field: 'id', direction: 'asc' },
-        ])
+        expect(tx.update).toHaveBeenCalledTimes(1_000)
+        const after = { at: 1, id: idOf(1_000) }
         expect(server.jobs.enqueue.mock.calls).toEqual([['automation-schedules', { after }]])
         await run({ after })
-        expect(JSON.stringify(db.find.mock.calls[1]?.[1].where)).toContain('rule-1099')
-        expect(tx.update.mock.calls.map(([, id]) => id)).toEqual(ids)
+        expect(tx.update.mock.calls.map(([, id]) => id)).toEqual([...others, first])
         expect(server.jobs.enqueue).toHaveBeenCalledTimes(1)
     })
 

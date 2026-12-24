@@ -1,0 +1,123 @@
+// A rule that is too large for the engine goes off, and its owner sees why.
+//
+// The write of such a rule can fail for the same size: its hook has 100 ms, and the memory of a job is small. So each one
+// has a job of its own, and the jobs that found it only go on without it.
+
+import type { Db, ReadDb } from 'ferrobase:server'
+import { ended, evaluatedValues } from '@tinycld/core/server/internal/automation/evaluate-rule'
+import { tellRuleStopped } from '@tinycld/core/server/internal/automation/failed-runs'
+import { RULE_COST } from '@tinycld/core/server/internal/automation/limits'
+import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
+import {
+    headOf,
+    headOfRuleOn,
+    nameOfRule,
+    type RuleHead,
+} from '@tinycld/core/server/internal/automation/rule-reads'
+import type { Rule } from '@tinycld/core/server/internal/automation/runs'
+
+export const TOO_LARGE_JOB = 'automation-too-large'
+export const TOO_LARGE_ATTEMPTS = 5
+const DAY = 24 * 60 * 60 * 1000
+
+export interface TooLargePayload {
+    ruleId: string
+}
+
+export const TOO_LARGE = {
+    isOff: 'This rule is too large to run, so it is off now. Make it smaller, then turn it on again.',
+    staysOn: 'This rule is too large to run. Make it smaller or delete it.',
+}
+
+const markOf = (ruleId: string) => `automation.too-large:${ruleId}`
+
+/** At most one time each day for a rule that stays too large. */
+async function setAside(
+    db: Db,
+    { id }: Pick<Rule, 'id'>,
+    { jobs, kv }: Pick<EngineServer, 'jobs' | 'kv'>
+) {
+    const payload: TooLargePayload = { ruleId: id }
+    await db.transaction(
+        async () => {
+            if (!(await kv.set(markOf(id), true, { ifAbsent: true, ttl: DAY }))) return
+            await jobs.enqueue(TOO_LARGE_JOB, payload)
+        },
+        { key: `too-large-rule-${id}` }
+    )
+}
+
+/** `size` is a field of the rule, and the guard sets it at each save. A rule whose size is not known is not a small one. */
+const isTooLarge = ({ size }: Pick<Rule, 'size'>) => size === null || size > RULE_COST
+
+/**
+ * Whether anybody can hear of the rule or correct it. Nobody does that for a personal rule of a deleted person, and
+ * `ruleActor` runs no such rule. So its size starts no job, or a rule that cannot be turned off would start one each day.
+ */
+async function hasReader(db: ReadDb, { scope, owner }: Pick<Rule, 'scope' | 'owner'>) {
+    if (scope === 'org') return true
+    const user = await db.get('users', owner)
+    return user !== null && !user.deleted
+}
+
+/**
+ * Call it before each read of a full rule in a job that has rules of more than one person. With false, this job must go
+ * on without the rule, and a job of its own turns it off (`turnOff`).
+ */
+export async function mayRead(
+    db: Db,
+    head: Pick<RuleHead, 'id' | 'scope' | 'owner' | 'size'>,
+    server: Pick<EngineServer, 'jobs' | 'kv'>
+): Promise<boolean> {
+    if (!isTooLarge(head)) return true
+    if (await hasReader(db, head)) await setAside(db, head, server)
+    return false
+}
+
+/**
+ * The job of `mayRead`. It is safe to run again. `attempt` is 1 for the first time that it runs. The last attempt does
+ * not turn the rule off, because that is what ended the others. No job runs the rule all the same.
+ */
+export async function turnOff(
+    { ruleId }: TooLargePayload,
+    attempt: number,
+    db: Db,
+    server: EngineServer
+) {
+    const { kv, log } = server
+    const head = await headOfRuleOn(db, ruleId)
+    if (head === null || !isTooLarge(head)) {
+        // Its owner was faster. The next time, it needs a job again
+        await kv.delete(markOf(ruleId))
+        return
+    }
+    if (!(await hasReader(db, head))) return
+    const isLast = attempt >= TOO_LARGE_ATTEMPTS
+    if (isLast) {
+        log.error('automation.too_large', 'a rule that is too large cannot be turned off', {
+            ruleId,
+        })
+    }
+    const name = await nameOfRule(db, ruleId)
+    await db.transaction(
+        async tx => {
+            // A person can delete it at each moment
+            if ((await headOf(tx, ruleId)) === null) return
+            if (!isLast) await tx.update('core/rules', ruleId, { enabled: false })
+            const { id: runId } = await tx.create('core/rule_runs', {
+                rule: ruleId,
+                fired_at: Date.now(),
+                results: [],
+                // Not the record of the event: nothing says here if the owner may hear of it
+                collection: null,
+                record_id: null,
+                ...evaluatedValues(ended({ error: isLast ? TOO_LARGE.staysOn : TOO_LARGE.isOff })),
+            })
+            const rule = { ...head, name }
+            const cause = isLast ? 'tooLargeAndOn' : 'tooLarge'
+            await tellRuleStopped(tx, rule, { cause, time: runId }, server)
+            if (!isLast) await kv.delete(markOf(ruleId))
+        },
+        { key: isLast ? 'tell-of-the-large-rule' : 'turn-off-the-large-rule' }
+    )
+}
