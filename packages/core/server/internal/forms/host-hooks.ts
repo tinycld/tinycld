@@ -11,6 +11,8 @@ import { storedDefinition } from '@tinycld/core/server/internal/forms/stored-def
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
 
+const SIBLING_PAGE = 10
+
 export interface HostHookDeps {
     reject: typeof serverReject
     log: typeof serverLog
@@ -53,19 +55,36 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
     const unreadable = () =>
         reject('unreadable_form', 'The form of this record cannot be read.', { field: formColumn })
 
-    async function siblings(db: Tx) {
-        const forms = await db.find('core/forms', {
-            where: { host: { _eq: host.key } },
-            orderBy: [
-                { field: 'position', direction: 'asc' },
-                { field: 'id', direction: 'asc' },
-            ],
-        })
-        return forms.map(form => {
-            const definition = storedDefinition(form.definition, host)
-            if (definition === null) log.warn('forms.definition', 'unreadable', { form: form.id })
-            return definition
-        })
+    // In pages: the forms of a host can be many and large, and a check can know its answer from the first of them
+    async function* siblings(db: Tx) {
+        let after: { position: number; id: string } | undefined
+        for (;;) {
+            const forms = await db.find('core/forms', {
+                where: {
+                    host: { _eq: host.key },
+                    ...(after && {
+                        _or: [
+                            { position: { _gt: after.position } },
+                            { position: { _eq: after.position }, id: { _gt: after.id } },
+                        ],
+                    }),
+                },
+                orderBy: [
+                    { field: 'position', direction: 'asc' },
+                    { field: 'id', direction: 'asc' },
+                ],
+                limit: SIBLING_PAGE,
+            })
+            for (const form of forms) {
+                const definition = storedDefinition(form.definition, host)
+                if (definition === null)
+                    log.warn('forms.definition', 'unreadable', { form: form.id })
+                yield definition
+            }
+            const last = forms.at(-1)
+            if (forms.length < SIBLING_PAGE || last === undefined) return
+            after = { position: last.position, id: last.id }
+        }
     }
 
     async function formOf(db: Tx, record: Row) {

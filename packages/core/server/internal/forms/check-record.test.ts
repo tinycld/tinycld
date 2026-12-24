@@ -208,6 +208,27 @@ describe('an edit of a form and an old record', () => {
         })
     })
 
+    test('reads the other forms only until it knows the answer', async () => {
+        let reads = 0
+        async function* forms() {
+            for (const form of [edited, original, edited]) {
+                reads++
+                yield form
+            }
+        }
+        const record = { ...old, fields: { ...old.fields, size: 'xl' } }
+        const checked = await checkHostRecord({
+            host,
+            definition: edited,
+            siblings: forms,
+            record,
+            old,
+            client: null,
+        })
+        expect(checked.errors).toEqual({})
+        expect(reads).toBe(2)
+    })
+
     test('reads the other forms only for a key that the form does not have', async () => {
         let reads = 0
         const run = (record: Row) =>

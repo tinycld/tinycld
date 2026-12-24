@@ -24,12 +24,14 @@ import {
 
 export type Row = Record<string, unknown>
 
+type Siblings = Iterable<FormDefinition | null> | AsyncIterable<FormDefinition | null>
+
 export interface CheckInput {
     host: FormHostDef
     /** The form of the record. */
     definition: FormDefinition
     /** The other forms of the host, with null for one that cannot be read. */
-    siblings: () => Promise<(FormDefinition | null)[]>
+    siblings: () => Siblings | Promise<Siblings>
     record: Row
     /** The stored record, and null for a create. */
     old: Row | null
@@ -122,15 +124,38 @@ interface Others {
     isUnreadable: boolean
 }
 
-type Lookup = (key: string) => Promise<Others>
+type Lookup = (key: string, isKnown: (fields: FormField[]) => boolean) => Promise<Others>
 
-function otherForms(siblings: CheckInput['siblings']): Lookup {
-    let read: ReturnType<CheckInput['siblings']> | undefined
-    return async key => {
-        read ??= siblings()
-        const forms = await read
-        const fields = forms.flatMap(form => form?.fields.filter(f => f.key === key) ?? [])
-        return { fields, isUnreadable: fields.length === 0 && forms.includes(null) }
+/**
+ * Reads the other forms one at a time, and only until `isKnown` of the fields of the key. It keeps the fields of the
+ * keys of `wanted` only, because the forms of a host can be many and large.
+ */
+function otherForms(siblings: CheckInput['siblings'], wanted: ReadonlySet<string>): Lookup {
+    async function* each() {
+        yield* await siblings()
+    }
+    const forms = each()
+    const found = new Map<string, FormField[]>()
+    let hasUnreadable = false
+
+    function keep(form: FormDefinition | null) {
+        if (form === null) {
+            hasUnreadable = true
+            return
+        }
+        for (const f of form.fields) {
+            if (wanted.has(f.key)) found.set(f.key, [...(found.get(f.key) ?? []), f])
+        }
+    }
+
+    return async (key, isKnown) => {
+        while (!isKnown(found.get(key) ?? [])) {
+            const next = await forms.next()
+            if (next.done) break
+            keep(next.value)
+        }
+        const fields = found.get(key) ?? []
+        return { fields, isUnreadable: fields.length === 0 && hasUnreadable }
     }
 }
 
@@ -185,7 +210,8 @@ async function clientFields(input: CheckInput, custom: Custom): Promise<Row> {
     }
     for (const key of Object.keys(fields)) {
         if (inForm.has(key) || kept.has(key) || !changed.isNew(fields, key)) continue
-        if ((await lookup(key)).fields.some(isOfServer)) kept.add(key)
+        const others = await lookup(key, found => found.some(isOfServer))
+        if (others.fields.some(isOfServer)) kept.add(key)
     }
     return keepStored(fields, stored, kept, changed)
 }
@@ -346,7 +372,8 @@ async function changesOf(definition: FormDefinition, custom: Custom): Promise<Ch
         if (!changed.isNew(fields, key)) continue
         const ownField = ownFields.get(key)
         // A value that stays after a change of the form of a record follows the kind that another form gives it
-        const others = ownField === undefined ? await lookup(key) : undefined
+        const others =
+            ownField === undefined ? await lookup(key, found => found.length > 0) : undefined
         changes.push({
             key,
             value,
@@ -462,7 +489,7 @@ export async function checkHostRecord(input: CheckInput): Promise<Checked> {
     const custom = {
         stored,
         fields,
-        lookup: otherForms(input.siblings),
+        lookup: otherForms(input.siblings, new Set(Object.keys({ ...stored, ...fields }))),
         changed: changeTest(stored),
     }
     const written = withFields(host, record, fields, await clientFields(input, custom))
