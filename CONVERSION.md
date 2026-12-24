@@ -2502,13 +2502,14 @@ export function SharedPhoto({ token }: { token: string }) {
 |---|---|
 | `useShareSession(token)` | `useShareSession({ address, token, enabled? })`, with the path of the route of the package. It gives `session`, `error` and `request` |
 | `anonId`, `itemId` | `visitorId`, `target` |
-| `category` and `thumbnail_url` of the metadata, `DefaultPublicPreviewFrame` | They are gone. `mimeType` chooses the viewer, and the viewers of the packages show here too |
+| `category` and `thumbnail_url` of the metadata, `DefaultPublicPreviewFrame` | They are gone. `mimeType` chooses the viewer, and the viewers of the packages show here too. Exception: a viewer with `useRenderedHtml`, see below |
 | `file_url` with `?inline=0` for the download | `fetchDownloadUrl`, which asks the route that counts the download |
 | `mime_type`, `file_url`, `org_name` | `mimeType`, `fileUrl`, `orgName`. `publicShareMetadataSchema` has all fields |
 | `setShareToken` with the token of the link | `useShareSession` sets it, with the token of the session, for as long as the page is mounted, also for a signed-in user. Only a request that no hook makes reads `shareTokenHeaders()` |
 
 - **Until a package can have a public page (G33),** its page is behind the sign-in. `tests/fixtures/packages/sharestub` is the example that runs.
 - **The page needs no user, and uses none.** A person who is signed in gets the same page, with the access of the link only.
+- **A type that shows with `useRenderedHtml` needs `renderPreview` here.** That hook needs a signed-in user, so its viewer shows only "Could not show this file." on this page. In `renderPreview`, call `fetchRenderedHtml` with a `serverFetch` that uses `request`, and with your own `source`: the one of the page has no `record`.
 - **The page reads the link again** when the person comes back to it, at the end of the link and a minute before the end of the address of the file. When the server refuses the link, the file goes from the screen and from the memory. When the server does not answer, the file stays, with a line that says so.
 - **Throw `PublicShareError` only for a link that is gone.** `request` does it for 404 and 410. Each other error shows "Could not open this link" with "Try again". Let the error of `request` through, and do not make a new one: with one of your own, the session, which has the name of the file, stays in the memory for a minute after the page, and the log gets a warning.
 - **Give `updated`** when the content of the record can change under an open page: a new value loads the file again.
