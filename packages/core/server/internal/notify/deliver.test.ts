@@ -1586,15 +1586,7 @@ describe('a delivery that fails at each try', () => {
     test('the user gets an empty row', async () => {
         const [loser, quiet] = copyUsers('member', 2)
         copyDevices([loser], 1)
-        await post('widgets/create', {
-            address: 'core/user_preferences',
-            record: {
-                app: 'notifications',
-                name: 'preferences',
-                user: quiet.id,
-                value: { widgets_breaks: false },
-            },
-        })
+        await savePreference(quiet, offName('widgets_breaks'))
         for (const user of [loser, quiet]) await send([user.id], breaks('Lost', user))
         await jobsDone('no answer')
 
