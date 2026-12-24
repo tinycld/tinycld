@@ -14,6 +14,7 @@ import { FrameLayer } from '@tinycld/core/client/internal/components/workspace/F
 import { WorkspaceLayout } from '@tinycld/core/client/internal/components/workspace/WorkspaceLayout'
 import { FilePickerSheetHost } from '@tinycld/core/client/internal/file-viewer/FilePickerSheetHost'
 import { acceptLinkToken } from '@tinycld/core/client/internal/lib/accept-link-token'
+import { tellEndedSessions } from '@tinycld/core/client/internal/lib/ended-session-notice'
 import { startErrorReports } from '@tinycld/core/client/internal/lib/error-reports'
 import { acceptServerHandoff } from '@tinycld/core/client/internal/lib/server-handoff'
 import { DataProvider } from '@tinycld/core/client/lib/data-context'
@@ -27,6 +28,7 @@ acceptServerHandoff()
 acceptLinkToken()
 // Here, so that an error of the first render is reported too
 startErrorReports()
+tellEndedSessions()
 
 export default function Layout() {
     return (

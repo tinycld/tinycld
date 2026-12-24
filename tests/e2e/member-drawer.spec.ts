@@ -24,6 +24,7 @@ import {
     login,
     loginAs,
     memberRow,
+    openAccountSecurity,
     openMembers,
     openSettings,
     openSettingsItem,
@@ -34,6 +35,7 @@ import {
     TEST_USER_NAME,
 } from './helpers'
 import { addNote, addNotes, notesOf, typeNote } from './note-stub'
+import { watchErrors } from './web-forms-helpers'
 
 type Account = Pick<NewMember, 'email' | 'password'>
 
@@ -183,6 +185,34 @@ test('a disabled member cannot sign in, an enabled one can', async ({
     await expect(page.getByTestId('member-send-reset')).toBeVisible()
     await signInWith(member.page, account.email, account.password)
     await expectSignedInAs(member.page, account.email)
+    await member.close()
+})
+
+test('an admin disables a member, whose open page goes to the sign-in and says why', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const admin = await newMember('admin')
+    const account = await newMember()
+    const member = await openAs(browser, account)
+    await openAccountSecurity(member.page)
+    const errors = watchErrors(member.page)
+    await loginAs(page, admin.email, admin.password)
+    await openMembers(page)
+    const drawer = await openMember(page, account.email)
+
+    await page.getByTestId('member-disable').click()
+    await dialog(page, 'Disable the account')
+        .getByRole('button', { name: /^Disable/ })
+        .click()
+    await expect(drawer).toContainText('Disabled')
+
+    await expect(member.page.getByTestId('identifier')).toBeVisible()
+    const notice = member.page.getByTestId('sign-in-notice')
+    await expect(notice).toContainText('Your session ended')
+    await expect(notice).toContainText('an administrator can have disabled your account')
+    expect(errors).toEqual([])
     await member.close()
 })
 
