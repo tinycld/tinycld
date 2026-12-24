@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { UNANSWERED_SAVE_MS } from '@tinycld/core/shared/internal/lib/forms/live-draft'
 import { createElement } from 'react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type LiveRow, RowPage, type RowPageProps } from './live-row.compiled'
 
 // With the real inputs: a mounted input of react-hook-form remembers its first value, and gives it back for each value
@@ -130,6 +130,77 @@ it('a save with no answer for minutes makes no change of a value that another pe
     page.go(withD('theirs'))
     expect(page.shownIn('d')).toBe('theirs')
     expect(await page.changes()).toEqual({})
+})
+
+describe('the user saves, goes to another row and comes back before the server refuses the save', () => {
+    const withA = (a: string) => ({ ...FIRST, values: { ...FIRST.values, a } })
+
+    /** The store shows a save at once, so the form that comes back starts with the value of the save. */
+    async function comeBack() {
+        const page = open(FIRST)
+        page.type('a', 'mine')
+        const sent = await page.changes()
+        if (!sent) throw new Error('nothing was sent')
+        page.go(withA('mine'))
+        page.go(NEXT)
+        page.go(withA('mine'))
+        const refuse = () => act(() => page.now().onError(new Error('No'), sent))
+        return { ...page, refuse }
+    }
+    type Page = Awaited<ReturnType<typeof comeBack>>
+
+    const orders: [string, (page: Page, stored: string) => void][] = [
+        [
+            'the form hears of it first',
+            (page, stored) => {
+                page.refuse()
+                page.go(withA(stored))
+            },
+        ],
+        [
+            'the store hears of it first',
+            (page, stored) => {
+                page.go(withA(stored))
+                page.refuse()
+            },
+        ],
+    ]
+
+    it.each(orders)('a newer text stays with no note: %s', async (_name, end) => {
+        const page = await comeBack()
+        page.type('a', 'newer')
+        end(page, 'one')
+        expect(page.shown()).toEqual(['newer', 'two', 'three'])
+        expect(page.notes()).toEqual([])
+        expect(page.now().isDirty).toBe(true)
+        expect(await page.changes()).toEqual({ a: 'newer' })
+    })
+
+    it('there is no note before the store takes the value back', async () => {
+        const page = await comeBack()
+        page.type('a', 'newer')
+        page.refuse()
+        expect(page.shownIn('a')).toBe('newer')
+        expect(page.notes()).toEqual([])
+    })
+
+    it.each(orders)('a change of another person has its note: %s', async (_name, end) => {
+        const page = await comeBack()
+        page.type('a', 'newer')
+        end(page, 'theirs')
+        expect(page.shown()).toEqual(['newer', 'two', 'three'])
+        expect(page.notes()).toEqual(['Another person changed this to theirs'])
+        expect(await page.changes()).toEqual({ a: 'newer' })
+    })
+
+    it.each(orders)('a field with no newer text follows the row: %s', async (_name, end) => {
+        const page = await comeBack()
+        page.type('b', 'newer')
+        end(page, 'one')
+        expect(page.shown()).toEqual(['one', 'newer', 'three'])
+        expect(page.notes()).toEqual([])
+        expect(await page.changes()).toEqual({ b: 'newer' })
+    })
 })
 
 it('an input that draws another field takes no value of the field before', async () => {
