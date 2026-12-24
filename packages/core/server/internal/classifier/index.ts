@@ -1,4 +1,5 @@
 import './labels-guard'
+import './settings-guard'
 import { cron, jobs, newId } from 'ferrobase:server'
 import { connect } from '@tinycld/core/server/internal/classifier/connection'
 import { END_ATTEMPTS, runEnd } from '@tinycld/core/server/internal/classifier/end'

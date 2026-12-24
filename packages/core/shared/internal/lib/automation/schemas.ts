@@ -69,9 +69,12 @@ export const triggerConfigSchema = z.object({
     form: z.string().optional(),
 })
 
+/** The builder gives a new action an id of 26 characters. */
+const MAX_UID = 64
+
 export const ruleActionSchema = z.object({
     /** Names the action in its rule: its secret and its results are stored with it. */
-    uid: z.string().min(1),
+    uid: z.string().min(1).max(MAX_UID, `Use ${MAX_UID} characters or fewer.`),
     ref: z.string().regex(REF_RE, 'action ref must be qualified as <pkg>:<id>'),
     params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
 })

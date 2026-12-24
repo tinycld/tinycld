@@ -2,6 +2,7 @@ import type { Db } from 'ferrobase:server'
 import type { Row } from '@tinycld/core/server/automation/registry'
 import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
+import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { CORE_AUTOMATION } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 import { expect, test, vi } from 'vitest'
 
@@ -22,6 +23,7 @@ function fakeDb() {
         const access = {
             get: async (name: string, id: string) => tableOf(given, name).get(id) ?? null,
             find: async (name: string) => [...tableOf(given, name).values()],
+            aggregate: aggregateUsers(() => [...tableOf(given, 'users').values()]),
             async create(name: string, values: object) {
                 made += 1
                 const row = { id: `made-${made}`, ...values, _version: 1 }
@@ -61,6 +63,7 @@ function fakeDb() {
     const now = {
         get: (name: string, id: string) => accessTo(tables).get(name, id),
         find: (name: string) => accessTo(tables).find(name),
+        aggregate: aggregateUsers(() => [...tableOf(tables, 'users').values()]),
     }
     return {
         db: { ...now, as: () => now, transaction } as unknown as Db,

@@ -8,6 +8,7 @@ import {
     type CatalogParam,
     type CatalogResponse,
     type RuleActionItem,
+    SECRET_MAX,
     TRIGGER_ORG_ONLY,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { describe, expect, test } from 'vitest'
@@ -89,6 +90,7 @@ const catalog: CatalogResponse = {
         action('core:post-webhook', [param('url', 'text', { required: true })]),
         action('core:send-email', [param('to', 'text', { required: true })]),
         action('gadgets:ping', []),
+        action('gadgets:sign', [param('key', 'text', { secret: true })]),
         action('gadgets:gone', [param('title', 'text', { required: true })], { available: false }),
         action('gadgets:set', [
             param('size', 'number'),
@@ -305,6 +307,14 @@ describe('an action', () => {
         for (const good of goods) {
             expect(actionIssues(doing('gadgets:set', good))).toEqual([])
         }
+    })
+
+    test('has a secret that the server takes', () => {
+        const secretOf = (length: number) => doing('gadgets:sign', { key: 'x'.repeat(length) })
+        expect(actionIssues(secretOf(SECRET_MAX))).toEqual([])
+        expect(actionIssues(secretOf(SECRET_MAX + 1))).toEqual([
+            'actions.0.params.key: KEY: use 4096 characters or fewer.',
+        ])
     })
 
     test('of core sends only to an address', () => {
