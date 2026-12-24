@@ -125,6 +125,24 @@ test.each([
     expect(give).not.toHaveBeenCalled()
 })
 
+test.each([
+    ['is not given when the user goes to another input in the meantime', true],
+    ['is given when that input had the focus at the request', false],
+])('a request that waits for the place of the page %s', async (_, isAfter) => {
+    const { focus, input, give } = setup()
+    const ended = vi.fn()
+    let other: object | null = isAfter ? null : {}
+    input.lookAtOthers(() => other)
+    input.wantForPress({ onEnd: ended })
+    focus.show()
+    focus.focus({ x: 20, y: 200 })
+    if (isAfter) other = {}
+    await settle()
+    expect(give).toHaveBeenCalledTimes(isAfter ? 0 : 1)
+    expect(ended).toHaveBeenCalledTimes(isAfter ? 1 : 0)
+    expect(input.isWanted()).toBe(!isAfter)
+})
+
 // The hidden input loses the focus to the page itself
 test('a page that got the focus from us does not end its own wait', async () => {
     const { input } = await waiting('the answer of a page that got the focus')

@@ -973,7 +973,23 @@ Not run: "New group" with the corrected kit, and iOS.
 
 TalkBack did not start in time in this turn, so it has no result.
 
-**The correction.** The last form has unit tests only.
+**The fifth turn, the same day, 10:10 to 10:24.** The code was `5a03ccb4c`, with a load of 15 to 62. The runs had a new start of the app as before:
+
+| Case | Result |
+|---|---|
+| TalkBack, no edit open, swipes to the left and to the right | good, 9 of 9 steps: no stop on the guard. One stop is the edit button of the text |
+| a field above the text | good, 5 of 5: no letter in the field |
+| the same, and JS is busy for 3 s | good, 3 of 3 |
+| the field has the focus before the press | 2 letters went into the field, 3 of 3: the first known limit below |
+| another page over this one, and back | good, 1 of 1: no guard, and then one again |
+| Tab, 10 times | no stop on the guard |
+| Shift+Tab, 12 times from the first field | the focus stays on the first field: the guard sends it back |
+| JS is busy, a press on the text, and then a press on the field above | **bad, 2 of 2: the text took the focus, and the letters for the field went into the text** |
+| ArrowRight and ArrowDown at the end of the text | no result: the caret was not at the end |
+
+The cause of the bad case: JS hears of a focus only by an event (`_onFocus`, `TextInput.js:427`), in the order of what the user did. So at the press it did not know of the field, and some frames later, when the hidden input was enabled, it did. The app then took each input for one of before the press. Now the app compares it with the input at the press, and a new one ends the press. A request that waits for the place of the page does the same. Not run on a device yet.
+
+**The correction.**
 
 - The hidden input is the first view in the tree that can take the focus. It is wanted from the press itself and until the page has the focus or the edit ends.
 - A hardware key can come before JS knows of the press. A second view after the hidden input, `FocusGuard`, then takes the focus, and the key is lost. It is there only while the page in front has a text that the user can edit, and not in an edit.
@@ -987,6 +1003,8 @@ TalkBack did not start in time in this turn, so it has no result.
 **Known limits:**
 
 - A field that already has the focus keeps the keys until JS handles the press. It is where the user typed before. Android can also have given the focus to that field, for example after Enter opened the page. Enter in that moment can submit the field.
+- When the user goes to another input in the moment in which the app gives the focus to the hidden input or the page, JS does not know of it yet, and the text takes the focus.
+- Shift+Tab does not go past the first view of a page with a text that the user can edit.
 - A native `Modal` is another window, and it has no guard.
 
 **The arrow keys.** On Android, a web view gives an arrow key that its page does not use to the next view on that side. So the page now stops each arrow key with no modifier that has no place to go: at the start, at the end, at a selected image or line there, and on the other side in a text from right to left. A script pressed each arrow key at each place of small documents in Chromium on a Mac: 107 of 1608 presses had no use and were not stopped before the change, and 0 of 1756 after it. In a text from right to left, 4 presses beside a line or in a table are stopped although Chromium would move the caret. The end of the text and right to left did not run on a device.

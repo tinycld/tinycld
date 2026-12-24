@@ -140,6 +140,35 @@ test('a press that ended before the input is enabled is not told', () => {
     expect(heard).not.toHaveBeenCalled()
 })
 
+test('a press ends when the user goes to another input before the hidden input is enabled', () => {
+    const input = createFocusInput()
+    const heard = vi.fn()
+    const ended = vi.fn()
+    let other: object | null = null
+    input.lookAtOthers(() => other)
+    input.onPress(heard)
+    input.note({ isWanted: false, isReady: true })
+    input.wantForPress({ onEnd: ended })
+    other = {}
+    input.note(ENABLED)
+    expect(heard).not.toHaveBeenCalled()
+    expect(ended).toHaveBeenCalledOnce()
+    expect(input.isWanted()).toBe(false)
+})
+
+test('a press goes on when the other input had the focus before it', () => {
+    const input = createFocusInput()
+    const heard = vi.fn()
+    const other = {}
+    input.lookAtOthers(() => other)
+    input.onPress(heard)
+    input.note({ isWanted: false, isReady: true })
+    input.wantForPress()
+    input.note(ENABLED)
+    expect(heard).toHaveBeenCalledOnce()
+    expect(input.isWanted()).toBe(true)
+})
+
 test('the guard stays until the last text that the user can edit goes away', () => {
     const input = createFocusInput()
     const heard = vi.fn()

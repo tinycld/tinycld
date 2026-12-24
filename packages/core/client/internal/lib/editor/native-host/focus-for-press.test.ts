@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { Platform, TextInput } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../../../../tests/element'
@@ -35,6 +35,27 @@ function focusField() {
     expect(document.activeElement).toBe(field)
     return field
 }
+
+// The order that a device gave while JS was busy: the press, the focus of the field, and then the hidden input is enabled
+test.each([
+    ['after the press, keeps the focus', false],
+    ['before the press, loses it to the hidden input', true],
+])('on Android, a field that the user went to %s', async (_, isBefore) => {
+    Platform.OS = 'android'
+    const { getByLabelText } = render(
+        h('div', null, h(EditorFocusInput), h(TextInput, { 'aria-label': 'Above' }))
+    )
+    await waitFor(() => expect(focusInput.isReady()).toBe(false))
+    const field = getByLabelText('Above')
+    if (isBefore) field.focus()
+    act(() => {
+        focusInput.wantForPress()
+    })
+    if (!isBefore) field.focus()
+    await act(() => new Promise(resolve => setTimeout(resolve, 100)))
+    expect(document.activeElement === field).toBe(!isBefore)
+    expect(focusInput.isWanted()).toBe(isBefore)
+})
 
 test('on iOS, a press on a text whose page is not ready takes the focus from another input', () => {
     const field = focusField()

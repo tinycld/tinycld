@@ -33,6 +33,8 @@ export function createFocusInput() {
     let hasFocus = false
     /** A press that the hidden input did not hear of yet. */
     let newPress: Press | null = null
+    /** The input that had the focus at that press. */
+    let inputAtPress: object | null = null
     let otherFocused: () => object | null = () => null
     let state = { isWanted: false, isReady: true, isGuarded: false }
 
@@ -56,6 +58,14 @@ export function createFocusInput() {
         if (!newPress || !state.isReady) return
         const { isPageReady = false } = newPress
         newPress = null
+        // JS hears of a focus only by an event, in the order of what the user did (`_onFocus` in TextInput of React
+        // Native). So when JS was busy, a focus of after the press comes here before the hidden input is enabled. The
+        // user is in that input now, and it keeps the focus.
+        const other = otherFocused()
+        if (other && other !== inputAtPress) {
+            endPresses()
+            return
+        }
         for (const listener of [...pressListeners]) listener(isPageReady)
     }
 
@@ -87,6 +97,7 @@ export function createFocusInput() {
          * the hidden input loses the focus: to the page, which then has its own need, or to an input that the user pressed.
          */
         wantForPress(press: Press = {}): () => void {
+            inputAtPress = otherFocused()
             const endWant = want()
             const end = () => {
                 presses.delete(end)

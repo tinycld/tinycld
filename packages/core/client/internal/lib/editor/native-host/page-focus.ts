@@ -5,7 +5,10 @@ import type { FocusInput } from './focus-input'
 export const SETTLE_MS = 50
 
 interface PageFocusOptions {
-    input: Pick<FocusInput, 'want' | 'isReady' | 'subscribe' | 'onBlur'>
+    input: Pick<
+        FocusInput,
+        'want' | 'isReady' | 'subscribe' | 'onBlur' | 'otherFocused' | 'endPresses'
+    >
     /** The place of the editor in the window, or null when it cannot be measured. */
     place: () => Promise<{ x: number; y: number } | null>
     /**
@@ -42,6 +45,7 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
     let wasGiven = false
     // An input of the app had the focus at the last request
     let isFromInput = false
+    let inputAtRequest: object | null = null
     let places = 0
     let isMoving = false
     let isSettled = false
@@ -76,6 +80,13 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
     }
 
     function giveNow(position: FocusPosition) {
+        const other = input.otherFocused()
+        // The user went to that input while the request waited
+        if (other && other !== inputAtRequest) {
+            endHold()
+            input.endPresses()
+            return
+        }
         isGiven = true
         isHandedOver = false
         measured = null
@@ -132,6 +143,7 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
         focus(position: FocusPosition, hasInput = false) {
             wanted = position
             isFromInput = hasInput
+            inputAtRequest = input.otherFocused()
             requests += 1
             updateInput()
             void run()
