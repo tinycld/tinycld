@@ -3,6 +3,7 @@
 
 import { log, type OffboardContext, reject, type Tx } from 'ferrobase:server'
 import { isManager } from '@tinycld/core/server/internal/automation/owner'
+import { isTooMuchToMove } from '@tinycld/core/server/internal/reports/move-bound'
 
 /** The most values that `_in` takes. */
 const MOST_VALUES = 100
@@ -18,12 +19,6 @@ const OWN_ACCOUNT =
     'You own published reports, and no admin can take them. Ask an owner to remove your account.'
 const OTHER_PERSON = 'This user owns published reports. Choose a person who takes them.'
 const MIB = 1024 * 1024
-/**
- * The most published and shipped reports that a delete with no new owner moves when their definitions have no size, and
- * the most bytes of their definitions when the reports cost nothing. The two costs add: see `isTooMuchToMove`. All offboard
- * hooks have 5 s together, and a server can be slow. The bytes are an interim for G118: each move costs the whole row.
- */
-const MOST_MOVED = { count: 3_000, size: 3 * MIB }
 /**
  * The time for the work before the last move and for the moves, when a slow server needs more than the bound expects. The
  * rest of the 5 s is for the other offboard hooks and for the shares. Past the 5 s, Ferrobase ends the hook, and that
@@ -129,9 +124,6 @@ async function ownedBy(userId: string, db: Tx, filter: Filter = {}) {
     })
     return { count: Number(all?.values.reports ?? 0), size: Number(all?.values.size ?? 0) }
 }
-
-const isTooMuchToMove = ({ count, size }: { count: number; size: number }) =>
-    count / MOST_MOVED.count + size / MOST_MOVED.size > 1
 
 /**
  * Whether the reports of `userId` can go to a new owner, and the bytes of their definitions.

@@ -2,7 +2,7 @@
 
 import { hooks, type Rec, reject } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
-import { MOST_DEFINITION_BYTES } from '@tinycld/core/shared/reports/limits'
+import { MOST_DEFINITION_BYTES } from '@tinycld/core/shared/internal/reports/limits'
 
 const MOST_TITLE = 200
 const MOST_DESCRIPTION = 2_000

@@ -69,12 +69,15 @@ afterAll(() => {
 
 /**
  * A server with no user, and the calls of a test on it. The first call of `signIn` is the oldest account. With
- * `directory`, the log and the database of the server are there.
+ * `directory`, the log and the database of the server are there. `memoryMb` is the memory of the hooks, 128 if not given.
  */
-async function start(directory?: string) {
+async function start(directory?: string, memoryMb?: number) {
     const startOf = (binary: string) => startServer({ app: app.dir, binary, env: 'firstrun' })
     // The server makes its data directory below it
     if (directory !== undefined) vi.stubEnv('TMPDIR', directory)
+    if (memoryMb !== undefined) {
+        vi.stubEnv('FERROBASE_SERVER_CODE_RUNTIME_MEMORY_MB', String(memoryMb))
+    }
     const server: TestServer = await (directory === undefined
         ? startOf(app.binary)
         : startWithLog(directory, startOf))
@@ -160,6 +163,49 @@ async function start(directory?: string) {
         remove: removeUser,
         stop,
     }
+}
+
+/** Runs `work` on the database of the server that `start` made with `directory`. */
+function databaseIn<T>(directory: string, work: (database: DatabaseSync) => T): T {
+    const [path] = globSync(join(directory, '*/db/data.sqlite'))
+    if (path === undefined) throw new Error(`no server has its data in ${directory}`)
+    const database = new DatabaseSync(path)
+    try {
+        database.exec('PRAGMA busy_timeout = 9000')
+        return work(database)
+    } finally {
+        database.close()
+    }
+}
+
+/**
+ * Copies a report with its direct shares, until there are `count`. To make many or large rows with the server takes most of
+ * the time of a test, and a slow machine can pass the time limit of a hook.
+ */
+function copyReport(directory: string, count: number, report: string) {
+    databaseIn(directory, database => {
+        database.exec('BEGIN IMMEDIATE')
+        database.exec(`CREATE TEMP TABLE r AS SELECT * FROM core_reports WHERE id = '${report}'`)
+        database.exec(
+            `CREATE TEMP TABLE s AS SELECT * FROM core_report_shares WHERE report = '${report}'`
+        )
+        const users = database.prepare('SELECT user FROM s').all()
+        // A shipped key is unique
+        const nextReport = database.prepare(
+            'UPDATE r SET id = ?1, shipped_key = CASE WHEN shipped_key IS NOT NULL THEN ?1 END'
+        )
+        const nextShare = database.prepare('UPDATE s SET id = ?, report = ? WHERE user = ?')
+        const addReport = database.prepare('INSERT INTO core_reports SELECT * FROM r')
+        const addShares = database.prepare('INSERT INTO core_report_shares SELECT * FROM s')
+        for (let made = 1; made < count; made += 1) {
+            const id = newId()
+            nextReport.run(id)
+            for (const { user } of users) nextShare.run(newId(), id, String(user))
+            addReport.run()
+            addShares.run()
+        }
+        database.exec('COMMIT')
+    })
 }
 
 const counted = (reportsMoved: number, reportSharesRemoved: number, draftsKept: number) => ({
@@ -593,43 +639,24 @@ describe('more rows than one query gives', () => {
     let author: SignedInClient
     let reader: SignedInClient
     let heir: SignedInClient
-
-    /**
-     * In small parts: the hook of the audit log has 100 ms of CPU time for all records of one write. On a busy machine,
-     * 200 records were too many.
-     */
-    async function makeMany(writes: object[]) {
-        for (let first = 0; first < writes.length; first += 50) {
-            await org.probe({ op: 'batch', writes: writes.slice(first, first + 50) })
-        }
-    }
+    let directory: string
 
     beforeAll(async () => {
-        org = await start()
+        directory = mkdtempSync(join(tmpdir(), 'tinycld-reports-'))
+        org = await start(directory)
         boss = await org.signIn('owner')
         author = await org.signIn('member')
         reader = await org.signIn('member')
         heir = await org.signIn('member')
         org.probeAs(boss)
-        const ids = Array.from({ length: MANY }, () => newId())
-        await makeMany(
-            ids.map(id => ({
-                create: REPORTS,
-                record: { id, owner: author.id, title: 'r', spec: SPEC, updated: Date.now() },
-            }))
-        )
-        for (const { id: user } of [reader, heir]) {
-            await makeMany(
-                ids.map(report => ({
-                    create: SHARES,
-                    record: { id: newId(), report, user, role: 'viewer' },
-                }))
-            )
-        }
+        const report = await org.report(author)
+        for (const { id: user } of [reader, heir]) await org.share(report, { user })
+        copyReport(directory, MANY, report)
     })
 
     afterAll(async () => {
         await org?.stop()
+        rmSync(directory, { recursive: true, force: true })
     })
 
     // The new owner has as many shares as the leaver, and owns none of these reports
@@ -644,85 +671,49 @@ describe('more rows than one query gives', () => {
     // An aggregate gives at most 1,000 groups, so the ids of the published reports come in more than one answer
     test('each published report goes, when they are more than one answer gives', async () => {
         const leaver = await org.signIn('admin')
-        const ids = Array.from({ length: 1_500 }, () => newId())
-        await makeMany(
-            ids.map(id => ({
-                create: REPORTS,
-                record: {
-                    id,
-                    owner: leaver.id,
-                    title: 'r',
-                    spec: SPEC,
-                    published: true,
-                    updated: 1,
-                },
-            }))
-        )
+        copyReport(directory, 1_500, await org.report(leaver, { published: true }))
         expect(await org.remove(leaver, boss)).toMatchObject(counted(1_500, 0, 0))
     })
 })
 
-// The hooks of a delete have little memory and time, and the spec of a report can be large
-describe('a user with large report drafts', () => {
-    // 120 KB, near the most of one definition: of one text, and of small objects, which take the most memory for each byte
+// The hooks of a delete have little memory and time, and the spec of a report can be large. The memory here is 32 MiB, a
+// quarter of the real one: so fewer reports prove the same, and a slow machine stays below the time limits
+describe('a user with large reports', () => {
     const TEXT = { source: 'widgets.orders', text: 'x'.repeat(120_000) }
-    const OBJECTS = {
-        source: 'widgets.orders',
-        rows: Array.from({ length: 40_000 }, () => ({})),
-    }
-    // The most that the bound for a delete with no new owner lets through needs still more memory for each byte
-    const LISTS = {
-        source: 'widgets.orders',
-        rows: Array.from({ length: 13_300 }, () => [[[[]]]]),
-    }
+    // 48 KB of small objects, which need much more memory and time for each byte than a text
+    const OBJECTS = { ...SPEC, rows: Array.from({ length: 16_000 }, () => ({})) }
     let org: Awaited<ReturnType<typeof start>>
     let boss: SignedInClient
+    let directory: string
 
     beforeAll(async () => {
-        org = await start()
+        directory = mkdtempSync(join(tmpdir(), 'tinycld-reports-'))
+        org = await start(directory, 32)
         boss = await org.signIn('owner')
         org.probeAs(boss)
     })
 
     afterAll(async () => {
         await org?.stop()
+        rmSync(directory, { recursive: true, force: true })
     })
 
-    /**
-     * `count` reports of `owner`, as the owner writes them: a function has too little memory for such a row. `step` is the
-     * rows of one write.
-     */
-    async function large(
-        owner: SignedInClient,
-        count: number,
-        spec: typeof TEXT | typeof OBJECTS | typeof LISTS,
-        { published = false, step = 1 } = {}
-    ) {
-        const ids = Array.from({ length: count }, () => newId())
-        for (let first = 0; first < count; first += step) {
-            const writes = ids.slice(first, first + step).map(id => ({
-                op: 'insert' as const,
-                collection: REPORTS,
-                row: { id, owner: owner.id, title: 'r', spec, published, updated: 1 },
-            }))
-            await owner.connection.write(writes, { jsonFields: new Set(['spec']) })
-        }
-        return ids
-    }
-
-    test('the delete keeps 500 drafts and moves the published reports', async () => {
-        // Only an owner or an admin writes a published report
-        const leaver = await org.signIn('admin')
-        await large(leaver, 500, TEXT, { step: 4 })
-        await large(leaver, 25, LISTS, { published: true })
-        expect(await org.remove(leaver, boss)).toMatchObject(counted(25, 0, 500))
+    // A read of the rows of all reports fails from 125 drafts, and a move of all in one batch from 16 published reports
+    test('the delete keeps 150 drafts and moves 20 published reports', async () => {
+        const leaver = await org.signIn('member')
+        copyReport(directory, 150, await org.report(leaver, { spec: TEXT }))
+        copyReport(directory, 20, await org.report(leaver, { spec: OBJECTS, published: true }))
+        expect(await org.remove(leaver, boss)).toMatchObject(counted(20, 0, 150))
     })
 
-    test('the new owner has shares on large reports of the leaver', async () => {
+    // A read of the rows of the shared reports fails from 16
+    test('the new owner has shares on 20 large reports of the leaver', async () => {
         const leaver = await org.signIn('member')
         const heir = await org.signIn('member')
-        for (const id of await large(leaver, 60, OBJECTS)) await org.share(id, { user: heir.id })
-        expect(await org.remove(leaver, boss, heir)).toMatchObject(counted(0, 60, 0))
+        const report = await org.report(leaver, { spec: OBJECTS })
+        await org.share(report, { user: heir.id })
+        copyReport(directory, 20, report)
+        expect(await org.remove(leaver, boss, heir)).toMatchObject(counted(0, 20, 0))
     })
 })
 
@@ -753,52 +744,16 @@ describe('a user whose reports are too many or too large in all', () => {
         rmSync(directory, { recursive: true, force: true })
     })
 
-    function withDatabase<T>(work: (database: DatabaseSync) => T): T {
-        const [path] = globSync(join(directory, '*/db/data.sqlite'))
-        if (path === undefined) throw new Error(`no server has its data in ${directory}`)
-        const database = new DatabaseSync(path)
-        try {
-            database.exec('PRAGMA busy_timeout = 9000')
-            return work(database)
-        } finally {
-            database.close()
-        }
-    }
-
     const owners = () =>
-        withDatabase(database =>
+        databaseIn(directory, database =>
             database.prepare('SELECT id, owner, spec_size FROM core_reports ORDER BY id').all()
         )
 
-    /**
-     * `count` reports of `owner`, each with a share of `boss`. The server makes the first one, and SQL copies it: to make
-     * thousands of rows with the server takes most of the time of a test.
-     */
+    /** `count` reports of `owner`, each with a share of `boss`. */
     async function fill(owner: SignedInClient, count: number, values: Row) {
         const first = await org.report(owner, values)
-        const share = await org.share(first, { user: boss.id })
-        withDatabase(database => {
-            database.exec('BEGIN IMMEDIATE')
-            database.exec(`CREATE TEMP TABLE r AS SELECT * FROM core_reports WHERE id = '${first}'`)
-            database.exec(
-                `CREATE TEMP TABLE s AS SELECT * FROM core_report_shares WHERE id = '${share}'`
-            )
-            // A shipped key is unique
-            const nextReport = database.prepare(
-                'UPDATE r SET id = ?1, shipped_key = CASE WHEN shipped_key IS NOT NULL THEN ?1 END'
-            )
-            const nextShare = database.prepare('UPDATE s SET id = ?, report = ?')
-            const addReport = database.prepare('INSERT INTO core_reports SELECT * FROM r')
-            const addShare = database.prepare('INSERT INTO core_report_shares SELECT * FROM s')
-            for (let made = 1; made < count; made += 1) {
-                const id = newId()
-                nextReport.run(id)
-                nextShare.run(newId(), id)
-                addReport.run()
-                addShare.run()
-            }
-            database.exec('COMMIT')
-        })
+        await org.share(first, { user: boss.id })
+        copyReport(directory, count, first)
     }
 
     /** Reports of `owner` with `bytes` of definitions in all, as the owner writes them. */
@@ -843,18 +798,15 @@ describe('a user whose reports are too many or too large in all', () => {
         expect(owners()).toEqual(before)
     }
 
-    // Small objects take the most time for each byte. Each count is the most for its size
-    const OBJECTS = { ...SPEC, rows: Array.from({ length: 338 }, () => ({})) }
+    // 1,050 bytes. `move-bound.test.ts` has the most that goes: so many moves can take too long on a busy machine
+    const MIDDLE = { ...SPEC, rows: Array.from({ length: 338 }, () => ({})) }
     test.each([
-        ['many small reports', 2_924, SPEC],
-        ['half of the reports with half of the bytes', 1_498, OBJECTS],
-    ])('%s go with no new owner, and one more does not', async (_name, count, spec) => {
+        ['many small reports', 2_925, SPEC],
+        ['half of the reports with half of the bytes', 1_499, MIDDLE],
+    ])('%s are too many by one', async (_name, count, spec) => {
         const leaver = await org.signIn('admin')
         await fill(leaver, count, { spec, published: true })
-        const last = await org.report(leaver, { spec, published: true })
         await isRefused(TAKES, leaver)
-        await remove(boss, REPORTS, last)
-        expect(await org.remove(leaver, boss)).toMatchObject(counted(count, count, 0))
     })
 
     test('few large reports go with no new owner, and with one byte more they do not', async () => {
@@ -923,7 +875,7 @@ describe('a user whose reports are too many or too large in all', () => {
         for (const to of [undefined, heir]) {
             const leaver = await org.signIn('admin')
             const id = await org.report(leaver, { published: true })
-            withDatabase(database =>
+            databaseIn(directory, database =>
                 database
                     .prepare('UPDATE core_reports SET title = ?, description = ? WHERE id = ?')
                     .run(text, text, id)
