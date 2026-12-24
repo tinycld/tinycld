@@ -267,6 +267,24 @@ These cases had to wait for the fixture packages, and no spec has them yet:
 | The Go toolchain, its cache, `go mod download` | Both workflows | 5 jobs | Get the pinned `ferrobase` binary and its client | G28 |
 | Action `configure-test-env`: Playwright browser and web bundle | `.github/actions/configure-test-env/action.yml` | 2 jobs | The `e2e` job of the v1 workflows installs the browser itself, and `ferrobase build` replaces the bundle part. The action is not on `v1` | - |
 
+### The jobs of `check` in the CI of core
+
+`pnpm run check` on a computer runs all steps. The CI divides them between three jobs, and `scripts/check-run.mjs` has the list:
+
+- `check-run` runs all steps but two, with `pnpm run check --ci-job check-run`.
+- `import-proof` runs `prove-imports.mjs` for the lists in `packages/core/exports/`. It makes the builds of the step "imports of the features" and also the native builds.
+- `import-proof-testing` runs the step "imports of configs and specs".
+
+The job `check` needs all three. It passes only when each one has the result `success`: a job that was skipped or cancelled is a failure.
+
+### The speed of a run
+
+**Do not compare the speed of two commits by the time of a job.** The runners of GitHub differ by about 1.5 for the same tree. On 2026-12-24, one tree took 720 s and 1,020 s in `check-run`, and another tree took 681 s and 937 s. In such a pair, almost all test files and all long steps change by about the same factor.
+
+Compare the ratio of two steps of the same job: the time of `vitest run` divided by the time of `tsc --noEmit`. It was between 27 and 30 in 21 jobs of that day, on fast and on slow runners. The time of a step is the difference between its line in the log and the line of the step before it. A ratio that leaves this range shows a change of the code, or of the tests.
+
+The first step of `.github/actions/ferrobase` prints the processor of the runner (`lscpu`, `nproc`).
+
 ## Not verified
 
 - No Playwright spec ran against `test-server` for this document. The run of `workspace.md` proves the start, the parallel servers, the prebuilt build and the vitest harness.

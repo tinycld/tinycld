@@ -1,16 +1,55 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
-import { runSteps, typesWithLinks } from './check-run.mjs'
+import { steps as allSteps } from './check.mjs'
+import { OTHER_JOBS, runSteps, stepsOfJob, typesWithLinks } from './check-run.mjs'
 import { LOCK_FILE, takeLock } from './clone-lock.mjs'
 import { DEV_PID_FILE, holdFixtures, linkedFixtures } from './fixture-links.mjs'
 import { tempApp } from './temp-app.mjs'
 
 const ok = () => ({ status: 'ok' })
 const quiet = () => {}
+
+const CI_JOBS = ['check-run', ...OTHER_JOBS.values()]
+
+test('the jobs of the CI together run each step of `check` one time', () => {
+    assert.deepEqual(stepsOfJob(allSteps, undefined), allSteps)
+    const names = steps => steps.map(([name]) => name).sort()
+    assert.deepEqual(names(CI_JOBS.flatMap(job => stepsOfJob(allSteps, job))), names(allSteps))
+    // A step with a new name would go back to `check-run`, and the other job would have nothing
+    for (const [name, job] of OTHER_JOBS) assert.deepEqual(names(stepsOfJob(allSteps, job)), [name])
+    assert.throws(() => stepsOfJob(allSteps, 'fruit'), /no step of `check` is in the CI job fruit/)
+})
+
+/** The lines of each job of the workflow. */
+function jobsOfWorkflow() {
+    const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8')
+    const [, ...parts] = workflow.split(/^ {2}([\w-]+):\n/m)
+    const jobs = new Map()
+    for (let at = 0; at < parts.length; at += 2) jobs.set(parts[at], parts[at + 1])
+    return jobs
+}
+
+test('the workflow runs the steps of each job, and `check` is green only when each job passed', () => {
+    const jobs = jobsOfWorkflow()
+    // This job also makes the native builds, so it does not start `check`
+    const commands = new Map([
+        ['import-proof', 'node scripts/prove-imports.mjs packages/core/exports'],
+    ])
+    const required = jobs.get('check')
+    assert.match(required, /^ {4}if: always\(\)$/m)
+    assert.ok(required.includes(`    needs: [${CI_JOBS.join(', ')}]\n`))
+    for (const job of CI_JOBS) {
+        const command = commands.get(job) ?? `pnpm run check --ci-job ${job}`
+        assert.ok(jobs.get(job).includes(`        run: ${command}\n`), job)
+        const variable = job.toUpperCase().replaceAll('-', '_')
+        assert.ok(required.includes(`          ${variable}: \${{ needs.${job}.result }}\n`), job)
+        assert.ok(required.includes(`          test "$${variable}" = success\n`), job)
+    }
+})
 
 test('`check` is refused while an e2e run holds the clone, and runs no step', async t => {
     const app = tempApp(t)
