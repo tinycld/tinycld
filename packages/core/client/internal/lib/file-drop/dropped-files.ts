@@ -20,6 +20,8 @@ export interface DroppedFiles {
     hasFolder: boolean
     /** The names of files that the browser does not give, for the message. */
     unreadable: string[]
+    /** Pictures of a copied text went away: the page cannot load them, and no file came for them. */
+    hasLostPictures: boolean
 }
 
 export function droppedFiles({ items }: Pick<Transfer, 'items'>): DroppedFiles {
@@ -33,7 +35,8 @@ export function droppedFiles({ items }: Pick<Transfer, 'items'>): DroppedFiles {
         if (file) files.push(file)
         else unreadable.push(item.webkitGetAsEntry()?.name || 'A file with no name')
     }
-    return { files, hasFolder: notFolders.length < dropped.length, unreadable }
+    const hasFolder = notFolders.length < dropped.length
+    return { files, hasFolder, unreadable, hasLostPictures: false }
 }
 
 /** What nobody took, for the message. The page of the native editor sends it, so it has a maximum size. */
@@ -43,6 +46,7 @@ export interface NotAdded {
     /** Of all the files. */
     count: number
     hasFolder: boolean
+    hasLostPictures: boolean
 }
 
 export const NAMES_SHOWN = 3
@@ -56,8 +60,9 @@ function shortName(name: string): string {
     return `${characters.slice(0, NAME_CHARACTERS).join('')}…`
 }
 
-export function notAddedOf({ files, hasFolder, unreadable }: DroppedFiles): NotAdded {
+export function notAddedOf(dropped: DroppedFiles): NotAdded {
+    const { files, hasFolder, unreadable, hasLostPictures } = dropped
     const names = [...files.map(({ name }) => name), ...unreadable]
     const first = names.slice(0, NAMES_SHOWN).map(shortName)
-    return { names: first, count: names.length, hasFolder }
+    return { names: first, count: names.length, hasFolder, hasLostPictures }
 }

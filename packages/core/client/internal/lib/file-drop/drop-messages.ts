@@ -1,7 +1,7 @@
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import type { NotAdded } from './dropped-files'
 
-const tell = (title: string, body: string) =>
+const tell = (title: string, body?: string) =>
     useToastStore.getState().addToast({ title, body, variant: 'warning', duration: 6000 })
 
 function tellNoFolders(): void {
@@ -13,8 +13,10 @@ function tellNoFolders(): void {
 }
 
 /** Tells the user which files of a drop or a paste are not added. It says nothing when there are none. */
-export function tellNotAdded({ names, count, hasFolder }: NotAdded): void {
+export function tellNotAdded({ names, count, hasFolder, hasLostPictures }: NotAdded): void {
     if (hasFolder) tellNoFolders()
+    // No names: the user copied a text and no files
+    if (hasLostPictures) tell('The pictures in the copied text cannot be added here.')
     if (count === 0) return
     const title =
         count === 1 ? 'This file cannot be added here' : `${count} files cannot be added here`

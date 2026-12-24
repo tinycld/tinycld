@@ -208,7 +208,8 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
         const share = data && shareFiles(data, slice, false)
         if (!share) return false
         const left = notAddedOf(share.rest)
-        if (left.count > 0 || left.hasFolder) post(makeMessage('app', APP_FILES_LEFT, left))
+        const hasNews = left.count > 0 || left.hasFolder || left.hasLostPictures
+        if (hasNews) post(makeMessage('app', APP_FILES_LEFT, left))
         return !share.keepsContent
     }
 

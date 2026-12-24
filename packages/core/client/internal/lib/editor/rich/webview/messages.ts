@@ -117,6 +117,7 @@ export const filesLeftSchema = z.object({
     names: z.array(z.string().check(z.maxLength(MAX_NAME_LENGTH))).check(z.maxLength(NAMES_SHOWN)),
     count: z.number(),
     hasFolder: z.boolean(),
+    hasLostPictures: z.boolean(),
 })
 
 /**

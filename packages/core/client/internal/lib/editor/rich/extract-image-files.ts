@@ -1,5 +1,5 @@
 // What the editor does with the files of a drop or a paste. Nothing of React Native and no DOM of the editor: the page of
-// the native editor has this file too, and a unit test needs no browser.
+// the native editor has this file too.
 import {
     type DroppedFiles,
     droppedFiles,
@@ -44,21 +44,28 @@ export const isDragOfText = (view: { dragging: unknown }, data: Transfer | null)
 export const hasText = (data: Transfer) =>
     ['text/plain', 'text/html', 'text/uri-list'].some(type => data.getData(type) !== '')
 
-// A value in quotes can have a ">"
-const PICTURE_TAG = /<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi
-const LOCAL_SOURCE = /\ssrc\s*=\s*["']?(file:[^"'>\s]*)/i
+/** An address on the disk of the user, in the memory of another page, or in a mail. This page can load none of them. */
+const LOCAL_SOURCE = /^(?:file|blob|cid):/i
 
-/** Office programs give the address of a picture on the disk of the user, and a page cannot load that. */
-export const withoutLocalPictures = (html: string) =>
-    html.replace(PICTURE_TAG, tag => (LOCAL_SOURCE.test(tag) ? '' : tag))
+/** The document loads nothing and runs nothing. */
+function readLocalPictures(html: string) {
+    const page = new DOMParser().parseFromString(html, 'text/html')
+    const pictures = Array.from(page.querySelectorAll('img')).filter(picture =>
+        LOCAL_SOURCE.test(picture.getAttribute('src')?.trim() ?? '')
+    )
+    return { page, pictures }
+}
+
+/** For a paste and a drop only: to open an old text must never change it. Other HTML comes back as it was. */
+export function withoutLocalPictures(html: string): string {
+    const { page, pictures } = readLocalPictures(html)
+    if (pictures.length === 0) return html
+    for (const picture of pictures) picture.remove()
+    // The head has the style sheet of an office program, and ProseMirror reads it
+    return page.head.innerHTML + page.body.innerHTML
+}
 
 const lastPartOf = (path: string) => path.split(/[/\\]/).at(-1) ?? ''
-
-const localPicturesOf = (html: string) =>
-    (html.match(PICTURE_TAG) ?? [])
-        .map(tag => LOCAL_SOURCE.exec(tag)?.[1])
-        .filter(source => source !== undefined)
-        .map(lastPartOf)
 
 /** A line that is only the name of one of the files, or an absolute path to it. */
 function isNameOfFile(line: string, names: (string | undefined)[]): boolean {
@@ -105,40 +112,40 @@ interface FileShare {
 }
 
 /**
- * Shares the files of a drop or a paste. `slice` is what the editor made of the data beside them. Null with no files. A
- * file that is no image is always in `rest`. The images:
+ * Shares the files of a drop or a paste. `slice` is what the editor made of the data beside them. Null when there is
+ * nothing to share and nothing to tell. A file that is no image is always in `rest`. For the images, the first rule that
+ * fits:
  *
- * | Beside the images                                     | Images                  | Content           |
- * |-------------------------------------------------------|-------------------------|-------------------|
- * | nothing, or the names of the files                    | editor                  | none              |
- * | no text, and an address or not more pictures          | editor                  | dropped: the same |
- * | as many pictures as images, or more                   | dropped: in the content | kept              |
- * | HTML with a text, one image, and no picture on a disk | dropped: shows the text | kept              |
- * | each other text or picture                            | editor                  | kept              |
- *
- * The first row that fits counts. An editor that takes no images has "rest" for "editor", and it skips the second row.
+ * 1. One image beside HTML with a text is a picture of that text, from an office program. It goes away.
+ * 2. The content has a web picture for each image. With no text, an editor with images takes the files in place of the
+ *    content. Else the content stays, and the files go away.
+ * 3. The editor gets the images, or `rest` when it takes none. The content stays, but not the names of the files, and not
+ *    the address or the web picture of an image that the editor took.
  */
 export function shareFiles(data: Transfer, slice: Slice, takesImages: boolean): FileShare | null {
     const dropped = droppedFiles(data)
     const images = dropped.files.filter(isImage)
     const html = data.getData('text/html')
-    const localPictures = localPicturesOf(html)
-    // The files are the first ones of these, and nobody has the others
-    const unreadable = [...dropped.unreadable, ...localPictures.slice(images.length)]
-    if (dropped.files.length + unreadable.length === 0 && !dropped.hasFolder) return null
+    const localPictures = html === '' ? 0 : readLocalPictures(html).pictures.length
+    const hasFiles = dropped.files.length + dropped.unreadable.length > 0 || dropped.hasFolder
+    if (!hasFiles && localPictures === 0) return null
 
     const text = textBeside(data, slice)
     const pictures = html === '' ? 0 : countPictures(slice)
+    const showsText = html !== '' && text === 'text' && images.length === 1
     const takesPlace =
         takesImages && images.length > 0 && text !== 'text' && images.length >= pictures
-    const showsText =
-        html !== '' && text === 'text' && images.length === 1 && localPictures.length === 0
-    const isInContent = !takesPlace && (images.length <= pictures || showsText)
+    const goesAway = showsText || (!takesPlace && images.length <= pictures)
 
-    const isLeft = (file: File) => !isImage(file) || (!takesImages && !isInContent)
+    const left = goesAway ? [] : images
+    const others = dropped.files.filter(file => !isImage(file))
     return {
-        images: takesImages && !isInContent ? images : [],
-        rest: { ...dropped, files: dropped.files.filter(isLeft), unreadable },
+        images: takesImages ? left : [],
+        rest: {
+            ...dropped,
+            files: takesImages ? others : [...left, ...others],
+            hasLostPictures: localPictures > left.length,
+        },
         keepsContent: !takesPlace && (text !== 'none' || pictures > 0),
     }
 }
