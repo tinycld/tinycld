@@ -25,6 +25,8 @@ for (const { layout, viewport } of [
         await page.setViewportSize(viewport)
         await login(page)
         await openMembers(page)
+        // The other tests search first, so only this line sees a list that shows nothing without a search
+        await expect(page.getByTestId(/^member-row-/).first()).toBeVisible()
         const own = await findMember(page, TEST_USER_EMAIL)
         await expect(own).toContainText('(you)')
         await expect(own).toContainText('Owner')
