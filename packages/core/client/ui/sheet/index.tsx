@@ -146,7 +146,7 @@ function SheetRoot({
     const insets = useDeviceInsets()
     // The context is for a sheet that mounts open together with its Drawer: its
     // effects run first, so the Drawer is not in the list of the layers yet.
-    const hostAtOpen = useSheetHost(isOpen)
+    const { host: hostAtOpen, isChosen: isHostChosen } = useSheetHost(isKeptOpen)
     const place = useOverlayPlace(useIsInOverlayDrawer() ? 'root' : hostAtOpen)
     const rendersInSheetHost = place.host === 'sheet'
     // The OS setting, read once at start as reanimated's own animations read
@@ -302,9 +302,11 @@ function SheetRoot({
         ],
     }))
 
-    // Also with `isOpen` alone: a sheet that shows again on the way back to its
-    // page is not `mounted` in this render, and must keep its content.
-    if (!mounted && !isKeptOpen) return <>{watcher}</>
+    // Also while it is only open for its owner: a sheet that shows again on the
+    // way back to its page is not `mounted` in this render, and must keep its
+    // content. At the open, the content waits for its host.
+    const keepsContent = isKeptOpen && isHostChosen
+    if (!mounted && !keepsContent) return <>{watcher}</>
 
     return (
         <>

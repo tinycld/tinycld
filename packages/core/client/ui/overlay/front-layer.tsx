@@ -74,19 +74,26 @@ const ABOVE_THE_FRAME: readonly LayerPlace[] = ['root', 'drawer']
 
 /**
  * The host of a sheet: `sheet`, or `root` when a layer above the frame is open as the sheet opens. The sheet then draws
- * above that layer. It keeps the host until its next open, because another host mounts its content again.
+ * above that layer. It keeps the host until its next open, because another host mounts its content again and a typed text
+ * would go away. So `isOpen` is the answer of the owner: a sheet that hides below another page is still open.
  *
- * In a layout effect: a layer that closes in the same commit is gone by then. The sheet renders its content only after
- * that effect.
+ * In a layout effect: a layer that closes in the same commit is gone by then. Until `isChosen`, the content must not
+ * render, or it would mount in one host and then in the other one.
  */
-export function useSheetHost(isOpen: boolean): OverlayHostName {
-    const [host, setHost] = useState<OverlayHostName>('sheet')
+export function useSheetHost(isOpen: boolean) {
+    const [choice, setChoice] = useState<{ host: OverlayHostName; isChosen: boolean }>({
+        host: 'sheet',
+        isChosen: false,
+    })
     useLayoutEffect(() => {
-        if (!isOpen) return
+        // The sheet slides out in the host that it has
+        if (!isOpen)
+            return setChoice(now => (now.isChosen ? { host: now.host, isChosen: false } : now))
         const { layers } = useLayers.getState()
-        setHost(layers.some(({ place }) => ABOVE_THE_FRAME.includes(place)) ? 'root' : 'sheet')
+        const isCovered = layers.some(({ place }) => ABOVE_THE_FRAME.includes(place))
+        setChoice({ host: isCovered ? 'root' : 'sheet', isChosen: true })
     }, [isOpen])
-    return host
+    return choice
 }
 
 const NONE: readonly LayerPlace[] = []

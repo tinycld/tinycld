@@ -3,17 +3,17 @@
 // On a phone, a surface that opens is above the one that is open, also when nothing declares it there, and Escape or the
 // back button closes it first. `overlay-order.spec.ts` presses a real one in a browser.
 import { OverlayProvider as DrawerHost } from '@gluestack-ui/core/overlay/creator'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { Drawer, DrawerBody, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { Menu } from '@tinycld/core/client/ui/menu'
-import { OverlayHost, OverlayProvider } from '@tinycld/core/client/ui/overlay'
+import { OverlayHost, OverlayProvider, useIsSheetHostInUse } from '@tinycld/core/client/ui/overlay'
 import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
 import { Popover } from '@tinycld/core/client/ui/popover'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
-import type { ReactElement, ReactNode } from 'react'
-import { BackHandler, Platform, Text, View } from 'react-native'
+import { type ReactElement, type ReactNode, useEffect } from 'react'
+import { BackHandler, Platform, Text, TextInput, View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
@@ -133,6 +133,15 @@ const escapeKey = () => {
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
 }
 
+/** The backdrop of the surface around the element, or the element itself in a surface that has none. */
+function backdropOf(testID: string) {
+    const element = screen.getByTestId(testID)
+    let at = element.closest('[role="dialog"]')
+    // The detector of the swipe is around a sheet
+    while (at && !at.previousElementSibling) at = at.parentElement
+    return at?.previousElementSibling?.querySelector('[tabindex]:empty') ?? element
+}
+
 describe.each([
     ['in its content', true],
     ['beside it', false],
@@ -142,6 +151,19 @@ describe.each([
         expect(isAbove('upper', 'lower')).toBe(true)
         expect(press(escapeKey)).toEqual(['upper'])
         expect(press(escapeKey)).toEqual(['upper', 'lower'])
+    })
+
+    test.each(
+        pairs(ALL, UPPER)
+    )('a press beside a %s above a %s closes only it', (upper, lower) => {
+        const { press } = openBoth(upper, lower, isInside)
+        // A popover has no backdrop, so the press arrives at the surface below
+        const target = IN_A_WINDOW.includes(upper) ? backdropOf('lower') : backdropOf('upper')
+        const pressTarget = () => {
+            fireEvent.pointerDown(target)
+            fireEvent.click(target)
+        }
+        expect(press(pressTarget)).toEqual(['upper'])
     })
 })
 
@@ -176,9 +198,7 @@ describe('on Android, a surface', () => {
         const { press } = openBoth(upper, lower, isInside)
         expect(screen.getByTestId('upper').closest('[aria-hidden="true"]')).toBeNull()
         expect(screen.getByTestId('lower').closest('[aria-hidden="true"]')).not.toBeNull()
-        const isLowerInFrame = screen.getByTestId('frame').contains(screen.getByTestId('lower'))
-        const isUpperInFrame = screen.getByTestId('frame').contains(screen.getByTestId('upper'))
-        expect(isUpperInFrame && !isLowerInFrame).toBe(false)
+        expect(isAbove('upper', 'lower')).toBe(true)
         expect(press(back)).toEqual(['upper'])
         expect(press(back)).toEqual(['upper', 'lower'])
     })
@@ -202,6 +222,113 @@ test('a sheet that opens as a centered dialog closes is in the page', () => {
     const { rerender } = render(root(false))
     rerender(root(true))
     expect(screen.getByTestId('frame').contains(screen.getByTestId('upper'))).toBe(true)
+})
+
+describe.each(['web', 'android'] as const)('on %s, the content of a sheet', os => {
+    const mounts = { count: 0 }
+    function Content() {
+        useEffect(() => {
+            mounts.count += 1
+        }, [])
+        return h(TextInput, { testID: 'field' })
+    }
+    /** The host of the sheets is there only on a phone, or while a sheet is in it, as in the app. */
+    function PhoneHost() {
+        const isMobile = useWindowSizeStore(state => state.width < 768)
+        const isInUse = useIsSheetHostInUse()
+        return isMobile || isInUse ? h(OverlayHost, { name: 'sheet' }) : null
+    }
+    const turn = (width: number, height: number) =>
+        act(() => useWindowSizeStore.setState({ width, height }))
+
+    beforeEach(() => {
+        mounts.count = 0
+        setOS(os)
+    })
+
+    test.each([
+        ['alone', false],
+        ['above a centered dialog', true],
+    ])('mounts one time %s, and stays at a turn of the phone', (_place, isDialogOpen) => {
+        const root = (isOpen: boolean) =>
+            h(
+                GestureHandlerRootView,
+                null,
+                h(
+                    OverlayProvider,
+                    null,
+                    h(View, { testID: 'frame' }, h(PhoneHost)),
+                    SURFACES['centered dialog']({ isOpen: isDialogOpen, onClose: () => {} }),
+                    SURFACES.sheet({ isOpen, onClose: () => {}, children: h(Content) })
+                )
+            )
+        const { rerender } = render(root(false))
+        rerender(root(true))
+        const field = screen.getByTestId('field')
+        expect(screen.getByTestId('frame').contains(field)).toBe(!isDialogOpen)
+        expect(mounts.count).toBe(1)
+        turn(844, 390)
+        expect(screen.getByTestId('field')).toBe(field)
+        turn(390, 844)
+        expect(screen.getByTestId('field')).toBe(field)
+        expect(mounts.count).toBe(1)
+    })
+})
+
+test('the next open of a sheet chooses its host again, and mounts its content one time', async () => {
+    const places: boolean[] = []
+    function Content() {
+        useEffect(() => {
+            places.push(screen.getByTestId('frame').contains(screen.getByTestId('upper')))
+        }, [])
+        return h(Text, { testID: 'upper' }, 'upper')
+    }
+    const root = (isDialogOpen: boolean, isOpen: boolean) =>
+        phone(
+            h(
+                View,
+                null,
+                SURFACES['centered dialog']({ isOpen: isDialogOpen, onClose: () => {} }),
+                SURFACES.sheet({ isOpen, onClose: () => {}, children: h(Content) })
+            )
+        )
+    const { rerender } = render(root(true, true))
+    rerender(root(false, false))
+    await vi.waitFor(() => expect(screen.queryByTestId('upper')).toBeNull())
+    places.length = 0
+    rerender(root(false, true))
+    expect(places).toEqual([true])
+    rerender(root(false, false))
+    await vi.waitFor(() => expect(screen.queryByTestId('upper')).toBeNull())
+    rerender(root(true, false))
+    rerender(root(true, true))
+    expect(places).toEqual([true, false])
+})
+
+// A limit, and not a wish: the effects of the inner one run first, so it is the older one. `docs/overlays.md` says to open
+// the outer one first.
+test('a sheet that opens in the same render as the dialog around it is below it', () => {
+    const asked: string[] = []
+    const root = (isOpen: boolean) => {
+        const sheet = SURFACES.sheet({
+            isOpen: true,
+            onClose: () => asked.push('upper'),
+            children: h(Text, { testID: 'upper' }, 'upper'),
+        })
+        const lower = h(Text, { testID: 'lower' }, 'lower')
+        return phone(
+            SURFACES['centered dialog']({
+                isOpen,
+                onClose: () => asked.push('lower'),
+                children: h(View, null, lower, sheet),
+            })
+        )
+    }
+    const { rerender } = render(root(false))
+    rerender(root(true))
+    expect(isAbove('upper', 'lower')).toBe(false)
+    act(escapeKey)
+    expect(asked).toEqual(['lower'])
 })
 
 test('a sheet keeps its place when the dialog below it closes', () => {

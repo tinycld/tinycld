@@ -416,6 +416,47 @@ describe.each(['ios', 'web'] as const)('on %s', os => {
         })
     })
 
+    // Another host would mount the content again, and the typed text would go away
+    test.each([
+        ['closes', true],
+        ['opens', false],
+    ])('a sheet with a draft keeps its content when a dialog %s while it is hidden', async (_change, isAtOpen) => {
+        const mounts = { count: 0 }
+        function Content() {
+            useEffect(() => {
+                mounts.count += 1
+            }, [])
+            return h(RNTextInput, { testID: 'field' })
+        }
+        const owner = { setDialog: (_isOpen: boolean) => {}, openSheet: () => {} }
+        function Owner() {
+            const [isDialogOpen, setIsDialogOpen] = useState(isAtOpen)
+            const [isOpen, setIsOpen] = useState(false)
+            owner.setDialog = setIsDialogOpen
+            owner.openSheet = () => setIsOpen(true)
+            const other = { isOpen: isDialogOpen, onClose: () => {}, closesOnNavigate: false }
+            const draft = { isOpen, onClose: () => {}, keepsDraft: true, title: 'Cog' }
+            return h(
+                Fragment,
+                null,
+                PANELS.dialog({ ...other, children: body }),
+                h(Dialog, { ...draft, presentation: 'sheet', children: h(Content) })
+            )
+        }
+        render(shell(h(Owner), { hasSheetHost: true }))
+        act(() => owner.openSheet())
+        const field = screen.getByTestId('field')
+        expect(mounts.count).toBe(1)
+
+        goTo('/gizmos')
+        await vi.waitFor(() => expect(isShown('field')).toBe(false))
+        act(() => owner.setDialog(!isAtOpen))
+        goTo('/cogs')
+        await vi.waitFor(() => expect(isShown('field')).toBe(true))
+        expect(screen.getByTestId('field')).toBe(field)
+        expect(mounts.count).toBe(1)
+    })
+
     /** `null` is a place outside of all pages, as the root layout. */
     const onPage = (isFocused: boolean | null, children: ReactNode) =>
         h(IsFocusedContext.Provider, { value: isFocused ?? undefined }, children)
