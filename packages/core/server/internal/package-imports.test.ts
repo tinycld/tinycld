@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { cpSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
@@ -10,11 +10,17 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 const PAGE = 'routes/about.tsx'
 const ENTRY = 'server/index.ts'
 const NO_PAGE = 'export default () => null\n'
-const TSCONFIG = JSON.stringify({
-    extends: ['../../tsconfig.json', './tsconfig.ferrobase.json'],
-    include: ['.'],
-    exclude: ['node_modules', '**/dist'],
-})
+const root = join(import.meta.dirname, '../../../..')
+
+/** The `tsconfig.json` that "Types of a feature" in CONVERSION.md gives to each feature. */
+function readRecipe(): string {
+    const guide = readFileSync(join(root, 'CONVERSION.md'), 'utf8')
+    const recipes = [...guide.matchAll(/```json\n([\s\S]*?)```/g)]
+        .map(([, code]) => code)
+        .filter(code => code.includes('tsconfig.ferrobase.json'))
+    expect(recipes).toHaveLength(1)
+    return recipes[0]
+}
 
 const pageWith = (text: string) =>
     `import * as core from '${text}'\nexport default () => Object.keys(core).join()\n`
@@ -43,12 +49,16 @@ function buildError(files: Record<string, string>): string | null {
 
 beforeAll(() => {
     app = makeScratchApp({
-        'tsconfig.json': TSCONFIG,
+        'tsconfig.json': readRecipe(),
         // `ferrobase types` needs one to start (`startProjects` of `scripts/type-files.mjs`)
         'tsconfig.ferrobase.json': '{}',
         [PAGE]: NO_PAGE,
         [ENTRY]: '',
     })
+    // The types of the app that the recipe includes
+    for (const file of globSync('*.d.ts', { cwd: root })) {
+        cpSync(join(root, file), join(app.dir, file))
+    }
     addPage(app)
     app.run(['types'])
 })
@@ -108,24 +118,39 @@ describe('the build of a feature', () => {
     })
 })
 
-// The whole type of `forms/definition` comes from an internal file. With the key `null` for `internal/`, that type is
-// `any` here, and a wrong value has no error.
-test('a feature gets the types of a public module that has them from an internal one', () => {
-    write({
-        [PAGE]: NO_PAGE,
-        [ENTRY]: '',
-        'lib/width.ts': [
+/** The place and the code of each error in the project of the feature. */
+function typeErrors(files: Record<string, string>): string[] {
+    write({ [PAGE]: NO_PAGE, [ENTRY]: '', ...files })
+    const tsc = join(app.dir, 'node_modules/.bin/tsc')
+    const args = ['--noEmit', '-p', join(app.dir, 'packages/widgets')]
+    const { stdout } = spawnSync(tsc, args, { cwd: app.dir, encoding: 'utf8' })
+    const errors = stdout.matchAll(/([^/\s]+\(\d+),\d+\): error (TS\d+)/g)
+    return [...errors].map(([, place, code]) => `${place}) ${code}`)
+}
+
+describe('the type check of a feature', () => {
+    // The whole type of `forms/definition` comes from an internal file. With the key `null` for `internal/`, that type
+    // is `any` here, and a wrong value has no error.
+    test('gets the types of a public module that has them from an internal one', () => {
+        const width = [
             "import type { FieldWidth } from '@tinycld/core/shared/lib/forms/definition'",
             "export const right: FieldWidth = 'half'",
             "export const wrong: FieldWidth = 'no width'",
-        ].join('\n'),
+        ].join('\n')
+        expect(typeErrors({ 'lib/width.ts': width })).toEqual(['width.ts(3) TS2322'])
     })
-    const project = join(app.dir, 'packages/widgets')
-    const tsc = join(app.dir, 'node_modules/.bin/tsc')
-    const args = ['--noEmit', '-p', project]
-    const { stdout } = spawnSync(tsc, args, { cwd: app.dir, encoding: 'utf8' })
-    const errors = stdout.matchAll(/([^/\s]+\(\d+),\d+\): error (TS\d+)/g)
-    expect([...errors].map(([, place, code]) => `${place}) ${code}`)).toEqual([
-        'width.ts(3) TS2322',
-    ])
+
+    test('knows the components of core, and their `className`', () => {
+        const page = [
+            "import { EmptyState } from '@tinycld/core/client/components/EmptyState'",
+            "import { View } from 'react-native'",
+            'export default () => (',
+            '    <View className="p-2">',
+            '        <EmptyState message={5} />',
+            '    </View>',
+            ')',
+        ].join('\n')
+        // Only the wrong value: `className` is a prop of `View`, and no file of core has an error
+        expect(typeErrors({ 'lib/width.ts': '', [PAGE]: page })).toEqual(['about.tsx(5) TS2322'])
+    })
 })
