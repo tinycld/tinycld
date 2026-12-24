@@ -1180,7 +1180,8 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 - A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
 - `details` with more than 8 KiB of JSON (UTF-8) are an error, and so is a collection or an id of `record` with more than 200 characters. Put ids in `details`, not contents: a job gets the whole row back at each write, and a row that does not fit in its memory ends the job (G121).
 - A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
-- The id of a notification has no time in it. Sort by `created_at`. It starts with `7`, and the rules refuse such an id from a client. Without this, another user could take the id first, and the person would get no notification.
+- The id of a notification has no time in it. Sort by `created_at`.
+- No client creates a row. A client writes only `is_read` and `is_dismissed` of its own rows, and can delete them. Each other write is `rule_denied`. See "5. From a client".
 
 **3. Give a `key` when the call can run again for the same event.** A user gets one notification of a type for a key.
 
@@ -1199,6 +1200,17 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 - For a kind with the access `record`, no new row and no push come after the commit: core asks `canRead` again, and it must say no by then. A push that the device has stays there.
 - For a kind `self` or `administrators`, core does not ask about the record. A notification that waits for its delivery at the time of the withdraw still comes. When its title must not show after the delete, use the access `record`.
 
+**5. From a client.** A client asks for a notification of its own user with the function `core.notifySelf`. Test: `packages/core/server/internal/notify/functions.test.ts`.
+
+- Your package gives the kind (point 1) and calls `bindNotifications`. There is nothing else to do on the server.
+- The function takes `{ package, type, title, body?, path?, record?, details? }`. The limits are those of point 2. A field `user` is refused: the row is for the user who calls.
+- The typed call is `notifySelf(connection, notification)` in `packages/core/client/internal/lib/notify/notify-self.ts`. It is internal: a feature waits for `notify()` of core.
+- The answer `{ queued: true }` does not say that a row comes. The job asks for the access as for each other notification: `canRead` for a kind of `record`, and the role for `administrators`. A type that the user switched off gives no row.
+- No push goes out, because the user is in the app. The old app also made only the row.
+- Each user has 60 calls in an hour.
+- When the delivery fails at each try, the user gets the empty row, and the administrators get no notice.
+- The refusals are `bad_arguments`, `unknown_notification` (no such type in this package, or no `bindNotifications`), `bad_notification` (over a limit, no record, a wrong path) and `too_many_requests`.
+
 **The push.** It is not certain, and the row is what counts.
 
 - One job sends the pushes of up to 8 users, all at one time, so a user with no answer does not stop the others. It writes the result of each one in its row, in `push_state`. A run sends only the rows with no end, so a run that stops in the middle does not send the others again.
@@ -1216,12 +1228,12 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 | `push_state` | Meaning | Is it a failure? |
 |---|---|---|
-| `null` | No push is owed: the user read or dismissed the row, lost the access, or switched the type off | No |
+| `null` | No push is owed: the user asked for the row in the app, read or dismissed it, lost the access, or switched the type off | No |
 | `waiting` | No send has a result yet | No |
 | `sent` | At least one device has it | No |
 | `no_device` | The user has no device that takes a push | No |
 | `refused` | The service refused it for all devices. After the fifth try this is the end | Yes |
-| `invalid` | Ferrobase refuses the message, or no package gives the type at the time of the push. Core does not try again. The log says which | Yes |
+| `invalid` | Ferrobase refuses the message, no package gives the type at the time of the push, or the texts of the row are over the limits. Core does not try again. The log says which | Yes |
 | `no_answer` | The last try has no result. A device can have the push. It can also be that `canRead` threw, and core sent nothing | Yes |
 | `expired` | It waited more than one hour | Yes |
 | `not_delivered` | The notification itself is lost. The row has no title, no text and no record | Yes |
@@ -1233,6 +1245,12 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 - Each user who has no row gets one with `not_delivered`. Core could not ask for the access, so the row says nothing of the record. A disabled user and a user who switched the type off get none.
 - The owner and the admins get one notification for all losses of an hour: `core.notification.delivery_failed`. It has the type, the package and the record id of the first loss, and no text. The log has one line for each loss, with the ids of the users.
+
+**A row that is too large.** Core makes none, and no client can. Server code of a package that writes `core/notifications` itself, or an old database, can have one.
+
+- The withdraw, the delete of a user and the delivery read only ids. So such a row goes away as each other one.
+- The push reads the texts, and not `details`. With texts of more than 1 MiB, or a name of a type or a record of more than 200 characters, the state is `invalid`.
+- With large `details`, the write of the state ends the run of the push, because Ferrobase gives the whole row back (G121). No code can catch that. The next run sees that the one before it was cut, and gives each open row a job of its own. So the others get their push 10 s later, and a device can get it two times. The count of tries goes on, and the waits start again at 10 s. The large row has its last run after some minutes. Its state can stay `waiting`.
 
 **What can still go wrong:**
 
