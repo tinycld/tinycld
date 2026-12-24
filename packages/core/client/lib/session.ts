@@ -10,8 +10,8 @@ import { getKeyValueStorage } from '@tinycld/core/client/internal/lib/key-value-
 import { type LatestWrites, latestWrites } from '@tinycld/core/client/internal/lib/latest-writes'
 import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
-import { progressFetch } from '@tinycld/core/client/internal/lib/progress-fetch'
 import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
+import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
@@ -116,7 +116,7 @@ interface OpenAuth {
 function authOf(url: string, writes: LatestWrites): OpenAuth {
     const { storage, retire } = writes.open()
     const plainStorage = sharedPlainStorage
-    return { auth: createAuth({ url, storage, plainStorage, fetch: progressFetch }), retire }
+    return { auth: createAuth({ url, storage, plainStorage, fetch: sessionFetch }), retire }
 }
 
 // While a sign-in runs, no new `Auth` takes the place of the one that gets the answer
