@@ -1,5 +1,6 @@
 import { useCallback, useRef } from 'react'
 import { Platform, type ViewInstance } from 'react-native'
+import { setInert } from './set-inert'
 
 /** The first look at the exit is this long after its length, and the next looks have this pause between them. */
 const PAUSE_MS = 100
@@ -44,7 +45,10 @@ function watchExit(layer: Layer, duration: number, waited: number) {
 /**
  * The ref of an animated layer with a predefined exit of `duration` ms. On web, Reanimated plays the exit on a copy of the
  * layer, and only the end event of the browser takes that copy away. When the event does not come, the copy stays above
- * the page and takes each press. This takes it away after the exit.
+ * the page. This takes it away after the exit.
+ *
+ * The copy is `inert` from its start: a closed layer takes no press, as a Sheet that slides out. The press was lost
+ * without that, also after the end of the fade, until the browser sent the event.
  *
  * The time limit is for the element that went, so it does not touch the next open of the same surface.
  */
@@ -64,7 +68,10 @@ export function useExitLimit(duration: number) {
             if (next !== null || layer === null) return
             const wait = duration + PAUSE_MS
             // On web the instance is the element
-            const watch = () => watchExit(layer as unknown as Layer, duration, wait)
+            const element = layer as unknown as Layer
+            // Reanimated made the copy before React takes the ref away
+            if (element.dummyClone) setInert(element.dummyClone, true)
+            const watch = () => watchExit(element, duration, wait)
             gone.current = { layer, stop: afterOnPage(wait, watch) }
         },
         [duration]

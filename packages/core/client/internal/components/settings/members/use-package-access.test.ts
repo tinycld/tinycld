@@ -92,6 +92,24 @@ it.each([
     expect(await saved(id)).toEqual([])
 })
 
+it('gives another person in the same screen the levels of that person', async () => {
+    const { id: first } = await server.signIn({ role: 'member' })
+    const { id: second } = await server.signIn({ role: 'member' })
+    for (const [user, access] of [
+        [first, 'readonly'],
+        [second, 'none'],
+    ]) {
+        await insert(watcher, 'core/org_pkg_access', { id: newId(), user, pkg: 'cogs', access })
+    }
+    const { rerender, until } = renderLiveHook(
+        ({ id }: { id: string }) => useMemberPackages({ id, role: 'member' }),
+        { db, initialProps: { id: first } }
+    )
+    await until(({ packages }) => expect(packages[0].choice).toBe('readonly'))
+    rerender({ id: second })
+    await until(({ packages }) => expect(packages[0].choice).toBe('none'))
+})
+
 it('shows a refused write, and the level stays', async () => {
     const notices: ErrorNotice[] = []
     onTestFinished(onErrorNotice(notice => notices.push(notice)))

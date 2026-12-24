@@ -17,6 +17,8 @@
  * 3. Escape the marked lines, correct the marks beside a letter, and put the
  *    spellings back.
  */
+
+import { serializeMentionToken } from '@tinycld/core/shared/internal/lib/mention-token'
 import type { Editor, JSONContent } from '@tiptap/core'
 import { escapeLines, lengthenFences } from './markdown-lines'
 import { movePunctuation, separateMarks, withMarkEnds } from './markdown-marks'
@@ -31,7 +33,6 @@ import {
     spellPipes,
     spellTitle,
 } from './markdown-spelling'
-import { serializeMentionToken } from './mention-token'
 import { unreadableMarkdown } from './unreadable-text'
 
 type Mark = NonNullable<JSONContent['marks']>[number]

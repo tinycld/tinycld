@@ -12,6 +12,7 @@ export {
 export { ButtonGroup, type ButtonGroupProps, type SelectOption } from './ButtonGroup'
 export { FormErrorSummary, type FormErrorSummaryProps } from './FormErrorSummary'
 export { isFormSubmittable } from './form-submittable'
+export { FieldNote, type FieldNoteProps } from './LiveNote'
 export { MultiSelectInput, type MultiSelectInputProps } from './MultiSelectInput'
 export { NumberInput, type NumberInputProps } from './NumberInput'
 export { PasswordRevealButton, usePasswordReveal } from './PasswordRevealButton'

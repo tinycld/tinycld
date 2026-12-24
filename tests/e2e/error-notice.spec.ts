@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { login, PHONE, signOut } from './helpers'
+import { layoutSizeOf, login, PHONE, signOut } from './helpers'
 
 const REFUSAL = 'This choice is locked'
 
@@ -62,6 +62,41 @@ test('the message is at the top of a phone and at the bottom of a wide window', 
     const box = await notices(page).boundingBox()
     expect(box?.x).toBeGreaterThanOrEqual(0)
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(PHONE.width)
+})
+
+const dismiss = (page: Page) => page.getByRole('button', { name: 'Dismiss notification' })
+
+test.describe('with a finger', () => {
+    test.use({ viewport: PHONE, hasTouch: true })
+
+    test('the control that closes the message is 44 px, inside the card', async ({ page }) => {
+        await failToSave(page)
+        const size = await layoutSizeOf(dismiss(page))
+        expect(size.width).toBeGreaterThanOrEqual(44)
+        expect(size.height).toBeGreaterThanOrEqual(44)
+
+        // Both in one call, because the message still slides in: two calls would measure it at two places
+        const insets = await dismiss(page).evaluate(control => {
+            const card = control.closest('[data-testid="toast-card"]')
+            if (card === null) throw new Error('the control is not in the message')
+            const inner = control.getBoundingClientRect()
+            const outer = card.getBoundingClientRect()
+            const gaps = [
+                inner.top - outer.top,
+                outer.right - inner.right,
+                outer.bottom - inner.bottom,
+            ]
+            return gaps.map(Math.round)
+        })
+        expect(Math.min(...insets)).toBeGreaterThanOrEqual(0)
+        await dismiss(page).tap()
+        await expect(notices(page)).toHaveCount(0)
+    })
+})
+
+test('with a mouse, the control that closes the message stays small', async ({ page }) => {
+    await failToSave(page)
+    expect((await layoutSizeOf(dismiss(page))).height).toBeLessThan(44)
 })
 
 test('no message of a user stays for the next one', async ({ page }) => {

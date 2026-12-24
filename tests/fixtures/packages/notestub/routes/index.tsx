@@ -7,9 +7,12 @@ import { useAuth } from '@tinycld/core/client/lib/auth'
 import { useDraft, useDraftStore } from '@tinycld/core/client/lib/editor/warm'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
+import { notify } from '@tinycld/core/client/lib/notify'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
+import { NoteComments, NoteRow } from '../client/NoteComments'
 import schema from '../schema'
 
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
@@ -42,9 +45,10 @@ function ReplyBox() {
 function useMyNotes() {
     const { user } = useAuth()
     const notes = usePackage('notestub').collection(schema.notes)
-    const { data } = useLiveQuery(q =>
-        q.from({ note: notes }).where(({ note }) => eq(note.owner, user.id))
-    )
+    const { data } = useLiveQuery({
+        queryKey: ['my-notes', user.id],
+        query: q => q.from({ note: notes }).where(({ note }) => eq(note.owner, user.id)),
+    })
     const record = useNewRecordId()
     const [draft, setDraft] = useState('')
     const add = useMutation({
@@ -68,11 +72,7 @@ function useMyNotes() {
 /** The notes of the user. The server refuses a note of a user with read-only access to this package. */
 function Notes() {
     const { notes, draft, setDraft, submit } = useMyNotes()
-    const rows = notes.map(({ id, title }) => (
-        <Text key={id} testID="notestub-note" className="text-foreground">
-            {title}
-        </Text>
-    ))
+    const rows = notes.map(({ id, title }) => <NoteRow key={id} id={id} title={title} />)
     return (
         <View className="gap-2">
             <PlainInput
@@ -87,12 +87,38 @@ function Notes() {
     )
 }
 
+const ping = () => notify.emit({ event: 'notestub.pinged', title: 'Pinged' })
+const makeReady = () =>
+    notify.emit({
+        event: 'notestub.ready',
+        title: 'Note ready',
+        body: 'The note that you asked for is there.',
+        path: '/a/settings/about',
+        data: { note: 'first' },
+    })
+
+/** What a feature tells the user: with a message only, and also with a row for the bell. */
+function Messages() {
+    return (
+        <View className="flex-row gap-2">
+            <Button testID="notestub-ping" onPress={ping}>
+                <ButtonText>Ping</ButtonText>
+            </Button>
+            <Button testID="notestub-ready" onPress={makeReady}>
+                <ButtonText>Make ready</ButtonText>
+            </Button>
+        </View>
+    )
+}
+
 export default function NoteStubLanding() {
     return (
         <View className="flex-1 gap-4 bg-background p-4" testID="notestub-landing">
             <EmptyState message="Note stub landing" />
+            <Messages />
             <Notes />
             <ReplyBox />
+            <NoteComments />
         </View>
     )
 }

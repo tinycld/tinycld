@@ -25,9 +25,12 @@ export default defineManifest({
         slotTypes: {
             ...sidebarSlots,
             issueAddress: 'client/lib/help/types#IssueAddress',
+            notificationTypes: 'client/lib/notify/notification-types#NotificationTypes',
+            notifyEvents: 'client/lib/notify/registry#PackageNotifyEvents',
             previews: 'client/file-viewer/types#PreviewContribution',
             search: 'shared/lib/search/types#SearchContribution',
             setupSteps: 'client/lib/setup/types#SetupStep',
+            setupTeam: 'client/lib/setup/types#SetupTeamPart',
             terms: 'shared/lib/terms#PackageTerms',
         },
     },

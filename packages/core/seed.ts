@@ -2,6 +2,7 @@ import { defineSeed, type SeedContext, type SeedUserInput } from '@ferrobase/cli
 import { seedAutomation } from '@tinycld/core/server/internal/automation/seed-rows'
 import { seedRules } from '@tinycld/core/server/internal/automation/seed-rules'
 import { seedForms } from '@tinycld/core/server/internal/forms/seed-rows'
+import { seedNotifications } from '@tinycld/core/server/internal/notify/seed-rows'
 import { seedManyUsers, seedStorage } from '@tinycld/core/server/internal/quota/seed-rows'
 import { ORG_ROW_ID } from '@tinycld/core/shared/internal/lib/org-row'
 
@@ -35,6 +36,8 @@ const accounts: SeedUserInput[] = [
 function accountsOf(env: string): SeedUserInput[] {
     // A server that nobody has set up
     if (env === 'firstrun') return []
+    // Only the first owner, who manages the server too: with a second person, the Team step of the setup is done
+    if (env === 'test-setup-alone') return [{ ...accounts[0], superuser: true }]
     // A package names an environment of its own `test-<word>`, so core needs no list of them
     if (env === 'test' || env === 'dev' || env.startsWith('test-')) return accounts
     // `demo` or `production` must not get accounts with a public password
@@ -57,14 +60,15 @@ export default defineSeed(async ctx => {
         }
     }
     for (const user of users) await ctx.users.create(user)
-    // `test-setup` has no row, so the setup steps open. A name keeps them closed for the other specs.
-    if (ctx.env !== 'test-setup') await nameOrganization(ctx)
+    // These two have no row, so the setup steps open. A name keeps them closed for the other specs.
+    if (!['test-setup', 'test-setup-alone'].includes(ctx.env)) await nameOrganization(ctx)
     if (ctx.env === 'test-forms') await seedForms(ctx)
     if (ctx.env === 'test-automation') await seedAutomation(ctx)
     if (ctx.env === 'test-rules') await seedRules(ctx)
     if (ctx.env === 'test-avatar') await putAvatars(ctx)
     if (ctx.env === 'test-storage') await seedStorage(ctx)
     if (ctx.env === 'test-many-users') await seedManyUsers(ctx)
+    if (ctx.env === 'test-notifications') await seedNotifications(ctx)
 })
 
 /**

@@ -22,17 +22,19 @@ export function useSeatUsage() {
     const users = useUsers()
     // The app has one type of connection, which knows no function
     const connection = useFerrobase().connection as Connection<Rpc>
-    const { data: accounts, isReady } = useLiveQuery(query =>
-        query
-            .from({ user: users })
-            .where(({ user }) => eq(user.deleted, false))
-            .select(({ user }) => ({
-                id: user.id,
-                role: user.role,
-                disabled: user.disabled,
-                deleted: user.deleted,
-            }))
-    )
+    const { data: accounts, isReady } = useLiveQuery({
+        queryKey: ['seat-accounts'],
+        query: query =>
+            query
+                .from({ user: users })
+                .where(({ user }) => eq(user.deleted, false))
+                .select(({ user }) => ({
+                    id: user.id,
+                    role: user.role,
+                    disabled: user.disabled,
+                    deleted: user.deleted,
+                })),
+    })
     const { data: seats } = useQuery({
         queryKey: SEAT_LIMIT_KEY,
         queryFn: () => connection.call('core.seatLimit', null),

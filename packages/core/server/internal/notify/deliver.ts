@@ -5,7 +5,8 @@ import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
 import { idsOf } from '@tinycld/core/server/internal/notify/bounded-ids'
 import { notificationsOf } from '@tinycld/core/server/internal/notify/bounded-reads'
 import { deliveryGroups, groupsOf, MAX_USERS } from '@tinycld/core/server/internal/notify/groups'
-import { LOST_TYPE } from '@tinycld/core/server/internal/notify/kinds'
+import { LOST_TYPE, type RecordRef } from '@tinycld/core/server/internal/notify/kinds'
+import { mentionedOf } from '@tinycld/core/server/internal/notify/mention-rows'
 import {
     MAX_PUSHES,
     PUSH_WAIT_MS,
@@ -27,6 +28,8 @@ export interface Call {
     request: NotificationRequest
     /** The user asked for it in the app: no push goes out, and the administrators hear nothing of a loss. */
     isOwnRequest?: true
+    /** The comment that mentions the users. When it is deleted before the delivery, it has no mentions, and nobody gets a row. */
+    comment?: RecordRef
 }
 
 export interface DeliverPayload extends Call {
@@ -65,6 +68,12 @@ const peopleOf = ({ key, package: owner, request, userIds }: DeliverPayload): Pr
         }))
     )
 
+async function stillMentioned(tx: Tx, comment: RecordRef, people: Person[]): Promise<Person[]> {
+    const userIds = people.map(({ userId }) => userId)
+    const mentioned = await mentionedOf(tx, comment, userIds)
+    return people.filter(({ userId }) => mentioned.has(userId))
+}
+
 /**
  * Writes the rows of the users who get a new one, and gives the ids of these rows. A lost one has no text and no record,
  * because nobody could say if the user has the access.
@@ -72,7 +81,7 @@ const peopleOf = ({ key, package: owner, request, userIds }: DeliverPayload): Pr
 async function writeRows(
     tx: Tx,
     people: Person[],
-    { package: owner, request, isOwnRequest }: Call,
+    { package: owner, request, isOwnRequest, comment }: Call,
     log: NotifyServer['log'],
     { isLost = false } = {}
 ): Promise<string[]> {
@@ -81,7 +90,9 @@ async function writeRows(
     // Only the ids: a large row of one user must not stop the others
     const known = new Set(await idsOf(notificationsOf(tx, { id: { _in: ids } })))
     // For the others, the job ran before, or a call with the same key was first
-    const fresh = people.filter(({ id }) => !known.has(id))
+    const unknown = people.filter(({ id }) => !known.has(id))
+    if (unknown.length === 0) return []
+    const fresh = comment === undefined ? unknown : await stillMentioned(tx, comment, unknown)
     if (fresh.length === 0) return []
 
     const userIds = fresh.map(({ userId }) => userId)

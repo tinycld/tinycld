@@ -266,8 +266,21 @@ describe('a mark on a mention', () => {
         '~~[[@u1|Ada]]~~',
         '**Hi [[@u1|Ada]] you**',
         '- [ ] **[[@u1|Ada]]**',
+        '- **[[@u1|Ada Lovelace]]**\n  1. [[@u1|Ada Lovelace]]',
     ])('stays: %s', markdown => {
         expect(JSON.stringify(expectSame(markdown))).toContain('tinycldMention')
+    })
+
+    it('stays with its name in a table, a list and a quote', () => {
+        // With each character that a parser of Markdown could take
+        const plain = mention('Ada |]*_~`% Lovelace')
+        const strong = { ...plain, marks: [{ type: 'bold' }] }
+        const line = paragraph(text('a '), strong, text(' b '), plain)
+        expectRoundTrip(doc(line, LISTS.bullet(line), LISTS.task(line), quote(line)))
+        const { before, after, again, markdown } = roundTrip(tableOf(line), mentionExtensions)
+        expect(after, markdown).toEqual(before)
+        expect(JSON.stringify(after)).toContain('Ada |]*_~`% Lovelace')
+        expect(again).toBe(markdown)
     })
 
     // The parser reads no link with a token in its text, and the next save would show the brackets.

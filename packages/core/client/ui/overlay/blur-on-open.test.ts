@@ -63,6 +63,8 @@ beforeEach(() => {
         const element = input as unknown as HTMLElement | null
         // The modal of the Drawer closes the keyboard when it opens, also with no focused field
         if (!element) return
+        // It takes the focus from the holder too, which holds no key of the user
+        if (element.dataset.testid === 'layer-focus-holder') return element.blur()
         blurred.push(element.dataset.testid)
         element.blur()
     })

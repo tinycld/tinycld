@@ -167,7 +167,7 @@ read: row =>
 - Make two unique indexes, `['part', 'user']` and `['part', 'group_id']`. Then a second grant is a `conflict`.
 - When the rules of two collections name each other, give one of them a type: `const parts: CollectionDefinition<typeof partFields> = collection({ … })`. Else TypeScript cannot find the types.
 - The full schema is `packages/core/client/internal/lib/groups/access-schema.fixture.ts`, with its test `packages/core/client/lib/groups/use-group-grants.test.ts`.
-- For the screen, use `useGroupGrants` of `@tinycld/core/client/lib/groups/use-group-grants` and `GroupShareSection` of `@tinycld/core/client/components/groups/GroupShareSection`. `isForResource` is now a condition of the query, such as `grant => eq(grant.part, partId)`. Each change that fails shows a message. A load that failed gives `isError`, which the section needs: without it, the failure looks like "no group has access".
+- For the screen, use `useGroupGrants` of `@tinycld/core/client/lib/groups/use-group-grants` and `GroupShareSection` of `@tinycld/core/client/components/groups/GroupShareSection`. `isForResource` is now a condition of the query, such as `grant => eq(grant.part, partId)`, and `queryKey` has each value that it uses: `[partId]`. Each change that fails shows a message. A load that failed gives `isError`, which the section needs: without it, the failure looks like "no group has access".
 - A guest can read a grant, but not the name or the members of a group.
 
 ## pbtsdb query to the Ferrobase adapter
@@ -179,16 +179,19 @@ import { useLiveQuery } from '@tanstack/react-db'
 import schema from '../schema'
 
 const orders = usePackage('widgets').collection(schema.orders)
-const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
-    q.from({ order: orders }).where(({ order }) => eq(order.status, 'open'))
-)
+const { data, isLoadingError, isCrashed } = useLiveQuery({
+    queryKey: ['open-orders'],
+    query: q => q.from({ order: orders }).where(({ order }) => eq(order.status, 'open')),
+})
 ```
+
+Give each live query a `queryKey` with its name and each value that it uses (`['orders-of', customerId]`), and no secret. Without it, each render builds the query again, and the lint rule `live-query-key` refuses it. With a value that is absent in the key, the screen keeps the old rows when the value changes.
 
 | Old | New |
 |---|---|
 | `useStore('orders')` | `usePackage('widgets').collection(schema.orders)` |
 | `useStore('users')` | `useUsers()` of `@tinycld/core/client/lib/use-users`. Never `ferrobaseSchema.users`: it does not have the fields of the app, and two handles for `users` disturb each other |
-| `useMyLiveQuery((q, { userId }) => …)` | The same, from `@tinycld/core/client/lib/use-my-live-query` |
+| `useMyLiveQuery((q, { userId }) => …)` | The same, from `@tinycld/core/client/lib/use-my-live-query`, with `{ queryKey }` as the second argument. The hook adds the user to the key |
 | `useRecord(collection, id)` | The same, from `@tinycld/core/client/lib/use-record` |
 | `materialize()` | The same |
 | `.innerJoin()` | `materialize()` in the `select`. Use a `left` join only to filter or sort by the related row |
@@ -206,6 +209,8 @@ const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
 - Do not filter on a `json` field. Put the value that you filter by in a field of its own.
 - `useUserPreference(app, name, defaultValue)` gives `[value, setValue, { isReady, isError, retry }]`. `setValue` does nothing before `isReady`.
 - A value that a member saves goes in `user_preferences`. Only an owner or an admin writes `settings`.
+- One preference has at most 16 KiB of JSON, and one setting 64 KiB. `app`, `name` and the `package` of a row in `hidden_apps` have at most 100 characters each, and a user has at most 200 preferences. The server refuses more, with the name of the field. So a list that grows with the use of the app goes in a collection of the package, and not in a preference with the id of a record in its name.
+- A field of text or JSON has no maximum of its own. For each one that a client can write, add a `before` hook to your package that refuses a value that is too large. Example: `packages/core/server/internal/shell/stored-size.ts`. A server read of the rows of many users needs that limit.
 
 **A crashed collection.** `reload()` rejects while the collection is crashed. Clean up only what crashed. The query can crash alone:
 
@@ -236,13 +241,15 @@ import schema from '../schema'
 
 function useOpenOrders() {
     const orders = usePackage('widgets').collection(schema.orders)
-    const { data, isLoading, isLoadingError, isCrashed } = useLiveQuery(q =>
-        q
-            .from({ order: orders })
-            .where(({ order }) => eq(order.status, 'open'))
-            .orderBy(({ order }) => order.due)
-            .limit(200)
-    )
+    const { data, isLoading, isLoadingError, isCrashed } = useLiveQuery({
+        queryKey: ['open-orders'],
+        query: q =>
+            q
+                .from({ order: orders })
+                .where(({ order }) => eq(order.status, 'open'))
+                .orderBy(({ order }) => order.due)
+                .limit(200),
+    })
     const close = useMutation({
         mutationFn: function* (id: string) {
             yield orders.update(id, draft => {
@@ -418,7 +425,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 **A settings screen with a list,** such as the labels (`LabelManagerPanel.tsx` and `LabelFormDialog.tsx` in `packages/core/client/internal/components/labels/`, with the spec `tests/e2e/labels.spec.ts`):
 
 - The add button is above the list. "Edit" and "Delete" are buttons in the row, and their names have the name of the row (`Edit label Urgent`). A user who may not change a row gets no button.
-- A dialog makes or changes a row. Give the dialog a new `key` for each open: the form then starts from the saved row. Give the form `rootMessage: true`, and show the root error in the dialog.
+- A dialog makes or changes a row. Give the dialog a new `key` for each open: the form then starts from the saved row. A dialog that changes a row holds it with `useLiveForm` (see "Form over a stored row"). Give the form `rootMessage: true`, and show the root error in the dialog.
 - Do not close a form while it saves: its `onClose` does nothing while the mutation is pending (`LabelFormDialog`). A refusal shows only in the form, so a form that is gone gives a failed save with no word to the user. The cancel button of the footer is disabled then, but Escape, the X and the backdrop also call `onClose`.
 - A user can close a `ConfirmDialog` before the answer, and open another dialog. So the end of a delete closes only the dialog that asked for it (`useDialogs` in `client/internal/components/settings/use-dialogs.ts`).
 - A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`. It moves the focus to the delete button of the row when a refusal gave the row back, else to the add button.
@@ -436,7 +443,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -445,7 +452,7 @@ A slot is a place where other packages add client modules: a part of a sidebar, 
 | `sidebar.after-navigation`, `sidebar.after-new`, `sidebar.after-reports` of `books` | `core.sidebarAfterNavigation`, `core.sidebarAfterNew`, `core.sidebarAfterReports` |
 | `sidebar.after-tree` of `drive` | `core.sidebarAfterTree` |
 
-Each of the six has one owner: only `calendar` draws `core.sidebarAfterCalendars`, only `mail` draws `core.sidebarAfterLabels`, only `books` draws the three of its row, and only `drive` draws `core.sidebarAfterTree`. A slot has no `target`, so two sidebars that draw the same slot show the same entries. A package that needs another place declares its own slot.
+Each of the six has one owner: only `calendar` draws `core.sidebarAfterCalendars`, only `mail` draws `core.sidebarAfterLabels`, only `books` draws the three of its row, and only `drive` draws `core.sidebarAfterTree`. The one exception is in an e2e run with the fixture packages: `automationstub` draws `core.sidebarAfterNavigation` too, and `notestub` and `termsstub` give entries to it. These entries then show in each sidebar with this slot, also in the one of `books`. A slot has no `target`, so two sidebars that draw the same slot show the same entries. A package that needs another place declares its own slot.
 
 **Give an entry.** The module, here `components/TreePart.tsx`, has the part as its default export, with no props:
 
@@ -508,7 +515,7 @@ const address = (await addresses[0]?.load())?.default // IssueAddress | undefine
 | Old | New | Lane |
 |---|---|---|
 | `props` of `SidebarSlot`: `member-drawer`, `group-drawer` and `group-member-removal` of core | One slot of core for each, for example `core.memberDrawer`, with its own type: `ComponentType<MemberDrawerPanelProps>`, `ComponentType<GroupDrawerPanelProps>` and `ComponentType<GroupMemberRemovalNoticeProps>`. The drawer draws `<SlotEntries name="core.memberDrawer" props={{ userId }} />` | 1a, with the drawers |
-| `slot="setup-team"` of core, with no props | A slot of core of the type `ComponentType` | 1g, with the setup steps |
+| `slot="setup-team"` of core, with no props | The slot `core.setupTeam`, for a part above the invite form of the Team step. See "Setup step" | Done |
 | `target` | Nothing. The name of a slot has its owner, and one place draws each slot | None |
 | `label` of an entry in a drawer | Nothing: the old slot did not draw it. The part draws its own heading | 1a |
 | `SlotContribution` and `label` for tabs: `setup-domain-options` of `mail` | A slot of `mail` whose default export is an object, `{ label, Panel }`. The step loads the entries, leaves out and reports each one that fails, and puts `SlotEntryBoundary` of `SlotEntries.tsx` around each `Panel` | 1g, and `mail` for its step |
@@ -526,7 +533,15 @@ const address = (await addresses[0]?.load())?.default // IssueAddress | undefine
 
 ## Setup step
 
-The owner of a new server goes through the setup steps. A package adds a step of its own with the slot `core.setupSteps`. The screens of the setup are not built yet (Task 18 of lane 1g): until then, core loads no step.
+The owner of a new server goes through the setup steps at `/a/setup/<step>`. The start of the app opens them for an owner until the setup has its end. A link to another page opens that page. A package adds a step of its own with the slot `core.setupSteps`.
+
+The setup is the work of the owner. This is what an invited admin sees while it is open:
+
+- The start page opens the app as usual, with no text about the setup. The old setup opened for an admin too.
+- A setup page that the admin opens by its address shows the steps that an admin may do. A step that is only for an owner says so with `useIsStepVisible`. What the admin does or skips there is done or skipped for the owner too.
+- "Open the app" opens the app and does not end the setup. The owner still gets the next open step. There is one limit: when somebody saves the branding in Settings before the owner began the setup, there is a branding and no row of the setup. The setup then does not open for this server any more. Each choice of the steps is in Settings.
+
+With two owners, the first end counts. A server that has a branding and no row of the setup, such as one with seed data, needs no setup: each setup page then opens the app.
 
 The entry is a small module that says what the step is. The step is a module of its own:
 
@@ -550,6 +565,8 @@ export default {
 
 ```tsx
 // setup/AddressStep.tsx
+import { SetupContinueButton } from '@tinycld/core/client/components/setup/wizard/SetupContinueButton'
+import { StepHeading } from '@tinycld/core/client/components/setup/wizard/StepHeading'
 import type { SetupStepProps } from '@tinycld/core/client/lib/setup/types'
 
 export function useIsStepDone(): boolean | undefined {
@@ -558,9 +575,18 @@ export function useIsStepDone(): boolean | undefined {
 }
 
 export default function AddressStep({ next }: SetupStepProps) {
-    return <AddressForm onSaved={next} />
+    const { fields, submit, isSaving } = useAddressForm({ onSaved: next })
+    return (
+        <View>
+            <StepHeading title="Your address" lead="Invoices show it." helpTopic="widgets:address" />
+            {fields}
+            <SetupContinueButton onPress={submit} isDisabled={isSaving} />
+        </View>
+    )
 }
 ```
+
+The frame gives the list of the steps, the Skip button and the place of the buttons. It scrolls, so a step has no scroll view of its own.
 
 | Old | New |
 |---|---|
@@ -570,10 +596,19 @@ export default function AddressStep({ next }: SetupStepProps) {
 | `SetupStepProps` of `@tinycld/core/lib/setup/types` | `@tinycld/core/client/lib/setup/types`. `rewrite-core-imports.mjs` changes it |
 | `WizardSummary` of `@tinycld/core/lib/setup/wizard-logic` | `@tinycld/core/client/lib/setup/types`. Change it by hand |
 | `useIsStepDone`, `useIsStepVisible` and the default export of the step | The same |
+| `SetupContinueButton`, `SetupBackButton` and `StepHeading` of `@tinycld/core/components/setup/wizard/` | The same names in `@tinycld/core/client/components/setup/wizard/`. `rewrite-core-imports.mjs` changes them |
+| `SetupWizardShell`, for a setup that a package has for itself | The same, without `phase`: remove it |
+| `core/e2e-setup-helpers.ts` | `@tinycld/core/e2e-helpers`. `inviteFromSetup` takes `{ email, name? }`: there is no username |
+| The end page: the count of people, and the button "Open <name>" | Both are gone. The page gives the count of the apps, and the button is "Open the app" |
+| The first owner types a code in one step and the account in the next | One page with the setup token, which the setup link fills in, and the account |
 
+- **A part of the Team step.** The slot `core.setupTeam` takes a component with no props, for example a way to bring in people from another service. Core draws it above the invite form: `client: { slots: { 'core.setupTeam': 'setup/ImportPeople' } }`. The type is `SetupTeamPart` of `@tinycld/core/client/lib/setup/types`. The step is done when the organization has a second person who is not deleted, also when your part made that person.
+- **The buttons** draw nothing where they stand: they show in the footer. Continue is disabled with no server; a step that saves nothing gives `requiresServer={false}`.
+- **The heading** is the one heading of the page. It takes the focus when the step opens, so a step gives no field an `autoFocus`.
 - **`id`** has lower-case letters, digits and `-`. Core puts the name of the package before it: `widgets:address`.
 - **`order`** is a key of `fractional-indexing`. The steps of core have `a0` (`core:workspace`), `a1` (`core:apps`), `a2` (`core:email`) and `a3` (`core:team`), so `a0V` is between the first two. A step with no key comes last. The `order` of the manifest entry has no effect here.
-- **Undefined means "not known yet"** in both hooks. The setup then waits, so give an answer also when a read fails.
+- **Undefined means "not known yet"** in both hooks. The setup then waits up to 10 seconds, and goes on without the step after that. So give an answer also when a read fails. The open step keeps the last answer that it had.
+- **An error in a step** stops nothing else. When a hook throws, the step does not show. When the screen throws, a message with "Try again" takes its place, and Skip stays.
 - **A wrong step is left out,** with one line in the log (`core.setup`): a wrong value, two steps with one id, no component, or an error in the module. A file that does not come within 10 seconds, with all tries, is left out too. The setup goes on with the other steps, also with those of the same package.
 - **A closed package gives no step:** one that the owner hides, or whose terms are not accepted. Its files do not load, so the setup does not wait for them, and an error in them has no effect. When the package opens, its step comes, and the open step stays.
 
@@ -771,6 +806,245 @@ export function useCreateOrder(close: () => void) {
 - An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. For a change of the own account, call it through `useAccountStep()` of `@tinycld/core/client/lib/auth`, which gives that error a text. It also binds the call to the user of the screen. `signInStep` has only the calls that need no signed-in user.
 - A mutation that waits (`scope`, `retry`) never starts after a change of the user. Work that you queue in another way does not have this: keep the `Db` of `useDb()` from the moment of the action, and stop when `db.isClosed` is true, or listen to `db.closed`.
 
+## Form over a stored row
+
+**A form that changes a stored row uses `useLiveForm`** of `@tinycld/core/client/ui/forms`: each settings form, and each dialog that edits a row. For a record of a form host, use `useFormEdit` (see "Edit form of a form host"). A form that makes a row uses `useForm` (see "Mutation"). Do not use the `values` or the `defaultValues` of `useForm` with a stored row, with or without `keepDirtyValues`: when another person saves while the form is open, the next save writes over it with no word.
+
+What the hook does when another person saves:
+
+- A field that the user did not change follows the row. A changed field stays as typed, and its input shows a note with the other value. A typed value that is equal to that of the row is no change.
+- `changes()` gives only the fields that the user changed. A save writes only these.
+- A text that the user types during a save stays a change. After a refused save, each typed value is still a change.
+- With another `name`, the form drops all of the row before.
+
+The hook is for a flat form. It is not for a list of rows with inputs of their own, which move by index: a row that lacks a value can take that of the row that had its place.
+
+`packages/widgets/schema.ts`:
+
+```ts
+import { and, bool, collection, defineSchema, int, text } from '@ferrobase/client/schema'
+
+const signedIn = { read: () => and(), create: () => and(), update: () => and(), delete: () => and() }
+
+export default defineSchema({
+    workshops: collection({
+        fields: { title: text({ required: true }), days: int({ required: true, default: 5 }), open: bool() },
+        rules: signedIn,
+    }),
+    bins: collection({
+        fields: { name: text({ required: true }), note: text(), color: text() },
+        rules: signedIn,
+    }),
+})
+```
+
+A settings form, `packages/widgets/client/WorkshopForm.tsx`:
+
+```tsx
+import type { FerrobaseRow } from '@ferrobase/client'
+import { usePackage } from '@ferrobase/client/react'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useRecord } from '@tinycld/core/client/lib/use-record'
+import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
+import { NumberInput, TextInput, Toggle, z } from '@tinycld/core/client/ui/form'
+import { useLiveForm } from '@tinycld/core/client/ui/forms'
+import { View } from 'react-native'
+import schema from '../schema'
+
+const workshopSchema = z.object({
+    title: z.string().trim().min(1, 'Enter a title'),
+    days: z.number('Enter a number').int('Enter a whole number').min(1, 'Enter 1 or more'),
+    open: z.boolean(),
+})
+type WorkshopValues = z.infer<typeof workshopSchema>
+
+const valuesOf = (row: FerrobaseRow<typeof schema.workshops>): WorkshopValues => ({
+    title: row.title,
+    days: row.days,
+    open: row.open ?? false,
+})
+
+function useWorkshopForm(id: string) {
+    const workshops = usePackage('widgets').collection(schema.workshops)
+    const { record } = useRecord(workshops, id)
+    const live = useLiveForm({
+        schema: workshopSchema,
+        name: id,
+        values: record && valuesOf(record),
+        collection: 'widgets/workshops',
+    })
+    const save = useMutation({
+        mutationFn: (changes: Partial<WorkshopValues>) =>
+            workshops.update(id, draft => {
+                Object.assign(draft, changes)
+            }),
+        onSuccess: (_saved, changes) => live.markSaved(changes),
+        onError: live.onError,
+    })
+    const onSave = async () => {
+        const changes = await live.changes()
+        if (changes) save.mutate(changes)
+    }
+    return {
+        control: live.form.control,
+        canSave: live.isDirty && !save.isPending,
+        onSave: () => void onSave(),
+    }
+}
+
+export function WorkshopForm({ id }: { id: string }) {
+    const { control, canSave, onSave } = useWorkshopForm(id)
+    return (
+        <View className="gap-4">
+            <TextInput control={control} name="title" label="Title" />
+            <NumberInput control={control} name="days" label="Days" />
+            <Toggle control={control} name="open" label="Open to visitors" />
+            <ServerActionButton onPress={onSave} isDisabled={!canSave}>
+                <ButtonText>Save</ButtonText>
+            </ServerActionButton>
+        </View>
+    )
+}
+```
+
+A dialog, `packages/widgets/client/BinDialog.tsx`:
+
+```tsx
+import type { FerrobaseRow } from '@ferrobase/client'
+import { usePackage } from '@ferrobase/client/react'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useRecord } from '@tinycld/core/client/lib/use-record'
+import { ColorPickerGrid } from '@tinycld/core/client/ui/color-picker'
+import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
+import {
+    type Control,
+    FieldNote,
+    TextAreaInput,
+    TextInput,
+    useController,
+    z,
+} from '@tinycld/core/client/ui/form'
+import { useLiveForm } from '@tinycld/core/client/ui/forms'
+import { useId } from 'react'
+import { Text, View } from 'react-native'
+import schema from '../schema'
+
+const binSchema = z.object({
+    name: z.string().trim().min(1, 'Enter a name'),
+    note: z.string(),
+    color: z.string(),
+})
+type BinValues = z.infer<typeof binSchema>
+
+const valuesOf = (row: FerrobaseRow<typeof schema.bins>): BinValues => ({
+    name: row.name,
+    note: row.note ?? '',
+    color: row.color ?? '',
+})
+
+interface BinDialogProps {
+    id: string
+    isOpen: boolean
+    onClose: () => void
+}
+
+function useBinForm({ id, onClose }: Pick<BinDialogProps, 'id' | 'onClose'>) {
+    const bins = usePackage('widgets').collection(schema.bins)
+    // The live row, and not a copy from the list that opened the dialog
+    const { record } = useRecord(bins, id)
+    const live = useLiveForm({
+        schema: binSchema,
+        name: id,
+        values: record && valuesOf(record),
+        collection: 'widgets/bins',
+        rootMessage: true,
+    })
+    const save = useMutation({
+        mutationFn: (changes: Partial<BinValues>) =>
+            bins.update(id, draft => {
+                Object.assign(draft, changes)
+            }),
+        onSuccess: (_saved, changes) => {
+            // The user can have typed more during the save: then the dialog stays open, with `Save` active
+            if (live.markSaved(changes).isClean) onClose()
+        },
+        onError: live.onError,
+    })
+    const onSave = async () => {
+        if (save.isPending) return
+        const changes = await live.changes()
+        if (changes) save.mutate(changes)
+    }
+    return {
+        control: live.form.control,
+        refusal: live.form.formState.errors.root?.message,
+        isSaving: save.isPending,
+        onSave: () => void onSave(),
+    }
+}
+
+/** Give it a new `key` for each open: the text of a dialog that the user cancelled is then gone. */
+export function BinDialog({ id, isOpen, onClose }: BinDialogProps) {
+    const { control, refusal, isSaving, onSave } = useBinForm({ id, onClose })
+    const close = () => {
+        if (!isSaving) onClose()
+    }
+    return (
+        <Dialog isOpen={isOpen} onClose={close} title="Edit bin">
+            <Dialog.Body>
+                <Refusal message={refusal} />
+                <TextInput control={control} name="name" label="Name" autoFocus />
+                <TextAreaInput control={control} name="note" label="Note" />
+                <ColorField control={control} />
+            </Dialog.Body>
+            <Dialog.Footer>
+                <Dialog.CancelButton onPress={close} isDisabled={isSaving} />
+                <Dialog.ActionButton
+                    label="Save"
+                    onPress={onSave}
+                    isDisabled={isSaving}
+                    shortcut={DIALOG_SUBMIT_SHORTCUT}
+                />
+            </Dialog.Footer>
+        </Dialog>
+    )
+}
+
+function Refusal({ message }: { message: string | undefined }) {
+    if (!message) return null
+    return (
+        <Text accessibilityRole="alert" className="text-sm text-destructive">
+            {message}
+        </Text>
+    )
+}
+
+/** A control that is not an input of the kit draws the note itself. */
+function ColorField({ control }: { control: Control<BinValues> }) {
+    const { field } = useController({ control, name: 'color' })
+    const noteId = useId()
+    return (
+        <View role="group" aria-label="Color" aria-describedby={noteId}>
+            <ColorPickerGrid selected={field.value} onSelect={field.onChange} />
+            <FieldNote control={control} name="color" id={noteId} />
+        </View>
+    )
+}
+```
+
+- **Give the live row at each render**, and `undefined` while it loads or when it is gone. When the row goes away while the form is open, the text stays on the screen, and a save says that another person deleted it. So do not close the dialog and do not take the form away when the row goes.
+- **`values` has each key of the schema**, also when the row has no value there. Give the empty value of the input, as `valuesOf` above: `''` for a text, `false` for a `Toggle`. For a field that is `nullish()` in the schema, such as a choice, give `null`, or `undefined` with `LiveValues<T>` as the type of the result of `valuesOf`. tsc finds a missing key. The form has null for `undefined`, so in a control of your own (`useController`, `form.watch`) compare with `== null`. The schema and `changes()` get a null only when the user made it or the row has it.
+- **`changes()`** checks the form. `null` means that the save cannot go on, and the user sees why. `{}` means that there is nothing to write.
+- **Give the result of `changes()` to `mutate` as it is.** `markSaved` and `onError` find the save by that object. `markSaved` throws for a copy. When the write needs more, such as an id, read it in `mutationFn`.
+- **Each save must end with `markSaved` or `onError`.** Put both in the options of `useMutation`.
+- **A dialog closes only when `markSaved(changes).isClean` is true.** The inputs stay open during a save, so the user can type more before the answer. With a plain `onClose()` that text is gone with no word. Do not read `isDirty` in `onSuccess`: it is of the last render. A settings form does not need `isClean`.
+- **Keep Save off while `save.isPending` is true**, also for the Enter key and the shortcut. With two saves open at the same time, the second one can write over a value that another person saved between them, with no note.
+- **The schema gives the type that it takes** (`trim()` is right): the form shows the checked values. Do not use `z.coerce`, `z.preprocess` or a `transform` to another type. tsc finds the `transform`. It finds `z.coerce` only when you name the type, as in `useLiveForm<BinValues>({ … })`, and it never finds `z.preprocess`: with no name, the type of the field becomes `unknown`. Change the names or types of the columns in `valuesOf` and in `mutationFn`, and write there only the keys that `changes` has.
+- **Give each key of the schema an input that shows its error.** For a field with no input on the screen, a stored value that the schema refuses stops the save with a message, such as "Note: Too long", and the user cannot correct it.
+- **The note** is in `TextInput`, `TextAreaInput`, `NumberInput`, `SelectInput`, `Toggle`, `RadioInput`, `ButtonGroup` and `MultiSelectInput`. It cuts a long value, and "Show all" shows the rest. For another control use `FieldNote`, as `ColorField`. An input with `hideError` shows no note: then draw it with `FieldNote` too.
+- For the question before the user leaves, give `isDirty` to `useLeaveGuard` of `@tinycld/core/client/lib/use-leave-guard`. A text that the user types while the row loads is a change too: it stays, and gets a note when the row comes. So the inputs need no lock during the load.
+- Tests: `use-live-form.test.ts`, `live-row.test.ts` and `use-live-form-model.test.ts` in `packages/core/client/ui/forms/`, and with two people in the browser `tests/e2e/web-forms-publish.spec.ts`.
+
 ## Zustand store
 
 A store lives as long as the app, not as long as its user. A store that holds the content of a record (a draft, the target of a dialog, a search text) must go back to its first state at a change of the user:
@@ -893,7 +1167,8 @@ return author ? <Avatar user={author} size={24} /> : null
 
 - `users.avatar_color` holds a name of `AVATAR_COLORS`, and no hex color. An unknown text counts as no color.
 - The fields and their rules are in `packages/core/schema/users.ts`. A guest reads only the own avatar fields, so for a guest the others have initials.
-- The user alone writes `avatar_crop`, `avatar_color` and `avatar_emoji`. A manager can also write `avatar`. Check the texts in the form with `avatarTextsSchema` of `@tinycld/core/shared/lib/avatar`: the server checks no length.
+- The user alone writes `avatar_crop`, `avatar_color` and `avatar_emoji`. A manager can also write `avatar`. Check the texts in the form with `avatarTextsSchema` of `@tinycld/core/shared/lib/avatar`. The server refuses a text that is too long, a crop that is no crop and a color that is not in `AVATAR_COLORS`. The code is `rejected`, with the reason `avatar_crop_invalid`, `avatar_color_invalid` or `avatar_emoji_invalid`.
+- **Give each text that a user writes a longest length on the server.** A text field of Ferrobase has none, and `db.find` and `db.get` read whole rows into the memory of the code: 16 MiB for an `rpc.define` function, a route, a job and an `after` hook, and at least 64 MiB for a `before` hook. So a user with one very large row stops each read that has the row, for everybody (`out_of_memory`, which `catch` does not catch). Check the length in a `before` hook, for create and for update. Refuse only a value that changed. The example is `packages/core/server/internal/org/user-bounds.ts`. Only core adds a field to `users`. Ferrobase bounds `users.name` only in its own routes, and `users.metadata` never: server code that writes a text of a user there checks the length itself.
 - On a page with no user (`/p/...`), give `Avatar` no `avatar`: a stored picture needs a signed-in user.
 - The server makes no thumbnail of a HEIC or SVG file, so such a picture shows the initials.
 - **Known cost.** On web, each load of the page and each renewal of the URL (one each hour) gives a new signed address. The cache of the browser then has no match, and each picture loads again. Native has a cache key that stays the same. Each picture also has its own sign request, so a list of 50 persons with a picture sends 50. Measure before the people list of lane 1a.
@@ -938,7 +1213,7 @@ In production, the server keeps a runtime of the server code and uses it again (
 
 Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`. `packages/core/server/internal/branding/index.ts` corrects and checks the values of a record: the work is in a pure function in `shared/`, with a unit test of its own, and the hook only calls `reject` with the code, the message and the field of its error. `packages/core/server/internal/forms/definition-hooks.ts` has a check over many rows in `beforeCommit` (one default form for each host), and gives the first of many errors in one `reject`. `packages/core/server/internal/automation/on-changes.ts` starts work that must not be lost: a `beforeCommit` hook puts a job in the transaction, and a short mark in `kv` tells it which rule made the write.
 
-- A rule about several rows goes in `beforeCommit`. A `before` hook that refuses "no default" also refuses the write that moves the flag to another row.
+- A rule about several rows goes in `beforeCommit`. A `before` hook that refuses "no default" also refuses the write that moves the flag to another row. A limit of the number of rows is different: see "A collection that other packages write" below.
 - A write has no context value (`context.WithValue` in Go). A `before` hook knows only that another hook made the write (`origin` is `hook`), and not which one. An exception for such a write must be safe for each: see `isOnlyDefaultCleared` there.
 
 **Do you need one?** A rule in the schema comes first. A hook is for what a rule cannot do: compare the old record with the new one, change a value, write another record, start work.
@@ -1032,6 +1307,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 - **Raw SQL** runs no hook. The rows that go with a user whom a seed removes run none either. When a hook keeps a number that comes from other records, such as a sum, also define a job that computes it again. Do the read and the write in one `db.transaction`, so that no write comes between. Example: `packages/core/server/internal/quota/recount.ts`.
 - **A refusal in a write of a hook.** When your hook writes a record and a `before` hook of that collection refuses it, also a hook of another package, your hook gets the error with its `reason` and `message`. If you do not catch it, the client gets this error. Its `field` is of the other collection, so catch it and call `reject` with the field of your own record. Example: `packages/core/server/quota/storage-source.ts`.
 - **Order.** Hooks of one kind run in the order of their registration, and each `beforeCommit` hook runs one time. When a hook writes to a collection whose `beforeCommit` hook had its turn, the full write fails with `server_error`. So register the hook that writes first. The hooks of core and of your peers come before yours: a `beforeCommit` hook of a feature cannot write to `core/labels` or to another collection that core has in the log. Use a `before` hook or a job for this.
+- **A collection that other packages write has no `beforeCommit` hook,** if you can do the work in another place: with one, no `beforeCommit` hook of these packages can write to it. A limit of the number of rows goes in a `before` hook. The records of one write are stored one after the other, so the `db` of the hook has the earlier ones, and no other write comes between. A write at the limit thus puts its delete before its create. Example: `packages/core/server/internal/shell/stored-size.ts`.
 
 **Limits:**
 
@@ -1177,6 +1453,7 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 
 - You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`. A test calls them for 1,001 users in one hook.
 - They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
+- The server has no `packageHref`, so write the page of your package as `/a/<package>…` in `path`. The list of notifications opens it where the build has the package, also before G33.
 - A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
 - `details` with more than 8 KiB of JSON (UTF-8) are an error, and so is a collection or an id of `record` with more than 200 characters. Put ids in `details`, not contents: a job gets the whole row back at each write, and a row that does not fit in its memory ends the job (G121).
 - A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
@@ -1204,13 +1481,74 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 - Your package gives the kind (point 1) and calls `bindNotifications`. There is nothing else to do on the server.
 - The function takes `{ package, type, title, body?, path?, record?, details? }`. The limits are those of point 2. A field `user` is refused: the row is for the user who calls. `record.id` must be the id of a row, and `record.collection` an address such as `widgets/orders`.
-- The typed call is `notifySelf(connection, notification)` in `packages/core/client/internal/lib/notify/notify-self.ts`. It is internal: a feature waits for `notify()` of core.
+- A feature calls `notify.emit` (point 6), and not the function itself.
 - The answer `{ queued: true }` does not say that a row comes. The job asks for the access as for each other notification: `canRead` for a kind of `record`, and the role for `administrators`. A type that the user switched off gives no row.
 - No push goes out, because the user is in the app. The old app also made only the row.
 - Each user has 60 calls in an hour.
 - When the delivery fails at each try, the user gets the empty row, and the administrators get no notice.
 - An API token needs the scopes `read` and `write`. With `read` only, the call is `insufficient_scope`.
 - The refusals are `bad_arguments`, `unknown_notification` (no such type in this package, or no `bindNotifications`), `bad_notification` (over a limit, no record, a wrong path) and `too_many_requests`.
+
+**6. An event of the client.** `notify.emit` tells the user what happened: in a message at the edge of the page, and when the event has the channel `bell`, also in the list of notifications. Example: `tests/fixtures/packages/notestub`, with the spec `tests/e2e/notifications.spec.ts`.
+
+```ts
+// manifest.ts
+client: { slots: { 'core.notifyEvents': 'client/notify-events' } },
+```
+
+```ts
+// client/notify-events.ts
+import type { PackageNotifyEvents } from '@tinycld/core/client/lib/notify/registry'
+
+declare module '@tinycld/core/client/lib/notify/events' {
+    interface NotificationEvents {
+        'widgets.copied': { count: number }
+        'widgets.import_done': { file: string }
+    }
+}
+
+export default {
+    'widgets.copied': { channels: ['toast'], variant: 'info' },
+    'widgets.import_done': { channels: ['toast', 'bell'], variant: 'success', type: 'widgets_import' },
+} satisfies PackageNotifyEvents
+```
+
+```ts
+import { notify } from '@tinycld/core/client/lib/notify'
+
+notify.emit({ event: 'widgets.import_done', title: 'Import done', path: '/a/widgets', data: { file: name } })
+```
+
+- The name of an event starts with the name of the package and a dot. Core leaves out a file with another name, with an error in the log.
+- `type` is a kind of point 1, and it is necessary with the channel `bell`. Its access is `self` or `administrators`. An event has no record, so the server refuses a kind with the access `record` (`bad_notification`): no row comes, and the log has the error. The user can switch the kind off, and the message shows also then.
+- `data` has only plain values, because the row keeps it as `details`.
+- `emit` never throws and waits for nothing. A refusal of the server is only in the log (`core.notify`), and with no network no row comes. For something that the user must find later, call `notifyUsers` on the server.
+- `mutation.error` is the one event of core: a message with the variant `error`. Most failures need none, because `useMutation` shows them.
+
+**7. The switches of the user.** Settings → Notifications has one switch for each type that a package names. Give each kind with `isMutable: true`:
+
+```ts
+// manifest.ts
+client: { slots: { 'core.notificationTypes': 'client/notification-types' } },
+```
+
+```ts
+// client/notification-types.ts
+import type { NotificationTypes } from '@tinycld/core/client/lib/notify/notification-types'
+
+const types: NotificationTypes = {
+    label: 'Widgets',
+    types: [
+        { type: 'widgets_import', label: 'Imports that end' },
+        { type: 'widgets_failed', label: 'Imports that fail', isForAdministrators: true },
+    ],
+}
+export default types
+```
+
+- Give `isForAdministrators` to a kind with the access `administrators`. Then a member does not see a switch that does nothing.
+- The switch of `comment_mention` is in the group of core, so no package gives a switch for it. The package gives only the kind on the server: see "Comments".
+- Core leaves out a file with a type that does not start with `<package>_`, with an error in the log.
 
 **The push.** It is not certain, and the row is what counts.
 
@@ -1239,8 +1577,8 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 | `expired` | It waited more than one hour | Yes |
 | `not_delivered` | The notification itself is lost. The row has no title, no text and no record | Yes |
 
-- After the fifth try, the log has one line with the ids. When the fifth run itself stops in the middle, the state is `no_answer` and core writes no line. After an error or the limit of 10 s, Ferrobase writes `job_failed`. After a stop of the server it writes nothing.
-- **Who sees it:** the user has the field in the own row, and an administrator of the server sees it in the database. No screen shows it now. A screen that lists notifications must show a fixed text for `not_delivered`, because its title is empty.
+- After the fifth try, the log has one line with the ids. When the fifth run itself stops in the middle, the state is `no_answer`, and a sixth run writes the line and sends nothing. It comes 160 s later, or at the next start after a stop of the server.
+- **Who sees it:** the user has the field in the own row, and an administrator of the server sees it in the database. The list of notifications shows no state, only a fixed text for `not_delivered`, because its title is empty.
 
 **A delivery that is lost.** The delivery has 5 tries too. They fail when `canRead` throws each time, or when the server is too busy. A group of users that fails goes on as two halves, so one user with an error does not stop the others. After the fifth try, the next run does this. When the database refuses it, up to 4 more runs try it, for more than an hour:
 
@@ -1276,6 +1614,105 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 | `notify.IsMuted` | `isMuted(db, userId, type)`, only for a message that does not go through `notifyUsers`, such as a mail |
 | `URL` | `path` |
 | `Metadata` | `record` for the subject, `details` for the rest |
+| `notifications.events` of the manifest | The slot `core.notifyEvents` |
+| `notificationTypes` of the manifest | The slot `core.notificationTypes`. It has no `settings`: put them on a settings screen of the package |
+| `url` of `notify.emit` | `path` |
+| The channel `os` | Nothing yet |
+| `import.*`, `account.*`, `settings.*` and `files.pick_rejected` of core | An event of the package that emits it, when it needs one |
+
+## Comments
+
+A package has its own comment collection. Core has the field, the drawer, the threads and the mentions. Example: `tests/fixtures/packages/notestub`, with the spec `tests/e2e/comments.spec.ts`. The rules of the server have the test `packages/core/server/comments/index.test.ts`, and the mentions `packages/core/server/internal/notify/mentions.test.ts`.
+
+**1. The collection.** It has the fields of `BaseCommentRow`, and those that say the place of the comment. Take `client/NoteComments.tsx` and `schema.ts` of the fixture as the start.
+
+```ts
+comments: collection({
+    fields: {
+        order: relation('orders', { required: true, onDelete: 'cascade' }),
+        parent_id: relation('comments', { onDelete: 'cascade' }),
+        body: text({ required: true }),
+        resolved_at: date(),
+        author: relation('users', { onDelete: 'setNull' }),
+        author_name: text(),
+        created_at: date({ required: true }),
+    },
+    indexes: [{ fields: ['order', 'id'] }, { fields: ['parent_id'] }],
+    // …rules: the readers of the record read, each person who can comment creates and updates, and the author deletes
+})
+```
+
+- **Make both indexes.** The field of the record and `id`: each drawer reads these comments, and `bindComments` counts them at each new one. `parent_id`: without it, the delete of a record with 5,000 comments reads all comments again for each of them.
+- `author` is null for a visitor with no account. `author_name` has the name then. A public page cannot read `users`, so there it is also the name of a member.
+- A deleted person stays in `users` with the name, and the comments show it. Never delete the comments, the mentions or the `author` of that person.
+
+**2. The server.** Call `bindComments` for each comment collection. It has the rules that no package may leave out, so do not write them again in a hook of your own:
+
+```ts
+import { bindComments } from '@tinycld/core/server/comments'
+
+const notifications = bindNotifications({ jobs, log, newId, push }, 'widgets')
+
+bindComments({ hooks, reject, notifications }, {
+    collection: 'widgets/comments',
+    target: { collection: 'widgets/orders', field: 'order' },
+    type: 'comment_mention',
+    pathOf: ({ id, order, parent_id }: Rec<'widgets/comments'>) =>
+        `/a/widgets/${order}?thread=${parent_id ?? id}`,
+})
+```
+
+| Rule | Code of the refusal |
+|---|---|
+| The server writes `author` and `author_name` of a new comment. Else a user could write in the name of another person, and that name is in the notification | None: it corrects them |
+| After that, a user can change only `body` and `resolved_at` | `not_changeable` |
+| Only the author can change `body`. Each person whom the rules let update can resolve and reopen | `not_yours` |
+| The text has the limits of `commentProblem`: 4,000 characters and 40 people. The field of the kit shows the same text before the save | `bad_comment` |
+| A reply belongs to the first comment of a thread, of the same record | `bad_thread`, or `thread_gone` when the thread was deleted |
+| A record has at most 5,000 comments. A client reads all of them, and Ferrobase refuses a read of more than 10,000 rows: then nobody sees a comment | `too_many_comments` |
+
+- Server code with full authority can change each field, for example the place of a comment. It must check the access itself.
+- For a visitor, the server code that takes the comment writes it with `author: null` and the `author_name` that the visitor gave.
+- Give the kind `comment_mention` with the access `record`. Its `canRead` answers for the target, and not for the comment. The user has one switch for the mentions of all packages.
+- `bindComments` calls `notifyMentions`, which stores each mention in `core/comment_mentions`. No client can read or write it. A person gets one notification for a comment. An edit tells only the persons whom it adds.
+- **The delete of a comment takes its mentions and their notifications away,** also for the replies of a deleted thread and for the comments of a deleted record. A job does it a short time after the commit. A push that a device shows already stays there, with the start of the text: nobody can take it back.
+- **Known limit:** nothing limits how many mentions one author sends. All of them are members of one organization, who can also write in each other way.
+- Nobody gets a notification for a mention of oneself, of a deleted or disabled person, or of a person who cannot read the target. A comment of a guest or of a visitor mentions nobody.
+- An id that is no user shows as plain text with no `@`, in the drawer and in the notification: anybody can write such a token.
+- When the record is deleted, call `withdrawNotifications` for it, when it has other notifications too.
+
+**3. The client.**
+
+| Part | Import |
+|---|---|
+| `buildThreads`, `groupCommentsByKey`, `hasUnresolvedThreads`, `parseMentions`, `commentProblem`, `BaseCommentRow` | `@tinycld/core/shared/lib/comments` |
+| `useBaseCommentMutations` | `@tinycld/core/client/lib/use-comment-mutations` |
+| `CommentComposer`, `CommentDrawer`, `CommentText` | `@tinycld/core/client/ui/comments` |
+| `queryFailure`, for the failure of the read | `@tinycld/core/client/lib/query-failure` |
+| `useCommentsDrawerStore` | `@tinycld/core/client/lib/stores/comments-drawer-store` |
+| `useMentionCandidates`, for a field of your own | `@tinycld/core/client/lib/use-mention-candidates` |
+
+- Give `mutateAsync` to `onSubmit`, `onReply` and `onEdit`. The text goes away only after the save, and `useMutation` tells the user of a failure.
+- Pass the `record` of a written comment on to `add` and `reply`. With it, a second try after a lost answer makes no second comment.
+- `draftKey` names the text of a new comment, such as `new:<order>`. The text stays until it is sent or canceled, also when the field goes away. It is not on the device: a reload of the page drops it.
+- The page of `path` reads the thread from the address, calls `open` of the drawer store, and takes it out of the address with `openPage(…, { action: 'replace' })`. Else the same notification does nothing the second time.
+- A body is plain text with a token for each mention. Outside of the drawer, show it with `<CommentText body={…} />`, also on a public page. Never show the token.
+- Give the drawer `isError` and `onRetry` from `queryFailure`. Without them, a read that failed looks like a document with no comments.
+- Give the drawer a `key` with the id of the document. It keeps an unsent reply whose thread somebody deleted, and must know that the thread was here.
+- **The query of the comments has no limit.** The marks in the document need all of its comments. The drawer draws only the rows on the screen, and the spec shows it with 500 comments.
+
+**What is different from the old app:**
+
+| Old | New |
+|---|---|
+| The client inserts `comment_mentions` (`mentions` of `useBaseCommentMutations`) | The server does, in `bindComments` |
+| `drive_item`, `parent_comment`, `''` for no value | The fields of your place, `parent_id`, `null` |
+| `buildInsert` with `insertRow` | `insertRow` gets the whole row, with the fields of `place` |
+| `resolve.mutate({ id })` | `resolve.mutate(id)`, and the same for `reopen` and `remove` |
+| `isPending`, `error`, `isReplyPending`, `replyError` | Gone: each field knows its own save |
+| `useMentionSuggestions` of the composer and the drawer | Gone: the field searches itself, and on a public page it does not |
+| `onReply(group, threadId, body)` | `onReply(group, threadId, { body, record })` |
+| `useMentionNames` | Gone: each mention reads its own name |
 
 ## Computed field
 
@@ -2102,7 +2539,7 @@ provideTerms('widgets', terms)
 - **The version is compared for equality only.** A version that comes back after the owner accepted another one asks again.
 - **Terms that are not valid** stop the load of the server code. In the client they keep the package closed, with one line in the log (`core.terms`).
 - **A decision:** the owner makes it, and nobody changes or deletes it. A hook of core gives `decided_at` and refuses with a reason: `unknown_package`, `not_current` (the client and the server have different versions, so the user must load the app again) or `already_accepted`.
-- **The seed of the package** can write a decision with `ctx.put('core/terms_decisions', { id, package, terms_version, decision, user })`. The hook checks it too. Give no `decided_at`.
+- **The seed of the package** can write a decision with `ctx.put('core/terms_decisions', { id, package, terms_version, decision, user })`. The hook checks it too. Give no `decided_at`. The seed is server code too, so it imports `terms.ts` by the npm name of the package. `tests/fixtures/packages/termsstub` is an example.
 - **The owner decides in Settings → App terms,** or at the address of the package. The start page opens that list one time for each load of the app while a package has no decision. A package has no code for it.
 - **An app that is open stays open.** When this app knew an acceptance one time, a new version of the terms, or a loss of the decisions, does not close the package: the user keeps the page and the text that is not saved. Settings → App terms still shows the terms as accepted. Only a native app with an old build gets to this state, because a web page loads again with a new build.
 - **It closes** when the app loads again with terms that nobody accepted, or with decisions that it cannot read. The same is true after a change of the user or the server, and after the app opens its connection again for the same user. It closes at once when the owner hides the package. When a native app with an old build starts again after the acceptance of a newer version, it shows its old terms, and `Agree` gives `not_current` until the app gets its update.
@@ -2169,7 +2606,7 @@ files: collection({
 - **A full counter is not exact.** When the very large file is deleted, the counter is too low until the next recount, and a limit that is set in this time passes too much. To repair it at once, enqueue the recount: `jobs.enqueue('storage-recount', {})`.
 - **Many new owners in one transaction take time.** The hooks of one transaction have 100 ms for each collection. A write of files for 120 owners with no counter took 22 ms. Divide an import for many hundreds of new owners into more transactions.
 - **Raw SQL runs no hook,** and the counter does not change. The same is true for the rows that go with a user whom a seed removes. The job `storage-recount` of the package runs each day at 04:10 UTC, corrects the counters, and logs a warning (`quota.recount`) with the difference. After an import with raw SQL, enqueue it: `jobs.enqueue('storage-recount', {})`.
-- **The recount holds the only writer** while it sums, and a transaction ends after 1 s. So it has one transaction for each 99 users, and a last one for the total. When one fails, the parts before it stay corrected, and the job runs again from there. Times with the index on a development machine under heavy load, with 10 and with 1,000 owners:
+- **The recount holds the only writer** while it sums, and a transaction ends after 1 s. So it has one transaction for at most 99 users, and a last one for the total. It reads the ids of the users before that, with `idPagesOf`, and never their rows: a user can write a very large text in the own row. When one fails, the parts before it stay corrected, and the job runs again from there. A list of ids comes in parts, and a transaction ends with its part, so 5,000 users had 58 to 139 transactions. That is the most that was measured: the full job took 0.2 to 1 s, and one time 4.3 s on a busy machine. A run ends after 10 s. Times with the index on a development machine under heavy load, with 10 and with 1,000 owners:
 
 | Rows | The total | The slowest part of 99 users | The full job |
 |---|---|---|---|
@@ -2238,7 +2675,7 @@ defineSearch({ rpc, log, reject }, 'widgets', async (request, { db }) => {
 - **Write it after G59.** At the pin `6fcd7676`, `find` in server code has no `search`, so this example does not run. Until then, a feature has no search function: put it in the list of open work of its lane. Do not read many rows and filter them in code. Only the tests of core do this, with a few rows.
 - **`db` has the rules of the caller,** also for an owner of the organization. `run` gets no `admin`. Never read for a search with full authority: the title of a hidden record is content.
 - **Ask for `request.limit + 1` rows, the newest first.** The helper cuts the last one and sets `more`. The answer has no number of matches.
-- **Give each text and json field of a searched collection a largest size,** also a field that the search does not show. `find` has no list of fields, so one search reads up to 101 full rows in the memory of one call. With very large rows, the call ends, and each user who finds them has no search. A field of the schema has no maximum, so refuse a longer text in `hooks.before` for `create` and `update`: `if ((record.note ?? '').length > NOTE_MAX) throw reject('note_too_long', …, { field: 'note' })`. For a json field, measure `JSON.stringify(value).length`. `length` counts an emoji as two or more characters. Example: `packages/core/server/internal/classifier/labels-guard.ts`.
+- **Give each text and json field of a searched collection a largest size,** also a field that the search does not show. `find` has no list of fields, so one search reads up to 101 full rows in the memory of one call. With very large rows, the call ends, and each user who finds them has no search. A field of the schema has no maximum, so refuse a longer text in `hooks.before` for `create` and `update`: `if ((record.note ?? '').length > NOTE_MAX) throw reject('note_too_long', …, { field: 'note' })`. For a json field, measure the bytes of `JSON.stringify(value)`, as in `packages/core/server/internal/shell/stored-size.ts`. `length` counts an emoji as two or more characters. Example: `packages/core/server/internal/classifier/labels-guard.ts`.
 - **`request` is checked.** It has 1 to 16 terms in all, at most 256 bytes in the text of `searchText`, and a limit from 1 to 100 (20 when the client gives none). Another request gets `rejected` with the reason `bad_search`. The terms have no quotes, no hyphen at the start, and none is empty. With no included term the answer is empty, and `run` is not called. The limits and their check, `isInSearchLimits`, are in `@tinycld/core/shared/lib/search/request-limits`, so the client can refuse a text before it asks each package.
 - **`searchText` needs `prefix: true`, and is for the analyzer `words`,** the default. The last included term then also matches the start of a word, when the last word of the term has two or more letters or digits. Each other term is a whole word. A term with white space matches its words side by side, and also as the last term it has only whole words.
 - **With `trigram`,** a term matches a part of a word. The index ignores a term of 1 or 2 characters, so it does not limit the result, and alone it finds nothing.
@@ -2712,10 +3149,11 @@ Example: `packages/core/seed.ts`, with its test `packages/core/server/seed.test.
 | Environment | Seed of core |
 |---|---|
 | `test`, `dev`, `test-<word>` | The users `user@tinycld.org` (owner), `collaborator@tinycld.org` (member) and `admin@tinycld.org` (owner and superuser) |
+| `test-setup-alone` | Only `user@tinycld.org`, who is owner and superuser, as the first owner of a server. The Team step of the setup is then open |
 | `firstrun` | No user: a server that nobody has set up |
 | Each other name, also `demo` | Refused: the start stops |
 
-- Core also gives the organization the name `Test Organization`, except in `firstrun` and `test-setup`. `test-setup` has the users and makes no row in `core/org_branding`, for the setup steps. A row that is there stays, with its name.
+- Core also gives the organization the name `Test Organization`, except in `firstrun`, `test-setup` and `test-setup-alone`. The last two make no row in `core/org_branding`, for the setup steps. A row that is there stays, with its name.
 - A lane names its own environment `test-<word>`, such as `test-long-lists`. Core does not change. A spec uses it with `test.use({ seedEnv: 'test-long-lists' })` at the top of the file.
 - The seed of a feature returns at once on `firstrun`, because its users are not there. It must not throw on a name that it does not know, because the name can belong to another package. It then makes its normal rows.
 
@@ -2955,7 +3393,7 @@ test('two users', async ({ page, newMember, browser }) => {
 })
 ```
 
-**Move in the app.** `navigateToPackage(page, name)`, `clickSidebarItem(page, label)`, `openSettings(page)`, `openSettingsItem(page, label, package)` and `openUserMenu(page)`. `openSettingsItem` with no `package` opens a screen of core. For a screen of a package, give the name of the package, because two screens can have the same label. They work at both widths, but on a phone the sidebar is a closed drawer: open it before `clickSidebarItem`. The specs of core use `navigateToPackage`, `packageScreen` and `openSettingsItem` with the fixture packages. `clickSidebarItem` ran only with a temporary package, because no fixture has a sidebar.
+**Move in the app.** `navigateToPackage(page, name)`, `clickSidebarItem(page, label)`, `openSettings(page)`, `openSettingsItem(page, label, package)` and `openUserMenu(page)`. `openSettingsItem` with no `package` opens a screen of core. For a screen of a package, give the name of the package, because two screens can have the same label. They work at both widths, but on a phone the sidebar is a closed drawer: open it before `clickSidebarItem`. The specs of core use `navigateToPackage`, `packageScreen` and `openSettingsItem` with the fixture packages. `package-terms-blocked.spec.ts` uses `clickSidebarItem` at both widths, with the sidebar of `automationstub`.
 
 **A phone.** Run a flow at 390 × 844 when the phone draws other components (tabs, drawers, cards, sheets) or uses other logic. A phone run of the same code is a duplicate.
 
@@ -3973,7 +4411,6 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `PickMenu` | Lane 1d. Done: `tests/e2e/rules.spec.ts`, but not for a menu that is open when its button goes off |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
-| `SortableList` in a browser: the steps by keyboard | Lane 1g, with the fixture packages. The drag is in `tests/e2e/rules.spec.ts`. `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
 | The form inputs of `@tinycld/core/client/ui/form` | Lane 1b. Done for the inputs that a public form draws: `tests/e2e/web-forms*.spec.ts`. The record modes, the row kinds and the host cells of `client/ui/forms` wait for a record form |
 
 ## Text editor
@@ -4157,9 +4594,11 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). TalkBack does not go past "Link" in an open edit, also with the old code (Task 4j). Not run yet: a press in an open edit, a kept draft that shows, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
+| Comments on a device did not run: the drawer and the field, and above all the keyboard. On web, the browser scrolls to the field with the focus and to the list of people. On a device, look if the keyboard covers the field of a reply at the end of a long list, and the list of people below it. If it does, the list must scroll to the field (`CommentDrawer.tsx`) | The next device turn of lane 1e |
 | Move the focus at a change of page. After a press on a settings row, or after `Agree` in the terms of an app, the focus is on `body`, so a user of the keyboard or of a screen reader starts at the top of the page again | The lane of the shell |
+| The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
-| Two admins can lose a change in Settings: the name of the organization, the brand color and the storage limit. The field keeps a typed text when the server gets a new value, and nothing tells the user. (1) A types and does not save, and B saves: `Save` of A writes over the value of B. (2) A types a text, B saves the same text, and C then saves another one: the field of A still shows the old text, and `Save` of A writes it over the value of C. A field that A did not change, or that A saved, follows the server | Lane 1g, after the shared pattern of lane 1b |
+| **Two admins can lose a change in the forms that do not use `useLiveForm` yet** (see "Form over a stored row"). The same is true for one user on two devices. (1) The name of the organization and the brand color (`use-branding-form.ts`), the storage limit (`LimitForm.tsx`) and the numbers of the classifier (`use-classifier-form.ts`) keep a typed value with no note when another admin saves that field, and the next save writes over the value of the other. (2) The dialogs of a group (`GroupFormDialog.tsx`) and of a label (`LabelFormDialog.tsx`) take the row one time, at the opening, and save all fields. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch, with no word. (3) The builder of the automation rules has the fault of (2): it takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1a: the settings forms (the name, the brand color, the storage limit). Lane 1d: the classifier, the label dialog and the rule builder. Lane 1g: the groups and members |
 | The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
@@ -4175,7 +4614,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A loop of mails between a rule and the automatic reply of another server. The check belongs in `mailproto.filters`, where `reject` or `junk` stops a mail before it is stored. It reads `input.headers['auto-submitted']` and `input.headers['x-tinycld-loop']`. **At `6fcd7676` no filter runs:** the type has `headers`, but nothing in Ferrobase calls the registry. The lane decides which mails are a loop: `Auto-Submitted` alone is not sufficient, because a receipt has it too. The input after the delivery has no headers. Fields after the first 64 KiB are left out, so the header can be missed, and the limit of mails for each rule in an hour stays the last guard. A mail that a person sends gives `autoSubmitted: 'no'` | `mail` lane, at a pin that has G14 and calls `mailproto.filters`. See G14 in `FERROBASE-GAPS.md` |
 | A new try of an email of a rule. Today each failure of a send is final, and the history of the rule shows it. With G14, a new try is safe after the error `mail_deferred`, and after `rate_limited`. After `mail_failed` it is not: the mail was possibly sent. Such a try can need some minutes, and the next actions and rules of an event wait for a step. So the new try is a job of its own, with a later time | Automation, at the pin that has G14 |
 | The delete of a calendar. `calendar` has a trigger on the delete of an event, so with a rule on it, a cascade with more than 2,000 events is refused (see "A large write"). Delete the events in parts of at most 1,000 in a job, and then the calendar | `calendar` lane. Not necessary after the pin with the durable `after` hooks (G88) |
-| **Two admins can lose a change in three forms.** The numbers of the classifier (`use-classifier-form.ts`): a number that a user typed and did not save stays when another admin saves that number. The form does not say so, and the next save writes over it. The label dialog (`LabelFormDialog.tsx`) and the rule builder (`use-rule-mutations.ts`) take their values one time, when they open, and save all of them. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch | Lane 1d, after the shared pattern of lane 1b |
 | Clean-up of the push registration at a sign-out | Lane 1e |
 | A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | An invite of a demo user sends no mail. Today it does. The places are the two calls with `sendMail: true`, in `packages/core/client/lib/members/use-invite-member.ts` and `packages/core/client/internal/components/members/use-invite-link.ts` | Lane 1a, after `isDemoUser` |
@@ -4187,10 +4625,10 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | After a turn of a phone with the keyboard open, the focused field can be cut or out of view until the user types or scrolls. Seen on iOS in the body of a sheet. To see it: open Settings → Rules → New rule in portrait, put the focus in a low field, such as the title of a notification, and turn the phone. `Sheet.Body` and `Dialog.Body` do nothing when their height changes. They need one shared part: when the height of the scroll view changes, measure the focused input against the content, and scroll only when a part of the input is out of view. The part must do nothing for an input of another layer, and it must not work against the scroll of iOS at the focus. `KeyboardScrollView` was not tested for this | The next native run, because only a device proves the measurement |
 | **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Only a text of the text editor comes back (see "Text editor"). Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once. Decided by the owner: an update must never delete the local draft of the text editor, in each of the two ways | Open: the owner decides |
 | A change that the user makes just before a load of the page can be lost with no message: the server drops a write whose connection closes before its answer. Measured in Chromium with an old form of `tests/e2e/avatar.spec.ts` (2026-12-23): the page sent five colors, one after the other, and loaded again 11 ms after the last one, before any answer. The row then had the second color, so the last three writes were not done. The spec now waits for the answer to the last write. The app has no such wait: it does not hold the page while a write has no answer | Open: the owner decides if the app or Ferrobase corrects it |
-| Help: the steps after the owner is made (Organization, Apps and Team), in `first-run-setup.md` | Lane 1g, Task 18 |
+| The Apps step of the setup asked whether apps update by themselves, where the server can do that. The new step does not ask. The old step is in `git show origin/main:core/components/setup/wizard/steps/AppsStep.tsx` | The lane that makes the screen for updates |
 | Help: how the server sends mail, in `first-run-setup.md`, and whether an invite mail has the logo, in `organization-branding.md` | The lane that makes the mail settings |
 | Help: a screen that installs, upgrades or removes a package, in `installing-packages.md`. Today there is only the command | The lane that makes that screen |
-| Passkeys, the list of sign-in methods, change of the password | Lane 1a |
+| Passkeys, the list of sign-in methods | Lane 1a |
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
 | The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |

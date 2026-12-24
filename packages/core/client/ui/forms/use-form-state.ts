@@ -128,23 +128,26 @@ export function useFormState(
     useActsOnRules(def, host, form, ctx, isEditable, hiddenStaysOnDevice, stored)
     // Rules read the values as the server does: a cleared number is none, and a total has the rows of now. The values of
     // a public page have nothing in a field that a rule hides
-    const { state, sent } = useMemo(() => {
+    const { state, recordOf } = useMemo(() => {
         if (!hiddenStaysOnDevice) {
             const { state, sentOf } = settleRecord({ def, host, ctx }, values, stored)
-            return { state, sent: sentOf(values) }
+            return { state, recordOf: (given: FormValues) => ({ ...stored, ...sentOf(given) }) }
         }
         const state = evaluate(def, prepareValues(def, host, values), ctx)
-        const right = withoutHiddenWrongValues(def, host, state, values, stored)
-        return { state, sent: sentValues(def, state, right) }
+        const recordOf = (given: FormValues) => {
+            const right = withoutHiddenWrongValues(def, host, state, given, stored)
+            return { ...stored, ...sentValues(def, state, right) }
+        }
+        return { state, recordOf }
     }, [def, host, ctx, values, stored, hiddenStaysOnDevice])
     // The save leaves out a hidden wrong value, so a total on the screen leaves it out too
     const computed = useMemo(
-        () => applyComputed(def, host, { ...stored, ...sent }),
-        [def, host, sent, stored]
+        () => applyComputed(def, host, recordOf(values)),
+        [def, host, recordOf, values]
     )
     const schema = useMemo(
-        () => buildSchema(def, host, state, schemas, recordSchema),
-        [def, host, state, schemas, recordSchema]
+        () => buildSchema(def, host, state, schemas, recordSchema, recordOf),
+        [def, host, state, schemas, recordSchema, recordOf]
     )
     return { state, schema, computed }
 }

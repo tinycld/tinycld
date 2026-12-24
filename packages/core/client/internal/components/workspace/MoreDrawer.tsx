@@ -1,4 +1,8 @@
 import { OrgLogo } from '@tinycld/core/client/components/OrgLogo'
+import {
+    UnreadBadge,
+    useNotificationBell,
+} from '@tinycld/core/client/internal/components/notifications/NotificationBell'
 import { CurrentUserAvatar } from '@tinycld/core/client/internal/components/workspace/CurrentUserAvatar'
 import {
     DrawerDivider,
@@ -19,7 +23,7 @@ import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-sto
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
-import { HelpCircle, LogOut, Search, Settings, X } from 'lucide-react-native'
+import { Bell, HelpCircle, LogOut, Search, Settings, X } from 'lucide-react-native'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 
 /** What a phone has no tab for: the help, the settings, the servers, the sign-out and the packages after the first ones. */
@@ -38,6 +42,7 @@ export function MoreDrawer() {
             isOpen={isOpen}
             onClose={close}
             label="More"
+            hasOwnClose
             surface="rail-background"
             testID="more-drawer"
         >
@@ -50,6 +55,7 @@ export function MoreDrawer() {
                 bounces={false}
             >
                 <SearchRow onNavigate={closeAnd} />
+                <NotificationsRow onNavigate={closeAnd} />
                 <DrawerRow
                     testID="nav-help"
                     label="Help"
@@ -127,6 +133,21 @@ function SearchRow({ onNavigate }: OverflowProps) {
             Icon={Search}
             onPress={() => onNavigate(openSearch)}
         />
+    )
+}
+
+function NotificationsRow({ onNavigate }: OverflowProps) {
+    const { text, label, open } = useNotificationBell()
+    return (
+        <DrawerRow
+            testID="notification-bell"
+            label="Notifications"
+            accessibilityLabel={label}
+            Icon={Bell}
+            onPress={() => onNavigate(open)}
+        >
+            <UnreadBadge text={text} />
+        </DrawerRow>
     )
 }
 
