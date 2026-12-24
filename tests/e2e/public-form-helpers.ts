@@ -197,8 +197,8 @@ const SYNC_PROTOCOL = 8
 type Row = Record<string, unknown> & { id: string }
 
 /**
- * The rows of a collection, as the seeded owner reads them on the sync socket. No screen shows submissions until the
- * Submissions tab, and `@ferrobase/client` does not load in the Node of Playwright.
+ * The rows of a collection, as the seeded owner reads them on the sync socket: the whole answers of each, with no sign-in
+ * of a browser. `@ferrobase/client` does not load in the Node of Playwright.
  */
 async function rowsOf(server: TestServer, collection: string): Promise<Row[]> {
     const { token } = await server.signInAs(TEST_USER_EMAIL)
