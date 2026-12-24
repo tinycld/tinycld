@@ -2034,33 +2034,42 @@ describe('a feature package', () => {
         expect((await rows(member, 'widgets/parts')).map(part => part.id)).toContain(base)
     })
 
-    test('an action gets the files of the record as the owner of the rule sees it', async () => {
-        const member = await clients.signIn('member')
+    describe('the files that an action gets', () => {
         const files = stub('files', 'b', 'widgets')
-        const actions = [stub('hold', 'a', 'widgets'), files]
-        const personal = await makeRule(member, { trigger_ref, actions })
-        const org = await makeRule(boss, { trigger_ref, scope: 'org', actions: [files] })
         const filesOf = async (rule: string) =>
             (await stored('files')).filter(found => found.rule === rule).map(({ files }) => files)
-        const withPart = async (during: (id: string) => Promise<unknown>) => {
-            for (const key of ['held', 'released', 'files']) await probe({ op: 'delete', key })
+
+        beforeEach(async () => {
+            await probe({ op: 'delete', key: 'files' })
+        })
+
+        test('are of the record as the owner of the rule sees it', async () => {
+            const member = await clients.signIn('member')
+            const personal = await makeRule(member, { trigger_ref, actions: [files] })
+            const org = await makeRule(boss, { trigger_ref, scope: 'org', actions: [files] })
             const { id } = await addPart(member)
-            await untilHeld()
-            await during(id)
-            await probe({ op: 'set', key: 'released', value: true })
             await settle()
-            return id
-        }
-        const id = await withPart(async () => {})
-        const scan = (name: string) => [{ field: 'Scan', name, fileId: id }]
-        // A member may not read the pin
-        expect(await filesOf(personal)).toEqual([scan(`hidden for ${member.id}`)])
-        expect(await filesOf(org)).toEqual([scan('1234 for null')])
-        await withPart(part => update(member, 'widgets/parts', part, { owner: boss.id }))
-        expect(await filesOf(personal)).toEqual([[]])
-        await withPart(part => remove(member, 'widgets/parts', part))
-        expect(await filesOf(personal)).toEqual([[]])
-        await remove(boss, 'core/rules', org)
+            const scan = (name: string) => [{ field: 'Scan', name, fileId: id }]
+            // A member may not read the pin
+            expect(await filesOf(personal)).toEqual([scan(`hidden for ${member.id}`)])
+            expect(await filesOf(org)).toEqual([scan('1234 for null')])
+            await remove(boss, 'core/rules', org)
+        })
+
+        type Change = (member: SignedInClient, part: string) => Promise<unknown>
+        test.each<[string, Change]>([
+            [
+                'goes to another person',
+                (member, part) => update(member, 'widgets/parts', part, { owner: boss.id }),
+            ],
+            ['is deleted', (member, part) => remove(member, 'widgets/parts', part)],
+        ])('are none when the record %s before the action', async (_what, change) => {
+            const member = await clients.signIn('member')
+            const actions = [stub('hold', 'a', 'widgets'), files]
+            const personal = await makeRule(member, { trigger_ref, actions })
+            await whileHeld(member, ({ id }) => change(member, id), addPart)
+            expect(await filesOf(personal)).toEqual([[]])
+        })
     })
 
     test('a personal rule on a deleted record gets no field with a read rule', async () => {

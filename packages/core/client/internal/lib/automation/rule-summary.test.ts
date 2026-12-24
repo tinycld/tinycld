@@ -60,7 +60,18 @@ test('whose rights a rule uses', () => {
     expect(runsAsText(org, { ...ann, deleted: true, disabled: true })).toBe(
         'Runs as Ann Lee (deleted)'
     )
-    // A member may not read who is disabled
+    for (const role of ['owner', 'admin']) {
+        expect(runsAsText(org, { ...ann, role })).toBe('Runs as Ann Lee')
+    }
+    for (const role of ['member', 'guest']) {
+        expect(runsAsText(org, { ...ann, role })).toBe('Runs as Ann Lee (no longer an admin)')
+    }
+    expect(runsAsText(org, { ...ann, role: 'member', disabled: true })).toBe(
+        'Runs as Ann Lee (disabled)'
+    )
+    // The role of a deleted person is empty
+    expect(runsAsText(org, { ...ann, role: '', deleted: true })).toBe('Runs as Ann Lee (deleted)')
+    // A member may not read the role of another person, or who is disabled
     expect(runsAsText(org, { name: 'Ann Lee', deleted: false })).toBe('Runs as Ann Lee')
     expect(runsAsText(org, { ...ann, name: null })).toBe('Runs as a person with no name')
     expect(runsAsText(org, undefined)).toBeNull()

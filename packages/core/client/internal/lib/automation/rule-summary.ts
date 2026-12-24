@@ -23,8 +23,17 @@ export function needsPackage(rule: Parts, { triggers, actions }: CatalogResponse
 interface RuleOwner {
     name: string | null
     deleted: boolean | null
-    /** Absent for a reader who is no owner or admin of the organization. */
+    /** The two are absent for a reader who is no owner or admin of the organization. */
     disabled?: boolean | null
+    role?: string | null
+}
+
+/** Why the server refuses each run for this person, or null. As `ruleActor` of the server. */
+function refusalOf({ deleted, disabled, role }: RuleOwner): string | null {
+    if (deleted) return 'deleted'
+    if (disabled) return 'disabled'
+    const isKnown = role !== undefined && role !== null
+    return isKnown && role !== 'owner' && role !== 'admin' ? 'no longer an admin' : null
 }
 
 /** Whose rights a rule of the organization uses. Null for a personal rule, and while the person is not known. */
@@ -34,8 +43,8 @@ export function runsAsText(
 ): string | null {
     if (scope !== 'org' || owner === undefined) return null
     const text = `Runs as ${owner.name || 'a person with no name'}`
-    if (owner.deleted) return `${text} (deleted)`
-    return owner.disabled ? `${text} (disabled)` : text
+    const refusal = refusalOf(owner)
+    return refusal === null ? text : `${text} (${refusal})`
 }
 
 /** Such as "A message arrives · 2 conditions · Move to folder, Apply label". */
