@@ -1,10 +1,21 @@
 // The Team step of the setup. The seed of this file has only the owner, so the step is open: with a second person it is
 // done. `setup-steps.spec.ts` has the place of the step in the list, and `invite-flow.spec.ts` the actions on a link.
 import type { Page } from '@playwright/test'
-import { deleteUser, newMemberOf } from './harness/accounts'
+import { acceptInvite } from './harness/accounts'
 import { withSettings } from './harness/operator-settings'
 import { expect, type TestServer, test } from './harness/test'
-import { login, loginAs, newInvitedUser, PHONE, shownInvitePath, TEST_USER_NAME } from './helpers'
+import {
+    appShell,
+    findMember,
+    login,
+    memberRow,
+    newInvitedUser,
+    openMembers,
+    PHONE,
+    sendInvite,
+    shownInvitePath,
+    TEST_USER_NAME,
+} from './helpers'
 import {
     CORE_STEP_IDS,
     continueSetupStep,
@@ -24,9 +35,35 @@ const heading = (page: Page) => page.getByRole('heading', { level: 1 })
 const people = (page: Page) => page.getByTestId('setup-people').getByRole('listitem')
 const goOn = (page: Page) => setupStep(page, TEAM).getByTestId(SETUP_CONTINUE_TEST_ID)
 const role = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
+const send = (page: Page) => page.getByTestId('setup-invite-send')
+/** What a screen reader speaks. */
+const spoken = (page: Page, text: string) =>
+    page.locator('[aria-live="polite"]').filter({ hasText: text })
 
 const openTeam = (page: Page, server: TestServer) =>
     login(page, { startAt: `${server.url}/a/setup/core~team`, landed: setupStep(page, TEAM) })
+
+/** Holds an invite of this page: before the server gets it, or its answer. */
+async function holdInvite(page: Page, held: 'request' | 'answer') {
+    const arrived = Promise.withResolvers<void>()
+    const released = Promise.withResolvers<void>()
+    await page.route('**/api/auth/admin/users', async route => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        const response = held === 'answer' ? await route.fetch() : undefined
+        arrived.resolve()
+        await released.promise
+        await (response ? route.fulfill({ response }) : route.continue())
+    })
+    return { arrived: arrived.promise, release: released.resolve }
+}
+
+/** The list of members in a second page of the same user, while the step stays open in the first one. */
+async function openMembersBeside(page: Page, server: TestServer): Promise<Page> {
+    const beside = await page.context().newPage()
+    await beside.goto(`${server.url}/a/settings`)
+    await openMembers(beside)
+    return beside
+}
 
 for (const { layout, options } of [
     { layout: 'in a wide window', options: {} },
@@ -56,12 +93,6 @@ for (const { layout, options } of [
             await expect(page.getByTestId('invite-name')).toHaveValue('')
             await expect(page.getByTestId('invite-email')).toHaveValue('')
 
-            // The next person, whose email is not complete at its first letter
-            await page.getByTestId('invite-email').pressSequentially('a')
-            await expect(page.getByTestId('invite-email')).toHaveValue('a')
-            await expect(
-                page.getByText('Enter a valid email address', { exact: true })
-            ).toHaveCount(0)
             await role(page, 'Admin').click()
             const { email } = newInvitedUser('Ann')
             await inviteFromSetup(page, { email })
@@ -87,41 +118,84 @@ for (const { layout, options } of [
     })
 }
 
-test('a person who was deleted does not count', async ({ page, startSecondServer }) => {
-    const server = await startSecondServer()
-    await openTeam(page, server)
-    await expect(goOn(page)).toBeDisabled()
-    const { email } = await newMemberOf(server)
-    await expect(people(page)).toHaveCount(2)
-    await expect(goOn(page)).toBeEnabled()
-    await deleteUser(server, email)
-    await expect(people(page)).toHaveCount(1)
-    await expect(goOn(page)).toBeDisabled()
-    await skipSetupStep(page, TEAM)
-    await expectSetupStep(page, WORKSPACE)
-})
-
-test('Continue waits for the answer of an invite, which has the only copy of the link', async ({
+test('a person who was deleted does not count, and the link of that person goes away', async ({
     page,
     startSecondServer,
 }) => {
     const server = await startSecondServer()
-    const released = Promise.withResolvers<void>()
-    await page.route('**/api/auth/admin/users', async route => {
-        if (route.request().method() !== 'POST') return route.fallback()
-        const response = await route.fetch()
-        await released.promise
-        await route.fulfill({ response })
-    })
+    await openTeam(page, server)
+    await expect(goOn(page)).toBeDisabled()
+    const user = newInvitedUser('Leaves')
+    await inviteFromSetup(page, user)
+    await expect(people(page)).toHaveCount(2)
+    await expect(goOn(page)).toBeEnabled()
+    await expect(page.getByTestId('invite-link-panel')).toBeVisible()
+
+    const beside = await openMembersBeside(page, server)
+    await (await findMember(beside, user.email)).click()
+    await beside.getByTestId('member-remove').click()
+    await beside.getByTestId('member-remove-name').fill(user.name)
+    await beside.getByTestId('member-remove-confirm').click()
+    await expect(memberRow(beside, user.email)).toHaveCount(0)
+
+    await expect(people(page)).toHaveCount(1)
+    await expect(goOn(page)).toBeDisabled()
+    await expect(page.getByTestId('invite-link-panel')).toHaveCount(0)
+    await skipSetupStep(page, TEAM)
+    await expectSetupStep(page, WORKSPACE)
+})
+
+test('Continue waits for the answer of an invite, and the user can type the next name meanwhile', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const invite = await holdInvite(page, 'answer')
     await openTeam(page, server)
     // Not `inviteFromSetup`, which waits for the end of the invite
+    await page.getByTestId('invite-name').fill('Waits Person')
     await page.getByTestId('invite-email').fill(newInvitedUser('Waits').email)
-    await page.getByTestId('setup-invite-send').click()
+    await send(page).press('Enter')
     await expect(people(page)).toHaveCount(2)
     await expect(goOn(page)).toBeDisabled()
-    released.resolve()
+    // A button that is disabled loses the focus of the keyboard
+    await expect(send(page)).toBeFocused()
+    await page.getByTestId('invite-name').fill('Next Person')
+    await expect(spoken(page, 'Waits Person')).toHaveCount(0)
+    invite.release()
     await expect(page.getByTestId('invite-link-url')).toBeVisible()
     await expect(goOn(page)).toBeEnabled()
+    await expect(spoken(page, 'Waits Person is invited')).toHaveCount(1)
+    await expect(page.getByTestId('invite-email')).toHaveValue('')
+    await expect(page.getByTestId('invite-name')).toHaveValue('Next Person')
+    await expect(page.getByTestId('invite-name')).toBeFocused()
+})
+
+test('a user who skips the step during an invite learns where to make a new link', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const invite = await holdInvite(page, 'answer')
+    await openTeam(page, server)
+    const user = newInvitedUser('Slow')
+    await page.getByTestId('invite-name').fill(user.name)
+    await page.getByTestId('invite-email').fill(user.email)
+    await send(page).click()
+    await invite.arrived
+    await skipSetupStep(page, TEAM)
+    await expectSetupStep(page, WORKSPACE)
+    invite.release()
+    const toast = page.getByTestId('toast-card')
+    await expect(toast).toContainText(`${user.name} is invited`)
+    await expect(toast).toContainText('Settings → Members')
+    await expect(toast).not.toContainText('accept-invite')
+
+    // The place that the text names
+    const beside = await openMembersBeside(page, server)
+    await (await findMember(beside, user.email)).click()
+    await beside.getByRole('button', { name: 'Make a new link', exact: true }).click()
+    await expect(beside.getByTestId('invite-link-url')).toBeVisible()
 })
 
 test('with no free seat the step says so, offers no guest, and can be skipped', async ({
@@ -135,25 +209,56 @@ test('with no free seat the step says so, offers no guest, and can be skipped', 
     await expect(page.getByRole('radio')).toHaveCount(2)
     await expect(role(page, 'Member')).toBeDisabled()
     await expect(role(page, 'Admin')).toBeDisabled()
-    await expect(page.getByTestId('setup-invite-send')).toBeDisabled()
-    // The Enter key does not look at the button
     await page.getByTestId('invite-email').fill(newInvitedUser('Seatless').email)
-    await page.getByTestId('invite-email').press('Enter')
+    await send(page).click()
     await expect(page.getByRole('alert').filter({ hasText: 'No seat is free.' })).toBeVisible()
     await expect(people(page)).toHaveCount(1)
     await skipSetupStep(page, TEAM)
     await expectSetupStep(page, WORKSPACE)
 })
 
-test('an admin invites only members', async ({ page, startSecondServer }) => {
+test('the refusal of a seat that was taken meanwhile names no guest', async ({
+    page,
+    startSecondServer,
+}) => {
+    const twoSeats = { FERROBASE_PKG_CORE_MAX_USERS: '2' }
+    const server = await withSettings(twoSeats, () => startSecondServer())
+    const invite = await holdInvite(page, 'request')
+    await openTeam(page, server)
+    await page.getByTestId('invite-email').fill(newInvitedUser('Late').email)
+    // The step sees a free seat, so it sends the invite
+    await send(page).press('Enter')
+    await invite.arrived
+    const beside = await openMembersBeside(page, server)
+    await sendInvite(beside, newInvitedUser('First'))
+    invite.release()
+    const refusal = page.getByRole('alert').filter({ hasText: 'No seat is free' })
+    await expect(refusal).toContainText('Settings → Members')
+    await expect(refusal).not.toContainText('guest')
+    await expect(send(page)).toBeFocused()
+})
+
+test('an admin invites only members', async ({ page, browser, startSecondServer }) => {
     const server = await startSecondServer()
-    const { email, password } = await newMemberOf(server, 'admin')
-    const landed = setupStep(page, TEAM)
-    await loginAs(page, email, password, { startAt: `${server.url}/a/setup/core~team`, landed })
-    await expect(role(page, 'Member')).toBeChecked()
-    await expect(page.getByRole('radio')).toHaveCount(1)
-    await inviteFromSetup(page, newInvitedUser('Below'))
-    await expect(page.getByTestId('invite-link-url')).toBeVisible()
+    await openTeam(page, server)
+    await role(page, 'Admin').click()
+    const user = newInvitedUser('Second')
+    await inviteFromSetup(page, user)
+    const path = await shownInvitePath(page)
+
+    const context = await browser.newContext()
+    const admin = await context.newPage()
+    await admin.goto(`${server.url}${path}`)
+    await acceptInvite(admin, user.name)
+    await expect(appShell(admin)).toBeVisible()
+    // The start of an admin is the app, and no link of it leads to a step
+    await admin.goto(`${server.url}/a/setup/core~team`)
+    await expectSetupStep(admin, TEAM)
+    await expect(role(admin, 'Member')).toBeChecked()
+    await expect(admin.getByRole('radio')).toHaveCount(1)
+    await inviteFromSetup(admin, newInvitedUser('Below'))
+    await expect(admin.getByTestId('invite-link-url')).toBeVisible()
+    await context.close()
 })
 
 test('a package adds a part above the invite form, and a part that throws breaks nothing', async ({

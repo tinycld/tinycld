@@ -83,11 +83,12 @@ const NAMES = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true 
 const rankOf = ({ role }: MemberRow) =>
     isRole(role) ? ROLE_ORDER.indexOf(role) : ROLE_ORDER.length
 
-/** What the lists show for a member: an invited person can have no name. */
-export const memberName = ({ name, email }: Pick<MemberRow, 'name' | 'email'>) =>
-    name || email || 'No name'
+export type NamedMember = Pick<MemberRow, 'name' | 'email'>
 
-export const compareNames = (a: MemberRow, b: MemberRow) =>
+/** What the lists show for a member: an invited person can have no name. */
+export const memberName = ({ name, email }: NamedMember) => name || email || 'No name'
+
+export const compareNames = (a: NamedMember, b: NamedMember) =>
     NAMES.compare(memberName(a), memberName(b))
 
 const compareMembers = (a: MemberRow, b: MemberRow) => rankOf(a) - rankOf(b) || compareNames(a, b)
