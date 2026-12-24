@@ -17,6 +17,15 @@ const BY_ID = [{ field: 'id', direction: 'asc' }] as const
 const OWN_ACCOUNT =
     'You own published reports, and no admin can take them. Ask an owner to remove your account.'
 const OTHER_PERSON = 'This user owns published reports. Choose a person who takes them.'
+/**
+ * The most published and shipped reports that a delete with no new owner moves. All offboard hooks have 5 s together.
+ * Measured with small specs: 10,000 took 2.3 s, 15,000 took 4.2 s, 20,000 failed. A server can be slower.
+ */
+const MOST_MOVED = 5_000
+const OWN_TOO_MANY =
+    'You own more than 5,000 published reports. Ask an owner to remove your account.'
+const OTHER_TOO_MANY =
+    'This user owns more than 5,000 published reports. Choose a person who takes them.'
 
 type Context = Pick<OffboardContext, 'user' | 'to' | 'actor' | 'self' | 'db'>
 
@@ -92,18 +101,20 @@ async function ownedOfShared(userId: string, db: Tx): Promise<ReadonlySet<string
     return owned
 }
 
-/** The count of the reports of `userId`, with no row in memory. */
-async function countOwned(userId: string, db: Tx) {
+/** A published or a shipped report. A shipped key that is null or empty is none. */
+const OPEN = { _or: [{ published: { _eq: true } }, { shipped_key: { _neq: '' } }] }
+
+/** The count of the reports of `userId`, or of the published and shipped ones, with no row in memory. */
+async function countOwned(userId: string, db: Tx, isOpenOnly = false) {
     const [all] = await db.aggregate('core/reports', {
-        where: { owner: { _eq: userId } },
+        where: { owner: { _eq: userId }, ...(isOpenOnly ? OPEN : {}) },
         measures: [{ fn: 'count', as: 'reports' }],
     })
     return Number(all?.values.reports ?? 0)
 }
 
 /**
- * The ids of the published and the shipped reports of `userId`, with no row in memory. A shipped key that is null or
- * empty is none. An aggregate gives at most `MOST_GROUPS` groups and has no pages, so a range of ids with more reports
+ * The ids of the published and the shipped reports of `userId`, with no row in memory. An aggregate gives at most `MOST_GROUPS` groups and has no pages, so a range of ids with more reports
  * is split at the next character. An id is a ULID.
  */
 async function openReports(userId: string, db: Tx) {
@@ -113,7 +124,7 @@ async function openReports(userId: string, db: Tx) {
         const where = {
             owner: { _eq: userId },
             id: { _gte: prefix.padEnd(ID_LENGTH, '0'), _lte: prefix.padEnd(ID_LENGTH, 'Z') },
-            _or: [{ published: { _eq: true } }, { shipped_key: { _neq: '' } }],
+            ...OPEN,
         }
         const [all] = await db.aggregate('core/reports', {
             where,
@@ -153,13 +164,18 @@ async function handOver(context: Context) {
     const { user, self, db } = context
     const owned = await countOwned(user.id, db)
     // A shipped report is never removed: the next start would make it again, published
-    const open = await openReports(user.id, db)
-    const draftsKept = owned - open.length
-    if (open.length === 0) return { heir: null, moved: new Set<string>(), draftsKept }
+    const openCount = await countOwned(user.id, db, true)
+    const draftsKept = owned - openCount
+    if (openCount === 0) return { heir: null, moved: new Set<string>(), draftsKept }
     const heir = await heirOf(context)
     if (heir === null) throw reject('reports_need_owner', self ? OWN_ACCOUNT : OTHER_PERSON)
-    // One row in each batch: a batch holds its rows in memory, and `Tx` has no update by a filter. So very many reports
-    // pass the time limit. Only an owner or an admin publishes, and a delete with a new owner does not come here
+    // Refused here, before a write: the writes of more reports can pass the time limit, and that failure has no reason
+    if (openCount > MOST_MOVED) {
+        throw reject('too_many_reports', self ? OWN_TOO_MANY : OTHER_TOO_MANY)
+    }
+    const open = await openReports(user.id, db)
+    // One row in each batch: a batch holds its rows in memory, and `Tx` has no update by a filter. A delete with a new
+    // owner does not come here, so it has no bound
     for (const id of open) {
         await db.batch([{ update: 'core/reports', id, set: { owner: heir } }])
     }

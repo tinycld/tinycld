@@ -7,34 +7,8 @@ import { type SignedInClient, testClients } from '@tinycld/core/server/internal/
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-// A package has one `hooks.offboard`, so the test adds the call to the one of core, in the copy of the app. It fails
-// when core makes the call itself: then delete this, so that the function does not run two times in one delete
-function callInHookOfCore(directory: string) {
-    const file = join(directory, 'internal/offboard/index.ts')
-    const source = readFileSync(file, 'utf8')
-    const signature = 'hooks.offboard(async ({ user, to, db }) => {'
-    const result = 'return offboardRules({ user, to, db })'
-    if (
-        source.includes('offboardReports') ||
-        !source.includes(signature) ||
-        !source.includes(result)
-    ) {
-        throw new Error(`the hooks.offboard of ${file} has another form`)
-    }
-    writeFileSync(
-        file,
-        `import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'\n${source
-            .replace(signature, 'hooks.offboard(async ({ user, to, actor, self, db }) => {')
-            .replace(
-                result,
-                `const rules = await offboardRules({ user, to, db })
-    return { ...rules, ...(await offboardReports({ user, to, actor, self, db })) }`
-            )}`
-    )
-}
-
-// Makes rows that no client can make, reads each row, and calls the function for a delete that no request of the
-// harness can make
+// Each delete goes through the `hooks.offboard` of core. The probe makes rows that no client can make and reads each
+// row. It also calls the function for a delete that the harness cannot make: no actor and no seed, with a live leaver
 const PROBE = `
 import { rpc } from 'ferrobase:server'
 import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
@@ -64,7 +38,6 @@ beforeAll(() => {
     const entry = join(directory, 'index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(directory, 'probe.ts'), PROBE)
-    callInHookOfCore(directory)
 })
 
 afterAll(() => {
@@ -382,7 +355,6 @@ export default defineSeed(async ctx => {
 function seededApp(body: string) {
     const scratch = makeScratchApp({ 'seed.ts': seedOf(body) })
     addPage(scratch)
-    callInHookOfCore(join(scratch.dir, 'packages/core/server'))
     const data = join(scratch.dir, '..', 'data')
 
     function rowsOf(sql: string) {
@@ -630,6 +602,39 @@ describe('more rows than one query gives', () => {
             }))
         )
         expect(await org.remove(leaver, boss)).toMatchObject(counted(1_500, 0, 0))
+    })
+
+    // 5,000 is the bound of a delete with no new owner
+    test('more than 5,000 published reports are refused at once, and 5,000 go', async () => {
+        const leaver = await org.signIn('admin')
+        const ids = Array.from({ length: 5_001 }, () => newId())
+        await makeMany(
+            ids.map(id => ({
+                create: REPORTS,
+                record: { id, owner: leaver.id, title: 'r', spec: {}, published: true, updated: 1 },
+            }))
+        )
+        const refused = (message: string) => ({
+            status: 409,
+            body: {
+                error: {
+                    code: 'offboard_refused',
+                    detail: { reason: 'too_many_reports', message },
+                },
+            },
+        })
+        expect(await org.remove(leaver, boss)).toMatchObject(
+            refused(
+                'This user owns more than 5,000 published reports. Choose a person who takes them.'
+            )
+        )
+        expect(await org.remove(leaver)).toMatchObject(
+            refused(
+                'You own more than 5,000 published reports. Ask an owner to remove your account.'
+            )
+        )
+        await org.probe({ op: 'batch', writes: [{ delete: REPORTS, id: ids[0] }] })
+        expect(await org.remove(leaver, boss)).toMatchObject(counted(5_000, 0, 0))
     })
 })
 

@@ -3281,14 +3281,18 @@ import { hooks } from 'ferrobase:server'
 import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
 import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
 import { offboardAccount } from '@tinycld/core/server/internal/offboard/account'
+import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 
-hooks.offboard(async ({ user, to, db }) => {
+hooks.offboard(async ({ user, to, actor, self, db }) => {
+    // First: it can refuse the delete, so no other work is done for a delete that does not end
+    const reports = await offboardReports({ user, to, actor, self, db })
     await offboardNotifications({ user })
     await offboardAccount({ user, db })
-    return offboardRules({ user, to, db })
+    return { ...reports, ...(await offboardRules({ user, to, db })) }
 })
 ```
 
+- `offboardReports` gives the published and shipped reports to a new owner, and removes the direct shares of the leaver. Its tests are in `packages/core/server/internal/reports/offboard.test.ts`.
 - `offboardAccount` deletes the rows of `core/org_pkg_access` and clears `metadata` of the row in `users`.
 - **A new relation to `users` in core** also needs its place in a list of `packages/core/server/internal/offboard/offboard.test.ts`: what goes, what moves, or what stays. The test fails until it is there. The test looks in each column of each table for the id of the leaver, also in a text and in the private tables of Ferrobase, so a new pin can change the lists. It writes a row only for a relation to `users`: for another column that keeps the id of a user, make a row in the test.
 - The function takes only what it needs of the context, and gives counts. All the counts of core are in one object, so each name says its part: `orgRulesMoved`, not `moved`.
@@ -3311,6 +3315,7 @@ hooks.offboard(async ({ user, to, db }) => {
 - `options` is an object of at most 4,096 bytes, only for the hooks and the log.
 - Server code has `auth.admin.remove` and `auth.removeSelf`, in a route, a function or a listener with a signed-in user. `auth.admin.remove` asks for no proof there: your route must ask.
 - `ferrobase auth delete-user` needs a running server. `ctx.users.delete` of a seed runs the hooks with no new owner, and then removes the row.
+- With no new owner, a delete is refused when the leaver owns more than 5,000 published or shipped reports (`too_many_reports`): 10,000 took 2.3 s of the 5 s, and 20,000 failed. A delete with a new owner has no bound.
 - A seed that deletes a user deletes that user's report drafts first. A draft keeps its owner, so the user row cannot go. The seed then fails, and the user stays marked deleted.
 - The same failure comes when a person deletes a seeded user who has a draft, and the seed then runs again. The seed purges the deleted user before it makes the user again.
 - To repair it, delete each draft whose owner has `deleted` true. Then run the seed again.
