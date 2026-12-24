@@ -161,7 +161,7 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1d automation | `menu-pointer-focus`: the focus stays in the search while the options come | A way to hold the answer of a live query. The search itself, with the arrow keys and Enter, is in `tests/e2e/rules.spec.ts` |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1f search and sharing | `search-palette` | The search, and its fixture packages |
-| 1f search and sharing | The terms specs are done, but not one case: the search palette gives no result and no filter of a package whose terms nobody accepted, and `termsstub:` stays plain text (old text: `git show origin/main:tests/e2e/package-terms-blocked.spec.ts`) | The search. The fixture package `termsstub` is there |
+| 1f search and sharing | One case of `package-terms-blocked` is open. All other cases of the terms specs are done. The open case: the search palette gives no result and no filter of a package whose terms nobody accepted, and `termsstub:` stays plain text (old text: `git show origin/main:tests/e2e/package-terms-blocked.spec.ts`) | The search. The fixture package `termsstub` is there |
 | 1g settings and help | `admin`, `admin-role-access` (the other cases) | The screens of the lane |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 
