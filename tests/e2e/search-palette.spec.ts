@@ -323,20 +323,20 @@ async function holdAnswers(page: Page, name: string) {
     }
 }
 
-test.describe('Enter before the rows of the new text', () => {
-    /** Shows the rows of `roadmap`, and types a text whose rows do not come yet. */
-    async function typeNextText(page: Page) {
-        const answers = await holdAnswers(page, ALPHA)
-        await startInAlpha(page)
-        await openSearch(page)
-        await page.keyboard.type('roadmap')
-        await expect(rows(page)).toHaveCount(2)
-        answers.start()
-        await page.keyboard.press('ControlOrMeta+a')
-        await page.keyboard.type('onboarding')
-        return answers
-    }
+/** Shows the rows of `roadmap`, and types a text whose rows do not come yet. */
+async function typeNextText(page: Page) {
+    const answers = await holdAnswers(page, ALPHA)
+    await startInAlpha(page)
+    await openSearch(page)
+    await page.keyboard.type('roadmap')
+    await expect(rows(page)).toHaveCount(2)
+    answers.start()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('onboarding')
+    return answers
+}
 
+test.describe('Enter before the rows of the new text', () => {
     test('opens the first row of the new text', async ({ page }) => {
         const answers = await typeNextText(page)
         await page.keyboard.press('Enter')
@@ -378,6 +378,104 @@ test.describe('Enter before the rows of the new text', () => {
         await row(page, 'Alpha planning subtitle').click()
         await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-3')
     })
+})
+
+test.describe('Enter on a row that the user selected after the change of the text', () => {
+    test('opens a row that an arrow selected', async ({ page }) => {
+        await typeNextText(page)
+        await page.keyboard.press('ArrowDown')
+        const second = row(page, 'Alpha roadmap subtitle')
+        await expect(second).toHaveAttribute('aria-selected', 'true')
+        await page.keyboard.press('Enter')
+        // The answer is still held
+        await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-2')
+    })
+
+    test('opens a row that the pointer moved to', async ({ page }) => {
+        await typeNextText(page)
+        const second = row(page, 'Alpha roadmap subtitle')
+        await second.hover()
+        await expect(second).toHaveAttribute('aria-selected', 'true')
+        await page.keyboard.press('Enter')
+        await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-2')
+    })
+
+    test('waits when a pointer rests on a row', async ({ page }) => {
+        const answers = await holdAnswers(page, ALPHA)
+        await startInAlpha(page)
+        await openSearch(page)
+        await page.keyboard.type('roadmap')
+        await row(page, 'Alpha roadmap subtitle').hover()
+        answers.start()
+        await page.keyboard.press('ControlOrMeta+a')
+        await page.keyboard.type('onboarding')
+        await answers.arrived()
+        await page.keyboard.press('Enter')
+        await expect(rows(page)).toHaveCount(2)
+        answers.release()
+        await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-1')
+    })
+
+    test('a pointer that moves after a held Enter opens nothing by itself', async ({ page }) => {
+        const answers = await typeNextText(page)
+        await page.keyboard.press('Enter')
+        await answers.arrived()
+        const second = row(page, 'Alpha roadmap subtitle')
+        await second.hover()
+        await expect(second).toHaveAttribute('aria-selected', 'true')
+        await expect(palette(page)).toBeVisible()
+        answers.release()
+        await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-1')
+    })
+})
+
+test('a new text does not send the last search again', async ({ page }) => {
+    const sent: string[][] = []
+    page.on('websocket', socket =>
+        socket.on('framesent', ({ payload }) => {
+            const { t, name, args } = JSON.parse(String(payload))
+            if (t === 'call' && name === `${ALPHA}.search`) sent.push(args.include)
+        })
+    )
+    await startInAlpha(page)
+    await openSearch(page)
+    await page.keyboard.type('roadmap')
+    await expect(rows(page)).toHaveCount(2)
+    await page.keyboard.press('ControlOrMeta+a')
+    // Slower than one frame, so the page renders each letter
+    await page.keyboard.type('onboarding', { delay: 20 })
+    await expect(row(page, 'Alpha onboarding subtitle')).toBeVisible()
+    expect(sent).toEqual([['roadmap'], ['onboarding']])
+})
+
+const liveNote = (page: Page, text: string) =>
+    palette(page).locator('[aria-live="polite"]').getByText(text)
+
+test('a screen reader gets a note only when each package answered', async ({ page }) => {
+    const answers = await holdAnswers(page, BETA)
+    await startInAlpha(page)
+    await openSearchOfAll(page)
+    answers.start()
+    await page.keyboard.type('minutes')
+    // Alpha answered
+    await expect(rows(page)).toHaveCount(20)
+    await answers.arrived()
+    await expect(liveNote(page, 'has more results')).toHaveCount(0)
+    answers.release()
+    await expect(liveNote(page, 'has more results')).toBeVisible()
+})
+
+test('a screen reader does not get the failure of the last text again', async ({ page }) => {
+    const answers = await holdAnswers(page, ALPHA)
+    await startInAlpha(page)
+    await openSearch(page)
+    await page.keyboard.type('fail-alpha')
+    await expect(liveNote(page, 'Could not search')).toBeVisible()
+    answers.start()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('onboarding')
+    await answers.arrived()
+    await expect(liveNote(page, 'Could not search')).toHaveCount(0)
 })
 
 test('a screen reader gets the number of the results once for a search', async ({ page }) => {
@@ -463,10 +561,10 @@ test.describe('when a file does not load', () => {
         await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-1')
     })
 
-    // A load of the page brings the same file again, so this error gets the other button
+    // The browser keeps a file that threw, so only a load of the page can help
     for (const texts of [CONTENT, ACTIONS]) {
-        test(`an error in the file with "${texts[0]}" gives another try`, async ({ page }) => {
-            await breakChunk(page, { texts, how: 'a file that throws' })
+        test(`an error in the file with "${texts[0]}" loads the page again`, async ({ page }) => {
+            const chunk = await breakChunk(page, { texts, how: 'a file that throws' })
             await startInAlpha(page)
             await openSearch(page)
             if (texts === ACTIONS) {
@@ -474,8 +572,14 @@ test.describe('when a file does not load', () => {
                 await expect(rows(page)).toHaveCount(1)
                 await page.keyboard.press('Enter')
             }
-            await expect(button(page, 'Try again')).toBeVisible()
-            await expect(button(page, 'Reload')).toHaveCount(0)
+            await expect(button(page, 'Reload')).toBeVisible()
+            chunk.heal()
+            await reload(page)
+            await openSearch(page)
+            await page.keyboard.type('Onboarding checklist')
+            await expect(rows(page)).toHaveCount(1)
+            await page.keyboard.press('Enter')
+            await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-1')
         })
     }
 })

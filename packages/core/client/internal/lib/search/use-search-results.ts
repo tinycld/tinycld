@@ -79,6 +79,8 @@ export function useSearchResults(text: string, packages: readonly SearchPackage[
         enabled: canAsk,
         // Rows are of one moment: the next opening asks again
         gcTime: 0,
+        // A new text is too short for one letter, and the query of the last text then stops and starts: it must not ask again
+        staleTime: Number.POSITIVE_INFINITY,
         retry: false,
         refetchOnWindowFocus: false,
         // With no network, each package fails after its time, and the notes say it

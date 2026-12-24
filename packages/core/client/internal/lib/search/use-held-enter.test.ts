@@ -5,8 +5,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 afterEach(cleanup)
 
-const SEARCHING = { typedId: 'budget', canOpen: false, isSearching: true }
-const FOUND = { typedId: 'budget', canOpen: true, isSearching: false }
+const SEARCHING = { typedId: 'budget', canOpen: false, isChosen: false, isSearching: true }
+const FOUND = { typedId: 'budget', canOpen: true, isChosen: false, isSearching: false }
 
 function start(state: typeof SEARCHING) {
     const open = vi.fn()
@@ -22,6 +22,21 @@ function start(state: typeof SEARCHING) {
 it('opens at once when the rows are of the typed text', () => {
     const { open, enter } = start(FOUND)
     enter()
+    expect(open).toHaveBeenCalledOnce()
+})
+
+it('opens at once a row that the user selected, also one of the last text', () => {
+    const { open, enter } = start({ ...SEARCHING, isChosen: true })
+    enter()
+    expect(open).toHaveBeenCalledOnce()
+})
+
+it('opens no row that the user only selects after Enter', () => {
+    const { open, enter, next } = start(SEARCHING)
+    enter()
+    next({ ...SEARCHING, isChosen: true })
+    expect(open).not.toHaveBeenCalled()
+    next({ ...FOUND, isChosen: true })
     expect(open).toHaveBeenCalledOnce()
 })
 

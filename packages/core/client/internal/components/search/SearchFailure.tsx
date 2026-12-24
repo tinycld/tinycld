@@ -1,4 +1,4 @@
-import type { Recovery } from '@tinycld/core/client/internal/lib/load-recovery'
+import type { Recovery } from '@tinycld/core/client/internal/lib/search/load-recovery'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'

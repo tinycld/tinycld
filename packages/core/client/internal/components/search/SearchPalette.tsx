@@ -5,7 +5,7 @@ import {
     type Failure,
     SearchFailure,
 } from '@tinycld/core/client/internal/components/search/SearchFailure'
-import { recoveryOf } from '@tinycld/core/client/internal/lib/load-recovery'
+import { recoveryOf } from '@tinycld/core/client/internal/lib/search/load-recovery'
 import { LOAD_RETRY } from '@tinycld/core/client/internal/lib/search/load-retry'
 import { useOpenSearchPackages } from '@tinycld/core/client/internal/lib/search/use-open-search'
 import { useSearchShortcut } from '@tinycld/core/client/internal/lib/search/use-search-shortcut'
@@ -70,7 +70,7 @@ function Content(props: { packages: SearchPackage[]; isFull: boolean }) {
     if (data !== undefined) return <data.PaletteContent {...props} />
     const failure = error && {
         text: 'The search did not load.',
-        recovery: recoveryOf(error, () => void refetch()),
+        recovery: recoveryOf(() => void refetch()),
     }
     return <EarlyContent packages={props.packages} failure={failure} />
 }

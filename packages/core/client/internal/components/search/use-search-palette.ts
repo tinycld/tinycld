@@ -2,7 +2,7 @@ import type { SlotEntry } from 'ferrobase:packages'
 import { useQueries } from '@tanstack/react-query'
 import type { Failure } from '@tinycld/core/client/internal/components/search/SearchFailure'
 import { isComposingKey } from '@tinycld/core/client/internal/lib/is-composing-key'
-import { recoveryOf } from '@tinycld/core/client/internal/lib/load-recovery'
+import { recoveryOf } from '@tinycld/core/client/internal/lib/search/load-recovery'
 import { LOAD_RETRY } from '@tinycld/core/client/internal/lib/search/load-retry'
 import {
     type LoadedSearch,
@@ -12,7 +12,10 @@ import {
 import { listText, resultNotes } from '@tinycld/core/client/internal/lib/search/search-texts'
 import { useHeldEnter } from '@tinycld/core/client/internal/lib/search/use-held-enter'
 import { useSearchResults } from '@tinycld/core/client/internal/lib/search/use-search-results'
-import { useSelectedRow } from '@tinycld/core/client/internal/lib/search/use-selected-row'
+import {
+    isSameRow,
+    useSelectedRow,
+} from '@tinycld/core/client/internal/lib/search/use-selected-row'
 import {
     type RowKey,
     useSearchPaletteStore,
@@ -137,11 +140,12 @@ export function useSearchPalette(installed: SearchPackage[]) {
             : {
                   text: 'Could not open this result.',
                   // The queue still has the row, so it opens after a load that works
-                  recovery: recoveryOf(waitedLoad.error, () => void waitedLoad.refetch()),
+                  recovery: recoveryOf(() => void waitedLoad.refetch()),
               }
     const { enter, forget } = useHeldEnter({
         typedId,
         canOpen: selected !== undefined && searchId === typedId,
+        isChosen: selected !== undefined && isSameRow(selected, chosen),
         isSearching,
         open: () => {
             if (selected) pick(selected)
@@ -188,8 +192,9 @@ export function useSearchPalette(installed: SearchPackage[]) {
     }
 
     const emptyText = listText({ problem, isSearching, result })
-    const notes = resultNotes(result, labelOf)
-    // Not for each package that answers: only when the search has its end
+    // A screen reader speaks these two. So not for each package that answers, and not again for the last text: only when
+    // the search has its end.
+    const notes = isSearching ? [] : resultNotes(result, labelOf)
     const countText = isSearching || rows.length === 0 ? '' : countTextOf(rows.length)
     const spoken = [openFailure?.text, emptyText, countText, ...notes].filter(Boolean).join(' ')
     useNativeAnnouncement(isSearching ? '' : spoken)

@@ -11,7 +11,8 @@ interface SelectedRowOptions {
     searchId: string
 }
 
-const isSame = (a: RowKey | null, b: RowKey | null) => a?.package === b?.package && a?.id === b?.id
+export const isSameRow = (a: RowKey | null, b: RowKey | null) =>
+    a?.package === b?.package && a?.id === b?.id
 
 /**
  * The row that Enter opens: the one of the user, else the first one. A slower package can put its rows above the first
@@ -22,11 +23,11 @@ export function useSelectedRow({ rows, chosen, searchId }: SelectedRowOptions) {
         searchId,
         row: null,
     })
-    const find = (key: RowKey | null) => key && rows.find(row => isSame(row, key))
+    const find = (key: RowKey | null) => key && rows.find(row => isSameRow(row, key))
     const kept = held.searchId === searchId ? find(held.row) : null
     const first = kept ?? rows[0]
     // During the render, so that no paint shows the wrong row
-    if (held.searchId !== searchId || !isSame(held.row, first ?? null)) {
+    if (held.searchId !== searchId || !isSameRow(held.row, first ?? null)) {
         setHeld({ searchId, row: first ? { package: first.package, id: first.id } : null })
     }
     return find(chosen) ?? first
