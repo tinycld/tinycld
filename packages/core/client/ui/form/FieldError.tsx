@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { AccessibilityInfo, Platform, Text } from 'react-native'
+import { Text } from 'react-native'
+import { ALERT_LIVE_REGION, useIosAnnouncement } from './announced-text'
 
 interface FieldErrorProps {
     message: string | undefined
@@ -8,19 +8,6 @@ interface FieldErrorProps {
     testID?: string
     /** `mt-1` where the parent has no gap. */
     className?: string
-}
-
-// A browser speaks an element with the role `alert` by itself. With a live region too, some screen readers speak it
-// twice. Android does nothing for the role, and needs the live region.
-const LIVE_REGION = Platform.OS === 'android' ? 'polite' : undefined
-
-/** iOS has no live regions, so the app gives each new text to VoiceOver itself. */
-function useIosAnnouncement(message: string | undefined) {
-    useEffect(() => {
-        if (Platform.OS !== 'ios' || !message) return
-        // A save can show many errors at the same time: in the queue, one does not stop the other
-        AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true })
-    }, [message])
 }
 
 /**
@@ -34,7 +21,7 @@ export function FieldError({ message, id, testID, className = '' }: FieldErrorPr
         <Text
             nativeID={id}
             accessibilityRole="alert"
-            accessibilityLiveRegion={LIVE_REGION}
+            accessibilityLiveRegion={ALERT_LIVE_REGION}
             className={`text-xs text-danger ${className}`}
             testID={testID}
         >

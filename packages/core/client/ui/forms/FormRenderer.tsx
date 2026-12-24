@@ -7,7 +7,8 @@ import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-ta
 import { describedBy } from '@tinycld/core/client/lib/a11y-state'
 import type { CollabDoc, FieldMode, FormHostUi } from '@tinycld/core/client/lib/forms/host-ui'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { FormErrorSummary, useFormErrors } from '@tinycld/core/client/ui/form'
+import { FieldNote, FormErrorSummary, useFormErrors } from '@tinycld/core/client/ui/form'
+import { NoteInCell } from '@tinycld/core/client/ui/form/use-input-note'
 import type { FormDefinition, FormField, FormPage } from '@tinycld/core/shared/lib/forms/definition'
 import type { EvalContext, FormState, FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import type { HostSchemas } from '@tinycld/core/shared/lib/forms/values'
@@ -43,7 +44,6 @@ import {
     rendersOwnLabel,
 } from './FieldInput'
 import { FormLayout } from './FormLayout'
-import { FieldNote } from './LiveNote'
 import { ownErrorOf } from './own-error'
 import { type SubmitSummaryKind, submitSummary } from './submit-summary'
 import { useContainerWidth } from './use-container-width'
@@ -203,10 +203,11 @@ function Cell(props: CellProps) {
     const note = (
         <FieldNote
             control={form.control}
-            fieldKey={field.key}
+            name={field.key}
             kind={drawnKind(host, field, ui)}
             options={fieldState?.options ?? (field.kind === 'select' ? field.options : undefined)}
             id={noteId}
+            testID={`form-field-${field.key}-note`}
         />
     )
     return (
@@ -233,23 +234,25 @@ function Cell(props: CellProps) {
             registerMeasure={onCellMeasure && (measure => onCellMeasure(field.key, measure))}
             onPress={mode === 'design' ? () => design?.onSelect?.(field.key) : undefined}
         >
-            <FieldInput
-                host={host}
-                ui={ui}
-                field={field}
-                control={form.control}
-                getValues={form.getValues}
-                mode={mode}
-                recordId={recordId}
-                options={fieldState?.options}
-                collab={collab}
-                onSubmitEditing={props.onSubmitEditing}
-                containerWidth={containerWidth}
-                computed={props.computed}
-                pendingFiles={props.pendingFiles}
-                isInvalid={Boolean(error)}
-                errorId={describedBy(isBare || !error ? undefined : errorId, shownNoteId)}
-            />
+            <NoteInCell value={true}>
+                <FieldInput
+                    host={host}
+                    ui={ui}
+                    field={field}
+                    control={form.control}
+                    getValues={form.getValues}
+                    mode={mode}
+                    recordId={recordId}
+                    options={fieldState?.options}
+                    collab={collab}
+                    onSubmitEditing={props.onSubmitEditing}
+                    containerWidth={containerWidth}
+                    computed={props.computed}
+                    pendingFiles={props.pendingFiles}
+                    isInvalid={Boolean(error)}
+                    errorId={describedBy(isBare || !error ? undefined : errorId, shownNoteId)}
+                />
+            </NoteInCell>
         </FieldCell>
     )
 }

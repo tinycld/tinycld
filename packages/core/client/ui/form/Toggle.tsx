@@ -4,7 +4,9 @@ import { useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Text, View, type ViewProps } from 'react-native'
 import { FieldError } from './FieldError'
+import { LiveNoteText } from './LiveNote'
 import { useController } from './use-form'
+import { useInputNote } from './use-input-note'
 
 export type ToggleProps<T extends FieldValues = Record<string, unknown>> = {
     name: Path<T>
@@ -52,6 +54,14 @@ export function Toggle<T extends FieldValues = Record<string, unknown>>({
         fieldState: { error },
     } = useController({ name, control })
 
+    const { note, noteId: shownNoteId } = useInputNote({
+        name,
+        control,
+        value: field.value,
+        kind: 'toggle',
+        hideError,
+        noteId,
+    })
     const ownErrorId = useId()
     const hasError = !!error
 
@@ -76,7 +86,7 @@ export function Toggle<T extends FieldValues = Record<string, unknown>>({
                     isInvalid={hasError}
                     {...invalidA11y(
                         hasError,
-                        describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
+                        describedBy(hasError && !hideError ? ownErrorId : errorId, shownNoteId)
                     )}
                     testID={testID ?? name}
                 />
@@ -84,6 +94,7 @@ export function Toggle<T extends FieldValues = Record<string, unknown>>({
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
+            <LiveNoteText {...note} testID={`${testID ?? name}-note`} className="" />
             <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )
