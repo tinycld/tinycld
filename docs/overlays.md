@@ -208,14 +208,18 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
 - **The wrong order of the focus events on Android.** When a Dialog opens, its
   hidden input takes the focus first and its field with `autoFocus` second. In some
   openings JavaScript gets the events of the field before the ones of the hidden
-  input. `TextInput.State` then says that no input has the focus. The keyboard does
-  not open after a menu, and the field keeps the focus when the Dialog closes. The
-  logs of a device show this. The reason comes from the source of React Native only:
-  the events of a new view wait until it is mounted, and new views send them in an
-  order that depends on their numbers. So at the blur of a hidden input, the kit
-  gives the state back to the field whose own blur did not come
-  (`overlay/keyboard-after-window.ts`). Known limit: when two fields of the user
-  with `autoFocus` open at the same time, the state can stay wrong.
+  input. `TextInput.State` then says that no input has the focus, and the keyboard
+  does not open after a menu. The logs of a device show this. After each such
+  opening, a field of the page had the focus at the next start: probably the kit did
+  not blur the field of the Dialog when it closed. The events of a new view wait
+  until it is mounted, for each view on its own (read in the source of React Native).
+  Why the field sometimes comes first is not known. So at the blur of a hidden
+  input, the kit gives the state back to the field whose own blur did not come
+  (`overlay/keyboard-after-window.ts`). Known limits:
+  - When two fields of the user with `autoFocus` open at the same time, the state can
+    stay wrong.
+  - The kit also asks for the keyboard when it gives the state back. So a Dialog that
+    closes at once after it opens can show the keyboard for a moment.
 - **A removed layer on Android.** React Native sends a blur at the end of the JS
   task, and the removal of a view in the same task can come before it, also from a
   microtask or an effect. So the content of each layer that goes away stays until a

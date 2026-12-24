@@ -55,11 +55,11 @@ export function keyboardAfterWindow() {
             askForNewField()
         },
         // The events of a new layer can come in the wrong order: its field takes the focus from the hidden input, and the
-        // events of the field come first. After the blur of the hidden input, React Native then knows no focused input. A
-        // menu gives no keyboard, and the layer does not take the focus from its field when it closes.
+        // events of the field come first. After the blur of the hidden input, React Native then knows no focused input, and
+        // the keyboard stays closed after a menu. The logs of a device show this.
         //
-        // The field has the focus as long as its own blur did not come. Seen in the logs of a device. The reason is only
-        // read in the source of React Native: the events of new views wait, and leave in the order of a hash map.
+        // The events of a new view wait until it is mounted, for each view on its own. Why the field sometimes comes first
+        // is not known. The field has the focus as long as its own blur did not come.
         onBlur: ({ target }: { target?: object | number }) => {
             if (target === userField) userField = undefined
             const isOfHiddenInput = typeof target === 'object' && !isUserField(target)
