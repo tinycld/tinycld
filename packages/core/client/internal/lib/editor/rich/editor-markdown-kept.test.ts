@@ -362,6 +362,16 @@ describe('a text that the parser changed or lost', () => {
         expectRoundTrip(doc(LISTS.bullet(paragraph(text('a\u00A0')), b)))
     })
 
+    // A second save changed these
+    it.each([
+        '> - &nbsp;\n    **b** _i_',
+        '##\n&nbsp;\n  <div>d</div>\n===',
+        '> - <div>d</div>\n    * b\n    &nbsp;',
+    ])('is the same after the second save: %j', markdown => {
+        const saved = getEditorMarkdown(makeEditor(markdown))
+        expect(getEditorMarkdown(makeEditor(saved))).toBe(saved)
+    })
+
     it('keeps the brackets in a link and in the image of a link', () => {
         expectRoundTrip(doc(paragraph(link('[a](/b)', '/x'))))
         const marks = link('x', '/x').marks
