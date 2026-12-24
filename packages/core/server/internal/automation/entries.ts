@@ -46,8 +46,10 @@ function checkLoading(what: string) {
     if (isLoaded) throw new Error(`${what}: give the parts while the server code loads`)
 }
 
-// The sign-in system makes a user with no `before` and no `beforeCommit` hook. An event can be lost when the server
-// stops between the commit and the `after` hook, so each other collection has the sure one.
+// The sign-in system makes a user with no `before` and no `beforeCommit` hook, so an event on `users` comes from an
+// `after` hook, and can be lost: when the server stops between the commit and the hook, when the hook reaches its time
+// limit, or when Ferrobase gives up the shared thread that runs it, which a burst of new users can cause (G105). The
+// rule then does not run, and the history has no row. Each other collection has the sure hook.
 export const COLLECTION_OF_SIGN_IN = 'users'
 
 /** A trigger of a changed record, with the entry that defines it. */
