@@ -32,7 +32,10 @@ export function useHtmlSurface({ html, css }: HtmlSurfaceProps, lang?: string) {
     const [blockedPage, setBlockedPage] = useState<string | null>(null)
     const lastOpened = useRef(Number.NEGATIVE_INFINITY)
 
-    /** For the data of a message from the frame of this surface, and from no other one. */
+    /**
+     * For the data of a message from the frame of this surface, and from no other one. True when the document told its
+     * height: its script runs, and its messages come to the app.
+     */
     const onMessage = (data: unknown) => {
         const message = readSurfaceMessage(data, key)
         if (message?.type === 'height') {
@@ -46,10 +49,12 @@ export function useHtmlSurface({ html, css }: HtmlSurfaceProps, lang?: string) {
         if (message?.type === 'images-blocked') setBlockedPage(page)
         if (message?.type === 'link') {
             const now = performance.now()
-            if (now - lastOpened.current < LINK_PAUSE_MS) return
-            lastOpened.current = now
-            openOutside(message.href)
+            if (now - lastOpened.current >= LINK_PAUSE_MS) {
+                lastOpened.current = now
+                openOutside(message.href)
+            }
         }
+        return message?.type === 'height'
     }
     return {
         page,

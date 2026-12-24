@@ -1,6 +1,6 @@
 // The search of the app, over two fixture packages. The text of a search has its unit tests in `parse-query.test.ts`, and
 // the order of the rows in `merge-rows.test.ts`. `core-alone/search.spec.ts` has the app with no package.
-import type { Page, WebSocket } from '@playwright/test'
+import type { Locator, Page, WebSocket } from '@playwright/test'
 import { readFirstFrame, watchFirstFrame } from './first-frame-helpers'
 import { endSessionsOf } from './harness/accounts'
 import { expect, test } from './harness/test'
@@ -685,6 +685,72 @@ test.describe('on a phone', () => {
         await row(page, 'Alpha onboarding subtitle').tap()
         await expect(palette(page)).toHaveCount(0)
         await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-1')
+    })
+
+    test('a note that comes at the end moves no row, and is read after the rows', async ({
+        page,
+    }) => {
+        const answers = await holdAnswers(page, BETA)
+        await login(page)
+        await navigateToPackage(page, ALPHA)
+        await openUserMenu(page)
+        await page.getByTestId('nav-search').tap()
+        await palette(page).getByRole('button', { name: 'Remove Search Alpha' }).tap()
+        answers.start()
+        await page.keyboard.type('minutes')
+        await expect(rows(page)).toHaveCount(20)
+        await answers.arrived()
+        const topOf = async () => (await rows(page).first().boundingBox())?.y
+        const before = await topOf()
+
+        answers.release()
+        const note = liveNote(page, 'has more results')
+        await expect(note).toBeInViewport()
+        expect(await topOf()).toBe(before)
+        const list = palette(page).getByRole('listbox', { name: 'Results' })
+        const isAfter = await note.evaluate(
+            (element, before) =>
+                before !== null &&
+                (before.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+            await list.elementHandle()
+        )
+        expect(isAfter).toBe(true)
+    })
+
+    // A test browser has no soft keyboard, so the window gets the height that a keyboard leaves
+    test('above a keyboard, the list scrolls, and its note stays below it', async ({ page }) => {
+        await login(page)
+        await navigateToPackage(page, ALPHA)
+        await openUserMenu(page)
+        await page.getByTestId('nav-search').tap()
+        await expect(field(page)).toBeFocused()
+        const height = 500
+        await page.setViewportSize({ width: PHONE.width, height })
+        await page.keyboard.type('minutes')
+        await expect(rows(page)).toHaveCount(20)
+
+        const list = palette(page).getByRole('listbox', { name: 'Results' })
+        const note = liveNote(page, 'has more results')
+        const edgesOf = (element: Locator) =>
+            element.evaluate(node => {
+                const { top, bottom } = node.getBoundingClientRect()
+                return { top, bottom }
+            })
+        await expect(note).toBeInViewport({ ratio: 1 })
+        expect((await edgesOf(note)).bottom).toBeCloseTo(height, 0)
+        // Only the line of the note is between the two
+        const gap = (await edgesOf(note)).top - (await edgesOf(list)).bottom
+        expect(gap).toBeGreaterThanOrEqual(0)
+        expect(gap).toBeLessThanOrEqual(2)
+
+        const last = rows(page).last()
+        await expect(last).not.toBeInViewport()
+        await last.scrollIntoViewIfNeeded()
+        await expect(last).toBeInViewport({ ratio: 0.9 })
+        await expect(note).toBeInViewport({ ratio: 1 })
+        await last.tap()
+        await expect(palette(page)).toHaveCount(0)
+        await expect(page.getByTestId(`${ALPHA}-detail`)).toBeVisible()
     })
 
     test('the close button closes it', async ({ page }) => {

@@ -1,5 +1,4 @@
 import { SlotEntryBoundary } from '@tinycld/core/client/components/SlotEntries'
-import { ScrollAboveKeyboard } from '@tinycld/core/client/internal/components/ScrollAboveKeyboard'
 import { SearchBar } from '@tinycld/core/client/internal/components/search/SearchBar'
 import { SearchFailure } from '@tinycld/core/client/internal/components/search/SearchFailure'
 import {
@@ -11,14 +10,13 @@ import { getIcon } from '@tinycld/core/client/internal/components/workspace/pack
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
-import { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import type {
     SearchPackage,
     SearchSection,
 } from '@tinycld/core/shared/internal/lib/search/build-sections'
 import type { SearchRow } from '@tinycld/core/shared/lib/search/types'
 import { X } from 'lucide-react-native'
-import { type ComponentProps, useLayoutEffect, useState } from 'react'
+import { type ComponentProps, type ReactNode, useLayoutEffect, useState } from 'react'
 import { Platform, Pressable, ScrollView, Text, type TextInputProps, View } from 'react-native'
 
 type Palette = ReturnType<typeof useSearchPalette>
@@ -42,10 +40,7 @@ export function PaletteContent({ packages, isFull }: PaletteContentProps) {
             <Field palette={palette} />
             <CountAnnouncement text={palette.countText} />
             <SearchFailure failure={palette.openFailure} />
-            {/* On a phone, the keyboard covers what is below the list */}
-            <Notes isVisible={isFull} notes={palette.notes} border="border-b" />
             <Results palette={palette} isFull={isFull} />
-            <Notes isVisible={!isFull} notes={palette.notes} border="border-t" />
             <KeyHints hints={palette.keyHints} />
         </>
     )
@@ -135,29 +130,40 @@ function Results({ palette, isFull }: { palette: Palette; isFull: boolean }) {
     const sections = palette.sections.map((section, index) => (
         <Section key={section.title ?? index} section={section} palette={palette} />
     ))
-    const List = isFull ? FullList : PaletteList
     return (
         <>
             {/* Also with no text: a screen reader can miss a live region that comes with its text in it */}
             <View aria-live={LIVE} className="px-4">
                 <EmptyText text={palette.emptyText} />
             </View>
-            <List {...LIST_ROLE} id={palette.listId} aria-label="Results">
+            <List
+                {...LIST_ROLE}
+                isFull={isFull}
+                id={palette.listId}
+                aria-label="Results"
+                footer={<Notes notes={palette.notes} />}
+            >
                 {sections}
             </List>
         </>
     )
 }
 
-type ListProps = ComponentProps<typeof ScrollView>
+interface ListProps extends ComponentProps<typeof ScrollView> {
+    isFull: boolean
+    /** Below the rows, so that it moves none of them when it comes. It does not scroll. */
+    footer: ReactNode
+}
 
-const PaletteList = (props: ListProps) => (
-    <ScrollView keyboardShouldPersistTaps="handled" className="shrink grow-0" {...props} />
-)
-
-function FullList(props: ListProps) {
-    const keyboard = useKeyboardCover(true)
-    return <ScrollAboveKeyboard keyboard={keyboard} {...props} />
+/** No room for the keyboard here: the dialog ends above it, also the full-screen one. */
+function List({ isFull, footer, ...props }: ListProps) {
+    const size = isFull ? 'flex-1' : 'shrink grow-0'
+    return (
+        <>
+            <ScrollView keyboardShouldPersistTaps="handled" className={size} {...props} />
+            {footer}
+        </>
+    )
 }
 
 function EmptyText({ text }: { text: string }) {
@@ -246,22 +252,15 @@ function Detail({ text, className }: { text: string | undefined; className: stri
     )
 }
 
-interface NotesProps {
-    isVisible: boolean
-    notes: string[]
-    /** The edge that touches the list. */
-    border: 'border-t' | 'border-b'
-}
-
-function Notes({ isVisible, notes, border }: NotesProps) {
-    if (!isVisible) return null
+/** The view is there with no note too: a screen reader can miss a live region that comes with its text in it. */
+function Notes({ notes }: { notes: string[] }) {
     const lines = notes.map(note => (
         <Text key={note} className="px-4 py-2 text-xs text-muted-foreground">
             {note}
         </Text>
     ))
     return (
-        <View aria-live={LIVE} className={notes.length > 0 ? `${border} border-border` : ''}>
+        <View aria-live={LIVE} className={notes.length > 0 ? 'border-t border-border' : ''}>
             {lines}
         </View>
     )
