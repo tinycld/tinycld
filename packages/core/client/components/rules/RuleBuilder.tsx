@@ -1,4 +1,3 @@
-import { usePackage } from '@ferrobase/client/react'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import {
     type CloseGuard,
@@ -11,10 +10,9 @@ import type {
     RuleScope,
 } from '@tinycld/core/client/internal/lib/automation/draft'
 import { useAutomationCatalog } from '@tinycld/core/client/internal/lib/automation/use-automation-catalog'
-import { useRecord } from '@tinycld/core/client/lib/use-record'
+import { useRule } from '@tinycld/core/client/internal/lib/automation/use-rule'
 import { useUrl } from '@tinycld/core/client/lib/use-url'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
-import schema from '@tinycld/core/schema'
 import { type ReactNode, type RefObject, useRef, useState } from 'react'
 import { Text } from 'react-native'
 
@@ -74,14 +72,18 @@ interface BuilderContentProps extends Omit<RuleBuilderProps, 'isOpen'> {
 }
 
 function BuilderContent({ ruleId, onClose, ...props }: BuilderContentProps) {
-    const rules = usePackage('core').collection(schema.rules)
-    const { record, isLoading } = useRecord(rules, ruleId)
-    const { catalog, isError, retry } = useAutomationCatalog()
+    const { rule: record, isLoading, ...stored } = useRule(ruleId)
+    const { catalog, ...known } = useAutomationCatalog()
     // The form keeps the rule that it opened: another device can delete it, and the typed text must not go away with it
     const [opened, setOpened] = useState<Rule>()
     if (opened === undefined && record !== undefined) setOpened(record)
 
-    if (isError) {
+    // A form that is open keeps its text, also when the live query of its rule stops
+    if (known.isError || (stored.isError && opened === undefined)) {
+        const retry = () => {
+            if (known.isError) known.retry()
+            if (stored.isError) stored.retry()
+        }
         return (
             <BuilderMessage onClose={onClose}>
                 <LoadFailure testID="rule-builder-failure" what="page" isVisible onRetry={retry} />

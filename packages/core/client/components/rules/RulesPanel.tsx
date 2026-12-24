@@ -28,7 +28,7 @@ import type { CatalogResponse } from '@tinycld/core/shared/internal/lib/automati
 import { parseRefSafe } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import { Plus } from 'lucide-react-native'
 import { type Ref, useMemo, useRef } from 'react'
-import { View, type ViewInstance } from 'react-native'
+import { Text, View, type ViewInstance } from 'react-native'
 
 export interface RulesPanelProps {
     scope: RuleScope
@@ -188,7 +188,7 @@ function noteRunStarted(name: string): void {
 
 function RuleRows(props: RuleListProps & { catalog: CatalogResponse }) {
     const { rules, catalog, canEdit, onOpen, menuButton, openedId } = props
-    const { lastRuns } = useLastRuns()
+    const { lastRuns, isError: hasNoLastRuns } = useLastRuns()
     const { reorder, setEnabled, runNow } = useRuleMutations()
     const rowOf = (rule: Rule) => (
         <RuleRow
@@ -207,16 +207,29 @@ function RuleRows(props: RuleListProps & { catalog: CatalogResponse }) {
         return <View>{rows}</View>
     }
     return (
-        <SortableList
-            data={rules.shown}
-            keyExtractor={idOf}
-            labelOf={nameOf}
-            // The rules of other packages keep their places
-            onReorder={moved =>
-                reorder.mutateAsync(mergeReorderedSubset(rules.all.map(idOf), moved.map(idOf)))
-            }
-            renderItem={({ item }) => rowOf(item)}
-        />
+        <View>
+            <LastRunsFailure isVisible={hasNoLastRuns} />
+            <SortableList
+                data={rules.shown}
+                keyExtractor={idOf}
+                labelOf={nameOf}
+                // The rules of other packages keep their places
+                onReorder={moved =>
+                    reorder.mutateAsync(mergeReorderedSubset(rules.all.map(idOf), moved.map(idOf)))
+                }
+                renderItem={({ item }) => rowOf(item)}
+            />
+        </View>
+    )
+}
+
+/** Else a rule that failed would look like one that never ran. The rules themselves still work. */
+function LastRunsFailure({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <Text className="text-sm text-danger">
+            The last runs did not load. The run history of a rule can still have them.
+        </Text>
     )
 }
 

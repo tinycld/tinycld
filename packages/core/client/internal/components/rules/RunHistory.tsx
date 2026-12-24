@@ -16,11 +16,11 @@ import {
     type RunState,
     stateOfRun,
 } from '@tinycld/core/client/internal/lib/automation/use-last-runs'
+import { useRule } from '@tinycld/core/client/internal/lib/automation/use-rule'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { logFailure } from '@tinycld/core/client/lib/errors'
-import { useRecord } from '@tinycld/core/client/lib/use-record'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import schema from '@tinycld/core/schema'
@@ -35,25 +35,27 @@ interface RunHistoryProps {
 
 /** What a rule did, the newest run first. It is live. */
 export function RunHistory({ isOpen, ruleId, onClose }: RunHistoryProps) {
-    const rules = usePackage('core').collection(schema.rules)
-    const { record: rule, isLoading } = useRecord(rules, ruleId)
+    const opened = useRule(ruleId)
     return (
         <Dialog
             isOpen={isOpen}
             onClose={onClose}
             title="Run history"
-            description={rule?.name}
+            description={opened.rule?.name}
             size="md"
             testID="run-history"
         >
             <Dialog.Body>
-                <HistoryBody rule={rule} isLoading={isLoading} />
+                <HistoryBody {...opened} />
             </Dialog.Body>
         </Dialog>
     )
 }
 
-function HistoryBody({ rule, isLoading }: { rule: Rule | undefined; isLoading: boolean }) {
+function HistoryBody({ rule, isLoading, isError, retry }: ReturnType<typeof useRule>) {
+    if (isError) {
+        return <LoadFailure testID="run-history-failure" what="page" isVisible onRetry={retry} />
+    }
     if (isLoading) return <ListMessage text="Loading…" />
     if (rule === undefined) return <ListMessage text="This rule does not exist any more." />
     return <Runs rule={rule} />
