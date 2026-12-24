@@ -35,7 +35,10 @@ export interface Session {
      * `subscribeSession` listener.
      */
     readonly auth: Auth
-    /** Null while the first attempt runs, and when the server told who the user is (also: nobody). */
+    /**
+     * Null while the first attempt runs, after only one failure of the key store, and when the server told who the user
+     * is (also: nobody).
+     */
     readonly problem: SessionProblem | null
     /**
      * Runs a step that can end in a sign-in: a password, a second factor, a provider, an invite, the first setup. Each
