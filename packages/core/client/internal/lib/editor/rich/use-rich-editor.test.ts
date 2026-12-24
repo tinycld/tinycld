@@ -1,16 +1,16 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render } from '@testing-library/react'
-import type { EditorResult } from '@tinycld/core/client/lib/editor/types'
 import { useLayoutEffect } from 'react'
 import { afterEach, expect, test } from 'vitest'
 import * as Y from 'yjs'
 import { h } from '../../../../../../../tests/element'
 import { liveEditor } from '../editor-test-surface'
+import type { RichEditorResult } from './handle'
 import type { UseRichEditorOptions } from './options'
 import { useRichEditor } from './use-rich-editor'
 
 /** What each commit gave to the page, in the order of the commits. */
-let commits: EditorResult[] = []
+let commits: RichEditorResult[] = []
 
 afterEach(() => {
     cleanup()
@@ -49,6 +49,31 @@ test('a read of an editor that is gone fails', async () => {
     await expect(editor.getHTML()).rejects.toThrow()
     await expect(editor.getText()).rejects.toThrow()
     await expect(editor.getMarkdown?.()).rejects.toThrow()
+})
+
+test('a read in the call gives the text, until the editor is gone', async () => {
+    const { rerender } = render(h(Host, { initialContent: '<p>one</p>', generation: 0 }))
+    const { editor } = last()
+    let changes = 0
+    const stop = editor.onChange(() => {
+        changes += 1
+    })
+    act(() => {
+        liveEditor()?.commands.insertContentAt(4, ' **')
+    })
+    expect(changes).toBe(1)
+    expect(editor.readNow('markdown')).toEqual({ html: '<p>one **</p>', text: 'one \\*\\*' })
+    stop()
+    act(() => {
+        liveEditor()?.commands.insertContentAt(4, 'x')
+    })
+    expect(changes).toBe(1)
+    rerender(h(Host, { generation: 1 }))
+    expect(editor.readNow('markdown')).toBeNull()
+
+    const collab = { document: new Y.Doc(), field: 'note:1' }
+    rerender(h(Host, { collab, generation: 2 }))
+    expect(last().editor.readNow('html')).toBeNull()
 })
 
 test('the caret in a link is enough to change the whole link', async () => {

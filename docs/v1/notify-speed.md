@@ -59,3 +59,5 @@ The benchmark files are not in a repository. Three rounds ran one after the othe
 - **TypeScript.** `ferrobase test-server` with a copy of the app and 1,000 guests. A test server does not wait for the disk. The type is `automation`, which has no question about a record. No user has a device or stored preferences. "The work of the job" is the time in the function `deliver`, without the start of the job.
 
 **Not measured:** a kind with `canRead`, users with devices, and a server on Linux.
+
+**Only here, and in no test:** the time in a hook, which has 100 ms. `deliver.test.ts` runs with no such limit and only counts the jobs that a hook makes.

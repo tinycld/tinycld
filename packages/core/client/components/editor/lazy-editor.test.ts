@@ -10,6 +10,7 @@ import {
     type SurfaceProps,
     surface,
     TestSurface,
+    UNWRITABLE,
 } from '@tinycld/core/client/internal/lib/editor/editor-test-surface'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
@@ -18,12 +19,6 @@ import { h } from '../../../../../tests/element'
 
 // Each test uses the real shared editor. What it proves is that no typed character goes away, or goes to the record of
 // another surface. A fake editor cannot show that: it has no moment at which its text is gone.
-
-// The Markdown writer needs characters of the private use area that the text does not use, and it throws without them
-const PRIVATE_USE_COUNT = 0x1900
-const UNWRITABLE = Array.from({ length: PRIVATE_USE_COUNT }, (_, i) =>
-    String.fromCharCode(0xe000 + i)
-).join('')
 
 beforeAll(loadEditor)
 
