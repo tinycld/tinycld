@@ -1,4 +1,4 @@
-import { runRuleModel } from '@tinycld/core/shared/internal/lib/forms/fixtures/rule-model'
+import { runRuleModel } from '@tinycld/core/server/internal/forms/fixtures/rule-model'
 import { expect, it } from 'vitest'
 
 it('random forms: the page and the server agree on each verdict, number and stored value', async () => {
