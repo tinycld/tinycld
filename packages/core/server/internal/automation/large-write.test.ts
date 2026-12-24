@@ -89,9 +89,10 @@ afterAll(async () => {
 /** Ends when the write is there, and does not wait for the rules of its records: that is the work of 100 jobs. */
 async function makeParts({ connection, id }: SignedInClient, count: number) {
     await connection.call('widgets.makeParts', { owner: id, count })
-    await untilPasses(async () =>
-        expect(await connection.call('widgets.answer', id)).toEqual({ count, answer: 'made' })
-    )
+    const answerOf = () => connection.call('widgets.answer', id)
+    // The first answer is the last one: a write that was refused must not look as one that is late
+    await untilPasses(async () => expect(await answerOf()).toMatchObject({ count }))
+    expect(await answerOf()).toEqual({ count, answer: 'made' })
 }
 
 test('commits when no rule waits for its records', async () => {

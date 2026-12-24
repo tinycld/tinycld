@@ -493,7 +493,7 @@ const runStep = (app: string, recordId: string, requests: string[]) => {
  * `expected` is the error that the test makes in a job.
  */
 async function finish(id: string, expected?: string, to = server) {
-    await settleJobs(to, { expected, delayed: 'classifier-step' })
+    await withLog(to, () => settleJobs(to, { expected, delayed: 'classifier-step' }))
     if ((await requestsOf(id, to)).length === 0) return
     throw new Error(`the classification has no end\n${logOf(logs).slice(-4_000)}`)
 }
