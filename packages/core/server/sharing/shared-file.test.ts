@@ -73,12 +73,15 @@ async function store(
     return file.id
 }
 
+/**
+ * Read the body of each GET to its end. When Node collects an answer that nobody read, it closes the connection. The
+ * server then logs a cut body, and the last test finds that line.
+ */
 const get = (id: string, { inline = true, method = 'GET' } = {}) =>
     fetch(`${server.url}/api/core/probe/files/${id}?inline=${inline ? 'yes' : 'no'}`, { method })
 
 async function kindOf(id: string, inline = true) {
     const response = await get(id, { inline })
-    // To its end: the last test reads the log, and a body that is cut leaves an error there
     expect(await response.text()).toBe('the bytes')
     return response.headers.get('content-disposition')?.split(';')[0]
 }
@@ -155,6 +158,7 @@ describe('the disposition', () => {
         const response = await get(await store('image/svg+xml', { text, name: 'a.png' }))
         expect(response.headers.get('content-disposition')).toMatch(/^attachment;/)
         expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+        expect(await response.text()).toBe(text)
     })
 
     test('no name can add a header or a parameter, in the engine of the server too', async () => {
@@ -164,6 +168,7 @@ describe('the disposition', () => {
             'attachment; filename="a__ filename__b.html.txt"; ' +
                 "filename*=UTF-8''a%22%3B%20filename%3D%22b.html.txt"
         )
+        expect(await response.text()).toBe('the bytes')
     })
 })
 

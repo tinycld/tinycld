@@ -6,6 +6,7 @@ import { reactStatesWith, readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
 import {
     createInvitedUser,
+    expectSignedInAs,
     type InvitedUser,
     login,
     loginAs,
@@ -13,7 +14,6 @@ import {
     openMembers,
     PHONE,
     sendInvite,
-    shellUser,
     shownInvitePath,
     signOut,
     TEST_COLLABORATOR_EMAIL,
@@ -65,14 +65,14 @@ for (const { layout, viewport } of [
         await page.setViewportSize(viewport)
         await login(page)
         const { user, page: invited, close } = await createInvitedUser(page, 'Joins')
-        await expect(shellUser(invited)).toHaveText(user.email)
+        await expectSignedInAs(invited, user.email)
         // The list of the manager follows the person: the state is not in a live row
         await expect(row(page, user)).toContainText(user.name)
         await expect(row(page, user)).not.toContainText('Invited')
 
         await signOut(invited)
         await loginAs(invited, user.email, user.password)
-        await expect(shellUser(invited)).toHaveText(user.email)
+        await expectSignedInAs(invited, user.email)
         await close()
     })
 }
@@ -185,7 +185,7 @@ test('a new role stops the invite, and the next link gives the new role', async 
     const second = await shownInvitePath(page)
     await withLink(browser, `${server.url}${second}`, async invited => {
         await acceptInvite(invited, user.name)
-        await expect(shellUser(invited)).toHaveText(user.email)
+        await expectSignedInAs(invited, user.email)
     })
     // The accept changes no field of the live row, so the state comes with the next open of the drawer
     await page.keyboard.press('Escape')
@@ -229,7 +229,7 @@ test('the drawer that opens knows that the person accepted', async ({ page, brow
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await withLink(browser, `${server.url}${path}`, async invited => {
         await acceptInvite(invited, user.name)
-        await expect(shellUser(invited)).toHaveText(user.email)
+        await expectSignedInAs(invited, user.email)
     })
     await row(page, user).click()
     await expect(dialog(page, user.name)).toContainText(user.email)

@@ -5,16 +5,20 @@ import type { Href } from 'one'
 import type { ReactNode } from 'react'
 import { Text, View } from 'react-native'
 
+/** The title of a group whose rows are in a list, and so not in the box of a `SettingsGroup`. */
+export function GroupTitle({ title }: { title: string }) {
+    return (
+        <Text accessibilityRole="header" className="text-sm font-semibold text-muted-foreground">
+            {title}
+        </Text>
+    )
+}
+
 /** A titled box with rows on the settings page. */
 export function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
     return (
         <View className="gap-2">
-            <Text
-                accessibilityRole="header"
-                className="text-sm font-semibold text-muted-foreground"
-            >
-                {title}
-            </Text>
+            <GroupTitle title={title} />
             <View className="overflow-hidden rounded-xl border border-border bg-surface">
                 {children}
             </View>

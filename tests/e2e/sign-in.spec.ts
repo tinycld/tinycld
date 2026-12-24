@@ -5,6 +5,7 @@ import { totpCode } from './harness/totp'
 import {
     appShell,
     clearSession,
+    expectSignedInAs,
     login,
     signInWith,
     TEST_USER_EMAIL,
@@ -118,7 +119,7 @@ test('a sign-in in one tab opens the app in the other tab', async ({ context }) 
     await signInWith(first, TEST_USER_EMAIL, TEST_USER_PASSWORD)
     await expect(appShell(first)).toBeVisible()
     await expect(appShell(second)).toBeVisible()
-    await expect(second.getByTestId('shell-user')).toHaveText(TEST_USER_EMAIL)
+    await expectSignedInAs(second, TEST_USER_EMAIL)
     expect(loads).toBe(0)
 })
 

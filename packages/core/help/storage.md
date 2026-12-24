@@ -26,6 +26,10 @@ To remove the limit, make the field empty, or enter `0`, and save.
 the limit has the text **Over the limit**. This can occur when you set a lower
 limit. The user loses no data, but cannot add more.
 
+To see more users, scroll to the end of the list. The list follows a change in a
+few seconds. When a file gets another owner, open the page again to see the new
+numbers.
+
 **Used by the organization** is the total. It can be larger than the sum of the
 users, because it includes shared data and the data of deleted users.
 

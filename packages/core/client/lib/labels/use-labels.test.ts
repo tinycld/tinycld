@@ -3,11 +3,11 @@
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
 import { FerrobaseError, MAX_WRITE_WAIT_MS, newId } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
-import { act, cleanup, waitFor } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
-import { SERVER_UNREACHED_MESSAGE } from '@tinycld/core/client/lib/errors'
+import { SERVER_UNREACHED_MESSAGE, UNKNOWN_OUTCOME_MESSAGE } from '@tinycld/core/client/lib/errors'
 import {
     useAssignmentsForRecord,
     useLabelMutations,
@@ -17,6 +17,7 @@ import {
     useLabels,
     useLabelsForRecord,
 } from '@tinycld/core/client/lib/labels/use-labels'
+import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import schema from '@tinycld/core/schema'
 import { insert, rows, testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
@@ -86,6 +87,12 @@ async function makeLabel(name: string, of = db) {
     const made = labelsOf(of).insert({ id, name, color, scope: 'personal', user: of.userId })
     await made.when('settled')
     return id
+}
+
+/** The labels that the server has for the user of `db`, in the order of their ids. */
+async function savedLabelRows() {
+    const all = await rows({ id: db.userId, connection: db.connection }, 'core/labels')
+    return all.sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1))
 }
 
 /** The ids of the labels that the server has on a record, read past the store. */
@@ -261,12 +268,22 @@ describe('the labels of a record', () => {
     })
 })
 
+/** The record of a form that opened for a new label. */
+const newRecord = () => renderHook(() => useNewRecordId()).result
+
 describe('the list of labels', () => {
     test('has the shared and the own labels, in the order of the names', async () => {
         const admin = await openAs('admin')
         const { result: manager } = render(() => useLabelMutations(), admin)
+        // Not inside `act`, which holds the first render until its end
+        const [record, second, third] = [newRecord(), newRecord(), newRecord()]
         await act(() =>
-            manager.current.createLabel.mutateAsync({ name: 'b', color: 'red', isShared: true })
+            manager.current.createLabel.mutateAsync({
+                record: record.current,
+                name: 'b',
+                color: 'red',
+                isShared: true,
+            })
         )
         await makeLabel('Hidden', admin)
         const { result, until } = render(() => ({
@@ -275,8 +292,9 @@ describe('the list of labels', () => {
             canManage: useCanManageLabel(),
         }))
         await act(async () => {
-            await result.current.createLabel.mutateAsync({ name: 'c', color: 'red' })
-            await result.current.createLabel.mutateAsync({ name: 'A', color: 'red' })
+            const { mutateAsync } = result.current.createLabel
+            await mutateAsync({ record: second.current, name: 'c', color: 'red' })
+            await mutateAsync({ record: third.current, name: 'A', color: 'red' })
         })
         await until(({ labels }) => expect(labels.map(({ name }) => name)).toEqual(['A', 'b', 'c']))
         const { labels, labelMap, labelsForIds, canManage } = result.current
@@ -296,6 +314,37 @@ describe('the list of labels', () => {
         expect(asAdmin.current(first)).toBe(false)
         cleanup()
         admin.close()
+    })
+
+    // With no list on the screen, the store does not have the label of the first save
+    test.each([
+        { hasList: true, isStored: true },
+        { hasList: false, isStored: true },
+        { hasList: true, isStored: false },
+    ])('a second save after a lost answer makes one label, with the newest text: %o', async ({
+        hasList,
+        isStored,
+    }) => {
+        const { result } = hasList
+            ? render(() => ({ ...useLabelMutations(), ...useLabels() }))
+            : render(() => useLabelMutations())
+        const before = (await savedLabelRows()).length
+        const { write } = db.connection
+        vi.spyOn(db.connection, 'write').mockImplementationOnce(async (...args) => {
+            if (isStored) await write(...args)
+            throw new FerrobaseError('unknown_outcome', 'the write may or may not be stored')
+        })
+        const record = newRecord()
+        const { id } = record.current
+        const save = (name: string, color: string) =>
+            result.current.createLabel.mutateAsync({ record: record.current, name, color })
+        await act(() => expect(save('First', 'red')).rejects.toThrow())
+        expect(await savedLabelRows()).toHaveLength(before + (isStored ? 1 : 0))
+        await act(() => save('Newest', 'blue'))
+        const after = await savedLabelRows()
+        expect(after).toHaveLength(before + 1)
+        expect(after.at(-1)).toMatchObject({ id, name: 'Newest', color: 'blue', user: db.userId })
+        expect(notices.map(({ body }) => body)).toEqual([UNKNOWN_OUTCOME_MESSAGE])
     })
 
     test('a delete reaches a label that no live query holds, and one that is gone is a success', async () => {

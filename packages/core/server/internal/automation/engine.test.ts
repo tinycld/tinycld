@@ -540,6 +540,13 @@ async function changeUser(id: string, set: object) {
     expect(answer.ok, await answer.text()).toBe(true)
 }
 
+/** Changes a user whose client the test needs no more. */
+function changeAbsent({ id, connection }: SignedInClient, set: object) {
+    // To disable a user ends the session, which is an error of an open connection
+    connection.close()
+    return changeUser(id, set)
+}
+
 const OK = { ref: 'gadgets:stub', status: 'ok' }
 
 describe('an event', () => {
@@ -730,7 +737,7 @@ describe('the owner of a rule', () => {
     ])('who %s starts no rule of the organization', async (_what, set) => {
         const [admin, member] = [await clients.signIn('admin'), await clients.signIn('member')]
         const id = await makeRule(admin, { scope: 'org' })
-        await changeUser(admin.id, set)
+        await changeAbsent(admin, set)
         await addLabel(member)
         expect(await runsOf(boss, id)).toMatchObject([
             { matched: false, results: [], trigger_summary: {}, error: NOT_ADMIN },
@@ -790,7 +797,7 @@ describe('the owner of a rule', () => {
             scope,
             actions: [{ ...hold, params: { ...hold.params, text: 'then add' } }],
         })
-        await whileHeld(person, () => changeUser(person.id, set))
+        await whileHeld(person, () => changeAbsent(person, set))
         expect(await resultsOf(id)).toEqual([[{ ref: 'gadgets:stub', status: 'error', message }]])
         const labels = await probe({
             op: 'find',
@@ -1352,7 +1359,7 @@ describe('core:notify', () => {
         ])('sends nothing to an owner who %s', async (_what, role, scope, set) => {
             const person = await clients.signIn(role)
             const id = await makeRule(person, { ...HELD, scope })
-            await whileHeld(person, () => changeUser(person.id, set))
+            await whileHeld(person, () => changeAbsent(person, set))
             // The person cannot read the rows now
             const find = (collection: string, where: Row) =>
                 probe({ op: 'find', collection, where })
