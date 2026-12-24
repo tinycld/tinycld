@@ -948,5 +948,37 @@ To run it: start `ferrobase dev` with `--seed --env test-rules`, sign in, and op
 | The same with a push | owed | owed |
 | With a typed name, "Cancel", a swipe down, or a swipe back: asks "Discard changes?" | works | owed |
 
-- **A menu that hangs from the top edge above the sheet is not in the accessibility tree on iOS.** Seen for the menus of the field, the test and the value. The menu of the trigger, which rests on the bottom edge, is in the tree. So Maestro pressed these rows by their place on the screen. The cause is not known. VoiceOver was not tried.
+- At `b2088dee`, a menu that hangs from the top edge above the sheet was not in the accessibility tree on iOS. At `cfa6f47d` it is: see the next section.
 - Not run: a real phone, a release bundle.
+
+### The second iOS run, with the software keyboard
+
+The dates of this run are 2026-12-23 and 2026-12-24, at `cfa6f47d`, on the same simulator. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. **Android was not run.**
+
+To turn the simulator of Xcode 27.2: `xcrun devicectl device orientation set --device <udid> landscapeLeft` (or `portrait`). The step `setOrientation` of Maestro does nothing.
+
+| Step | iOS |
+|---|---|
+| Make, change and delete a rule | works |
+| Portrait, with the keyboard: the focused field, the errors and the buttons | in view. A low field comes into view when it gets the focus |
+| Turn to landscape with the keyboard open | the text, the focus and the keyboard stay, and the buttons are in view. About 47 points stay for the fields, and a scroll reaches each of them. The focused field can be out of view: fault 1 |
+| The same after a refused save | "Not saved. Correct the errors above." and the buttons are in view. The list of errors is at the end of the scroll |
+| A refusal of the server after the submit, for a field and for the whole rule | shows at the field and in the list |
+| A condition with a number: the keyboard for numbers, and `12x` | works. `12x` gives "enter a number". **The save of a number is owed**, see below |
+| The menus of the field and of the test, which hang from the top edge | their rows are in the accessibility tree, and nothing behind them is |
+| A swipe back during a slow save | no question. The page stays, and the save ends. The question "Leave during the save?" was not seen |
+| "New label" with the keyboard, turned to landscape, then Save | works, with fault 1 |
+| "New group" with the keyboard, in portrait | works |
+| The preview of a web form, opened in landscape and turned to portrait | **fails**: fault 2 |
+| AI classification: a number field with the keyboard, a bad value, Save | works. The focused field is above the keyboard, there is one scroll, and Save works at the first press |
+
+A server between the app and `ferrobase dev` held or refused the writes. It also gave the name of a user to the app as a number, because no installed trigger has a number field and `core:form-submitted` is not offered yet. The real server has a text there, so it refused the save of that condition. A rule with a text condition was saved.
+
+Faults. None is corrected yet:
+
+1. **After a turn with the keyboard open, the focused field is cut or out of view** until the user types or scrolls. iOS scrolls to a field when it gets the focus, and nothing in the body of a sheet does it after a change of the size.
+2. **The preview of a web form, turned from landscape to portrait, is below the status bar.** Its title is behind the clock, and a press on its close button does nothing. "Done" closes it. The dialog stays a dialog after the turn, and `FULL_MOBILE_CLASS` in `ui/dialog/index.tsx` fills the window with no safe area.
+3. **In landscape, the rail stays in the accessibility tree beside an open sheet.** `PackageRail` does not call `useBehindLayer`, as `MobileTabBar` does.
+4. **A save that gets no answer in time shows a text for developers** ("the write may or may not be stored"). Each new save of a new rule also makes a new id (`use-rule-mutations.ts`). So a second save after a lost answer can make a second rule. This was read in the code, and not seen.
+
+- Not run: VoiceOver, a tablet, a real push, a real phone, a release bundle.
