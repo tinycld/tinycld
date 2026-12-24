@@ -1,11 +1,17 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Row } from '@ferrobase/client'
+import { startServer } from '@ferrobase/client/testing'
 import { prune } from '@tinycld/core/server/internal/automation/prune'
 import { type SignedInClient, testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
-import { startSettling } from '@tinycld/core/server/internal/test-settle'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import {
+    isLimitOfTime,
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // No client writes a run or a delivery
@@ -33,8 +39,8 @@ const HOUR = 3_600_000
 const DAY = 24 * HOUR
 
 let app: ScratchApp
+let logs: string
 let server: TestServer
-let settle: () => Promise<void>
 let clients: ReturnType<typeof testClients>
 
 beforeAll(async () => {
@@ -43,7 +49,12 @@ beforeAll(async () => {
     const entry = join(app.dir, 'packages/core/server/index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
-    ;({ server, settle } = await startSettling(app))
+    // Beside the app, so `app.remove()` removes the log too
+    logs = join(app.dir, '../logs')
+    mkdirSync(logs)
+    server = await startWithJobs(() =>
+        startWithLog(logs, binary => startServer({ app: app.dir, binary, env: 'test' }))
+    )
     clients = testClients(server)
 })
 
@@ -63,7 +74,26 @@ async function probe(args: Row) {
 
 async function job(name: string, payload: Row) {
     await probe({ op: 'job', name, payload })
-    await settle()
+    await settleJobs(server)
+}
+
+const pruneOnce = () => job('automation-prune', {})
+
+/**
+ * Runs the prune with `start`, and again while a delete passed a limit of time. The job writes such an error to its log
+ * and has a good end, so nothing gives it a next try before the next day.
+ */
+async function pruneAll(start = pruneOnce) {
+    const failures = () => linesOf(logs, 'automation.prune', 'could not be deleted')
+    let known = failures().length
+    await start()
+    for (let runs = 1; failures().length > known; runs++) {
+        const added = failures().slice(known)
+        expect(added.filter(line => !isLimitOfTime(line))).toEqual([])
+        expect(runs, added.join('\n')).toBeLessThan(10)
+        known += added.length
+        await pruneOnce()
+    }
 }
 
 const add = (collection: string, rows: Row[]) => job('probe-rows', { collection, rows })
@@ -123,7 +153,7 @@ describe('the prune', () => {
         )
         await add('core/rule_runs', [young])
 
-        await job('automation-prune', {})
+        await pruneAll()
 
         const kept = await find('core/rule_runs', runsOfRule(busy))
         expect(kept.filter(row => row.id !== young.id)).toHaveLength(200)
@@ -139,7 +169,7 @@ describe('the prune', () => {
             run(rule, 8, index, { fired_at: at, finished_at: at })
         )
         await add('core/rule_runs', rows)
-        await job('automation-prune', {})
+        await pruneAll()
         const kept = await find('core/rule_runs', runsOfRule(rule))
         expect(kept.map(row => row.id).sort()).toEqual(rows.slice(3).map(row => row.id))
     })
@@ -154,7 +184,7 @@ describe('the prune', () => {
                 run(last, 2, 1000 + index, { fired_at: at, finished_at: at })
             )
         )
-        await job('automation-prune', {})
+        await pruneAll()
         expect(await count('core/rule_runs', runsOfRule(last))).toBe(200)
     })
 
@@ -174,9 +204,11 @@ describe('the prune', () => {
             delivery('lost', now - 31 * DAY, 'x'),
         ])
         const at = now - (now % DAY) + DAY + 3 * HOUR + 17 * 60_000
-        await server.clock.advance(at - now)
-        boss = undefined
-        await settle()
+        await pruneAll(async () => {
+            await server.clock.advance(at - now)
+            boss = undefined
+            await settleJobs(server)
+        })
         const left = await find('core/webhook_deliveries', { source: { _eq: 'widgets' } })
         expect(left.map(row => row.delivery_id).sort()).toEqual(['waiting', 'young'])
     })

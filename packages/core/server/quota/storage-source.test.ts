@@ -15,9 +15,14 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
-import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
+import {
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
 import { STORAGE_LIMIT } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const GB = 2 ** 30
 const FILES = 'widgets/files'
@@ -26,7 +31,8 @@ const USAGE = 'core/storage_usage'
 const ORG_LIMIT = 100 * GB
 const MAX = Number.MAX_SAFE_INTEGER
 const MINUTE = 60 * 1000
-const DAY = 24 * 60 * MINUTE
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
 /** The name of the folder and the size of the file that make the hook of the count slow. */
 const SLOW = 'slow count'
 const SLOW_SIZE = 7777
@@ -174,7 +180,8 @@ let directory: string
 
 /** The database file, for a write with no hook. */
 function withDatabase<T>(run: (database: DatabaseSync) => T): T {
-    const [path] = globSync(join(directory, '*/db/data.sqlite'))
+    // `startWithJobs` gives each server a directory of its own there
+    const [path] = globSync(join(directory, 'tinycld-jobs-*/*/db/data.sqlite'))
     const database = new DatabaseSync(path)
     try {
         database.exec('PRAGMA busy_timeout = 5000')
@@ -191,8 +198,8 @@ async function start(orgLimit: number, limits: Partial<typeof NO_LIMITS> = {}) {
         vi.stubEnv(`FERROBASE_SERVER_CODE_${name}`, String(value))
     }
     try {
-        server = await startWithLog(directory, binary =>
-            startServer({ app: app.dir, env: 'test', binary })
+        server = await startWithJobs(() =>
+            startWithLog(directory, binary => startServer({ app: app.dir, env: 'test', binary }))
         )
     } finally {
         vi.unstubAllEnvs()
@@ -230,14 +237,15 @@ afterAll(async () => {
     }
 })
 
+// A recount that a test leaves, also one that waits for its next try, holds the writer and writes its failure in the log
+// of the next test
+afterEach(() => settleJobs(server))
+
 // Each test starts with no file, no counter and no limit of a user. It is one transaction: a write between two of the
 // deletes would keep its file and lose its bytes. A test must wait for each write that it sends, also after a refusal: a
-// write that lands later adds its file to the next test.
+// write that lands later adds its file to the next test. A recount stays in `_jobs` only when `settleJobs` failed a test.
 let logStart = 0
-beforeEach(async () => {
-    // A test that passed its time can leave a recount that runs. It holds the writer, and its failure would be in the log
-    // of this test.
-    await server.jobs.idle()
+beforeEach(() => {
     logStart = logOf(directory).length
     withDatabase(database =>
         database.exec(`
@@ -330,7 +338,7 @@ const failedRuns = () =>
 
 /** Waits for the recounts, and fails with the error of each run that failed. */
 async function recountsEndWell() {
-    await server.jobs.idle()
+    await settleJobs(server)
     expect(failedRuns()).toEqual([])
     expect(openRecounts()).toEqual([])
 }
@@ -346,6 +354,7 @@ async function recount() {
 /** A recount whose first run fails at the total. */
 async function totalFails(error: RegExp, hold?: 'total') {
     await owner.connection.call('widgets.recount', { times: 1, hold })
+    // Not `settleJobs`: the test looks at the state before the next try
     await server.jobs.idle()
     expect(openRecounts()).toEqual([
         { state: 'waiting', attempts: 1, error: expect.stringMatching(error) },
@@ -354,9 +363,9 @@ async function totalFails(error: RegExp, hold?: 'total') {
     expect(await counters()).toEqual({ '': 1, [a.id]: 8 })
 }
 
-async function nextRunEndsWell() {
-    await server.clock.advance(NO_LIMITS.JOB_RETRY_BASE_MS)
-    await server.jobs.idle()
+/** `expected` is a part of the error of the first run, when that is not a limit of time. */
+async function nextRunEndsWell(expected?: string) {
+    await settleJobs(server, { expected })
     expect(openRecounts()).toEqual([])
     expect(failedRuns()).toHaveLength(1)
     expect(await counters()).toEqual({ '': 8, [a.id]: 8 })
@@ -571,7 +580,7 @@ describe('a write over the limit', () => {
     test('is refused for a job too, which has no user', async () => {
         await setUserLimit(5)
         await owner.connection.call('widgets.addInJob', { size: 6, owner: a.id })
-        await server.jobs.idle()
+        await settleJobs(server)
         expect(await rows(owner, FILES)).toEqual([])
         expect(await rows(owner, 'widgets/folders')).toMatchObject([{ name: 'storage_full' }])
     })
@@ -668,7 +677,7 @@ describe('the recount', () => {
         await addFile(a, 8)
         setCounters(1)
         await withRefusedTotal(() => totalFails(/no total/))
-        await nextRunEndsWell()
+        await nextRunEndsWell('no total')
     })
 
     // A filter has at most 100 values
@@ -697,12 +706,15 @@ describe('the recount', () => {
         const now = await server.clock.advance(0)
         const today = Math.floor(now / DAY) * DAY + 250 * MINUTE
         const next = today - now > 2 * MINUTE ? today : today + DAY
+        const untilNext = async () => next - (await server.clock.advance(0))
+        // A run that the clock goes over on the way to the next day is another run. It ends an hour before, because a
+        // next try of it moves the clock.
+        await server.clock.advance(Math.max(0, (await untilNext()) - HOUR))
+        await settleJobs(server)
         // The clock also runs by itself, so not to the second
-        await server.clock.advance(next - now - MINUTE)
-        await server.jobs.idle()
-        // A run that the clock went over on the way to the next day is another run
+        await server.clock.advance((await untilNext()) - MINUTE)
         setCounters(1)
-        await server.jobs.idle()
+        await settleJobs(server)
         expect(countedBytes()).toEqual([1, 1])
         await server.clock.advance(MINUTE)
         await recountsEndWell()
@@ -711,30 +723,35 @@ describe('the recount', () => {
 })
 
 // A hold in the code of the package lasts until the limit ends it, so the length of the limit is not important. Each
-// limit is much longer than the time of the writes that must pass.
+// limit is much longer than the time of the work that must pass: the writes, and the part of the owners in a recount.
 describe('past a limit of time', () => {
     beforeAll(async () => {
         await stop()
-        await start(ORG_LIMIT, { BEFORE_COMMIT_LIMIT_MS: 500, TRANSACTION_LIMIT_MS: 2000 })
+        await start(ORG_LIMIT, { BEFORE_COMMIT_LIMIT_MS: 500, TRANSACTION_LIMIT_MS: 5000 })
     })
 
     test('a write leaves no file and no bytes, and counts one time when it is sent again', async () => {
         await addFile(a, 1)
         await insert(a, 'widgets/folders', { id: newId(), name: SLOW })
         const write = settled(addFile(a, SLOW_SIZE))
-        await untilPasses(() => {
-            const log = testLog()
-            const open = log.findIndex(line => line.includes('the count is open'))
-            expect(open, 'the hook counted the file').toBeGreaterThan(-1)
-            const refusals = log
-                .slice(open)
-                .filter(line => line.includes('a hook did not end in time; its batch fails'))
-            expect(refusals.join('\n')).toMatch(/collection="widgets\/files" .*limit="commit"/)
-        })
-        // The client sends the write again, but the server refuses it for as long as the folder is there
-        expect(stored()).toEqual({ '': 1, [a.id]: 1 })
-        expect(countedBytes()).toEqual([1, 1])
-        withDatabase(database => database.exec('DELETE FROM widgets_folders'))
+        try {
+            await untilPasses(() => {
+                const log = testLog()
+                const open = log.findIndex(line => line.includes('the count is open'))
+                expect(open, 'the hook counted the file').toBeGreaterThan(-1)
+                const refusals = log
+                    .slice(open)
+                    .filter(line => line.includes('a hook did not end in time; its batch fails'))
+                expect(refusals.join('\n')).toMatch(/collection="widgets\/files" .*limit="commit"/)
+            })
+            // The client sends the write again, but the server refuses it for as long as the folder is there
+            expect(stored()).toEqual({ '': 1, [a.id]: 1 })
+            expect(countedBytes()).toEqual([1, 1])
+        } finally {
+            // Also after a failure: else the client sends the file in the next test
+            withDatabase(database => database.exec('DELETE FROM widgets_folders'))
+            await write
+        }
         expect(await write).toBe('fulfilled')
         const size = SLOW_SIZE + 1
         expect(await counters()).toEqual({ '': size, [a.id]: size })

@@ -18,7 +18,11 @@ import {
     makeScratchApp,
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
-import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
+import {
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
@@ -132,7 +136,9 @@ beforeAll(async () => {
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     allowSql(app)
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    server = await startWithJobs(() =>
+        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    )
     clients = testClients(server)
     adminA = await clients.signIn('admin')
     adminB = await clients.signIn('owner')
@@ -200,7 +206,8 @@ async function read(id: string, client = adminA) {
 /** A write with no user. It runs in a job. */
 async function serverChange(id: string, set: Row, seen: Row = set) {
     await probe({ op: 'job', id, set })
-    await untilPasses(async () => expect(await read(id)).toMatchObject(seen))
+    await settleJobs(server)
+    expect(await read(id)).toMatchObject(seen)
 }
 
 const refused = (reason: string, field: string) => ({ code: 'rejected', reason, field })
@@ -818,9 +825,8 @@ describe('the number of rules of a person that are on for one trigger', () => {
             [another, { owner: person.id }],
         ] as const) {
             await probe({ op: 'try', id, set })
-            await untilPasses(async () =>
-                expect(await probe({ op: 'refusal', id })).toBe('too_many_rules')
-            )
+            await settleJobs(server)
+            expect(await probe({ op: 'refusal', id })).toBe('too_many_rules')
         }
     })
 })

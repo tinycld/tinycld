@@ -1,5 +1,5 @@
 import { newId } from '@ferrobase/client'
-import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
+import { choiceA11y, groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import type { ChecklistItem } from '@tinycld/core/shared/lib/forms/values'
@@ -13,6 +13,8 @@ export interface ChecklistFieldProps {
     disabled?: boolean
     testID?: string
     accessibilityLabel?: string
+    /** The id of the error text, while there is one. */
+    errorId?: string
 }
 
 interface Store {
@@ -39,7 +41,6 @@ interface ViewProps {
     store: Store
     disabled?: boolean
     testID: string
-    accessibilityLabel?: string
 }
 
 function Row({ item, store, disabled, testID }: ViewProps & { item: ChecklistItem }) {
@@ -108,9 +109,15 @@ function Composer({ store, disabled, testID }: ViewProps) {
     )
 }
 
-function ChecklistBody({ store, disabled, testID, accessibilityLabel }: ViewProps) {
+function ChecklistBody({
+    store,
+    disabled,
+    testID,
+    accessibilityLabel,
+    errorId,
+}: ViewProps & Pick<ChecklistFieldProps, 'accessibilityLabel' | 'errorId'>) {
     return (
-        <View testID={testID} accessibilityLabel={accessibilityLabel}>
+        <View testID={testID} {...groupA11y(accessibilityLabel, errorId)}>
             <Rows store={store} disabled={disabled} testID={testID} />
             <Composer store={store} disabled={disabled} testID={testID} />
         </View>
@@ -123,6 +130,7 @@ function LocalChecklist({
     disabled,
     testID,
     accessibilityLabel,
+    errorId,
 }: ChecklistFieldProps & { testID: string }) {
     const store = useLocalStore(value, onChange)
     return (
@@ -131,6 +139,7 @@ function LocalChecklist({
             disabled={disabled}
             testID={testID}
             accessibilityLabel={accessibilityLabel}
+            errorId={errorId}
         />
     )
 }

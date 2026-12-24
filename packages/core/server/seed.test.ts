@@ -233,6 +233,14 @@ describe('the command `ferrobase seed`', () => {
         expect(run()).toEqual(first)
     })
 
+    // The limit that the first run stored refuses a counter that grows over it
+    test('a second run of `test-storage` is not refused', () => {
+        for (const step of ['first', 'again']) {
+            const { status, stderr } = seed('test-storage')
+            expect(status, `${step}: ${stderr}`).toBe(0)
+        }
+    })
+
     test('a second run of `test-branding` keeps the logo of the organization and its file', () => {
         const run = () => {
             const { status, stderr } = seed('test-branding')

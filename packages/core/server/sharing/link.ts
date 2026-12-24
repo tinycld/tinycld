@@ -1,0 +1,59 @@
+// The link of a share. Each package has its own collection of links and maps its row to `ShareLink`.
+
+import { randomText } from '@tinycld/core/server/internal/sharing/random-text'
+import { ShareLinkError } from '@tinycld/core/server/internal/sharing/share-link-error'
+import type { EditorRole } from '@tinycld/core/shared/lib/editor/editor-mount-types'
+
+export type ShareRole = EditorRole
+
+/** What core needs from the row of a link. */
+export interface ShareLink {
+    token: string
+    role: ShareRole
+    isActive: boolean
+    /** Null for a link with no end. */
+    expiresAt: number | null
+    /** The id of the shared record. */
+    target: string
+}
+
+/** Finds the link of a token. It also gives null when the shared record is gone. */
+export type FindShareLink = (token: string) => Promise<ShareLink | null>
+
+const RANKS: Record<ShareRole, number> = { viewer: 1, commentor: 2, editor: 3 }
+
+// Not `in`, which also finds `constructor`
+const isShareRole = (role: string): role is ShareRole => Object.hasOwn(RANKS, role)
+
+/** An unknown role is never at most, and an unknown limit permits nothing. */
+export const shareRoleAtMost = (role: string, limit: string): boolean =>
+    isShareRole(role) && isShareRole(limit) && RANKS[role] <= RANKS[limit]
+
+/** All roles can: each person with a link can comment. The role comes from a row, so at run time it can be any text. */
+export const canComment = (role: ShareRole): boolean => isShareRole(role)
+
+export const canEdit = (role: ShareRole): boolean => role === 'editor'
+
+const TOKEN_LENGTH = 64
+const TOKEN = /^[A-Za-z0-9]{64}$/
+
+/**
+ * The secret of a new link. Use it in a function or a route, and not in a seed: there the random values are the same at
+ * each run, so the token is known.
+ */
+export const newShareToken = (): string => randomText(TOKEN_LENGTH)
+
+/** The link of a token that a visitor sent. It throws an error for `shareRefusal` when the link cannot be used. */
+export async function resolveShareLink(
+    token: string,
+    find: FindShareLink,
+    now = Date.now()
+): Promise<ShareLink> {
+    const link = TOKEN.test(token) ? await find(token) : null
+    // A lookup that ignores the case, or that has a defect, must not open another link
+    if (link?.token !== token) throw new ShareLinkError('link_not_found')
+    // `now < expiresAt`, and not its opposite: an end that is no number then closes the link
+    const isOpen = link.expiresAt === null || now < link.expiresAt
+    if (link.isActive !== true || !isOpen) throw new ShareLinkError('link_gone')
+    return link
+}

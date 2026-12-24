@@ -29,7 +29,8 @@ interface UseApiSearchReturn<TResult> {
  * to an old text never replaces a newer one. It works only below `DataProvider`.
  *
  * `extractResults` and `extractTotal` run one time for each answer, not in the render. When one throws, `error` has a
- * text. Two fields with the same `endpoint` and parameters share one result, so give them the same two functions.
+ * text. The cache holds their result by `endpoint` and parameters, also for another field with the same ones. So they
+ * must use only the answer and no state of the component, and must be the same for the same `endpoint` and parameters.
  *
  *     const { results, isSearching, error } = useApiSearch(text, {
  *         endpoint: '/api/widgets/search',

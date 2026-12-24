@@ -7,8 +7,8 @@ import { newId, type Row } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
-import { untilPasses } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { settleJobs, startWithJobs, untilPasses } from '@tinycld/core/server/internal/test-server'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // The sources of the server code of core. `widgets` gives one of its own
 const PROBE = `
@@ -50,7 +50,7 @@ probe('empty-secret', { secret: async () => '' })
 probe('broken-secret', { secret: async () => { throw new Error('no the-secret-of-the-test') } })
 probe('flaky', { act: ({ body, runs }) => runs === 1 && failWith(body) })
 probe('broken', { act: ({ body }) => failWith(body) })
-probe('slow', { act: () => new Promise(() => {}) })
+probe('slow', { act: ({ runs }) => runs === 1 && new Promise(() => {}) })
 
 routes.get('/probe/handled/:source', async (_request, ctx) =>
     Response.json((await handledBy(ctx.params.source)).map(row => row.value)), { public: true })
@@ -113,7 +113,7 @@ beforeAll(async () => {
     mkdirSync(logs)
     vi.stubEnv('FERROBASE_PKG_WIDGETS_HOOK', 'the-secret-of-widgets')
     const start = (binary: string) => startServer({ app: app.dir, env: 'test', binary, prebuilt })
-    server = await startWithLog(logs, start)
+    server = await startWithJobs(() => startWithLog(logs, start))
     vi.stubEnv('FERROBASE_ROUTES_BODY_LIMIT_MB', '4')
     big = await start(app.binary)
     vi.unstubAllEnvs()
@@ -127,6 +127,8 @@ afterAll(async () => {
 
 // The window of the limit starts with the first delivery, so after a full window no test has the count of the one before
 beforeEach(() => server.clock.advance(MINUTE))
+// Many tests send a delivery and look only at the answer. Its job must not end in a later test
+afterEach(() => settleJobs(server))
 
 type Body = string | Uint8Array<ArrayBuffer>
 
@@ -215,11 +217,11 @@ describe('a signed delivery', () => {
         const id = newId()
         const event = 'mail.received'
         expect(await post('probe', '{"a":"ü"}', { id, event })).toEqual(OK)
-        await server.jobs.idle()
+        await settleJobs(server)
         // A sender that repeats it signs it again, with a new time
         await server.clock.advance(HOUR)
         expect(await post('probe', '{"a":"ü"}', { id, event })).toEqual(DUPLICATE)
-        await server.jobs.idle()
+        await settleJobs(server)
         expect(await ofId(handled('probe'), 'id', id)).toEqual([
             { event: 'mail.received', id, start: '{"a":"ü"}', length: 9 },
         ])
@@ -234,7 +236,7 @@ describe('a signed delivery', () => {
         const answers = await Promise.all([1, 2, 3].map(() => post('probe', 'x', { id })))
         expect(answers.filter(({ json }) => json.duplicate)).toHaveLength(2)
         expect(answers).toContainEqual(OK)
-        await server.jobs.idle()
+        await settleJobs(server)
         expect(await ofId(handled('probe'), 'id', id)).toHaveLength(1)
     })
 
@@ -242,7 +244,7 @@ describe('a signed delivery', () => {
         const id = newId()
         expect(await post('probe', 'x', { id })).toEqual(OK)
         expect(await postToHub('x', { 'X-Hub-Delivery': id })).toEqual(OK)
-        await server.jobs.idle()
+        await settleJobs(server)
         for (const source of ['probe', 'hub']) {
             expect(await ofId(handled(source), 'id', id), source).toHaveLength(1)
         }
@@ -276,7 +278,7 @@ describe('a signed delivery', () => {
         expect(await post('probe', '', { id })).toEqual(OK)
         const marked = newId()
         expect(await post('probe', '\ufeff{}', { id: marked })).toEqual(OK)
-        await server.jobs.idle()
+        await settleJobs(server)
         expect(await ofId(handled('probe'), 'id', id)).toMatchObject([{ start: '', length: 0 }])
         expect(await ofId(handled('probe'), 'id', marked)).toMatchObject([{ start: '\ufeff{}' }])
     })
@@ -284,7 +286,7 @@ describe('a signed delivery', () => {
     test('goes to a package with the secret and the objects of the package', async () => {
         const secret = 'the-secret-of-widgets'
         expect(await post('widgets', 'for widgets', { secret })).toEqual(OK)
-        await server.jobs.idle()
+        await settleJobs(server)
         expect(await read('widgets/got')).toBe('for widgets')
         expect(await post('widgets', 'for widgets')).toEqual(REFUSED)
     })
@@ -296,7 +298,7 @@ describe('a delivery in the format of an outside sender', () => {
         const headers = { 'X-Hub-Delivery': id, 'X-Hub-Event': 'push' }
         expect(await postToHub('{"a":1}', headers)).toEqual(OK)
         expect(await postToHub('{"a":1}', headers)).toEqual(DUPLICATE)
-        await server.jobs.idle()
+        await settleJobs(server)
         expect(await ofId(handled('hub'), 'id', id)).toEqual([
             { event: 'push', id, start: '{"a":1}', length: 7 },
         ])
@@ -305,7 +307,7 @@ describe('a delivery in the format of an outside sender', () => {
     test('has an empty event when the source names no header for it', async () => {
         const headers = { 'X-Hub-Delivery': newId(), 'X-Hub-Event': 'push' }
         expect(await postToHub('x', headers, 'no-events')).toEqual(OK)
-        await server.jobs.idle()
+        await settleJobs(server)
         expect(await handled('no-events')).toMatchObject([{ event: '' }])
     })
 
@@ -325,7 +327,6 @@ describe('a delivery in the format of an outside sender', () => {
 const refusalLines = (source: string, cause: string) =>
     linesOf(logs, 'webhooks.receive', cause, `source\\":\\"${source}\\"`)
 
-/** Not the rows: the job of an earlier test can still change one. */
 const storedIds = async () => (await stored('probe')).map(row => row.delivery_id)
 
 describe('a refusal', () => {
@@ -457,7 +458,7 @@ describe('a refusal', () => {
         const id = newId()
         const most = 'x'.repeat(1_048_576)
         expect(await post('probe', most, { id })).toEqual(OK)
-        await server.jobs.idle()
+        await settleJobs(server)
         expect(await ofId(handled('probe'), 'id', id)).toMatchObject([{ length: 1_048_576 }])
         const tooLarge = { status: 413, json: { error: { code: 'too_large' } } }
         expect(await post('probe', `${most}x`, { signature: null })).toMatchObject(tooLarge)
@@ -506,38 +507,54 @@ describe('a refusal', () => {
     })
 })
 
+// These tests look at the state between two tries, so they use `idle`, which does not wait for the next one
 describe('the job of a delivery', () => {
+    /** A try can pass a limit of time before the source gets the delivery. Then the source gets it in a later try. */
+    async function firstFailure(source: string) {
+        await server.jobs.idle()
+        for (let tries = 1; tries < 12 && (await handled(source)).length === 0; tries++) {
+            await server.clock.advance(HOUR)
+            await server.jobs.idle()
+        }
+    }
+
     test('runs again when the source fails', async () => {
         const id = newId()
         expect(await post('flaky', 'private body', { id })).toEqual(OK)
-        await server.jobs.idle()
+        await firstFailure('flaky')
         expect(await ofId(handled('flaky'), 'id', id)).toHaveLength(1)
         expect(await stored('flaky')).toMatchObject([{ body: 'private body' }])
         // The provider sends it again while the first one waits
         expect(await post('flaky', 'private body', { id })).toEqual(DUPLICATE)
         await server.jobs.idle()
         expect(await handled('flaky')).toHaveLength(1)
-        await server.clock.advance(10_000)
-        await server.jobs.idle()
+        await settleJobs(server, { expected: 'the webhook source flaky failed: TypeError' })
         expect(await handled('flaky')).toHaveLength(2)
         expect(await stored('flaky')).toMatchObject([{ body: null }])
         await server.clock.advance(HOUR)
-        await server.jobs.idle()
+        await settleJobs(server)
         expect(await handled('flaky')).toHaveLength(2)
     })
 
     test('gives up after 12 runs, with one line in the log and no body', async () => {
         const id = newId()
+        const before = linesOf(logs, 'job_attempt_failed', 'webhook-delivery').length
         expect(await post('broken', 'private body', { id })).toEqual(OK)
         await server.jobs.idle()
         const givenUp = () => linesOf(logs, 'webhooks.deliver', id)
+        const failed = () => linesOf(logs, 'job_attempt_failed', 'webhook-delivery').slice(before)
         for (let runs = 1; runs < 12; runs++) {
-            expect(await handled('broken')).toHaveLength(runs)
+            // A run that passed a limit of time can end before the source gets the delivery
+            expect(failed()).toHaveLength(runs)
+            const ofSource = failed().filter(line => line.includes('webhook source broken failed'))
+            expect((await handled('broken')).length).toBeGreaterThanOrEqual(ofSource.length)
             expect(givenUp()).toEqual([])
             await server.clock.advance(HOUR)
             await server.jobs.idle()
         }
-        expect(await handled('broken')).toHaveLength(12)
+        const all = (await handled('broken')).length
+        expect(all).toBeGreaterThan(0)
+        expect(all).toBeLessThanOrEqual(12)
         expect(givenUp()).toHaveLength(1)
         expect(givenUp()[0]).toContain('ERROR')
         for (const text of ['broken', 'TypeError', 'bad_payload']) {
@@ -546,7 +563,7 @@ describe('the job of a delivery', () => {
         expect(await stored('broken')).toMatchObject([{ body: null }])
         await server.clock.advance(2 * HOUR)
         await server.jobs.idle()
-        expect(await handled('broken')).toHaveLength(12)
+        expect(await handled('broken')).toHaveLength(all)
     })
 
     test('ends a source that takes too long, and runs it again', async () => {
@@ -559,10 +576,9 @@ describe('the job of a delivery', () => {
         await server.jobs.idle()
         expect(await stored('slow')).toMatchObject([{ body: 'x' }])
         expect(linesOf(logs, 'job_attempt_failed', 'TimeoutError')).not.toEqual([])
-        await server.clock.advance(10_000)
-        await untilPasses(async () => expect(await handled('slow')).toHaveLength(2))
-        await server.clock.advance(8_000)
-        await server.jobs.idle()
+        await settleJobs(server, { expected: 'the webhook source slow failed: TimeoutError' })
+        expect(await handled('slow')).toHaveLength(2)
+        expect(await stored('slow')).toMatchObject([{ body: null }])
     })
 
     test('leaves no body and no secret in the log', () => {

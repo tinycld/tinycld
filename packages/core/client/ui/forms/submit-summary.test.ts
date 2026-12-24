@@ -50,36 +50,72 @@ describe('the error fixtures', () => {
     })
 })
 
+const untouched = { isSubmitted: false, attempted: false, hiddenKeys: [], hiddenTables: [] }
+
 describe("submitSummary with 'all'", () => {
     it('lists every error once the form was submitted or a step was attempted, as before', () => {
-        expect(submitSummary({ errors: both, isSubmitted: true, attempted: false }, 'all')).toEqual(
-            { errors: both, isEnabled: true }
-        )
-        expect(submitSummary({ errors: both, isSubmitted: false, attempted: true }, 'all')).toEqual(
-            { errors: both, isEnabled: true }
-        )
-        expect(
-            submitSummary({ errors: both, isSubmitted: false, attempted: false }, 'all')
-        ).toEqual({ errors: both, isEnabled: false })
+        const shown = { errors: both, isEnabled: true }
+        const all = { ...untouched, errors: both }
+        expect(submitSummary({ ...all, isSubmitted: true }, 'all')).toEqual(shown)
+        expect(submitSummary({ ...all, attempted: true }, 'all')).toEqual(shown)
+        expect(submitSummary(all, 'all')).toEqual({ errors: both, isEnabled: false })
     })
 })
 
 describe("submitSummary with 'root'", () => {
     it('drops field errors and keeps only the root error', () => {
-        const summary = submitSummary({ errors: both, isSubmitted: true, attempted: false }, 'root')
+        const summary = submitSummary({ ...untouched, errors: both, isSubmitted: true }, 'root')
         expect(summary.errors).toEqual({ root: rootError.root })
         expect(summary.isEnabled).toBe(true)
     })
 
     it('shows a root error that no submit marked, as an edit save leaves it', () => {
-        expect(
-            submitSummary({ errors: rootError, isSubmitted: false, attempted: false }, 'root')
-        ).toEqual({ errors: { root: rootError.root }, isEnabled: true })
+        expect(submitSummary({ ...untouched, errors: rootError }, 'root')).toEqual({
+            errors: { root: rootError.root },
+            isEnabled: true,
+        })
     })
 
     it('stays hidden with only field errors, even after a submit', () => {
-        expect(
-            submitSummary({ errors: fieldErrors, isSubmitted: true, attempted: true }, 'root')
-        ).toEqual({ errors: {}, isEnabled: false })
+        const submitted = { ...untouched, isSubmitted: true, attempted: true }
+        expect(submitSummary({ ...submitted, errors: fieldErrors }, 'root')).toEqual({
+            errors: {},
+            isEnabled: false,
+        })
+    })
+
+    it("shows the server's error of a hidden field, because no cell shows it", () => {
+        const errors = errorsAfter(form => {
+            form.setError('name', { type: 'server', message: 'Lines: Qty is required' })
+            form.setError('email', { type: 'invalid_format', message: 'Enter a valid email' })
+        })
+        const hiddenKeys = ['name', 'email']
+        expect(submitSummary({ ...untouched, errors, hiddenKeys }, 'root')).toEqual({
+            errors: { name: errors.name },
+            isEnabled: true,
+        })
+        // Its cell shows it
+        expect(submitSummary({ ...untouched, errors }, 'root').isEnabled).toBe(false)
+    })
+
+    it('shows the error of a hidden table that the resolver put at its root', () => {
+        const errors = errorsAfter(form =>
+            form.setError('name.root', { type: 'custom', message: 'Lines: Qty must be a number' })
+        )
+        const hidden = { hiddenKeys: ['name'], hiddenTables: ['name'] }
+        const shown = submitSummary({ ...untouched, ...hidden, errors }, 'root')
+        expect(shown.isEnabled).toBe(true)
+        expect(shown.errors.name?.message).toBe('Lines: Qty must be a number')
+    })
+
+    it('shows the error of the schema on a hidden table, and not an older one on a hidden field', () => {
+        const errors = errorsAfter(form => {
+            form.setError('name', { type: 'custom', message: 'Lines: Qty must be a number' })
+            form.setError('email', { type: 'custom', message: 'Enter a valid email' })
+        })
+        const hidden = { hiddenKeys: ['name', 'email'], hiddenTables: ['name'] }
+        expect(submitSummary({ ...untouched, ...hidden, errors }, 'root').errors).toEqual({
+            name: errors.name,
+        })
     })
 })

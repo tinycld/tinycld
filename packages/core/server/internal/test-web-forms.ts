@@ -253,11 +253,13 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
     const heavy = (on: boolean) => probe('set', { key: 'probe:heavy', value: on })
 
     async function tickets({ publication }: Form, client: string, field: string, count: number) {
-        const response = await server.fetch('/api/core/probe/tickets', {
-            method: 'POST',
-            body: JSON.stringify({ publication, client, field, count }),
-        })
-        return response.json()
+        const made: string[] = []
+        // In parts: one call of a route has 10 s
+        while (made.length < count) {
+            const part = Math.min(10, count - made.length)
+            made.push(...(await probe('tickets', { publication, client, field, count: part })))
+        }
+        return made
     }
 
     async function stop() {

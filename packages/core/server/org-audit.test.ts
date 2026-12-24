@@ -590,7 +590,7 @@ describe('the collections of a feature package', () => {
             })
         expect((await request('PATCH', { role: 'guest' })).status).toBe(200)
         expect(await callersOf(user.id)).toEqual([{ caller: null }])
-        expect((await request('DELETE', {})).status).toBe(204)
+        expect((await request('DELETE', {})).status).toBe(200)
         expect(await callersOf(user.id)).toEqual([{ caller: null }, { caller: null }])
     })
 

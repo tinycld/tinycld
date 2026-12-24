@@ -14,7 +14,7 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
-import { untilPasses } from '@tinycld/core/server/internal/test-server'
+import { settleJobs, startWithJobs, untilPasses } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const PROBE = `
@@ -156,8 +156,10 @@ beforeAll(async () => {
         vi.stubEnv('FERROBASE_PKG_CORE_CLASSIFIER_ENDPOINT', address)
         vi.stubEnv('FERROBASE_PKG_CORE_CLASSIFIER_API_KEY', key)
         try {
-            return await startWithLog(directory, binary =>
-                startServer({ app: app.dir, env: 'test', binary, prebuilt })
+            return await startWithJobs(() =>
+                startWithLog(directory, binary =>
+                    startServer({ app: app.dir, env: 'test', binary, prebuilt })
+                )
             )
         } finally {
             vi.unstubAllEnvs()
@@ -357,7 +359,8 @@ describe('a request that fails', () => {
     test('is repeated one time, after the time that the provider says', async () => {
         replies.push({ status: 503, headers: { 'Retry-After': '3' } })
         const id = await start({ subject: SURE })
-        await server.jobs.idle()
+        // The repeat is a new job with a delay, and this does not wait for it
+        await settleJobs(server)
         expect(asked).toHaveLength(1)
         expect(await stateOf(id)).toEqual({ done: null, delay: 3_000 })
         expect(await finish(id)).toMatchObject({ label: 'Junk', error: null })
@@ -647,7 +650,7 @@ describe('the saved result', () => {
             metadata: { subject: SURE },
             saves: [{ user: member.id }],
         })
-        await server.jobs.idle()
+        await settleJobs(server)
         const [failed, ...others] = await read(member)
         expect(others).toEqual([])
         expect(failed).toMatchObject({
@@ -692,7 +695,7 @@ test('the key is in no log, answer or stored value, and the evidence is in no lo
     expect(log).not.toContain(KEY)
     expect(log).not.toContain(secret)
     expect(JSON.stringify(await request('core/probe/kv'))).not.toContain(KEY)
-    const files = globSync(join(logs, '*/db/**')).filter(path => statSync(path).isFile())
+    const files = globSync(join(logs, '**/db/**')).filter(path => statSync(path).isFile())
     expect(files.length).toBeGreaterThan(0)
     for (const path of files) expect(readFileSync(path).includes(KEY), path).toBe(false)
 })

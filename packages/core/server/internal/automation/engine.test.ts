@@ -1,6 +1,7 @@
-import { cpSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
+import { startServer } from '@ferrobase/client/testing'
 import type { ActionResult, RunPlan } from '@tinycld/core/server/internal/automation/runs'
 import {
     insert,
@@ -11,13 +12,19 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
-import { startSettling } from '@tinycld/core/server/internal/test-settle'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import {
+    isLimitOfTime,
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // A package cannot import the engine, which is internal. So the server code of core in the copy of the app registers fictional
-// packages. `gadgets` has the objects of core. `widgets` is a real package, and gives its own objects through a global,
-// because the packages of an app share the globals.
+// packages. `gadgets` has the objects of core. `widgets` is a real package, and
+// gives its own objects through a global, because the packages of an app share the globals.
 const PROBE = `
 import { db, hooks, jobs, kv, newId, reject, rpc } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'
@@ -149,7 +156,10 @@ provideAutomation(
             'label-added': {
                 async accepts({ name }) {
                     if (name === 'not accepted') return false
-                    if (name === 'fails one time' && (await kv.set('failed', true, { ifAbsent: true }))) throw new Error('not now')
+                    if (name === 'fails three times') {
+                        await list('failures', name)
+                        if ((await kv.get('failures')).length <= 3) throw new Error('not now')
+                    }
                     return true
                 },
                 wantsRule: ({ form }, record) => {
@@ -381,8 +391,8 @@ hooks.beforeCommit('widgets/parts', ({ changes }) => {
 `
 
 let app: ScratchApp
+let logs: string
 let server: TestServer
-let settle: () => Promise<void>
 let clients: ReturnType<typeof testClients>
 let boss: SignedInClient
 
@@ -399,7 +409,12 @@ beforeAll(async () => {
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
-    ;({ server, settle } = await startSettling(app))
+    // Beside the app, so `app.remove()` removes the log too
+    logs = join(app.dir, '../logs')
+    mkdirSync(logs)
+    server = await startWithJobs(() =>
+        startWithLog(logs, binary => startServer({ app: app.dir, binary, env: 'test' }))
+    )
     clients = testClients(server)
     boss = await clients.signIn('owner')
 })
@@ -451,6 +466,29 @@ type Run = Row & {
     results: ActionResult[]
     run_plan: RunPlan | null
     trigger_summary: Row
+}
+
+/** The error of a record action that could not write has no cause. The log has it, and it can be a limit of time. */
+function isLimitOfWrite(error: string) {
+    const [action] = error.match(/^\S+(?= could not write)/) ?? []
+    const lines = action === undefined ? [] : linesOf(logs, 'automation.action', action)
+    return isLimitOfTime(lines.at(-1) ?? '')
+}
+
+/** `expected` is a part of the error that the test makes on purpose. */
+const settle = (expected?: string) =>
+    settleJobs(server, {
+        expected: error =>
+            isLimitOfWrite(error) || (expected !== undefined && error.includes(expected)),
+    })
+
+// A job that waits for its next try would work in the middle of a later test
+afterEach(() => settle())
+
+/** Each job had its first try. One that failed waits for the next one, which `settle` gives it. */
+async function firstTries() {
+    await server.hooks.settled()
+    await server.jobs.idle()
 }
 
 /** Waits until the action `hold` or `wait` runs. */
@@ -588,11 +626,10 @@ describe('an event', () => {
                 row: { id: newId(), title: 'one of many', owner: member.id },
             }))
         )
-        await settle()
-        // A job that runs again must not give a change a second run
+        // Also when a transaction takes more than its 1 s, and its job runs again, no change may have two runs
         const runs = await runsOf(member, id)
-        expect(runs).toHaveLength(1000)
         expect(new Set(runs.map(run => run.record_id)).size).toBe(1000)
+        expect(runs).toHaveLength(1000)
     })
 
     test('an update starts a rule only when a watched field changed', async () => {
@@ -880,8 +917,8 @@ describe('a run', () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member, { actions: [stub('hold'), stub('add', 'b')] })
         const next = await makeRule(member, { position: 1 })
+        // No job fails because the rule is gone: `settle` would give its error
         await whileHeld(member, () => remove(member, 'core/rules', id))
-        // At once: the clock did not move, so no job waited for a second attempt
         expect(await runsOf(member, next)).toMatchObject([{ results: [OK] }])
         const names = (await rows(member, 'core/labels')).map(({ name }) => name)
         expect(names).not.toContain('by rule')
@@ -908,10 +945,7 @@ describe('a run', () => {
         })
         const row = await addLabel(member)
         await remove(member, 'core/labels', row.id)
-        for (const seconds of [10, 20, 40, 80]) {
-            await settle()
-            await server.clock.advance(seconds * 1000)
-        }
+        // It gives the job all its tries
         expect(await runsOf(member, id)).toMatchObject([
             { results: [{ status: 'error', message: 'The action did not end.' }, OK] },
         ])
@@ -922,13 +956,17 @@ describe('a run', () => {
     test('is written one time when the job runs again', async () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member)
-        await addLabels(member, ['first', 'fails one time', 'last'])
-        const names = async () =>
-            (await runsOf(member, id)).map(({ trigger_summary }) => trigger_summary.name).sort()
-        // The error of one change does not hold back the others
-        expect(await names()).toEqual(['first', 'last'])
-        await server.clock.advance(10_000)
-        expect(await names()).toEqual(['fails one time', 'first', 'last'])
+        await addLabels(member, ['first', 'fails three times', 'last'])
+        await settle('not now')
+        const runs = (await rows(member, 'core/rule_runs')) as Run[]
+        const names = runs
+            .filter(({ rule }) => rule === id)
+            .sort((a, b) => Number(a.fired_at) - Number(b.fired_at))
+            .map(({ trigger_summary }) => trigger_summary.name)
+        // The error of one change does not hold back the others. A busy machine can give them their runs in the second or
+        // the third try, and only the fourth one gives the run of the change that failed
+        expect(names.slice(0, 2).sort()).toEqual(['first', 'last'])
+        expect(names.slice(2)).toEqual(['fails three times'])
     })
 })
 
@@ -1610,8 +1648,6 @@ describe('the chain', () => {
         })
         for (const [index, avatar_emoji] of ['b', 'c'].entries()) {
             await probe({ op: 'update', collection: 'users', id: member.id, set: { avatar_emoji } })
-            // The job writes, then the hook runs, and only then is there a job of the engine
-            await settle()
             expect(await runsOf(member, id)).toMatchObject(Array(index + 1).fill({ results: [OK] }))
         }
     })
@@ -1661,8 +1697,6 @@ describe('the chain', () => {
             const set = { avatar_emoji: 'new' }
             await probe({ op: 'update', collection: 'users', id: member.id, set })
         }
-        // Each write of `users` starts its jobs only after its commit
-        for (let step = 0; step < 5; step++) await settle()
         for (const id of ids) expect(await runsOf(member, id)).toHaveLength(4)
     })
 
@@ -1727,11 +1761,9 @@ describe('the hook of `users` that runs again', () => {
         await setEmoji(member.id, 'b')
         await settle()
         expect(await runsOf(member, id)).toMatchObject([{ results: [OK] }])
-        // The write of the action starts one more hook, after the hooks that `settle` waits for
-        const held = () => probe({ op: 'get', key: 'held event' })
-        await untilPasses(async () =>
-            expect(await held()).toMatchObject({ record: { avatar_emoji: 'by a rule' } })
-        )
+        // The write of the action started one more hook
+        const held = await probe({ op: 'get', key: 'held event' })
+        expect(held).toMatchObject({ record: { avatar_emoji: 'by a rule' } })
         await server.clock.advance(60 * 60 * 1000)
         await probe({ op: 'held event' })
         await settle()
@@ -1979,9 +2011,9 @@ describe('a feature package', () => {
         const part = await addPart(first)
         // The dispatch fails, and runs again when the part has its new owner
         await update(first, 'widgets/parts', part.id, { title: 'fails one time' })
-        await settle()
+        await firstTries()
         await update(first, 'widgets/parts', part.id, { owner: second.id })
-        await server.clock.advance(10_000)
+        await settle('not now')
         expect(await runsOf(second, id)).toEqual([])
         await update(second, 'widgets/parts', part.id, { title: 'new' })
         expect(await runsOf(second, id)).toMatchObject([{ trigger_summary: { title: 'new' } }])
@@ -1993,9 +2025,9 @@ describe('a feature package', () => {
         const part = { id: newId(), title: 'bolt', owner: first.id, keeper: first.id }
         await insert(first, 'widgets/parts', part)
         await update(first, 'widgets/parts', part.id, { title: 'kept, fails one time' })
-        await settle()
+        await firstTries()
         await update(first, 'widgets/parts', part.id, { keeper: second.id })
-        await server.clock.advance(10_000)
+        await settle('not now')
         expect(await runsOf(second, id)).toEqual([])
         await update(first, 'widgets/parts', part.id, { title: 'new' })
         expect(await runsOf(second, id)).toMatchObject([{ trigger_summary: { title: 'new' } }])
