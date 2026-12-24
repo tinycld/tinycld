@@ -257,16 +257,45 @@ You need a server that you can stop. `<data>` is its data directory, and `<platf
 
 ## A field for numbers on Android
 
-G96: a field with a numeric keyboard gets no digits, and the delete key does nothing.
+G96: a field with a numeric keyboard got no digits, and the delete key did nothing. **`patches/react-native-reanimated@4.8.1.patch` corrects it.** A binary from before the patch still has the fault: build a new one. The report to Reanimated is owed: see "The text of the report" below.
 
 - **Date:** 2026-12-23. **Android:** emulator with API 37, debug binary, the bundle of `ferrobase dev`. The keyboard is Gboard, the only one of the image.
 - **The cause is `react-native-reanimated` 4.8.1, in the stack of One. It is not `adb`, the keyboard, `TextInput` or our fields.** One puts each page of a `Stack` into a `REASharedTransitionBoundaryView` of Reanimated (`src/layouts/stack-navigator.tsx`). In the bad case, this view does not have the flag `PFLAG_HAS_BOUNDS` of Android. A parent view gives a key event only to a child with that flag, so the key stops there.
 - **Why numbers and delete:** Gboard sends a digit of a numeric field, and each delete, as a key event. It sends a letter, and a digit of a text field, as text (`commitText`), which does not use that way. So a text field gets its text, and only its delete key does nothing.
 - **It can occur on a phone too:** a touch on the keys of the screen fails in the same way as `adb`.
 - **When:** on the first page of the stack after a start of the app, in five of five starts. In one of them the settings showed first, and a link then opened the page. A page that opened later was good in three of three tries: Branding from a touch in the settings, the stack that opened again after a page outside it, and then a link from the settings.
-- **Why the flag is missing** (from the source, not measured): when the view comes into the window, `coverParent()` sets its four edges one by one, and that does not set the flag. If the parent has its size already, the layout then finds the same edges and does not set the flag. The file is the same on the `main` branch of Reanimated on that day.
+- **Why the flag is missing** (measured, see below): `coverParent()` sets the four edges of the view one by one, and that does not set the flag. The layout then finds the same edges, and does not set it either. The file is the same on the `main` branch of Reanimated on that day.
 
-Each try is ten digits and then three deletes. "Received" is `onChangeText`.
+**The measured order, without the patch.** A log in the view wrote its bounds and the flag before and after each call. Two of two starts gave the same order. The parent had no size when the view came into the window, so the first text of this document about the order was wrong in that point.
+
+| Step, first page after a start | Bounds of the view | Parent | Flag |
+|---|---|---|---|
+| `onAttachedToWindow`, `coverParent()` | 0 x 0 | 0 x 0 | no |
+| The first layout, with an empty frame: "not changed" | 0 x 0 | 0 x 0 | no |
+| The parent gets its size. Its layout listener calls `coverParent()`: `setRight`, then `setBottom` | 1080 x 2055 | 1080 x 2055 | **no** |
+| The layout with the full frame: "not changed", because the edges are the same | 1080 x 2055 | 1080 x 2055 | **no** |
+| 3 s later | 1080 x 2055 | 1080 x 2055 | **no** |
+
+On a page that opens later, the first layout has the full frame and comes before the view is in the window. It changes the edges from 0 x 0, so it sets the flag. Three of three such views had the flag, and their fields got each digit and delete.
+
+**The patch.** From API 29, `coverParent()` calls `setLeftTopRightBottom(…)`, which sets the flag. The minimum API of the app is 24 (`minSdkVersion` of the built project), and that method is not public before 29. There, the view does one layout of 1 x 1 when it is made: this sets the flag, and Android never removes it. Gradle compiles the Kotlin files of Reanimated for each build, so the patch gets into the binary: the class in the APK calls the new method.
+
+**With the patch**, on the same emulator, by touches on the keys, ten digits and three deletes in each field:
+
+| Test | Result |
+|---|---|
+| 5 starts, `numeric`, `decimal-pad` and `NumberInput` on the first page of the stack | 5 of 5 for each field, and the log shows the flag |
+| 5 starts of the same kind with the binary of `scripts/native-debug.mjs`, with no log in it | 5 of 5 for each field. Two more starts did not get to a page, with a very high load of the computer, so they say nothing about the patch: the test stopped one after 4 min on the launch image, and in the other the network of the emulator broke the download of the bundle |
+| 2 starts with the way for the older versions, forced on API 37 | 2 of 2 for `numeric` and `decimal-pad`, and the flag is there before the view has a parent. **No device before API 29 was run** |
+| A page that opens later, and a page in a second stack | each digit and delete |
+| Push, back with a button, system back, and a page with `presentation: 'modal'`, in a film of each | looks the same as without the patch. After each, a touch works, and the page scrolls to its end and back |
+| A shared transition (`sharedTransitionTag`) between two pages of one stack, push and back | the view moves and changes its size to its new place |
+
+- **iOS:** the patch has only Kotlin code, so no iOS binary was built for it. A debug binary of another lane, with the same native libraries, ran the bundle of the patched install on a simulator: the app started, a user signed in, and one push and one back worked. This proves that the JavaScript of the patched install is good. It does not prove a new iOS build.
+- **The patch changes the fingerprint of the Android app only.** An Android debug binary from before it shows "the debug binary was built for another native set". The value of Reanimated in the iOS fingerprint is the same with and without the patch.
+- The app has no shared transition of its own. Between two pages of a stack inside another stack, the shared transition did not run, also without the patch: from its source, Reanimated takes the outer view as the active one.
+
+Each try of the next table is without the patch: ten digits and then three deletes. "Received" is `onChangeText`.
 
 | Field, plain `TextInput` but for the last three | Way | First page of the stack: digits, deletes | Outside the stack: digits, deletes |
 |---|---|---|---|
@@ -290,11 +319,62 @@ Each try is ten digits and then three deletes. "Received" is `onChangeText`.
 - **Outside of the app:** a small native app with six `EditText` fields (text, number, decimal, phone, and two with a copy of the key listener of React Native) got each digit and delete, by touch, key events and `input text`, one try each. Its log shows `sendKeyEvent` for the digits of a numeric field.
 - **Not run:** another keyboard, the keyboard of the emulator, `show_ime_with_hard_keyboard`, and React Native without One. The proof does not need them.
 
-**Proposed, not made:** a pnpm patch of `REASharedTransitionBoundaryView.kt`. From API 29, `coverParent()` calls `setLeftTopRightBottom(…)` in place of the four calls. That method sets the flag. It needs a new native binary for each lane, and a report to Reanimated. The patch did not run. Older Android versions need another way.
+**A test on Android** that types numbers must wait until the keyboard shows.
 
-**A test on Android** that types numbers can open the page from another page of the app, and must wait until the keyboard shows.
+### The text of the report
 
-**A late link (open).** In three tries of this run, a `tinycld://` link to an app that was already open did nothing for 5 s or 6 s. In one of them, the next link then opened the page of the first. Most links worked. The cause was not looked for.
+The owner files it in the Reanimated project. Then write its address here. Remove the patch when a version with the correction is in `package.json`.
+
+> **Title:** [Android] Text fields get no key events on the first screen: `REASharedTransitionBoundaryView` never gets `PFLAG_HAS_BOUNDS`
+>
+> **Versions:** react-native-reanimated 4.8.1 (the file is the same on `main` on 2026-12-23), react-native-worklets 0.14.1, react-native 0.88.0 (New Architecture), Android emulator with API 37, Gboard.
+>
+> **What happens.** A `TextInput` inside a `SharedTransitionBoundary` that mounts with the first screen of the app gets no key events. With Gboard, a field with `keyboardType="numeric"` or `"decimal-pad"` gets no digits, and the delete key does nothing in any field. Letters work, because the keyboard sends them with `commitText`. A boundary that mounts later works.
+>
+> **Reproduction.** Close the app fully, start it, touch the field, and press digits and delete on the keyboard of the screen. It fails at each start (5 of 5). We saw it with a boundary around each screen of a native stack (`react-native-screens`). This smaller form was not run alone:
+>
+> ```tsx
+> import { TextInput, View } from 'react-native'
+> import { SharedTransitionBoundary } from 'react-native-reanimated'
+>
+> export default function App() {
+>     return (
+>         <View style={{ flex: 1, paddingTop: 100 }}>
+>             <SharedTransitionBoundary isActive>
+>                 <TextInput keyboardType="numeric" placeholder="numbers" />
+>             </SharedTransitionBoundary>
+>         </View>
+>     )
+> }
+> ```
+>
+> **Measured order**, with a log of the bounds and of `mPrivateFlags & 0x10` in the boundary view:
+>
+> 1. `onAttachedToWindow`: the parent is 0x0 and the view is 0x0. No flag.
+> 2. `layout(0, 0, 0, 0)`: no change, so `View.setFrame` does not set the flag.
+> 3. The parent gets its size, and its layout listener calls `coverParent()`. `setRight` and `setBottom` make the view 1080x2055. No flag.
+> 4. `layout(0, 0, 1080, 2055)`: the edges are the same already, so `setFrame` does nothing. No flag, and it does not come later.
+>
+> For a boundary that mounts later, the first `layout()` has the full frame and comes before the attach. It changes the edges, so it sets the flag.
+>
+> **Cause.** `ViewGroup.dispatchKeyEvent` gives a key event only to a focused child with `PFLAG_HAS_BOUNDS`. Only `View.setFrame` sets that flag, and only when an edge changes. `setLeft`, `setTop`, `setRight` and `setBottom` change the edges and do not set it.
+>
+> **Proposed change.** In `coverParent()`, use `setLeftTopRightBottom(left, top, right, bottom)` from API 29: it calls `setFrame`. It is not public before API 29. There, one `layout(0, 0, 1, 1)` in `init`, and then `layoutFrame.setEmpty()`, sets the flag before the first `coverParent()`, and Android never removes it. With each of the two ways, all digits and deletes arrive on API 37. Push, back, a modal screen, touches, scrolling and a shared transition work with the first way. We did not run a device before API 29.
+
+### A link that does nothing on Android
+
+**Open.** In three tries of an earlier run, a `tinycld://` link to an app that was already open did nothing for 5 s or 6 s. In one of them, the next link then opened the page of the first.
+
+| | |
+|---|---|
+| Steps | `adb shell am start -W -a android.intent.action.VIEW -d 'tinycld://a/<page>'`, with a debug binary and the bundle of `ferrobase dev`. A log wrote the time of the intent, of the `url` event in JavaScript and of the render of the page |
+| An app that is open | **Not seen again:** 32 of 32 links came. The event came at most 65 ms after the intent. The page rendered at most 1 s after it, in each of the 27 tries that logged a render. The tries: with and without `-W`, from the home screen, with the keyboard open, and between pages of two stacks |
+| An app that is in its start | **The link is lost.** A link came 8 s after the start, and 21 s before the first line of JavaScript. No event came, and the app opened its first page. One full try |
+| Why it is lost (from the source, not measured) | React Native gives a new intent to JavaScript only as an event. Before JavaScript runs, nobody gets the event. `getInitialURL()` then reads the first intent of the activity, because `MainActivity` does not call `setIntent` in `onNewIntent` |
+| Ruled out for an open app, in the 32 tries | `am start`, the activity, and the way from the event to the page |
+| Not known | if the three late links came during a start or a reload of the app. A reload also ends the JavaScript, and a save in the app directory makes one. A link with a token during the start was not run |
+
+A possible correction for the start: `setIntent(intent)` in `onNewIntent` of `MainActivity`, which One writes. It was not tried.
 
 ## The settings and the organization
 
