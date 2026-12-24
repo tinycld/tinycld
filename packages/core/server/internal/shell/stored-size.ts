@@ -14,8 +14,8 @@ interface NamedValue {
 }
 
 function checkName(name: string, field: string): void {
-    // `name.length` counts an emoji two times
-    if ([...name].length > MAX_NAME) {
+    // `name.length` counts an emoji two times. It comes first, because a client can send a name of one MiB
+    if (name.length > 2 * MAX_NAME || [...name].length > MAX_NAME) {
         const message = `A name can have at most ${MAX_NAME} characters.`
         throw reject('name_too_long', message, { field })
     }
