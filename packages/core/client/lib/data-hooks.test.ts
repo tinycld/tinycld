@@ -462,6 +462,34 @@ describe('the hooks that read', () => {
         }
     })
 
+    // The reason for the lint rule `live-query-key`
+    test('with a key, a render does not build the query again, and with none it keeps its subscription', async () => {
+        const RENDERS = 5
+        const settings = settingsOf()
+        const subscribe = vi.spyOn(db.connection, 'subscribe')
+        for (const { queryKey, builds } of [
+            { queryKey: ['no-app'], builds: 1 },
+            { queryKey: undefined, builds: 1 + RENDERS },
+        ]) {
+            const query = vi.fn((q: InitialQueryBuilder) =>
+                q.from({ row: settings }).where(({ row }) => eq(row.app, 'none'))
+            )
+            const { result, rerender, until, unmount } = renderLiveHook(
+                () => useLiveQuery({ queryKey, query }),
+                { db }
+            )
+            await until(({ isReady }) => expect(isReady).toBe(true))
+            const { collection } = result.current
+            query.mockClear()
+            subscribe.mockClear()
+            for (let render = 0; render < RENDERS; render++) rerender()
+            expect(query).toHaveBeenCalledTimes(builds - 1)
+            expect(result.current.collection).toBe(collection)
+            expect(subscribe).not.toHaveBeenCalled()
+            unmount()
+        }
+    })
+
     // An empty id is a real value: it matches the rows whose relation is empty
     test('useMyLiveQuery asks for nothing while the user is not known', async () => {
         const settings = settingsOf()

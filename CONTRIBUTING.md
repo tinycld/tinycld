@@ -25,7 +25,7 @@ The files of core move from `legacy/core/` to `packages/core/`, one area after t
 - Client code cannot use the global `fetch`. Files in `packages/*/server/` can: there it is the `fetch` of Ferrobase.
 - The version of Biome is exact in `package.json`. A patch of Biome can change the format, and a range then gives one result on your machine and another in CI. Upgrade it in one commit, with the new format of all files.
 
-Five plugins in `biome-plugins/` find errors that web and e2e runs do not show:
+Six plugins in `biome-plugins/` find errors that web and e2e runs do not show:
 
 | Plugin | It refuses | Reason, and what to use |
 |---|---|---|
@@ -33,6 +33,7 @@ Five plugins in `biome-plugins/` find errors that web and e2e runs do not show:
 | `animated-hook-dependencies.grit` | `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue`, `useAnimatedScrollHandler` or `useAnimatedReaction` with a dependency array | The builds and Vitest run the worklets transform, which finds the values that the hook reads. Native ignores the array and shows a warning for it in development. Remove the array. Before an adapter of `useAnimatedProps`, write `null` |
 | `choice-by-hand.grit` | A pressable with the role of a radio, checkbox or switch | On the web, the `Pressable` of React Native Web does nothing on Space for these roles. Use `ChoiceGroup` or `PressableChoice`: see [Choices](#choices). The files that a lane still changes are in a list in the plugin |
 | `hermes-intl.grit` | `formatToParts`, `formatRange`, `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `Segmenter`, `DisplayNames`, `Locale` | Hermes does not have them on each platform, so the app throws on the phone. Build the text from `format()`. Web-only files, tests, scripts and server code are free |
+| `live-query-key.grit` | `useLiveQuery`, `useLiveSuspenseQuery`, `useLiveInfiniteQuery` or `useMyLiveQuery` with no `queryKey`, or with an empty one | Each render then builds the query again. The key has the name of the query and each value that it uses, and no secret. A value that is absent in the key gives old rows. Tests are free |
 | `no-typeof-dom-global.grit` | `typeof` of `window`, `document`, `navigator` or `location` | These globals exist on native but are not the DOM. Use `Platform.OS === 'web'`. A `typeof` is permitted in the same expression after that check |
 
 ## Forms
