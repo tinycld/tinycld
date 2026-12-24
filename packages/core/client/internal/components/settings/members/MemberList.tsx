@@ -70,12 +70,14 @@ function MemberRow({ member, isFirst, isLast, onOpen }: MemberRowProps) {
             onPress={onOpen}
             className={`min-h-16 flex-row items-center gap-3 border-x border-border bg-surface px-4 py-2 hover:bg-foreground/5 web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-inset web:focus-visible:ring-ring ${top} ${bottom}`}
         >
-            <Avatar
-                user={{ ...member, name }}
-                size={36}
-                palette="soft"
-                dimmed={member.state === 'disabled'}
-            />
+            <View aria-hidden>
+                <Avatar
+                    user={{ ...member, name }}
+                    size={36}
+                    palette="soft"
+                    dimmed={member.state === 'disabled'}
+                />
+            </View>
             <View className="min-w-0 flex-1 gap-0.5">
                 <View className="flex-row items-center gap-1.5">
                     <Text className="shrink text-base text-foreground" numberOfLines={1}>

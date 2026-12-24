@@ -39,7 +39,7 @@ function Rail() {
             // It scrolls only when the window is too low for each item, such as a phone in landscape. The rail takes the
             // left inset itself, so that its background goes to the edge of the glass beside the notch.
             className="bg-rail-background"
-            style={{ width: railWidth(left), flexGrow: 0 }}
+            style={{ width: railWidth(left) }}
             contentContainerClassName="grow justify-between items-center pt-3"
             contentContainerStyle={{ paddingLeft: left, paddingBottom: Math.max(12, bottom) }}
             showsVerticalScrollIndicator={false}

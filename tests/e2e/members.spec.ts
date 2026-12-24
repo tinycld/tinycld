@@ -33,10 +33,14 @@ for (const { layout, viewport } of [
         await expect(row(page, TEST_COLLABORATOR_EMAIL)).toContainText('Member')
         await expect(row(page, TEST_USER_EMAIL)).toHaveCount(0)
         await expect(search(page)).toBeFocused()
+        // The name is beside the avatar, and a screen reader must say it one time
+        const pictures = row(page, TEST_COLLABORATOR_EMAIL).getByRole('img', { name: /./ })
+        await expect(pictures).toHaveCount(0)
 
         await row(page, TEST_COLLABORATOR_EMAIL).press('Enter')
         const drawer = dialog(page, TEST_COLLABORATOR_NAME)
         await expect(drawer).toContainText(TEST_COLLABORATOR_EMAIL)
+        await expect(drawer.getByRole('img', { name: TEST_COLLABORATOR_NAME })).toHaveCount(0)
         await expect(drawer).toContainText('Member')
         // This person has a password, so there is no invite
         await expect(page.getByTestId('invite-link-panel')).toHaveCount(0)

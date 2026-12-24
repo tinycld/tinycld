@@ -152,12 +152,14 @@ function MemberHeader({ member }: { member: Member }) {
     return (
         <DrawerHeader className="items-start gap-3">
             <View className={`min-w-0 flex-1 gap-3 ${isMobile ? '' : 'flex-row'}`}>
-                <Avatar
-                    user={{ ...member, name }}
-                    size={44}
-                    palette="soft"
-                    dimmed={member.state === 'disabled'}
-                />
+                <View aria-hidden>
+                    <Avatar
+                        user={{ ...member, name }}
+                        size={44}
+                        palette="soft"
+                        dimmed={member.state === 'disabled'}
+                    />
+                </View>
                 <View className={`min-w-0 gap-0.5 ${isMobile ? '' : 'flex-1'}`}>
                     <Text className="text-xl font-semibold text-foreground">{name}</Text>
                     <Email member={member} />
