@@ -6,9 +6,11 @@ import type { Browser, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { login } from './helpers'
 import {
+    answerOfSubmit,
     pickFile,
     publishDraft,
     RESUME,
+    sendAndWait,
     submissionsNamed,
     visitAnonymously,
     visitorErrors,
@@ -79,9 +81,9 @@ async function visit(page: Page, browser: Browser) {
     const input = (key: string) => visitor.getByTestId(`form-input-${key}`)
     /** Sends the form and gives the body that went out. */
     const send = async () => {
-        const submit = visitor.waitForRequest(request => request.url().endsWith('/submit'))
+        const answer = answerOfSubmit(visitor)
         await visitor.getByTestId('form-wizard-next').click()
-        const body = (await submit).postDataJSON()
+        const body = (await answer).request().postDataJSON()
         await expect(visitor.getByTestId('web-form-confirmation')).toBeVisible()
         return body
     }
@@ -115,7 +117,7 @@ test('a signed-in browser uses no session on the page of a form', async ({ page 
     const errors = watchErrors(form.tab)
     await form.tab.getByTestId('form-input-name').fill('Signed in')
     // The send too goes out with no token
-    await form.tab.getByTestId('form-wizard-next').click()
+    await sendAndWait(form.tab)
     await expect(form.tab.getByTestId('web-form-confirmation')).toBeVisible()
     await form.tab.waitForLoadState('networkidle')
     expect(form.used).toEqual([])

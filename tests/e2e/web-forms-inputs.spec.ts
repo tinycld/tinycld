@@ -6,7 +6,9 @@ import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { login, PHONE } from './helpers'
 import {
+    answerOfSubmit,
     publishDraft,
+    sendAndWait,
     submissionsNamed,
     visitAnonymously,
     visitorErrors,
@@ -81,11 +83,99 @@ async function yOf(locator: Locator): Promise<number> {
     return box.y
 }
 
-test('rules, pages, a checklist and a table hold what the visitor does', async ({
-    page,
-    browser,
-    server,
-}) => {
+test('a checklist and a table hold what the visitor does', async ({ page, browser, server }) => {
+    await login(page)
+    await openFormsSettings(page)
+    await createForm(page, `Parts ${Date.now()}`)
+    const [first] = await pageKeys(page)
+    await addField(page, first, 'text', 'Name')
+    await addField(page, first, 'checklist', 'Steps done')
+    await addPartsTable(page, first)
+    await addField(page, first, 'computed', 'Grand total')
+    await pick(page, 'form-formula-root-part', 'sumOf')
+    await pick(page, 'form-formula-root-column', 'total')
+    await propControl(page, 'decimals').fill('2')
+    await saveForm(page)
+
+    const visitor = await visitAnonymously(browser, await publishDraft(page))
+    const input = (key: string) => visitor.getByTestId(`form-input-${key}`)
+    const field = (key: string) => visitor.getByTestId(`form-field-${key}`)
+    const send = visitor.getByTestId('form-wizard-next')
+
+    await expect(input('grand_total')).toHaveText('0.00')
+    await send.click()
+    await expect(field('parts')).toContainText('Parts is required')
+
+    const name = `Parts visitor ${Date.now()}`
+    await input('name').fill(name)
+
+    // A checklist: add, check, remove
+    const composer = visitor.getByTestId('form-input-steps_done-new')
+    for (const text of ['Restarted', 'Removed']) {
+        await composer.fill(text)
+        await composer.press('Enter')
+        await expect(composer).toHaveValue('')
+    }
+    await visitor.getByRole('checkbox', { name: 'Restarted' }).click()
+    await expect(visitor.getByRole('checkbox', { name: 'Restarted' })).toBeChecked()
+    await visitor.getByRole('button', { name: 'Remove Removed' }).click()
+    await expect(visitor.getByRole('checkbox', { name: 'Removed' })).toHaveCount(0)
+
+    // A wide table is a grid: a header, and cells that are named by column and row
+    await expect(visitor.getByTestId('form-table-parts-head-item')).toHaveText('Item *')
+    await expect(visitor.getByTestId('form-table-parts-empty')).toBeVisible()
+    const a = await addRow(visitor)
+    await expect(cell(visitor, a, 'item')).toHaveAccessibleName('Item, row 1')
+    await expect(visitor.getByRole('switch', { name: 'Done, row 1' })).toBeVisible()
+    await expect(visitor.getByRole('radiogroup', { name: 'Size, row 1' })).toBeVisible()
+    await send.click()
+    await expect(field('parts')).toContainText('Item is required')
+    await expect(field('parts')).not.toContainText('Parts is required')
+
+    await cell(visitor, a, 'item').fill('Bolt')
+    await cell(visitor, a, 'qty').fill('3')
+    await cell(visitor, a, 'price').fill('2.5')
+    await expect(cell(visitor, a, 'total')).toHaveText('7.50')
+    await expect(input('grand_total')).toHaveText('7.50')
+
+    // A moved row with no value in a cell does not take the value of its neighbor
+    const b = await addRow(visitor)
+    await cell(visitor, b, 'item').fill('Nut')
+    await menuOf(visitor, a).click()
+    await expect(visitor.getByTestId('form-table-parts-menu-up')).toBeDisabled()
+    await visitor.getByTestId('form-table-parts-menu-down').click()
+    await expect.poll(() => itemsOf(visitor)).toEqual(['Nut', 'Bolt'])
+    await expect(menuOf(visitor, a)).toBeFocused()
+    await expect(cell(visitor, b, 'qty')).toHaveValue('')
+    await expect(cell(visitor, a, 'qty')).toHaveValue('3')
+    // The focus stays on the button, so a keyboard user opens the menu again
+    await visitor.keyboard.press('Enter')
+    await expect(visitor.getByTestId('form-table-parts-menu-down')).toBeDisabled()
+    await visitor.getByTestId('form-table-parts-menu-up').click()
+    await expect.poll(() => itemsOf(visitor)).toEqual(['Bolt', 'Nut'])
+    await expect(menuOf(visitor, a)).toBeFocused()
+
+    // The table with no row says so under it and in the summary
+    await menuAction(visitor, a, 'remove')
+    await menuAction(visitor, b, 'remove')
+    await expect(visitor.getByTestId('form-table-parts-add')).toBeFocused()
+    await send.click()
+    await expect(field('parts')).toContainText('Parts is required')
+    await expect(visitor.getByText('Parts is required')).toHaveCount(2)
+    const c = await addRow(visitor)
+    await cell(visitor, c, 'item').fill('Washer')
+    await sendAndWait(visitor)
+    await expect(visitor.getByTestId('web-form-confirmation')).toBeVisible()
+
+    const [row] = await submissionsNamed(server, name)
+    expect(row?.answers).toMatchObject({
+        steps_done: [{ text: 'Restarted', done: true }],
+        parts: [{ item: 'Washer' }],
+    })
+    expect(visitorErrors(visitor)).toEqual([])
+})
+
+test('rules and pages hold what the visitor does', async ({ page, browser, server }) => {
     await login(page)
     await openFormsSettings(page)
     await createForm(page, `Inputs ${Date.now()}`)
@@ -102,12 +192,6 @@ test('rules, pages, a checklist and a table hold what the visitor does', async (
     await propControl(page, 'options.1.value').fill('high')
     await addField(page, first, 'text', 'Notes')
     await addField(page, first, 'text', 'Extra')
-    await addField(page, first, 'checklist', 'Steps done')
-    await addPartsTable(page, first)
-    await addField(page, first, 'computed', 'Grand total')
-    await pick(page, 'form-formula-root-part', 'sumOf')
-    await pick(page, 'form-formula-root-column', 'total')
-    await propControl(page, 'decimals').fill('2')
     await page.getByTestId('form-add-page').click()
     await expect.poll(async () => (await pageKeys(page)).length).toBe(2)
     const [, second] = await pageKeys(page)
@@ -143,7 +227,6 @@ test('rules, pages, a checklist and a table hold what the visitor does', async (
 
     // Next stays on a page with an error: under the field, after its description, and in the summary
     await expect(visitor.getByTestId('form-wizard-steps')).toBeVisible()
-    await expect(input('grand_total')).toHaveText('0.00')
     await expect(field('comment')).toHaveCount(0)
     await next.click()
     await expect(visitor.getByText('Please fix the following errors:')).toBeVisible()
@@ -152,7 +235,6 @@ test('rules, pages, a checklist and a table hold what the visitor does', async (
     const description = field('name').getByText('Your full name')
     expect(await yOf(description)).toBeGreaterThan(await yOf(input('name')))
     expect(await yOf(error)).toBeGreaterThan(await yOf(description))
-    await expect(field('parts')).toContainText('Parts is required')
 
     // A hidden field leaves the page and keeps its value
     const name = `Inputs visitor ${Date.now()}`
@@ -166,62 +248,6 @@ test('rules, pages, a checklist and a table hold what the visitor does', async (
     await visitor.getByRole('menuitem', { name: 'High', exact: true }).click()
     await expect(input('notes')).toHaveValue('escalated')
 
-    // A checklist: add, check, remove
-    const composer = visitor.getByTestId('form-input-steps_done-new')
-    for (const text of ['Restarted', 'Removed']) {
-        await composer.fill(text)
-        await composer.press('Enter')
-        await expect(composer).toHaveValue('')
-    }
-    await visitor.getByRole('checkbox', { name: 'Restarted' }).click()
-    await expect(visitor.getByRole('checkbox', { name: 'Restarted' })).toBeChecked()
-    await visitor.getByRole('button', { name: 'Remove Removed' }).click()
-    await expect(visitor.getByRole('checkbox', { name: 'Removed' })).toHaveCount(0)
-
-    // A wide table is a grid: a header, and cells that are named by column and row
-    await expect(visitor.getByTestId('form-table-parts-head-item')).toHaveText('Item *')
-    await expect(visitor.getByTestId('form-table-parts-empty')).toBeVisible()
-    const a = await addRow(visitor)
-    await expect(cell(visitor, a, 'item')).toHaveAccessibleName('Item, row 1')
-    await expect(visitor.getByRole('switch', { name: 'Done, row 1' })).toBeVisible()
-    await expect(visitor.getByRole('radiogroup', { name: 'Size, row 1' })).toBeVisible()
-    await next.click()
-    await expect(field('parts')).toContainText('Item is required')
-    await expect(field('parts')).not.toContainText('Parts is required')
-
-    await cell(visitor, a, 'item').fill('Bolt')
-    await cell(visitor, a, 'qty').fill('3')
-    await cell(visitor, a, 'price').fill('2.5')
-    await expect(cell(visitor, a, 'total')).toHaveText('7.50')
-    await expect(input('grand_total')).toHaveText('7.50')
-
-    // A moved row with no value in a cell does not take the value of its neighbor
-    const b = await addRow(visitor)
-    await cell(visitor, b, 'item').fill('Nut')
-    await menuOf(visitor, a).click()
-    await expect(visitor.getByTestId('form-table-parts-menu-up')).toBeDisabled()
-    await visitor.getByTestId('form-table-parts-menu-down').click()
-    await expect.poll(() => itemsOf(visitor)).toEqual(['Nut', 'Bolt'])
-    await expect(menuOf(visitor, a)).toBeFocused()
-    await expect(cell(visitor, b, 'qty')).toHaveValue('')
-    await expect(cell(visitor, a, 'qty')).toHaveValue('3')
-    // The focus stays on the button, so a keyboard user opens the menu again
-    await visitor.keyboard.press('Enter')
-    await expect(visitor.getByTestId('form-table-parts-menu-down')).toBeDisabled()
-    await visitor.getByTestId('form-table-parts-menu-up').click()
-    await expect.poll(() => itemsOf(visitor)).toEqual(['Bolt', 'Nut'])
-    await expect(menuOf(visitor, a)).toBeFocused()
-
-    // The table with no row says so under it and in the summary
-    await menuAction(visitor, a, 'remove')
-    await menuAction(visitor, b, 'remove')
-    await expect(visitor.getByTestId('form-table-parts-add')).toBeFocused()
-    await next.click()
-    await expect(field('parts')).toContainText('Parts is required')
-    await expect(visitor.getByText('Parts is required')).toHaveCount(2)
-    const c = await addRow(visitor)
-    await cell(visitor, c, 'item').fill('Washer')
-
     // Enter in a line goes to the next page, Back returns with the values
     await input('name').press('Enter')
     await expect(field('comment')).toBeVisible()
@@ -231,7 +257,9 @@ test('rules, pages, a checklist and a table hold what the visitor does', async (
     await expect(field('comment')).toHaveCount(0)
     await next.click()
     await input('comment').fill('done')
+    const answer = answerOfSubmit(visitor)
     await input('comment').press('Enter')
+    await answer
     await expect(visitor.getByTestId('web-form-confirmation')).toBeVisible()
 
     const [row] = await submissionsNamed(server, name)
@@ -239,8 +267,6 @@ test('rules, pages, a checklist and a table hold what the visitor does', async (
         notes: 'escalated',
         extra: 'kept',
         comment: 'done',
-        steps_done: [{ text: 'Restarted', done: true }],
-        parts: [{ item: 'Washer' }],
     })
     expect(visitorErrors(visitor)).toEqual([])
 })

@@ -4,8 +4,10 @@
  */
 import { expect, test } from './harness/test'
 import {
+    answerOfSubmit,
     buildAndPublish,
     CONFIRMATION,
+    failureOfSubmit,
     fillAndSend,
     fillForm,
     pickFile,
@@ -68,7 +70,7 @@ test('Send is off while sending, so a second click sends nothing', async ({
     const name = unique('Double')
     await visitor.getByLabel('Name', { exact: true }).fill(name)
     const send = visitor.getByTestId('form-wizard-next')
-    const answer = visitor.waitForResponse(response => response.url().endsWith('/submit'))
+    const answer = answerOfSubmit(visitor)
     await send.click()
     // While it sends (at least the minimum fill time of the server), Send is off and says so.
     await expect(send).toBeDisabled()
@@ -121,7 +123,9 @@ test('a lost answer: Send again stores one submission and uploads the file one t
     const name = unique('Ann')
     // Not `fillAndSend`: this send gets no answer
     await fillForm(visitor, name)
+    const lost = failureOfSubmit(visitor)
     await visitor.getByTestId('form-wizard-next').click()
+    await lost
     await expect(visitor.getByText('The server could not be reached.')).toBeVisible()
     await sendAndWait(visitor)
     await expect(visitor.getByText(CONFIRMATION)).toBeVisible()
@@ -180,7 +184,7 @@ test('a required choice, number, toggle, checklist and date show their errors an
 
     await visitor.getByLabel('Role: Choose…', { exact: true }).click()
     await visitor.getByRole('menuitem', { name: 'Designer' }).click()
-    await send.click()
+    await sendAndWait(visitor)
     await expect(visitor.getByTestId('web-form-confirmation')).toBeVisible()
     const [row] = await submissionsNamed(server, name)
     expect(row?.answers).toMatchObject({
@@ -207,7 +211,9 @@ test('the upload shows its progress', async ({ page, browser }) => {
         downloadThroughput: -1,
         uploadThroughput: 4 * 1024 * 1024,
     })
+    const answer = answerOfSubmit(visitor)
     await visitor.getByTestId('form-wizard-next').click()
     await expect(visitor.getByTestId('form-wizard-next')).toContainText(/Sending… \d+%/)
+    await answer
     await expect(visitor.getByTestId('web-form-confirmation')).toBeVisible()
 })

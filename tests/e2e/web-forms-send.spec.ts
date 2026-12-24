@@ -5,8 +5,10 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import {
+    answerOfSubmit,
     buildAndPublish,
     CONFIRMATION,
+    failureOfSubmit,
     pickFile,
     RESUME,
     savePublication,
@@ -52,7 +54,9 @@ test('the page is locked while it sends', async ({ page, browser, server }) => {
     await expect(nameOf(visitor)).toHaveValue(name)
     await expect(visitor.getByText(RESUME.name, { exact: true })).toBeVisible()
 
+    const answer = answerOfSubmit(visitor)
     release()
+    await answer
     await expect(visitor.getByTestId('web-form-confirmation')).toBeVisible()
     const rows = await submissionsNamed(server, name)
     expect(rows.map(row => row.files)).toEqual([[RESUME.name]])
@@ -78,7 +82,9 @@ test('a change after a lost answer is stored as a new submission, with its file'
     const right = unique('Right')
     await nameOf(visitor).fill(wrong)
     await pickFile(visitor, RESUME)
+    const lost = failureOfSubmit(visitor)
     await sendOf(visitor).click()
+    await lost
     await expect(visitor.getByText('The server could not be reached.')).toBeVisible()
 
     await nameOf(visitor).fill(right)

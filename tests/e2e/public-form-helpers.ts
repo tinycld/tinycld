@@ -160,10 +160,18 @@ export async function pickFile(
  * and submits: on a busy machine that is more than the time of one assertion.
  */
 export async function sendAndWait(visitor: Page): Promise<void> {
-    const answer = visitor.waitForResponse(response => response.url().endsWith('/submit'))
+    const answer = answerOfSubmit(visitor)
     await visitor.getByTestId('form-wizard-next').click()
     await answer
 }
+
+/** The answer to the submit of the next Send. Make it before the Send. */
+export const answerOfSubmit = (visitor: Page) =>
+    visitor.waitForResponse(response => response.url().endsWith('/submit'))
+
+/** The end of the next submit that gets no answer. Make it before the Send. */
+export const failureOfSubmit = (visitor: Page) =>
+    visitor.waitForEvent('requestfailed', request => request.url().endsWith('/submit'))
 
 export async function fillForm(visitor: Page, name: string): Promise<void> {
     await visitor.getByLabel('Name', { exact: true }).fill(name)
