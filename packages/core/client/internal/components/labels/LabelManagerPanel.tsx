@@ -30,6 +30,7 @@ import {
     type Ref,
     type RefObject,
     useCallback,
+    useEffect,
     useRef,
     useState,
 } from 'react'
@@ -64,7 +65,7 @@ function LabelManager({ fitsLabels }: { fitsLabels: boolean }) {
     const [height, setHeight] = useState(FIRST_HEIGHT)
     const list = useRef<FlashListRef<Label>>(null)
     const newButton = useRef<ViewInstance>(null)
-    const { opener, openRow, focusRow } = useOpener({
+    const { opener, openNew, openRow, noteCreated, focusRow } = useOpener({
         list,
         dialog,
         open,
@@ -83,13 +84,19 @@ function LabelManager({ fitsLabels }: { fitsLabels: boolean }) {
                 ref={list}
                 labels={isReady && !isError ? labels : NO_LABELS}
                 canManage={canManage}
-                header={<NewLabelButton ref={newButton} onPress={() => open('create')} />}
+                header={<NewLabelButton ref={newButton} onPress={openNew} />}
                 empty={<NoRows isReady={isReady} isError={isError} />}
                 onOpen={openRow}
                 opener={opener}
                 onHeight={setHeight}
             />
-            <LabelDialog key={dialog.id} dialog={dialog} onClose={close} focusRow={focusRow} />
+            <LabelDialog
+                key={dialog.id}
+                dialog={dialog}
+                onClose={close}
+                onCreated={noteCreated}
+                focusRow={focusRow}
+            />
         </View>
     )
 }
@@ -99,44 +106,71 @@ const NO_LABELS: Label[] = []
 interface OpenerOptions {
     list: RefObject<FlashListRef<Label> | null>
     dialog: OpenedDialog<DialogKind, Label>
-    open: (kind: DialogKind, label: Label) => void
+    open: (kind: DialogKind, label?: Label) => void
     /** The rows that have buttons. */
     rows: Label[]
-    /** Moves the focus when no row is left. */
+    /** Moves the focus when there is no row for it. */
     focusElse: () => void
 }
 
-/** The row that opened the last dialog, and the focus after that dialog. */
+/** The row that the last dialog is about, and the focus after that dialog. */
 function useOpener({ list, dialog, open, rows, focusElse }: OpenerOptions) {
     const button = useFocusTarget()
     const idsAtOpen = useRef<string[]>([])
-    /** The row that took the place of the opener. */
+    /** The label that the dialog made. */
+    const createdId = useRef<string>(undefined)
+    /** The row that gets the focus as soon as the list has it. */
+    const awaitedId = useRef<string>(undefined)
+    /** The row that took the place of the opener, or the new one. */
     const [successor, setSuccessor] = useState<string>()
     const opener: Opener = {
         id: successor ?? dialog.row?.id,
-        kind: dialog.kind,
+        kind: dialog.kind === 'create' ? 'edit' : dialog.kind,
         button: button.ref,
     }
     // Always the same function, for the `memo` of the rows
     const openRow = useCallback(
-        (kind: DialogKind, label: Label) => {
+        (kind: DialogKind, label?: Label) => {
             idsAtOpen.current = (list.current?.props.data ?? []).map(({ id }) => id)
+            createdId.current = undefined
+            awaitedId.current = undefined
             setSuccessor(undefined)
             open(kind, label)
         },
         [list, open]
     )
-    // A delete takes the row away, with the button that opened the dialog. A refusal brings a new row and button. A new
-    // name can move the row to a part of the list that is not in the page
-    const focusRow = () => {
-        if (dialog.row === undefined) return
-        const ids = rows.map(({ id }) => id)
-        const id = rowInPlaceOf(dialog.row.id, idsAtOpen.current, ids)
-        if (id === undefined) return focusElse()
+    const focusId = (id: string) => {
         setSuccessor(id)
         if (!button.focus()) showRow(list.current, id)
     }
-    return { opener, openRow, focusRow }
+    const focusAwaited = () => {
+        const id = awaitedId.current
+        if (id === undefined || !rows.some(row => row.id === id)) return false
+        awaitedId.current = undefined
+        focusId(id)
+        return true
+    }
+    // The live query can bring the row of a new label after the end of the dialog
+    useEffect(() => {
+        focusAwaited()
+    })
+    const focusCreated = () => {
+        awaitedId.current = createdId.current
+        if (!focusAwaited()) focusElse()
+    }
+    // A delete takes the row away, with the button that opened the dialog. A refusal brings a new row and button. A new
+    // name can move the row to a part of the list that is not in the page
+    const focusRow = () => {
+        if (dialog.row === undefined) return focusCreated()
+        const ids = rows.map(({ id }) => id)
+        const id = rowInPlaceOf(dialog.row.id, idsAtOpen.current, ids)
+        if (id === undefined) return focusElse()
+        focusId(id)
+    }
+    const noteCreated = (id: string) => {
+        createdId.current = id
+    }
+    return { opener, openNew: () => openRow('create'), openRow, noteCreated, focusRow }
 }
 
 /** Scrolls only when the row is not on the screen: the next row after a delete stays where it is. */
@@ -196,14 +230,24 @@ function NoRows({ isReady, isError }: { isReady: boolean; isError: boolean }) {
 interface LabelDialogProps {
     dialog: OpenedDialog<DialogKind, Label>
     onClose: () => void
-    /** Moves the focus to the button of the row that opened the dialog, or of the row in its place. */
+    /** Gets the id of a new label, before `onClose`. */
+    onCreated: (id: string) => void
+    /** Moves the focus to the button of the row that the dialog was about, or of the row in its place. */
     focusRow: () => void
 }
 
-function LabelDialog({ dialog, onClose, focusRow }: LabelDialogProps) {
+function LabelDialog({ dialog, onClose, onCreated, focusRow }: LabelDialogProps) {
     const { isOpen, kind, row: label } = dialog
     if (label === undefined) {
-        return <LabelFormDialog title="New label" isOpen={isOpen} onClose={onClose} />
+        return (
+            <LabelFormDialog
+                title="New label"
+                isOpen={isOpen}
+                onClose={onClose}
+                onCreated={onCreated}
+                onRestoreFocus={focusRow}
+            />
+        )
     }
     const props = { isOpen, label, onClose, onRestoreFocus: focusRow }
     if (kind === 'delete') return <DeleteLabelDialog {...props} />
