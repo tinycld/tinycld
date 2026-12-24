@@ -2,10 +2,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
-import { RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
+import { OFFBOARD_LIMITS, RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
 import { RULE_OFF } from '@tinycld/core/server/internal/automation/runs'
 import {
     insert,
+    remove,
     rows,
     type SignedInClient,
     testClients,
@@ -85,8 +86,8 @@ jobs.define('probe-give', async ({ payload, db }) => {
     await kv.set('answer', answer)
 })
 
-/** Copies of a rule, each with one secret. The first part of an id is of its rule, so no two copies have the same id. */
-async function copyRule(id, count, first, tx) {
+/** Copies of a rule. The first part of an id is of its rule, so no two copies have the same id. */
+async function copyRule(id, count, first, secrets, tx) {
     await tx.sql\`
         INSERT INTO core_rules (id, name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled)
         WITH RECURSIVE copy(n) AS (SELECT \${first} UNION ALL SELECT n + 1 FROM copy WHERE n < \${first + count - 1})
@@ -94,17 +95,24 @@ async function copyRule(id, count, first, tx) {
         FROM core_rules, copy WHERE id = \${id}\`
     await tx.sql\`
         INSERT INTO core_rule_secrets (id, rule, action_uid, value)
-        SELECT id, id, 'a', 's3cret' FROM core_rules
+        WITH RECURSIVE secret(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM secret WHERE n < \${secrets})
+        SELECT substr(id, 1, 18) || printf('%02d', n) || substr(id, 21), id, 'copy' || n, 's3cret' FROM core_rules, secret
         WHERE id BETWEEN substr(\${id}, 1, 20) || printf('%06d', \${first})
             AND substr(\${id}, 1, 20) || printf('%06d', \${first + count - 1})\`
 }
 
-rpc.define('core.probeOffboard', async ({ op, collection, where, id, set, as, key, value, request, give, count, first }, ctx) => {
+rpc.define('core.probeOffboard', async ({ op, collection, where, id, set, as, key, value, request, give, count, first, secrets }, ctx) => {
     if (op === 'give') return jobs.enqueue('probe-give', give)
     const db = ctx.admin.db
-    if (op === 'copy') return db.transaction(tx => copyRule(id, count, first, tx))
+    if (op === 'copy') return db.transaction(tx => copyRule(id, count, first, secrets, tx))
+    if (op === 'actions') return void (await db.sql\`
+        UPDATE core_rules SET actions = (
+            WITH RECURSIVE action(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM action WHERE n < \${count})
+            SELECT json_group_array(json_object('uid', '' || n, 'ref', 'core:notify', 'params', json_object('title', 'x')))
+            FROM action
+        ) WHERE id = \${id}\`)
     if (op === 'count') return db.sql\`
-        SELECT r.owner, r.scope, r.enabled, count(*) AS rules, count(s.id) AS secrets
+        SELECT r.owner, r.scope, r.enabled, count(DISTINCT r.id) AS rules, count(s.id) AS secrets
         FROM core_rules r LEFT JOIN core_rule_secrets s ON s.rule = r.id
         WHERE r.owner IN (SELECT value FROM json_each(\${value})) GROUP BY 1, 2, 3 ORDER BY 1, 2, 3\`
     if (op === 'find') return db.find(collection, { where })
@@ -132,6 +140,9 @@ hooks.before('core/labels', 'create', async ({ record, db }) => {
 })
 `
 
+/** `OFFBOARD_LIMITS.org` in the copy of the app. */
+const MOST_ORG = 600
+
 let app: ScratchApp
 let server: TestServer
 let clients: ReturnType<typeof testClients>
@@ -145,6 +156,11 @@ beforeAll(async () => {
     const entry = join(directory, 'index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(directory, 'probe.ts'), PROBE)
+    // The real number takes more than a second, so a slow computer would come to the limit of the time
+    const limits = join(directory, 'internal/automation/limits.ts')
+    const text = readFileSync(limits, 'utf8')
+    expect(text).toContain('const MOST_ORG = 5_000\n')
+    writeFileSync(limits, text.replace('MOST_ORG = 5_000', `MOST_ORG = ${MOST_ORG}`))
     // Beside the app, so `app.remove()` removes the log too
     const logs = join(app.dir, '../logs')
     mkdirSync(logs)
@@ -455,12 +471,13 @@ test('many rules go in one delete, and the new owner gets no personal rule', asy
     await expect(make(heir, PERSONAL)).rejects.toMatchObject({ reason: 'too_many_rules' })
 })
 
-// The limits of a server are those of a new one: 10,000 rows for a read, 128 MiB of memory and 5 s of work for all hooks of
-// a delete. Rules that are off, and rules of the organization, have no limit of number.
-describe('no number of rules keeps a person in the organization', () => {
-    async function copy(id: string, count: number, part = 5000) {
-        for (let first = 1; first <= count; first += part) {
-            const args = { op: 'copy', id, count: Math.min(part, count - first + 1), first }
+// A new server gives a read 10,000 rows, and the hook 128 MiB of memory. Rules that are off, and rules of the
+// organization, have no limit of number.
+describe('many rules', () => {
+    /** Makes `count` rules in all, with the first one. Each copy has `secrets`. In parts: a transaction has 1 s. */
+    async function copy(id: string, count: number, { part = 5000, secrets = 1 } = {}) {
+        for (let first = 1; first < count; first += part) {
+            const args = { op: 'copy', id, count: Math.min(part, count - first), first, secrets }
             await withLog(server, () => probe(args))
         }
     }
@@ -480,49 +497,50 @@ describe('no number of rules keeps a person in the organization', () => {
         )
     }
 
-    /** A sync frame has at most 1 MiB, so this is near the most that one save can send. */
-    const LARGEST = {
-        actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'x'.repeat(1_000_000) } }],
-    }
-
     interface Many {
-        values: Row
+        /** The actions of each rule. */
+        actions: number
         personalOff: number
         personalOn: number
         org: number
-        part: number
+        /** The secrets of each personal rule that is on. */
+        secrets: number
     }
+    // The first 100 personal rules have more secrets than the groups of one aggregate
     const MORE_THAN_A_READ = {
-        values: {},
+        actions: 1,
         personalOff: 10_001,
         personalOn: 100,
-        org: 600,
-        part: 5000,
+        org: MOST_ORG,
+        secrets: 11,
     }
+    // Small values cost much more memory than one long text: one read of 20 of these rules fails
     const MORE_THAN_THE_MEMORY = {
-        values: LARGEST,
-        personalOff: 110,
-        personalOn: 10,
-        org: 10,
-        part: 10,
+        actions: 18_000,
+        personalOff: 20,
+        personalOn: 1,
+        org: 2,
+        secrets: 1,
     }
 
     test.each<[string, boolean, Many]>([
         ['more than 10,000', true, MORE_THAN_A_READ],
         ['more than 10,000', false, MORE_THAN_A_READ],
-        ['the largest ones', true, MORE_THAN_THE_MEMORY],
-        ['the largest ones', false, MORE_THAN_THE_MEMORY],
+        ['with 1 MiB of small actions', true, MORE_THAN_THE_MEMORY],
+        ['with 1 MiB of small actions', false, MORE_THAN_THE_MEMORY],
     ])('%s, with a new owner: %s', async (_what, hasHeir, many) => {
-        const { values, personalOff, personalOn, org, part } = many
+        const { actions, personalOff, personalOn, org } = many
         const leaver = await clients.signIn('admin')
         const to = hasHeir ? await clients.signIn('admin') : undefined
-        for (const [count, kind] of [
-            [personalOff, { ...PERSONAL, ...OFF }],
-            [personalOn, PERSONAL],
-            [org, {}],
+        for (const [count, kind, secrets] of [
+            [personalOff, { ...PERSONAL, ...OFF }, 1],
+            [personalOn, PERSONAL, many.secrets],
+            [org, {}, 1],
         ] as const) {
-            const id = await make(leaver, { ...kind, ...values })
-            await copy(id, count - 1, part)
+            const id = await make(leaver, kind)
+            const areLarge = actions > 1
+            if (areLarge) await withLog(server, () => probe({ op: 'actions', id, count: actions }))
+            await copy(id, count, { part: areLarge ? 5 : 5000, secrets })
         }
         const before = await numbersOf(leaver)
         const secretsLeft = before['org on'][1]
@@ -547,6 +565,65 @@ describe('no number of rules keeps a person in the organization', () => {
             hasHeir ? personal : { ...personal, 'org off': ofOrg }
         )
         if (to !== undefined) expect(await numbersOf(to)).toEqual({ 'org on': ofOrg })
+    })
+
+    test('a member gets none of them', async () => {
+        const leaver = await clients.signIn('admin')
+        const to = await clients.signIn('member')
+        await copy(await make(leaver), 150)
+        await copy(await make(leaver, OFF), 150)
+        expect(await removeUser(leaver, { to })).toMatchObject(
+            counted({ orgRulesOff: 150, orgRulesNotMoved: 300 })
+        )
+        expect(await numbersOf(leaver)).toEqual({ 'org off': [300, 300] })
+        expect(await numbersOf(to)).toEqual({})
+    })
+
+    const { org, personal, tooLarge } = OFFBOARD_LIMITS.texts
+    /** The number is that of the copy of the app. */
+    const inCopy = ({ own, other }: typeof org) => ({
+        own: own.replace(String(OFFBOARD_LIMITS.org), String(MOST_ORG)),
+        other: other.replace(String(OFFBOARD_LIMITS.org), String(MOST_ORG)),
+    })
+    const LONG_TEXT = {
+        actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'x'.repeat(950_000) } }],
+    }
+
+    // The rule that goes is a rule that the text names, and who deletes it is the person that the text names
+    test.each([
+        ['rules of the organization', MOST_ORG, {}, 'boss', inCopy(org)],
+        ['personal rules', OFFBOARD_LIMITS.personal, { ...PERSONAL, ...OFF }, 'leaver', personal],
+        ['the size of all', 8, LONG_TEXT, 'boss', tooLarge],
+        ['the size of all personal ones', 8, { ...LONG_TEXT, ...PERSONAL }, 'leaver', tooLarge],
+    ] as const)('one above the limit is refused: %s', async (_what, most, values, who, texts) => {
+        const leaver = await clients.signIn('admin')
+        const id = await make(leaver, values)
+        await copy(id, most + 1, { part: 'actions' in values ? 5 : 5000 })
+        const before = await numbersOf(leaver)
+        const path = `admin/users/${leaver.id}`
+        const refused = (message: string) => ({
+            status: 409,
+            body: {
+                error: {
+                    code: 'offboard_refused',
+                    detail: { package: 'core', reason: 'too_many_rules', message },
+                },
+            },
+        })
+        expect(await removal(boss, path, { dryRun: true })).toMatchObject(refused(texts.other))
+        expect(await removal(boss, path, {})).toMatchObject(refused(texts.other))
+        expect(await removal(leaver, 'me', {})).toMatchObject(refused(texts.own))
+        expect(await numbersOf(leaver)).toEqual(before)
+
+        await remove(who === 'boss' ? boss : leaver, 'core/rules', id)
+        const answer = await withLog(server, async () => {
+            const given = await removeUser(leaver)
+            expect(given.status, JSON.stringify(given.body)).toBe(200)
+            return given
+        })
+        expect(answer.body.packages.core).toMatchObject(
+            who === 'boss' ? { orgRulesOff: most } : { ruleSecretsDeleted: most }
+        )
     })
 })
 

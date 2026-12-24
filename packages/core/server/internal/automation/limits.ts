@@ -65,3 +65,42 @@ export const RULES_OF_PERSON: Limit = {
     count: MOST_RULES,
     reached: `At most ${MOST_RULES} of your rules can be on for one trigger. Turn one off first.`,
 }
+
+const MOST_ORG = 5_000
+const MOST_PERSONAL = 20_000
+
+/**
+ * What the delete of a user can do for the rules of this user. All offboard hooks of a delete have 5 s together, and
+ * after that the delete fails with no reason. So `offboardRules` refuses more than this with a text.
+ *
+ * Measured on an M4 Pro with other work on it (load average 10 to 80), two runs at most for each:
+ * - Time, in dry runs: 5,000 rules of the organization went to a new owner in 1.0 to 2.0 s, and 10,000 in 2.6 to 3.3 s.
+ *   20,000 took 3.7 s or failed at 5 s. 20,000 personal rules that were off took 0.5 to 0.7 s.
+ * - Memory of the server, in real deletes: the commit holds each changed rule. 8 rules with 1 MiB of small actions added
+ *   about 220 MiB, and 20 added 610 MiB. 40 with one long text added 60 MiB.
+ */
+export const OFFBOARD_LIMITS = {
+    /** The rules of the organization that need a write. */
+    org: MOST_ORG,
+    /** The personal rules, also those that are off: their secrets go. */
+    personal: MOST_PERSONAL,
+    /** The characters of all the rules that need a write, as JSON. */
+    size: 8_000_000,
+    /** In ms, for a slow server. */
+    time: 3_000,
+    /** `own` is for the delete of the own account. */
+    texts: {
+        org: {
+            own: `You own more than ${MOST_ORG} rules of the organization. First delete some of them in Settings → Rules → Organization.`,
+            other: `This person owns more than ${MOST_ORG} rules of the organization. First delete some of them in Settings → Rules → Organization: each one shows who it runs as.`,
+        },
+        personal: {
+            own: `You have more than ${MOST_PERSONAL} personal rules. First delete some of them in Settings → Rules → My rules.`,
+            other: `This person has more than ${MOST_PERSONAL} personal rules. Only this person can delete them, in Settings → Rules → My rules.`,
+        },
+        tooLarge: {
+            own: 'Your rules are too many or too large to remove at one time. First delete some of them in Settings → Rules. Rules with many actions or long texts help the most.',
+            other: 'The rules of this person are too many or too large to remove at one time. First delete some of them. Rules with many actions or long texts help the most. You can delete the rules that run as this person in Settings → Rules → Organization. Only this person can delete the ones in My rules.',
+        },
+    },
+}

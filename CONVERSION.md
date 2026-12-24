@@ -3301,10 +3301,12 @@ import { offboardRules } from '@tinycld/core/server/internal/automation/offboard
 import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
 import { offboardAccount } from '@tinycld/core/server/internal/offboard/account'
 
-hooks.offboard(async ({ user, to, db }) => {
+hooks.offboard(async ({ user, to, self, db }) => {
+    // First, because it can refuse the delete
+    const counts = await offboardRules({ user, to, self, db })
     await offboardNotifications({ user })
     await offboardAccount({ user, db })
-    return offboardRules({ user, to, db })
+    return counts
 })
 ```
 
@@ -3312,7 +3314,9 @@ hooks.offboard(async ({ user, to, db }) => {
 - **A new relation to `users` in core** also needs its place in a list of `packages/core/server/internal/offboard/offboard.test.ts`: what goes, what moves, or what stays. The test fails until it is there. The test looks in each column of each table for the id of the leaver, also in a text and in the private tables of Ferrobase, so a new pin can change the lists. It writes a row only for a relation to `users`: for another column that keeps the id of a user, make a row in the test.
 - The function takes only what it needs of the context, and gives counts. All the counts of core are in one object, so each name says its part: `orgRulesMoved`, not `moved`.
 - The function decides if `to` can own its rows. A member cannot own a rule of the organization, so `offboardRules` then does the same as with no new owner, and counts it in `orgRulesNotMoved`.
-- **Read in pages in `hooks.offboard`.** A person can have more than the 10,000 rows of one `db.find`, or rows that fill the memory of the hook, and then nobody can delete that person. Read small pages in the order of the ids, each after the last id of the page before, as `forEachPage` in `packages/core/server/internal/automation/offboard.ts` does, and give the collection an index of the owner and `id`: without it, each page sorts all rows of the person.
+- **Count first in `hooks.offboard`, and refuse with a reason.** All offboard hooks of a delete have 5 s together. After that, the person sees only that an app could not do its part. So count the rows with `db.aggregate` before the first write, and above a limit `throw reject(…)` with a text that says what to do. See `OFFBOARD_LIMITS` in `packages/core/server/internal/automation/limits.ts`. The text has a form for the own account (`self`) and one for another person.
+- **Do not read the rows.** A person can have more than the 10,000 rows of one `db.find`. And 20 rows with 1 MiB of small `json` values fill the 128 MiB of the hook. `idsOf` in `packages/core/server/internal/offboard/ids.ts` gives only the ids. Give the collection an index of the fields of the filter and then `id`.
+- **Write a row with a large `json` field alone,** not in a batch, and add up the sizes. The commit holds each changed row in the memory of the server (G118): 20 MiB of small values added about 610 MiB. `offboardRules` refuses the delete above 8 million characters.
 - Use one `db.batch` for many rows. `_in` takes at most 100 values. 100 personal rules with a secret and 50 rules of the organization took about 0.1 s.
 - **A `before` hook that keeps the owner of a row** sees the write of an offboard with `user` null, `authority` `full` and `origin` `hook`. The own write of a job has the origin `server`. A write of a `before` or `beforeCommit` hook looks the same as an offboard when no user made the first write. So also check the new owner, as `checkNewOwner` in `rules-guard.ts` does.
 - **Work that acts as a user can be at work during the delete.** `db.as(user)` does not look if the user is deleted. Read the user again in the transaction of the write, as `markedTransaction` in `marked-tx.ts` does.
