@@ -137,11 +137,12 @@ interface RemoveMemberDialogProps {
     isOpen: boolean
     onClose: () => void
     onRemoved: () => void
+    onRestoreFocus: (() => void) | undefined
 }
 
 /** Removes a member for ever, after the manager typed the name. Give it a new `key` for each open. */
 export function RemoveMemberDialog(props: RemoveMemberDialogProps) {
-    const { member, isOpen, onClose, onRemoved } = props
+    const { member, isOpen, onClose, onRemoved, onRestoreFocus } = props
     const form = useRemoval(member, onRemoved)
     const { control, name, isBusy, send, preview, heir } = form
     // A refusal shows in the form, so the form stays until the answer
@@ -155,6 +156,7 @@ export function RemoveMemberDialog(props: RemoveMemberDialogProps) {
             title={`Remove ${name}`}
             size="lg"
             testID="member-remove-dialog"
+            onRestoreFocus={onRestoreFocus}
         >
             <Dialog.Body>
                 <Refusal message={form.error ?? undefined} />

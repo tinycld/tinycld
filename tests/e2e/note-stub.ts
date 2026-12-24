@@ -8,18 +8,26 @@ export const ONLY_KEY = 'The only key'
 
 export const notesOf = (page: Page) => page.getByTestId('notestub-note')
 
+const noteField = (page: Page) => page.getByRole('textbox', { name: 'New note', exact: true })
+
+/** Sends a note, and does not wait for the answer. For a note that the server refuses. */
 export async function typeNote(page: Page, title: string): Promise<void> {
-    const field = page.getByRole('textbox', { name: 'New note', exact: true })
-    await field.fill(title)
-    await field.press('Enter')
+    await noteField(page).fill(title)
+    await noteField(page).press('Enter')
 }
 
-/** Opens the package and adds the notes. The field is empty again only when the server took the note. */
+/**
+ * Adds a note in the open package, and waits until the server has it. The row shows before that, and a page that closes
+ * then can take the note with it. The field is empty again only after the answer.
+ */
+export async function addNote(page: Page, title: string): Promise<void> {
+    await typeNote(page, title)
+    await expect(noteField(page)).toHaveValue('')
+}
+
+/** Opens the package and adds the notes. */
 export async function addNotes(page: Page, titles: string[]): Promise<void> {
     await navigateToPackage(page, 'notestub')
-    for (const title of titles) {
-        await typeNote(page, title)
-        await expect(page.getByRole('textbox', { name: 'New note', exact: true })).toHaveValue('')
-    }
+    for (const title of titles) await addNote(page, title)
     await expect(notesOf(page)).toHaveCount(titles.length)
 }

@@ -15,7 +15,7 @@ import {
     TEST_USER_EMAIL,
     TEST_USER_NAME,
 } from './helpers'
-import { addNotes, notesOf, ONLY_KEY, typeNote } from './note-stub'
+import { addNote, addNotes, notesOf, ONLY_KEY } from './note-stub'
 
 const NAME = 'New User'
 const ONE_USER = '**/api/auth/admin/users/*'
@@ -137,7 +137,7 @@ for (const { layout, viewport } of [
         await expect(page.getByTestId('rules-not-moved')).toContainText('1 rule')
         await expect(confirmButton(page)).toBeEnabled()
 
-        await typeNote(worker.page, 'A note after the count')
+        await addNote(worker.page, 'A note after the count')
         await expect(notesOf(worker.page)).toHaveCount(4)
         await worker.close()
 
@@ -272,7 +272,7 @@ test('a package that refuses tells why, and the member stays until the work has 
     )
     await expect(nameField(page)).toBeFocused()
     // The member is still signed in and can still write
-    await typeNote(worker.page, 'A bolt')
+    await addNote(worker.page, 'A bolt')
     await expect(notesOf(worker.page)).toHaveCount(2)
     await worker.close()
 

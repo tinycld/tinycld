@@ -29,7 +29,7 @@ import {
     TEST_USER_EMAIL,
     TEST_USER_NAME,
 } from './helpers'
-import { addNotes, notesOf, typeNote } from './note-stub'
+import { addNote, addNotes, notesOf, typeNote } from './note-stub'
 
 type Account = Pick<NewMember, 'email' | 'password'>
 
@@ -698,7 +698,7 @@ test('a member with read-only access to an app reads there, and the server refus
     // The open page of the member can write again at once
     await level('default').click()
     await expect.poll(() => saves).toHaveLength(2)
-    await typeNote(member.page, 'Permitted again')
+    await addNote(member.page, 'Permitted again')
     await expect(notesOf(member.page)).toHaveCount(2)
     await member.close()
 })
