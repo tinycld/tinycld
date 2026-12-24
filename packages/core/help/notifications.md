@@ -27,6 +27,8 @@ Open **Settings**, then **Notifications**. Each app has its own group. Turn off 
 
 A type that is off sends you nothing new. The notifications that you have already stay in the list. Some types are only for administrators, and only they see the switches.
 
+For the notifications about a comment, see [Comments and mentions](help://core:comments-and-mentions).
+
 ## "A notification could not be delivered"
 
 The server tried to send you a notification and could not. It does not keep the text, because it could not check that you may see it. Look in your apps for something new.

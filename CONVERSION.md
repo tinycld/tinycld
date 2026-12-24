@@ -1177,6 +1177,7 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 
 - You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`. A test calls them for 1,001 users in one hook.
 - They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
+- The server has no `packageHref`, so write the page of your package as `/a/<package>…` in `path`. The list of notifications opens it where the build has the package, also before G33.
 - A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
 - `details` with more than 8 KiB of JSON (UTF-8) are an error, and so is a collection or an id of `record` with more than 200 characters. Put ids in `details`, not contents: a job gets the whole row back at each write, and a row that does not fit in its memory ends the job (G121).
 - A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
@@ -1270,7 +1271,7 @@ export default types
 ```
 
 - Give `isForAdministrators` to a kind with the access `administrators`. Then a member does not see a switch that does nothing.
-- `comment_mention` is in the group of core. No package gives it.
+- The switch of `comment_mention` is in the group of core, so no package gives a switch for it. The package gives only the kind on the server: see "Comments".
 - Core leaves out a file with a type that does not start with `<package>_`, with an error in the log.
 
 **The push.** It is not certain, and the row is what counts.
@@ -1342,6 +1343,89 @@ export default types
 | `url` of `notify.emit` | `path` |
 | The channel `os` | Nothing yet |
 | `import.*`, `account.*`, `settings.*` and `files.pick_rejected` of core | An event of the package that emits it, when it needs one |
+
+## Comments
+
+A package has its own comment collection. Core has the field, the drawer, the threads and the mentions. Example: `tests/fixtures/packages/notestub`, with the spec `tests/e2e/comments.spec.ts`. The rows of its mentions have the test `packages/core/server/internal/notify/mentions.test.ts`.
+
+**1. The collection.** It has the fields of `BaseCommentRow`, and those that say the place of the comment. Take `client/NoteComments.tsx` and `schema.ts` of the fixture as the start.
+
+```ts
+comments: collection({
+    fields: {
+        order: relation('orders', { required: true, onDelete: 'cascade' }),
+        parent_id: relation('comments', { onDelete: 'cascade' }),
+        body: text({ required: true }),
+        resolved_at: date(),
+        author: relation('users', { onDelete: 'setNull' }),
+        author_name: text(),
+        created_at: date({ required: true }),
+    },
+    // …rules: the author creates, and the readers of the record read
+})
+```
+
+- `author` is null for a visitor with no account. `author_name` has the name then. A public page cannot read `users`, so there it is also the name of a member.
+- A deleted person stays in `users` with the name, and the comments show it. Never delete the comments, the mentions or the `author` of that person.
+
+**2. The server.** Check the body and tell the people in a `before` hook, for a new comment and for a change of the body:
+
+```ts
+const { notifyMentions } = bindNotifications({ jobs, log, newId, push }, 'widgets')
+
+hooks.before('widgets/comments', 'create', async ({ record, db }) => {
+    const problem = commentProblem(record.body)
+    if (problem !== null) throw reject('bad_comment', problem, { field: 'body' })
+    await notifyMentions(db, {
+        type: 'comment_mention',
+        comment: {
+            collection: 'widgets/comments',
+            id: record.id,
+            body: record.body,
+            author: record.author,
+            authorName: record.author_name,
+        },
+        target: { collection: 'widgets/orders', id: record.order },
+        path: `/a/widgets/${record.order}?thread=${record.parent_id ?? record.id}`,
+    })
+})
+```
+
+- Give the kind `comment_mention` with the access `record`. Its `canRead` answers for the target, and not for the comment. The user has one switch for the mentions of all packages.
+- `notifyMentions` stores each mention in `core/comment_mentions`, which no client can read or write. A person gets one notification for a comment. An edit tells only the persons whom it adds.
+- Nobody gets one for a mention of oneself, of a deleted or disabled person, or of a person who cannot read the target. A comment of a guest or of a visitor mentions nobody.
+- `commentProblem` has the limits: 4,000 characters and 40 people. The field of the kit shows the same text before the save. Without it, `notifyMentions` throws for more than 40 people, and the user reads only that the save failed.
+- When the record is deleted, call `withdrawNotifications` for it.
+
+**3. The client.**
+
+| Part | Import |
+|---|---|
+| `buildThreads`, `groupCommentsByKey`, `hasUnresolvedThreads`, `parseMentions`, `commentProblem`, `BaseCommentRow` | `@tinycld/core/shared/lib/comments` |
+| `useBaseCommentMutations` | `@tinycld/core/client/lib/use-comment-mutations` |
+| `CommentComposer`, `CommentDrawer` | `@tinycld/core/client/ui/comments` |
+| `useCommentsDrawerStore` | `@tinycld/core/client/lib/stores/comments-drawer-store` |
+| `useMentionCandidates`, for a field of your own | `@tinycld/core/client/lib/use-mention-candidates` |
+
+- Give `mutateAsync` to `onSubmit`, `onReply` and `onEdit`. The text goes away only after the save, and `useMutation` tells the user of a failure.
+- Pass the `record` of a written comment on to `add` and `reply`. With it, a second try after a lost answer makes no second comment.
+- `draftKey` names the text of a new comment, such as `new:<order>`. The text stays until it is sent or canceled, also when the field goes away. It is not on the device: a reload of the page drops it.
+- The page of `path` reads the thread from the address, calls `open` of the drawer store, and takes it out of the address with `openPage(…, { action: 'replace' })`. Else the same notification does nothing the second time.
+- A body is plain text with a token for each mention. Show it only with the drawer. For a text elsewhere, never show the token.
+- **The query of the comments has no limit in core.** The marks in the document need all of its comments. The drawer draws only the rows on the screen, and the spec shows it with 500 comments.
+
+**What is different from the old app:**
+
+| Old | New |
+|---|---|
+| The client inserts `comment_mentions` (`mentions` of `useBaseCommentMutations`) | The server does, in `notifyMentions` |
+| `drive_item`, `parent_comment`, `''` for no value | The fields of your place, `parent_id`, `null` |
+| `buildInsert` with `insertRow` | `insertRow` gets the whole row, with the fields of `place` |
+| `resolve.mutate({ id })` | `resolve.mutate(id)`, and the same for `reopen` and `remove` |
+| `isPending`, `error`, `isReplyPending`, `replyError` | Gone: each field knows its own save |
+| `useMentionSuggestions` of the composer and the drawer | Gone: the field searches itself, and on a public page it does not |
+| `onReply(group, threadId, body)` | `onReply(group, threadId, { body, record })` |
+| `useMentionNames` | Gone: each mention reads its own name |
 
 ## Computed field
 
