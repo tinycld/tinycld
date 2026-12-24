@@ -2131,6 +2131,8 @@ routes.get(
 
 ```ts
 hooks.offboard(async ({ user, to, db }) => {
+    // The read rule gives a guest no link, so nobody could close it
+    if (to?.role === 'guest') throw reject('guest_heir', 'A guest cannot take the share links.')
     if (to !== null) return
     const where = { owner: { _eq: user.id }, is_active: { _eq: true } }
     const open = await db.find('widgets/share_links', { where })
@@ -2139,7 +2141,10 @@ hooks.offboard(async ({ user, to, db }) => {
 })
 ```
 
-  `find` with no `limit` gives every row. It never gives a part: above 10,000 rows it throws `too_many_rows`, and then the delete is refused.
+  - An open session of a visitor goes on after a transfer. After a delete with no transfer, its next request gets 410 `link_gone`. The row stays, with its `created_by` and its `owner`.
+  - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`.
+  - One hook closes many links. On a busy development machine, 1,500 took 0.3 to 0.4 s, and 9,999 took 0.8 to 2.5 s. A transfer of 9,999 took 0.3 s. All writes wait for this time. The hooks of a delete have 5 s together: above it the delete fails, and no link changes.
+  - `find` with no `limit` gives every row. It never gives a part: above 10,000 open links it throws `too_many_rows`, and then the delete fails with `offboard_failed`. The transfer has no such limit.
 
 - **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
 - **The order in a route:** the limit of the network, the link or the session, the limits of the link, the count of downloads, the bytes. `answerShareRequest` does the first three. The check of a link is a check of its shape and one indexed read. `files` does not work in a transaction.
