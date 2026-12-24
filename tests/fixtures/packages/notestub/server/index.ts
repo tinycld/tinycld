@@ -1,7 +1,17 @@
-import { hooks, reject } from 'ferrobase:server'
+import { hooks, jobs, log, newId, push, reject } from 'ferrobase:server'
+import { bindNotifications } from '@tinycld/core/server/notify'
+import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
 import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
 
 guardPackageWrites({ hooks, reject }, 'notestub', ['notestub/notes'])
+
+const kind = { package: 'notestub', isMutable: true }
+provideNotificationKinds('notestub', [
+    { ...kind, type: 'notestub_ready', access: 'self' },
+    { ...kind, type: 'notestub_failed', access: 'administrators' },
+])
+// The client asks for the row, so no code here sends one
+bindNotifications({ jobs, log, newId, push }, 'notestub')
 
 const TITLE_MAX = 200
 

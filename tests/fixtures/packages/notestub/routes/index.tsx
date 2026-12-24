@@ -7,6 +7,8 @@ import { useAuth } from '@tinycld/core/client/lib/auth'
 import { useDraft, useDraftStore } from '@tinycld/core/client/lib/editor/warm'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
+import { notify } from '@tinycld/core/client/lib/notify'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
@@ -87,10 +89,35 @@ function Notes() {
     )
 }
 
+const ping = () => notify.emit({ event: 'notestub.pinged', title: 'Pinged' })
+const makeReady = () =>
+    notify.emit({
+        event: 'notestub.ready',
+        title: 'Note ready',
+        body: 'The note that you asked for is there.',
+        path: '/a/settings/about',
+        data: { note: 'first' },
+    })
+
+/** What a feature tells the user: with a message only, and also with a row for the bell. */
+function Messages() {
+    return (
+        <View className="flex-row gap-2">
+            <Button testID="notestub-ping" onPress={ping}>
+                <ButtonText>Ping</ButtonText>
+            </Button>
+            <Button testID="notestub-ready" onPress={makeReady}>
+                <ButtonText>Make ready</ButtonText>
+            </Button>
+        </View>
+    )
+}
+
 export default function NoteStubLanding() {
     return (
         <View className="flex-1 gap-4 bg-background p-4" testID="notestub-landing">
             <EmptyState message="Note stub landing" />
+            <Messages />
             <Notes />
             <ReplyBox />
         </View>
