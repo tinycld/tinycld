@@ -167,19 +167,19 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   the keyboard closes. An input of the page below, or of a surface above, keeps
   the focus. A drawer does this when it accepts a swipe, before it slides away. An
   inline Drawer does none of this. The iOS simulator (iOS 26.5) and the Android
-  emulator (API 37) show that the keyboard closes with the surface, but for one
-  case on Android: a dialog that goes away as a drawer opens. The state of each
-  case is in `docs/v1/native-trial.md`.
+  emulator (API 37) show that the keyboard closes with the surface. The state of
+  each case is in `docs/v1/native-trial.md`.
 - **A hardware keyboard on Android.** After a blur, Android still gives the keys to
   the last input. And when the view with the focus goes away, or no view has it at
   the first key, Android gives the focus to the first view that takes it, which can
   be a button: Space or Enter would press it. So each surface but a Popover, which
   is a window of its own, has a hidden input that holds the focus when no field of
   the surface takes it. And the app starts with a hidden view that takes the focus
-  and does nothing (`overlay/focus-holder.tsx`). No device ran this yet. Before
-  API 30 there is no hidden input, because a `ScrollView` there would use the first
-  press only to take the focus from it. The focus does not go back to the button
-  that opened the surface: React Native 0.88 can focus only a text input there.
+  and does nothing (`overlay/focus-holder.tsx`). The results on a device are in
+  `docs/v1/native-trial.md`. Before API 30 there is no hidden input, because a
+  `ScrollView` there would use the first press only to take the focus from it. The
+  focus does not go back to the button that opened the surface: React Native 0.88
+  can focus only a text input there.
 - **A removed layer on Android.** React Native sends a blur at the end of the JS
   task, and the removal of a view in the same task can come before it, also from a
   microtask or an effect. So the content of each layer that goes away stays until a

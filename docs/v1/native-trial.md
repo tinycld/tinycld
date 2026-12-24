@@ -425,7 +425,7 @@ After the keyboard closed, the pages had their height from before, with no empty
 
 Not run: landscape, a tablet, another keyboard than Gboard, and a keyboard that changes its height while it is open. By its source, React Native 0.88 sends `keyboardDidShow` again for a new height.
 
-**On Android, the keyboard stays open after a sheet or a dialog with a field closes (a correction is there, not run on Android after it: see "Keyboard and overlays").** Steps: **Settings**, **Groups**, **New group**, then **Cancel**. After 4 s the keyboard still shows, with no field on the screen. `dumpsys input_method` names the input of the closed sheet as `mServedView`. The same occurs after "Save", and after a press on a topic in the search of the help: the keyboard then covers the end of the help drawer. The back button closes it. `Keyboard.dismiss()` before the close of the search did not repair it.
+**On Android, the keyboard stays open after a sheet or a dialog with a field closes (corrected: on 2026-12-24, "Cancel" and "Save" of "New group" passed on Android. See "Keyboard and overlays". The search of the help did not run again).** Steps: **Settings**, **Groups**, **New group**, then **Cancel**. After 4 s the keyboard still shows, with no field on the screen. `dumpsys input_method` names the input of the closed sheet as `mServedView`. The same occurs after "Save", and after a press on a topic in the search of the help: the keyboard then covers the end of the help drawer. The back button closes it. `Keyboard.dismiss()` before the close of the search did not repair it.
 
 Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
@@ -463,7 +463,7 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
 ### Hidden apps
 
-Not run on Android. Steps 2 to 6 need two packages with a page, and two devices: the owner on one, a member on the other. The result of iOS is below the steps.
+On Android, only the start of step 6 ran. Steps 2 to 6 need two packages with a page, and two devices: the owner on one, a member on the other. The results are below the steps.
 
 1. As the owner, open Settings → **Apps**. With no package, the text is "No apps are installed." As an admin, there is no link **Apps**.
 2. Touch the card of an app, at its edge also. The check goes at once. VoiceOver and TalkBack read the name of the app, "checkbox" and its state.
@@ -476,11 +476,11 @@ iOS, 2026-12-24, the member on the phone and the owner on the web, and the owner
 
 iOS, 2026-12-24, a second run, one device with the owner only: step 2 passed at the edge of the card, and the list has the name, "checkbox" and its state. Steps 4 and 5 passed, and in step 3 the text and **Go to the start page**, with the page opened after the app was hidden. Not run: step 1, and the change of a page that a member has open. Step 6 passed: the apps showed in about 2 seconds, and with the server stopped, "The server does not answer" showed.
 
+Android, 2026-12-24: only the start of step 6 ran, with the same result: with no server, "The server does not answer" shows.
+
 ### The terms of a package
 
 **iOS**, 2026-12-24, two temporary packages: the prompt one time for each start, the review and the dialog with their buttons, `Not now`, `Decline`, `Agree`, long terms, a link that opens Safari, the waiting text of a member, an acceptance on the web that opens the page of the member with no reload, a new start after a decline, and new terms after a new start. All work, in light or in dark. Not run: `Decline` in the dialog, terms that the app cannot read, VoiceOver, a release binary. **Android:** not run.
-
-Android, 2026-12-24: only the start of step 6 ran, with the same result: with no server, "The server does not answer" shows.
 
 ### Members, groups, labels and the profile
 
@@ -1565,7 +1565,7 @@ Faults that this run found:
 
 1. **After a turn with the keyboard open, the focused field is cut or out of view** until the user types or scrolls. iOS scrolls to a field when it gets the focus, and nothing in the body of a sheet does it after a change of the size. Open: see "Open items" in `CONVERSION.md`.
 2. **The preview of a web form, turned from landscape to portrait, is below the status bar.** Its title is behind the clock, and a press on its close button does nothing. "Done" closes it. The dialog stays a dialog after the turn, and a `full` dialog filled the window with no safe area. Corrected in the code: the dialog now keeps its content in the safe area. The test found a second fault: with a selected field, the turn opened the sheet of that field above the preview, and its backdrop took the press on the close button. The sheet now waits until the preview closes. `web-form-builder-fields.spec.ts` tests both in Chromium. Both work on the simulator at `7e7ab59c`: see the third run.
-3. **In landscape, the rail stays in the accessibility tree beside an open sheet.** `PackageRail` did not call `useBehindLayer`, as `MobileTabBar` does. Repaired with `FrameBar` around the rail (`WorkspaceLayout.tsx`), not run on a device after that.
+3. **In landscape, the rail stays in the accessibility tree beside an open sheet.** `PackageRail` did not call `useBehindLayer`, as `MobileTabBar` does. Repaired with `FrameBar` around the rail (`WorkspaceLayout.tsx`). On 2026-12-24, the rail was not in the list beside an open sheet on the iOS simulator and on the Android emulator.
 4. **A save that gets no answer in time showed a text for developers** ("the write may or may not be stored"). Each new save of a new rule also made a new id, so a second save after a lost answer made a second rule. Corrected: the draft has one id, and `rules.spec.ts` tests it. It works on the simulator at `7e7ab59c`: see the third run.
 
 - Not run: VoiceOver, a tablet, a real push, a real phone, a release bundle.

@@ -81,6 +81,7 @@ function Frame() {
 
 test.each([
     'ios',
+    'android',
     'web',
 ] as const)('a layer that stays shows in the next host of its place (%s)', os => {
     Platform.OS = os
@@ -99,6 +100,9 @@ const nameIn = (testID: string) =>
 test.each([
     { os: 'ios', isLoaded: true },
     { os: 'ios', isLoaded: false },
+    // Here the content of a layer that goes away stays until its blur, but not for the user before
+    { os: 'android', isLoaded: true },
+    { os: 'android', isLoaded: false },
     { os: 'web', isLoaded: true },
     { os: 'web', isLoaded: false },
 ] as const)('a change of server with an open sheet starts no read as the old user (%o)', async params => {
