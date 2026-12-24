@@ -14,6 +14,7 @@ import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandone
 import { AbandonedProvider, useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
 import { useHoldNativeFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
+import { useIsSheet } from '@tinycld/core/client/ui/overlay/use-is-sheet'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { type ButtonShortcut, ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { X } from 'lucide-react-native'
@@ -55,6 +56,14 @@ export interface DialogProps {
      * left, it is hidden and `onClose` does not run.
      */
     closesOnNavigate?: boolean
+    /**
+     * True while the dialog has text that is not saved. On native, the page of
+     * the dialog stays mounted below the next page: the dialog then hides,
+     * `onClose` does not run, and the text is there again on the way back. The
+     * page itself asks before it goes away (`useLeaveGuard`, in the page and not
+     * in the content of the dialog).
+     */
+    keepsDraft?: boolean
     title: string
     /** One line under the title, for a dialog whose purpose needs a sentence. */
     description?: string
@@ -66,7 +75,7 @@ export interface DialogProps {
     header?: ReactNode
     /** sm 360 · md 420 · lg 480 · xl 640 · full (95% of the viewport, 90% tall). */
     size?: DialogSize
-    /** `auto` is a sheet on the mobile breakpoint. Pin `dialog` for a confirm that must stay centered. */
+    /** `auto` is a sheet on the mobile breakpoint at the open, and stays so until the close. Pin `dialog` for a confirm that must stay centered. */
     presentation?: DialogPresentation
     /** On the content box, which is what an e2e test scopes to. */
     testID?: string
@@ -105,6 +114,7 @@ function DialogRoot({
     isOpen: isOpenProp,
     onClose,
     closesOnNavigate = true,
+    keepsDraft = false,
     title,
     description,
     header,
@@ -118,9 +128,14 @@ function DialogRoot({
 }: DialogProps) {
     // A dialog that covered content opens by itself would draw over the cover.
     const isOpen = useOpenUnlessCovered(isOpenProp)
-    const { isAbandoned, watcher } = useCloseOnNavigate(isOpen, onClose, closesOnNavigate)
+    const { isAbandoned, watcher } = useCloseOnNavigate(
+        isOpen,
+        onClose,
+        closesOnNavigate,
+        keepsDraft
+    )
     const isMobile = useBreakpoint() === 'mobile'
-    const isSheet = presentation === 'sheet' || (presentation === 'auto' && isMobile)
+    const isSheet = useIsSheet(presentation, isOpen)
 
     if (isSheet) {
         return (

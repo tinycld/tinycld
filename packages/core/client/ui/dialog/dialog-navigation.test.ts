@@ -17,12 +17,17 @@ import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { Drawer, DrawerBody, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { TextInput, useForm } from '@tinycld/core/client/ui/form'
 import { Menu } from '@tinycld/core/client/ui/menu'
-import { modalLayerCount, OverlayHost, OverlayProvider } from '@tinycld/core/client/ui/overlay'
+import {
+    modalLayerCount,
+    OverlayHost,
+    OverlayProvider,
+    useIsSheetHostInUse,
+} from '@tinycld/core/client/ui/overlay'
 import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
 import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import { Popover } from '@tinycld/core/client/ui/popover'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
-import { Fragment, type ReactElement, type ReactNode, useState } from 'react'
+import { Fragment, type ReactElement, type ReactNode, useEffect, useState } from 'react'
 import { AccessibilityInfo, Platform, TextInput as RNTextInput, Text } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
@@ -302,6 +307,115 @@ describe.each(['ios', 'web'] as const)('on %s', os => {
 
         act(() => owner.refuse())
         if (kind === Dialog) expect(notices).toHaveLength(1)
+    })
+
+    describe.each([
+        ['dialog', 1024, 390],
+        ['sheet', 390, 1024],
+    ])('a surface with the choice `auto` that opens as a %s', (_form, before, after) => {
+        const resize = (width: number) => act(() => useWindowSizeStore.setState({ width }))
+        beforeEach(() => {
+            useWindowSizeStore.setState({ width: before })
+            return () => useWindowSizeStore.setState({ width: 1024 })
+        })
+
+        /** The host of the sheets is there only on a phone, or while a surface is in it, as in the app. */
+        function PhoneHost() {
+            const isMobile = useWindowSizeStore(state => state.width < 768)
+            const isInUse = useIsSheetHostInUse()
+            return isMobile || isInUse ? h(OverlayHost, { name: 'sheet' }) : null
+        }
+
+        const AUTO = {
+            dialog: (props: PanelProps) =>
+                h(Dialog, { title: 'Cog', ...props, children: props.children }),
+            popover: ({ onClose, ...props }: PanelProps) =>
+                h(Popover, {
+                    ...AT_POINT,
+                    ...props,
+                    onOpenChange: onClose,
+                    children: props.children,
+                }),
+            sheet: (props: PanelProps) => h(Sheet, { ...props, children: props.children }),
+        }
+
+        test.each(
+            Object.keys(AUTO) as (keyof typeof AUTO)[]
+        )('a %s keeps its content when the window crosses the breakpoint', async kind => {
+            const mounts = { count: 0 }
+            function Content() {
+                useEffect(() => {
+                    mounts.count += 1
+                }, [])
+                return body
+            }
+            const owner = { setOpen: (_isOpen: boolean) => {} }
+            function Owner() {
+                const [isOpen, setIsOpen] = useState(true)
+                owner.setOpen = setIsOpen
+                return AUTO[kind]({ isOpen, onClose: () => {}, children: h(Content) })
+            }
+            render(shell(h(Fragment, null, h(PhoneHost), h(Owner))))
+            expect(isShown('body')).toBe(true)
+            const atStart = mounts.count
+            resize(after)
+            expect(isShown('body')).toBe(true)
+            resize(before)
+            expect(isShown('body')).toBe(true)
+            expect(mounts.count).toBe(atStart)
+
+            // The next open takes the form of the width of that time
+            act(() => owner.setOpen(false))
+            await vi.waitFor(() => expect(screen.queryByTestId('body')).toBeNull())
+            resize(after)
+            act(() => owner.setOpen(true))
+            expect(isShown('body')).toBe(true)
+            const isHandleShown = screen.queryByTestId('sheet-handle') !== null
+            expect(isHandleShown).toBe(kind === 'sheet' || after === 390)
+        })
+    })
+
+    describe.each(['dialog', 'sheet'] as const)('a %s with a draft', name => {
+        function renderDraft() {
+            const owner = { onClose: vi.fn(), setKept: (_isKept: boolean) => {} }
+            function Owner() {
+                const [isOpen, setIsOpen] = useState(true)
+                const [keepsDraft, setKeepsDraft] = useState(true)
+                owner.setKept = setKeepsDraft
+                const onClose = () => {
+                    owner.onClose()
+                    setIsOpen(false)
+                }
+                const presentation = name
+                const props = { isOpen, onClose, keepsDraft, title: 'Cog', presentation }
+                return h(Dialog, { ...props, children: h(RNTextInput, { testID: 'field' }) })
+            }
+            render(shell(h(Owner)))
+            expect(isShown('field')).toBe(true)
+            return owner
+        }
+
+        test('hides on another page, and is there again on the way back', async () => {
+            const owner = renderDraft()
+            const field = screen.getByTestId('field')
+            goTo('/gizmos')
+            await vi.waitFor(() => expect(isShown('field')).toBe(false))
+            expect(modalLayerCount()).toBe(0)
+            goTo('/cogs')
+            await vi.waitFor(() => expect(isShown('field')).toBe(true))
+            // The same node, with the typed text
+            expect(screen.getByTestId('field')).toBe(field)
+            expect(modalLayerCount()).toBe(1)
+            expect(owner.onClose).not.toHaveBeenCalled()
+        })
+
+        test('closes when its draft is not kept any more', async () => {
+            const owner = renderDraft()
+            goTo('/gizmos')
+            act(() => owner.setKept(false))
+            await vi.waitFor(() => expect(screen.queryByTestId('field')).toBeNull())
+            expect(owner.onClose).toHaveBeenCalledOnce()
+        })
     })
 
     /** `null` is a place outside of all pages, as the root layout. */

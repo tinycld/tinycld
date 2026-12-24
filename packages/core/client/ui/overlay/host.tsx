@@ -3,9 +3,11 @@ import {
     type ReactNode,
     useCallback,
     useContext,
+    useEffect,
     useId,
     useLayoutEffect,
     useMemo,
+    useRef,
     useState,
     useSyncExternalStore,
 } from 'react'
@@ -45,11 +47,22 @@ interface HostActions {
     unregisterHost: (host: OverlayHostName) => void
     mount: (host: OverlayHostName, id: string, node: ReactNode) => void
     unmount: (host: OverlayHostName, id: string) => void
+    /** Notes where a portal for the `sheet` host is, from its first passive effect until the answer is called. */
+    settle: (host: OverlayHostName, id: string) => () => void
 }
+
+const NO_IDS: ReadonlySet<string> = new Set()
+
+const without = (ids: ReadonlySet<string>, id: string) =>
+    ids.has(id) ? new Set([...ids].filter(other => other !== id)) : ids
 
 interface HostState {
     /** Which hosts are mounted right now. */
     hosts: Partial<Record<OverlayHostName, true>>
+    /** The portals in the `sheet` host. */
+    inSheet: ReadonlySet<string>
+    /** The portals that were in the root host when the `sheet` host came. They stay there. */
+    keptInRoot: ReadonlySet<string>
     /** Web: the DOM element a host renders into. */
     domNodes: Partial<Record<OverlayHostName, HTMLElement>>
 }
@@ -74,11 +87,21 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     const [hosts, setHosts] = useState<HostState['hosts']>({})
     const [domNodes, setDomNodes] = useState<HostState['domNodes']>({})
     const [items, setItems] = useState<HostItems>({})
+    const [inSheet, setInSheet] = useState(NO_IDS)
+    const [keptInRoot, setKeptInRoot] = useState(NO_IDS)
+    // A ref: only the arrival of the `sheet` host reads it. That is before the
+    // passive effects of its commit, so a portal that mounts together with the
+    // host is not in it yet, and goes to the host.
+    const inRoot = useRef(new Set<string>())
 
     const actions = useMemo<HostActions>(
         () => ({
             registerHost: (host, node) => {
                 setHosts(prev => (prev[host] ? prev : { ...prev, [host]: true }))
+                if (host === 'sheet' && inRoot.current.size > 0) {
+                    const kept = [...inRoot.current]
+                    setKeptInRoot(prev => new Set([...prev, ...kept]))
+                }
                 if (node) {
                     setDomNodes(prev => (prev[host] === node ? prev : { ...prev, [host]: node }))
                 }
@@ -115,10 +138,24 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
                     return { ...prev, [host]: list.filter(item => item.id !== id) }
                 })
             },
+            settle: (host, id) => {
+                if (host === 'sheet') {
+                    setInSheet(prev => new Set([...prev, id]))
+                    return () => setInSheet(prev => without(prev, id))
+                }
+                inRoot.current.add(id)
+                return () => {
+                    inRoot.current.delete(id)
+                    setKeptInRoot(prev => without(prev, id))
+                }
+            },
         }),
         []
     )
-    const state = useMemo<HostState>(() => ({ hosts, domNodes }), [hosts, domNodes])
+    const state = useMemo<HostState>(
+        () => ({ hosts, domNodes, inSheet, keptInRoot }),
+        [hosts, domNodes, inSheet, keptInRoot]
+    )
 
     return (
         <ActionsContext.Provider value={actions}>
@@ -238,6 +275,30 @@ function HostItemBoundary({ children }: { children: ReactNode }) {
 const ROOT_HOST_STYLE: object | undefined =
     Platform.OS === 'web' ? { zIndex: 9999, position: 'fixed' } : undefined
 
+export interface OverlayPlace {
+    id: string
+    /** The host that was asked for. */
+    wanted: OverlayHostName
+    /** The host that renders the layer. */
+    host: OverlayHostName
+}
+
+/**
+ * The host of a layer. A surface that lays itself out for its host calls it and
+ * gives the answer to `PlacedPortal`.
+ *
+ * Another host would mount the content again, and a typed text would go away
+ * with it. So a turn of the device moves nothing: a sheet that is open in the
+ * root host stays there when the `sheet` host comes, and the layout keeps the
+ * `sheet` host while a sheet is in it (`useIsSheetHostInUse`).
+ */
+export function useOverlayPlace(wanted: OverlayHostName): OverlayPlace {
+    const { hosts, keptInRoot } = useHostState()
+    const id = useId()
+    const isInSheetHost = wanted === 'sheet' && hosts.sheet === true && !keptInRoot.has(id)
+    return { id, wanted, host: isInSheetHost ? 'sheet' : 'root' }
+}
+
 /**
  * Renders `children` inside a host.
  *
@@ -254,11 +315,18 @@ export function OverlayPortal({
     host?: OverlayHostName
     children: ReactNode
 }) {
-    const { mount, unmount } = useActions()
-    const { hosts, domNodes } = useHostState()
-    const id = useId()
-    const resolvedHost: OverlayHostName = host === 'sheet' && hosts.sheet ? 'sheet' : 'root'
+    return <PlacedPortal place={useOverlayPlace(host)}>{children}</PlacedPortal>
+}
+
+export function PlacedPortal({ place, children }: { place: OverlayPlace; children: ReactNode }) {
+    const { mount, unmount, settle } = useActions()
+    const { domNodes } = useHostState()
+    const { id, wanted, host: resolvedHost } = place
     const carriedValues = useCarriedValues()
+
+    useEffect(() => {
+        if (wanted === 'sheet') return settle(resolvedHost, id)
+    }, [settle, wanted, resolvedHost, id])
 
     // Re-published on every render so the host shows the latest children.
     useLayoutEffect(() => {
@@ -276,9 +344,9 @@ export function OverlayPortal({
     return createPortal(children, node)
 }
 
-/** Whether a `sheet` host is mounted — the mobile chrome is up. */
-export function useHasSheetHost(): boolean {
-    return useHostState().hosts.sheet === true
+/** Whether a sheet is in the `sheet` host. The layout must keep the host until this is false. */
+export function useIsSheetHostInUse(): boolean {
+    return useHostState().inSheet.size > 0
 }
 
 const ZERO_EPOCH = () => 0

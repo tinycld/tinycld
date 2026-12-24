@@ -24,6 +24,9 @@ import { type ReactNode, use, useCallback, useEffect, useRef, useState } from 'r
  * With `closesOnNavigate` false, the overlay is abandoned only with the one
  * around it, and nothing asks its owner.
  *
+ * With `keepsDraft`, the overlay is abandoned only while the user is on another
+ * page. Nothing asks its owner, and it shows again on the way back.
+ *
  * Call it above the choice between a sheet and another surface, or a turn of
  * the phone forgets that the user left. Render `watcher` in a fixed place,
  * outside of the portal. It is there only while the overlay is open: each row
@@ -32,24 +35,40 @@ import { type ReactNode, use, useCallback, useEffect, useRef, useState } from 'r
 export function useCloseOnNavigate(
     isOpenProp: boolean | undefined,
     onClose?: () => void,
-    closesOnNavigate = true
+    closesOnNavigate = true,
+    keepsDraft = false
 ): { isAbandoned: boolean; watcher: ReactNode } {
     const isOpen = isOpenProp === true
     const isInAbandoned = useIsAbandoned()
-    const [session, setSession] = useState({ isOpen: false, hasLeft: false })
+    const [session, setSession] = useState<{ isOpen: boolean; place: Place }>({
+        isOpen: false,
+        place: 'here',
+    })
     // In the render, so that an overlay of a left page does not show for one frame
     if (session.isOpen !== isOpen) {
         const isOfLeftPage = isOpen && closesOnNavigate && use(IsFocusedContext) === false
-        setSession({ isOpen, hasLeft: isOfLeftPage })
+        setSession({ isOpen, place: isOfLeftPage ? 'left' : 'here' })
     }
-    const leave = useCallback(() => setSession({ isOpen: true, hasLeft: true }), [])
+    const move = useCallback(
+        (place: Place) =>
+            setSession(now => (now.place === place ? now : { isOpen: now.isOpen, place })),
+        []
+    )
 
-    const isAbandoned = isOpen && (session.hasLeft || isInAbandoned)
-    useAskToClose(isAbandoned && closesOnNavigate, onClose)
+    const hasLeft = session.place === 'left'
+    const isAway = session.place === 'away'
+    const isAbandoned = isOpen && (hasLeft || isAway || isInAbandoned)
+    useAskToClose(isAbandoned && closesOnNavigate && !isAway, onClose)
 
-    const isWatching = isOpen && closesOnNavigate && !session.hasLeft
-    return { isAbandoned, watcher: isWatching ? <PathWatcher onLeave={leave} /> : null }
+    const isWatching = isOpen && closesOnNavigate && !hasLeft
+    return {
+        isAbandoned,
+        watcher: isWatching ? <PathWatcher keepsDraft={keepsDraft} onMove={move} /> : null,
+    }
 }
+
+/** Where the user is for an open overlay: `away` can end, and `left` stays until the owner closes. */
+type Place = 'here' | 'away' | 'left'
 
 /**
  * The path at the open is the one to compare with. It is read from the
@@ -57,18 +76,31 @@ export function useCloseOnNavigate(
  * part of a navigation first renders while `useUrl` still answers the page
  * that the user leaves.
  *
- * `onLeave` renders the overlay again, and only then the owner is asked. A path
+ * `onMove` renders the overlay again, and only then the owner is asked. A path
  * that itself closes the overlay (the open state is in the path) has done it by
  * then, so its owner is not asked.
  */
-function PathWatcher({ onLeave }: { onLeave: () => void }) {
+function PathWatcher({
+    keepsDraft,
+    onMove,
+}: {
+    keepsDraft: boolean
+    onMove: (place: Place) => void
+}) {
     const { pathname } = useUrl()
     const readCommittedUrl = useReadCommittedUrl()
+    // A page further up can have the same path
+    const isFocused = use(IsFocusedContext) !== false
     const openedAt = useRef<string | null>(null)
     useEffect(() => {
-        if (openedAt.current === null) openedAt.current = readCommittedUrl()?.pathname ?? pathname
-        else if (pathname !== openedAt.current) onLeave()
-    }, [pathname, readCommittedUrl, onLeave])
+        if (openedAt.current === null) {
+            openedAt.current = readCommittedUrl()?.pathname ?? pathname
+            return
+        }
+        const isSamePath = pathname === openedAt.current
+        if (!keepsDraft) onMove(isSamePath ? 'here' : 'left')
+        else onMove(isSamePath && isFocused ? 'here' : 'away')
+    }, [pathname, readCommittedUrl, isFocused, keepsDraft, onMove])
     return null
 }
 

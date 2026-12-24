@@ -85,6 +85,12 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
     fields on the screen can also be one that the user still sees.
   - When the path itself closes the surface (its `isOpen` is read from the
     path), `onClose` does not run.
+  - `keepsDraft` of a Dialog is for a form with changes that are not saved. On
+    another page the dialog hides and does not ask its owner to close. It shows
+    again with its content on the way back. The page keeps the draft and its
+    `useLeaveGuard`, not the content of the dialog: on native the content has no
+    route, and the guard throws there. `RuleBuilder.tsx` is the example. When
+    `keepsDraft` becomes false on the other page, the owner is asked to close.
   - `closesOnNavigate={false}` is for a surface that its route owns: it goes with
     its route, and its `onClose` may navigate. It is also for one that must stay
     until the user answers it, on any page. In a hidden surface it hides too,
@@ -129,7 +135,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
 - `presentation`: `auto` (default), `dialog`, `sheet`. On the mobile
   breakpoint `auto` renders the same title, body and footer as a bottom sheet
   with a drag handle. Pin `dialog` only for something that must stay centered
-  on a phone (a confirm).
+  on a phone (a confirm). The width at the opening decides: an open dialog keeps
+  its form until it closes, also when the device turns or the window changes its
+  size. Another form would mount the content again, and the typed text would go.
 - `hasCloseButton={false}` for a dialog that must be answered. Escape and the
   backdrop still dismiss.
 - `onRestoreFocus` moves the focus on close in place of the default restore to
@@ -171,7 +179,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   from the measured anchor — a trigger in the top half of the viewport gets a
   top sheet, one in the bottom half a bottom sheet — so a surface opens from
   the edge nearest the control that opened it. `sheetSide` (`top|bottom`)
-  overrides that; there is normally no reason to pass it.
+  overrides that; there is normally no reason to pass it. As with a Dialog, the
+  width at the opening decides, until the close.
 - `width` is **popover-only**. A sheet is as wide as the screen, and
   `Sheet.Body` stretches its content to fill it, so a body fills by default. A
   body that wants a fixed width in a popover and a fluid one in a sheet reads
@@ -214,7 +223,9 @@ the whole chain when chosen.
   and closes on ArrowLeft and Escape. One level only.
 - `Menu.Custom` holds a non-row child (a color grid, a search field) for the
   few menus that mix rows and widgets. Prefer a Popover when nothing in the
-  surface is a row. From a search field, ArrowDown goes to the first row.
+  surface is a row. From a search field, ArrowDown goes to the first row, and
+  ArrowUp goes back from there. While an input method is open, the arrows are
+  for its words.
 - Controlled use and `anchor` work as on Popover. `ContextMenu` wraps a Menu
   in the right-click (web) and long-press (native) gestures; the menubar and
   the menus of a grid are controlled Menus in the single-open registry.
@@ -235,7 +246,8 @@ so a body authored around a popover's narrow box fills it rather than hugging
 the left edge. It replaces `BottomDrawer`, keeps its gesture and its "rests
 on the tab bar" behavior, and adds the title/body/footer structure so a Dialog
 rendered as a sheet looks like a sheet, not a dialog squashed to the bottom
-edge.
+edge. An open sheet stays in the host where it opened: the host above the tab bar
+of a phone stays until its last sheet closes, also when the width changes.
 
 ## Drawer (the right-edge panel)
 
