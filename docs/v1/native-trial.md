@@ -848,6 +848,22 @@ Before the correction, the keyboard stayed open on the Android emulator after "N
 | 20. **Settings**, **Members**, touch a member | on iOS the content goes to about 34 pt above the lower edge, with no empty strip | not done | not done |
 | 21. Trial page: touch **Error**. Then go to **Settings** with the tab bar | the page shows its error in the place of the content. The tab bar and the rest of the app work | not done | not done |
 
+The corrections of the faults of Android. "The state of the input" is `adb shell dumpsys input_method \| grep -E "mInputShown\|mServedView"` and the view with `focused="true"` in `uiautomator dump`. `adb shell input text` acts as a hardware keyboard.
+
+| Step | Correct result | iOS | Android |
+|---|---|---|---|
+| 22. **Settings**, **Groups**, **New group**. Touch **Name**, so that the soft keyboard is open, type a name on the soft keyboard and touch **Save**. Read the state of the input with the drawer open. Close the drawer and read it again. Then the same with the name from `input text` | `mInputShown=false` each time, and no field of the page has the focus. Do it with and without the commit that makes the hidden input of the editor not editable outside an edit. **When it fails with that commit, the blur of the kit comes too late:** write down the view with the focus | no fault | not done |
+| 23. The same as step 1, with `input text abc` in place of the keys, while the dialog is open. Then `input keyevent KEYCODE_SPACE` and `KEYCODE_ENTER`, two times each | the name has no new letter, no button is pressed, and the soft keyboard stays closed. The served view is the input in the dialog, not **Name**. The same for **Drawer** and **Sidebar** of the trial page | not done | not done |
+| 24. Trial page: touch "Page field", then **Sheet**, which has a field with `autoFocus` | the soft keyboard stays open, and `input text abc` goes to "Sheet field" | not done | not done |
+| 25. Trial page: open **Dialog**, touch "Dialog field 1", `input text abc`, `input keyevent KEYCODE_BACK` until the dialog is closed. Then `KEYCODE_SPACE` and `KEYCODE_ENTER`, two times each. Do the same with **Cancel** in place of the back button, and with **Drawer** | nothing is pressed and no layer opens. The view with the focus has no text and no role, or no view has the focus. Then `KEYCODE_TAB`: the next view that can take the focus gets it | no such rule | not done |
+| 26. Trial page: open **Drawer**, touch **Message**, wait until it is gone, then `input text abc` and `KEYCODE_TAB` | the drawer stays, and the focus goes to a control of the drawer | not done | not done |
+| 27. On its side: **Settings**, **Groups**, **New group**, touch **Name**, then **Description**. Then with the largest text size of the system | no full-screen editor. The field with the focus, **Cancel** and **Save** are above the keyboard. The title can be away. The typed text and the focus stay when the keyboard opens and closes. Write down the height of the room | not done | not done |
+| 28. On its side: **Settings**, **Security**, **Change password**, and the trial page with **Sheet** | the same | not done | not done |
+| 29. Trial page: touch **Message**, then touch the text "Trial", the icon and the free part of the card, each above a button of the page | the button takes each press | not done | not done |
+| 30. **Settings**, **Security**, **Set up an authenticator app**, touch **Code** | **Turn on** is above the keyboard, and one press on it works. Then the same in the sign-in that asks for the second step | not done. The page of iOS has no correction | not done |
+| 31. On its side, turned left and right: the user menu of the rail | its top is below the clock, its foot is above the bar of the system, and a scroll reaches **Sign out** | not done | not done |
+| 32. **New group** upright: the list of `uiautomator dump --compressed`. Then the **More** sheet | one "Close" in each. In a sheet with a title it is the button of the title | not done | not done |
+
 ```tsx
 import { LazyEditor } from '@tinycld/core/client/components/editor/LazyEditor'
 import { GroupPicker } from '@tinycld/core/client/components/groups/GroupPicker'
@@ -981,7 +997,14 @@ The corrections of the faults of iOS:
 | A centered dialog above the keyboard | passed upright. In landscape: see the faults |
 | The rail beside an open sheet after a turn | passed: it is not in the list, and it comes back with its full height |
 
-Faults. All are open.
+Faults. The kit has a correction for each one but the first, whose cause is in the hidden input of the editor. **No device ran the corrections yet:** steps 22 to 32 above. What changed:
+
+- Keys to a hidden field: each layer has a hidden input that takes the focus and opens no keyboard, and the app starts with a view that takes the focus and does nothing for a key (`ui/overlay/focus-holder.tsx`). Without the second one, Android gives the focus to the first button or field of the page when the view with the focus goes away while a hardware keyboard is in use.
+- Landscape: the inputs refuse the full-screen editor, and the title row and the buttons get small when the keyboard leaves less than 280, and the title row goes away below 160 (`ui/sheet/surface-room.ts`).
+- The card of a message: on Android a `Text` does not know `pointerEvents`, and it took the press. Each text and the icon now has a view that refuses it.
+- **Turn on**: the page scrolls until the space of a button below the field shows.
+- The user menu: a popover stays out of the system bars.
+- "Close": the backdrop of a sheet with a title is not in the list.
 
 | Fault | Weight | Cause | Proposal |
 |---|---|---|---|

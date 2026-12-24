@@ -159,9 +159,23 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   A surface that starts to close takes the focus from a text input in it, so that
   the keyboard closes. An input of the page below, or of a surface above, keeps
   the focus. A drawer does this when it accepts a swipe, before it slides away. An
-  inline Drawer does none of this. The iOS simulator (iOS 26.5) shows that the
-  keyboard closes with the surface. The run on Android, and the run of the open on
-  the two, are not done: `docs/v1/native-trial.md`.
+  inline Drawer does none of this. The iOS simulator (iOS 26.5) and the Android
+  emulator (API 37) show that the keyboard closes with the surface, but for one
+  case on Android: a dialog that goes away as a drawer opens. The state of each
+  case is in `docs/v1/native-trial.md`.
+- **A hardware keyboard on Android.** After a blur, Android still gives the keys to
+  the last input. And when the view with the focus goes away, or no view has it at
+  the first key, Android gives the focus to the first view that takes it, which can
+  be a button: Space or Enter would press it. So each surface but a Popover, which
+  is a window of its own, has a hidden input that holds the focus when no field of
+  the surface takes it. And the app starts with a hidden view that takes the focus
+  and does nothing (`overlay/focus-holder.tsx`). No device ran this yet. The focus
+  does not go back to the button that opened the surface: React Native 0.88 can
+  focus only a text input there.
+- **A small room.** On a phone on its side, the keyboard can leave about 120 of the
+  height. The title row and the footer of a Dialog and a Sheet then get small, and
+  below 160 the title row goes away. A header of your own does not change by
+  itself.
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
   which is why dialogs could not grow with their content. An animated style of
