@@ -21,11 +21,11 @@ import {
     startWithJobs,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 
 // Only server code can put a rule in a state that no save gives, and only it has the jobs
 const PROBE = `
-import { db, hooks, jobs, reject, rpc } from 'ferrobase:server'
+import { db, hooks, jobs, kv, reject, rpc } from 'ferrobase:server'
 
 hooks.before('core/rule_runs', 'create', async ({ record, db }) => {
     const rule = await db.get('core/rules', record.rule)
@@ -45,8 +45,18 @@ jobs.define('probe-due', async ({ payload: { ids, jobs: count, times = [], curso
 
 rpc.define('core.probeSchedules', async ({ op, name, payload, id }, ctx) => {
     if (op === 'job') return jobs.enqueue(name, payload)
+    if (op === 'mute') return kv.set('no job without cursor', payload)
     if (op === 'rule') return ctx.admin.db.get('core/rules', id)
     return ctx.admin.db.find('core/rule_runs', { where: { rule: { _eq: id } }, limit: 1000 })
+})
+`
+
+const JOB =
+    'jobs.define<SchedulesPayload>(SCHEDULES_JOB, ({ payload, db }) => runDueRules(payload, db, server))\n'
+const JOB_WITH_MUTE = `
+jobs.define<SchedulesPayload>(SCHEDULES_JOB, async ({ payload, db }) => {
+    if (!payload.after && (await kv.get('no job without cursor'))) return
+    await runDueRules(payload, db, server)
 })
 `
 
@@ -65,6 +75,10 @@ beforeAll(async () => {
     const entry = join(app.dir, 'packages/core/server/index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
+    const engine = join(app.dir, 'packages/core/server/internal/automation/engine.ts')
+    const code = readFileSync(engine, 'utf8')
+    if (!code.includes(JOB)) throw new Error(`${engine} has no '${JOB}'`)
+    writeFileSync(engine, code.replace(JOB, JOB_WITH_MUTE))
     // Beside the app, so `app.remove()` removes the log too
     logs = join(app.dir, '../logs')
     mkdirSync(logs)
@@ -195,10 +209,13 @@ describe('a schedule', () => {
         const [later, lowerId, last, higherId, earlier] = ids
         const times = [3000, 2000, 2000, 2000, 1000]
         const cursor = { after: { at: 2000, id: last } }
-        // The job of the next minute has no cursor and would run the others too. So the rules become due at the start of
-        // a minute, and the test ends before the next one
-        const now = await server.clock.advance(0)
-        await advance(MINUTE - (now % MINUTE))
+        // The job of each minute has no cursor and would run the others too, so it does nothing in this test
+        onTestFinished(async () => {
+            await probe({ op: 'mute', payload: false })
+        })
+        await probe({ op: 'mute', payload: true })
+        // One that started before can still be at work
+        await settle()
         await job('probe-due', { ids, times, jobs: 1, cursor })
         for (const id of [later, higherId]) expect(await runsOf(`${id}`)).toHaveLength(1)
         for (const id of [lowerId, last, earlier]) expect(await runsOf(`${id}`)).toEqual([])
