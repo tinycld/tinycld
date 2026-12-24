@@ -393,9 +393,11 @@ describe.each(['ios', 'web'] as const)('on %s', os => {
         render(shell(h(Owner)))
         goTo('/gizmos')
         expect(asked.count).toBe(1)
-        // Then it asks after a pause, stops, and says one time why
-        for (let second = 0; second < 5; second++) act(() => vi.advanceTimersByTime(1000))
-        expect(asked.count).toBe(3)
+        // Then it asks after a pause that grows to 1.6 s, and says one time why
+        const seconds = 60
+        for (let ms = 0; ms < seconds * 1000; ms += 100) act(() => vi.advanceTimersByTime(100))
+        expect(asked.count).toBeGreaterThan(5)
+        expect(asked.count).toBeLessThanOrEqual(5 + Math.ceil(seconds / 1.6))
         expect(logged).toHaveBeenCalledOnce()
         expect(logged.mock.calls[0]?.[0]).toBe('core.overlay.navigate')
     })

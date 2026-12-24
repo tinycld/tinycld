@@ -3,15 +3,7 @@ import { isLandingStep, landingPathOf } from '@tinycld/core/client/internal/lib/
 import { log } from '@tinycld/core/client/lib/logger'
 import { useReadCommittedUrl, useUrl } from '@tinycld/core/client/lib/use-url'
 import { useIsAbandoned } from '@tinycld/core/client/ui/overlay/covered'
-import {
-    type ReactNode,
-    startTransition,
-    use,
-    useCallback,
-    useEffect,
-    useRef,
-    useState,
-} from 'react'
+import { type ReactNode, use, useCallback, useEffect, useRef, useState } from 'react'
 
 /**
  * Closes an open overlay when the user goes to a different path. On native a
@@ -89,68 +81,47 @@ function PathWatcher({ onLeave }: { onLeave: () => void }) {
     return null
 }
 
-const MAX_REFUSALS = 3
-// Short: an open in this time is lost, because the owner still has `isOpen` true
-const PAUSE_MS = 100
+const FIRST_PAUSE_MS = 100
+const LONGEST_PAUSE_MS = 1600
+/** About 27 s of an owner that renders after each question. Most saves are shorter. */
+const TOO_MANY_QUESTIONS = 20
 
 /**
  * Asks when `isAsking` starts, and again after a render of the owner, because only a render can change the answer: also
  * the same `onClose` can then give another one.
  *
- * A render that the question itself caused gives no new question without end. React does not say what caused a render,
- * so each question also sets `answered` in a transition, which React commits after all other updates of the question. A
- * render before that commit is a part of the answer. It can also be the end of a save that came at the same moment, so
- * the owner gets the question again, and stays open only after `MAX_REFUSALS` such answers one after the other. Its next
- * render starts again.
- *
- * Only the first question after the user saw the overlay is in the commit. Each later one waits for a pause with no
- * render, so an owner that opens its overlay again at each close, or refuses with a late update, cannot stop the page.
+ * React does not say what caused a render, so a refusal that renders its owner looks like the progress of a save, and
+ * gets the next question too. Only the first question is in the commit. Each later one waits for a pause after the last
+ * question, which doubles, so no owner can stop the page. The pause does not start again at a render: an owner that
+ * renders all the time would get no question. It is short again only when the user sees the overlay, and not at a close:
+ * an owner can open its overlay again at each close.
  */
 function useAskToClose(isAsking: boolean, isShown: boolean, onClose?: () => void) {
-    const [answered, setAnswered] = useState(0)
-    const questions = useRef({
-        asked: 0,
-        answered: 0,
-        isFirst: true,
-        didRender: false,
-        refusals: 0,
-    })
+    const questions = useRef({ count: 0, pause: 0, nextAt: 0 })
     // No dependencies: it must see each render
     useEffect(() => {
         const state = questions.current
-        if (isShown) state.isFirst = true
-        if (answered !== state.asked) {
-            state.didRender = true
-            return
+        if (isShown) {
+            state.count = 0
+            state.pause = 0
         }
-        if (answered !== state.answered) {
-            state.answered = answered
-            if (!state.didRender) return
-            state.didRender = false
-            state.refusals += 1
-        } else state.refusals = 0
         if (!isAsking) return
-        if (state.refusals === MAX_REFUSALS) {
-            log.warn(
-                'core.overlay.navigate',
-                'the user left an overlay, and its owner does not close it: its `onClose` renders the owner and leaves the overlay open'
-            )
-            return
-        }
 
         const ask = () => {
-            state.asked += 1
-            const question = state.asked
             // Before `onClose`, which can throw
-            startTransition(() => setAnswered(question))
+            state.count += 1
+            state.pause = Math.min(Math.max(state.pause * 2, FIRST_PAUSE_MS), LONGEST_PAUSE_MS)
+            state.nextAt = performance.now() + state.pause
+            if (state.count === TOO_MANY_QUESTIONS) {
+                log.warn(
+                    'core.overlay.navigate',
+                    `the user left an overlay, and it is still open after ${TOO_MANY_QUESTIONS} questions to its owner: a very long save, or an \`onClose\` that renders the owner and does not close, or an owner that opens it again`
+                )
+            }
             onClose?.()
         }
-        if (state.isFirst) {
-            state.isFirst = false
-            ask()
-            return
-        }
-        const pause = setTimeout(ask, PAUSE_MS)
+        if (state.count === 0) return ask()
+        const pause = setTimeout(ask, Math.max(0, state.nextAt - performance.now()))
         return () => clearTimeout(pause)
     })
 }

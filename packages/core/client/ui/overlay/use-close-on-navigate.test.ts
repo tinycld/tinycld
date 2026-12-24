@@ -8,7 +8,7 @@ import {
 } from '@tinycld/core/client/internal/lib/landing-step'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState, useTransition } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 
@@ -223,14 +223,16 @@ describe('an owner that still refuses', () => {
         vi.useRealTimers()
         vi.restoreAllMocks()
     })
-    /** So that a test ends when the questions do not. */
+    /** So that a test ends when the page would not. */
     const TOO_MANY = 500
-    const wait = (seconds: number) => {
-        for (let half = 0; half < seconds * 2; half++) act(() => vi.advanceTimersByTime(500))
+    const wait = (seconds: number, step = 100) => {
+        for (let ms = 0; ms < seconds * 1000; ms += step) act(() => vi.advanceTimersByTime(step))
     }
+    /** One each 1.6 s, and those of the start, when the pause still grows. */
+    const mostIn = (seconds: number) => 5 + Math.ceil(seconds / 1.6)
 
     // Each question makes four renders here, one in the other. React throws at 50 of them
-    test('gets a finite number of questions when its refusal renders it, and React no error', () => {
+    test('gets not more than one question each 1.6 s when its refusal renders it, and React no error', () => {
         const printed = vi.spyOn(console, 'error').mockImplementation(() => {})
         const asked = vi.fn()
         function Owner() {
@@ -250,22 +252,23 @@ describe('an owner that still refuses', () => {
         const { rerender } = render(h(Owner))
         pathname = '/gizmos'
         rerender(h(Owner))
-        wait(5)
-        const count = asked.mock.calls.length
-        expect(count).toBeGreaterThan(0)
-        wait(60)
-        expect(asked).toHaveBeenCalledTimes(count)
+        expect(asked).toHaveBeenCalledOnce()
+        wait(10)
+        expect(log.warn).not.toHaveBeenCalled()
+        wait(110)
+        expect(asked.mock.calls.length).toBeGreaterThan(5)
+        expect(asked.mock.calls.length).toBeLessThanOrEqual(mostIn(120))
         expect(printed).not.toHaveBeenCalled()
         expect(log.warn).toHaveBeenCalledOnce()
     })
 
     // Its page is a left one, so each open is a new session that is abandoned from its start
     test('does not hang when it opens its overlay again at each close', () => {
-        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const printed = vi.spyOn(console, 'error').mockImplementation(() => {})
         const asked = vi.fn()
         function Owner() {
             const [isOpen, setIsOpen] = useState(true)
-            useEffect(() => {
+            useLayoutEffect(() => {
                 if (!isOpen && asked.mock.calls.length < TOO_MANY) setIsOpen(true)
             }, [isOpen])
             const close = () => {
@@ -277,7 +280,93 @@ describe('an owner that still refuses', () => {
         render(h(IsFocusedContext.Provider, { value: false }, h(Owner)))
         expect(asked).toHaveBeenCalledOnce()
         wait(60)
-        expect(asked.mock.calls.length).toBeLessThan(20)
+        expect(asked.mock.calls.length).toBeLessThanOrEqual(mostIn(60))
+        expect(printed).not.toHaveBeenCalled()
+    })
+
+    /** Its save runs until `end`. Each question counts, and the first one after the end closes. */
+    function savingOwner() {
+        const owner = { asked: 0, isOpen: true, end: () => {}, begin: () => {} }
+        const close = (isBusy: boolean, setIsOpen: (isOpen: boolean) => void) => {
+            owner.asked += 1
+            if (!isBusy) setIsOpen(false)
+        }
+        return { owner, close }
+    }
+
+    // React keeps the transition open for the time of the save, so no other transition can end in it
+    test('closes after a save in `useTransition`', async () => {
+        const { owner, close } = savingOwner()
+        function Owner() {
+            const [isOpen, setIsOpen] = useState(true)
+            const [isSaving, startSaving] = useTransition()
+            owner.isOpen = isOpen
+            owner.begin = () =>
+                startSaving(async () => {
+                    await new Promise<void>(resolve => {
+                        owner.end = resolve
+                    })
+                })
+            return h(Overlay, { isOpen, onClose: () => close(isSaving, setIsOpen) })
+        }
+        const { rerender } = render(h(Owner))
+        await act(async () => owner.begin())
+        pathname = '/gizmos'
+        rerender(h(Owner))
+        wait(5)
+        expect(owner.isOpen).toBe(true)
+
+        await act(async () => owner.end())
+        wait(2)
+        expect(owner.isOpen).toBe(false)
+    })
+
+    test('gets its questions also when its page renders each 50 ms', () => {
+        const { owner, close } = savingOwner()
+        let isSaving = true
+        function Owner() {
+            const [isOpen, setIsOpen] = useState(true)
+            const [tick, setTick] = useState(0)
+            owner.isOpen = isOpen
+            useEffect(() => {
+                const interval = setInterval(() => setTick(n => n + 1), 50)
+                return () => clearInterval(interval)
+            }, [])
+            const overlay = h(Overlay, { isOpen, onClose: () => close(isSaving, setIsOpen) })
+            return h('i', { title: String(tick) }, overlay)
+        }
+        const { rerender } = render(h(Owner))
+        pathname = '/gizmos'
+        rerender(h(Owner))
+        wait(10, 50)
+        expect(owner.asked).toBeGreaterThan(5)
+        expect(owner.asked).toBeLessThanOrEqual(mostIn(10))
+
+        isSaving = false
+        wait(2, 50)
+        expect(owner.isOpen).toBe(false)
+    })
+
+    test('closes when its save ends during the third question', () => {
+        const { owner, close } = savingOwner()
+        function Owner() {
+            const [isOpen, setIsOpen] = useState(true)
+            const [isSaving, setIsSaving] = useState(true)
+            const [, setRefusals] = useState(0)
+            owner.isOpen = isOpen
+            const onClose = () => {
+                close(isSaving, setIsOpen)
+                setRefusals(n => n + 1)
+                if (owner.asked === 3) setIsSaving(false)
+            }
+            return h(Overlay, { isOpen, onClose })
+        }
+        const { rerender } = render(h(Owner))
+        pathname = '/gizmos'
+        rerender(h(Owner))
+        wait(5)
+        expect(owner.isOpen).toBe(false)
+        expect(owner.asked).toBe(4)
     })
 
     test('gets the question after its last render, also after hours of progress', () => {
@@ -295,10 +384,10 @@ describe('an owner that still refuses', () => {
         }
         isSaving = false
         rerender()
-        wait(1)
-        expect(closes).toHaveBeenCalled()
-        // A long save is no defect
-        expect(log.warn).not.toHaveBeenCalled()
+        wait(2)
+        expect(closes).toHaveBeenCalledOnce()
+        // A save as long as this one gives the warning too, one time: its text says so
+        expect(log.warn).toHaveBeenCalledOnce()
     })
 
     // The question can run after the end of the save, and before the render that shows it to the owner
