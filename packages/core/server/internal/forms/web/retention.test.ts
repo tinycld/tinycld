@@ -1,6 +1,6 @@
 import { globSync } from 'node:fs'
 import { newId, type Row } from '@ferrobase/client'
-import { testClients } from '@tinycld/core/server/internal/schema-client'
+import { testClients, update } from '@tinycld/core/server/internal/schema-client'
 import { settleJobs, untilPasses } from '@tinycld/core/server/internal/test-server'
 import {
     type Form,
@@ -28,6 +28,8 @@ async function start(env?: Record<string, string>) {
     const admin = await clients.signIn('admin')
 
     const publish = (set: Row = {}) => publishForm(admin, set)
+    const setDays = ({ publication }: Form, days: number) =>
+        update(admin, 'core/form_publications', publication, { retention_days: days })
     const now = () => forms.server.clock.advance(0)
     const count = ({ publication }: Form) => {
         const [row] = query(
@@ -60,12 +62,29 @@ async function start(env?: Record<string, string>) {
         const since = (await now()) - 3.5 * 60 * MINUTE
         await pass(DAY - (since % DAY))
     }
-    const waiting = () => query(forms.directory, 'SELECT * FROM _jobs')
+    /** Moves the clock past the look of the server at the rows that stay, three hours after the first run of the night. */
+    const check = () => pass(3 * 60 * MINUTE)
+    /** The runs of the delete that wait. */
+    const waiting = () =>
+        query(forms.directory, "SELECT * FROM _jobs WHERE name = 'forms.retention.link'")
     async function stop() {
         clients.close()
         await forms.stop()
     }
-    return { forms, publish, now, count, clientIds, pass, rounds, night, waiting, stop }
+    return {
+        forms,
+        publish,
+        setDays,
+        now,
+        count,
+        clientIds,
+        pass,
+        rounds,
+        night,
+        check,
+        waiting,
+        stop,
+    }
 }
 
 describe('old submissions', () => {
@@ -141,10 +160,66 @@ describe('old submissions', () => {
         const created = await app.now()
         await forms.submissions(form, { client: 'border', count: 1, created })
 
-        await forms.prune(created + DAY)
+        await forms.prune(form, created + DAY)
         expect(count(form)).toBe(1)
-        await forms.prune(created + DAY + 1)
+        await forms.prune(form, created + DAY + 1)
         expect(count(form)).toBe(0)
+    })
+
+    test('more rows than one read can give go, also when they are of one time', async () => {
+        const { forms, publish, count } = app
+        const form = await publish({ retention_days: 1 })
+        const created = await app.now()
+        await forms.submissions(form, { client: 'first', count: 1, created: created - 1 })
+        await forms.submissions(form, { client: 'same', count: 1_001, created })
+        await forms.submissions(form, { client: 'last', count: 1, created: created + 1 })
+
+        await forms.prune(form, created + 2 * DAY)
+
+        expect(count(form)).toBe(0)
+    })
+
+    test('a row stays when an admin makes the days longer during a run', async () => {
+        const { forms, publish, clientIds } = app
+        const form = await publish({ retention_days: 1 })
+        const created = await app.now()
+        await forms.submissions(form, { client: 'row', count: 3, created })
+
+        const run = await forms.longer(form, created + 2 * DAY, 90)
+
+        expect(run).toEqual({ next: null, left: 0 })
+        expect(clientIds(form)).toHaveLength(2)
+    })
+
+    test('each run deletes a row, also when its time is over after the read', async () => {
+        const { forms, publish, count } = app
+        const form = await publish({ retention_days: 1 })
+        const created = await app.now()
+        // The first one stays, so a run that began at the start again would never reach the others
+        await forms.submissions(form, { client: 'stuck', count: 1, created })
+        await forms.submissions(form, { client: 'row', count: 2, created: created + 1 })
+
+        let after: unknown = null
+        for (const left of [3, 2, 1]) {
+            after = (await forms.lateRun(form, created + 2 * DAY, after)).next
+            expect(count(form)).toBe(left)
+        }
+        expect(await forms.lateRun(form, created + 2 * DAY, after)).toEqual({ next: null, left: 0 })
+    })
+
+    test('two runs at one time delete the rows together, and none counts as left', async () => {
+        const { forms, publish, count } = app
+        const form = await publish({ retention_days: 1 })
+        const created = await app.now()
+        await forms.submissions(form, { client: 'row', count: 60, created })
+        const failed = forms.linesOf('delete failed')
+
+        const runs = await Promise.all([1, 2].map(() => forms.prune(form, created + 2 * DAY)))
+
+        expect(runs).toEqual([1, 2].map(() => ({ next: null, left: 0 })))
+        expect(count(form)).toBe(0)
+        // A row that the other run deleted first is no fault
+        expect(forms.linesOf('delete failed')).toEqual(failed)
     })
 
     test('a row that cannot be deleted does not hide the rows after it', async () => {
@@ -155,7 +230,7 @@ describe('old submissions', () => {
         await forms.submissions(form, { client: 'stuck', count: 201, created: now })
         await forms.submissions(form, { client: 'free', count: 1, created: now + 1 })
 
-        expect((await forms.prune(now + 2 * DAY)).next).toBeNull()
+        expect((await forms.prune(form, now + 2 * DAY)).next).toBeNull()
 
         expect(count(form)).toBe(201)
     })
@@ -175,7 +250,7 @@ describe('old submissions', () => {
         expect(tries).toEqual(Object.fromEntries(codes.map(code => [`${code}-0`, 1])))
         expect(clientIds(form)).toHaveLength(4)
         // Not for the tests after this one
-        await forms.prune(created + 2 * DAY)
+        await forms.prune(form, created + 2 * DAY)
     })
 
     test('a delete that takes longer than one run goes on in a new run', async () => {
@@ -299,7 +374,7 @@ describe('the notice for the administrators', () => {
         )
 
     test('comes one time while a fault lasts, and again for a new fault', async () => {
-        const { forms, publish, now, count, night, rounds } = app
+        const { forms, publish, now, count, night, rounds, check } = app
         const form = await publish({ retention_days: 1 })
         const oldRow = async () => {
             const created = (await now()) - 2 * DAY
@@ -310,8 +385,9 @@ describe('the notice for the administrators', () => {
 
         // A passing error gets its rounds before anyone hears of it
         await night()
-        expect(notices(form)).toEqual([])
         await rounds()
+        expect(notices(form)).toEqual([])
+        await check()
         expect(notices(form)).toEqual([
             {
                 title: 'Old submissions of "Order" were not deleted',
@@ -321,7 +397,7 @@ describe('the notice for the administrators', () => {
         ])
 
         await night()
-        await rounds()
+        await check()
         expect(notices(form)).toHaveLength(1)
 
         // The fault ends, and then there is a new one
@@ -329,6 +405,9 @@ describe('the notice for the administrators', () => {
         await night()
         await rounds()
         expect(count(form)).toBe(0)
+        // A row that gets old between the deletes and the look at the rows is no fault
+        await forms.submissions(form, { client: 'new', count: 1, created: (await now()) - DAY })
+        await check()
         await forms.heavy(true)
         await forms.submissions(form, {
             client: 'heavy2',
@@ -336,21 +415,27 @@ describe('the notice for the administrators', () => {
             created: (await now()) - 2 * DAY,
         })
         await night()
-        await rounds()
+        await check()
         expect(notices(form)).toHaveLength(2)
         await forms.heavy(false)
         await night()
+        await check()
     })
 
-    test('comes at once for a row that is refused', async () => {
-        const { forms, publish, now, night } = app
-        const form = await publish({ retention_days: 1 })
+    test('comes for a row that is refused, and not for rows that only shorter days made old', async () => {
+        const { forms, publish, now, night, check } = app
+        const refused = await publish({ retention_days: 1 })
+        const shorter = await publish({ retention_days: 90 })
         const created = (await now()) - 2 * DAY
-        await forms.submissions(form, { client: 'stuck', count: 1, created })
+        await forms.submissions(refused, { client: 'stuck', count: 1, created })
+        await forms.submissions(shorter, { client: 'row', count: 1, created })
 
         await night()
+        await app.setDays(shorter, 1)
+        await check()
 
-        expect(notices(form)).toHaveLength(1)
+        expect(notices(refused)).toHaveLength(1)
+        expect(notices(shorter)).toEqual([])
     })
 })
 

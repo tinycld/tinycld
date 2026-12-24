@@ -1,0 +1,132 @@
+import { globSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { testClients } from '@tinycld/core/server/internal/schema-client'
+import { settleJobs } from '@tinycld/core/server/internal/test-server'
+import {
+    type Form,
+    publishForm,
+    query,
+    startFormsServer,
+} from '@tinycld/core/server/internal/test-web-forms'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+
+// The delete of old submissions when the server ends a run, and when the notice about it fails. Triggers in the database
+// make these faults, because no hook can: it has a limit of its own, and a fault of the notice is in no hook.
+const HOUR = 60 * 60 * 1000
+const DAY = 24 * HOUR
+
+// More work than the second that one run of a job has here. It fails at its end: the server ends the run, but a delete that
+// has no error is then still done
+const ENDLESS = `CREATE TRIGGER probe_delete BEFORE DELETE ON core_form_submissions
+    WHEN OLD.client_id LIKE 'endless%'
+    BEGIN
+        SELECT count(*) FROM (
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000000) SELECT i FROM n
+        );
+        SELECT RAISE(ABORT, 'the probe fails the delete');
+    END`
+const REFUSED = `CREATE TRIGGER probe_delete BEFORE DELETE ON core_form_submissions
+    WHEN OLD.client_id LIKE 'endless%'
+    BEGIN SELECT RAISE(ABORT, 'the probe fails the delete'); END`
+const NO_NOTICE = `CREATE TRIGGER probe_no_notice BEFORE INSERT ON _kv
+    WHEN NEW.key LIKE 'forms.retention.told:%'
+    BEGIN SELECT RAISE(ABORT, 'the probe fails the notice'); END`
+
+let forms: Awaited<ReturnType<typeof startFormsServer>>
+let clients: ReturnType<typeof testClients>
+
+beforeAll(async () => {
+    forms = await startFormsServer({ FERROBASE_SERVER_CODE_CALL_LIMIT_MS: '1000' })
+    clients = testClients(forms.server)
+})
+
+afterAll(async () => {
+    clients?.close()
+    await forms?.stop()
+})
+
+function change(statement: string) {
+    const [file] = globSync(`${forms.directory}/*/*/db/data.sqlite`)
+    const database = new DatabaseSync(file)
+    try {
+        database.exec('PRAGMA busy_timeout = 20000')
+        database.exec(statement)
+    } finally {
+        database.close()
+    }
+}
+
+const now = () => forms.server.clock.advance(0)
+/** A form with one old row for each client id, the first one the oldest. */
+async function withOld(...clientIds: string[]) {
+    const admin = await clients.signIn('admin')
+    const form = await publishForm(admin, { retention_days: 1 })
+    const created = (await now()) - 2 * DAY
+    for (const [index, client] of clientIds.entries())
+        await forms.submissions(form, { client, count: 1, created: created + index })
+    return form
+}
+
+const left = ({ publication }: Form) =>
+    query(
+        forms.directory,
+        'SELECT client_id FROM core_form_submissions WHERE publication = ? ORDER BY client_id',
+        publication
+    ).map(row => row.client_id)
+
+const notices = ({ id }: Form) =>
+    query(
+        forms.directory,
+        "SELECT id FROM core_notifications WHERE type = 'core.web_form.retention_failed' " +
+            'AND record_id = ? AND user = (SELECT user FROM core_notifications LIMIT 1)',
+        id
+    ).length
+
+async function pass(ms: number, expected?: string) {
+    await forms.server.clock.advance(ms)
+    await settleJobs(forms.server, { expected })
+}
+const night = async () => pass(DAY - (((await now()) - 3.5 * HOUR) % DAY))
+
+test('a row at which the server ends each run keeps no other row, and the administrators hear of it', async () => {
+    const form = await withOld('endless', 'free')
+    const later = await withOld('free')
+    change(ENDLESS)
+    try {
+        await night()
+
+        expect(left(later)).toEqual([])
+        expect(left(form)).toEqual(['endless-0'])
+        // Proof that the server ended the runs
+        expect(forms.linesOf('because the server ended each run')).toHaveLength(1)
+        change('DROP TRIGGER probe_delete')
+        // The rounds are the same work again, so they get a fast fault
+        change(REFUSED)
+        await pass(4 * HOUR)
+        expect(notices(form)).toBe(1)
+        expect(notices(later)).toBe(0)
+    } finally {
+        change('DROP TRIGGER probe_delete')
+    }
+    await night()
+    expect(left(form)).toEqual([])
+})
+
+test('a notice that fails stops no delete, is in the log, and comes after the next night', async () => {
+    const form = await withOld('stuck', 'free')
+    const later = await withOld('free')
+    change(NO_NOTICE)
+    try {
+        await night()
+        expect([left(form), left(later)]).toEqual([['stuck-0'], []])
+
+        await pass(4 * HOUR, 'the probe fails the notice')
+        expect(notices(form)).toBe(0)
+        expect(forms.linesOf('forms.retention.check', 'job_failed')).toHaveLength(1)
+    } finally {
+        change('DROP TRIGGER probe_no_notice')
+    }
+    await night()
+    await pass(4 * HOUR)
+    expect(notices(form)).toBe(1)
+})

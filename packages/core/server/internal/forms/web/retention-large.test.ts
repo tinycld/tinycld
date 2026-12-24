@@ -1,3 +1,5 @@
+import { globSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
 import { testClients } from '@tinycld/core/server/internal/schema-client'
 import { settleJobs } from '@tinycld/core/server/internal/test-server'
@@ -77,9 +79,8 @@ async function night() {
 test.each([
     ['5 rows of 900 KB with a table', TABLE_FIELDS, tableAnswers(870_000, 4_900), 5],
     ['40 rows of 100 KB with a table', TABLE_FIELDS, tableAnswers(100_000, 1_100), 40],
-])('%s go, and also the rows of the form after them', async (_, fields, answers, count) => {
+])('%s go, and also the rows of another form', async (_, fields, answers, count) => {
     const large = await filled(fields, answers, count)
-    // The job goes over the publications by their ids, so this one comes after the large one
     const later = await filled(TABLE_FIELDS, tableAnswers(1_000, 10), 1)
 
     await night()
@@ -101,17 +102,51 @@ test('rows of the largest size with 100 files each go, with their files', async 
     expect(query(forms.directory, 'SELECT id FROM _files')).toEqual([])
 })
 
-test('the reads of one form that fail do not stop the form after it', async () => {
+// The reads of the job and of its check, as Ferrobase makes them of `db.aggregate`
+const READS = {
+    range: `EXPLAIN QUERY PLAN SELECT count(*), min(r.created), max(r.created) FROM core_form_submissions AS r
+        WHERE r.publication = ? AND r.created >= ? AND r.created < ? LIMIT 2`,
+    page: `EXPLAIN QUERY PLAN SELECT r.created, r.id, count(*) FROM core_form_submissions AS r
+        WHERE r.publication = ? AND r.created >= ? AND r.created < ?
+        GROUP BY r.created, r.id COLLATE BINARY
+        ORDER BY r.created ASC NULLS FIRST, r.id COLLATE BINARY ASC NULLS FIRST LIMIT 1001`,
+    check: `EXPLAIN QUERY PLAN SELECT count(*) FROM core_form_submissions AS r
+        WHERE r.publication = ? AND r.created < ? LIMIT 2`,
+}
+
+test('the reads of the old rows take no answers from the table, with and without statistics', async () => {
     const admin = await clients.signIn('admin')
-    const failing = await publishForm(admin, { retention_days: 1 })
-    const later = await publishForm(admin, { retention_days: 1 })
-    const created = await forms.server.clock.advance(0)
-    await forms.submissions(failing, { client: 'a', count: 1, created })
-    await forms.submissions(later, { client: 'b', count: 1, created })
-
-    const run = await forms.unreadable(failing, created + 2 * DAY)
-
-    // It counts as a row that is left, so that a later round reads the form again
-    expect(run).toEqual({ next: null, left: 1 })
-    expect({ failing: left(failing), later: left(later) }).toEqual({ failing: 1, later: 0 })
+    const form = await publishForm(admin, { retention_days: 90 })
+    const now = await forms.server.clock.advance(0)
+    const cutoff = now - 90 * DAY
+    await forms.submissions(form, { client: 'young', count: 60, created: now })
+    await forms.submissions(form, { client: 'old', count: 60, created: cutoff - DAY })
+    const [file] = globSync(`${forms.directory}/*/*/db/data.sqlite`)
+    const database = new DatabaseSync(file)
+    const plans = () => {
+        const of = (statement: string, ...values: (string | number)[]) =>
+            database
+                .prepare(statement)
+                .all(...values)
+                .map(({ detail }) => detail)
+        return {
+            range: of(READS.range, form.publication, 0, cutoff),
+            page: of(READS.page, form.publication, 0, cutoff),
+            check: of(READS.check, form.publication, cutoff),
+        }
+    }
+    // A read of the table takes the pages of the large answers too: 7,000 young rows of 870 KB took more than a run has
+    const covered = [
+        expect.stringMatching(/^SEARCH r USING COVERING INDEX \S+publication,created,id /),
+    ]
+    const expected = { range: covered, page: covered, check: covered }
+    try {
+        // Ferrobase makes statistics each day, so the plan of the second night can be another one than that of the first
+        database.exec('PRAGMA busy_timeout = 20000; ANALYZE')
+        expect(plans()).toEqual(expected)
+        database.exec('DELETE FROM sqlite_stat1; ANALYZE sqlite_schema')
+        expect(plans()).toEqual(expected)
+    } finally {
+        database.close()
+    }
 })

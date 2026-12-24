@@ -1,89 +1,73 @@
 // Deletes the submissions of a web form that are older than the days of its publication. Their files go with them.
 //
-// A submission can be 900 KB, and a run of a job has 16 MiB. So the job reads ids only, and deletes one row at a time.
+// Visitors choose the number and the size of the submissions, so each publication has a job of its own: a form whose
+// rows are many, slow or impossible to delete does not stop another form. A submission can be 900 KB, and a run of a job
+// has 16 MiB. So the job reads ids only, and deletes one row at a time.
 import { cron, type Db, jobs, log } from 'ferrobase:server'
-import { oldOf } from '@tinycld/core/server/internal/forms/web/old-submissions'
 import {
-    clearRetentionFaults,
-    reportRetentionFault,
-} from '@tinycld/core/server/internal/forms/web/retention-notice'
-import { idPartsOf } from '@tinycld/core/server/internal/ids'
+    cutoffOf,
+    type Old,
+    oldRowsOf,
+} from '@tinycld/core/server/internal/forms/web/old-submissions'
+import { planRetentionCheck } from '@tinycld/core/server/internal/forms/web/retention-check'
+import { idPagesOf } from '@tinycld/core/server/internal/ids'
 
-const JOB = 'forms.retention'
+const NIGHT_JOB = 'forms.retention'
+const JOB = 'forms.retention.link'
 // Half of the time that one run of a job has
 const RUN_BUDGET_MS = 5_000
+const TRIES = 5
 // The write did not happen, and it can pass later: the codes that the client of Ferrobase sends again
 const PASSING_CODES = new Set(['storage', 'hook_timeout', 'server_busy'])
 // A busy server is often busy for more than one try, so the rows that it left get rounds with a growing wait
 const ROUND_WAITS = [1, 5, 15, 60].map(minutes => minutes * 60 * 1000)
 
-/** The last row that a run looked at. The next run starts after it, so a row that cannot go is not read again. */
-export interface Cursor {
-    publication: string
-    id: string
-}
-
-/** A round goes over all publications once. It takes more than one run when the rows are many. */
+/** A round goes over the old rows of one publication once. It takes more than one run when they are many. */
 interface Round {
-    after: Cursor | null
+    publication: string
+    /** The last row that a run looked at, so that a row that cannot go is not tried again in the same round. */
+    after: Old | null
     round: number
     /** The rows that a passing error left in the earlier runs of this round. */
     left: number
 }
 
-/** Why rows of a publication stay. A `passing` fault can end in a later round. */
-export type Fault = 'passing' | 'refused'
+/** The rows of the publication from before this time are old. None are when the publication is gone. */
+async function cutoffNow(db: Db, publication: string, now: number) {
+    const found = await db.get('core/form_publications', publication)
+    return found === null ? Number.MIN_SAFE_INTEGER : cutoffOf(found.retention_days, now)
+}
+
+async function* oldAfter(db: Db, publication: string, after: Old | null, now: number) {
+    const from = after?.created ?? Number.MIN_SAFE_INTEGER
+    const cutoff = await cutoffNow(db, publication, now)
+    for await (const row of oldRowsOf(db, publication, from, cutoff)) {
+        const isBefore = after !== null && row.created === after.created && row.id <= after.id
+        if (!isBefore) yield row
+    }
+}
 
 /**
- * Deletes the old submissions that are after `after`, with one try for each. `next` is the place where it stopped
- * because `isLate` said so, or null when it reached the end. `left` counts the rows that a passing error left. A read
- * of one publication that fails counts as one such row, and does not stop the publications after it.
+ * Deletes the submissions of a publication that are old at `now` and after `after`, with one try for each. `next` is the
+ * last row when `isLate` stopped it, or null at the end. It tries one row at least, so each run goes on. `left` counts
+ * the rows that a passing error left.
  */
 export async function prune(
     db: Db,
+    publication: string,
+    after: Old | null,
     now: number,
-    after: Cursor | null,
-    isLate: () => boolean,
-    onFault: (publication: string, fault: Fault) => void = () => {}
+    isLate: () => boolean
 ) {
-    let rest: { _gte: string } | { _gt: string } = { _gte: after?.publication ?? '' }
     let left = 0
-    for (;;) {
-        const [found] = await db.find('core/form_publications', {
-            where: { id: rest },
-            orderBy: [{ field: 'id', direction: 'asc' }],
-            limit: 1,
-        })
-        if (found === undefined) return { next: null, left }
-        const publication = found.id
-        let last: Cursor =
-            after !== null && after.publication === publication ? after : { publication, id: '' }
-        const where = {
-            ...oldOf(publication, found.retention_days, now),
-            ...(last.id !== '' && { id: { _gt: last.id } }),
-        }
-        try {
-            for await (const ids of idPartsOf(db, 'core/form_submissions', where)) {
-                for (const id of ids) {
-                    const fault = await remove(db, id)
-                    if (fault !== null) onFault(publication, fault)
-                    if (fault === 'passing') left++
-                    last = { publication, id }
-                    if (isLate()) return { next: last, left }
-                }
-            }
-        } catch (error) {
-            log.warn(JOB, 'the old submissions of a link could not be read', {
-                publication,
-                error: String(error),
-            })
-            onFault(publication, 'passing')
-            left++
-        }
-        // Also with no row: the reads of many links take time too
-        if (isLate()) return { next: last, left }
-        rest = { _gt: publication }
+    for await (const row of oldAfter(db, publication, after, now)) {
+        // An admin can make the days longer at any time, and a row that is not old any more must stay. The rows after it
+        // are younger
+        if (row.created >= (await cutoffNow(db, publication, now))) break
+        if ((await remove(db, row.id)) === 'passing') left++
+        if (isLate()) return { next: row, left }
     }
+    return { next: null, left }
 }
 
 async function isThere(db: Db, id: string) {
@@ -95,55 +79,70 @@ async function isThere(db: Db, id: string) {
     return Number(found?.values.count ?? 0) > 0
 }
 
-/**
- * The fault that left the row, or null when it is gone. A submission that cannot go must not keep the others past their
- * days, so an error does not stop the run.
- */
-async function remove(db: Db, id: string): Promise<Fault | null> {
+/** A submission that cannot go must not keep the others past their days, so an error does not stop the run. */
+async function remove(db: Db, id: string): Promise<'gone' | 'passing' | 'refused'> {
     try {
         await db.delete('core/form_submissions', id)
-        return null
+        return 'gone'
     } catch (error) {
         // Another run, or an admin, can delete it first
-        if (!(await isThere(db, id))) return null
+        if (!(await isThere(db, id))) return 'gone'
         if (PASSING_CODES.has((error as { code?: string }).code ?? '')) return 'passing'
         log.error(JOB, 'delete failed', { submission: id, error: String(error) })
         return 'refused'
     }
 }
 
-// A job has full authority: no user is here, and only the days of a publication say which rows go
-jobs.define<Round | null>(JOB, async ({ payload, db }) => {
-    const { after, round, left } = payload ?? { after: null, round: 0, left: 0 }
-    const started = Date.now()
-    const end = started + RUN_BUDGET_MS
-    const isLastRound = round >= ROUND_WAITS.length
-    const faulty = new Set<string>()
-    const run = await prune(
-        db,
-        started,
-        after,
-        () => Date.now() >= end,
-        (publication, fault) => {
-            // A passing fault has all its rounds before the administrators hear of it
-            if (fault === 'refused' || isLastRound) faulty.add(publication)
-        }
-    )
-    for (const publication of faulty) await reportRetentionFault(db, publication)
-    const total = left + run.left
-    // The two keys differ: a round that waits must not swallow the next run of another round
-    if (run.next !== null) {
-        const more = { after: run.next, round, left: total }
-        await jobs.enqueue(JOB, more, { key: `${JOB}.next` })
-        return
+/**
+ * The server ended each earlier try of this run, perhaps always at the same row: a try deletes the rows before that one,
+ * so it is the first now. The next run starts after it, and a later round tries it again.
+ */
+async function skipFirst(db: Db, { publication, after }: Round) {
+    for await (const row of oldAfter(db, publication, after, Date.now())) {
+        log.warn(JOB, 'a row was left, because the server ended each run', { submission: row.id })
+        return { next: row, left: 1 }
     }
-    await clearRetentionFaults(db, started)
-    if (total > 0 && !isLastRound) {
-        const again = { after: null, round: round + 1, left: 0 }
-        await jobs.enqueue(JOB, again, { delay: ROUND_WAITS[round], key: `${JOB}.round` })
-    } else if (total > 0) {
-        log.error(JOB, 'rows were not deleted', { count: total })
+    return { next: null, left: 0 }
+}
+
+// These jobs have full authority: no user is here, and only the days of a publication say which rows go
+jobs.define<Round>(
+    JOB,
+    async ({ payload, job, db }) => {
+        const { publication, after, round } = payload
+        // Before the work: a run that the server ends can tell nobody
+        if (round === 0 && after === null) await planRetentionCheck(db, publication)
+        const started = Date.now()
+        const isLate = () => Date.now() >= started + RUN_BUDGET_MS
+        const run =
+            job.attempt < TRIES
+                ? await prune(db, publication, after, started, isLate)
+                : await skipFirst(db, payload)
+        const left = payload.left + run.left
+        // The two keys differ: a round that waits must not swallow the next run of another round
+        if (run.next !== null) {
+            const more: Round = { publication, after: run.next, round, left }
+            await jobs.enqueue(JOB, more, { key: publication })
+        } else if (left > 0 && round < ROUND_WAITS.length) {
+            const again: Round = { publication, after: null, round: round + 1, left: 0 }
+            await jobs.enqueue(JOB, again, {
+                delay: ROUND_WAITS[round],
+                key: `${publication}.round`,
+            })
+        } else if (left > 0) {
+            log.error(JOB, 'rows were not deleted', { publication, count: left })
+        }
+    },
+    { attempts: TRIES }
+)
+
+jobs.define(NIGHT_JOB, async ({ db }) => {
+    for await (const ids of idPagesOf(db, 'core/form_publications', { size: 1_000 })) {
+        for (const publication of ids) {
+            const first: Round = { publication, after: null, round: 0, left: 0 }
+            await jobs.enqueue(JOB, first, { key: publication })
+        }
     }
 })
 
-cron.schedule(JOB, '30 3 * * *', JOB)
+cron.schedule(NIGHT_JOB, '30 3 * * *', NIGHT_JOB)

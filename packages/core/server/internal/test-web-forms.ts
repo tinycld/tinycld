@@ -56,25 +56,36 @@ routes.post('/probe/set', async request => {
     return Response.json(true)
 }, { public: true })
 
+/** What \`prune\` uses of \`db\`, with another delete. */
+const withDelete = (real, remove) => ({
+    get: (collection, id) => real.get(collection, id),
+    aggregate: (collection, query) => real.aggregate(collection, query),
+    delete: remove,
+})
+
 // One run over one publication, where each delete fails with the code that its client id starts with
 routes.post('/probe/failing', async (request, ctx) => {
     const { now, publication } = await request.json()
     const real = ctx.admin.db
     const tries = {}
-    const db = {
-        find: (collection, query) => {
-            if (collection !== 'core/form_publications') return real.find(collection, query)
-            return real.find(collection, { ...query, where: { _and: [query.where, { id: { _eq: publication } }] } })
-        },
-        aggregate: (collection, query) => real.aggregate(collection, query),
-        delete: async (collection, id) => {
-            const { client_id } = await real.get(collection, id)
-            tries[client_id] = (tries[client_id] ?? 0) + 1
-            throw Object.assign(new Error('the probe fails this delete'), { code: client_id.split('-')[0] })
-        },
-    }
-    const run = await prune(db, now, null, () => false)
+    const db = withDelete(real, async (collection, id) => {
+        const { client_id } = await real.get(collection, id)
+        tries[client_id] = (tries[client_id] ?? 0) + 1
+        throw Object.assign(new Error('the probe fails this delete'), { code: client_id.split('-')[0] })
+    })
+    const run = await prune(db, publication, null, now, () => false)
     return Response.json({ run, tries })
+}, { public: true })
+
+// One run, in which an admin makes the days longer right after the first delete
+routes.post('/probe/longer', async (request, ctx) => {
+    const { now, publication, days } = await request.json()
+    const real = ctx.admin.db
+    const db = withDelete(real, async (collection, id) => {
+        await real.delete(collection, id)
+        await real.update('core/form_publications', publication, { retention_days: days })
+    })
+    return Response.json(await prune(db, publication, null, now, () => false))
 }, { public: true })
 
 routes.post('/probe/submissions', async (request, ctx) => {
@@ -112,24 +123,9 @@ routes.post('/probe/submissions', async (request, ctx) => {
     return Response.json(true)
 }, { public: true })
 
-// One run where each read of the old submissions of one publication fails
-routes.post('/probe/unreadable', async (request, ctx) => {
-    const { now, publication } = await request.json()
-    const real = ctx.admin.db
-    const db = {
-        find: (collection, query) => real.find(collection, query),
-        delete: (collection, id) => real.delete(collection, id),
-        aggregate: (collection, query) => {
-            if (JSON.stringify(query.where).includes(publication)) throw new Error('the probe fails this read')
-            return real.aggregate(collection, query)
-        },
-    }
-    return Response.json(await prune(db, now, null, () => false))
-}, { public: true })
-
 routes.post('/probe/prune', async (request, ctx) => {
-    const { now } = await request.json()
-    return Response.json(await prune(ctx.admin.db, now, null, () => false))
+    const { now, publication, after = null, isLate = false } = await request.json()
+    return Response.json(await prune(ctx.admin.db, publication, after, now, () => isLate))
 }, { public: true })
 
 const RULES = { submits: SUBMITS, uploads: UPLOADS }
@@ -206,14 +202,16 @@ export interface FormsServer {
     /** Makes `count` submissions of a form, with the client ids `<client>-0` and after. */
     submissions: (form: Form, rows: Submissions) => Promise<unknown>
     /**
-     * Deletes the submissions that are too old at `now`, with no time limit for a run. A row that a busy machine could
-     * not delete gets four more runs, as the rounds of the job give it. It gives the last run.
+     * Deletes the submissions of the form that are too old at `now`, with no time limit for a run. A row that a busy
+     * machine could not delete gets four more runs, as the rounds of the job give it. It gives the last run.
      */
-    prune: (now: number) => Promise<Run>
+    prune: (form: Form, now: number) => Promise<Run>
+    /** One run after the place `after`, whose time is over from its start. */
+    lateRun: (form: Form, now: number, after: unknown) => Promise<Run>
+    /** One run in which an admin sets `days` after the first delete. */
+    longer: (form: Form, now: number, days: number) => Promise<Run>
     /** One run over the form at `now`, where each delete fails with the code that its client id starts with. */
     failing: (form: Form, now: number) => Promise<{ run: Run; tries: Record<string, number> }>
-    /** One run at `now`, where each read of the old submissions of the form fails. */
-    unreadable: (form: Form, now: number) => Promise<Run>
     /** Makes the deletes of the rows with a `slow` client id slow, for `forMs` from the first of them. */
     slow: (forMs: number) => Promise<unknown>
     /** While `on`, the delete of a row with a `heavy` client id gets `hook_timeout`. */
@@ -288,14 +286,17 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
             await probe('submissions', { ...part, ...made })
         }
     }
-    async function prune(now: number): Promise<Run> {
-        let run: Run = await probe('prune', { now })
-        for (let round = 1; round <= 4 && run.left > 0; round++) run = await probe('prune', { now })
+    async function prune({ publication }: Form, now: number): Promise<Run> {
+        let run: Run = await probe('prune', { publication, now })
+        for (let round = 1; round <= 4 && run.left > 0; round++)
+            run = await probe('prune', { publication, now })
         return run
     }
+    const lateRun = ({ publication }: Form, now: number, after: unknown) =>
+        probe('prune', { publication, now, after, isLate: true })
+    const longer = ({ publication }: Form, now: number, days: number) =>
+        probe('longer', { publication, now, days })
     const failing = ({ publication }: Form, now: number) => probe('failing', { publication, now })
-    const unreadable = ({ publication }: Form, now: number) =>
-        probe('unreadable', { publication, now })
     const slow = (forMs: number) => probe('set', { key: 'probe:slow', value: { forMs } })
     const heavy = (on: boolean) => probe('set', { key: 'probe:heavy', value: on })
 
@@ -326,8 +327,9 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
         hold,
         submissions,
         prune,
+        lateRun,
+        longer,
         failing,
-        unreadable,
         slow,
         heavy,
         linesOf: (...texts: string[]) => linesOf(directory, ...texts),
