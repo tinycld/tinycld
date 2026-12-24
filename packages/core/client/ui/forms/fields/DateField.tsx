@@ -1,4 +1,5 @@
 import { MiniCalendar } from '@tinycld/core/client/components/MiniCalendar'
+import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { Popover } from '@tinycld/core/client/ui/popover'
@@ -14,6 +15,9 @@ export interface DateFieldProps {
     disabled?: boolean
     testID?: string
     accessibilityLabel?: string
+    isInvalid?: boolean
+    /** The id of the element with the error, for a screen reader. */
+    errorId?: string
     /** Focuses the text input when it mounts, so a data-entry form can start on it. */
     autoFocus?: boolean
     /** Called when the text input or the calendar button takes focus (a table notes which row the keyboard is in). */
@@ -49,6 +53,8 @@ export function DateField({
     disabled,
     testID,
     accessibilityLabel = 'Date',
+    isInvalid = false,
+    errorId,
     autoFocus = false,
     onFocus,
     onBlur,
@@ -84,6 +90,7 @@ export function DateField({
                 onFocus={onFocus}
                 onBlur={onBlur}
                 accessibilityLabel={accessibilityLabel}
+                {...invalidA11y(isInvalid, errorId)}
                 testID={testID}
             />
             <Popover

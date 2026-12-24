@@ -1,10 +1,12 @@
+import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { ChevronDown } from 'lucide-react-native'
-import { Fragment, useCallback, useRef } from 'react'
+import { Fragment, useCallback, useId, useRef } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Pressable, Text, View, type ViewInstance, type ViewProps } from 'react-native'
 import type { SelectOption } from './ButtonGroup'
+import { FieldError } from './FieldError'
 import { selectSections } from './select-sections'
 import { useController } from './use-form'
 
@@ -18,6 +20,8 @@ export type SelectInputProps<T extends FieldValues = Record<string, unknown>> = 
     hint?: string
     /** The caller renders the error itself (a form cell does), so the input only colours its border. */
     hideError?: boolean
+    /** With `hideError`: the id of the element with the error, for a screen reader. */
+    errorId?: string
     disabled?: boolean
     /** Called after the form value changes to a different option, so a caller can clear dependent fields in the change event itself. */
     onValueChange?: (value: string) => void
@@ -43,6 +47,7 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
     options,
     hint,
     hideError = false,
+    errorId,
     disabled = false,
     onValueChange,
     wrapperProps = {},
@@ -58,8 +63,8 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
         fieldState: { error },
     } = useController({ name, control })
 
+    const ownErrorId = useId()
     const hasError = !!error
-    const showError = hasError && !hideError
     const shown = options.find(option => option.value === field.value)?.label ?? placeholder
 
     const choose = (value: string) => {
@@ -92,12 +97,13 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
     const trigger = (
         <Pressable
             ref={focusOnMount}
-            className={`flex-row items-center justify-between gap-2 border rounded-md px-3 ${showError ? 'border-danger' : 'border-border'}`}
+            className={`flex-row items-center justify-between gap-2 border rounded-md px-3 ${hasError ? 'border-danger' : 'border-border'}`}
             style={{ minHeight: 44 }}
             accessibilityLabel={`${label}: ${shown}`}
             disabled={disabled}
             aria-disabled={disabled}
             accessibilityState={{ disabled }}
+            {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
             testID={testID}
         >
             <Text className="shrink min-w-0 text-foreground text-sm">{shown}</Text>
@@ -116,7 +122,7 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
-            {showError ? <Text className="text-xs text-danger">{error.message}</Text> : null}
+            <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )
 }

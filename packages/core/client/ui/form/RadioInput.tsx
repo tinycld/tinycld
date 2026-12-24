@@ -1,6 +1,8 @@
-import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
+import { choiceA11y, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import { useId } from 'react'
 import { type Control, type FieldValues, type Path, useWatch } from 'react-hook-form'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
+import { FieldError } from './FieldError'
 import { useController } from './use-form'
 
 export type RadioOption = {
@@ -20,6 +22,8 @@ export type RadioInputProps<T extends FieldValues = Record<string, unknown>> = {
     hint?: string
     /** The caller renders the error itself (a form cell does), so the input only colours its border. */
     hideError?: boolean
+    /** With `hideError`: the id of the element with the error, for a screen reader. */
+    errorId?: string
     disabled?: boolean
     /** `segmented` lays short labels side by side; `list` stacks them with descriptions. */
     layout?: 'list' | 'segmented'
@@ -73,6 +77,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
     options,
     hint,
     hideError = false,
+    errorId,
     disabled = false,
     layout = 'list',
     clearValue,
@@ -86,6 +91,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
     // undefined, so a field that can be cleared is read through useWatch.
     const watched = useWatch({ control, name })
     const value = clearValue === undefined ? field.value : (watched ?? clearValue)
+    const ownErrorId = useId()
     const hasError = !!error
     const isSegmented = layout === 'segmented'
     const choose = (choice: string) => field.onChange(choice === clearValue ? undefined : choice)
@@ -138,6 +144,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
             <View
                 accessibilityRole="radiogroup"
                 accessibilityLabel={label}
+                {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
                 className={isSegmented ? 'flex-row flex-wrap gap-1.5' : ''}
             >
                 {rows}
@@ -145,9 +152,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
-            {hasError && !hideError ? (
-                <Text className="text-xs text-danger">{error.message}</Text>
-            ) : null}
+            <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )
 }

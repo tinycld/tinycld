@@ -1,4 +1,4 @@
-// What the screens of labels and groups do with a refusal of the server.
+// What the settings screens with a form or a list do with a refusal of the server.
 import { FerrobaseError } from '@ferrobase/client'
 import type { Transaction } from '@tanstack/db'
 import { errorToString, handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
