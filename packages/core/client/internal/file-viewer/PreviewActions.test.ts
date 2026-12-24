@@ -62,6 +62,27 @@ it('puts what does not fit on a phone in a menu, and keeps the other buttons', (
     expect(onPress.mock.calls[0][0]).toMatchObject({ fileId: 'f1' })
 })
 
+it('gives the focus to the first action that works when the menu with the focus goes away', () => {
+    show(390, [actionOf('One', { isPending: true }), actionOf('Two'), actionOf('Three')])
+    const focused = () => document.activeElement?.getAttribute('aria-label')
+    const setWidth = (width: number) => act(() => useWindowSizeStore.getState().setSize(width, 844))
+    fireEvent.click(screen.getByLabelText('More actions'))
+    act(() => screen.getByRole('menuitem', { name: 'Three' }).focus())
+    setWidth(1400)
+    expect(focused()).toBe('Two')
+
+    setWidth(390)
+    act(() => screen.getByLabelText('More actions').focus())
+    setWidth(1400)
+    expect(focused()).toBe('Two')
+
+    // The focus of another button stays
+    setWidth(390)
+    act(() => screen.getByLabelText('Download').focus())
+    setWidth(1400)
+    expect(focused()).toBe('Download')
+})
+
 it('runs the hook of each action one time, also for an action in the menu', () => {
     const mounted = vi.fn()
     let setPending = (_: boolean) => {}

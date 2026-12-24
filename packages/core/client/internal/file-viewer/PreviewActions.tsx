@@ -12,7 +12,8 @@ import { ToolbarButton } from '@tinycld/core/client/internal/file-viewer/Toolbar
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { plainMimeType } from '@tinycld/core/shared/internal/lib/mime-type'
 import { MoreHorizontal } from 'lucide-react-native'
-import { memo, useCallback, useLayoutEffect, useState } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { Platform, type ViewInstance } from 'react-native'
 
 /** How many buttons fit beside the name of the file, the arrows, the download and the close. The menu counts as one. */
 const PLACES: Record<Breakpoint, number> = { mobile: 2, tablet: 3, desktop: 4 }
@@ -40,9 +41,15 @@ export function PreviewActions({ source, onClose, ownActions = [] }: PreviewActi
         run: () => action.onPress(file, { close: onClose }),
     }))
     const shown = all.length > places ? all.slice(0, places - 1) : all
-    const buttons = shown.map(({ key, run, ...button }) => (
-        <ToolbarButton key={key} {...button} hasText onPress={run} />
-    ))
+    const hasMenu = all.length > shown.length
+    const { firstButton, onFocusLost } = useFocusAfterMenu(hasMenu)
+    // A disabled button takes no focus
+    const firstEnabled = shown.find(({ isDisabled }) => !isDisabled)
+    const buttons = shown.map(action => {
+        const { key, run, ...button } = action
+        const ref = action === firstEnabled ? firstButton : undefined
+        return <ToolbarButton key={key} {...button} ref={ref} hasText onPress={run} />
+    })
     const rows = all
         .slice(shown.length)
         .map(({ key, run, ...row }) => <Menu.Item key={key} {...row} onSelect={run} />)
@@ -50,18 +57,60 @@ export function PreviewActions({ source, onClose, ownActions = [] }: PreviewActi
         <>
             {hooks}
             {buttons}
-            <MoreActions isVisible={rows.length > 0}>{rows}</MoreActions>
+            <MoreActions isVisible={hasMenu} onFocusLost={onFocusLost}>
+                {rows}
+            </MoreActions>
         </>
     )
 }
 
-function MoreActions({ isVisible, children }: { isVisible: boolean; children: React.ReactNode }) {
+/**
+ * The menu goes away when all actions fit, for example after an action of the menu. When it had the focus, the first button
+ * gets it: with no focus in the dialog, the keyboard is on the page behind it.
+ */
+function useFocusAfterMenu(hasMenu: boolean) {
+    const firstButton = useRef<ViewInstance>(null)
+    const isFocusLost = useRef(false)
+    // After the cleanup of the menu, which is a part of the same commit
+    useLayoutEffect(() => {
+        if (isFocusLost.current && !hasMenu) firstButton.current?.focus()
+        isFocusLost.current = false
+    }, [hasMenu])
+    const onFocusLost = useCallback(() => {
+        isFocusLost.current = true
+    }, [])
+    return { firstButton, onFocusLost }
+}
+
+interface MoreActionsProps {
+    isVisible: boolean
+    /** Runs when the menu goes away with the focus in it, or on its button. Only on the web. */
+    onFocusLost: () => void
+    children: React.ReactNode
+}
+
+function MoreActions({ isVisible, ...menu }: MoreActionsProps) {
     if (!isVisible) return null
+    return <MoreMenu {...menu} />
+}
+
+function MoreMenu({ onFocusLost, children }: Omit<MoreActionsProps, 'isVisible'>) {
+    const button = useRef<ViewInstance>(null)
+    useLayoutEffect(() => {
+        if (Platform.OS !== 'web') return
+        const trigger = button.current as unknown as HTMLElement | null
+        // The elements are still on the page here
+        return () => {
+            const active = document.activeElement
+            if (active === trigger || active?.closest('[role="menu"]')) onFocusLost()
+        }
+    }, [onFocusLost])
     return (
         <Menu
-            trigger={<ToolbarButton icon={MoreHorizontal} label="More actions" />}
+            trigger={<ToolbarButton ref={button} icon={MoreHorizontal} label="More actions" />}
             placement="bottom-end"
-            // The sheet of a phone draws below this dialog, which has the full screen there
+            // Not the sheet of a phone: a sheet that opens from a Dialog with `presentation="dialog"` draws below that
+            // Dialog, so nobody can press it. This line goes away when the overlay kit is corrected.
             presentation="popover"
         >
             {children}

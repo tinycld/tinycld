@@ -14,6 +14,7 @@ export function PdfPreview(props: PreviewProps) {
             <PreviewFailure
                 {...props}
                 message="This PDF needs a password."
+                isRetryFocused
                 onRetry={() => setCancelledFor(null)}
             />
         )

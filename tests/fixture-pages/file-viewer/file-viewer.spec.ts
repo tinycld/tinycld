@@ -215,7 +215,8 @@ test('a PDF with a password asks for it in the viewer, and can show no pages', a
     await expect(button(page, 'Download')).toHaveCount(2)
     expect(signed).toHaveLength(1)
 
-    await button(page, 'Try again').click()
+    await expect(button(page, 'Try again')).toBeFocused()
+    await page.keyboard.press('Enter')
     await password.fill('cog 7')
     await password.press('Enter')
     await expect(viewer(page).getByText('The secret page')).toBeVisible()
@@ -262,11 +263,22 @@ test('a sound goes on at its place with a new address, and the next one starts a
     // As after the end of the address, which comes too late for a test
     await read(element => {
         element.currentTime = 1
+        element.volume = 0.25
+        element.playbackRate = 1.5
         element.dispatchEvent(new Event('error'))
     })
     await expect.poll(() => read(element => element.src)).not.toBe(first)
     await expect.poll(() => read(element => element.currentTime)).toBe(1)
-    expect(await read(element => element.paused)).toBe(true)
+    const { paused, volume, playbackRate } = await read(element => ({
+        paused: element.paused,
+        volume: element.volume,
+        playbackRate: element.playbackRate,
+    }))
+    expect({ paused, volume, playbackRate }).toEqual({
+        paused: true,
+        volume: 0.25,
+        playbackRate: 1.5,
+    })
 
     await button(page, 'Next file').click()
     await expect(sound).toHaveAccessibleName('two.wav')
@@ -321,9 +333,14 @@ test.describe('on a phone', () => {
         }
         await more.tap()
         await expect(page.getByRole('menuitem')).toHaveText(['Move to folder', 'Remove star'])
+        // The arrow is for the menu now
+        await page.keyboard.press('ArrowRight')
+        await expect(viewer(page).getByText('The first line')).toBeVisible()
         await page.getByRole('menuitem', { name: 'Remove star' }).tap()
         await expect(page.getByRole('menuitem')).toHaveCount(0)
         await expect(button(page, 'Move to folder')).toBeVisible()
+        // The menu that had the focus is gone
+        await expect(button(page, 'Star')).toBeFocused()
 
         await button(page, 'Next file').tap()
         await expect(canvases(page).first()).toBeVisible()

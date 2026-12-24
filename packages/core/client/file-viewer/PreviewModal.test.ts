@@ -6,12 +6,16 @@ import type {
     PreviewContribution,
     PreviewProps,
 } from '@tinycld/core/client/file-viewer/types'
+import { ShortcutsProvider } from '@tinycld/core/client/internal/lib/shortcuts/provider.web'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
+import { Box } from 'lucide-react-native'
+import { useFocusEffect } from 'one'
 import { useState } from 'react'
 import { Text } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { h } from '../../../../tests/element'
+import { useFocusEffect as useFocusEffectOfTest } from '../../../../tests/focus-effect'
 
 // The first load of the entry fails, so that a later one gives a viewer while a file is open
 const given = vi.hoisted(() => {
@@ -114,6 +118,38 @@ it.each([
     await waitFor(() => expect(dialog()?.contains(document.activeElement)).toBe(true))
     update(closed)
     await waitFor(() => expect(document.activeElement).toBe(opener))
+})
+
+it('leaves the arrow keys to an open menu, and takes them again after it', async () => {
+    const onNext = vi.fn()
+    const actions = ['One', 'Two', 'Three', 'Four', 'Five'].map(id => ({
+        id,
+        icon: Box,
+        label: id,
+        onPress: () => {},
+    }))
+    // The page has the focus, so the dialog gets its shortcut scope
+    vi.mocked(useFocusEffect).mockImplementation(useFocusEffectOfTest)
+    onTestFinished(() => void vi.mocked(useFocusEffect).mockReset())
+    render(h(ShortcutsProvider))
+    show({ isVisible: true, source: fileOf('a'), onNext, actions })
+    const more = await screen.findByLabelText('More actions')
+    const pressArrow = () => {
+        const target = document.activeElement ?? document.body
+        fireEvent.keyDown(target, { key: 'ArrowRight', code: 'ArrowRight' })
+    }
+    pressArrow()
+    expect(onNext).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(more)
+    expect(screen.getAllByRole('menuitem')).not.toHaveLength(0)
+    pressArrow()
+    expect(onNext).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Five' }))
+    expect(screen.queryByRole('menuitem')).toBeNull()
+    pressArrow()
+    expect(onNext).toHaveBeenCalledTimes(2)
 })
 
 it('shows a file of a share, below no provider of a user', async () => {

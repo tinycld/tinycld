@@ -20,6 +20,9 @@ interface Playback {
     currentTime: number
     paused: boolean
     readyState: number
+    volume?: number
+    muted?: boolean
+    playbackRate?: number
 }
 
 /** happy-dom plays nothing, so the test gives the state of the element. */
@@ -71,6 +74,14 @@ describe.each([
         const media = load()
         expect(media.currentTime).toBe(12)
         expect(media.play).toHaveBeenCalledTimes(plays)
+    })
+
+    it('keeps the volume, the mute and the speed after a new load', () => {
+        const { fail, tryAgain, load } = show()
+        const chosen = { volume: 0.25, muted: true, playbackRate: 1.5 }
+        fail({ currentTime: 12, paused: true, readyState: 2, ...chosen })
+        tryAgain()
+        expect(load()).toMatchObject(chosen)
     })
 
     it('starts another file at 0', () => {

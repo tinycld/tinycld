@@ -3,6 +3,8 @@ import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBrea
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import type { LucideIcon } from 'lucide-react-native'
+import type { Ref } from 'react'
+import type { ViewInstance } from 'react-native'
 
 interface ToolbarButtonProps {
     icon: LucideIcon
@@ -15,7 +17,7 @@ interface ToolbarButtonProps {
     isDisabled?: boolean
     /** A menu gives this one and `ref` to its trigger. */
     onPress?: () => void
-    ref?: React.ComponentProps<typeof Button>['ref']
+    ref?: Ref<ViewInstance>
 }
 
 /** A button in the toolbar of the preview. */
@@ -34,7 +36,8 @@ export function ToolbarButton({
         // Below: the toolbar is at the top edge of the dialog, which cuts what is above it
         <Tooltip label={tooltip} position="below" isVisible={!isTextShown}>
             <Button
-                ref={ref}
+                // The type of the library says that the ref gets the props, and it gets the view
+                ref={ref as Ref<never>}
                 variant={isTextShown ? 'outline' : 'ghost'}
                 size={isTextShown ? 'sm' : 'icon'}
                 className={`px-2 ${touchTarget}`}

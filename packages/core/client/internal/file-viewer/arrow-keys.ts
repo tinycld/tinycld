@@ -1,6 +1,7 @@
 import type { Shortcut } from '@tinycld/core/client/lib/shortcuts/types'
 import { useRegisterShortcuts } from '@tinycld/core/client/lib/shortcuts/use-register'
 import { useLayerActive } from '@tinycld/core/client/ui/overlay/escape'
+import { topLayer } from '@tinycld/core/client/ui/overlay/layer-stack'
 import { type RefObject, useMemo, useRef } from 'react'
 import { Platform, type ViewInstance } from 'react-native'
 
@@ -35,6 +36,7 @@ export function useNeighborKeys(
             when: () =>
                 latest.current.isLayerActive &&
                 latest.current[side] !== undefined &&
+                isNothingAbove() &&
                 areArrowsFree(viewer.current as unknown as Element | null),
             run: () => latest.current[side]?.(),
         })
@@ -45,6 +47,12 @@ export function useNeighborKeys(
     }, [viewer])
     useRegisterShortcuts(shortcuts)
 }
+
+/**
+ * False while a menu, a popover or a drawer is open above the viewer: they push no shortcut scope, so the keys of the
+ * viewer would still work. Another dialog or sheet has a scope of its own, which turns off the keys of the viewer.
+ */
+const isNothingAbove = (): boolean => topLayer()?.isModal !== false
 
 /**
  * False when the arrow keys move in a video or an audio, or change a selection of text in `viewer`. A selection on the page
