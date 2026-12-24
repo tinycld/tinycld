@@ -49,11 +49,14 @@ test('a logo that does not load gives the initials of the name', async ({ page }
 
     // The initials have their color, and not the surface of a logo
     const failed = await colorsOf(railLogo(page))
+    const ground = await railLogo(page).evaluate(logo => getComputedStyle(logo).backgroundColor)
     await answerWith(page, { name: NAME, logoUrl: null, logoCrop: null })
     await page.reload()
     await expect(railLogo(page)).toHaveText('TO')
     await expect(railLogo(page).getByTestId('org-logo-image')).toHaveCount(0)
     await expectColors(railLogo(page), failed)
+    // With the surface below the color, the round corners would have a light edge
+    await expect(railLogo(page)).toHaveCSS('background-color', ground)
 })
 
 /** The answer of a server whose organization has other values. */

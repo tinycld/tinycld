@@ -13,7 +13,7 @@ import {
     readableForegroundFor,
     resolveInitials,
 } from '@tinycld/core/shared/lib/avatar'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Text, View } from 'react-native'
 
 /** A row of `users`, or what is known of a person who has no account. */
@@ -99,7 +99,6 @@ interface Fill {
 
 /** The surface of the frame in `CropEditor`, so that a logo looks the same there. */
 const NEUTRAL_FILL: Fill = { className: 'bg-surface-secondary', style: null }
-const NO_FILL: Fill = { className: '', style: null }
 
 /** The circle for a picture that the caller has, such as a logo or a file that is not saved yet. It reads no data. */
 export function AvatarCircle({
@@ -122,7 +121,13 @@ export function AvatarCircle({
         className: color ? '' : (isSoft ? SOFT : AVATAR_COLOR_CLASS)[colorName],
         style: color ? { backgroundColor: color } : null,
     }
-    const isNeutral = ground === 'neutral' && picture !== undefined
+    // The address and not a flag, so a new picture gets its own try
+    const [failedUrl, setFailedUrl] = useState<string | null>(null)
+    const isNeutral = ground === 'neutral' && picture !== undefined && picture.url !== failedUrl
+    const onError = () => {
+        setFailedUrl(picture?.url ?? null)
+        picture?.onError?.()
+    }
     const fill = isNeutral ? NEUTRAL_FILL : colorFill
     const isSoftText = isSoft && !color
     const textColor = isSoft && color ? readableForegroundFor(color) : undefined
@@ -147,7 +152,7 @@ export function AvatarCircle({
                 picture={picture}
                 size={size}
                 ringWidth={RINGS[ring].width}
-                fallbackFill={isNeutral ? colorFill : NO_FILL}
+                onError={onError}
                 testID={testID}
             >
                 <Letters
@@ -166,14 +171,13 @@ interface PictureProps {
     picture: AvatarPicture | undefined
     size: number
     ringWidth: number
-    /** Behind the children when the picture does not load. */
-    fallbackFill: Fill
+    onError: () => void
     testID: string | undefined
     /** What shows when there is no picture. */
     children: ReactNode
 }
 
-function Picture({ picture, size, ringWidth, fallbackFill, testID, children }: PictureProps) {
+function Picture({ picture, size, ringWidth, onError, testID, children }: PictureProps) {
     if (picture === undefined) return children
     const { width, height, translateX, translateY } = cropToTransform(
         picture.crop ?? DEFAULT_CROP,
@@ -182,14 +186,8 @@ function Picture({ picture, size, ringWidth, fallbackFill, testID, children }: P
     // The box can be larger than the circle, and the letters must be in the part that shows
     const fallback = (
         <View
-            className={`absolute items-center justify-center ${fallbackFill.className}`}
-            style={{
-                left: -translateX,
-                top: -translateY,
-                width: size,
-                height: size,
-                ...fallbackFill.style,
-            }}
+            className="absolute items-center justify-center"
+            style={{ left: -translateX, top: -translateY, width: size, height: size }}
         >
             {children}
         </View>
@@ -199,7 +197,7 @@ function Picture({ picture, size, ringWidth, fallbackFill, testID, children }: P
             testID={testID && `${testID}-image`}
             url={picture.url}
             cacheKey={picture.cacheKey}
-            onError={picture.onError}
+            onError={onError}
             fallback={fallback}
             className="absolute"
             // A place inside a border starts after the border

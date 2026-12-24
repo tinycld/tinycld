@@ -14,6 +14,7 @@ if (typeof document !== 'undefined') {
 
 // It starts the app when it loads. A test that needs more of it, or another answer, mocks it again in its own file.
 vi.mock('one', () => ({
+    Navigator: { useContext: () => ({ state: undefined }) },
     One: { Storage: globalThis.localStorage },
     // The text of Chrome, which is enough here
     isChunkLoadError: (error: unknown) =>

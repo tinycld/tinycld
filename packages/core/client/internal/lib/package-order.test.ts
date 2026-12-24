@@ -20,17 +20,30 @@ describe('orderPackages', () => {
 })
 
 describe('mergeOrder', () => {
+    const installed = ['a', 'b', 'c']
+
     it('saves the new order', () => {
-        expect(mergeOrder([], ['b', 'a', 'c'])).toEqual(['b', 'a', 'c'])
-        expect(mergeOrder(['b', 'a', 'c'], ['c', 'b', 'a'])).toEqual(['c', 'b', 'a'])
+        expect(mergeOrder([], installed, ['b', 'a', 'c'])).toEqual(['b', 'a', 'c'])
+        expect(mergeOrder(['b', 'a', 'c'], ['b', 'a', 'c'], ['c', 'b', 'a'])).toEqual([
+            'c',
+            'b',
+            'a',
+        ])
     })
 
     it('keeps a name that is not installed at its place in the list', () => {
-        expect(mergeOrder(['c', 'gone', 'a'], ['a', 'b', 'c'])).toEqual(['a', 'gone', 'b', 'c'])
-        expect(mergeOrder(['gone', 'a'], ['b', 'a'])).toEqual(['gone', 'b', 'a'])
+        const saved = ['c', 'gone', 'a']
+        expect(mergeOrder(saved, ['c', 'a', 'b'], ['a', 'b', 'c'])).toEqual(['a', 'gone', 'b', 'c'])
+        expect(mergeOrder(['gone', 'a'], ['a', 'b'], ['b', 'a'])).toEqual(['gone', 'b', 'a'])
+    })
+
+    it('keeps the place of a hidden app that is not in the saved list', () => {
+        expect(mergeOrder([], installed, ['c', 'a'])).toEqual(['c', 'b', 'a'])
+        expect(mergeOrder(['c'], ['c', 'a', 'b'], ['b', 'c'])).toEqual(['b', 'a', 'c'])
     })
 
     it('saves each name one time', () => {
-        expect(mergeOrder(['a', 'gone', 'a', 'gone'], ['b', 'a'])).toEqual(['b', 'gone', 'a'])
+        const saved = ['a', 'gone', 'a', 'gone']
+        expect(mergeOrder(saved, ['a', 'b'], ['b', 'a'])).toEqual(['b', 'gone', 'a'])
     })
 })
