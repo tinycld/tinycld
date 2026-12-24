@@ -90,8 +90,8 @@ jobs.define<PrunePayload>(PRUNE_JOB, ({ payload, db }) => prune(payload, db, ser
 jobs.define<LostRunsPayload>(LOST_RUNS_JOB, ({ payload, db }) => endLostRuns(payload, db, server))
 // In UTC. A time that a stop of the server missed runs one time
 cron.schedule(SCHEDULES_JOB, '* * * * *', SCHEDULES_JOB, { payload: {} })
-cron.schedule(PRUNE_JOB, '17 3 * * *', PRUNE_JOB, { payload: {} })
-cron.schedule(LOST_RUNS_JOB, '37 3 * * *', LOST_RUNS_JOB, { payload: {} })
+cron.schedule(PRUNE_JOB, '17 3 * * *', PRUNE_JOB, { payload: { isDaily: true } })
+cron.schedule(LOST_RUNS_JOB, '37 3 * * *', LOST_RUNS_JOB, { payload: { isDaily: true } })
 
 /** Starts a run of one rule, by hand or by a schedule, and gives its id. `tx` needs full authority of core. */
 export const startRun = (tx: Tx, request: RunRequest): Promise<string> =>

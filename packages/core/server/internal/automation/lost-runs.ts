@@ -4,12 +4,22 @@
 // job does not run again. The run, and the runs that wait for it, would show no end for ever.
 
 import type { Db } from 'ferrobase:server'
+import {
+    type DailyWork,
+    noteEnd,
+    noteStart,
+} from '@tinycld/core/server/internal/automation/daily-work'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
-import { firstIdsOf, idPagesOf } from '@tinycld/core/server/internal/ids'
+import { datedPartsOf, idPagesOf } from '@tinycld/core/server/internal/ids'
 
 export const LOST_RUNS_JOB = 'automation-lost-runs'
+const WORK: DailyWork = {
+    name: 'lost-runs',
+    title: 'Some runs of rules show no end',
+    body: 'The server ends old runs of rules that have no end, once each day. For three days it could not do all of this work. The log of the server says why.',
+}
 /**
  * The jobs of a run take hours at most while the server runs. A server that was off for some weeks must still do them,
  * and this job starts together with them.
@@ -23,6 +33,10 @@ const BATCH = 50
 const MAX_LEFT = 20
 
 export interface LostRunsPayload {
+    /** Only in the first job of a day. */
+    isDaily?: true
+    /** An earlier job of the day left a run. */
+    hasFailed?: true
     /** The runs of each rule up to this id are done. */
     afterRule?: string
     /** The runs of the next page that no transaction could end. */
@@ -44,14 +58,20 @@ function endSome(
     return db.transaction(
         async tx => {
             const now = Date.now()
-            // By rule, for the index. Only the ids: some large plans fill the memory of the job
+            // By rule and date, for the index. With a range of ids, as in `idPartsOf`, a database with statistics reads
+            // all the runs, with their large texts. Only the ids: some large plans fill the memory of the job
             const where = {
                 rule: { _in: ruleIds },
                 fired_at: { _lt: now - LOST_AGE },
                 finished_at: { _is_null: true },
                 ...(left.length > 0 && { id: { _nin: left } }),
             }
-            const lost = await firstIdsOf(tx, 'core/rule_runs', where, size)
+            const found: string[] = []
+            for await (const part of datedPartsOf(tx, 'core/rule_runs', where, 'fired_at')) {
+                found.push(...part.map(({ id }) => id))
+                if (found.length >= size) break
+            }
+            const lost = found.slice(0, size)
             onFound(lost)
             const set = { error: LOST, run_plan: null, finished_at: now }
             for (const id of lost) await tx.update('core/rule_runs', id, set)
@@ -68,17 +88,27 @@ function endSome(
  * an error it takes smaller parts, down to one run, and leaves only the run that has the fault.
  */
 export async function endLostRuns(
-    { afterRule, left: leftBefore = [], size: sizeBefore = BATCH }: LostRunsPayload,
+    {
+        isDaily,
+        hasFailed: hadFailed,
+        afterRule,
+        left: leftBefore = [],
+        size: sizeBefore = BATCH,
+    }: LostRunsPayload,
     db: Db,
-    { jobs, log }: Pick<EngineServer, 'jobs' | 'log'>
+    server: Pick<EngineServer, 'jobs' | 'kv' | 'log' | 'notify'>
 ) {
+    const { jobs, log } = server
     const end = Date.now() + JOB_TIME
+    if (isDaily) await noteStart(WORK, db, server)
+    let hasFailed = hadFailed
     let done = afterRule
     let left = [...leftBefore]
     let size = sizeBefore
     const goOn = () => {
         const next: LostRunsPayload = {
             afterRule: done,
+            ...(hasFailed && { hasFailed }),
             ...(left.length > 0 && { left }),
             ...(size < BATCH && { size }),
         }
@@ -101,6 +131,7 @@ export async function endLostRuns(
                 size = Math.max(1, Math.floor(size / 4))
                 return true
             }
+            hasFailed = true
             const [runId] = found
             log.error('automation.lost_runs', 'a run with no end could not be ended', {
                 runId: runId ?? null,
@@ -122,4 +153,5 @@ export async function endLostRuns(
         left = []
         if (Date.now() >= end) return void (await goOn())
     }
+    if (!hasFailed) await noteEnd(WORK, server)
 }

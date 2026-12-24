@@ -166,10 +166,18 @@ describe('an error of the job of each day', () => {
         vi.restoreAllMocks()
     })
 
-    /** The query of `idPartsOf`: the filter of the job is the first part of its `where`. */
+    /**
+     * The first query of `datedPartsOf`. A range of ids must not be in it: with it, SQLite reads each run of the table,
+     * also the young ones and their large texts, and not the index of the rule and the date.
+     */
     interface Query {
         groupBy?: readonly string[]
-        where: { _and: readonly [{ rule: { _in: string[] }; id?: { _nin: string[] } }] }
+        where: {
+            rule: { _in: string[] }
+            fired_at: { _lt: number }
+            id?: { _nin: string[] }
+            _and?: undefined
+        }
     }
 
     /**
@@ -193,12 +201,13 @@ describe('an error of the job of each day', () => {
                 const written: string[] = []
                 const answer = await work({
                     async aggregate(_collection: string, { where, groupBy }: Query) {
-                        const [{ rule: rules, id: left }] = where._and
+                        expect(where._and).toBeUndefined()
+                        const { rule: rules, id: left } = where
                         const found = [...open]
                             .filter(([, rule]) => rules._in.includes(rule))
                             .filter(([id]) => !ended.includes(id) && !left?._nin.includes(id))
                         if (groupBy === undefined) return [{ values: { count: found.length } }]
-                        return found.map(([id]) => ({ group: [id] }))
+                        return found.map(([id], index) => ({ group: [index, id] }))
                     },
                     async update(_collection: string, id: string) {
                         written.push(id)
@@ -211,11 +220,22 @@ describe('an error of the job of each day', () => {
         }
         const log = { warn: vi.fn(), error: vi.fn() }
         const enqueue = async (_name: string, payload: object) => enqueued.push(payload)
-        const server = { jobs: { enqueue }, log }
+        const kv = { delete: vi.fn() }
+        const server = { jobs: { enqueue }, log, kv }
         const run = (payload: object = {}) =>
             endLostRuns(payload, ...([db, server] as unknown as [never, never]))
-        return { run, ended, enqueued, log, open }
+        return { run, ended, enqueued, log, open, kv }
     }
+
+    test('says that the work of the day has its end only when no run is left', async () => {
+        const good = fake({ total: 3 })
+        await good.run()
+        expect(good.kv.delete).toHaveBeenCalledExactlyOnceWith('automation.daily-work:lost-runs')
+        const bad = fake({ total: 3, bad: 'run-0', each: 6_000 })
+        await bad.run()
+        while (bad.enqueued.length > 0) await bad.run(bad.enqueued.shift())
+        expect(bad.kv.delete).not.toHaveBeenCalled()
+    })
 
     test('makes the parts smaller, so that all runs end', async () => {
         const { run, ended, log, open } = fake({ total: 120, fits: 10 })
@@ -264,7 +284,8 @@ describe('when the last attempt cannot write the end of a run', () => {
         const transaction = () => Promise.reject(new Error('the disk is full'))
         const log = { warn: vi.fn(), error: vi.fn() }
         const db = { get, transaction } as unknown as Db
-        const server = { log, checkOffRule: vi.fn() }
+        const kv = { set: transaction }
+        const server = { log, kv, checkOffRule: vi.fn() }
         return { db, log, server: server as unknown as EngineServer & typeof server }
     }
 

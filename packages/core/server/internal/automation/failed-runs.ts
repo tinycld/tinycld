@@ -1,6 +1,7 @@
 // A rule that fails many times in a row goes off.
 
 import type { Tx } from 'ferrobase:server'
+import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import type { ActionResult, Rule } from '@tinycld/core/server/internal/automation/runs'
@@ -64,5 +65,14 @@ export async function countEnd(tx: Tx, rule: Rule, isFailure: boolean, server: F
         failed_runs: failedRuns,
         ...(isOff && { enabled: false }),
     })
-    if (isOff) await tellRuleIsOff(tx, updated, server)
+    if (!isOff) return
+    try {
+        await tellRuleIsOff(tx, updated, server)
+    } catch (error) {
+        // Else the transaction would undo the end of the run, and the rule would stay on
+        server.log.error('automation.rule_off', 'nobody was told that a rule went off', {
+            ruleId: rule.id,
+            ...kindOfError(error),
+        })
+    }
 }

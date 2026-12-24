@@ -1,12 +1,22 @@
 // Deletes old runs and old deliveries, once each day.
 
 import type { Db } from 'ferrobase:server'
+import {
+    type DailyWork,
+    noteEnd,
+    noteStart,
+} from '@tinycld/core/server/internal/automation/daily-work'
 import { isPassing } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
 import { type DatedId, datedPartsOf, idPagesOf } from '@tinycld/core/server/internal/ids'
 
 export const PRUNE_JOB = 'automation-prune'
+const WORK: DailyWork = {
+    name: 'prune',
+    title: 'Old runs of rules are not deleted',
+    body: 'The server deletes old runs of rules and old webhook deliveries, once each day. For three days it could not do all of this work. The log of the server says why.',
+}
 const KEPT_RUNS = 200
 /** The most rows that one transaction deletes: a transaction can take 1 s. */
 const BATCH = 100
@@ -27,6 +37,10 @@ const LOST_DELIVERY_AGE = 30 * DAY
 export const ROUND_WAITS = [1, 5, 15, 60].map(minutes => minutes * 60 * 1000)
 
 export interface PrunePayload {
+    /** Only in the first job of a day. */
+    isDaily?: true
+    /** An earlier job of this round left rows. */
+    hasFailed?: true
     /** The runs of each rule up to this id are done. */
     afterRule?: string
     /** 0 or none for the job of each day. A round goes over all the rows, and can take more than one job. */
@@ -40,28 +54,38 @@ const partOf = (round: number) => Math.max(1, Math.floor(BATCH / 4 ** round))
 const DELIVERIES = 'core/webhook_deliveries'
 type Pruned = typeof DELIVERIES | 'core/rule_runs'
 
+interface Watch {
+    isLate: () => boolean
+    onError: (error: unknown) => void
+}
+
 /**
  * Deletes the rows of the parts, which have only the ids: some large runs or bodies fill the memory of the job. True when
- * the time of the job ended before the last one.
+ * the time of the job ended before the last one, and a next job must go on.
+ *
+ * An error does not stop it: the same rows are the first ones each day, and those after them would stay for ever. When
+ * errors took all the time, no next job goes on, because it would do the same.
  */
 async function deleteAll(
     db: Db,
     collection: Pruned,
     parts: AsyncIterable<DatedId[]>,
     size: number,
-    isLate: () => boolean
+    { isLate, onError }: Watch
 ): Promise<boolean> {
     let hasDeleted = false
+    let hasFailed = false
     for await (const part of parts) {
         for (let start = 0; start < part.length; start += size) {
-            if (hasDeleted && isLate()) return true
-            const some = part.slice(start, start + size)
-            await deleteSome(
-                db,
-                collection,
-                some.map(({ id }) => id)
-            )
-            hasDeleted = true
+            if ((hasDeleted || hasFailed) && isLate()) return hasDeleted
+            const ids = part.slice(start, start + size).map(({ id }) => id)
+            try {
+                await deleteSome(db, collection, ids)
+                hasDeleted = true
+            } catch (error) {
+                onError(error)
+                hasFailed = true
+            }
         }
     }
     return false
@@ -122,7 +146,7 @@ function oldDeliveries(size: number) {
 }
 
 /** True when the time of the job ended before the last old run of the rule. */
-async function pruneRuns(db: Db, ruleId: string, size: number, isLate: () => boolean) {
+async function pruneRuns(db: Db, ruleId: string, size: number, watch: Watch) {
     const last = await lastKeptRun(db, ruleId)
     if (last === undefined) return false
     const where = {
@@ -144,7 +168,7 @@ async function pruneRuns(db: Db, ruleId: string, size: number, isLate: () => boo
         ],
     }
     const parts = datedPartsOf(db, 'core/rule_runs', where, 'fired_at')
-    return deleteAll(db, 'core/rule_runs', parts, size, isLate)
+    return deleteAll(db, 'core/rule_runs', parts, size, watch)
 }
 
 /**
@@ -153,21 +177,33 @@ async function pruneRuns(db: Db, ruleId: string, size: number, isLate: () => boo
  * round tries again.
  */
 export async function prune(
-    { afterRule, round = 0, hasLeft: hadLeft = false }: PrunePayload,
+    { isDaily, hasFailed: hadFailed, afterRule, round = 0, hasLeft: hadLeft = false }: PrunePayload,
     db: Db,
-    { jobs, log }: { jobs: Pick<EngineServer['jobs'], 'enqueue'>; log: EngineServer['log'] }
+    server: Pick<EngineServer, 'jobs' | 'kv' | 'log' | 'notify'>
 ) {
+    const { jobs, log } = server
     const end = Date.now() + JOB_TIME
     const isLate = () => Date.now() >= end
     const size = partOf(round)
     let done = afterRule
     let hasLeft = hadLeft
-    const noteError = (error: unknown) => {
-        if (isPassing(error)) hasLeft = true
+    let hasFailed = hadFailed
+    /** What notes the errors of one part of the work. Only the first one is in the log: a full disk gives many. */
+    const watchOf = (text: string, ids: object = {}): Watch => {
+        let isLogged = false
+        const onError = (error: unknown) => {
+            if (isPassing(error)) hasLeft = true
+            else hasFailed = true
+            if (!isLogged) log.error('automation.prune', text, { ...ids, error: String(error) })
+            isLogged = true
+        }
+        return { isLate, onError }
     }
+    if (isDaily) await noteStart(WORK, db, server)
     const goOn = () => {
         const next = {
             ...(done && { afterRule: done }),
+            ...(hasFailed && { hasFailed }),
             ...(round > 0 && { round }),
             ...(hasLeft && { hasLeft }),
         }
@@ -178,31 +214,35 @@ export async function prune(
 
     for (const old of oldDeliveries(size)) {
         let hasMore = false
+        const watch = watchOf('old deliveries could not be deleted')
         try {
             const parts = datedPartsOf(db, DELIVERIES, old.where, 'received_at')
-            hasMore = await deleteAll(db, DELIVERIES, parts, old.size, isLate)
+            hasMore = await deleteAll(db, DELIVERIES, parts, old.size, watch)
         } catch (error) {
-            noteError(error)
-            log.error('automation.prune', 'old deliveries could not be deleted', {
-                error: String(error),
-            })
+            watch.onError(error)
         }
         if (hasMore) return void (await goOn())
     }
     // In pages of rules: `_in` takes at most 100 values
     for await (const ids of idPagesOf(db, 'core/rules', { after: done, size: BATCH })) {
-        const long = await longRules(db, ids)
+        let long: Set<string>
+        try {
+            long = await longRules(db, ids)
+        } catch (error) {
+            const place = { afterRule: done ?? null }
+            watchOf('the runs of some rules could not be counted', place).onError(error)
+            done = ids.at(-1)
+            if (isLate()) return void (await goOn())
+            continue
+        }
         for (const id of ids) {
             if (long.has(id)) {
                 let hasMoreRuns = false
+                const watch = watchOf('old runs of a rule could not be deleted', { ruleId: id })
                 try {
-                    hasMoreRuns = await pruneRuns(db, id, size, isLate)
+                    hasMoreRuns = await pruneRuns(db, id, size, watch)
                 } catch (error) {
-                    noteError(error)
-                    log.error('automation.prune', 'old runs of a rule could not be deleted', {
-                        ruleId: id,
-                        error: String(error),
-                    })
+                    watch.onError(error)
                 }
                 // Not in the `try`: when there is no new job, this one must fail and run again
                 if (hasMoreRuns) return void (await goOn())
@@ -212,6 +252,7 @@ export async function prune(
             if (isLate()) return void (await goOn())
         }
     }
+    if (!hasLeft && !hasFailed) return void (await noteEnd(WORK, server))
     const delay = ROUND_WAITS[round]
     if (!hasLeft || delay === undefined) return
     await db.transaction(() => jobs.enqueue(PRUNE_JOB, { round: round + 1 }, { delay }), {

@@ -217,6 +217,19 @@ describe('the prune', () => {
         })
         const left = await find('core/webhook_deliveries', { source: { _eq: 'widgets' } })
         expect(left.map(row => row.delivery_id).sort()).toEqual(['waiting', 'young'])
+        expect(linesOf(logs, 'automation.daily_work')).toEqual([])
+    })
+
+    test('tells the administrators one time when it leaves rows for three days', async () => {
+        const title = { title: { _eq: 'Old runs of rules are not deleted' } }
+        const oneDay = () => job('automation-prune', { isDaily: true, hasFailed: true })
+        for (let day = 0; day < 3; day++) await oneDay()
+        expect(await count('core/notifications', title)).toBe(0)
+        await oneDay()
+        const told = await count('core/notifications', title)
+        expect(told).toBeGreaterThan(0)
+        await oneDay()
+        expect(await count('core/notifications', title)).toBe(told)
     })
 })
 
@@ -229,7 +242,7 @@ interface Query {
  * A `db` of rules that each have more runs than stay: `old` of them are to delete. A test server has no way to make a
  * delete slow or to fail it. One transaction that deletes runs takes `time`.
  */
-function fake(ids: string[], { time = 0, failing = '', code = '', old = 60 } = {}) {
+function fake(ids: string[], { time = 0, failing = '', code = '', old = 60, stuck = '' } = {}) {
     let now = 0
     vi.spyOn(Date, 'now').mockImplementation(() => now)
     const pruned: string[] = []
@@ -247,6 +260,7 @@ function fake(ids: string[], { time = 0, failing = '', code = '', old = 60 } = {
             if (failing === 'deliveries') throw new Error('no deliveries')
             return groupsOf([], query)
         }
+        if (failing === 'counts' && query.groupBy?.[0] === 'rule') throw new Error('no counts')
         if (collection === 'core/rules' || query.groupBy?.[0] === 'rule') {
             return groupsOf(ids, query)
         }
@@ -262,12 +276,13 @@ function fake(ids: string[], { time = 0, failing = '', code = '', old = 60 } = {
             where.id._in.map(id => ({ group: [id] })),
         async batch(deletes: readonly { id: string }[]) {
             now += time
+            if (deletes.some(({ id }) => id === stuck)) throw new Error('this row stays')
             sizes.push(deletes.length)
             pruned.push(deletes[0]?.id.split('-')[0] ?? '')
         },
     }
     const db = { aggregate, transaction: (work: (handle: typeof tx) => unknown) => work(tx) }
-    const server = { jobs: { enqueue }, log: { error: vi.fn() } }
+    const server = { jobs: { enqueue }, log: { error: vi.fn() }, kv: { delete: vi.fn() } }
     const run = (payload: PrunePayload = {}) =>
         prune(payload, ...([db, server] as unknown as [never, never]))
     return { run, server, pruned, sizes }
@@ -282,6 +297,43 @@ describe('an error in the prune', () => {
             ruleId: 'r2',
             error: 'Error: no runs',
         })
+        vi.restoreAllMocks()
+    })
+
+    test('of one part of a rule does not stop the parts after it', async () => {
+        const { run, server, sizes } = fake(['r1'], { old: 300, stuck: 'r1-5' })
+        await run()
+        expect(sizes).toEqual([100, 100])
+        expect(server.log.error).toHaveBeenCalledExactlyOnceWith(
+            'automation.prune',
+            expect.any(String),
+            { ruleId: 'r1', error: 'Error: this row stays' }
+        )
+        vi.restoreAllMocks()
+    })
+
+    test('of the counts of 100 rules does not stop the rules after them', async () => {
+        const { run, server } = fake(['r1', 'r2'], { failing: 'counts' })
+        await run()
+        expect(server.log.error).toHaveBeenCalledExactlyOnceWith(
+            'automation.prune',
+            expect.any(String),
+            { afterRule: null, error: 'Error: no counts' }
+        )
+        vi.restoreAllMocks()
+    })
+
+    test('says that the work of the day has no end, also in a next job', async () => {
+        const good = fake(['r1', 'r2'])
+        await good.run()
+        expect(good.server.kv.delete).toHaveBeenCalledExactlyOnceWith('automation.daily-work:prune')
+        const { run, server } = fake(['r1', 'r2', 'r3'], { time: 6_000, stuck: 'r1-5' })
+        await run()
+        const next = { afterRule: 'r1', hasFailed: true } as const
+        expect(server.jobs.enqueue).toHaveBeenCalledExactlyOnceWith('automation-prune', next)
+        const last = fake(['r3'])
+        await last.run(next)
+        expect(last.server.kv.delete).not.toHaveBeenCalled()
         vi.restoreAllMocks()
     })
 

@@ -75,6 +75,23 @@ test('a rule of the organization tells its owner, or the administrators', async 
     }
 })
 
+test('a notice that fails does not undo the end of the run', async () => {
+    const rule = { id: 'r', name: 'My rule', scope: 'personal', owner: 'ada', ...LAST }
+    const update = vi.fn(async () => ({ ...rule, _version: 7 }))
+    const log = { warn: vi.fn(), error: vi.fn() }
+    const notify = { notifyUsers: vi.fn().mockRejectedValue(new Error('the disk is full')) }
+    const server = { log, notify } as unknown as Parameters<typeof countFailure>[3]
+    await countFailure({ update } as unknown as Tx, rule as Rule, failed, server)
+    expect(update).toHaveBeenCalledExactlyOnceWith('core/rules', 'r', {
+        failed_runs: 20,
+        enabled: false,
+    })
+    expect(log.error).toHaveBeenCalledExactlyOnceWith('automation.rule_off', expect.any(String), {
+        ruleId: 'r',
+        error: 'Error',
+    })
+})
+
 test('a long name keeps the text that says what to do', async () => {
     const { toUsers } = await count({ ...LAST, name: 'n'.repeat(5000) }, failed)
     const body = String(toUsers[0]?.[1].body)
