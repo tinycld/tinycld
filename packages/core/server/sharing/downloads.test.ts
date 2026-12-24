@@ -3,7 +3,6 @@ import {
     type DownloadCounters,
     downloadLimitReached,
     SHARE_LIMITS,
-    startsDownload,
 } from '@tinycld/core/server/sharing/downloads'
 import { describe, expect, test } from 'vitest'
 
@@ -14,15 +13,16 @@ const fresh: DownloadCounters = { count: 0, dayCount: 0, day: '' }
 
 test('a visitor has the limits of the old server, and each rule has a name of its own', () => {
     const minute = { windowMs: 60_000 }
-    const { link, attachment, code } = SHARE_LIMITS
+    const { link, ticket, code } = SHARE_LIMITS
     // No limit for one link over all networks: a few networks could then close it for each other visitor
     expect(link).toEqual({
         network: { name: 'share-link-network', limit: 120, ...minute },
         visitor: { name: 'share-link', limit: 60, ...minute },
     })
-    expect(attachment).toEqual({
-        network: { name: 'share-attachment-network', limit: 1_200, ...minute },
-        visitor: { name: 'share-attachment', limit: 600, ...minute },
+    // A wrong ticket counts with the wrong tokens
+    expect(ticket).toEqual({
+        network: link.network,
+        visitor: { name: 'share-ticket', limit: 3_000, ...minute },
     })
     expect(code).toEqual({ name: 'share-code', limit: 10, ...minute })
 })
@@ -103,27 +103,6 @@ describe('`countDownload`', () => {
     test.each(['tomorrow', '2027-1-15', '15.01.2027', null])('throws on the day %j', day => {
         const counters = { count: 1, dayCount: 1, day: day as string }
         expect(() => countDownload(counters, NO_LIMITS, noon)).toThrow('share downloads: day must')
-    })
-})
-
-describe('`startsDownload`', () => {
-    const request = (method: string, range?: string) =>
-        new Request('http://127.0.0.1/', { method, headers: range ? { Range: range } : {} })
-
-    // The answer is the full file for each of them
-    test.each([
-        undefined,
-        'bytes=0-',
-        'bytes=500-',
-        'bytes=1-',
-        'bytes=-1',
-        'nonsense',
-    ])('each GET counts, also with the range %s', range => {
-        expect(startsDownload(request('GET', range))).toBe(true)
-    })
-
-    test('HEAD does not count', () => {
-        expect(startsDownload(request('HEAD'))).toBe(false)
     })
 })
 
