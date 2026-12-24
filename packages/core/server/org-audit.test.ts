@@ -1,4 +1,5 @@
-import { newId, type Row } from '@ferrobase/client'
+import { connect, newId, type Row } from '@ferrobase/client'
+import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import { startServer } from '@ferrobase/client/testing'
 import {
     type Client,
@@ -16,6 +17,7 @@ import {
     settleJobs,
     startCoreServer,
     startWithJobs,
+    syncUrl,
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
@@ -95,12 +97,18 @@ describe('the collections of core', () => {
             [owner, 'core/labels', { ...shared(), name: 'Later' }, 'Later'],
             [owner, 'core/settings', setting('widgets', 'theme'), 'widgets:theme'],
             [owner, 'user_groups', group, 'Designers'],
-            [owner, 'group_members', { id: newId(), group_id: group.id, user: member.id }, null],
+            // A user of `signIn` has no name
+            [
+                owner,
+                'group_members',
+                { id: newId(), group_id: group.id, user: member.id },
+                'Designers',
+            ],
             [
                 owner,
                 'core/org_pkg_access',
                 { id: newId(), user: member.id, pkg: 'widgets', access: 'none' },
-                null,
+                'widgets',
             ],
         ]
         for (const [client, address, row, resource_label] of cases) {
@@ -114,6 +122,120 @@ describe('the collections of core', () => {
                 }),
             ])
         }
+    })
+
+    test('a member of a group and an access to an app have the names in the label', async () => {
+        const person = await server.signInAs('user@tinycld.org')
+        const group = { id: newId(), name: 'Painters', description: '' }
+        await insert(owner, 'user_groups', group)
+        const seat = await insert(owner, 'group_members', {
+            id: newId(),
+            group_id: group.id,
+            user: person.id,
+        })
+        expect(await entryOf(owner, seat.id, 'created')).toMatchObject({
+            resource_label: 'Painters: Test User',
+        })
+        const access = await insert(owner, 'core/org_pkg_access', {
+            id: newId(),
+            user: person.id,
+            pkg: 'widgets',
+            access: 'none',
+        })
+        expect(await entryOf(owner, access.id, 'created')).toMatchObject({
+            resource_label: 'Test User: widgets',
+        })
+        // The group is gone when the log writes the entries of its members
+        await remove(owner, 'user_groups', group.id)
+        expect(await entryOf(owner, seat.id, 'deleted')).toMatchObject({
+            resource_label: 'Test User',
+        })
+    })
+
+    // The server takes at most 100 values in one list of a filter
+    test('each of many members that one write adds has its name in the label', async () => {
+        const person = await server.signInAs('user@tinycld.org')
+        const groups = Array.from({ length: 120 }, (_, index) => ({
+            id: newId(),
+            name: `Crew ${index}`,
+            description: '',
+        }))
+        await owner.connection.write(
+            groups.map(row => ({ op: 'insert' as const, collection: 'user_groups', row }))
+        )
+        const seats = groups.map(({ id }) => ({ id: newId(), group_id: id, user: person.id }))
+        await owner.connection.write(
+            seats.map(row => ({ op: 'insert' as const, collection: 'group_members', row }))
+        )
+        const entries = new Map(
+            (await rows(owner, 'core/audit_logs')).map(entry => [entry.resource_id, entry])
+        )
+        expect(seats.map(({ id }) => entries.get(id)?.resource_label)).toEqual(
+            groups.map(({ name }) => `${name}: Test User`)
+        )
+    })
+
+    test('an entry says that it came with an API token or from an administrator', async () => {
+        const authOf = () =>
+            createAuth({
+                url: server.url,
+                storage: memoryStorage(),
+                plainStorage: memoryStorage(),
+            })
+        const own = authOf()
+        await own.signIn('user@tinycld.org', 'TestUser1234!')
+        await own.reauth({ password: 'TestUser1234!' })
+        const { token } = await own.createApiToken({
+            name: 'Script',
+            scopes: ['read', 'write'],
+            expiresInDays: null,
+        })
+        const id = own.user?.id
+        if (id === undefined) throw new Error('nobody is signed in')
+
+        const send = (path: string, body: unknown) =>
+            fetch(`${server.url}/api/ferrobase/v1/records/${path}`, {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    'Content-Type': 'application/json',
+                    'Idempotency-Key': newId(),
+                },
+                body: JSON.stringify(body),
+            })
+        const row = shared()
+        const written = await send('write', {
+            ops: [{ op: 'insert', collection: 'core/labels', row }],
+        })
+        expect(written.status).toBe(200)
+        const actor = { actor: id, actor_name: 'Test User' }
+        expect(await entryOf(owner, row.id, 'created')).toMatchObject({
+            ...actor,
+            via: 'api_token',
+        })
+        // The token of a manager reads the log too, and no entry has the token
+        const log = await send('query', {
+            collection: 'core/audit_logs',
+            where: { resource_id: { _eq: row.id } },
+        })
+        const text = await log.text()
+        expect(JSON.parse(text).records).toEqual([expect.objectContaining({ via: 'api_token' })])
+        expect(text).not.toContain(token)
+
+        const manager = authOf()
+        await manager.signIn('admin@tinycld.org', 'AdminPass1234!')
+        await manager.reauth({ password: 'AdminPass1234!' })
+        await manager.impersonate(id)
+        const acting = connect({ url: syncUrl(server), auth: manager })
+        onTestFinished(() => acting.close())
+        const other = await insert({ id, connection: acting }, 'core/labels', shared())
+        expect(await entryOf(owner, other.id, 'created')).toMatchObject({
+            ...actor,
+            via: 'impersonation',
+        })
+
+        const plain = await insert(owner, 'core/labels', shared())
+        expect(await entryOf(owner, plain.id, 'created')).toMatchObject({ via: null })
     })
 
     test('the delete of a group gives an entry for each member that goes with it', async () => {

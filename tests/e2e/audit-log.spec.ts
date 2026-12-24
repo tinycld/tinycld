@@ -1,12 +1,13 @@
 // The audit log of the settings. What the server writes in it is in packages/core/server/org-audit.test.ts, and the lists of
 // the filters are in packages/core/server/internal/org/audit-facets.test.ts.
 //
-// Two setups are raw writes of the owner, because the test is about the log and not about them: 51 labels are too many for
-// the form, and no screen of core stores a setting with a secret.
+// Some setups are raw writes of the owner, because the test is about the log and not about them: more than 50 labels are too
+// many for the form, no screen of core stores a setting with a secret, a program writes with an API token, and an access of a
+// person who is deleted.
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
 import { changeAnswers } from './changed-answers'
-import { deleteUser, impersonate, newUserId, ownerOf } from './harness/accounts'
+import { deleteUser, impersonate, inviteAsOwner, newUserId, ownerOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
 import {
     login,
@@ -16,6 +17,7 @@ import {
     PHONE,
     settingsLink,
     TEST_USER_NAME,
+    TEST_USER_PASSWORD,
 } from './helpers'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -70,18 +72,62 @@ const insertAsOwner = (server: TestServer, collection: string, records: object[]
         ops: records.map(row => ({ op: 'insert', collection, row: { id: newUserId(), ...row } })),
     })
 
+/** As a script does with an API token of the seeded owner. */
+async function insertWithToken(server: TestServer, collection: string, records: object[]) {
+    const auth = await ownerOf(server)
+    await auth.reauth({ password: TEST_USER_PASSWORD })
+    const { token } = await auth.createApiToken({
+        name: 'Script',
+        scopes: ['read', 'write'],
+        expiresInDays: 1,
+    })
+    const response = await fetch(`${server.url}/api/ferrobase/v1/records/write`, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': randomUUID(),
+        },
+        body: JSON.stringify({
+            ops: records.map(row => ({
+                op: 'insert',
+                collection,
+                row: { id: newUserId(), ...row },
+            })),
+        }),
+    })
+    expect(response.status, await response.text()).toBe(200)
+}
+
 const sharedLabel = (name: string) => ({ name, color: 'red', scope: 'shared', user: null })
 
-/** No part of the page is wider than the screen. */
+const manyLabels = (name: string, length: number) =>
+    Array.from({ length }, (_, index) => sharedLabel(`${name} ${index}`))
+
+/** No part of the page is wider than the screen. A row hides what is too wide for it, so each row counts too. */
 const expectNoSidewaysScroll = (page: Page) =>
     expect
         .poll(() =>
             page
-                .getByTestId('audit-list')
-                .or(page.getByTestId('auth-events'))
-                .evaluate(list => list.scrollWidth - list.clientWidth)
+                .getByTestId(/^(audit-list|audit-row|auth-events|auth-event)$/)
+                .evaluateAll(boxes =>
+                    Math.max(...boxes.map(box => box.scrollWidth - box.clientWidth))
+                )
         )
         .toBeLessThanOrEqual(0)
+
+/** Loads pages until the list has as many entries as it can have. Gives the button for the older ones. */
+async function loadUntilFull(page: Page) {
+    const older = page.getByTestId('audit-show-older')
+    await expect(async () => {
+        if (await older.isHidden()) {
+            await page.getByTestId('audit-load-more').click({ timeout: 1_000 })
+        }
+        await expect(older).toBeVisible({ timeout: 250 })
+        // Each page is one try, and the default waits a second between two
+    }).toPass({ intervals: [50] })
+    return older
+}
 
 for (const { layout, viewport } of [
     { layout: 'wide', viewport: null },
@@ -161,11 +207,7 @@ test('a word that is too short does not search, and the field says it', async ({
 })
 
 test('the log loads more entries, and an earlier day filters it', async ({ page, server }) => {
-    await insertAsOwner(
-        server,
-        'core/labels',
-        Array.from({ length: 51 }, (_, index) => sharedLabel(`Many ${index}`))
-    )
+    await insertAsOwner(server, 'core/labels', manyLabels('Many', 51))
     await login(page)
     await openAuditLog(page)
     await page.getByTestId('audit-type').click()
@@ -196,26 +238,130 @@ test('the log loads more entries, and an earlier day filters it', async ({ page,
 })
 
 test('a search that finds too many entries goes on with older ones', async ({ page, server }) => {
-    // Two writes, so that the older entries have an earlier time. Together one more than the search gives
-    for (const count of [101, 100]) {
-        const labels = Array.from({ length: count }, (_, index) => sharedLabel(`Crowd ${index}`))
-        await insertAsOwner(server, 'core/labels', labels)
-    }
+    await insertAsOwner(server, 'core/labels', [sharedLabel('Crowd before')])
+    // One write gives all its entries the same time
+    for (const _ of [1, 2]) await insertAsOwner(server, 'core/labels', manyLabels('Crowd', 150))
     await login(page)
     await openAuditLog(page)
     await search(page).fill('crowd')
-    const more = page.getByTestId('audit-load-more')
-    const older = page.getByTestId('audit-show-older')
-    await expect(async () => {
-        if (await older.isHidden()) await more.click({ timeout: 1_000 })
-        await expect(older).toBeVisible({ timeout: 250 })
-    }).toPass()
-    await expect(page.getByText('The list shows 200 changes at most.')).toBeVisible()
+    const older = await loadUntilFull(page)
+    // The limit is 200, and the server adds the entries with the time of the last one
+    await expect(page.getByText('The list shows 300 changes at most.')).toBeVisible()
     await older.click()
-    await expect(page.getByTestId('audit-date')).toContainText('Until')
+    // The time too, because the list does not go to the end of the day
+    await expect(page.getByTestId('audit-date')).toContainText(/Until .*\d:\d\d/)
+    await expect(rows(page)).toHaveCount(1)
+    await expect(rows(page)).toContainText('Crowd before')
     await expect(older).toHaveCount(0)
-    await expect(more).toBeVisible()
-    await expect(rowWith(page, 'Crowd').first()).toBeVisible()
+})
+
+test('a full log goes on in the middle of one write', async ({ page, server }) => {
+    await insertAsOwner(server, 'core/labels', [sharedLabel('Mass before')])
+    // The list has 950 entries at most, so it ends in the first of these writes
+    for (const part of [0, 1, 2, 3, 4]) {
+        await insertAsOwner(server, 'core/labels', manyLabels(`Mass${part}`, 200))
+    }
+    await login(page)
+    await openAuditLog(page)
+    await page.getByTestId('audit-type').click()
+    await page.getByTestId('audit-type-core/labels').click()
+    await expect(rowWith(page, 'Mass4').first()).toBeVisible()
+    const older = await loadUntilFull(page)
+    await expect(page.getByText('The list shows 950 changes at most.')).toBeVisible()
+    await older.click()
+    // The other 50 of that write, with none of the 150 that the list had, and then the entry before it
+    await expect(rows(page).first()).toContainText(/Mass0 49(?!\d)/)
+    await page.getByTestId('audit-list').hover()
+    await expect(async () => {
+        await page.mouse.wheel(0, 2_000)
+        const more = page.getByTestId('audit-load-more')
+        if (await more.isVisible()) await more.click({ timeout: 1_000 })
+        await expect(rowWith(page, 'Mass before')).toBeVisible({ timeout: 250 })
+    }).toPass()
+})
+
+test('a search while a person types does not pass a limit of the server', async ({
+    page,
+    server,
+}) => {
+    await insertAsOwner(server, 'core/labels', [sharedLabel('Quarterly invoices')])
+    const refusals: string[] = []
+    page.on('websocket', socket =>
+        socket.on('framereceived', ({ payload }) => {
+            if (JSON.parse(String(payload)).t === 'error') refusals.push(String(payload))
+        })
+    )
+    await login(page)
+    await openAuditLog(page)
+    await expect(rows(page).first()).toBeVisible()
+    // Longer than the wait before a search, so each key starts one
+    await search(page).pressSequentially('quarterly invoices', { delay: 300 })
+    await expect(rows(page)).toHaveCount(1)
+    await expect(rows(page)).toContainText('Quarterly invoices')
+    expect(refusals).toEqual([])
+})
+
+test('a next page that does not load says it, and loads after "Try again"', async ({
+    page,
+    server,
+}) => {
+    await insertAsOwner(server, 'core/labels', manyLabels('Pages', 60))
+    let isRefusing = false
+    await changeAnswers(page, {
+        refuse: request =>
+            isRefusing && request.collection === 'core/audit_logs' ? 'too_many_rows' : undefined,
+    })
+    await login(page)
+    await openAuditLog(page)
+    await expect(rows(page).first()).toBeVisible()
+    await page.getByTestId('audit-list').hover()
+    const more = page.getByTestId('audit-load-more')
+    await expect(async () => {
+        await page.mouse.wheel(0, 3_000)
+        await expect(more).toBeInViewport({ timeout: 250 })
+    }).toPass()
+    const height = () => page.getByTestId('audit-list').evaluate(list => list.scrollHeight)
+    const before = await height()
+    isRefusing = true
+    await more.click()
+    const failure = page.getByTestId('audit-more-failure')
+    await expect(failure).toContainText('More changes did not load.')
+    isRefusing = false
+    await failure.getByRole('button', { name: 'Try again' }).click()
+    await expect(failure).toHaveCount(0)
+    await expect.poll(height).toBeGreaterThan(before + 200)
+})
+
+test('an entry names an access in words, a deleted person, and an API token', async ({
+    page,
+    server,
+}) => {
+    // A person who did not accept the invite has no name, and a delete takes the email
+    const { id, email } = await inviteAsOwner(server, 'member')
+    const access = newUserId()
+    const row = { id: access, user: id, pkg: 'notestub', access: 'none' }
+    await insertAsOwner(server, 'core/org_pkg_access', [row])
+    await askAsOwner(server, 'write', {
+        ops: [{ op: 'delete', collection: 'core/org_pkg_access', id: access }],
+    })
+    await deleteUser(server, email)
+    await insertWithToken(server, 'core/labels', [sharedLabel('By a script')])
+
+    await login(page)
+    await openAuditLog(page)
+    await page.getByTestId('audit-type').click()
+    await page.getByTestId('audit-type-core/org_pkg_access').click()
+    await expect(page.getByTestId('audit-type')).toContainText('Access to an app')
+    const removed = rowWith(page, 'notestub').filter({ hasText: 'Deleted' })
+    await expect(removed).toContainText('Access to an app')
+    await removed.getByRole('button').click()
+    await expect(removed.getByTestId('audit-details')).toContainText('Deleted person')
+
+    await page.getByTestId('audit-type').click()
+    await page.getByTestId('audit-type-all').click()
+    await search(page).fill('by a script')
+    await expect(rows(page)).toHaveCount(1)
+    await expect(rows(page)).toContainText('with an API token')
 })
 
 test('a change of another manager waits, and moves no row until the person asks for it', async ({
@@ -228,6 +374,8 @@ test('a change of another manager waits, and moves no row until the person asks 
     await openAuditLog(page)
     await search(page).fill('this one')
     await expect(rows(page)).toHaveCount(1)
+    // Before its text: a screen reader can miss a region that comes with the text
+    await expect(page.getByTestId('audit-news')).toHaveAttribute('aria-live', 'polite')
     await rows(page).getByRole('button').click()
     const place = await rows(page).boundingBox()
 
@@ -242,6 +390,8 @@ test('a change of another manager waits, and moves no row until the person asks 
     expect(await rows(page).boundingBox()).toEqual(place)
     await page.getByTestId('audit-show-new').click()
     await expect(rows(page)).toHaveCount(2)
+    // The button is gone, and the browser would start again at the top of the page
+    await expect(page.getByRole('group', { name: 'Changes', exact: true })).toBeFocused()
     const [added, read] = [rowWith(page, 'And this one too'), rowWith(page, 'Read this one')]
     await expect(added).toContainText('New User')
     expect(await topOf(added)).toBeLessThan(await topOf(read))
@@ -259,7 +409,7 @@ test('a secret shows as hidden, and the server gives it to nobody', async ({ pag
     const stored = JSON.parse(
         await askAsOwner(server, 'query', {
             collection: 'core/settings',
-            where: { app: { _eq: 'widgets' } },
+            where: { app: { _eq: 'widgets' }, name: { _eq: 'smtp_password' } },
         })
     )
     const { id } = stored.records[0]
@@ -300,7 +450,7 @@ test('after a refusal, the list and a search load again', async ({ page, server 
 
     isRefusing = true
     await search(page).fill('second')
-    await expect(failure).toContainText('The changes did not load.')
+    await expect(failure).toContainText('Use a longer word or an earlier day.')
     isRefusing = false
     await button(page, 'Try again').click()
     await expect(rowWith(page, 'Second try')).toBeVisible()

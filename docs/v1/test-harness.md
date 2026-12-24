@@ -197,7 +197,9 @@ These specs also sign in as a superuser, but the paragraph does not name them. T
 
 | Setup | File | Why not through the UI |
 |---|---|---|
-| 51 labels, for a log of more than one page | `tests/e2e/audit-log.spec.ts` | The form makes one label at a time |
+| 51 to 1,001 labels, for a log of more than one page and for its limits | `tests/e2e/audit-log.spec.ts` | The form makes one label at a time |
+| A label that an API token made | `tests/e2e/audit-log.spec.ts` | A program makes it, and no screen does |
+| An access to an app that was there and is gone, of a person with no name | `tests/e2e/audit-log.spec.ts` | The test is about its entries in the log |
 | A setting with a secret | `tests/e2e/audit-log.spec.ts` | No screen of core stores one |
 
 ## Stubs for unit tests

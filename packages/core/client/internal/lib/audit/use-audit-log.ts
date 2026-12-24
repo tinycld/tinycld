@@ -1,7 +1,13 @@
 import { type FerrobaseCollection, ferrobaseSearch } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
-import { and, eq as is, lte as isAtMost, lt as isBelow } from '@ferrobase/client/schema'
-import { eq, lt, lte } from '@tanstack/db'
+import {
+    and,
+    type FilterExpr,
+    eq as is,
+    lt as isBelow,
+    or as isOneOf,
+} from '@ferrobase/client/schema'
+import { and as both, eq, lt, lte, or } from '@tanstack/db'
 import { createCollection, useLiveInfiniteQuery, useLiveQuery } from '@tanstack/react-db'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { AUDIT_PAGE_SIZE } from '@tinycld/core/client/lib/audit-log-page'
@@ -11,49 +17,74 @@ import { logFailure } from '@tinycld/core/client/lib/errors'
 import schema from '@tinycld/core/schema'
 import { useMemo, useState } from 'react'
 
+/**
+ * Where a list starts: the entries before `created`, and those of the same time whose id is before `id`. One write gives
+ * all its entries the same time, so the time alone cannot go on in the middle of them. With an empty id, the time alone
+ * counts.
+ */
+export interface AuditCursor {
+    created: number
+    id: string
+}
+
 export interface AuditFilter {
     /** From `searchTextOf`. */
     search: string | null
     verb: string | null
     type: string | null
-    /** Only the entries before this time. */
-    before: number | null
+    before: AuditCursor | null
 }
 
 type Entries = FerrobaseCollection<typeof schema.audit_logs>
 
 /** The server gives a live query at most 1,000 rows, and each page asks for one row more, to know if there is a next one. */
 const MOST_ROWS = 950
-/** A search is not read in pages: the server sends all its rows at the start. */
+/**
+ * A search is not read in pages: the server sends all its rows at the start. It can send more: each entry with the same
+ * time as the last one comes too, and a new entry does not push an old one out.
+ */
 const MOST_FOUND = 200
-/** The server gives a connection 8 live searches, so one that no list uses must end soon. */
-const SEARCH_GC_MS = 1_000
+/** The server gives a connection 8 live searches. Each word that a person types is one, so an old one must end soon. */
+const SEARCH_GC_MS = 100
 
-/** The newest entries that the server finds. `top` is the upper limit in time of the list. */
-function searchFor(db: Db, search: string, filter: AuditFilter, limit: number, top?: number) {
+/** The newest entries that the server finds. */
+function searchFor(db: Db, search: string, { verb, type, before }: AuditFilter) {
     const found = createCollection({
         ...ferrobaseSearch({
             connection: db.connection,
             package: 'core',
             collection: schema.audit_logs,
             text: search,
-            where: row =>
-                and(
-                    ...(filter.verb === null ? [] : [is(row.verb, filter.verb)]),
-                    ...(filter.type === null ? [] : [is(row.resource_type, filter.type)]),
-                    ...(filter.before === null ? [] : [isBelow(row.created, filter.before)]),
-                    ...(top === undefined ? [] : [isAtMost(row.created, top)])
-                ),
+            where: row => {
+                const filters: FilterExpr[] = []
+                if (verb !== null) filters.push(is(row.verb, verb))
+                if (type !== null) filters.push(is(row.resource_type, type))
+                if (before !== null) {
+                    const { created, id } = before
+                    const isSameWrite = and(is(row.created, created), isBelow(row.id, id))
+                    filters.push(isOneOf(isBelow(row.created, created), isSameWrite))
+                }
+                return and(...filters)
+            },
             orderBy: [
                 { field: 'created', direction: 'desc' },
                 { field: 'id', direction: 'desc' },
             ],
-            limit,
+            limit: MOST_FOUND,
         }),
         gcTime: SEARCH_GC_MS,
     })
     // It has the rows of the collection, and the list only reads them
     return found as unknown as Entries
+}
+
+/**
+ * The list shows each entry that the search gave, and the search gave as many as it can. The entries that are newer than
+ * `top` wait and are not in the list, but the search has them.
+ */
+function isEndOfFound(found: Entries, top: number | null, shown: number) {
+    if (top === null || found.size < MOST_FOUND) return false
+    return shown >= found.toArray.filter(({ created }) => created <= top).length
 }
 
 /**
@@ -72,22 +103,26 @@ export function useAuditLog(filter: AuditFilter) {
     const [opened, setOpened] = useState<{ key: string; top: number } | null>(null)
     const top = opened?.key === key ? opened.top : null
 
-    const newestSource = useMemo(() => {
-        if (search === null) return all
-        return searchFor(db, search, { search, verb, type, before }, 1)
-    }, [db, all, search, verb, type, before])
-    const olderSource = useMemo(() => {
-        if (search === null || top === null) return all
-        return searchFor(db, search, { search, verb, type, before }, MOST_FOUND, top)
-    }, [db, all, search, verb, type, before, top])
+    // One search for the list and for the news: both queries below read its rows on the device
+    const source = useMemo(
+        () => (search === null ? all : searchFor(db, search, { search, verb, type, before })),
+        [db, all, search, verb, type, before]
+    )
 
     const newest = useLiveQuery({
-        queryKey: ['audit-log-newest', newestSource.id, key],
+        queryKey: ['audit-log-newest', source.id, key],
         query: q => {
-            let query = q.from({ entry: newestSource })
+            let query = q.from({ entry: source })
             if (verb !== null) query = query.where(({ entry }) => eq(entry.verb, verb))
             if (type !== null) query = query.where(({ entry }) => eq(entry.resource_type, type))
-            if (before !== null) query = query.where(({ entry }) => lt(entry.created, before))
+            if (before !== null) {
+                query = query.where(({ entry }) =>
+                    or(
+                        lt(entry.created, before.created),
+                        both(eq(entry.created, before.created), lt(entry.id, before.id))
+                    )
+                )
+            }
             return query.orderBy(({ entry }) => entry.created, 'desc').limit(1)
         },
     })
@@ -97,25 +132,36 @@ export function useAuditLog(filter: AuditFilter) {
     const older = useLiveInfiniteQuery(
         q => {
             // With no `top` yet, no entry is as old
-            let query = q
-                .from({ entry: olderSource })
-                .where(({ entry }) => lte(entry.created, top ?? 0))
+            let query = q.from({ entry: source }).where(({ entry }) => lte(entry.created, top ?? 0))
             if (verb !== null) query = query.where(({ entry }) => eq(entry.verb, verb))
             if (type !== null) query = query.where(({ entry }) => eq(entry.resource_type, type))
-            if (before !== null) query = query.where(({ entry }) => lt(entry.created, before))
+            if (before !== null) {
+                query = query.where(({ entry }) =>
+                    or(
+                        lt(entry.created, before.created),
+                        both(eq(entry.created, before.created), lt(entry.id, before.id))
+                    )
+                )
+            }
             return query
                 .orderBy(({ entry }) => entry.created, 'desc')
                 .orderBy(({ entry }) => entry.id, 'desc')
         },
         {
-            queryKey: ['audit-log-older', olderSource.id, key, top],
+            queryKey: ['audit-log-older', source.id, key, top],
             pageSize: AUDIT_PAGE_SIZE,
         }
     )
+    // A page that fails gives no error: the list only stays as long as it was
+    const [asked, setAsked] = useState({ list: older.collection, pages: 1 })
+    const isNextFailed =
+        asked.list === older.collection &&
+        asked.pages > older.pages.length &&
+        !older.isFetchingNextPage
 
     const entries = top === null ? [] : older.data
-    const most = search === null ? MOST_ROWS : MOST_FOUND
-    const isFull = entries.length >= most
+    const isFull =
+        search === null ? entries.length >= MOST_ROWS : isEndOfFound(source, top, entries.length)
     const reload = () => {
         // A search that failed does not start again: the caller mounts the list again
         if (search !== null) return
@@ -127,11 +173,17 @@ export function useAuditLog(filter: AuditFilter) {
         isReady: top !== null && older.isReady,
         isError:
             newest.isLoadingError || newest.isCrashed || older.isLoadingError || older.isCrashed,
+        /** The word is in more entries than the server looks at, so the same search fails again. */
+        isTooWide: search !== null && source.health.error?.code === 'too_many_rows',
         /** Reads the log again after a failure. For a search, mount the list again too. */
         reload,
         hasMore: older.hasNextPage && !isFull,
         isLoadingMore: older.isFetchingNextPage,
-        loadMore: () => void older.fetchNextPage(),
+        isNextFailed,
+        loadMore: () => {
+            setAsked({ list: older.collection, pages: older.pages.length + 1 })
+            void older.fetchNextPage()
+        },
         /** The list has as many entries as it can have. Older ones need a filter by date. */
         isFull,
         hasNew: top !== null && newestAt > top,

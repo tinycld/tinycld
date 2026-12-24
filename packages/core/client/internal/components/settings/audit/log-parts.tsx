@@ -12,9 +12,15 @@ export const timeText = (at: number) => new Date(at).toLocaleString(undefined, T
 
 /** The user with this id, and the name to show. A deleted user has no name any more, so the log can give the one it kept. */
 export function usePerson(id: string | null, keptName?: string | null) {
-    const { record } = useRecord(useUsers(), id)
-    const name = record?.name || keptName || record?.email || 'Unknown person'
+    const { record, isLoading } = useRecord(useUsers(), id)
+    const name = record?.name || keptName || record?.email || nameless(id, isLoading)
     return { record, name }
+}
+
+/** An id with no name is a user who is deleted. With no id, the server did not find the person. */
+function nameless(id: string | null, isLoading: boolean) {
+    if (id === null) return 'Unknown person'
+    return isLoading ? '…' : 'Deleted person'
 }
 
 /** The box of a row in a list, whose first and last rows have the round corners. */

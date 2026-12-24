@@ -76,5 +76,6 @@ export function eventFacts({ detail }: Pick<EventRow, 'detail'>): string | null 
         const value = detail[key]
         return isText(value) ? [`${wordsOf(key)}: ${value.replaceAll('_', ' ')}`] : []
     })
-    return [...change, ...facts].join(' · ') || null
+    const count = typeof detail.count === 'number' ? [`Count: ${detail.count}`] : []
+    return [...change, ...facts, ...count].join(' · ') || null
 }

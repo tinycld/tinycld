@@ -5,7 +5,10 @@ import {
 } from '@tinycld/core/client/internal/components/settings/audit/AuditFilters'
 import { AuditRow } from '@tinycld/core/client/internal/components/settings/audit/AuditRow'
 import { MoreButton } from '@tinycld/core/client/internal/components/settings/audit/log-parts'
-import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
+import {
+    LoadFailure,
+    LoadingOrFailure,
+} from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import {
     ListColumn,
     ListMessage,
@@ -13,14 +16,16 @@ import {
 import { searchTextOf } from '@tinycld/core/client/internal/lib/audit/audit-text'
 import { useAuditFacets } from '@tinycld/core/client/internal/lib/audit/use-audit-facets'
 import {
+    type AuditCursor,
     type AuditEntry,
     type AuditLog,
     useAuditLog,
 } from '@tinycld/core/client/internal/lib/audit/use-audit-log'
 import { AUDIT_PAGE_SIZE } from '@tinycld/core/client/lib/audit-log-page'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useDebouncedValue } from '@tinycld/core/client/lib/use-debounced-value'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { type ReactElement, useRef, useState } from 'react'
+import { type ComponentRef, type ReactElement, useRef, useState } from 'react'
 import { View } from 'react-native'
 
 const NO_CHOICES: AuditChoices = { verb: null, type: null, before: null }
@@ -67,6 +72,7 @@ function FilteredLog({ onRetry, ...filters }: FilteredLogProps) {
     return (
         <Entries
             log={log}
+            labelOfType={facets.labelOfType}
             header={<AuditFilters {...filters} {...facets} />}
             isFiltered={search !== null || Object.values(choices).some(value => value !== null)}
             onRetry={retry}
@@ -82,12 +88,15 @@ interface EntriesProps {
     /** What is above the rows. It scrolls with them. */
     header: ReactElement
     isFiltered: boolean
+    labelOfType: (type: string) => string
     onRetry: () => void
-    onShowBefore: (time: number) => void
+    onShowBefore: (cursor: AuditCursor) => void
 }
 
-function Entries({ log, header, isFiltered, onRetry, onShowBefore }: EntriesProps) {
+function Entries({ log, header, isFiltered, labelOfType, ...on }: EntriesProps) {
+    const { onRetry, onShowBefore } = on
     const { entries } = log
+    const box = useRef<ComponentRef<typeof View>>(null)
     const list = useRef<FlashListRef<AuditEntry>>(null)
     // Here and not in the row: the list gives the row of one entry to another one while it scrolls
     const [openIds, setOpenIds] = useState<ReadonlySet<string>>(new Set())
@@ -99,10 +108,18 @@ function Entries({ log, header, isFiltered, onRetry, onShowBefore }: EntriesProp
     const showNew = () => {
         log.showNew()
         list.current?.scrollToOffset({ offset: 0 })
+        // The button goes away, and a browser would then start again at the top of the page
+        if (box.current) moveFocus(box.current)
     }
     const last = entries.length - 1
     return (
-        <View className="flex-1">
+        <View
+            ref={box}
+            role="group"
+            aria-label="Changes"
+            tabIndex={-1}
+            className="flex-1 web:outline-none"
+        >
             <FlashList<AuditEntry>
                 ref={list}
                 testID="audit-list"
@@ -113,6 +130,7 @@ function Entries({ log, header, isFiltered, onRetry, onShowBefore }: EntriesProp
                     <ListColumn>
                         <AuditRow
                             entry={item}
+                            typeName={labelOfType(item.resource_type)}
                             isOpen={openIds.has(item.id)}
                             isFirst={index === 0}
                             isLast={index === last}
@@ -144,7 +162,11 @@ function NoEntries({ log, isFiltered, onRetry }: NoEntriesProps) {
         return (
             <LoadingOrFailure
                 testID="audit-failure"
-                text="The changes did not load."
+                text={
+                    log.isTooWide
+                        ? 'Too many changes have this word. Use a longer word or an earlier day.'
+                        : 'The changes did not load.'
+                }
                 isError={log.isError}
                 onRetry={onRetry}
             />
@@ -155,12 +177,22 @@ function NoEntries({ log, isFiltered, onRetry }: NoEntriesProps) {
 
 interface ListEndProps {
     log: AuditLog
-    onShowBefore: (time: number) => void
+    onShowBefore: (cursor: AuditCursor) => void
 }
 
 function ListEnd({ log, onShowBefore }: ListEndProps) {
     const oldest = log.entries.at(-1)
     if (oldest === undefined) return null
+    if (log.isNextFailed) {
+        return (
+            <LoadFailure
+                testID="audit-more-failure"
+                text="More changes did not load."
+                isVisible
+                onRetry={log.loadMore}
+            />
+        )
+    }
     if (log.isFull) {
         return (
             <ListColumn>
@@ -168,8 +200,7 @@ function ListEnd({ log, onShowBefore }: ListEndProps) {
                 <MoreButton
                     isVisible
                     label="Show older changes"
-                    // One more, because another entry can have the same time
-                    onPress={() => onShowBefore(oldest.created + 1)}
+                    onPress={() => onShowBefore({ created: oldest.created, id: oldest.id })}
                     testID="audit-show-older"
                 />
             </ListColumn>
@@ -186,18 +217,33 @@ function ListEnd({ log, onShowBefore }: ListEndProps) {
     )
 }
 
-/** Above the list and not in it, so that no row moves when it comes. */
-function NewChanges({ isVisible, onShow }: { isVisible: boolean; onShow: () => void }) {
-    if (!isVisible) return null
+interface NewChangesProps {
+    isVisible: boolean
+    onShow: () => void
+}
+
+/**
+ * Above the list and not in it, so that no row moves when it comes. The region is there before the button, because a
+ * screen reader can miss one that comes with its text.
+ */
+function NewChanges(props: NewChangesProps) {
     return (
         <View
+            testID="audit-news"
             accessibilityLiveRegion="polite"
             pointerEvents="box-none"
             className="absolute inset-x-0 bottom-4 items-center"
         >
-            <Button className="min-h-11 shadow-lg" onPress={onShow} testID="audit-show-new">
-                <ButtonText>Show new changes</ButtonText>
-            </Button>
+            <ShowNew {...props} />
         </View>
+    )
+}
+
+function ShowNew({ isVisible, onShow }: NewChangesProps) {
+    if (!isVisible) return null
+    return (
+        <Button className="min-h-11 shadow-lg" onPress={onShow} testID="audit-show-new">
+            <ButtonText>Show new changes</ButtonText>
+        </Button>
     )
 }

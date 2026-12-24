@@ -7,7 +7,6 @@ import {
 import {
     type AuditDetail,
     detailsOf,
-    typeLabel,
     valueText,
     wordsOf,
 } from '@tinycld/core/client/internal/lib/audit/audit-text'
@@ -20,6 +19,8 @@ import { Pressable, Text, View } from 'react-native'
 
 interface AuditRowProps {
     entry: AuditEntry
+    /** The type of the record, in words. */
+    typeName: string
     isOpen: boolean
     isFirst: boolean
     isLast: boolean
@@ -27,7 +28,7 @@ interface AuditRowProps {
 }
 
 /** One change: who did what, and when. It opens in place to what the record had. */
-export function AuditRow({ entry, isOpen, isFirst, isLast, onToggle }: AuditRowProps) {
+export function AuditRow({ entry, typeName, isOpen, isFirst, isLast, onToggle }: AuditRowProps) {
     const color = useThemeColor('muted-foreground')
     const Chevron = isOpen ? ChevronUp : ChevronDown
     return (
@@ -39,7 +40,7 @@ export function AuditRow({ entry, isOpen, isFirst, isLast, onToggle }: AuditRowP
                 onPress={onToggle}
                 className="min-h-16 flex-row items-center gap-3 px-4 py-2 hover:bg-foreground/5 web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-inset web:focus-visible:ring-ring"
             >
-                <Actor entry={entry} />
+                <Actor entry={entry} typeName={typeName} />
                 <Chevron size={16} color={color} />
             </Pressable>
             <Details entry={entry} isVisible={isOpen} />
@@ -47,37 +48,50 @@ export function AuditRow({ entry, isOpen, isFirst, isLast, onToggle }: AuditRowP
     )
 }
 
-function Actor({ entry }: { entry: AuditEntry }) {
+type HeadProps = Pick<AuditRowProps, 'entry' | 'typeName'>
+
+function Actor({ entry, typeName }: HeadProps) {
     // With no actor, a name that is null says that no person did it. The server writes an empty one for a person that it
     // did not find, and keeps the name of a user who is gone.
     if (entry.actor === null && entry.actor_name === null) {
-        return <Summary entry={entry} name="System" />
+        return <Summary entry={entry} typeName={typeName} name="System" />
     }
-    return <Person entry={entry} />
+    return <Person entry={entry} typeName={typeName} />
 }
 
-function Person({ entry }: { entry: AuditEntry }) {
+function Person({ entry, typeName }: HeadProps) {
     const { record, name } = usePerson(entry.actor, entry.actor_name)
     return (
         <>
             <View aria-hidden>
                 <Avatar user={{ ...record, name }} size={32} palette="soft" />
             </View>
-            <Summary entry={entry} name={name} />
+            <Summary entry={entry} typeName={typeName} name={name} />
         </>
     )
 }
 
-function Summary({ entry, name }: { entry: AuditEntry; name: string }) {
+/** How a change came, when the person did not make it in their own session. */
+const VIA_TEXTS: Readonly<Record<string, string>> = {
+    api_token: 'with an API token',
+    impersonation: 'by an administrator who worked as this person',
+}
+
+function Via({ via }: { via: string | null }) {
+    const text = via === null ? undefined : VIA_TEXTS[via]
+    if (text === undefined) return null
+    return <Text className="text-sm text-foreground">{text}</Text>
+}
+
+function Summary({ entry, typeName, name }: HeadProps & { name: string }) {
     return (
         <View className="min-w-0 flex-1 gap-0.5">
             <View className="flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
                 <Text className="shrink text-base text-foreground">{name}</Text>
                 <VerbMark verb={entry.verb} />
-                <Text className="shrink text-sm text-muted-foreground">
-                    {typeLabel(entry.resource_type)}
-                </Text>
+                <Text className="shrink text-sm text-muted-foreground">{typeName}</Text>
             </View>
+            <Via via={entry.via} />
             <RecordLabel label={entry.resource_label} />
             <Text className="text-sm text-muted-foreground">{timeText(entry.created)}</Text>
         </View>

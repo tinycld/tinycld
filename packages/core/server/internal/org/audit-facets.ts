@@ -1,12 +1,13 @@
 import { type CallerDb, reject, rpc } from 'ferrobase:server'
+import { typeNameOf } from '@tinycld/core/server/internal/audit/type-names'
 
 const MANAGERS: ReadonlySet<string> = new Set(['owner', 'admin'])
 
 /** What the filters of the audit log offer. */
 export interface AuditFacets {
     verbs: string[]
-    /** The addresses of the collections, such as `core/labels`. */
-    resourceTypes: string[]
+    /** The address of each collection, such as `core/labels`, and the words that its package gave for it. */
+    resourceTypes: { type: string; name: string | null }[]
 }
 
 interface Value {
@@ -53,7 +54,10 @@ export const auditFacets = rpc.define(
         }
         return {
             verbs: valuesOf(await readVerbs(ctx.db)),
-            resourceTypes: valuesOf(await readTypes(ctx.db)),
+            resourceTypes: valuesOf(await readTypes(ctx.db)).map(type => ({
+                type,
+                name: typeNameOf(type),
+            })),
         }
     },
     { scope: 'read' }

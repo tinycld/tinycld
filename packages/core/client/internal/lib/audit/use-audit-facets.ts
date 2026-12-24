@@ -1,6 +1,7 @@
 import type { Connection } from '@ferrobase/client'
 import { useFerrobase } from '@ferrobase/client/react'
 import { useQuery } from '@tanstack/react-query'
+import { typeLabel } from '@tinycld/core/client/internal/lib/audit/audit-text'
 import type { Rpc } from '@tinycld/core/ferrobase-rpc'
 
 /**
@@ -17,8 +18,12 @@ export function useAuditFacets(more: { verbs: string[]; types: string[] }) {
         staleTime: 0,
     })
     const union = (...lists: string[][]) => [...new Set(lists.flat())]
+    const types = data?.resourceTypes ?? []
+    const names = new Map(types.map(({ type, name }) => [type, name]))
     return {
         verbs: union(data?.verbs ?? [], more.verbs),
-        types: union(data?.resourceTypes ?? [], more.types),
+        types: union([...names.keys()], more.types),
+        /** The words that the package gave for the type, or those of its address. */
+        labelOfType: (type: string) => names.get(type) ?? typeLabel(type),
     }
 }

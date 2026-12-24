@@ -1,4 +1,5 @@
 import { diffOf, snapshotOf } from '@tinycld/core/server/internal/audit/diff'
+import { addTypeName } from '@tinycld/core/server/internal/audit/type-names'
 
 type Values = Readonly<Record<string, unknown>>
 
@@ -16,11 +17,20 @@ export interface AuditConfig<R = Record<string, unknown>> {
     redact?: readonly (keyof R & string)[]
     /** More fields to redact, for one record. An update asks for the old and for the new record, and hides both lists. */
     redactRecord?: (record: R) => readonly string[]
+    /**
+     * Makes the labels from other collections, in place of `label`: a row of two ids says nothing to a person. It gets
+     * all records of one write, and gives a label for each one, in the same order. Read each collection one time for all
+     * of them, with `findNamed`: the hooks of one write share their time. Each manager reads the label.
+     */
+    labelRecords?: (records: readonly R[], db: AuditHookDb) => Promise<readonly (string | null)[]>
+    /** The words for the type in the audit log, such as "Access to an app". By default they come from the address. */
+    typeName?: string
 }
 
 interface AuditRow {
     actor: string | null
     actor_name: string | null
+    via?: string | null
     verb: string
     resource_type: string
     resource_id: string
@@ -43,6 +53,35 @@ export interface AuditDb {
     ): Promise<void>
 }
 
+type NamedCollection = 'users' | 'user_groups'
+
+/** The `db` of a `beforeCommit` hook, as the log uses it. */
+export interface AuditHookDb extends AuditDb {
+    find(
+        collection: NamedCollection,
+        query: { readonly where: { readonly id: { readonly _in: string[] } } }
+    ): Promise<readonly { readonly id: string; readonly name: string }[]>
+}
+
+/** The server takes at most 100 values in one list of a filter. */
+const MOST_IN_LIST = 100
+
+/** The names of these users or groups by their ids. One that is gone is not in it. */
+export async function findNamed(
+    db: AuditHookDb,
+    collection: NamedCollection,
+    ids: readonly string[]
+): Promise<ReadonlyMap<string, string>> {
+    const all = [...new Set(ids)]
+    const names = new Map<string, string>()
+    for (let at = 0; at < all.length; at += MOST_IN_LIST) {
+        const part = all.slice(at, at + MOST_IN_LIST)
+        const found = await db.find(collection, { where: { id: { _in: part } } })
+        for (const { id, name } of found) names.set(id, name)
+    }
+    return names
+}
+
 interface AuditChange {
     readonly id: string
     readonly record: Values | null
@@ -55,8 +94,11 @@ export interface AuditHooks {
         address: string,
         run: (context: {
             readonly changes: readonly AuditChange[]
-            readonly user: { readonly id: string } | null
-            readonly db: AuditDb
+            readonly user: {
+                readonly id: string
+                readonly session: { readonly kind: string }
+            } | null
+            readonly db: AuditHookDb
         }) => Promise<void>
     ): void
 }
@@ -107,6 +149,9 @@ async function actorOf(db: AuditDb, actor: string | null) {
     return user === null ? { actor: null, actor_name: '' } : { actor, actor_name: user.name }
 }
 
+// The sessions in which another program or another person acts with the name of the user
+const VIA: ReadonlySet<string> = new Set(['api_token', 'impersonation'])
+
 /**
  * Writes an entry in the log for each change of a record of `address` that a user makes. Call it in the server entry
  * of the package, after its other `beforeCommit` hooks: `auditCollection({ hooks }, 'widgets/parts', { redact: ['token'] })`.
@@ -118,22 +163,37 @@ export function auditCollection(
     address: string,
     config: AuditConfig = {}
 ): void {
+    const { typeName, labelRecords } = config
+    if (typeName !== undefined) addTypeName(address, typeName)
     server.hooks.beforeCommit(address, async ({ changes, user, db }) => {
         if (user === null) return
         const contents = changes.flatMap(change => {
             const content = contentOf(address, change, config)
-            return content === null ? [] : [{ resource_id: change.id, ...content }]
+            const record = change.record ?? change.old
+            return content === null || record === null
+                ? []
+                : [{ record, entry: { resource_id: change.id, ...content } }]
         })
         if (contents.length === 0) return
+        const { kind } = user.session
         const shared = {
             ...(await actorOf(db, user.id)),
+            via: VIA.has(kind) ? kind : null,
             resource_type: address,
             created: Date.now(),
         }
+        const labels = await labelRecords?.(
+            contents.map(({ record }) => record),
+            db
+        )
         await db.batch(
-            contents.map(content => ({
+            contents.map(({ entry }, index) => ({
                 create: 'core/audit_logs',
-                record: { ...shared, ...content },
+                record: {
+                    ...shared,
+                    ...entry,
+                    ...(labels && { resource_label: labels[index] ?? null }),
+                },
             }))
         )
     })

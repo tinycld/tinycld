@@ -17,10 +17,16 @@ Each row has the person, the action, the type of the record, its name and the ti
 
 - **System** made a change that no person started.
 - **Unknown person** is a person that the server did not find.
-- A deleted person keeps the name that they had at the time of the change.
-- **Hidden** is a value that the log does not show, for example a password or the name of a personal label. **Empty** is a field with no value.
+- A deleted person keeps the name that they had at the time of the change. **Deleted person** had no name.
+- **Hidden** is a value that the log does not show, for example a password. **Empty** is a field with no value.
+- A personal label or a personal rule shows with no name, because only its owner can see it.
 
-A change that another program makes with an API token of a person has the name of that person. The same applies to a change by an administrator who works as that person.
+Some changes have the name of a person who did not make them in their own session. The row then has one of these texts:
+
+- **with an API token:** a program made the change with a token of the person.
+- **by an administrator who worked as this person:** a person who manages the server made the change.
+
+Changes from before this version do not have these texts.
 
 ## To find a change
 
@@ -28,7 +34,9 @@ A change that another program makes with an API token of a person has the name o
 - **All actions** and **All types** show only one action or one type. The lists have what is in the log.
 - **All dates** shows only the changes until the end of a day.
 
-To see older changes, select **Load 50 more** at the end of the list. The list shows 950 changes at most, and 200 for a search. Then select **Show older changes**, or select an earlier day.
+To see older changes, select **Load 50 more** at the end of the list. The list shows 950 changes at most, and about 200 for a search. Then select **Show older changes**, or select an earlier day.
+
+When too many changes have the word of your search, use a longer word or select an earlier day.
 
 ## New changes
 

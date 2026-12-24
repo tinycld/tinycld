@@ -487,7 +487,7 @@ Android, 2026-12-24, the device of "The run on Android of 2026-12-24". These par
 5. Leave the log open, and change a label on the other device. **Show new changes** comes at the bottom, above the tab bar, and no row moves. Touch it: the list goes to the top, with the new change.
 6. Put the app in the background, change a label on the other device, and come back. The button comes.
 7. **Sign-in events**: a sign-in of the phone has the name "App on iOS" or "App on Android". Open another screen, sign in on the other device as a member, and come back: the new event shows.
-8. With VoiceOver and TalkBack: does the reader say that a row is open or closed, and does it say that new changes came?
+8. With VoiceOver and TalkBack: does the reader say that a row is open or closed, and does it say that new changes came? Touch **Show new changes**: does the cursor go to the list?
 
 ### The password, the second factor, the devices and the app passwords
 

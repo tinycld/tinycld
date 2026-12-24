@@ -1,11 +1,11 @@
 import { MiniCalendar } from '@tinycld/core/client/components/MiniCalendar'
+import { timeText } from '@tinycld/core/client/internal/components/settings/audit/log-parts'
 import { SearchField } from '@tinycld/core/client/internal/components/settings/list-parts'
-import {
-    searchTextOf,
-    typeLabel,
-    wordsOf,
-} from '@tinycld/core/client/internal/lib/audit/audit-text'
-import type { AuditFilter } from '@tinycld/core/client/internal/lib/audit/use-audit-log'
+import { searchTextOf, wordsOf } from '@tinycld/core/client/internal/lib/audit/audit-text'
+import type {
+    AuditCursor,
+    AuditFilter,
+} from '@tinycld/core/client/internal/lib/audit/use-audit-log'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
@@ -27,19 +27,27 @@ interface AuditFiltersProps {
     /** What the log has. */
     verbs: string[]
     types: string[]
+    labelOfType: (type: string) => string
 }
 
 export function AuditFilters(props: AuditFiltersProps) {
-    const { typed, onType, choices, onChoose, verbs, types } = props
+    const { typed, onType, choices, onChoose, verbs, types, labelOfType } = props
     return (
         <View className="gap-3 pb-4">
-            <SearchField
-                label="Search the changes"
-                placeholder="Search, 3 characters or more"
-                value={typed}
-                onChange={onType}
-            />
-            <ShortWordHint isVisible={typed.trim() !== '' && searchTextOf(typed) === null} />
+            <View>
+                <SearchField
+                    label="Search the changes"
+                    placeholder="Search, 3 characters or more"
+                    value={typed}
+                    onChange={onType}
+                />
+                {/* The region is there before its text, because a screen reader can miss one that comes with the text */}
+                <View accessibilityLiveRegion="polite">
+                    <ShortWordHint
+                        isVisible={typed.trim() !== '' && searchTextOf(typed) === null}
+                    />
+                </View>
+            </View>
             <View className="flex-row flex-wrap items-center gap-2">
                 <FilterMenu
                     purpose="Action"
@@ -54,7 +62,7 @@ export function AuditFilters(props: AuditFiltersProps) {
                     purpose="Type"
                     all="All types"
                     values={types}
-                    labelOf={typeLabel}
+                    labelOf={labelOfType}
                     selected={choices.type}
                     onSelect={type => onChoose({ ...choices, type })}
                     testID="audit-type"
@@ -71,7 +79,7 @@ export function AuditFilters(props: AuditFiltersProps) {
 function ShortWordHint({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null
     return (
-        <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
+        <Text className="pt-3 text-sm text-muted-foreground">
             The search starts with a word of 3 characters.
         </Text>
     )
@@ -117,19 +125,26 @@ function FilterMenu({
 const CALENDAR_WIDTH = 300
 
 interface DateFilterProps {
-    before: number | null
-    onChange: (before: number | null) => void
+    before: AuditCursor | null
+    onChange: (before: AuditCursor | null) => void
+}
+
+/** The last moment in the list, and its words. A list that starts at an entry shows the time too. */
+function limitOf(before: AuditCursor | null) {
+    if (before === null) return { last: Date.now(), label: 'All dates' }
+    const { created, id } = before
+    if (id !== '') return { last: created, label: `Until ${timeText(created)}` }
+    // The start of the next day
+    return { last: created - 1, label: `Until ${formatDate(created - 1)}` }
 }
 
 /** Shows the entries until the end of a day. It is the way to the entries that are too old for the list. */
 function DateFilter({ before, onChange }: DateFilterProps) {
     const [isOpen, setIsOpen] = useState(false)
     const color = useThemeColor('muted-foreground')
-    // The time itself is the start of the next day
-    const last = before === null ? null : before - 1
-    const label = last === null ? 'All dates' : `Until ${formatDate(last)}`
+    const { last, label } = limitOf(before)
     const pick = (date: Date) => {
-        onChange(startOfDay(addDays(date, 1)).getTime())
+        onChange({ created: startOfDay(addDays(date, 1)).getTime(), id: '' })
         setIsOpen(false)
     }
     const clear = () => {
@@ -155,7 +170,7 @@ function DateFilter({ before, onChange }: DateFilterProps) {
             title="Show the changes until"
             trigger={trigger}
         >
-            <MiniCalendar selectedDate={new Date(last ?? Date.now())} onDateSelect={pick} />
+            <MiniCalendar selectedDate={new Date(last)} onDateSelect={pick} />
             <ClearDate isVisible={before !== null} onPress={clear} />
         </Popover>
     )

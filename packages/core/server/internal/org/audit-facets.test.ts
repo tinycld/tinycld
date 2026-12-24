@@ -35,16 +35,34 @@ test('a manager gets each verb and each type of the log one time, in order', asy
     await remove(owner, 'core/labels', first.id)
     const expected = {
         verbs: ['created', 'deleted'],
-        resourceTypes: ['core/labels', 'user_groups'],
+        types: ['core/labels', 'user_groups'],
     }
     const facets = await facetsAs(owner)
+    const lists = { verbs: facets.verbs, types: facets.resourceTypes.map(({ type }) => type) }
     // The seed can have entries of its own
     for (const [key, values] of Object.entries(expected)) {
-        const found = facets[key as keyof typeof expected]
+        const found = lists[key as keyof typeof expected]
         expect(found).toEqual(expect.arrayContaining(values))
         expect(found).toEqual([...new Set(found)].sort())
     }
     expect(await facetsAs(admin)).toEqual(facets)
+})
+
+test('a type has the words of its registration, or null', async () => {
+    const owner = await clients.signIn('owner')
+    await insert(owner, 'core/org_pkg_access', {
+        id: newId(),
+        user: owner.id,
+        pkg: 'widgets',
+        access: 'none',
+    })
+    await insert(owner, 'user_groups', { id: newId(), name: 'Named', description: '' })
+    expect((await facetsAs(owner)).resourceTypes).toEqual(
+        expect.arrayContaining([
+            { type: 'core/org_pkg_access', name: 'Access to an app' },
+            { type: 'user_groups', name: null },
+        ])
+    )
 })
 
 test.each<Role>(['member', 'guest'])('a %s gets no list', async role => {
