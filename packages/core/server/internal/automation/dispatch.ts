@@ -12,7 +12,7 @@ import {
 } from '@tinycld/core/server/internal/automation/broken-trigger'
 import { conditionTime, OWNER_TIME } from '@tinycld/core/server/internal/automation/condition-time'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
-import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { isPassing, kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import {
     countFailedEvaluation,
     type Evaluated,
@@ -80,6 +80,8 @@ const REST_KEY = 'changes-of-next-job'
 const KEPT_KEY = 'one-job-for-each-change'
 /** With its answer, the functions of the package worked for a change of the first attempt. */
 const WORKS_KEY = 'the-package-works'
+/** Its answer is how many changes the first attempt asked the package for, when it worked for none. */
+const ASKED_KEY = 'changes-with-no-answer'
 /** Its answer has the owners of the event with a rule, or null when it is no event of the trigger. */
 const OWNERS_KEY = 'owners-are-known'
 /** Its answer is the key in `kv` where the last try writes at which rule it is. */
@@ -91,7 +93,7 @@ const TRIED_TTL = 30 * 24 * 60 * 60 * 1000
 /** Only in `evaluates` can the rule be what ended the try. After `done`, the rule has no run for the event. */
 interface Tried {
     ruleId: string
-    step: 'evaluates' | 'writes' | 'done'
+    step: 'evaluates' | 'reads' | 'writes' | 'done'
 }
 
 interface Part {
@@ -156,7 +158,11 @@ async function evaluatePart(
         const taken = rules.slice(0, room)
         for (const rule of taken) {
             await note?.({ ruleId: rule.id, step: 'evaluates' })
-            const run = await evaluate(rule, subject, db, server, sharedTime)
+            const run = await evaluate(rule, subject, db, server, sharedTime).catch(async error => {
+                // A read that a slow server ended is no fault of the rule
+                if (isPassing(error)) await note?.({ ruleId: rule.id, step: 'reads' })
+                throw error
+            })
             const tried: Tried = { ruleId: rule.id, step: run === null ? 'done' : 'writes' }
             // One more time: with the step before it, the rule would have the fault of a slow server
             await note?.(tried).catch(() => note(tried))
@@ -405,9 +411,13 @@ async function giveUp(
     await db.transaction(write, { key: GIVE_UP_KEY })
 }
 
-/** The last attempt when no try got an answer of the package. These events end. */
+/**
+ * The last attempt when no try got an answer of the package. The events that it was asked for end, and `others` get one
+ * more job.
+ */
 async function giveUpEvents(
     changes: readonly EventChange[],
+    others: readonly EventChange[],
     { trigger, groups, payload }: Dispatch,
     db: Db,
     server: EngineServer
@@ -431,6 +441,8 @@ async function giveUpEvents(
             await goOn(nextOf(change, {}, [], MAX_RUNS), payload, server)
         }
         await server.jobs.enqueue(BROKEN_TRIGGER_JOB, broken)
+        const second: DispatchPayload = { ...payload, isSecond: true }
+        if (others.length > 0) await enqueueChanges(others, second, server.jobs)
     }
     await db.transaction(write, { key: GIVE_UP_KEY })
 }
@@ -468,6 +480,7 @@ async function dispatchFirst(
     const { payload, end } = given
     let failure: { error: unknown } | undefined
     let works = false
+    let asked = 0
     for (const [index, change] of changes.slice(0, last).entries()) {
         // Each job starts one change at least, so the jobs come to an end
         if (index > 0 && Date.now() >= end) {
@@ -483,6 +496,7 @@ async function dispatchFirst(
             await db.transaction(handRest, { key: REST_KEY })
             break
         }
+        asked = index + 1
         try {
             await dispatchChange(change, index, given, db, server, () => {
                 works = true
@@ -493,7 +507,7 @@ async function dispatchFirst(
         }
     }
     if (failure === undefined) return
-    if (works && changes.length > 1) await storeAnswer(db, WORKS_KEY, true)
+    if (changes.length > 1) await storeAnswer(db, works ? WORKS_KEY : ASKED_KEY, asked)
     throw failure.error
 }
 
@@ -532,7 +546,8 @@ async function dispatchAgain(
     if (taken === undefined) return
     const works = open.length < changes.length || (await storedAnswer(db, WORKS_KEY)) !== null
     if (works) await keepOnly(taken)
-    if (!isAlone) taken = open[Math.floor((open.length * (attempt - 1)) / LAST_TRY)] ?? taken
+    const takenBy = (attempt: number) => open[Math.floor((open.length * (attempt - 1)) / LAST_TRY)]
+    if (!isAlone) taken = takenBy(attempt) ?? taken
     const index = taken
     const change = changes[index]
     if (change === undefined) return
@@ -542,8 +557,18 @@ async function dispatchAgain(
     }
     const owners = isAlone ? await storedAnswer<string[] | null>(db, OWNERS_KEY) : null
     if (owners !== null) return giveUp(change, owners.answer, given, db, server)
-    const ended = isAlone ? [change] : changes.filter((_, index) => open.includes(index))
-    await giveUpEvents(ended, given, db, server)
+    if (isAlone || payload.isSecond) {
+        const ended = isAlone ? [change] : changes
+        await giveUpEvents(ended, [], given, db, server)
+        return
+    }
+    // With no answer, the package ended the first attempt at its first change
+    const ofFirst = (await storedAnswer<number>(db, ASKED_KEY))?.answer ?? 1
+    const later = [2, 3, LAST_TRY].map(takenBy)
+    const isAsked = (index: number) => index < ofFirst || later.includes(index)
+    const ended = changes.filter((_, index) => isAsked(index))
+    const others = changes.filter((_, index) => !isAsked(index))
+    await giveUpEvents(ended, others, given, db, server)
 }
 
 async function dispatchAll(

@@ -15,8 +15,8 @@ import {
 } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
-// While the test says so, each run has 12 ms of work in a hook. So 100 runs take more than the 1 s of a transaction on
-// each machine. The work stops after that refusal: the time of a smaller part must not depend on the machine.
+// While the test says so, each run has 40 ms of work in a hook. So 30 runs take more than the 1 s of a transaction on each
+// machine. The work stops after that refusal: the time of a smaller part must not depend on the machine.
 const PROBE = `
 import { db, hooks, kv, reject, rpc } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'
@@ -28,7 +28,7 @@ hooks.before('core/rule_runs', 'create', async ({ record, db }) => {
     // The run with an error has no plan
     if (name === 'stuck' && record.run_plan) throw reject('stuck', 'This run cannot be written.')
     if (!(await kv.get('runs are slow'))) return
-    const end = Date.now() + 12
+    const end = Date.now() + 40
     while (Date.now() < end) {}
 })
 
@@ -134,7 +134,8 @@ const names = (count: number) =>
 
 test('an event whose runs do not fit in 1 s has each run and each action one time', async () => {
     const member = await clients.signIn('member')
-    const texts = names(100)
+    // More than the 25 of the second attempt. Each action is a job, so more rules only take more time
+    const texts = names(30)
     const ids = await addRules(member, texts)
     await member.connection.call('core.probeSlow', { isSlow: true })
     await addLabels(member, ['a label'])

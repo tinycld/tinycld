@@ -1,3 +1,8 @@
+const PASSING_CODES = new Set(['storage', 'hook_timeout', 'server_busy', 'transaction_closed'])
+
+/** Whether a limit of time ended the read or the write, so that it can pass later. */
+export const isPassing = (error: unknown) => PASSING_CODES.has(kindOfError(error).code ?? '')
+
 /**
  * What the log gets of an error of a package. Its text can have a value of a record, and a user can cause it as often
  * as they want.

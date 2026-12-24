@@ -375,8 +375,8 @@ One job starts the rules for an event. It has five attempts, in about 150 s.
   rules and their actions keep their order.
 - **A slow record does not stop the others.** After a failure, each record of the
   job gets a job of its own. This needs one record for which `accepts` and
-  `owners` work. If they fail for each record that the attempts ask for, the
-  records stay in one job.
+  `owners` work. If they fail for each record that the attempts ask for, these
+  records end. The other records of the job get one more job, one time only.
 - **The last attempt evaluates no rule.** It starts the rules that come next.
   The rule at which the attempts ended gets an error in its history:
   - "The server could not finish this rule in time." The evaluation of the rule

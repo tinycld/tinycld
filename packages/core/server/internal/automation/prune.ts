@@ -1,6 +1,7 @@
 // Deletes old runs and old deliveries, once each day.
 
 import type { Db } from 'ferrobase:server'
+import { isPassing } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
 
@@ -17,10 +18,9 @@ const DELIVERY_AGE = 7 * DAY
 const LOST_DELIVERY_AGE = 30 * DAY
 
 /**
- * The write did not happen because of a limit of time, and it can pass later. A busy server is often busy for more than
- * one try, so the next rounds have a growing wait and smaller parts. After them, the job of the next day is the last net.
+ * For a write that did not happen because of a limit of time. A busy server is often busy for more than one try, so the
+ * next rounds have a growing wait and smaller parts. After them, the job of the next day is the last net.
  */
-const PASSING_CODES = new Set(['storage', 'hook_timeout', 'server_busy', 'transaction_closed'])
 export const ROUND_WAITS = [1, 5, 15, 60].map(minutes => minutes * 60 * 1000)
 
 export interface PrunePayload {
@@ -157,8 +157,7 @@ export async function prune(
     let done = afterRule
     let hasLeft = hadLeft
     const noteError = (error: unknown) => {
-        const code = error instanceof Error && 'code' in error ? String(error.code) : ''
-        if (PASSING_CODES.has(code)) hasLeft = true
+        if (isPassing(error)) hasLeft = true
     }
     const goOn = () => {
         const next = {

@@ -543,9 +543,11 @@ test('a run that cannot start ends with an error at the last attempt', async () 
 
 const down = () => Promise.reject(new Error('down'))
 const TOO_LATE = 'The server was too slow to run this rule. The rule did not cause this.'
+const busy = () => Promise.reject(Object.assign(new Error('down'), { code: 'server_busy' }))
 
 test.each([
     ['the write of its run', 0, TOO_LATE, {}],
+    ['a read of a busy server', 0, TOO_LATE, { accepts: busy }],
     ['a function of the package', 0, 'The run could not start.', { accepts: down }],
 ])('a run that cannot start because of %s counts %i for the rule', async (_, count, error, parts) => {
     const { startRequested, db, server, update } = await prepare(parts, { id: 'c' })

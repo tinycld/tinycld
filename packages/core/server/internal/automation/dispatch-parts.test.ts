@@ -79,6 +79,8 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         /** No run can be written at all. */
         isFull: false,
         isReadable: true,
+        /** The server is too busy to read a user, which is a part of each evaluation. */
+        isBusy: false,
         card: { id: 'c', title: 'now' } as object | null,
         /** Called before each transaction. An error in it is a stop of the server. */
         beforeTransaction: (_key: string, _attempt: number) => {},
@@ -126,6 +128,8 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
     const notes = new Map<string, { value: unknown; end: number }>()
     const steps: string[][] = []
     const parted: number[] = []
+    /** The server has one writer: a transaction waits for the one before it. */
+    let writer: Promise<unknown> = Promise.resolve()
     /** What the open transaction undoes when it fails. */
     let undo: (() => void)[] = []
     const add = <T>(list: T[], item: T) => {
@@ -136,7 +140,10 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
     let created = 0
     const tx = {
         async get(collection: string, id: string) {
-            if (collection === 'users') return { id, role: 'admin' }
+            if (collection === 'users') {
+                if (world.isBusy) throw Object.assign(new Error('busy'), { code: 'server_busy' })
+                return { id, role: 'admin' }
+            }
             return rules.find(rule => rule.id === id) ?? null
         },
         find: async () => rules.filter(({ enabled }) => enabled),
@@ -188,7 +195,7 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         const answers = new Map<string, unknown>()
         const refusals = new Map<string, unknown>()
         for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-            const transaction = async (
+            const commit = async (
                 body: (given: typeof tx) => unknown,
                 { key }: { key: string }
             ) => {
@@ -210,6 +217,11 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
                 if (key.startsWith('runs-of') && created > 0) parted.push(created)
                 world.afterTransaction(key, attempt)
                 return answer
+            }
+            const transaction = (...given: Parameters<typeof commit>) => {
+                const turn = writer.then(() => commit(...given))
+                writer = turn.catch(() => {})
+                return turn
             }
             const ended = new Promise<never>((_, reject) => {
                 endAttempt = reject
@@ -235,9 +247,14 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         for (const payload of failed.splice(0)) {
             await attemptAll((attempt, db) => writeFailedEvent(payload, attempt, db, server))
         }
-        for (const payload of broken.splice(0)) {
-            await attemptAll((attempt, db) => writeBrokenTrigger(payload, attempt, db, server))
-        }
+        // At one time, as on a server with more than one place for jobs
+        await Promise.all(
+            broken
+                .splice(0)
+                .map(payload =>
+                    attemptAll((attempt, db) => writeBrokenTrigger(payload, attempt, db, server))
+                )
+        )
         return attempts
     }
     const addEvents = (records: readonly string[]) => {
@@ -426,6 +443,17 @@ test('a rule without a part in the event has no fault when the server stops afte
     expect(world.rules).toMatchObject([{ failed_runs: 0 }, { failed_runs: 0 }])
 })
 
+test('a read that a busy server ends is no fault of the rule', async () => {
+    const { world, runAll, runs } = await start([ofOrg('org-1')])
+    world.isBusy = true
+    world.beforeTransaction = key => {
+        if (key === 'give-up-the-event') world.isBusy = false
+    }
+    await runAll()
+    expect(runs).toMatchObject([{ rule: 'org-1', error: TOO_SLOW }])
+    expect(world.rules).toMatchObject([{ failed_runs: 0 }])
+})
+
 test('a write of the last try that fails one time gives no rule the fault', async () => {
     const { world, runAll, runs } = await start([ofOrg('org-1'), ofOrg('org-2')])
     world.isFull = true
@@ -588,18 +616,19 @@ describe('when a function of the package fails', () => {
 
     test.each([
         // The first attempt asks for each record, and each later one for one record
-        { how: 'an error', accepts: broken, calls: 20 * (50 + 3) },
+        { how: 'an error', accepts: broken, jobs: 20, calls: 20 * (50 + 3) },
         // The first attempt has time for 3 records
-        { how: 'a wait with no end', accepts: never, calls: 20 * (3 + 3) },
-        { how: 'an end of the attempt', accepts: hang, calls: 20 * 4 },
+        // A second job has the records that the first one did not ask for
+        { how: 'a wait with no end', accepts: never, jobs: 40, calls: 40 * (3 + 3) },
+        { how: 'an end of the attempt', accepts: hang, jobs: 40, calls: 40 * 4 },
     ])('for 1,000 records with $how, there are few jobs, calls and errors', async given => {
         skipWaits()
         const accepts = vi.fn(given.accepts)
         const org = [ofOrg('org-1'), ofOrg('org-2')]
         const parts = { accepts, owners: () => [] }
         const { runAll, runs, notify, addEvents } = await start(org, parts, namesOf(1_000))
-        // The job of the write, and one for 50 records
-        expect(await runAll()).toEqual([1, ...Array(20).fill(5)])
+        // The first one is the job of the write, which makes one for 50 records
+        expect(await runAll()).toEqual([1, ...Array(given.jobs).fill(5)])
         expect(accepts).toHaveBeenCalledTimes(given.calls)
         expect(runs.map(({ rule }) => rule)).toEqual(['org-1', 'org-2'])
         expect(notify.notifyAdministrators).toHaveBeenCalledTimes(1)
@@ -628,6 +657,20 @@ describe('when a function of the package fails', () => {
         const good = runs.filter(({ error }) => error === null)
         expect(good.map(({ record_id }) => record_id).sort()).toEqual(namesOf(50).slice(10).sort())
         expect(runs).toHaveLength(41)
+    })
+
+    test.each([
+        ['wait for ever', never, [0, 1, 2, 12, 25, 37]],
+        ['end the attempt', hang, [0, 12, 25, 37]],
+    ])('the good records run when all that the job asked for %s', async (_, fail, asked) => {
+        skipWaits()
+        const bad = new Set(asked.map(index => `c${index}`))
+        const accepts = ({ id }: { id: string }) => (bad.has(id) ? fail() : true)
+        const { runAll, runs } = await start([ofOrg('org-1')], { accepts }, namesOf(50))
+        await runAll()
+        const good = runs.filter(({ error }) => error === null)
+        const expected = namesOf(50).filter(id => !bad.has(id))
+        expect(good.map(({ record_id }) => record_id).sort()).toEqual(expected.sort())
     })
 
     test('a server that ends the first attempt early gives each record one run', async () => {
