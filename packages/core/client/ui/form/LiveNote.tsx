@@ -1,10 +1,12 @@
 import { useFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import type { FieldNotes } from '@tinycld/core/shared/internal/lib/forms/live-draft'
+import { useState } from 'react'
 import { type Control, type FieldValues, type Path, useWatch } from 'react-hook-form'
-import { Text } from 'react-native'
+import { Pressable, Text } from 'react-native'
 import { ALERT_LIVE_REGION, useIosAnnouncement } from './announced-text'
 import type { SelectOption } from './ButtonGroup'
-import { fieldNoteText } from './live-note-text'
+import { fieldNoteText, shortNote } from './live-note-text'
 
 interface LiveNoteTextProps {
     message?: string
@@ -17,18 +19,55 @@ interface LiveNoteTextProps {
 
 /** What another person did to a value that the user changed too. It is no error: a save is possible. */
 export function LiveNoteText({ message, id, testID, className = 'mt-1' }: LiveNoteTextProps) {
-    useIosAnnouncement(message)
-    if (!message) return null
+    // The text that the user asked for in full: another one starts short again
+    const [opened, setOpened] = useState<string>()
+    const isAll = message !== undefined && opened === message
+    const short = message && shortNote(message)
+    const shown = isAll ? message : short
+    useIosAnnouncement(shown)
+    if (!shown) return null
     return (
-        <Text
-            nativeID={id}
-            className={`text-xs text-warning-soft-foreground ${className}`}
-            accessibilityRole="alert"
-            accessibilityLiveRegion={ALERT_LIVE_REGION}
+        <>
+            <Text
+                nativeID={id}
+                className={`text-xs text-warning-soft-foreground ${className}`}
+                accessibilityRole="alert"
+                accessibilityLiveRegion={ALERT_LIVE_REGION}
+                testID={testID}
+            >
+                {shown}
+            </Text>
+            <ShowAllButton
+                isVisible={short !== message}
+                isAll={isAll}
+                onPress={() => setOpened(isAll ? undefined : message)}
+                testID={`${testID}-all`}
+            />
+        </>
+    )
+}
+
+interface ShowAllButtonProps {
+    isVisible: boolean
+    isAll: boolean
+    onPress: () => void
+    testID: string
+}
+
+/** Not in the alert: a screen reader would read its name with each note. */
+function ShowAllButton({ isVisible, isAll, onPress, testID }: ShowAllButtonProps) {
+    const target = useFingerTarget()
+    if (!isVisible) return null
+    return (
+        <Pressable
+            accessibilityRole="button"
+            aria-expanded={isAll}
+            onPress={onPress}
+            className={`self-start ${target}`}
             testID={testID}
         >
-            {message}
-        </Text>
+            <Text className="text-xs text-link">{isAll ? 'Show less' : 'Show all'}</Text>
+        </Pressable>
     )
 }
 

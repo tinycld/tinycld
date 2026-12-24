@@ -54,6 +54,15 @@ test('a typed text stays when another admin saves, and a note has the text of th
     await expect(days(page)).toHaveValue('30')
     await expect(page.getByTestId('web-form-retention-note')).toHaveCount(0)
 
+    // A long text is cut, and a press shows all of it
+    const long = `${'Thank you for your order. '.repeat(8)}Bring this number.`
+    await message(other).fill(long)
+    await savePublication(other)
+    await expect(note).toContainText('Thank you')
+    await expect(note).not.toContainText('Bring this number.')
+    await page.getByRole('button', { name: 'Show all', exact: true }).click()
+    await expect(note).toHaveText(`Another person changed this to ${long}`)
+
     await savePublication(page)
     await expect(note).toHaveCount(0)
     await expect(message(other)).toHaveValue('My own words')

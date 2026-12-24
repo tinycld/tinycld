@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { setFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { createElement } from 'react'
 import { createFormControl } from 'react-hook-form'
@@ -59,6 +59,27 @@ it.each(CASES)('the input of %s shows one note, and is tied to it', (field, thei
     note(field, VALUES[field])
     expect(screen.queryByRole('alert')).toBeNull()
     expect(document.querySelector('[aria-describedby]')).toBeNull()
+})
+
+const TEXTS = ['title', 'about'] as const
+
+it.each(TEXTS)('the note of %s shows all of a long text on a press', field => {
+    const { note } = open(SettingsInputs)
+    const long = 'Thank you.\n'.repeat(20)
+    note(field, long)
+    const alert = () => screen.getByRole('alert')
+    expect(alert().textContent).toHaveLength('Another person changed this to '.length + 61)
+    const all = screen.getByRole('button', { name: 'Show all' })
+    expect(all.getAttribute('aria-expanded')).toBe('false')
+    // The alert is read aloud at once, and the button is no part of that
+    expect(alert().contains(all)).toBe(false)
+    fireEvent.click(all)
+    expect(alert().textContent).toBe(`Another person changed this to ${long}`)
+    expect(document.querySelectorAll(`[aria-describedby="${alert().id}"]`)).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
+    expect(alert().textContent).toHaveLength('Another person changed this to '.length + 61)
+    note(field, 'Short')
+    expect(screen.queryByRole('button', { name: /^Show (all|less)$/ })).toBeNull()
 })
 
 it('a control that is not of the kit shows its note with the part', () => {
