@@ -31,8 +31,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
 
 - **The layer host.** A view at the app root for a Dialog; a Sheet has its own
   above the tab bar of a phone. On native, a Popover and a Menu use an RN
-  `Modal` in place of a host (full-screen, status bar translucent, so
-  `measureInWindow` and the layer share a coordinate space). Layers stack in
+  `Modal` (full-screen, status bar translucent, so `measureInWindow` and the
+  layer share a coordinate space). On iOS it is in no host. On Android it is in the
+  root host, only so that it goes after its blur. Layers stack in
   mount order, so a menu inside a dialog inside a dialog needs no z-index.
   A sheet that opens while a layer above the tab bar is open (a centered Dialog,
   a Drawer, on web also a Popover) goes to the root host, so the last surface to
@@ -56,8 +57,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   phone turns below an open sheet is out of reach too, also on web. A panel that
   a package draws over its page by hand does not hide the page: use a surface of
   the kit.
-- **Contexts on native.** A Dialog, a Sheet and a phone Popover render in a host
-  at the app root, so the declaring screen's React contexts do not reach them
+- **Contexts on native.** A Dialog, a Sheet and a phone Popover, and on Android
+  each Popover and Menu, render in a host at the app root, so the declaring screen's React contexts do not reach them
   there. A package whose layer content reads its own context registers it once
   with `carryIntoOverlays(MyContext)` from `@tinycld/core/client/ui/overlay/carried-contexts`;
   the portal reads the value where the layer is declared and provides it again
@@ -176,10 +177,17 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
 - **A removed layer on Android.** React Native sends a blur at the end of the JS
   task, and the removal of a view in the same task can come before it, also from a
   microtask or an effect. So the content of each layer that goes away stays until a
-  later task (`afterBlur`). This does not help a field that the content itself
-  removes: a Sheet that closes (also a Dialog on a phone) must render the same
-  content in that commit, and not `null` because its record is gone. A form that
-  opens another surface at its save must close (`isOpen`) and not get a new `key`.
+  later task (`afterBlur`). A Sheet that closes (also a Dialog on a phone) shows the
+  children of its last open render until then, so an owner can give `null` when its
+  record is gone. A component in the content that takes its field away by its own
+  state or store has no such help. A form that opens another surface at its save
+  must close (`isOpen`) and not get a new `key`. At a change of the user or the
+  server, the content goes at once (`overlay/kept-content.ts`). Known limits: the
+  main thread can stop for a full JS task between the two queues of React Native
+  (`dispatchMountItems`), and the removal then goes first. A field with `autoFocus`
+  that closes before its focus event comes gets no blur. The sidebar of a phone goes
+  at once when its package goes away, or when a turn makes the screen wide, while it
+  is open.
 - **A small room.** On a phone on its side, the keyboard can leave about 120 of the
   height. The title row and the footer of a Dialog and a Sheet then get small, and
   below 160 the title row goes away. The backdrop is then the "Close" of a screen
