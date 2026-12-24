@@ -82,7 +82,12 @@ function RecoveryCodesScreen() {
     return (
         <PreAuthCard title="Two-step verification is on">
             <FormMessage testID="sign-in-again" tone="info" text={notice} />
-            <RecoveryCodesPanel codes={codes} doneLabel={doneLabel} onDone={endEnrolment} />
+            <RecoveryCodesPanel
+                codes={codes}
+                doneLabel={doneLabel}
+                onDone={endEnrolment}
+                takesFocus={false}
+            />
         </PreAuthCard>
     )
 }

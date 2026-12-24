@@ -39,6 +39,8 @@ async function giveProof(page: Page, { password }: NewMember, secret: string) {
 
 async function shownCodes(page: Page): Promise<string[]> {
     await expect(page.getByTestId('recovery-codes')).toBeVisible()
+    // The form or the dialog before them is gone
+    await expect(page.getByRole('heading', { name: 'Save your recovery codes' })).toBeFocused()
     const codes = (await page.getByTestId('recovery-codes').innerText()).match(RECOVERY_CODE) ?? []
     expect(codes).toHaveLength(10)
     return codes

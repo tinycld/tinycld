@@ -330,7 +330,7 @@ A list with its detail beside it keeps one `PageHeading` while the detail change
 - On web, a field with `autoFocus` that mounts with the content keeps the focus. On native this is not proved: see `docs/v1/native-trial.md`.
 - Below an open layer, the heading waits for the end of the layer. In the open layer, such as a form in a `Dialog`, it takes the focus at once. The first focus in a layer that opens is the one of the layer, so give the first content there `takesFocusOnMount={false}`.
 - The heading gets the focus and the screen reader says it, so add no live region for it.
-- On native only the cursor of the screen reader moves. Scroll the page yourself. In a `Drawer` on native the heading also waits for the end of the drawer, so do not use it there.
+- On native only the cursor of the screen reader moves. Scroll the page yourself. In a `Drawer` on native the heading also waits for the end of the drawer, so do not use it there. In a dialog with a question above it, the heading asks for the cursor at once and does not wait, so it can miss it.
 
 ```tsx
 import { PageStack } from '@tinycld/core/client/components/PageStack'
