@@ -75,13 +75,28 @@ test('a build of one clone does not replace the build of its sibling', t => {
     assert.ok(existsSync(resolve(second, outDirsOf(second).build, 'of')))
 })
 
-test('no other module of the scripts or of the e2e harness writes such a path itself', () => {
+// The unit tests are out: they use `../build` of a temporary copy of the app
+test('no other module of the scripts, the specs, the fixtures or core writes such a path itself', () => {
     const app = join(import.meta.dirname, '..')
-    const files = globSync(['scripts/*.mjs', 'tests/e2e/**/*.ts', 'playwright.config.ts'], {
-        cwd: app,
-    }).filter(file => !file.endsWith('.test.mjs') && file !== 'scripts/out-dirs.mjs')
+    const files = globSync(
+        [
+            'scripts/*.mjs',
+            'tests/**/*.{ts,tsx,mjs}',
+            'packages/core/**/*.{ts,tsx,mjs}',
+            'playwright.config.ts',
+        ],
+        { cwd: app, exclude: ['**/node_modules'] }
+    ).filter(file => !/\.test\.\w+$/.test(file) && file !== 'scripts/out-dirs.mjs')
     const literal = /\.\.\/(build|data|native-logs)\b|['"`]build-(alone|maps)/
     const found = files.filter(file => literal.test(readFileSync(join(app, file), 'utf8')))
-    assert.ok(files.includes('scripts/e2e.mjs'))
+    for (const file of [
+        'scripts/e2e.mjs',
+        'scripts/package-terms.mjs',
+        'tests/e2e/automation-package.spec.ts',
+        'tests/fixtures/packages/automationstub/server/index.ts',
+        'packages/core/server/internal/scratch-app.ts',
+    ]) {
+        assert.ok(files.includes(file), file)
+    }
     assert.deepEqual(found, [])
 })

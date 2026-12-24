@@ -162,6 +162,37 @@ test('the focus goes to the page again when the web view gets its place late', (
     expect(posted().at(-1)).toEqual({ namespace: 'app', type: 'focus', payload: 'keep' })
 })
 
+test('a second focus of an open edit is no new edit for the keyboard, and the next record is one', () => {
+    const { hook, start, show, says } = mount()
+    start()
+    show()
+    vi.advanceTimersByTime(1000)
+    const focus = () => act(() => hook.result.current.editor.focus())
+    focus()
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    focus()
+    hook.rerender({ generation: 2 })
+    focus()
+    expect(view.requestFocus.mock.calls).toEqual([[true], [false], [true]])
+})
+
+test('a page that keeps its focus for the next record did not have the first focus of that edit yet', () => {
+    const { hook, start, show, says } = mount()
+    start()
+    show()
+    vi.advanceTimersByTime(1000)
+    const focus = () => act(() => hook.result.current.editor.focus())
+    focus()
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    hook.rerender({ generation: 2 })
+    // The page takes its focus again by itself, before the edit asks for it
+    says({ type: 'stateUpdate', payload: { generation: 2, isFocused: true } })
+    focus()
+    // The page has nothing new to say, and the user can be typing
+    focus()
+    expect(view.requestFocus.mock.calls).toEqual([[true], [true], [false]])
+})
+
 test('a value from a dialog gives the focus back to the text', () => {
     const { hook, start, show } = mount()
     start()

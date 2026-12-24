@@ -366,7 +366,8 @@ export default function WidgetsLayout() {
 - **A list of packages in core leaves the closed ones out** with `useOpenPackages(entries, nameOf)` of `client/internal/lib/closed-packages`: for example the sources of a search, or the commands of a palette. For a client slot it depends on the slot:
   - **A slot that is drawn** leaves the closed packages out. `SlotEntries` and `SidebarSlot` do it. An owner that places its entries itself, such as tabs, calls `useOpenPackages(entries, nameOf)` with `const nameOf = (entry: SlotEntry<…>) => entry.package` outside the component. That hook is internal to core: the first feature that needs it asks for a public path.
   - **A slot that core reads as data**, such as `core.issueAddress`, keeps all packages. A package whose terms wait must still give its terms.
-- `useOpenApps()` is the same for the apps of the rail, in the order of the user. Do not read `hidden_apps` in another place. Until the hidden apps are known, the list has only the entries of core, for 2 seconds at most: `useAreAppsKnown()` is false in that time, so do not show an "empty" text then. A list that must show each installed package (Settings → Apps, About) uses `usePackages`.
+- **A package with terms is closed for each user until the owner accepts them:** see "The terms of a package" in "Registry registration". It is not in the lists. At its address the owner gets the terms in the place of the page, and each other user reads "Waiting for the owner to accept the terms of" with the name of the app. While the app does not know the state, the package stays closed with no limit of time, and "Try again" reads it again. The lists do not wait for it longer than for the hidden apps. When the app loses the state after it knew an acceptance, the page stays open with its text that is not saved.
+- `useOpenApps()` is the same for the apps of the rail, in the order of the user. Do not read `hidden_apps` or `terms_decisions` in another place. Until the hidden apps are known, the list has only the entries of core, for 2 seconds at most: `useAreAppsKnown()` is false in that time, so do not show an "empty" text then. A list that must show each installed package (Settings → Apps, About) uses `usePackages`.
 - The provider, the event source and the setup step of the old manifest become entries of a client slot. The lane that owns the part of core declares the slot: see "Client slot".
 - A package with a `nav` entry must have `routes/index.tsx`.
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
@@ -432,7 +433,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.setupSteps` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -492,8 +493,8 @@ import { SlotEntries } from '@tinycld/core/client/components/SlotEntries'
 ```ts
 import { slot } from 'ferrobase:packages'
 
-const steps = slot('core.setupSteps') // [] when no package gives one
-const step = (await steps[0]?.load())?.default // SetupStep | undefined
+const addresses = slot('core.issueAddress') // [] when no package gives one
+const address = (await addresses[0]?.load())?.default // IssueAddress | undefined
 ```
 
 - A slot name is camelCase, and a package can declare 64.
@@ -508,7 +509,7 @@ const step = (await steps[0]?.load())?.default // SetupStep | undefined
 | `target` | Nothing. The name of a slot has its owner, and one place draws each slot | None |
 | `label` of an entry in a drawer | Nothing: the old slot did not draw it. The part draws its own heading | 1a |
 | `SlotContribution` and `label` for tabs: `setup-domain-options` of `mail` | A slot of `mail` whose default export is an object, `{ label, Panel }`. The step loads the entries, leaves out and reports each one that fails, and puts `SlotEntryBoundary` of `SlotEntries.tsx` around each `Panel` | 1g, and `mail` for its step |
-| The terms gate: no entry of a package whose terms are not accepted | Not here yet | 1g decides where it goes, with the terms of a package |
+| The terms gate: no entry of a package whose terms are not accepted | Nothing: `SlotEntries` and `SidebarSlot` leave the closed packages out | 1g |
 
 **Generated files.** `ferrobase types` writes `packages/<name>/ferrobase-slots.ts`, and `tsc` then compares the type of each entry with the type of the slot. The file of core is committed. The file of a feature depends on the peers that are present, so put `ferrobase-slots.ts` in the `.gitignore` of its repo, as the other generated type files. Git also ignores the file in the root of the app. `pnpm run check` fails when a file that git keeps is not current.
 
@@ -519,6 +520,59 @@ const step = (await steps[0]?.load())?.default // SetupStep | undefined
 | `slot_entry_missing` | The path of the entry has no file |
 | `slot_type_missing` | The path of the type has no file |
 | `does not satisfy the expected type` of `tsc`, in `ferrobase-slots.ts` | The default export has the wrong type |
+
+## Setup step
+
+The owner of a new server goes through the setup steps. A package adds a step of its own with the slot `core.setupSteps`. The screens of the setup are not built yet (Task 18 of lane 1g): until then, core loads no step.
+
+The entry is a small module that says what the step is. The step is a module of its own:
+
+```ts
+// manifest.ts
+peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
+client: { slots: { 'core.setupSteps': 'setup/address' } },
+```
+
+```ts
+// setup/address.ts
+import type { SetupStep } from '@tinycld/core/client/lib/setup/types'
+
+export default {
+    id: 'address',
+    label: 'Address',
+    order: 'a0V',
+    load: () => import('./AddressStep'),
+} satisfies SetupStep
+```
+
+```tsx
+// setup/AddressStep.tsx
+import type { SetupStepProps } from '@tinycld/core/client/lib/setup/types'
+
+export function useIsStepDone(): boolean | undefined {
+    const { data, isReady } = useAddresses()
+    return isReady ? data.length > 0 : undefined
+}
+
+export default function AddressStep({ next }: SetupStepProps) {
+    return <AddressForm onSaved={next} />
+}
+```
+
+| Old | New |
+|---|---|
+| `setupSteps: [{ id, label, module, order }]` of the manifest | One entry of the slot for each step. For two or more, give a list: `'core.setupSteps': ['setup/domain', 'setup/address']` |
+| `id`, `label` and `order` in the manifest | The same names, in the default export of the entry |
+| `module` | `load: () => import('./AddressStep')` |
+| `SetupStepProps` of `@tinycld/core/lib/setup/types` | `@tinycld/core/client/lib/setup/types`. `rewrite-core-imports.mjs` changes it |
+| `WizardSummary` of `@tinycld/core/lib/setup/wizard-logic` | `@tinycld/core/client/lib/setup/types`. Change it by hand |
+| `useIsStepDone`, `useIsStepVisible` and the default export of the step | The same |
+
+- **`id`** has lower-case letters, digits and `-`. Core puts the name of the package before it: `widgets:address`.
+- **`order`** is a key of `fractional-indexing`. The steps of core have `a0` (`core:workspace`), `a1` (`core:apps`), `a2` (`core:email`) and `a3` (`core:team`), so `a0V` is between the first two. A step with no key comes last. The `order` of the manifest entry has no effect here.
+- **Undefined means "not known yet"** in both hooks. The setup then waits, so give an answer also when a read fails.
+- **A wrong step is left out,** with one line in the log (`core.setup`): a wrong value, two steps with one id, no component, or an error in the module. A file that does not come within 10 seconds, with all tries, is left out too. The setup goes on with the other steps, also with those of the same package.
+- **A closed package gives no step:** one that the owner hides, or whose terms are not accepted. Its files do not load, so the setup does not wait for them, and an error in them has no effect. When the package opens, its step comes, and the open step stays.
 
 ## Help topic
 
@@ -1484,6 +1538,8 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 
 - Start the server in `startWithJobs(() => startServer(…))`, and wait with `await settleJobs(server)` (`packages/core/server/internal/test-server.ts`). Use `idle` only to see the state between two tries, and say so in a comment.
 - Look only at the rows of your own records, never at a count of all rows of a collection.
+- **Each step of the clock past a minute also runs `automation-schedules`,** the schedule of core for the rules of automation. Each run loads the server code again, which is about 47 ms of CPU. In `deliver.test.ts` this was 111 of 876 loads. A test with many steps makes fewer steps, or removes that schedule from its copy of the app, as `removeSchedules` in `packages/core/server/internal/notify/deliver.test.ts` does.
+- A test that is near its time limit does too much on the server. Count its runs of jobs and hooks, and prove a pure rule in a unit test. Do not raise the limit.
 
 ## Registry registration
 
@@ -1620,7 +1676,7 @@ provideAutomation('widgets', definitions, {
     - A second call of the package, and a call after the load.
 - **`schema` is plain data,** because server code cannot import the value of a schema (`server_imports_schema`). Give the fields of each collection that the definitions name, and those of the target of each relation that a rule reads or sets. Mark a field that has a `read` rule with `hasReadRule: true`: core cannot know it. A test must compare the data with `schema.ts`. Core generates its file with such a test: `packages/core/server/internal/automation/core-shape.test.ts`. When `ferrobase-fields.ts` has the kinds, the values and the targets, the file and `schema` go away. This is G84.
 - **The type of a field in `schema` is its type in Ferrobase.** An `enumOf` is a `select`, and a `text` is `text`. You can describe a text field with fixed values as a `select` with `options`, when each value of the field is in the list. Then the builder shows the list. Take the values from the one place that has them, and let the test compare the lists. The example is `role` of `users`: Ferrobase has it as a text, and core gives the values of `auth.roles` in the root `package.json`. The list is of the build: it does not follow a server that sets other roles with `FERROBASE_AUTH_ROLES`. The catalog takes the options of `users.role` from one function, `userRoles` in `catalog.ts`. When `auth.roles()` of `ferrobase:server` is in the pin, it replaces the body of that function, and the list follows the server.
-- **The fields that a rule sees.** A trigger with no `fields` shows each field, but not a json field, a file field or a field with a `read` rule. A trigger can name a field with a `read` rule. Then a rule of the organization sees it, whatever the read rule says. A personal rule sees it only when its owner may read it, and never for a deleted record. An update that changes only fields that this owner cannot see starts no run of the rule. So name one only when a rule needs it. To name a json or file field is an error. The same limit is not there for the values of the `fields` function: it gets `ownerId`, and must give only what this user may see.
+- **The fields that a rule sees.** A trigger with no `fields` shows each field, but not a json field, a file field or a field with a `read` rule. A trigger can name a field with a `read` rule. Then a rule of the organization sees it, whatever the read rule says. A personal rule sees it only when its owner may read it now and the value is still that of the event, and never for a deleted record. An update that changes only fields that this owner cannot see starts no run of the rule. An update of only a private field that the owner may read now still starts the rule, also when the value changed again: the run then tells that the field changed, never the value. So name one only when a rule needs it. To name a json or file field is an error. The same limit is not there for the values of the `fields` function: it gets `ownerId`, and must give only what this user may see.
 - **A date after now.** The condition `within_last_days` does not match it. The Go code did. So a mail from a sender whose clock is fast does not match on its sent date. If this matters for your trigger, give the time of the receipt as the field.
 - **The fields that `owners` reads.** Its record has only the id, the fields that the trigger shows, and the owner field (`ownerField`, else `user`, `owner` or `author`). When it reads another field, name the field in `ownerFields` beside it. The event then holds the value, and no rule sees it. The values are those of the event: with a value of now, a new owner would get an event from before.
 - **A trigger on `users` can lose an event** when the server stops at that moment. The sign-in system makes a user with no `beforeCommit` hook, so core binds an `after` hook there. When this hook runs again for the same commit, it starts no rule again: a key in `kv` has the trigger, the id and the `seq` of the commit. For each other collection it binds one `beforeCommit` hook, also when two packages have a trigger on it. The hook puts the values of the record in a job, so a rule sees the values at the event.
@@ -1819,6 +1875,53 @@ The screens of a package with rules of its own:
 - **Give `canEdit` for `scope="org"` only to an owner or an admin.** The server refuses each other user.
 - **Mount `RulesPanel` in a screen that scrolls.** The list does not scroll by itself.
 - **A row of a `SortableList` has no hook for data.** Its copy during a drag is above the providers, so `usePackage`, a live query or a mutation hook in the row ends the app at the first drag. Call the hooks in the list, and give the row props.
+
+**The terms of a package.** The owner must accept them before the app shows the package. One module of the package, `packages/widgets/terms.ts`, gives them to the client and to the server, so the two always have the same version:
+
+```ts
+import type { PackageTerms } from '@tinycld/core/shared/lib/terms'
+
+export default {
+    // A new value asks the owner again
+    version: '2026-11-01',
+    // Markdown
+    body: 'You agree to feed the widgets once a day.',
+} satisfies PackageTerms
+```
+
+```ts
+// manifest.ts
+server: 'server/index.ts',
+client: { slots: { 'core.terms': 'terms' } },
+```
+
+```ts
+// server/index.ts
+import { provideTerms } from '@tinycld/core/server/terms/registry'
+import terms from '@tinycld/widgets/terms'
+
+provideTerms('widgets', terms)
+```
+
+| Old | New |
+|---|---|
+| `terms: { version, file }` of the manifest | The module `terms.ts`, with the text in it. The version has the same rule: 1 to 50 letters, digits, `.`, `_` or `-` |
+| `pkg_terms`, `terms_version` and `terms_accepted_version` of the registry | Nothing. The newest acceptance in `core/terms_decisions` is compared with the version of the build |
+| `useTermsBlocked`, `useTermsOpen` | `usePackageGate`, `useOpenPackages` of `client/internal/lib/closed-packages`, only in core |
+
+- **Do both.** With only the slot, the package is closed and the server refuses each decision (`unknown_package`). With only `provideTerms`, the package is open and nobody is asked. `pnpm run check` fails for a package with one half (`scripts/package-terms.mjs`). It reads the source: write `'core.terms'` in `manifest.ts` itself, and the call at the top of a file that the server entry imports. It does not see a call that never runs.
+- **Give one entry to the slot.** With two, the app cannot know which text the owner must read. The package stays closed, with one line in the log.
+- **Import `terms.ts` in the server entry by the npm name of the package,** and not as `../terms`. A file that server code imports by a relative path is server code for the build, and the web build then stops with `server_code_imported`. `scripts/package-terms.mjs` finds this import in a file with the call.
+- **Import no client code and no Markdown file in `terms.ts`:** the server entry imports it too.
+- **The version is compared for equality only.** A version that comes back after the owner accepted another one asks again.
+- **Terms that are not valid** stop the load of the server code. In the client they keep the package closed, with one line in the log (`core.terms`).
+- **A decision:** the owner makes it, and nobody changes or deletes it. A hook of core gives `decided_at` and refuses with a reason: `unknown_package`, `not_current` (the client and the server have different versions, so the user must load the app again) or `already_accepted`.
+- **The seed of the package** can write a decision with `ctx.put('core/terms_decisions', { id, package, terms_version, decision, user })`. The hook checks it too. Give no `decided_at`.
+- **The owner decides in Settings → App terms,** or at the address of the package. The start page opens that list one time for each load of the app while a package has no decision. A package has no code for it.
+- **An app that is open stays open.** When this app knew an acceptance one time, a new version of the terms, or a loss of the decisions, does not close the package: the user keeps the page and the text that is not saved. Settings → App terms still shows the terms as accepted. Only a native app with an old build gets to this state, because a web page loads again with a new build.
+- **It closes** when the app loads again with terms that nobody accepted, or with decisions that it cannot read. The same is true after a change of the user or the server, and after the app opens its connection again for the same user. It closes at once when the owner hides the package. When a native app with an old build starts again after the acceptance of a newer version, it shows its old terms, and `Agree` gives `not_current` until the app gets its update.
+- **A link in the terms opens outside the app,** also one to a page of this server. A `help://` link does nothing.
+- **The server does not enforce the terms.** Only the client closes the app (owner decision, 2026-11-23: `docs/plans/2026-11-23-package-terms-part1.md`, line 5, on `main`). The server refuses no record, file, route, search or report because of terms, and the rules, jobs and webhooks of the package run. So the terms are no access control. Core hides in the client what belongs to a closed package, with `usePackageGate` or `useOpenPackages`: a report, for example. One question to the owner is in "Open items".
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
@@ -2469,7 +2572,7 @@ test('two users', async ({ page, newMember, browser }) => {
 })
 ```
 
-**Move in the app.** `navigateToPackage(page, name)`, `clickSidebarItem(page, label)`, `openSettings(page)`, `openSettingsItem(page, label)` and `openUserMenu(page)`. They work at both widths, but on a phone the sidebar is a closed drawer: open it before `clickSidebarItem`. `navigateToPackage`, `packageScreen` and `clickSidebarItem` ran only with a temporary package, because core has no page of a package.
+**Move in the app.** `navigateToPackage(page, name)`, `clickSidebarItem(page, label)`, `openSettings(page)`, `openSettingsItem(page, label, package)` and `openUserMenu(page)`. `openSettingsItem` with no `package` opens a screen of core. For a screen of a package, give the name of the package, because two screens can have the same label. They work at both widths, but on a phone the sidebar is a closed drawer: open it before `clickSidebarItem`. The specs of core use `navigateToPackage`, `packageScreen` and `openSettingsItem` with the fixture packages. `clickSidebarItem` ran only with a temporary package, because no fixture has a sidebar.
 
 **A phone.** Run a flow at 390 × 844 when the phone draws other components (tabs, drawers, cards, sheets) or uses other logic. A phone run of the same code is a duplicate.
 
@@ -3557,7 +3660,8 @@ onCommit={text => {
 
 - **A screen with an editor** has `EditorScrollView` in place of `ScrollView`, also when the screen has other fields. Without it, the keyboard covers the line in which the user types.
 - **What ends an edit:** a save or a cancel button of the screen, a press on another surface, or a change to another page. A phone has no Escape key, so each surface shows its own buttons to save and to cancel. A press outside and the back button of Android only close the keyboard, or do nothing.
-- **Keys during a move** to another surface are lost for about 200 ms (G22 in `FERROBASE-GAPS.md`).
+- **Keep the surface of an open edit in one parent, and change only its styles**, for example for a wide window. In another parent, the web view moves.
+- **Keys during a move** to another surface are lost, and on Android they can go into another text input (G22 in `FERROBASE-GAPS.md`). Until G22 closes or core has a correction, the window of a native editor has no other text input, also not in the shell of the app. With a hardware keyboard this is not sufficient, because a button can get the focus too. See "Open items".
 - **A page of a feature**, for an editor with a schema of its own: `buildEditorPage` of `scripts/build-editor-page.mjs` builds it, and `useWebViewEditor` shows it. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token. The page must stop each press on a link itself (`preventDefault` in a `click` listener for `a[href]`): on Android, a web view that gets no answer from the app in 250 ms loads the address, and the text is gone.
 
 **An image node of a feature.** The image of core is a block: an image in a line of Markdown moves to its own line. A feature that needs an image in the line, or more fields on it, builds an editor of its own with the extension list of core and its own node. The web editor and the native page use the same list, so a text is the same on both. `LazyEditor` and `useRichEditor` do not take a node: the native page of core is built before the app runs, and it does not have the node.
@@ -3620,9 +3724,13 @@ Work that is decided but not done. The PR that closes an item removes it here.
 
 | Item | When, and by whom |
 |---|---|
+| **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it can put them in another text input (G22 in `FERROBASE-GAPS.md`). With a hardware keyboard, a button can get the focus too, and Space or Enter then presses it: this is from the source of Android, and nobody saw it. The block ends when G22 is merged, or when core has a correction with a trial on a device (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | **BLOCKS: a document that the server makes, on Android.** No document shows on Android until both are true. (a) On Android, the document is in a sandboxed `srcdoc` frame inside the web view. Today it is the page of the web view itself, and `react-native-webview` permits a load there when the JavaScript of the app does not answer in 250 ms. Two protections in the script stop a pressed link before that, but no native code blocks each load. (b) The checks in the row "`HtmlSurface` on an Android device" pass on a device. **Until then:** one switch holds each document back, `isDocumentHeldBack` in `packages/core/client/internal/file-viewer/document-hold.ts`. It has two readers. When a package gives a viewer for a type that has `renderedHtml`, `previews-store.ts` gives the file the viewer of core for that type, or a card with the reason and the download. `HtmlSurface.native.tsx` draws one sentence in place of the document, also in a share editor and in a page of a package. A package needs no check of the platform, and a print still gets the document and its CSS. Web and iOS do not wait for this row. **What removes the switch:** when (a) and (b) are true, the PR that closes this row deletes `document-hold.ts`, `previews/held-back-previews.tsx`, and the lines that read them | Lane 1f, before the first package shows a document on Android |
 | **For the sign-off of the owner.** The app on Android shows no document that the server makes. The user sees one of these: a card with the reason and the download, for a type that core does not show; the viewer of core for the type, such as the raw text of a `text/csv` file; only the sentence with the reason, in a page or a share editor of a package. iOS and web show the document. So one platform has a feature less. This ends when the frame is built **and** the checks on a device pass (the row **BLOCKS** above) | Open: the owner decides |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
+| Move the focus at a change of page. After a press on a settings row, or after `Agree` in the terms of an app, the focus is on `body`, so a user of the keyboard or of a screen reader starts at the top of the page again | The lane of the shell |
+| Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
+| Two admins can lose a change in Settings: the name of the organization, the brand color and the storage limit. The field keeps a typed text when the server gets a new value, and nothing tells the user. (1) A types and does not save, and B saves: `Save` of A writes over the value of B. (2) A types a text, B saves the same text, and C then saves another one: the field of A still shows the old text, and `Save` of A writes it over the value of C. A field that A did not change, or that A saved, follows the server | Lane 1g, after the shared pattern of lane 1b |
 | The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
@@ -3643,7 +3751,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | After a turn of a phone with the keyboard open, the focused field can be cut or out of view until the user types or scrolls. Seen on iOS in the body of a sheet. To see it: open Settings → Rules → New rule in portrait, put the focus in a low field, such as the title of a notification, and turn the phone. `Sheet.Body` and `Dialog.Body` do nothing when their height changes. They need one shared part: when the height of the scroll view changes, measure the focused input against the content, and scroll only when a part of the input is out of view. The part must do nothing for an input of another layer, and it must not work against the scroll of iOS at the focus. `KeyboardScrollView` was not tested for this | The next native run, because only a device proves the measurement |
 | **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Only a text of the text editor comes back (see "Text editor"). Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once. Decided by the owner: an update must never delete the local draft of the text editor, in each of the two ways | Open: the owner decides |
 | A change that the user makes just before a load of the page can be lost with no message: the server drops a write whose connection closes before its answer. Measured in Chromium with an old form of `tests/e2e/avatar.spec.ts` (2026-12-23): the page sent five colors, one after the other, and loaded again 11 ms after the last one, before any answer. The row then had the second color, so the last three writes were not done. The spec now waits for the answer to the last write. The app has no such wait: it does not hold the page while a write has no answer | Open: the owner decides if the app or Ferrobase corrects it |
-| Help: the terms of an app, in `installing-packages.md`, with a link to the topic `package-terms` | Lane 1g, Task 15 |
 | Help: the steps after the owner is made (Organization, Apps and Team), in `first-run-setup.md` | Lane 1g, Task 18 |
 | Help: how the server sends mail, in `first-run-setup.md`, and whether an invite mail has the logo, in `organization-branding.md` | The lane that makes the mail settings |
 | Help: a screen that installs, upgrades or removes a package, in `installing-packages.md`. Today there is only the command | The lane that makes that screen |
