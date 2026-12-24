@@ -8,7 +8,7 @@ const MARKER_BOX_EM_PER_CODEPOINT = 0.6
 /**
  * The width of the box that @jsamr/react-native-li draws for the marker of a list. The longest marker of the list sets it,
  * so this asks the counters that react-native-marked uses, for the same items: a bullet has two letters, `1. ` has three
- * and `10. ` has four. This file does not import react-native-marked, because a unit test cannot load it.
+ * and `10. ` has four.
  */
 export function markerBoxWidth(
     ordered: boolean,

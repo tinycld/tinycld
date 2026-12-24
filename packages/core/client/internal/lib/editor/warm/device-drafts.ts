@@ -1,30 +1,16 @@
-import { getKeyValueStorage, storedKeys } from '@tinycld/core/client/internal/lib/key-value-storage'
 import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { log } from '@tinycld/core/client/lib/logger'
 import { subscribeUsers } from '@tinycld/core/client/lib/session'
-import {
-    createDraftStorage,
-    type DraftOwner,
-    type DraftPlace,
-    type KeyValues,
-} from './draft-storage'
+import { openDraftDevice, removeLostTexts } from './draft-device'
+import { createDraftStorage, type DraftOwner, type DraftPlace } from './draft-storage'
 import type { SurfaceId } from './warm-editor-store'
 
-function openStorage(): KeyValues {
-    const store = getKeyValueStorage()
-    return {
-        keys: storedKeys,
-        getItem: key => store.getItem(key),
-        setItem: (key, value) => store.setItem(key, value),
-        removeItem: key => store.removeItem(key),
-    }
-}
-
 /** The drafts of this device. The root of the app loads this file, so a sign-out on each page removes them. */
-export const deviceDrafts = createDraftStorage(openStorage, name =>
+export const deviceDrafts = createDraftStorage(openDraftDevice, name =>
     log.warn('core.editor.draft', 'the device does not store a text that is not saved', { name })
 )
+removeLostTexts()
 deviceDrafts.clean()
 subscribeUsers(deviceDrafts.setUser)
 

@@ -442,6 +442,18 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 8. Save a new logo and open **About** at once. Go back to **Branding**: the new logo shows.
 9. **Remove**: the initials show in the section, in the drawer and on the sign-in page.
 10. Choose a photo of a wide-color camera that is a PNG (16 bits for a color). Does the logo go to the server? If it has more than 2 MB, the message "This logo is larger than 2 MB." shows before the dialog.
+11. In light, look at the logo in the drawer and in the rail of a tablet while the server does not give the picture. The initials show, with no light edge around their color.
+
+### Hidden apps
+
+Not run on a device. Steps 2 to 6 need two packages with a page, and two devices: the owner on one, a member on the other.
+
+1. As the owner, open Settings → **Apps**. With no package, the text is "No apps are installed." As an admin, there is no link **Apps**.
+2. Touch the card of an app, at its edge also. The check goes at once. VoiceOver and TalkBack read the name of the app, "checkbox" and its state.
+3. The member has a page of that app open. The page changes to "This app is turned off.", and the tab of the app goes. On Android, TalkBack says the text with no touch. iOS has no live regions, so VoiceOver says nothing by itself. Touch **Go to the start page**: the first open app shows.
+4. On iOS, swipe from the left edge on "This app is turned off." Nothing breaks, and the pages of the app do not show.
+5. Show the app again. The tab comes back for the member, and the page opens.
+6. Close the app and open it again with the server stopped. The apps show after 2 seconds at most.
 
 ## The shell
 
@@ -523,7 +535,12 @@ Three repairs were necessary:
 
 - The image of `react-native-marked` asks for the size of the picture again after each answer, with no end. Core draws its own. An SVG picture with no largest height still uses the component of the library, and did not run.
 - **By hand on Android:** each part of the table that did not run. Also check with TalkBack that it reads each link in a paragraph.
-- **On web it works since `2e5c2431` (G79).** On 2026-12-23, a temporary page of a production build showed headings with their level, a numbered list, a table with no sideways scroll, a shortcut, links and the text of a picture, in Chromium at 1280 and at 390 px. A press on a link and the dark theme were not tried. The policy of the page (`img-src 'self' data: blob:`) refuses a picture of another address. The body of a help topic is still plain text on web. That and the e2e spec are open: see "Open work for what the pin has" in `FERROBASE-GAPS.md`.
+- **On web it works since `2e5c2431` (G79),** and the help shows it. `tests/e2e/help-markdown.spec.ts` covers it. On 2026-12-23, the page and the drawer were looked at in Chromium, in light and in dark, at 1280 and at 390 px.
+- **By hand on iOS and Android, because it changed after the run above:**
+  - A picture of another server does not load, and its text shows in its place. With no text, nothing shows. When the picture is a link, its text is the link.
+  - The pictures of a topic still show, in a release binary too.
+  - A heading of the first two levels has one line below it, also with a link in the heading.
+  - A table and a code block have a space above them. A quote is not paler than the text around it.
 
 ## The help
 
@@ -606,7 +623,7 @@ G22 stays open. The interim of the app: 50 ms after the move, call `requestFocus
 
 **Not run:** the action `Edit: <name>` with a screen reader, an image with a signed address, a document that two users edit, a release binary, and a real phone.
 
-**A second run, on iOS only**, on the same date and simulator, with the copy of the text on the device. Maestro typed the text. Not run on Android.
+**A second run, on iOS only**, on the same date and simulator, with the copy of the text on the device. Maestro typed the text. The tests of this table did not run on Android. The steps of "The files of the drafts" ran on both.
 
 | Test | Result on iOS |
 |---|---|
@@ -627,7 +644,35 @@ G22 stays open. The interim of the app: 50 ms after the move, call `requestFocus
 
 On iOS, a restart of the JavaScript (`DevSettings.reload()`) in the middle of typing kept the last text; the same on Android, and a real update of the app with an open edit, did not run.
 
-**`One.Storage` removes a value later from its file.** `removeItem` adds a line to `storage.log`, and the old bytes stay in the file of the app until the storage writes the file again, when it is full. After the sign-out, no function of the app gave the texts back, but their bytes were still in the file. Other apps cannot read it.
+**`One.Storage` removes a value later from its file.** `removeItem` adds a line to `storage.log`, and the old bytes stay in the file of the app until the storage writes the file again, when it is full. So `storage.log` has only the names of the files of the drafts, see below.
+
+### The files of the drafts
+
+G104: the text of a draft is in a file of its own, in the folder `tinycld-drafts`. On iOS the folder is in `Library/Application Support`, and on Android in `files`.
+
+- **Date:** 2026-12-23. An iPhone 17 simulator with iOS 26.5, and an emulator with API 37. The debug binary of each, with `ferrobase dev`. Maestro and `adb shell input` typed the text.
+- **The proof:** each text has a word that is in no other file. After a step, `grep -r` looks for the word in all data of the app: `xcrun simctl get_app_container <udid> org.tinycld.app data` on iOS, `adb shell run-as org.tinycld.app` on Android. `storage.log` is in it.
+
+| Step | iOS | Android |
+|---|---|---|
+| Type in a record and in a reply, go to the home screen, stop the process | each text is in its own file with the last key, and not in `storage.log` | the same |
+| The timers of the draft set to 10 minutes, so that only the event of the home screen writes | no file 6 s after the last key, and the full text in a file after the home screen | the same |
+| Start the app again | the record has the row "You have text that is not saved.", and the reply has its text | the same |
+| "Discard" | the file is gone, and the word is in no file | the same |
+| "Continue", then a text that is too long for a copy, then stop and start the app | the row says "You have an older version of text that is not saved.", and "Continue" gives the older text back | the same |
+| A save | the file is gone, and the word is in no file | the same |
+| A record that opens for the edit and saves when it goes away, with an older version: show and hide it two times with no press | 0 saves, and the older version stays | the same |
+| A record and a reply that the server refuses | the record has the row, the reply has its text, and both are in files. The reply is there after a stop and a start | the same |
+| Sign out with three drafts, one of them typed some seconds before | the folder is empty, and none of nine words is in a file | the same, with eight words |
+| The time of a write with ten other drafts of 190,000 characters each | 28 to 31 ms. With one short text, 7 ms | no number: the output of the run was not kept |
+
+**Android can stop the app before it says that the app goes to the back.** One time, `am force-stop` came directly after the home key, and the log of the system had no `wm_on_paused_called` before the stop. The text since the last write was then lost. The timers make that at most 5 s of typing.
+
+**Owed on iOS:** the order of the files changed after the run on iOS, and the run on Android has the new order. Before, each write made a new file and then deleted the old one. Now a draft keeps its file, and a removal deletes the file before the entry of the index. Unit tests with real files cover the new order. Run these steps again on iOS: a second write of a draft with a stop and a start, "Discard", "A save" and "Sign out".
+
+**A stop of the app during a write** can leave a temporary file with the text. On Android it is in the folder of the drafts, and the next start deletes it. On iOS it is not: from the source of Foundation (`Data+Writing.swift` of `swift-foundation`), an app in the sandbox writes it to a directory that the system gives (`itemReplacementDirectory`). The Foundation of iOS 26.5 can differ from this source. The start of the app does not look there. Nobody saw such a file; a write needs some milliseconds.
+
+The files are not encrypted by the app, and the test does not look at the free space of the disk.
 
 **For the code of the editor on Android:**
 

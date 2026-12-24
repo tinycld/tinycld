@@ -29,6 +29,10 @@ import { setOS } from '../../../../../tests/native-os'
 vi.mock('@tinycld/core/client/internal/lib/use-saved-package-order', () => ({
     useSavedPackageOrder: () => ({ names: [] }),
 }))
+vi.mock('@tinycld/core/client/internal/lib/use-hidden-apps', () => {
+    const hidden = new Set<string>()
+    return { useHiddenNames: () => ({ hidden, isReady: true, isError: false, retry: () => {} }) }
+})
 vi.mock('@tinycld/core/client/lib/auth', () => ({ useAuth: () => ({ logout: () => {} }) }))
 vi.mock('@tinycld/core/client/internal/lib/use-shown-user', () => {
     const user = { name: 'Test User', email: 'user@example.com' }

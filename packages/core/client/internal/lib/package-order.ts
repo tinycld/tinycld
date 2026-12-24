@@ -11,14 +11,18 @@ export function orderPackages<T extends { readonly package: string }>(
 }
 
 /**
- * The list to save after the user put the visible packages in `order`. A saved name that is not in `order`, such as one
- * of a removed package, keeps its position in the list. The others take the remaining positions in the new order.
+ * The list to save after the user put the visible packages in `order`. `installed` has all packages, also the hidden ones,
+ * in the order of `orderPackages`. A name that is not in `order` keeps its position in the list: one of a removed package,
+ * or of a hidden app, saved or not. The others take the remaining positions in the new order.
  */
-export function mergeOrder(saved: readonly string[], order: readonly string[]): string[] {
+export function mergeOrder(
+    saved: readonly string[],
+    installed: readonly string[],
+    order: readonly string[]
+): string[] {
     const isVisible = new Set(order)
     const remaining = [...order]
-    const merged = [...new Set(saved)].flatMap(name =>
+    return [...new Set([...saved, ...installed])].flatMap(name =>
         isVisible.has(name) ? remaining.splice(0, 1) : [name]
     )
-    return [...merged, ...remaining]
 }
