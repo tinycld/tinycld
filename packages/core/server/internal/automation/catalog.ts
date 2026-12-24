@@ -3,12 +3,16 @@ import {
     fieldOf,
     NAME_FIELDS,
     type NamedField,
-    ownerFieldOf,
     readableFieldOf,
     targetOf,
 } from '@tinycld/core/server/internal/automation/checks'
 import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
-import { allEntries, canRun, type Entry } from '@tinycld/core/server/internal/automation/entries'
+import {
+    allEntries,
+    canRun,
+    type Entry,
+    isOrgOnly,
+} from '@tinycld/core/server/internal/automation/entries'
 import type { SchemaShape } from '@tinycld/core/server/internal/automation/parts'
 import type {
     CatalogAction,
@@ -62,11 +66,10 @@ function catalogTrigger(entry: Entry, trigger: TriggerDef): CatalogTrigger {
     const fields = exposedFields(parts.schema, trigger).map(field =>
         catalogField(parts.schema, trigger.collection, field)
     )
-    const hasOwners = given?.owners !== undefined || ownerFieldOf(parts.schema, trigger)
     return {
         ...shared,
         collection: trigger.collection,
-        ...(!hasOwners && { orgOnly: true }),
+        ...(isOrgOnly(entry, trigger) && { orgOnly: true }),
         fields: [...fields, ...extra],
     }
 }

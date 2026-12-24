@@ -754,16 +754,17 @@ describe('the owner of a rule', () => {
         await remove(boss, 'core/rules', id)
     })
 
-    test('a personal rule never runs for a trigger with no owner', async () => {
+    test('only a rule of the organization can have a trigger with no owner, and it runs', async () => {
         const member = await clients.signIn('member')
         // The sign-in is an event too, and it must not find the new rules
         await settle()
-        const id = await makeRule(member, { trigger_ref: 'core:user-added' })
+        await expect(makeRule(member, { trigger_ref: 'core:user-added' })).rejects.toMatchObject({
+            reason: 'trigger_org_only',
+        })
         const org = await makeRule(boss, { scope: 'org', trigger_ref: 'core:user-added' })
         const { id: newUser } = await server.signIn({ role: 'member' })
         const [run] = await runsOf(boss, org)
         expect(run).toMatchObject({ record_id: newUser, results: [OK] })
-        expect(await runsOf(member, id)).toEqual([])
         await remove(boss, 'core/rules', org)
     })
 })

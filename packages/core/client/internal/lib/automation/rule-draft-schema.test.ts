@@ -2,12 +2,13 @@ import type { DraftCondition } from '@tinycld/core/client/internal/lib/automatio
 import { emptyDraft, type RuleDraft } from '@tinycld/core/client/internal/lib/automation/draft'
 import { ruleDraftSchemaFor } from '@tinycld/core/client/internal/lib/automation/rule-draft-schema'
 import { FORM_SUBMITTED_TRIGGER } from '@tinycld/core/client/lib/automation/form-trigger'
-import type {
-    CatalogAction,
-    CatalogField,
-    CatalogParam,
-    CatalogResponse,
-    RuleActionItem,
+import {
+    type CatalogAction,
+    type CatalogField,
+    type CatalogParam,
+    type CatalogResponse,
+    type RuleActionItem,
+    TRIGGER_ORG_ONLY,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { describe, expect, test } from 'vitest'
 
@@ -73,6 +74,14 @@ const catalog: CatalogResponse = {
                 field('status', 'select', ['new', 'done']),
                 field('shelf', 'relation'),
             ],
+        },
+        {
+            ref: 'gadgets:joined',
+            pkg: 'gadgets',
+            label: 'Somebody joins',
+            collection: 'gadgets/people',
+            orgOnly: true,
+            fields: [],
         },
     ],
     actions: [
@@ -166,6 +175,14 @@ describe('the trigger', () => {
             triggerConfig: { cron: ' 0 8 * * 1 ' },
         })
         expect(issuesOf(draft)).toEqual([])
+    })
+
+    test('of records that nobody owns is only for a rule of the organization', () => {
+        const personal = draftWith({ trigger: 'gadgets:joined' })
+        expect(issuesOf(personal)).toEqual([`trigger: ${TRIGGER_ORG_ONLY}`])
+        expect(issuesOf({ ...personal, scope: 'org' })).toEqual([])
+        // A stored one can still get another name, as on the server
+        expect(issuesOf({ ...personal, name: 'Other' }, personal)).toEqual([])
     })
 
     test('a web form trigger needs its form', () => {

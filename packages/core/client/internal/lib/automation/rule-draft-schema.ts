@@ -12,13 +12,14 @@ import {
     textOf,
 } from '@tinycld/core/client/internal/lib/automation/draft'
 import { FORM_SUBMITTED_TRIGGER } from '@tinycld/core/client/lib/automation/form-trigger'
-import type {
-    CatalogAction,
-    CatalogField,
-    CatalogParam,
-    CatalogResponse,
-    CatalogTrigger,
-    RuleActionItem,
+import {
+    type CatalogAction,
+    type CatalogField,
+    type CatalogParam,
+    type CatalogResponse,
+    type CatalogTrigger,
+    type RuleActionItem,
+    TRIGGER_ORG_ONLY,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 import { parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
@@ -128,6 +129,9 @@ const toKey = (key: PropertyKey) => (typeof key === 'number' ? key : String(key)
 function issuesOfTrigger(draft: RuleDraft, trigger: CatalogTrigger): Issue[] {
     const { cron, form } = draft.triggerConfig
     const issues: Issue[] = []
+    if (trigger.orgOnly && draft.scope === 'personal') {
+        issues.push({ message: TRIGGER_ORG_ONLY, path: ['trigger'] })
+    }
     if (trigger.synthetic === 'schedule' && parseCron((cron ?? '').trim()) === null) {
         issues.push({ message: 'Enter a valid schedule', path: ['triggerConfig', 'cron'] })
     }

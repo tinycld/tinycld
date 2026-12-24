@@ -13,11 +13,12 @@ const LINKED_RULE = '01JRVE5SEEDEDRVE000000000A'
 export async function seedRules(ctx: SeedContext) {
     const owner = await ctx.users.get('user@tinycld.org')
     if (owner === null) throw new Error('the seed made no user user@tinycld.org')
-    const rule = async (id: string, name: string, scope: 'personal' | 'org', failed: number) => {
+    const rule = async (id: string, name: string, failed: number) => {
         await ctx.put('core/rules', {
             id,
             name,
-            scope,
+            // Each trigger of core with a record is only for the organization
+            scope: 'org',
             owner: owner.id,
             trigger_ref: 'core:user-added',
             trigger_config: {},
@@ -52,13 +53,13 @@ export async function seedRules(ctx: SeedContext) {
             scope: 'shared',
         })
     }
-    const personal = await rule(ctx.id('rules-personal'), 'Seeded history', 'personal', 3)
-    const shared = await rule(LINKED_RULE, 'Seeded organization rule', 'org', 0)
+    const withHistory = await rule(ctx.id('rules-history'), 'Seeded history', 3)
+    const linked = await rule(LINKED_RULE, 'Seeded organization rule', 0)
 
     const run = (key: string, at: `-${string}`, fields: Record<string, unknown>) =>
         ctx.put('core/rule_runs', {
             id: ctx.id(`rules-run-${key}`),
-            rule: personal,
+            rule: withHistory,
             fired_at: ctx.clock.at(at),
             finished_at: ctx.clock.at(at),
             matched: true,
@@ -86,5 +87,5 @@ export async function seedRules(ctx: SeedContext) {
     for (let day = 1; day <= OLD_RUNS; day++) {
         await run(`old-${day}`, `-${day}d`, { results: [{ ref: 'core:notify', status: 'ok' }] })
     }
-    await run('org', '-1d', { rule: shared })
+    await run('org', '-1d', { rule: linked })
 }
