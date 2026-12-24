@@ -5,7 +5,6 @@ import {
 import type { Extensions, Node, NodeViewRenderer } from '@tiptap/core'
 import Collaboration from '@tiptap/extension-collaboration'
 import CollaborationCaret from '@tiptap/extension-collaboration-caret'
-import { TaskItem } from '@tiptap/extension-list'
 import Placeholder from '@tiptap/extension-placeholder'
 import { TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { CharacterCount } from '@tiptap/extensions'
@@ -13,14 +12,15 @@ import StarterKit from '@tiptap/starter-kit'
 import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 import { LinkShortcut } from './link-shortcut'
-import { MarkdownWithImages } from './markdown-images'
+import { MarkdownImage, MarkdownWithImages } from './markdown-images'
 import {
-    MarkdownImage,
+    MarkdownBulletList,
     MarkdownListItem,
-    MarkdownTable,
+    MarkdownOrderedList,
+    MarkdownTaskItem,
     MarkdownTaskList,
-    SpaceReference,
-} from './markdown-readers'
+} from './markdown-lists'
+import { CharacterReference, MarkdownCodeBlock, MarkdownTable, MarkTags } from './markdown-readers'
 import { MentionNode, setMentionLabels } from './mention-node'
 import { SubmitShortcut } from './submit-shortcut'
 
@@ -101,7 +101,10 @@ export function buildRichEditorExtensions(
     const extensions: Extensions = [
         StarterKit.configure({
             link: { openOnClick: false },
-            // MarkdownListItem takes its place.
+            // The nodes of `markdown-lists.ts` and `markdown-readers.ts` take their place.
+            codeBlock: false,
+            bulletList: false,
+            orderedList: false,
             listItem: false,
             // Yjs owns history under collaboration; StarterKit's would undo
             // other people's edits.
@@ -122,14 +125,18 @@ export function buildRichEditorExtensions(
             // so nothing is lost by not also materialising a paragraph.
             trailingNode: false,
         }),
+        MarkdownBulletList,
+        MarkdownOrderedList,
         MarkdownListItem,
         MarkdownTaskList,
-        TaskItem.configure({ nested: true }),
+        MarkdownTaskItem.configure({ nested: true }),
+        MarkdownCodeBlock,
         MarkdownTable,
         TableRow,
         TableHeader,
         TableCell,
-        SpaceReference,
+        MarkTags,
+        CharacterReference,
         imageNodeView ? imageNode.extend({ addNodeView: () => imageNodeView }) : imageNode,
         Placeholder.configure({ placeholder: placeholder ?? '' }),
         MarkdownWithImages.configure({ markedOptions: { gfm: true } }),

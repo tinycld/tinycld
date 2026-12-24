@@ -10,4 +10,4 @@ export type {
 } from '@tinycld/core/client/internal/lib/editor/rich/extensions'
 export { buildRichEditorExtensions } from '@tinycld/core/client/internal/lib/editor/rich/extensions'
 /** The image node of core. Extend it for `imageNode`, so that the Markdown of an image is read in the same way. */
-export { MarkdownImage as EditorImage } from '@tinycld/core/client/internal/lib/editor/rich/markdown-readers'
+export { MarkdownImage as EditorImage } from '@tinycld/core/client/internal/lib/editor/rich/markdown-images'

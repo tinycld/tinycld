@@ -1,29 +1,12 @@
 /** Corrections of what the parser of `@tiptap/markdown` reads, for the Markdown that `getEditorMarkdown` writes. */
+import {
+    CHARACTER_REFERENCE,
+    readReference,
+} from '@tinycld/core/client/internal/lib/markdown/references'
 import { Extension, type MarkdownToken } from '@tiptap/core'
-import { Image } from '@tiptap/extension-image'
-import { ListItem, TaskList } from '@tiptap/extension-list'
+import { CodeBlock } from '@tiptap/extension-code-block'
 import { Table } from '@tiptap/extension-table'
-import { readCellCode, readImageText } from './markdown-spelling'
-
-/** The library removes the backslashes of an image text only before a bracket, so this reads the source again. */
-function imageText(token: MarkdownToken): string {
-    const { raw = '', text = '' } = token
-    let end = '!['.length
-    for (const character of text.split('')) {
-        // The source has a backslash that the text does not have.
-        end += raw[end] === character ? 1 : 2
-    }
-    return readImageText(raw.slice('!['.length, end))
-}
-
-export const MarkdownImage = Image.extend({
-    parseMarkdown: (token, helpers) =>
-        helpers.createNode('image', {
-            src: token.href,
-            title: token.title,
-            alt: imageText(token),
-        }),
-})
+import { readCellCode } from './markdown-spelling'
 
 function withCellCode(token: MarkdownToken): MarkdownToken {
     if (token.type === 'codespan') return { ...token, text: readCellCode(token.text ?? '') }
@@ -39,62 +22,66 @@ const readCell = <Cell extends CellToken>(cell: Cell): Cell => ({
     tokens: cell.tokens.map(withCellCode),
 })
 
+const { markdownTokenizer: tableTokenizer } = Table.config
+
 export const MarkdownTable = Table.extend({
+    // `marked` finds the start of a table itself. The library also finds one where there is no table, and `marked` then
+    // cuts the text at each character.
+    markdownTokenizer: tableTokenizer && { ...tableTokenizer, start: () => -1 },
     parseMarkdown: (token, helpers) => {
         const header: CellToken[] = token.header ?? []
         const rows: CellToken[][] = token.rows ?? []
         const cells = { header: header.map(readCell), rows: rows.map(row => row.map(readCell)) }
         return Table.config.parseMarkdown?.({ ...token, ...cells }, helpers) ?? []
     },
+    // The library adds empty lines around it, and each load makes a paragraph of them.
+    renderMarkdown: (node, helpers, context) =>
+        (Table.config.renderMarkdown?.(node, helpers, context) ?? '').trim(),
 })
 
-const isTightText = (token: MarkdownToken) => token.type === 'text' && token.tokens !== undefined
-
-/** The library reads a later line of text in a list item as a text with no paragraph, and an image there as text. */
-export const MarkdownListItem = ListItem.extend({
-    parseMarkdown: (token, helpers) => {
-        const { tokens = [] } = token
-        const paragraphs = tokens.map(part =>
-            isTightText(part) ? { ...part, type: 'paragraph' } : part
-        )
-        const isRead = tokens.findLastIndex(isTightText) <= 0
-        const item = isRead ? token : { ...token, tokens: paragraphs }
-        return ListItem.config.parseMarkdown?.(item, helpers) ?? []
+/** The library drops a code block with a space before its fence, and its text with it. */
+export const MarkdownCodeBlock = CodeBlock.extend({
+    parseMarkdown: ({ text, lang }, helpers) => {
+        const content = text ? [helpers.createTextNode(text)] : []
+        return helpers.createNode('codeBlock', { language: lang || null }, content)
     },
 })
-
-const { markdownTokenizer: taskTokenizer } = TaskList.config
-const EMPTY_TASK_AT_END = /(?:^|\n)[ \t]*[-+*][ \t]+\[[ xX]\]$/
-
-/** The parser of a list removes the last space of an item. An empty task at that place needs it. */
-export const MarkdownTaskList = TaskList.extend({
-    markdownTokenizer: taskTokenizer && {
-        ...taskTokenizer,
-        tokenize: (source, tokens, lexer) =>
-            taskTokenizer.tokenize(
-                EMPTY_TASK_AT_END.test(source) ? `${source} ` : source,
-                tokens,
-                lexer
-            ),
-    },
-})
-
-const SPACE_REFERENCE = /&#(9|32);/
 
 /**
- * Reads the character references of a space and of a tab. CommonMark has them, and the library does not know them. They
- * are the one spelling that keeps the spaces at the start of a line.
+ * The library writes the second of two marks that overlap as HTML. It reads that HTML with its backslashes, and without
+ * the marks in it.
  */
-export const SpaceReference = Extension.create({
-    name: 'markdownSpaceReference',
+export const MarkTags = Extension.create({
+    name: 'markdownMarkTags',
     markdownTokenizer: {
-        name: 'markdownSpaceReference',
+        name: 'markdownMarkTags',
         level: 'inline',
-        start: source => source.search(SPACE_REFERENCE),
-        tokenize: source => {
-            const match = SPACE_REFERENCE.exec(source)
+        start: source => source.search(/<(?:strong|em)>/),
+        tokenize: (source, _tokens, lexer) => {
+            const match = /^<(strong|em)>([\s\S]+?)<\/\1>/.exec(source)
+            if (!match) return undefined
+            const [raw, type, text] = match
+            return { type, raw, text, tokens: lexer.inlineTokens(text) }
+        },
+    },
+})
+
+/**
+ * Reads the character references with a number, and `&nbsp;`. CommonMark has them, and the library does not know them. They
+ * keep the spaces at the start of a line, and a mark beside a letter (`separateMarks`).
+ */
+export const CharacterReference = Extension.create({
+    name: 'markdownCharacterReference',
+    markdownTokenizer: {
+        name: 'markdownCharacterReference',
+        level: 'inline',
+        start: source => source.search(CHARACTER_REFERENCE),
+        tokenize: (source, tokens) => {
+            const match = CHARACTER_REFERENCE.exec(source)
             if (match?.index !== 0) return undefined
-            return { type: 'escape', raw: match[0], text: String.fromCharCode(Number(match[1])) }
+            // Alone, it is an empty paragraph of the library.
+            if (source === '&nbsp;' && tokens.length === 0) return undefined
+            return { type: 'escape', raw: match[0], text: readReference(match[0]) }
         },
     },
 })

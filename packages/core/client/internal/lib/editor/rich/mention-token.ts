@@ -10,9 +10,10 @@
  *
  * Accepts the backslash-escaped spelling too: `[` is syntax in Markdown, so a
  * token that was a text can come as `\[\[@id\]\]` — matching only the bare form
- * would leave such a token as visible text.
+ * would leave such a token as visible text. One backslash before the bare form
+ * is a character of the text.
  */
-export const TOKEN_PATTERN = /\\?\[\\?\[@([A-Za-z0-9_-]+)(?:\|([^\]|]*))?\\?\]\\?\]/
+export const TOKEN_PATTERN = /(?:\[\[|\\\[\\\[)@([A-Za-z0-9_-]+)(?:\|([^\]|\\]*))?(?:\]\]|\\\]\\\])/
 
 /** The attributes a mention node carries. */
 export interface MentionAttrs {

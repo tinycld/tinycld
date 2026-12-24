@@ -1,13 +1,14 @@
 /** The correct Markdown of a small part of a document, such as a code text or an address. */
+import { readReference } from '@tinycld/core/client/internal/lib/markdown/references'
 
 const PUNCTUATION = '!-\\/:-@[-`{-~'
 /** A backslash that a reader takes as the start of an escape, or that would escape what comes after the part. */
 const ESCAPING_BACKSLASH = `\\\\(?=[${PUNCTUATION}]|$)`
 
 const TITLE_ESCAPES = new RegExp(`${ESCAPING_BACKSLASH}|"`, 'g')
-const IMAGE_TEXT_ESCAPES = new RegExp(`${ESCAPING_BACKSLASH}|[[\\]\`]`, 'g')
+const IMAGE_TEXT_ESCAPES = new RegExp(`${ESCAPING_BACKSLASH}|[[\\]\`]|&(?=#)`, 'g')
 const ADDRESS_ESCAPES = new RegExp(ESCAPING_BACKSLASH, 'g')
-const ESCAPED = new RegExp(`\\\\([${PUNCTUATION}])`, 'g')
+const ESCAPED = new RegExp(`\\\\([${PUNCTUATION}])|&#\\d{1,7};`, 'g')
 
 /** Markdown has no newline in these parts, and a newline can cut the block or the table row. */
 const withoutNewlines = (value: string) => value.replace(/\r\n?|\n/g, ' ')
@@ -36,8 +37,13 @@ export const spellTitle = (value: string) =>
 export const spellImageText = (value: string) =>
     withoutNewlines(value).replace(IMAGE_TEXT_ESCAPES, match => `\\${match}`)
 
+/** For an image in a link, where the parser removes the backslash of each bracket before it reads the image. */
+export const spellLinkedImageText = (value: string) =>
+    spellImageText(value).replace(/\\[\\[\]]/g, ([, character]) => `&#${character.charCodeAt(0)};`)
+
 /** The text of an image from its Markdown. */
-export const readImageText = (markdown: string) => markdown.replace(ESCAPED, '$1')
+export const readImageText = (markdown: string) =>
+    markdown.replace(ESCAPED, (match, character?: string) => character ?? readReference(match))
 
 function hasBalancedParentheses(value: string): boolean {
     let open = 0
