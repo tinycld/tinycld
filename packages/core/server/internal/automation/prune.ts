@@ -1,10 +1,10 @@
 // Deletes old runs and old deliveries, once each day.
 
-import type { Db, Where } from 'ferrobase:server'
+import type { Db } from 'ferrobase:server'
 import { isPassing } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
-import { datedPartsOf, idPagesOf, idPartsOf } from '@tinycld/core/server/internal/offboard/ids'
+import { type DatedId, datedPartsOf, idPagesOf } from '@tinycld/core/server/internal/ids'
 
 export const PRUNE_JOB = 'automation-prune'
 const KEPT_RUNS = 200
@@ -37,24 +37,30 @@ export interface PrunePayload {
 
 const partOf = (round: number) => Math.max(1, Math.floor(BATCH / 4 ** round))
 
-type Pruned = 'core/webhook_deliveries' | 'core/rule_runs'
+const DELIVERIES = 'core/webhook_deliveries'
+type Pruned = typeof DELIVERIES | 'core/rule_runs'
 
 /**
- * Deletes the rows that match, and reads only their ids: some large runs or bodies fill the memory of the job. True when
+ * Deletes the rows of the parts, which have only the ids: some large runs or bodies fill the memory of the job. True when
  * the time of the job ended before the last one.
  */
-async function deleteAll<A extends Pruned>(
+async function deleteAll(
     db: Db,
-    collection: A,
-    where: Where<NoInfer<A>>,
+    collection: Pruned,
+    parts: AsyncIterable<DatedId[]>,
     size: number,
     isLate: () => boolean
 ): Promise<boolean> {
     let hasDeleted = false
-    for await (const part of idPartsOf(db, collection, where)) {
+    for await (const part of parts) {
         for (let start = 0; start < part.length; start += size) {
             if (hasDeleted && isLate()) return true
-            await deleteSome(db, collection, part.slice(start, start + size))
+            const some = part.slice(start, start + size)
+            await deleteSome(
+                db,
+                collection,
+                some.map(({ id }) => id)
+            )
             hasDeleted = true
         }
     }
@@ -78,18 +84,16 @@ function deleteSome(db: Db, collection: Pruned, ids: string[]) {
     )
 }
 
-interface DatedRun {
-    id: string
-    at: number
-}
-
-const newestFirst = (a: DatedRun, b: DatedRun) => b.at - a.at || (a.id < b.id ? 1 : -1)
+const newestFirst = (a: DatedId, b: DatedId) => b.at - a.at || (a.id < b.id ? 1 : -1)
 
 /** The oldest run of the rule that stays, or undefined when there are not so many. */
-async function lastKeptRun(db: Db, ruleId: string): Promise<DatedRun | undefined> {
-    let newest: DatedRun[] = []
+async function lastKeptRun(db: Db, ruleId: string): Promise<DatedId | undefined> {
+    let newest: DatedId[] = []
     const ofRule = { rule: { _eq: ruleId } }
-    for await (const part of datedPartsOf(db, 'core/rule_runs', ofRule, 'fired_at')) {
+    for await (const part of datedPartsOf(db, 'core/rule_runs', ofRule, 'fired_at', true)) {
+        const last = newest[KEPT_RUNS - 1]
+        // More than one part can have the date of the last one, and only the ids then say which run is newer
+        if (last !== undefined && (part.at(-1)?.at ?? 0) < last.at) break
         newest = [...newest, ...part].sort(newestFirst).slice(0, KEPT_RUNS)
     }
     return newest[KEPT_RUNS - 1]
@@ -139,7 +143,8 @@ async function pruneRuns(db: Db, ruleId: string, size: number, isLate: () => boo
             },
         ],
     }
-    return deleteAll(db, 'core/rule_runs', where, size, isLate)
+    const parts = datedPartsOf(db, 'core/rule_runs', where, 'fired_at')
+    return deleteAll(db, 'core/rule_runs', parts, size, isLate)
 }
 
 /**
@@ -174,7 +179,8 @@ export async function prune(
     for (const old of oldDeliveries(size)) {
         let hasMore = false
         try {
-            hasMore = await deleteAll(db, 'core/webhook_deliveries', old.where, old.size, isLate)
+            const parts = datedPartsOf(db, DELIVERIES, old.where, 'received_at')
+            hasMore = await deleteAll(db, DELIVERIES, parts, old.size, isLate)
         } catch (error) {
             noteError(error)
             log.error('automation.prune', 'old deliveries could not be deleted', {

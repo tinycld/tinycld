@@ -240,7 +240,7 @@ function fake(ids: string[], { time = 0, failing = '', code = '', old = 60 } = {
     const groupsOf = (names: readonly string[], { groupBy }: Query) =>
         groupBy === undefined
             ? [{ group: [], values: { count: names.length } }]
-            : names.map((name, index) => ({ group: [name, index], values: { runs: 200 + old } }))
+            : names.map(name => ({ group: [name], values: { runs: 200 + old } }))
 
     async function aggregate(collection: string, query: Query) {
         if (collection === 'core/webhook_deliveries') {
@@ -254,10 +254,8 @@ function fake(ids: string[], { time = 0, failing = '', code = '', old = 60 } = {
         const rule = where.match(/"_eq":"(r\d+)"/)?.[1] ?? ''
         if (rule === failing) throw Object.assign(new Error('no runs'), code && { code })
         const total = where.includes('finished_at') ? old : 200 + old
-        return groupsOf(
-            Array.from({ length: total }, (_, index) => `${rule}-${index}`),
-            query
-        )
+        if (query.groupBy === undefined) return [{ group: [], values: { count: total } }]
+        return Array.from({ length: total }, (_, index) => ({ group: [index, `${rule}-${index}`] }))
     }
     const tx = {
         aggregate: async (_collection: string, { where }: { where: { id: { _in: string[] } } }) =>

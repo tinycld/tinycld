@@ -147,7 +147,7 @@ test('a run with the largest plan does its action', async () => {
 test('the prune reads no values, so the rules after a large one are pruned too', async () => {
     const [large, many] = [await addRule('D'), await addRule('E')]
     await addRuns(large, 230, 200_000, 1000, 2000)
-    await addRuns(many, 1150, 2, 1000, 2000)
+    await addRuns(many, 3_000, 2, 1000, 2000)
     const errors = await job('automation-prune', {})
     const kept = await runsOf(large)
     expect([kept.length, (await runsOf(many)).length, errors.join()]).toEqual([200, 200, ''])
