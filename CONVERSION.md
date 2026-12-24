@@ -4554,6 +4554,8 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - An edit that ends with the text with which it began saves nothing: `onCommit` of `LazyEditor` does not run, also without `onCancel`. Only a reply box sends its unchanged draft.
 - HTML that the editor cannot show, such as `<!-- x -->`, and an address with no link to it, such as `[TODO]: fix`, show as text.
 - When the editor cannot read a block, it shows the plain text of that block. A text that would stop the page, such as 50 KB of `*a ` or 200 quotes in each other, shows as it is, with a notice. Nobody can edit it, and `getEditorMarkdown` gives the same characters back. `isUnreadable` of the handle says so. Its limits are much larger than the ones of `MarkdownRenderer`. In both cases `onMarkdownError` of `buildRichEditorExtensions` gets an error with no text of the user. Without that option, the window gets the error.
+- **A feature never fills a shared document (Yjs) from a Markdown with an `Editor` of its own.** When that editor cannot read the text, the document gets the block that nobody can edit, and the server then gives it to each person. The document stays locked for all of them, and two clients that fill it at the same time put the text in two times.
+- When the user has a text on the device that is not saved, and the saved text is one that nobody can edit, the row of `LazyEditor` shows the text of the user, with "Copy" and "Discard".
 
 ## Date and number fields
 
