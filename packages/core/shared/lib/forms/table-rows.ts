@@ -6,11 +6,11 @@ import type { TableRow } from './values'
 /**
  * How a host keeps a table built-in's rows (`storage: 'rows'`) in its own
  * collection. Core never writes those rows. The host reads its records into
- * table rows with `tableRowsOf`, hands them to `useFormEdit`, and writes the
+ * table rows with their positions (`storedRowsOf`), hands them to `useFormEdit`, and writes the
  * plan `patch()` returns (or `planTableWrites([], rows, columns)` on create): a
  * new row with `toRecord`, an update with `updatedFieldsOf`. A plan numbers the rows 0, 1, 2. Two people who save at
- * the same moment can leave a gap, or one position two times. So the host also gives the stored positions
- * (`storedPositionsOf`), and the next plan for the table puts them right.
+ * the same moment can leave a gap, or one position two times. The next plan for the table compares with the stored
+ * positions, and puts them right.
  */
 export interface TableRowMapper<R extends { id: string }, W = Partial<R>> {
     /** The row's cells, keyed by column key. The id always comes from the record. */
@@ -21,22 +21,38 @@ export interface TableRowMapper<R extends { id: string }, W = Partial<R>> {
     toRecord: (row: TableRow, position: number) => W
 }
 
+/** The reading part of a mapper. For a checklist, `toRow` gives `text` and `done`. */
+export type RowReader<R extends { id: string }, T extends object> = {
+    toRow: (record: R) => T
+    positionOf: (record: R) => number
+}
+
 /** The rows in the order of their positions. Rows with one position are in the order of their ids, on each client. */
-export function tableRowsOf<R extends { id: string }, W>(
+export function tableRowsOf<R extends { id: string }, T extends object>(
     records: readonly R[],
-    mapper: TableRowMapper<R, W>
-): TableRow[] {
+    mapper: RowReader<R, T>
+): (T & { id: string })[] {
     return [...records]
         .sort((x, y) => mapper.positionOf(x) - mapper.positionOf(y) || (x.id < y.id ? -1 : 1))
         .map(record => ({ ...mapper.toRow(record), id: record.id }))
 }
 
-/** The stored position of each row by its id, for the `positions` of `useFormEdit`. */
-export function storedPositionsOf<R extends { id: string }>(
+/** The rows of a table or of a checklist with `storage: 'rows'`, as the store has them. */
+export interface StoredRows<T extends { id: string } = TableRow> {
+    rows: T[]
+    /** The stored position of each row, by its id. */
+    positions: Readonly<Record<string, number>>
+}
+
+/** The rows with their stored positions, for `useFormEdit`. */
+export function storedRowsOf<R extends { id: string }, T extends object>(
     records: readonly R[],
-    mapper: { positionOf: (record: R) => number }
-): Record<string, number> {
-    return Object.fromEntries(records.map(record => [record.id, mapper.positionOf(record)]))
+    mapper: RowReader<R, T>
+): StoredRows<T & { id: string }> {
+    return {
+        rows: tableRowsOf(records, mapper),
+        positions: Object.fromEntries(records.map(r => [r.id, mapper.positionOf(r)])),
+    }
 }
 
 export interface TableRowWrite {
@@ -63,6 +79,9 @@ export interface TableWritePlan {
 
 const NO_CELLS: ReadonlySet<string> = new Set()
 
+/** No row has it, so each place of the row is another one. */
+const UNKNOWN_POSITION = -1
+
 /** The keys of the computed columns, which the engine fills. */
 export function computedCellsOf(columns: readonly TableColumn[] | undefined): ReadonlySet<string> {
     if (!columns) return NO_CELLS
@@ -77,8 +96,8 @@ export function computedCellsOf(columns: readonly TableColumn[] | undefined): Re
  * is required: a host that left it out would rewrite rows with stale computed cells.
  *
  * `positions` has each position that a row of `before` can have in the store: more than one while a save is on its
- * way. The plan writes the position of a row when one of them is not its index in `after`. A row that is not in
- * `positions` is at its index in `before`.
+ * way. The plan writes the position of a row when one of them is not its index in `after`, and also when a row is not in
+ * `positions`: then nobody knows where it is.
  */
 export function planTableWrites(
     before: readonly TableRow[],
@@ -87,7 +106,7 @@ export function planTableWrites(
     positions: ReadonlyMap<string, readonly number[]> = new Map()
 ): TableWritePlan {
     const computed = computedCellsOf(columns)
-    const stored = new Map(before.map((row, index) => [row.id, { row, index }] as const))
+    const stored = new Map(before.map(row => [row.id, row] as const))
     const plan: TableWritePlan = { insert: [], update: [], remove: [] }
     after.forEach((row, position) => {
         const old = stored.get(row.id)
@@ -95,16 +114,16 @@ export function planTableWrites(
             plan.insert.push({ row, position })
             return
         }
-        const hasEdit = Object.keys(changedCells(old.row, row, computed)).length > 0
-        const from = (positions.get(row.id) ?? [old.index]).find(p => p !== position)
+        const hasEdit = Object.keys(changedCells(old, row, computed)).length > 0
+        const from = (positions.get(row.id) ?? [UNKNOWN_POSITION]).find(p => p !== position)
         const isMoved = from !== undefined
         if (!hasEdit && !isMoved) return
-        const cells = hasEdit ? changedCells(old.row, row, NO_CELLS) : {}
+        const cells = hasEdit ? changedCells(old, row, NO_CELLS) : {}
         plan.update.push({
             id: row.id,
             cells,
             ...(isMoved ? { position } : {}),
-            before: { row: old.row, position: from ?? position },
+            before: { row: old, position: from ?? position },
         })
     })
     const kept = new Set(after.map(row => row.id))

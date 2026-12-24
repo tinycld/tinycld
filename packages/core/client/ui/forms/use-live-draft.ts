@@ -1,4 +1,5 @@
 import { setFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
+import { draftsInSaves } from '@tinycld/core/client/internal/lib/forms/record-saves'
 import {
     type ComputedCells,
     expectedValues,
@@ -90,25 +91,70 @@ function show(form: Form, before: FormValues, { state, draft }: Merged) {
     form.resetDefaultValues(copyValues(state.base))
 }
 
-/** One visit of the form to one record. */
-interface Session {
-    recordId: string
+type Rules = Pick<Input, 'complete' | 'computedOf'>
+
+/** The values of one record that the user edits, and what is known of them. It can outlive its form, for its saves. */
+export interface RecordDraft {
     state: LiveDraft
-    /** What the form had when it went to another record. A change that waited is still saved from it. */
-    left?: Pick<Input, 'values' | 'complete' | 'computedOf'>
+    /** The form that has the values. None before the first commit, and after the form left the record. */
+    place?: { form: Form; rules: () => Rules; onChange: () => void }
+    /** What the form had when it left the record. A change that waited is still saved from it. */
+    left?: Rules & { values: FormValues }
     /** The last plan of a save that is not ready. */
     turn: Promise<unknown> | null
 }
 
-const startSession = (recordId: string, values: FormValues): Session => ({
-    recordId,
+export const newRecordDraft = (values: FormValues): RecordDraft => ({
     state: startDraft(values),
     turn: null,
 })
 
+/** One visit of the form to one record. */
+interface Visit {
+    recordKey: string
+    /** A visit takes the draft of the one before when the saves of that one still run. */
+    draft: RecordDraft
+}
+
+const startVisit = (recordKey: string, values: FormValues): Visit => ({
+    recordKey,
+    draft: newRecordDraft(values),
+})
+
+/** The draft of each save, by the `written` of the save. */
+const senders = new WeakMap<FormValues, RecordDraft>()
+
+/** Changes the draft, and its form when it has one. */
+function change(draft: RecordDraft, step: Step, isNew = false) {
+    const { left, place } = draft
+    const rules = left ?? place?.rules()
+    const raw = left?.values ?? place?.form.getValues()
+    if (!rules || !raw) return
+    const values = rules.complete(copyValues(raw))
+    const merged = step(draft.state, values, rules.computedOf, Date.now())
+    const isShown =
+        !isNew && sameValue(merged.state.base, draft.state.base) && sameValue(merged.draft, values)
+    draft.state = merged.state
+    if (left) {
+        draft.left = { ...left, values: merged.draft }
+        return
+    }
+    if (!place) return
+    if (!isShown) show(place.form, values, merged)
+    setFieldNotes(place.form.control, notesOf(merged.state, rules.computedOf))
+    place.onChange()
+}
+
+function leave(draft: RecordDraft, { complete, computedOf }: Rules) {
+    if (!draft.place) return
+    draft.left = { values: copyValues(draft.place.form.getValues()), complete, computedOf }
+    draft.place = undefined
+}
+
 interface Input {
     form: Form
-    recordId: string
+    /** The user, the host and the id of the record. */
+    recordKey: string
     /** The values of the live record. A table whose rows are not loaded is not a key of it. */
     values: FormValues
     /** False while there is no form definition: then `values` says nothing. */
@@ -128,26 +174,22 @@ type Step = (state: LiveDraft, draft: FormValues, computedOf: ComputedCells, now
  * What it returns belongs to the record of this render, also after the form went to another record.
  */
 export function useLiveDraft(input: Input) {
-    const { form, recordId, values } = input
-    const [held, hold] = useState(() => startSession(recordId, values))
-    const session = held.recordId === recordId ? held : startSession(recordId, values)
-    if (session !== held) hold(session)
+    const { form, recordKey, values } = input
+    const [held, hold] = useState(() => startVisit(recordKey, values))
+    const visit = held.recordKey === recordKey ? held : startVisit(recordKey, values)
+    if (visit !== held) hold(visit)
 
     const latest = useRef(input)
-    const shown = useRef<Session | null>(null)
-    const senders = useRef(new WeakMap<FormValues, Session>())
+    const shown = useRef<Visit | null>(null)
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-    const isMounted = useRef(false)
-
-    const typed = () => session.left?.values ?? form.getValues()
 
     /** At its limit, a save says nothing more about the live values, and no other event comes to tell it. */
     const waitForLimit = () => {
         if (timer.current) clearTimeout(timer.current)
         timer.current = null
-        const current = shown.current
-        const at = current ? nextLimit(current.state) : undefined
-        if (!current || at === undefined || !isMounted.current) return
+        const current = shown.current?.draft
+        const at = current?.place && nextLimit(current.state)
+        if (!current || at === undefined) return
         timer.current = setTimeout(
             () =>
                 change(current, (state, draft, computedOf, now) =>
@@ -157,82 +199,89 @@ export function useLiveDraft(input: Input) {
         )
     }
 
-    const change = (target: Session, step: Step) => {
-        const { left } = target
-        const { complete, computedOf } = left ?? latest.current
-        const draft = complete(copyValues(left?.values ?? form.getValues()))
-        const merged = step(target.state, draft, computedOf, Date.now())
-        const isShown =
-            sameValue(merged.state.base, target.state.base) && sameValue(merged.draft, draft)
-        target.state = merged.state
-        if (left) {
-            target.left = { ...left, values: merged.draft }
+    /** Puts the values of the record of `visit` in the form. */
+    const enter = () => {
+        const { draft } = visit
+        const waiting = draft.left ? draft : draftsInSaves(recordKey).find(({ left }) => left)
+        const place = { form, rules: () => latest.current, onChange: waitForLimit }
+        if (!waiting?.left) {
+            draft.place = place
             return
         }
-        if (!isShown) show(form, draft, merged)
-        setFieldNotes(form.control, notesOf(merged.state, computedOf))
-        waitForLimit()
+        const { values: typed } = waiting.left
+        Object.assign(waiting, { left: undefined, place })
+        visit.draft = waiting
+        if (!sameValue(form.getValues(), typed)) form.reset(copyValues(typed))
+        change(
+            waiting,
+            (state, now, computedOf, at) => receive(state, now, values, computedOf, at),
+            true
+        )
     }
 
-    useLayoutEffect(() => {
-        isMounted.current = true
-        return () => {
-            isMounted.current = false
+    useLayoutEffect(
+        () => () => {
+            if (shown.current) leave(shown.current.draft, latest.current)
             if (timer.current) clearTimeout(timer.current)
-        }
-    }, [])
+        },
+        []
+    )
 
     // An effect, because the form is a store outside React. It runs before the paint, so no frame shows an edit in the
     // row of another person. Each commit can bring new live values, so it has no dependencies.
     useLayoutEffect(() => {
-        const { complete, computedOf } = latest.current
+        const rules = latest.current
         latest.current = input
         if (!input.isReady) return
         const before = shown.current
-        shown.current = session
-        if (before && before !== session) {
+        shown.current = visit
+        if (before && before !== visit) {
             // An edit of one record must never go into another one
-            before.left = { values: copyValues(form.getValues()), complete, computedOf }
-            session.state = startDraft(values)
+            leave(before.draft, rules)
+            visit.draft.state = startDraft(values)
             form.reset(copyValues(values))
             setFieldNotes(form.control, {})
-            waitForLimit()
-            return
         }
-        const { live } = session.state
+        if (!visit.draft.place) enter()
+        waitForLimit()
+        const { live } = visit.draft.state
         if (Object.keys(values).every(key => key in live && sameValue(values[key], live[key])))
             return
-        change(session, (state, draft, computedOf, now) =>
+        change(visit.draft, (state, draft, computedOf, now) =>
             receive(state, draft, values, computedOf, now)
         )
     })
 
     return {
+        draft: () => visit.draft,
         /** What the user has in the form now, or had when the form went to another record. */
-        typed,
-        hasLeft: () => session.left !== undefined,
+        typed: () => visit.draft.left?.values ?? (visit.draft.place?.form ?? form).getValues(),
+        /** True when this form does not show the draft: it left the record. */
+        hasLeft: () => visit.draft.place?.form !== form,
         /** What the next save starts from. */
-        expected: () => expectedValues(session.state),
-        possiblePositions: (field: string, live: Record<string, number>) =>
-            possiblePositions(session.state, field, live),
+        expected: () => expectedValues(visit.draft.state, input.computedOf),
+        possiblePositions: (field: string, live: Readonly<Record<string, number>>) =>
+            possiblePositions(visit.draft.state, field, live),
         /** Runs `task` after the one before it, so that two plans never start from the same values. */
         inTurn: <T>(task: () => Promise<T>): Promise<T> => {
-            const run = session.turn ? session.turn.then(task) : task()
+            const { draft } = visit
+            const run = draft.turn ? draft.turn.then(task) : task()
             const turn = run
                 .catch(() => {})
                 .then(() => {
-                    if (session.turn === turn) session.turn = null
+                    if (draft.turn === turn) draft.turn = null
                 })
-            session.turn = turn
+            draft.turn = turn
             return run
         },
         noteSent: (from: FormValues, sent: Sent) => {
-            session.state = noteSent(session.state, from, sent, input.computedOf, Date.now())
-            senders.current.set(sent.written, session)
-            waitForLimit()
+            const { draft } = visit
+            draft.state = noteSent(draft.state, from, sent, input.computedOf, Date.now())
+            senders.set(sent.written, draft)
+            draft.place?.onChange()
         },
         noteSaved: (written: FormValues) => {
-            const sender = senders.current.get(written)
+            const sender = senders.get(written)
             if (!sender) return
             change(sender, (state, draft, computedOf, now) =>
                 noteSaved(state, draft, written, computedOf, now)
@@ -240,13 +289,16 @@ export function useLiveDraft(input: Input) {
         },
         /** With no `written`, each save of this record that is on its way failed. */
         noteFailed: (written?: FormValues) => {
-            const sender = written ? senders.current.get(written) : session
+            const sender = written ? senders.get(written) : visit.draft
             if (!sender) return
             change(sender, (state, draft, computedOf, now) =>
                 noteFailed(state, draft, written, computedOf, now)
             )
         },
         /** True for a save of a record that the form left: its error has no field on the screen. */
-        isOfLeftRecord: (written: FormValues) => senders.current.get(written)?.left !== undefined,
+        isOfLeftRecord: (written: FormValues) => {
+            const sender = senders.get(written)
+            return sender !== undefined && sender.place?.form !== form
+        },
     }
 }

@@ -114,8 +114,7 @@ const mount = (stored: Stored) =>
                 { id: 'w1', name, subtotal: 12, form: 'o1', fields: {} },
                 ctx,
                 {},
-                { lines },
-                { lines: positions }
+                { lines: { rows: lines, positions } }
             ),
         { initialProps: propsOf(stored) }
     )

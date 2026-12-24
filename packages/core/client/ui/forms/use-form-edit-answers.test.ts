@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from '@testing-library/react'
 import { fieldNotesOf } from '@tinycld/core/client/internal/lib/forms/live-notes'
+import { forgetSaves } from '@tinycld/core/client/internal/lib/forms/record-saves'
 import {
     orderDefinition,
     orderFormHost,
+    orderTables,
 } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
 import {
     ANSWERED_SAVE_MS,
@@ -44,8 +46,7 @@ const useEdit = ({ id = 'w1', name = 'N', lines, at }: Props) =>
         { id, name, subtotal: 2, form: 'o1', fields: {} },
         ctx,
         {},
-        { lines },
-        at && { lines: at }
+        orderTables(lines, at)
     )
 const start = (initialProps: Props) => renderHook(useEdit, { initialProps })
 type Hook = ReturnType<typeof start>
@@ -70,6 +71,7 @@ beforeEach(() => {
     vi.useFakeTimers()
 })
 afterEach(() => {
+    forgetSaves()
     vi.useRealTimers()
     vi.restoreAllMocks()
 })
@@ -279,6 +281,75 @@ describe('the limits', () => {
         expect(h.result.current.form.getFieldState('lines').isDirty).toBe(true)
         await wait(UNANSWERED_SAVE_MS + 10)
         expect(h.result.current.form.getFieldState('lines').isDirty).toBe(false)
+    })
+
+    it('a refused edit is in the next save, also before the store takes it back', async () => {
+        const h = start({ lines: [a, b] })
+        set(h, 'lines', [line('a', 3), b, d])
+        const { written } = await patch(h)
+        h.rerender({ lines: [line('a', 3), b, d] })
+        act(() => h.result.current.markFailed(written))
+        expect(planOf(await patch(h))).toEqual({
+            insert: [['d', 2]],
+            update: [['a', { qty: 3, amount: 3 }, undefined]],
+            remove: [],
+        })
+    })
+
+    describe('a save that is refused after the limit', () => {
+        const LATE = UNANSWERED_SAVE_MS + 10
+
+        /** A changed cell, a new row, a removed row and a new name, which the store shows until the refusal. */
+        async function startLate() {
+            const h = start({ lines: [a, b, c] })
+            set(h, 'lines', [line('a', 3), c, d])
+            set(h, 'name', 'Mine')
+            const { written } = await patch(h)
+            h.rerender({ name: 'Mine', lines: [line('a', 3), c, d] })
+            await wait(LATE)
+            expect(h.result.current.form.formState.isDirty).toBe(false)
+            return { h, refuse: () => act(() => h.result.current.markFailed(written)) }
+        }
+        const takeBack = (h: Hook) => h.rerender({ lines: [a, b, c] })
+
+        for (const isAnswerFirst of [true, false])
+            it(`has its edits back (${isAnswerFirst ? 'answer' : 'store'} first)`, async () => {
+                const { h, refuse } = await startLate()
+                const steps = [refuse, () => takeBack(h)]
+                for (const step of isAnswerFirst ? steps : steps.reverse()) step()
+                expect(idsOf(h)).toEqual(['a', 'c', 'd'])
+                expect(h.result.current.form.getValues('name')).toBe('Mine')
+                const next = await patch(h)
+                expect(next.columns).toEqual({ name: 'Mine' })
+                expect(planOf(next)).toMatchObject({ insert: [['d', 2]], remove: ['b'] })
+                expect(next.tableWrites.lines.update[0]).toMatchObject({
+                    id: 'a',
+                    cells: { qty: 3 },
+                })
+            })
+
+        it('does not write over a newer edit or a newer save', async () => {
+            const { h, refuse } = await startLate()
+            set(h, 'lines.0.qty', 4)
+            const second = await patch(h)
+            act(() => h.result.current.markSaved(second.written))
+            h.rerender({ name: 'Mine', lines: [line('a', 4), c, d] })
+            set(h, 'name', 'Newer')
+            refuse()
+            expect(linesOf(h)[0].qty).toBe(4)
+            expect(h.result.current.form.getValues('name')).toBe('Newer')
+        })
+
+        it('that the server took after all changes nothing', async () => {
+            const h = start({ lines: [a, b] })
+            set(h, 'lines.0.qty', 3)
+            const { written } = await patch(h)
+            await wait(LATE)
+            h.rerender({ lines: [line('a', 5), b] })
+            const before = linesOf(h)
+            act(() => h.result.current.markSaved(written))
+            expect(linesOf(h)).toEqual(before)
+        })
     })
 
     it('no timer is left after the unmount, also when the answer comes after it', async () => {

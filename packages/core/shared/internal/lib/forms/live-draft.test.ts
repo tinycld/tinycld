@@ -111,7 +111,7 @@ class Session {
     }
 
     save(isRefused: boolean) {
-        const from = expectedValues(this.state)
+        const from = expectedValues(this.state, noneOf)
         if (sameValue(from.lines, this.draft)) return
         const plan = planTableWrites(rowsOf(from.lines) ?? [], this.draft, [])
         for (const { cells } of plan.update) expect(Object.keys(cells)).not.toContain('note')
@@ -212,7 +212,8 @@ describe('a form over live rows', () => {
                     expect(rows.has(id), `${label}: the removed row ${id}`).toBe(false)
                 const inForm = new Map(session.draft.map(row => [row.id, row] as const))
                 expect(inForm, `${label}: the form shows the server`).toEqual(rows)
-                expect(sameValue(expectedValues(session.state).lines, session.draft)).toBe(true)
+                const { lines } = expectedValues(session.state, noneOf)
+                expect(sameValue(lines, session.draft)).toBe(true)
                 expect(notesOf(session.state, noneOf), `${label}: no note is left`).toEqual({})
                 expect(session.state.saves, `${label}: no save is left`).toEqual([])
             }

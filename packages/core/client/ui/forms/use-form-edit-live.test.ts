@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from '@testing-library/react'
 import { fieldNotesOf } from '@tinycld/core/client/internal/lib/forms/live-notes'
+import { forgetSaves } from '@tinycld/core/client/internal/lib/forms/record-saves'
 import {
     asFormHost,
     orderDefinition,
     orderFormHost,
+    orderTables,
+    storedAs,
 } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
 import { UNANSWERED_SAVE_MS } from '@tinycld/core/shared/internal/lib/forms/live-draft'
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
@@ -41,7 +44,7 @@ const start = (lines: TableRow[] | undefined = [a, b]) =>
                 { ...record, name },
                 ctx,
                 {},
-                lines ? { lines } : {}
+                orderTables(lines)
             ),
         { initialProps: { lines } as Live }
     )
@@ -173,7 +176,16 @@ describe('a dirty table and the rows of another client', () => {
         })
         const h = renderHook(
             ({ lines = [] }: Live) =>
-                useEditFromChoices(orders, orderFormHost, record, ctx, {}, { lines }, {}, {}, most),
+                useEditFromChoices(
+                    orders,
+                    orderFormHost,
+                    record,
+                    ctx,
+                    {},
+                    orderTables(lines),
+                    {},
+                    most
+                ),
             { initialProps: { lines: [a, b] } as Live }
         )
         const { form } = h.result.current
@@ -201,7 +213,7 @@ describe('a dirty table and the rows of another client', () => {
     it('rows that load after an edit of another field come in', async () => {
         const h = renderHook(
             ({ lines }: Live) =>
-                useEditFromChoices(orders, orderFormHost, record, ctx, {}, lines ? { lines } : {}),
+                useEditFromChoices(orders, orderFormHost, record, ctx, {}, orderTables(lines)),
             { initialProps: {} as Live }
         )
         act(() => h.result.current.form.setValue('name', 'M', { shouldDirty: true }))
@@ -254,7 +266,7 @@ describe('a wrong number that a rule hides', () => {
                     { ...record, name: live.name, fields: live.fields },
                     ctx,
                     {},
-                    { lines: [a, b] }
+                    orderTables([a, b])
                 ),
             { initialProps: { name: 'N', fields: { count: 2, double: 4 } } as Live }
         )
@@ -326,7 +338,7 @@ describe('a table with no input on the screen', () => {
                     { ...record, name },
                     ctx,
                     {},
-                    lines ? { lines } : {}
+                    orderTables(lines)
                 ),
             { initialProps: { lines: [a, b] } as Live }
         )
@@ -715,7 +727,7 @@ describe('the other array values', () => {
                     listsHost,
                     { id: 'k', name: 'K', form: 'k1', fields: live.fields },
                     ctx,
-                    { steps: live.steps }
+                    { steps: storedAs(live.steps) }
                 ),
             { initialProps: { fields, steps } }
         )
@@ -778,6 +790,21 @@ describe('the other array values', () => {
         })
     })
 
+    it('a save of a checklist in rows puts its stored positions right', async () => {
+        const stored = storedAs([item('p'), item('q')], { p: 0, q: 4 })
+        const kit = { id: 'k', name: 'K', form: 'k1', fields: {} }
+        const h = renderHook(() =>
+            useEditFromChoices(lists, listsHost, kit, ctx, { steps: stored })
+        )
+        const { form } = h.result.current
+        act(() => form.setValue('steps', [item('p', true), item('q')], { shouldDirty: true }))
+        const result = await act(() => h.result.current.patch())
+        expect(result?.tableWrites.steps.update).toMatchObject([
+            { id: 'p', cells: { done: true } },
+            { id: 'q', cells: {}, position: 1 },
+        ])
+    })
+
     it('a list with no ids is one value', () => {
         const h = startLists({ tags: ['x'], files: ['f1'] })
         const { form } = h.result.current
@@ -806,6 +833,7 @@ describe('useAutoPatch with a table', () => {
         vi.useFakeTimers()
     })
     afterEach(() => {
+        forgetSaves()
         vi.useRealTimers()
         vi.restoreAllMocks()
     })
@@ -822,7 +850,8 @@ describe('useAutoPatch with a table', () => {
         }
         const h = renderHook(
             ({ lines }: { lines: TableRow[] }) => {
-                const edit = useEditFromChoices(orders, orderFormHost, record, ctx, {}, { lines })
+                const tables = orderTables(lines)
+                const edit = useEditFromChoices(orders, orderFormHost, record, ctx, {}, tables)
                 useAutoPatch(edit, save, DELAY)
                 return edit
             },

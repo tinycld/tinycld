@@ -12,6 +12,7 @@ import { type EvalContext, evaluate, type FormValues } from '@tinycld/core/share
 import {
     computedCellsOf,
     planTableWrites,
+    type StoredRows,
     type TableWritePlan,
 } from '@tinycld/core/shared/lib/forms/table-rows'
 import {
@@ -25,7 +26,6 @@ import {
     prepareValues,
     type SplitValues,
     splitValues,
-    type TableRow,
     tableColumnsOf,
     withoutHiddenWrongNumbers,
 } from '@tinycld/core/shared/lib/forms/values'
@@ -76,6 +76,9 @@ export type PatchResult = SplitValues & {
     tableWrites: Record<string, TableWritePlan>
 }
 
+const rowsIn = <T extends { id: string }>(stored: Record<string, StoredRows<T>>) =>
+    Object.fromEntries(Object.entries(stored).map(([key, { rows }]) => [key, rows]))
+
 /** The values without the tables whose rows are not loaded: they say nothing about the rows. */
 function loadedValues(host: FormHostDef, def: FormDefinition | undefined, values: FormValues) {
     const out = { ...values }
@@ -94,8 +97,8 @@ function tableWritesOf(
     host: FormHostDef,
     before: FormValues,
     { rows, tables }: SplitValues,
-    /** Each position that a row can have in the store. Undefined for a field with no `positions` of the host. */
-    storedIn: (field: string) => ReadonlyMap<string, readonly number[]> | undefined
+    /** Each position that a row can have in the store. */
+    storedIn: (field: string) => ReadonlyMap<string, readonly number[]>
 ): Record<string, TableWritePlan> {
     const out: Record<string, TableWritePlan> = {}
     for (const f of def.fields) {
@@ -134,20 +137,17 @@ export function useFormEdit(
     host: FormHost,
     record: Record<string, unknown> & { id: string },
     context: EvalContext,
-    rows: Record<string, ChecklistItem[]> = {},
     /**
-     * The rows of each host table, from the host's own live query
-     * (`tableRowsOf`). Pass a table only once its rows have loaded: while it is
-     * absent the table shows "Loading rows…" and totals over it keep their
-     * stored values.
+     * The items of each checklist with `storage: 'rows'`, with their stored positions, from the
+     * host's own live query (`storedRowsOf`).
      */
-    tables: Record<string, TableRow[]> = {},
+    checklists: Record<string, StoredRows<ChecklistItem>> = {},
     /**
-     * The stored positions of the rows in `tables`, and of the items in `rows`, by field and id
-     * (`storedPositionsOf`). A plan compares with them. Without them it takes the index of a row
-     * as its position, and a gap or a double position that two savers left stays.
+     * The rows of each host table, with their stored positions, from the host's own live query
+     * (`storedRowsOf`). Pass a table only once its rows have loaded: while it is absent the table
+     * shows "Loading rows…" and totals over it keep their stored values.
      */
-    positions: Record<string, Record<string, number>> = {},
+    tables: Record<string, StoredRows> = {},
     /** The host UI's component schemas (`FormHostUi.schemas`), used by every validation here. */
     schemas: HostSchemas = {},
     /** The host UI's whole-record schema (`FormHostUi.recordSchema`), run after the field schemas. */
@@ -159,9 +159,8 @@ export function useFormEdit(
         host,
         record,
         context,
-        rows,
+        checklists,
         tables,
-        positions,
         schemas,
         recordSchema
     )
@@ -173,9 +172,8 @@ export function useEditFromChoices(
     host: FormHost,
     record: Record<string, unknown> & { id: string },
     context: EvalContext,
-    rows: Record<string, ChecklistItem[]> = {},
-    tables: Record<string, TableRow[]> = {},
-    positions: Record<string, Record<string, number>> = {},
+    checklists: Record<string, StoredRows<ChecklistItem>> = {},
+    tables: Record<string, StoredRows> = {},
     schemas: HostSchemas = {},
     recordSchema?: ZodTypeAny
 ) {
@@ -186,7 +184,9 @@ export function useEditFromChoices(
     // The form the record names is deleted or unreadable: the record edits on the
     // default, and the host can log the id it lost. Not while the forms still load.
     const fallback = named && isReady && !found ? named : undefined
-    const values = definition ? mergeValues(host, definition, record, rows, tables) : {}
+    const values = definition
+        ? mergeValues(host, definition, record, rowsIn(checklists), rowsIn(tables))
+        : {}
     const initialSchema = definition
         ? buildSchema(
               definition,
@@ -206,9 +206,11 @@ export function useEditFromChoices(
     useTableErrors(form, definition, host)
     const complete = (given: FormValues) =>
         definition ? completeTables(definition, host, given) : given
+    // With the user: the changes of one must never show for the next one
+    const recordKey = JSON.stringify([context.userId, host.key, record.id])
     const live = useLiveDraft({
         form,
-        recordId: record.id,
+        recordKey,
         values: loadedValues(host, definition, values),
         isReady: definition !== undefined,
         computedOf: key => computedCellsIn(host, definition, key),
@@ -267,12 +269,8 @@ export function useEditFromChoices(
             Object.entries(known).filter(([key, value]) => !sameValue(value, values[key]))
         )
         const lateFields = splitValues(host, definition, late).fields
-        const tableWrites = tableWritesOf(
-            definition,
-            host,
-            known,
-            split,
-            key => positions[key] && live.possiblePositions(key, positions[key])
+        const tableWrites = tableWritesOf(definition, host, known, split, key =>
+            live.possiblePositions(key, (tables[key] ?? checklists[key])?.positions ?? {})
         )
         if (dirtyKeys.length > 0)
             live.noteSent(known, {
@@ -295,6 +293,9 @@ export function useEditFromChoices(
         fallback,
         /** The record of `patch`. */
         recordId: record.id,
+        /** For `useAutoPatch`: the name of the record in the order of its saves, and the draft that they save. */
+        recordKey,
+        recordDraft: live.draft,
         /** A second call at the same time waits for the first and plans after it. */
         patch: () => live.inTurn(plan),
         markSaved: live.noteSaved,

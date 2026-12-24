@@ -50,8 +50,9 @@ interface Save {
      * `sent`: the store can show the changes and take them back, so they stay changes of the user.
      * `failed`: the same, until the store took them back.
      * `saved`: the server has them, so live values without them are only late.
+     * `expired`: no answer came in time, so the live values say what the server has. It stays for a late refusal.
      */
-    state: 'sent' | 'failed' | 'saved'
+    state: 'sent' | 'failed' | 'saved' | 'expired'
     /** The time of the save, and then of its answer. */
     at: number
 }
@@ -95,14 +96,31 @@ export function knownValues({ live, saves }: LiveDraft): FormValues {
  * What the next save starts from: `knownValues`, with the rows that a save on its way inserts and removes. A cell can be
  * written two times, but a second insert of a row is an error or a second row.
  */
-export function expectedValues({ live, saves }: LiveDraft): FormValues {
+export function expectedValues({ live, saves }: LiveDraft, computedOf: ComputedCells): FormValues {
     const changes = saves.flatMap(save => {
         if (save.state === 'saved') return save.changes
-        if (save.state === 'failed') return []
+        if (save.state !== 'sent') return []
         return save.changes.filter(({ kind }) => kind === 'insert' || kind === 'remove')
     })
-    return withChanges(changes, live)
+    // The store can still show a refused save, and the server does not have it
+    const failed = saves.filter(({ state }) => state === 'failed')
+    const taken = withoutUnanswered(failed, live)
+    // A changed cell does not name the computed cells that followed from it, so nobody knows them now
+    for (const change of failed.flatMap(save => save.changes)) {
+        const rows = change.kind === 'cell' ? rowsOf(taken[change.field]) : undefined
+        if (change.kind !== 'cell' || !rows) continue
+        const computed = computedOf(change.field)
+        taken[change.field] = rows.map(row =>
+            row.id === change.row ? withoutCells(row, computed) : row
+        )
+    }
+    return withChanges(changes, taken)
 }
+
+const withoutCells = ({ id, ...cells }: TableRow, keys: ReadonlySet<string>): TableRow => ({
+    ...Object.fromEntries(Object.entries(cells).filter(([key]) => !keys.has(key))),
+    id,
+})
 
 /**
  * Each position that a row of `field` can have in the database now: the live one, and those of the saves that the live
@@ -114,7 +132,9 @@ export function possiblePositions(
     live: Readonly<Record<string, number>>
 ): Map<string, number[]> {
     const out = new Map<string, number[]>()
-    const sent = saves.flatMap(save => [...(save.positions[field] ?? [])])
+    const sent = saves
+        .filter(({ state }) => state !== 'expired')
+        .flatMap(save => [...(save.positions[field] ?? [])])
     for (const [id, position] of [...Object.entries(live), ...sent])
         out.set(id, [...(out.get(id) ?? []), position])
     return out
@@ -122,8 +142,10 @@ export function possiblePositions(
 
 /** The time of the next limit of a save. At that time, `receive` with the same live values can change the form. */
 export function nextLimit({ saves }: LiveDraft): number | undefined {
-    if (saves.length === 0) return undefined
-    return Math.min(...saves.map(save => save.at + limitOf(save))) + 1
+    const limits = saves
+        .filter(({ state }) => state !== 'expired')
+        .map(save => save.at + limitOf(save))
+    return limits.length > 0 ? Math.min(...limits) + 1 : undefined
 }
 
 const limitOf = ({ state }: Save) => (state === 'sent' ? UNANSWERED_SAVE_MS : ANSWERED_SAVE_MS)
@@ -180,7 +202,12 @@ function openSaves(saves: readonly Save[], live: FormValues, now: number): Save[
     const values = { ...live }
     const out: Save[] = []
     for (const save of saves) {
-        if (now - save.at > limitOf(save)) continue
+        const isOver = now - save.at > limitOf(save)
+        if (save.state === 'expired' || (isOver && save.state === 'sent')) {
+            out.push({ ...save, state: 'expired' })
+            continue
+        }
+        if (isOver) continue
         if (save.state === 'saved') {
             const late = save.changes.filter(change => {
                 if (isOfUnansweredRow(change, saves)) return true
@@ -211,7 +238,7 @@ function openSaves(saves: readonly Save[], live: FormValues, now: number): Save[
 function withoutUnanswered(saves: readonly Save[], values: FormValues): FormValues {
     const out = { ...values }
     for (const save of [...saves].reverse()) {
-        if (save.state === 'saved') continue
+        if (save.state === 'saved' || save.state === 'expired') continue
         for (const back of inOrder(save.changes.map(inverseOf))) {
             const isShown = showsChange(inverseOf(back), out[back.field])
             if (isShown) out[back.field] = withChange(back, out[back.field])
@@ -349,6 +376,8 @@ export function noteSaved(
     // A save of another record, or one whose time was over: nobody knows from which values it started, so to build it
     // again from the values of now would remove the rows of another record
     if (!save) return { state, draft }
+    if (save.state === 'expired')
+        return { state: { ...state, saves: state.saves.filter(s => s !== save) }, draft }
     const at = state.saves.indexOf(save)
     const targets = new Map(save.changes.map(change => [targetOf(change), change] as const))
     const saves = state.saves.flatMap((other, i) => {
@@ -377,6 +406,38 @@ export function noteSaved(
     return receive(next, draft, next.live, computedOf, now)
 }
 
+/** True when the user has no newer edit of what the change is about: `base` and `draft` have the same there. */
+function isUntouched(change: SentChange, base: FormValues, draft: FormValues): boolean {
+    const [before, now] = [base[change.field], draft[change.field]]
+    if (change.kind === 'value') return sameValue(before, now)
+    if (change.kind === 'order')
+        return showsChange({ ...change, to: rowsOf(before)?.map(({ id }) => id) ?? [] }, now)
+    const row = change.kind === 'cell' ? change.row : change.row.id
+    const [old, own] = [before, now].map(value => rowsOf(value)?.find(({ id }) => id === row))
+    if (!old || !own) return !old === !own
+    return change.kind !== 'cell' || sameValue(old[change.cell], own[change.cell])
+}
+
+/** Makes a save on its way again of an expired one. Its changes are edits again, unless something newer took their place. */
+function reopened(state: LiveDraft, draft: FormValues, save: Save, now: number): Merged {
+    const later = state.saves.slice(state.saves.indexOf(save) + 1).flatMap(({ changes }) => changes)
+    const taken = new Set(later.map(targetOf))
+    const changes = save.changes.filter(c => !taken.has(targetOf(c)) && !taken.has(rowKeyOf(c)))
+    const open: Save = { ...save, changes, state: 'sent', at: now }
+    const back = changes.filter(
+        c => !showsChange(c, draft[c.field]) && isUntouched(c, state.base, draft)
+    )
+    return {
+        state: {
+            ...state,
+            base: withoutUnanswered([open], state.base),
+            origin: withoutUnanswered([open], state.origin),
+            saves: state.saves.map(s => (s === save ? open : s)),
+        },
+        draft: withChanges(back, draft),
+    }
+}
+
 /** The server refused `written`, or each save on its way. The changes are still in the form. */
 export function noteFailed(
     state: LiveDraft,
@@ -385,7 +446,12 @@ export function noteFailed(
     computedOf: ComputedCells,
     now: number
 ): Merged {
-    if (written && !state.saves.some(save => save.written === written)) return { state, draft }
+    const named = written && state.saves.find(save => save.written === written)
+    if (written && !named) return { state, draft }
+    if (named?.state === 'expired') {
+        const again = reopened(state, draft, named, now)
+        return noteFailed(again.state, again.draft, written, computedOf, now)
+    }
     // The server has no row of a failed insert, so each later change of such a row fails with it. The store can still
     // show the change, so the failed save has it from now on.
     const missing = new Map<string, SentChange[]>()

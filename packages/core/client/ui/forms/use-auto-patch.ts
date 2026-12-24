@@ -1,10 +1,22 @@
+import {
+    isSaving,
+    replaceWaitingSave,
+    saveInTurn,
+} from '@tinycld/core/client/internal/lib/forms/record-saves'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useLayoutEffect, useRef } from 'react'
 import type { PatchResult, useFormEdit } from './use-form-edit'
 
 type Edit = Pick<
     ReturnType<typeof useFormEdit>,
-    'form' | 'recordId' | 'patch' | 'markSaved' | 'markFailed'
+    | 'form'
+    | 'recordId'
+    | 'recordKey'
+    | 'recordDraft'
+    | 'isReady'
+    | 'patch'
+    | 'markSaved'
+    | 'markFailed'
 >
 type Save = (split: Omit<PatchResult, 'written'>) => Promise<void>
 
@@ -13,15 +25,14 @@ export const AUTO_PATCH_DELAY_MS = 400
 /** Watches the form for one record and saves it. `current` gives the edit of the last render of that record. */
 function watchRecord(
     form: Edit['form'],
-    recordId: string,
+    recordKey: string,
     current: () => { edit: Edit; save: Save },
     delayMs: number
 ) {
     let timer: ReturnType<typeof setTimeout> | null = null
-    let isInFlight = false
-    let isQueued = false
     // `form.formState` is a render-time snapshot and goes stale without re-renders; the subscription is the live source.
-    let isDirty = false
+    // It tells nothing at the start, and the form can have the changes of the visit before.
+    let isDirty = isSaving(recordKey)
 
     const write = async () => {
         const { edit, save } = current()
@@ -36,27 +47,20 @@ function watchRecord(
             await save(split)
             edit.markSaved(written)
         } catch (err) {
-            log.error('forms.auto-patch', err, { recordId })
+            log.error('forms.auto-patch', err, { recordId: edit.recordId })
             if (sent) edit.markFailed(sent)
         }
     }
-    const run = async () => {
-        if (isInFlight) {
-            isQueued = true
-            return
-        }
-        if (!isDirty) return
-        isInFlight = true
-        await write()
-        isInFlight = false
-        if (!isQueued) return
-        isQueued = false
-        await run()
+    const draftOfNow = () => current().edit.recordDraft()
+    const run = () => {
+        if (isDirty || isSaving(recordKey)) saveInTurn(recordKey, draftOfNow(), write)
     }
     const stopTimer = () => {
         if (timer) clearTimeout(timer)
         timer = null
     }
+    // A save that waits since the visit before knows only the record of that time
+    replaceWaitingSave(recordKey, draftOfNow(), write)
     const unsubscribe = form.subscribe({
         formState: { values: true, isDirty: true },
         callback: state => {
@@ -72,28 +76,34 @@ function watchRecord(
         unsubscribe()
         stopTimer()
         // Also with no timer: a refused save left its changes in the form
-        void run()
+        run()
     }
 }
 
 /**
  * Saves an edit form as the user changes it: each change restarts a short
  * timer; when it fires, `patch()` collects the dirty keys, `save` writes them
- * and the keys are marked saved. A change that lands while a save is in
- * flight waits for it, so two writes never race. A change of another person that
- * comes into the form saves nothing.
+ * and the keys are marked saved. A change of another person that comes into the
+ * form saves nothing.
+ *
+ * One save at a time runs for a record, also when the user left the record and
+ * came back, or closed the screen and opened it again. A change that lands while
+ * a save is in flight waits for it, and the next save has the newest values. A
+ * form that opens while a save runs or waits starts with its changes.
  *
  * `save` may throw: the error is logged, the keys stay dirty, and the next
- * change (or unmount) tries again. Pending changes are flushed on unmount, and
- * when the form goes to another record: they go to the `save` of the last render
- * of their own record.
+ * change (or unmount) tries again. It must settle: the next save of the record
+ * waits for it. Pending changes are flushed on unmount, and when the form goes
+ * to another record: they go to the `save` of the last render of their own
+ * record. When that save is refused, no form is there to show it, so `save`
+ * itself must tell the user.
  *
  * Subscribes to the form outside React's render cycle (`form.subscribe`), so
  * typing never re-renders the screen that owns the form.
  */
 export function useAutoPatch(edit: Edit, save: Save, delayMs = AUTO_PATCH_DELAY_MS) {
     const latest = useRef({ edit, save })
-    const { form, recordId } = edit
+    const { form, recordKey, isReady } = edit
 
     // Layout effects: a commit runs each cleanup before its first layout effect. So the last flush of a record finds the
     // last render of that record here, and its values still in the form.
@@ -101,11 +111,13 @@ export function useAutoPatch(edit: Edit, save: Save, delayMs = AUTO_PATCH_DELAY_
         latest.current = { edit, save }
     })
     useLayoutEffect(() => {
+        // Before that the form has no values, also none of the visit before
+        if (!isReady) return
         let last: typeof latest.current | undefined
-        const stop = watchRecord(form, recordId, () => last ?? latest.current, delayMs)
+        const stop = watchRecord(form, recordKey, () => last ?? latest.current, delayMs)
         return () => {
             last = latest.current
             stop()
         }
-    }, [form, recordId, delayMs])
+    }, [form, recordKey, isReady, delayMs])
 }

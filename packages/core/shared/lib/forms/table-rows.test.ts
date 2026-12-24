@@ -5,7 +5,7 @@ import {
     moveRow,
     newTableRow,
     planTableWrites,
-    storedPositionsOf,
+    storedRowsOf,
     type TableRowMapper,
     tableRowsOf,
     updatedFieldsOf,
@@ -94,15 +94,24 @@ describe('tableRowsOf', () => {
     })
 })
 
-describe('storedPositionsOf', () => {
-    it('gives the stored position of each row, also with a gap', () => {
+describe('storedRowsOf', () => {
+    it('gives the rows in their order with the stored position of each one, also with a gap', () => {
         const lines = [
-            { id: 'a', position: 0, item: 'A' },
             { id: 'c', position: 3, item: 'C' },
+            { id: 'a', position: 0, item: 'A' },
         ]
-        expect(storedPositionsOf(lines, mapper)).toEqual({ a: 0, c: 3 })
+        expect(storedRowsOf(lines, mapper)).toEqual({
+            rows: [
+                { id: 'a', item: 'A' },
+                { id: 'c', item: 'C' },
+            ],
+            positions: { a: 0, c: 3 },
+        })
     })
 })
+
+/** Each row at its index. */
+const inPlace = (rows: { id: string }[]) => new Map(rows.map(({ id }, i) => [id, [i]] as const))
 
 describe('planTableWrites', () => {
     const a = { id: 'a', item: 'A' }
@@ -129,6 +138,11 @@ describe('planTableWrites', () => {
         expect(updatedFieldsOf(mapper, update)).toEqual({ position: 0 })
     })
 
+    it('writes the position of a row when nobody knows where it is', () => {
+        const [update] = planTableWrites([a], [a], []).update
+        expect(updatedFieldsOf(mapper, update)).toEqual({ position: 0 })
+    })
+
     it('inserts every row of a new record at its index', () => {
         expect(planTableWrites([], [a, b], [])).toEqual({
             insert: [
@@ -141,7 +155,7 @@ describe('planTableWrites', () => {
     })
 
     it('writes nothing when nothing changed', () => {
-        expect(planTableWrites([a, b], [{ ...a }, { ...b }], [])).toEqual({
+        expect(planTableWrites([a, b], [{ ...a }, { ...b }], [], inPlace([a, b]))).toEqual({
             insert: [],
             update: [],
             remove: [],
@@ -150,7 +164,7 @@ describe('planTableWrites', () => {
 
     it('updates a row whose cell or index changed, and removes a dropped row', () => {
         const edited = { ...c, item: 'C2' }
-        expect(planTableWrites([a, b, c], [edited, a], [])).toEqual({
+        expect(planTableWrites([a, b, c], [edited, a], [], inPlace([a, b, c]))).toEqual({
             insert: [],
             update: [
                 {
@@ -167,18 +181,21 @@ describe('planTableWrites', () => {
 
     it('an update has only the cells that changed, and no position when the row stays', () => {
         const stored = { ...a, qty: 1, note: 'theirs' }
-        expect(planTableWrites([stored], [{ ...stored, qty: 2 }], []).update).toEqual([
+        const edited = { ...stored, qty: 2 }
+        expect(planTableWrites([stored], [edited], [], inPlace([a])).update).toEqual([
             { id: 'a', cells: { qty: 2 }, before: { row: stored, position: 0 } },
         ])
     })
 
     it('treats a cell that went from missing to null as changed', () => {
-        expect(planTableWrites([a], [{ ...a, qty: null }], []).update).toHaveLength(1)
+        const edited = { ...a, qty: null }
+        expect(planTableWrites([a], [edited], [], inPlace([a])).update).toHaveLength(1)
     })
 
     it('ignores computed cells: a stored row without one is not rewritten', () => {
         const stored = { id: 'a', label: 'A', qty: 1, done: null }
-        expect(planTableWrites([stored], [{ ...stored, double: 2 }], columns)).toEqual({
+        const filled = { ...stored, double: 2 }
+        expect(planTableWrites([stored], [filled], columns, inPlace([stored]))).toEqual({
             insert: [],
             update: [],
             remove: [],
@@ -188,7 +205,7 @@ describe('planTableWrites', () => {
     it('still writes a row with its computed cell when an editable cell changed', () => {
         const stored = { id: 'a', label: 'A', qty: 1, done: null }
         const edited = { ...stored, qty: 3, double: 6 }
-        expect(planTableWrites([stored], [edited], columns).update).toEqual([
+        expect(planTableWrites([stored], [edited], columns, inPlace([stored])).update).toEqual([
             { id: 'a', cells: { qty: 3, double: 6 }, before: { row: stored, position: 0 } },
         ])
     })
@@ -196,7 +213,9 @@ describe('planTableWrites', () => {
     it('a row that only moved carries no computed cell', () => {
         const stored = { id: 'a', label: 'A', qty: 1, done: null }
         const filled = { ...stored, double: 2 }
-        expect(planTableWrites([b, stored], [filled, b], columns).update[0]).toEqual({
+        const before = [b, stored]
+        const plan = planTableWrites(before, [filled, b], columns, inPlace(before))
+        expect(plan.update[0]).toEqual({
             id: 'a',
             cells: {},
             position: 0,

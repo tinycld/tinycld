@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from '@testing-library/react'
+import { forgetSaves } from '@tinycld/core/client/internal/lib/forms/record-saves'
 import { useForm } from '@tinycld/core/client/ui/form'
 import { gizmos } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
 import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
@@ -11,12 +12,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAutoPatch } from './use-auto-patch'
 import type { PatchResult } from './use-form-edit'
 import { useEditFromChoices } from './use-form-edit'
+import { newRecordDraft } from './use-live-draft'
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
+    forgetSaves()
     vi.useRealTimers()
     vi.restoreAllMocks()
 })
+
+const draft = newRecordDraft({})
+const w1 = { recordId: 'w1', recordKey: 'w1', recordDraft: () => draft, isReady: true }
 
 function setUp(patchResult: PatchResult | null) {
     const save = vi.fn(async () => {})
@@ -25,7 +31,7 @@ function setUp(patchResult: PatchResult | null) {
     const patch = vi.fn(async (): Promise<PatchResult | null> => patchResult)
     const hook = renderHook(() => {
         const form = useForm<FormValues>({ defaultValues: { name: 'a', sev: 'low' } })
-        useAutoPatch({ form, recordId: 'w1', patch, markSaved, markFailed }, save, 300)
+        useAutoPatch({ ...w1, form, patch, markSaved, markFailed }, save, 300)
         return form
     })
     return { hook, save, markSaved, patch }
@@ -85,7 +91,7 @@ describe('useAutoPatch', () => {
         const markFailed = vi.fn()
         const hook = renderHook(() => {
             const form = useForm<FormValues>({ defaultValues: { name: 'a' } })
-            useAutoPatch({ form, recordId: 'w1', patch, markSaved, markFailed }, save, 300)
+            useAutoPatch({ ...w1, form, patch, markSaved, markFailed }, save, 300)
             return form
         })
         act(() => hook.result.current.setValue('name', 'b', { shouldDirty: true }))
@@ -138,7 +144,7 @@ describe('useAutoPatch', () => {
         )
         const hook = renderHook(() => {
             const form = useForm<FormValues>({ defaultValues: { name: 'a' } })
-            useAutoPatch({ form, recordId: 'w1', patch, markSaved, markFailed }, save, 300)
+            useAutoPatch({ ...w1, form, patch, markSaved, markFailed }, save, 300)
             return form
         })
         act(() => hook.result.current.setValue('name', 'b', { shouldDirty: true }))

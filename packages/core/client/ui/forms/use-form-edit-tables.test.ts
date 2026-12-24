@@ -4,6 +4,7 @@ import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host
 import {
     orderDefinition,
     orderFormHost,
+    orderTables,
 } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import type { EvalContext } from '@tinycld/core/shared/lib/forms/logic'
@@ -20,8 +21,8 @@ const useOrderEdit = (
     record: Record<string, unknown> & { id: string },
     context: EvalContext,
     rows: Record<string, never> = {},
-    tables: Record<string, TableRow[]> = {}
-) => useEditFromChoices(orders, host, record, context, rows, tables)
+    { lines }: { lines?: TableRow[] } = {}
+) => useEditFromChoices(orders, host, record, context, rows, orderTables(lines))
 
 const ctx = { today: '2026-01-10', userId: 'me' }
 const record = { id: 'w1', name: 'N', subtotal: 12, form: 'o1', fields: {} }
@@ -188,7 +189,8 @@ describe('useFormEdit with a table that a rule hides', () => {
     function edit(lines: TableRow[]) {
         const initialProps: { lines: TableRow[] } = tables
         const { result, rerender } = renderHook(
-            live => useEditFromChoices(choices, orderFormHost, record, ctx, {}, live),
+            ({ lines: live }) =>
+                useEditFromChoices(choices, orderFormHost, record, ctx, {}, orderTables(live)),
             { initialProps }
         )
         const type = (key: string, value: unknown) =>

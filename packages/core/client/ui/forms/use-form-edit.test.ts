@@ -264,7 +264,7 @@ describe('useFormEdit', () => {
         const gadgetRecord = { id: 'g1', amount: 2 }
         const choices = { forms: [gadgetForm], defaultForm: gadgetForm, isReady: true }
         const { result } = renderHook(() =>
-            useEditFromChoices(choices, gadget, gadgetRecord, ctx, {}, {}, {}, schemas)
+            useEditFromChoices(choices, gadget, gadgetRecord, ctx, {}, {}, schemas)
         )
         act(() => result.current.form.setValue('amount', -1, { shouldDirty: true }))
         let refused: Awaited<ReturnType<typeof result.current.patch>> | undefined
