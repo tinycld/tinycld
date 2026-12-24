@@ -46,8 +46,11 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
     that time and is still open on the way back. Escape asks the sheet first.
 - **The screen reader.** While a Dialog, a Sheet or a Drawer is open on native, a
   screen reader reaches only the front one, and the messages and notices of the
-  app. A package adds nothing for this. A panel that a package draws over its
-  page by hand does not hide the page: use a surface of the kit.
+  app. A package adds nothing for this. In the frame of the app, each bar beside
+  the page is in a `FrameBar` (`WorkspaceLayout.tsx`), so a bar that comes when a
+  phone turns below an open sheet is out of reach too, also on web. A panel that
+  a package draws over its page by hand does not hide the page: use a surface of
+  the kit.
 - **Contexts on native.** A Dialog, a Sheet and a phone Popover render in a host
   at the app root, so the declaring screen's React contexts do not reach them
   there. A package whose layer content reads its own context registers it once
@@ -275,12 +278,17 @@ the whole chain when chosen.
   surface is a row. From a search field, ArrowDown goes to the first row, and
   ArrowUp goes back from there. While an input method is open, the arrows are
   for its words.
+- The name of the menu for a screen reader is `label`, or else `title`, or else
+  the name that the props of the trigger give: its `accessibilityLabel`, `label`
+  or text. Pass a `label` or a `title` when none of these is there: a menu with
+  an `anchor`, or a trigger that writes its text itself.
 - Controlled use and `anchor` work as on Popover. `ContextMenu` wraps a Menu
   in the right-click (web) and long-press (native) gestures; the menubar and
   the menus of a grid are controlled Menus in the single-open registry.
 - On the mobile breakpoint a Menu renders its items as a sheet hanging from
   the edge nearest its trigger, derived from the measured anchor exactly as a
-  Popover's is. Pin `presentation="popover"` for a menu of two or three items
+  Popover's is. The keys are the same there. With a finger, a row of the sheet is
+  44 px high. Pin `presentation="popover"` for a menu of two or three items
   beside its trigger, where a sheet would be heavier than the choice.
 
 ## Sheet
