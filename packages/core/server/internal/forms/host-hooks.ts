@@ -1,13 +1,16 @@
 // The hooks of the collection of a form host. A package binds them, because core cannot hook a collection of a package
 // that is not its peer. So this file takes `reject` and `log` from the package, and works with the `db` of its hook.
 import type { HookAuthority, log as serverLog, reject as serverReject, Tx } from 'ferrobase:server'
+import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import {
     type Checked,
     checkHostRecord,
+    fieldsOf,
     type Row,
 } from '@tinycld/core/server/internal/forms/check-record'
 import { ensureDefaultForm } from '@tinycld/core/server/internal/forms/default-form'
 import { storedDefinition } from '@tinycld/core/server/internal/forms/stored-definition'
+import { recordSizeProblem } from '@tinycld/core/shared/internal/lib/forms/record-size'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
 
@@ -124,9 +127,18 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
         }
     }
 
+    /** Before the checks, which have no time for a larger record. A stored value that stays is not refused. */
+    function checkSize(definition: FormDefinition, record: Row, old: Row | null) {
+        const fields = fieldsOf(host, record)
+        const problem = fields === null ? null : recordSizeProblem(definition, fields)
+        if (problem === null || (old !== null && isSame(fieldsOf(host, old), fields))) return
+        throw reject('invalid_record', problem.message, { field: host.fieldsColumn })
+    }
+
     async function check({ record, authority, db }: HookContext, old: Row | null) {
         record[formColumn] ||= await ensureDefaultForm(db, host)
         const definition = await formOf(db, record)
+        checkSize(definition, record, old)
         const isTrusted = authority === 'full'
         const oldForm =
             isTrusted || old === null ? null : await oldFormOf(db, record, old, definition)

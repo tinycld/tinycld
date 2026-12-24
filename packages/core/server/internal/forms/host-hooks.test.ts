@@ -135,7 +135,11 @@ rpc.define('core.probeUpdate', async (payload) => {
 rpc.define('core.probeStore', async ({ id, definition }, ctx) => {
     await ctx.admin.db.sql\`UPDATE core_forms SET definition = \${definition} WHERE id = \${id}\`
 })
-rpc.define('core.probeRead', async ({ form, record }, ctx) => ({
+// As a record from before a limit, which no write can make now
+rpc.define('core.probeFields', async ({ id, fields }, ctx) => {
+    await ctx.admin.db.sql\`UPDATE core_formsstub_widgets SET fields = \${fields} WHERE id = \${id}\`
+})
+rpc.define('core.probeRead',async ({ form, record }, ctx) => ({
     form: await publicFormDefinition(ctx.admin.db, form),
     files: await hostRecordFiles(ctx.admin.db, host, record),
 }))
@@ -359,9 +363,9 @@ describe('the text of an editor room', () => {
         // The code of the package can move the record to a form that can be read
         await serverChange(id, { form })
         await change(id, { name: 'x' })
-        // While a form cannot be read, a key that no other form has can be one of it
+        // A client writes only keys of the form of the record, so no other form is read
         await expect(change(id, { fields: { ghost: 1 } })).rejects.toMatchObject(
-            refused('unreadable_form', 'form')
+            refused('invalid_record', 'fields.ghost')
         )
         await change(id, { fields: { size: 4 } })
         await store(broken, definition)
@@ -386,8 +390,9 @@ describe('a value of the server and another form', () => {
         // The form does not have these keys, so the write can leave them out
         await change(id, { fields: null })
         expect((await widgetOf(id))?.fields).toEqual({ body: 'room', twice: 1600 })
-        const fresh = await create({ form: other, fields: { body: 'late', twice: 9 } })
-        expect((await widgetOf(fresh))?.fields).toEqual({})
+        await expect(
+            create({ form: other, fields: { body: 'late', twice: 9 } })
+        ).rejects.toMatchObject(refused('invalid_record', 'fields.body'))
     })
 })
 
@@ -510,18 +515,42 @@ describe('a computed value over the rows of the host', () => {
 })
 
 describe('a key of another form', () => {
-    test('is found also after many forms', async () => {
+    test('is for server code only, which finds it also after many forms', async () => {
         const id = await create({ form: await createForm() })
         for (let i = 0; i < 12; i++) await createForm()
         await createForm({
             position: 2,
             definition: { ...definition, fields: [...builtins, field('far', 'number')] },
         })
-        await expect(change(id, { fields: { far: 'x' } })).rejects.toMatchObject(
+        await expect(change(id, { fields: { far: 3 } })).rejects.toMatchObject(
             refused('invalid_record', 'fields.far')
         )
-        await change(id, { fields: { far: 3 } })
-        expect((await widgetOf(id))?.fields).toMatchObject({ far: 3 })
+        await serverChange(id, { fields: { far: 3 } })
+        // A stored value of such a key stays, whatever a client sends
+        await change(id, { fields: { far: 9 } })
+        expect((await widgetOf(id))?.fields).toEqual({ far: 3 })
+    })
+})
+
+describe('the size of the custom fields', () => {
+    const long = (bytes: number) => ({ memo: 'a'.repeat(bytes), note: 'x' })
+    const roomy = {
+        ...definition,
+        fields: [...builtins, field('memo', 'markdown'), field('note', 'text')],
+    }
+
+    test('is refused at a write, and a stored value that stays is not', async () => {
+        const wide = await createForm({ definition: roomy })
+        await expect(create({ form: wide, fields: long(50_000) })).rejects.toMatchObject(
+            refused('invalid_record', 'fields')
+        )
+        const id = await create({ form: wide, fields: long(40_000) })
+        await expect(change(id, { fields: long(50_000) })).rejects.toMatchObject(
+            refused('invalid_record', 'fields')
+        )
+        await call('core.probeFields', { id, fields: JSON.stringify(long(60_000)) })
+        await change(id, { name: 'renamed' })
+        expect((await widgetOf(id))?.fields).toEqual(long(60_000))
     })
 })
 

@@ -505,9 +505,29 @@ describe('a submit', () => {
     })
 
     test('has a limit for the answers', async () => {
-        const visit = await opened()
-        const frame = JSON.stringify({ name: '' }).length
-        const answers = (bytes: number) => ({ name: 'a'.repeat(bytes - frame) })
+        // A text has at most 10,000 characters, so only many of them make answers this large
+        const note = {
+            page: 'main',
+            width: 'full',
+            required: false,
+            hidden: false,
+            kind: 'textarea',
+        }
+        const keys = Array.from({ length: 111 }, (_, i) => `note${i}`)
+        const visit = await opened({}, [
+            ...FIELDS,
+            ...keys.map(key => ({ ...note, key, label: key })),
+        ])
+        const answers = (bytes: number) => {
+            const empty = Object.fromEntries(keys.map(key => [key, '']))
+            let left = bytes - JSON.stringify({ name: 'Ada', ...empty }).length
+            const filled = keys.map(key => {
+                const text = 'a'.repeat(Math.max(0, Math.min(10_000, left)))
+                left -= text.length
+                return [key, text]
+            })
+            return { name: 'Ada', ...Object.fromEntries(filled) }
+        }
         const over = await submit(visit, fresh(visit, { answers: answers(900_001) }))
         expect(await errorsOf(over)).toEqual({ answers: 'The answers are too long' })
         const edge = await submit(visit, fresh(visit, { answers: answers(900_000) }))

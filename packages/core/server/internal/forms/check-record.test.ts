@@ -142,7 +142,7 @@ const requireRule = (when: Row, target: string) => ({
 
 interface Check {
     definition?: FormDefinition
-    siblings?: FormDefinition[]
+    siblings?: (FormDefinition | null)[]
     record?: Row
     old?: Row | null
 }
@@ -660,25 +660,27 @@ describe('what a client cannot set', () => {
         expect(checked.record.fields).toEqual({ twice: 8, body: 'room', size: 2 })
     })
 
-    test('a value that only another form has as a value of the server', async () => {
+    test('a stored key that the form does not have keeps its value', async () => {
         const checked = await write({
             definition: without,
-            siblings: [served],
             fields: { twice: 999, body: 'stale', size: 2 },
         })
         expect(checked.record.fields).toEqual({ twice: 8, body: 'room', size: 2 })
     })
 
-    test('and it goes away when none is stored, also at a create', async () => {
+    test('a new key that the form does not have is refused, with no read of another form', async () => {
         for (const stored of [{ fields: { size: 1 } }, null]) {
-            const checked = await write({
+            const checked = await checkHostRecord({
+                host,
                 definition: without,
-                siblings: [served],
-                stored,
-                fields: { twice: 999, body: 'stale', size: 2 },
+                siblings: async () => {
+                    throw new Error('a client write reads no other form')
+                },
+                record: { fields: { body: 'late', size: 2 } },
+                old: stored,
+                client: { oldForm: without },
             })
-            expect(checked.errors).toEqual({})
-            expect(checked.record.fields).toEqual({ size: 2 })
+            expect(checked.errors).toEqual({ 'fields.body': 'Unknown field body' })
         }
     })
 
@@ -716,19 +718,13 @@ describe('what a client cannot set', () => {
         expect(set.record.fields).toEqual({ twice: 999 })
     })
 
-    test('another form that cannot be read refuses only a key that no form has', async () => {
-        const found = await write({
-            definition: without,
-            siblings: [null, served],
-            fields: { twice: 999, size: 1 },
-        })
+    test('for server code, another form that cannot be read refuses only a key that no form has', async () => {
+        const server = (fields: Row) =>
+            check({ definition: without, siblings: [null, served], old, record: { fields } })
+        const found = await server({ twice: 999, size: 1 })
         expect(found.errors).toEqual({})
         expect(found.isUnreadable).toBe(false)
-        const lost = await write({
-            definition: without,
-            siblings: [null, served],
-            fields: { ghost: 1 },
-        })
+        const lost = await server({ ghost: 1 })
         expect(lost.isUnreadable).toBe(true)
         expect(lost.errors).toEqual({ 'fields.ghost': 'The form of this record cannot be read.' })
     })

@@ -17,11 +17,27 @@ export interface ValueSpec {
     options?: readonly { value: string }[]
 }
 
-export function textProblem({ label, maxLength }: ValueSpec, value: unknown) {
+/** The limit of a text and a long text with no `maxLength`. A definition cannot give a larger one. */
+export const TEXT_DEFAULT_MAX = 10_000
+
+/**
+ * By characters, as `[...text]` counts them. A character has one or two UTF-16 units, so the list is made only of a
+ * short text: of a large one it fills the memory of a route.
+ */
+export const isLongerThan = (text: string, max: number) =>
+    text.length > max && (text.length > 2 * max || [...text].length > max)
+
+function lengthProblem(label: string, value: unknown, max: number | undefined) {
     if (typeof value !== 'string') return `${label} must be text`
-    if (maxLength !== undefined && [...value].length > maxLength) return `${label} is too long`
-    return null
+    return max !== undefined && isLongerThan(value, max) ? `${label} is too long` : null
 }
+
+/** For a text with a limit of its own only: a rich text, a markdown text and a built-in. */
+export const textProblem = ({ label, maxLength }: ValueSpec, value: unknown) =>
+    lengthProblem(label, value, maxLength)
+
+const plainTextProblem = ({ label, maxLength }: ValueSpec, value: unknown) =>
+    lengthProblem(label, value, maxLength ?? TEXT_DEFAULT_MAX)
 
 type Options = NonNullable<ValueSpec['options']>
 const valuesOfOptions = new WeakMap<Options, ReadonlySet<unknown>>()
@@ -76,8 +92,8 @@ export const PROBLEM_BY_KIND: Record<
     Exclude<CustomField['kind'], 'table'>,
     (spec: ValueSpec, value: unknown) => string | null
 > = {
-    text: textProblem,
-    textarea: textProblem,
+    text: plainTextProblem,
+    textarea: plainTextProblem,
     richtext: textProblem,
     markdown: textProblem,
     number: numberProblem,

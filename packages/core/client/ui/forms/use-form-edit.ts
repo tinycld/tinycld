@@ -5,6 +5,7 @@ import { isRecord } from '@tinycld/core/client/lib/errors'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { useForm } from '@tinycld/core/client/ui/form'
 import type { Positions } from '@tinycld/core/shared/internal/lib/forms/live-draft'
+import { recordSizeProblem } from '@tinycld/core/shared/internal/lib/forms/record-size'
 import { settleRecord } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
 import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import { rowsOf } from '@tinycld/core/shared/internal/lib/forms/sent-changes'
@@ -38,6 +39,7 @@ import { formErrorHandler } from './form-error-handler'
 import { copyValues, useLiveDraft } from './use-live-draft'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 import { useTableErrors } from './use-table-errors'
+import { withRecordSizeLimit } from './with-record-size-limit'
 
 /**
  * Edit mode: values come from the record; each `patch()` returns the keys
@@ -246,7 +248,8 @@ export function useEditFromChoices(
         const sent = sentOf(draft)
         // For a field that is not sent, a total reads the value that the server has. The live value can lack an answered save
         const current = prepareValues(definition, host, { ...known, ...sent })
-        schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
+        const schema = buildSchema(definition, host, state, schemas, recordSchema)
+        schemaRef.current = withRecordSizeLimit(schema, definition, host, () => current)
         const computedKeys = computedKeysOf(definition, host)
         // Compared here and not read from react-hook-form, which knows nothing of a save on its way. A field that is
         // not sent stays dirty: when the rule shows it again, the user gets its error
@@ -255,7 +258,13 @@ export function useEditFromChoices(
         const dirtyKeys = definition.fields.map(f => f.key).filter(isToSend)
         // Only the dirty keys are validated: a field an admin tightened later must not
         // block an unrelated edit.
-        if (!(await isValid(typed, dirtyKeys))) return null
+        // The custom fields are written as a whole, so their size is of each save that changes one of them
+        const { fields: whole } = splitValues(host, definition, current)
+        const tooLarge = recordSizeProblem(definition, whole)
+        const isWritingFields = dirtyKeys.some(key => key in whole)
+        const checkedKeys =
+            tooLarge && isWritingFields ? [...new Set([...dirtyKeys, tooLarge.key])] : dirtyKeys
+        if (!(await isValid(typed, checkedKeys))) return null
         const changed: FormValues = {}
         const written: FormValues = {}
         for (const key of dirtyKeys) {

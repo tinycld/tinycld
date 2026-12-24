@@ -29,6 +29,7 @@ import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 import { useTableErrors } from './use-table-errors'
+import { withRecordSizeLimit } from './with-record-size-limit'
 
 /** A new record's starting values: no rows in each table, then the defaults, then the caller's. */
 function startingValues(
@@ -139,12 +140,14 @@ export function useCreateFromChoices(
         const none = emptyTablesOf(definition, host)
         const ruled = { def: definition, host, ctx: context }
         const { state, sentOf } = settleRecord(ruled, read(form.getValues()), none)
-        schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
+        // A table that is not sent has no rows, and a total over it is 0
+        const completeSent = (values: FormValues) =>
+            prepareValues(definition, host, { ...none, ...sentOf(values) })
+        const schema = buildSchema(definition, host, state, schemas, recordSchema)
+        schemaRef.current = withRecordSizeLimit(schema, definition, host, completeSent)
         let out: SplitValues | null = null
         await form.handleSubmit(values => {
-            // A table that is not sent has no rows, and a total over it is 0
-            const complete = prepareValues(definition, host, { ...none, ...sentOf(values) })
-            const split = splitValues(host, definition, complete)
+            const split = splitValues(host, definition, completeSent(values))
             out = withoutComputedColumns(host, split)
         })()
         return out

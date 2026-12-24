@@ -124,11 +124,11 @@ interface Others {
     isUnreadable: boolean
 }
 
-type Lookup = (key: string, isKnown: (fields: FormField[]) => boolean) => Promise<Others>
+type Lookup = (key: string) => Promise<Others>
 
 /**
- * Reads the other forms one at a time, and only until `isKnown` of the fields of the key. It keeps the fields of the
- * keys of `wanted` only, because the forms of a host can be many and large.
+ * Reads the other forms one at a time, and only until one has the key. It keeps the fields of the keys of `wanted`
+ * only, because the forms of a host can be many and large. Only a write of server code asks.
  */
 function otherForms(siblings: CheckInput['siblings'], wanted: ReadonlySet<string>): Lookup {
     async function* each() {
@@ -148,8 +148,8 @@ function otherForms(siblings: CheckInput['siblings'], wanted: ReadonlySet<string
         }
     }
 
-    return async (key, isKnown) => {
-        while (!isKnown(found.get(key) ?? [])) {
+    return async key => {
+        while (!found.has(key)) {
             const next = await forms.next()
             if (next.done) break
             keep(next.value)
@@ -189,29 +189,22 @@ interface Custom {
 }
 
 /**
- * The custom values that a write of a client stores. A client cannot write a value of the server: of the form of the
- * record, of its form before the write, or, for a key that the form does not have, of another form. Its copy of a text
- * can be older than the room. The column is written as a whole, and a client can leave out a key that its form does not
- * have, so such a key keeps its stored value. A new record has the text of the client for a room of its own form.
+ * The custom values that a write of a client stores. A client writes only the keys of the form of the record: a stored
+ * key that the form does not have keeps its value, and a new one is refused. So no other form is read, however many and
+ * large they are. A client also cannot write a value of the server, of the form of the record or of its form before the
+ * write: its copy of a text can be older than the room. A new record has the text of the client for a room of its own
+ * form.
  */
-async function clientFields(input: CheckInput, custom: Custom): Promise<Row> {
+function clientFields(input: CheckInput, custom: Custom): Row {
     const { definition, client } = input
-    const { stored, fields, lookup, changed } = custom
+    const { stored, fields, changed } = custom
     if (client === null) return fields
     const inForm = new Set(definition.fields.map(f => f.key))
-    const kept = new Set<string>()
+    const kept = new Set(Object.keys(stored).filter(key => !inForm.has(key)))
     if (input.old !== null) {
         for (const form of [client.oldForm, definition]) {
             for (const f of form?.fields ?? []) if (isOfServer(f)) kept.add(f.key)
         }
-    }
-    for (const key of Object.keys(stored)) {
-        if (!inForm.has(key) && !Object.hasOwn(fields, key)) kept.add(key)
-    }
-    for (const key of Object.keys(fields)) {
-        if (inForm.has(key) || kept.has(key) || !changed.isNew(fields, key)) continue
-        const others = await lookup(key, found => found.some(isOfServer))
-        if (others.fields.some(isOfServer)) kept.add(key)
     }
     return keepStored(fields, stored, kept, changed)
 }
@@ -374,7 +367,8 @@ interface Change {
 }
 
 /** A value that the write leaves as it was is not checked: an edit of the form never blocks an old record. */
-async function changesOf(definition: FormDefinition, custom: Custom): Promise<Change[]> {
+async function changesOf(input: CheckInput, custom: Custom): Promise<Change[]> {
+    const { definition, client } = input
     const { stored, fields, lookup, changed } = custom
     const ownFields = new Map(definition.fields.map(f => [f.key, f]))
     const changes: Change[] = []
@@ -382,8 +376,7 @@ async function changesOf(definition: FormDefinition, custom: Custom): Promise<Ch
         if (!changed.isNew(fields, key)) continue
         const ownField = ownFields.get(key)
         // A value that stays after a change of the form of a record follows the kind that another form gives it
-        const others =
-            ownField === undefined ? await lookup(key, found => found.length > 0) : undefined
+        const others = ownField === undefined && client === null ? await lookup(key) : undefined
         changes.push({
             key,
             value,
@@ -502,10 +495,10 @@ export async function checkHostRecord(input: CheckInput): Promise<Checked> {
         lookup: otherForms(input.siblings, new Set(Object.keys({ ...stored, ...fields }))),
         changed: changeTest(stored),
     }
-    const written = withFields(host, record, fields, await clientFields(input, custom))
+    const written = withFields(host, record, fields, clientFields(input, custom))
     const { record: checked, values } = computeRecord(input, written, custom)
     const next = fieldsOf(host, checked) ?? {}
-    const changes = await changesOf(definition, { ...custom, fields: next })
+    const changes = await changesOf(input, { ...custom, fields: next })
     const state = evaluate(definition, values, NO_CONTEXT)
     const persons = peopleOf(host, changes)
     const found = [

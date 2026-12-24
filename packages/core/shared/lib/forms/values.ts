@@ -1,5 +1,9 @@
 import { applyComputed } from '@tinycld/core/shared/internal/lib/forms/compute'
 import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
+import {
+    isLongerThan,
+    TEXT_DEFAULT_MAX,
+} from '@tinycld/core/shared/internal/lib/forms/value-problem'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import type { ZodTypeAny } from 'zod'
 import {
@@ -70,15 +74,20 @@ function absent(missing: string) {
 }
 
 function textLimit({ custom, builtin }: KindSchemaInput): number | undefined {
-    if (custom?.kind === 'text' || custom?.kind === 'textarea') return custom.maxLength
+    if (custom?.kind === 'text' || custom?.kind === 'textarea')
+        return custom.maxLength ?? TEXT_DEFAULT_MAX
     return builtin?.kind === 'text' ? builtin.maxLength : undefined
 }
+
+/** As the server counts: by characters, not by the UTF-16 units of `max` of the schema library. */
+const textWithin = (text: z.ZodString, max: number, label: string) =>
+    text.refine(value => !isLongerThan(value, max), `${label} is too long`)
 
 function textSchema(input: KindSchemaInput): ZodTypeAny {
     const { required, missing, label } = input
     let t = z.string(absent(missing))
     const limit = textLimit(input)
-    if (limit) t = t.max(limit, `${label} is too long`)
+    if (limit) t = textWithin(t, limit, label)
     return required ? t.trim().min(1, missing) : t.nullable()
 }
 
@@ -157,7 +166,7 @@ function columnSchemaFor(c: TableColumn, requiredHere = false): ZodTypeAny {
     switch (c.kind) {
         case 'text': {
             const text = z.string(absent(missing))
-            const t = c.maxLength ? text.max(c.maxLength, `${c.label} is too long`) : text
+            const t = textWithin(text, c.maxLength ?? TEXT_DEFAULT_MAX, c.label)
             return needed ? t.trim().min(1, missing) : optional(t)
         }
         case 'number': {
