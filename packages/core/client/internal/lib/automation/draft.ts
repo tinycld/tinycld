@@ -3,9 +3,10 @@
 import { type FerrobaseRow, newId } from '@ferrobase/client'
 import type { DraftConditions } from '@tinycld/core/client/internal/lib/automation/condition-helpers'
 import type schema from '@tinycld/core/schema'
-import type {
-    ConditionsAst,
-    RuleActionItem,
+import {
+    type ConditionsAst,
+    type RuleActionItem,
+    SAVED_SECRET,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { NO_VALUE_OPS } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import {
@@ -125,6 +126,19 @@ export const rowOfDraft = (draft: RuleDraft) => ({
 /** Whether the two do the same. The ids of the conditions do not count: each load of a rule gives new ones. */
 export const isSameDraft = (a: RuleDraft, b: RuleDraft): boolean =>
     a.scope === b.scope && textOf(rowOfDraft(a)) === textOf(rowOfDraft(b))
+
+/** `now` is what the server has after a save of `sent`. The server gives a mark in place of a secret, and not its text. */
+export function isResultOfSave(now: RuleDraft, sent: RuleDraft): boolean {
+    const actions = sent.actions.map(action => {
+        const stored = now.actions.find(({ uid }) => uid === action.uid)?.params ?? {}
+        const params = Object.entries(action.params).map(([key, value]) => {
+            const isSecret = stored[key] === SAVED_SECRET && value !== ''
+            return [key, isSecret ? SAVED_SECRET : value] as const
+        })
+        return { ...action, params: Object.fromEntries(params) }
+    })
+    return isSameDraft(now, { ...sent, actions })
+}
 
 /** With the keys in one order: the server can give the keys of a JSON value in another order. */
 export const textOf = (value: unknown): string =>

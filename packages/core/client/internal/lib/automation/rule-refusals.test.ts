@@ -4,6 +4,7 @@ import {
     placeInDraft,
     ruleSaveErrors,
 } from '@tinycld/core/client/internal/lib/automation/rule-refusals'
+import { UNKNOWN_OUTCOME_MESSAGE } from '@tinycld/core/client/lib/errors'
 import { expect, test, vi } from 'vitest'
 
 const condition = (uid: string) => ({ uid, field: 'name', op: 'contains', value: uid })
@@ -66,7 +67,10 @@ test('another refusal goes to the top, and a text for a developer becomes one fo
         ['root', 'You cannot change this rule.'],
     ])
     expect(errorsOf(new FerrobaseError('unknown_outcome', 'the write timed out'))).toEqual([
-        ['root', 'The server did not answer, so the change may or may not be saved. Try again.'],
+        ['root', UNKNOWN_OUTCOME_MESSAGE],
+    ])
+    expect(errorsOf(new FerrobaseError('conflict', 'a row with this id exists'))).toEqual([
+        ['root', 'The rule was not saved. Try again.'],
     ])
     expect(errorsOf(new FerrobaseError('offline', 'no socket'))).toEqual([
         ['root', "Your change wasn't saved: the server could not be reached."],

@@ -5,11 +5,13 @@ import {
 import {
     draftOfRule,
     emptyDraft,
+    isResultOfSave,
     isSameDraft,
     plainConditions,
     type Rule,
     rowOfDraft,
 } from '@tinycld/core/client/internal/lib/automation/draft'
+import { SAVED_SECRET } from '@tinycld/core/shared/internal/lib/automation/api'
 import { describe, expect, test } from 'vitest'
 
 const CONDITIONS = {
@@ -35,6 +37,20 @@ const rule = (given: Partial<Rule> = {}) =>
         position: 4,
         ...given,
     }) as Rule
+
+test('a stored rule is the result of a save when only the mark of a secret is different', () => {
+    const hook = (secret: string, url = 'https://example.com') =>
+        draftOfRule(
+            rule({ actions: [{ uid: 'a1', ref: 'core:post-webhook', params: { url, secret } }] })
+        )
+    const now = hook(SAVED_SECRET)
+    expect(isResultOfSave(now, hook('typed'))).toBe(true)
+    expect(isResultOfSave(now, now)).toBe(true)
+    expect(isResultOfSave(now, hook('typed', 'https://example.org'))).toBe(false)
+    // This save took the secret away
+    expect(isResultOfSave(now, hook(''))).toBe(false)
+    expect(isResultOfSave(now, { ...hook('typed'), name: 'Other' })).toBe(false)
+})
 
 describe('a new draft', () => {
     test('is empty, or has what the caller gives', () => {

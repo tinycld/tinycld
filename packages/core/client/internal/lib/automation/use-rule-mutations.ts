@@ -1,18 +1,17 @@
-import { FerrobaseError } from '@ferrobase/client'
 import { useFerrobase, usePackage } from '@ferrobase/client/react'
 import { useLiveQuery } from '@tanstack/react-db'
 import { type RuleDraft, rowOfDraft } from '@tinycld/core/client/internal/lib/automation/draft'
 import { SAVE_REFUSALS } from '@tinycld/core/client/internal/lib/automation/rule-refusals'
 import { useAutomationCalls } from '@tinycld/core/client/internal/lib/automation/use-automation-calls'
-import { hasCode, isGone, saved, showRefusal } from '@tinycld/core/client/internal/lib/refusals'
-import { withTimeLimit } from '@tinycld/core/client/internal/lib/time-limit'
+import { isGone, saved, showRefusal } from '@tinycld/core/client/internal/lib/refusals'
 import { atomic, useMutation } from '@tinycld/core/client/lib/mutations'
+import { saveNewRecord } from '@tinycld/core/client/lib/new-record'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import schema from '@tinycld/core/schema'
 
 interface SavedDraft {
-    /** Of a new rule: the same one for each save of the draft. An answer can get lost, and a second id would make a second rule. */
+    /** Of a new rule: that of `useNewRecordId`, the same one for each save of the draft. */
     id: string
     isNew?: boolean
     /** The live query of the rule answered, and the rule is not there. Without it, the rule can be one that did not load. */
@@ -25,11 +24,14 @@ interface RuleMutationsOptions {
     onSaveError?: (error: Error, sent: SavedDraft) => void
 }
 
-const TEXTS = { ...SAVE_REFUSALS, conflict: 'The rule was not saved. Try again.' }
 const NOT_LOADED = 'This rule did not load. Try again.'
+/** The shared text speaks of a change, and a run is none. */
+const RUN_REFUSALS = {
+    unknown_outcome:
+        'The server did not answer. The run may have started: look in the run history before you try again.',
+}
 
 const NOTICE_MS = 5000
-const ARRIVAL_MS = 15_000
 
 /** Says that a run started. Its result comes later, and only the history has it. */
 function noteRunStarted(name: string): void {
@@ -64,56 +66,26 @@ export function useRuleMutations({ onSaveError }: RuleMutationsOptions = {}) {
         return Math.max(-1, ...ofScope.map(({ position }) => position ?? 0)) + 1
     }
 
-    /** Waits until the rule, which the server has, is on this device: a change needs the row. */
-    async function arrived(id: string): Promise<void> {
-        let stop = () => {}
-        const arrival = new Promise<void>(resolve => {
-            const subscription = places.subscribeChanges(() => {
-                if (places.has(id)) resolve()
-            })
-            stop = () => subscription.unsubscribe()
-            if (places.has(id)) resolve()
-        })
-        const limit = {
-            ms: ARRIVAL_MS,
-            signal: new AbortController().signal,
-            // As for a write with no answer: the user can save again
-            errorAtLimit: () => new FerrobaseError('unknown_outcome', 'the rule did not arrive'),
-        }
-        await withTimeLimit(limit, () => arrival).finally(stop)
-    }
-
     const save = useMutation({
         mutationKey: ['automation', 'save'],
         mutationFn: async (sent: SavedDraft) => {
             const { id, isNew = false, isGone: isRuleGone = false, draft } = sent
             const row = rowOfDraft(draft)
-            const change = () =>
-                saved(
-                    rules.update(id, stored => void Object.assign(stored, row)),
-                    () => false
-                )
+            const change = () => rules.update(id, stored => void Object.assign(stored, row))
             if (!isNew) {
-                if (rules.has(id)) return change()
+                if (rules.has(id)) return saved(change(), () => false)
                 throw new UserError(isRuleGone ? SAVE_REFUSALS.not_found : NOT_LOADED)
             }
             // A return would close the builder as after a save
             if (userId === null) throw new UserError('You are not signed in.')
             const { scope } = draft
-            const position = await nextPosition(scope)
-            // An earlier save of this draft got no answer, and the server has its rule
-            if (rules.has(id)) return change()
-            const place = { id, owner: userId, scope, position }
-            try {
-                await saved(rules.insert({ ...place, enabled: true, ...row }), () => false)
-            } catch (error) {
-                if (!hasCode('conflict')(error)) throw error
-                // The same, but the rule is not on this device yet
-                await arrived(id)
-                await change()
-            }
+            const place = { id, owner: userId, scope, position: await nextPosition(scope) }
+            await saveNewRecord(rules, id, {
+                insert: () => rules.insert({ ...place, enabled: true, ...row }),
+                change,
+            })
         },
-        onError: onSaveError ?? showRefusal('automation.save', TEXTS),
+        onError: onSaveError ?? showRefusal('automation.save', SAVE_REFUSALS),
     })
 
     const remove = useMutation({
@@ -127,7 +99,7 @@ export function useRuleMutations({ onSaveError }: RuleMutationsOptions = {}) {
                 stored.enabled = enabled
             })
         },
-        onError: showRefusal('automation.enable', TEXTS),
+        onError: showRefusal('automation.enable', SAVE_REFUSALS),
     })
 
     const reorder = useMutation({
@@ -146,18 +118,18 @@ export function useRuleMutations({ onSaveError }: RuleMutationsOptions = {}) {
             })
             await saved(transaction, () => false)
         },
-        onError: showRefusal('automation.reorder', TEXTS),
+        onError: showRefusal('automation.reorder', SAVE_REFUSALS),
     })
 
     const runNow = useMutation({
         mutationFn: ({ id }: { id: string; name: string }) => calls.run(id),
         // Not at `mutate`: there, only the last of two runs would have its notice
         onSuccess: (_, { name }) => noteRunStarted(name),
-        onError: showRefusal('automation.run', {}),
+        onError: showRefusal('automation.run', RUN_REFUSALS),
     })
     const retry = useMutation({
         mutationFn: calls.runAgain,
-        onError: showRefusal('automation.retry', {}),
+        onError: showRefusal('automation.retry', RUN_REFUSALS),
     })
     // The panel of the test shows the error of the mutation
     const dryRun = useMutation({ mutationFn: calls.dryRun, onError: () => {} })

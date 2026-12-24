@@ -10,13 +10,14 @@ import type { Path, UseFormSetError } from 'react-hook-form'
 export const SAVE_REFUSALS = {
     rule_denied: 'You cannot change this rule.',
     not_found: 'This rule does not exist any more.',
-    // The client waited for a minute. Its text is for a developer
-    unknown_outcome: 'The server did not answer, so the change may or may not be saved. Try again.',
+    conflict: 'The rule was not saved. Try again.',
 }
 
 /** A dry run ends with this code when the server stops it, which has a text for a developer. */
 export const DRY_RUN_REFUSALS = {
     timeout: 'This test takes too long. Use fewer conditions.',
+    // The shared text speaks of a change, and a dry run makes none
+    unknown_outcome: 'The server did not answer. Try again.',
 }
 
 const PLACES: Readonly<Record<string, Path<RuleDraft>>> = {

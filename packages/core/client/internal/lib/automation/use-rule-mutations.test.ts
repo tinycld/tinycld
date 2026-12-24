@@ -9,6 +9,7 @@ import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/u
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
+import { UNKNOWN_OUTCOME_MESSAGE } from '@tinycld/core/client/lib/errors'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { rows } from '@tinycld/core/server/internal/schema-client'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
@@ -163,17 +164,13 @@ describe('a second save of a new rule after a lost answer', () => {
             throw NO_ANSWER
         })
         await act(() => expect(save(hook('First', 'one'))).rejects.toBe(NO_ANSWER))
-        expect(notices).toMatchObject([
-            {
-                body: 'The server did not answer, so the change may or may not be saved. Try again.',
-            },
-        ])
+        expect(notices).toMatchObject([{ body: UNKNOWN_OUTCOME_MESSAGE }])
         expect(await savedNames()).toEqual(isStored ? ['First'] : [])
 
         const second = save(hook('Newest', 'two'))
         if (isSlow) {
-            // The insert, which the server refuses
-            await vi.waitFor(() => expect(writes).toHaveBeenCalledTimes(2))
+            // The insert, which the server refuses. The change can come after it at once: it loads the rule itself
+            await vi.waitFor(() => expect(writes.mock.calls.length).toBeGreaterThanOrEqual(2))
             await expect(writes.mock.results[1]?.value).rejects.toMatchObject({ code: 'conflict' })
             release()
         }
@@ -212,6 +209,19 @@ test('each run that starts has its notice, also two at the same time', async () 
     )
     const titles = useToastStore.getState().toasts.map(({ title }) => title)
     expect(titles.sort()).toEqual(['“First” started', '“Second” started'])
+})
+
+test('a run with no answer sends the user to the run history', async () => {
+    const { result } = await renderWith('Slow')
+    const [rule] = await savedRules()
+    vi.spyOn(db.connection, 'call').mockRejectedValueOnce(NO_ANSWER)
+    const run = { id: String(rule?.id), name: 'Slow' }
+    await act(() => result.current.runNow.mutateAsync(run).catch(() => {}))
+    expect(notices).toMatchObject([
+        {
+            body: 'The server did not answer. The run may have started: look in the run history before you try again.',
+        },
+    ])
 })
 
 describe('reorder', () => {

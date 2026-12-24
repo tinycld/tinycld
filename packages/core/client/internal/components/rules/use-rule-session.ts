@@ -1,4 +1,3 @@
-import { newId } from '@ferrobase/client'
 import type { RuleBuilderProps } from '@tinycld/core/client/components/rules/RuleBuilder'
 import {
     draftOfRule,
@@ -16,6 +15,7 @@ import {
 } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
 import { hasCode } from '@tinycld/core/client/internal/lib/refusals'
+import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useLeaveGuard } from '@tinycld/core/client/lib/use-leave-guard'
 import { useState } from 'react'
@@ -54,22 +54,25 @@ function noteOtherList({ name, scope }: RuleDraft): void {
 
 /** One open of the builder: the rule that it loads, the draft, the save, and the question before a draft goes away. */
 export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleBuilderProps) {
+    const { id: idOfNew } = useNewRecordId()
+    // The drafts of the saves that got no answer: the server can have the last one that reached it
+    const [unanswered, setUnanswered] = useState<RuleDraft[]>([])
+    const isMaybeSaved = unanswered.length > 0
+    const idOnServer = isMaybeSaved ? (ruleId ?? idOfNew) : ruleId
     // A closed builder needs no live query
-    const { rule: current, isLoading, ...stored } = useRule(isOpen ? ruleId : undefined)
+    const { rule: current, isLoading, ...stored } = useRule(isOpen ? idOnServer : undefined)
     const { catalog, ...known } = useAutomationCatalog()
     // From the open: another device can change or delete the rule, and the typed text must not go away with it
     const [start, setStart] = useState(() =>
-        ruleId === undefined ? startOf(newId(), emptyDraft(scope, preset)) : undefined
+        ruleId === undefined ? startOf(idOfNew, emptyDraft(scope, preset)) : undefined
     )
     if (start === undefined && current !== undefined) setStart(startOfRule(current))
 
     const isGone =
         isOpen && ruleId !== undefined && !isLoading && !stored.isError && current === undefined
-    // The server can have the rule after a save with no answer, and it refuses another scope for a rule that it has
-    const [isMaybeSaved, setIsMaybeSaved] = useState(false)
     const { save } = useRuleMutations({
         onSaveError: (error, sent) => {
-            if (hasCode('unknown_outcome')(error)) setIsMaybeSaved(true)
+            if (hasCode('unknown_outcome')(error)) setUnanswered(drafts => [...drafts, sent.draft])
             if (start) ruleSaveErrors(start.formControl)(error, sent.draft)
         },
     })
@@ -91,7 +94,9 @@ export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleB
         },
         isDirty,
         isSaving,
-        canChangeScope: start !== undefined && start.stored === undefined && !isMaybeSaved,
+        unanswered,
+        /** A save got no answer, so no text may say that the rule is not saved. */
+        isMaybeSaved,
         save: (draft: RuleDraft) => {
             if (isSaving || start === undefined) return
             const onSuccess = () => {
