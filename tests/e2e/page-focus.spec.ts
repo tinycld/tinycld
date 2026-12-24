@@ -59,6 +59,23 @@ test.describe('the More drawer of a phone', () => {
     })
 })
 
+test.describe('the sidebar of a phone', () => {
+    test.use({ viewport: PHONE })
+
+    test('a sidebar that closes gives the focus back to its opener', async ({ page }) => {
+        const opener = page.getByTestId('stub-open-sidebar')
+        await login(page)
+        await navigateToPackage(page, 'shortcutstub')
+        await page.getByTestId('stub-open-desk').click()
+        await opener.press('Enter')
+        await page.getByTestId('stub-tray-out').focus()
+        await expect(page.getByTestId('stub-tray-out')).toBeFocused()
+        await page.keyboard.press('Escape')
+        await expect(page.getByTestId('package-sidebar-mounted')).toHaveCount(0)
+        await expect(opener).toBeFocused()
+    })
+})
+
 for (const [size, viewport] of [
     ['a desktop', { width: 1280, height: 720 }],
     ['a phone', PHONE],

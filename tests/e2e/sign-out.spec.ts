@@ -24,6 +24,7 @@ test('sign-out in one tab signs out the other tab', async ({ context }) => {
     await expect(second.getByText(TEST_USER_EMAIL)).toHaveCount(0)
     // It is for a session that the server ended, not for a sign-out of the user
     await expect(first.getByTestId('sign-in-notice')).toHaveCount(0)
+    await expect(second.getByTestId('sign-in-notice')).toHaveCount(0)
 
     // It stays signed out: no tab finds a session after a new start
     for (const page of [first, second]) {
