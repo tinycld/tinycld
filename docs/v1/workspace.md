@@ -363,6 +363,10 @@ On iOS and Android, the rich text editor is a page in a web view. The page is on
 - The script writes the file only when its text changes.
 - A feature with a page of its own calls `buildEditorPage({ entryHtml, entryScript, outFile })` of `scripts/build-editor-page.mjs` from a script, and shows the page with `useWebViewEditor`. Give the file a name that ends with `.generated.ts`: then Biome does not read it.
 
+## The files of the PDF viewer
+
+The browser loads the worker of `pdfjs-dist` and two style sheets of `react-pdf` by their address. `scripts/copy-pdf-assets.mjs` copies them from `node_modules/` to `public/pdf-viewer/`, and Git ignores that directory. `pnpm install`, `check` and `e2e` run the script, so the worker always has the version of the installed viewer: another version refuses to work. After a pull, run `pnpm install`.
+
 ## Evidence
 
 All work was in a scratch directory, with copies of `example/` and `client/` from `git archive origin/main`. `$FB` is the copied binary.
