@@ -559,6 +559,59 @@ describe('a rule that is too large to run', () => {
     }, 120_000)
 })
 
+/** Past the save. A character that is not Latin makes each character of the text take two bytes in memory. */
+describe('three rules with 900,000 characters each do not stop the rule of another person', () => {
+    const text = `漢${'x'.repeat(900_000)}`
+    const largeActions = [{ uid: 'a', ref: 'core:notify', params: { title: 'x', body: text } }]
+    const makeThree = async (values: object = {}) => {
+        const ids = await makeMany(member, 3, values)
+        withDatabase(database => {
+            const set = database.prepare(
+                'UPDATE core_rules SET actions = ?, size = NULL WHERE id = ?'
+            )
+            for (const id of ids) set.run(JSON.stringify(largeActions), id)
+        })
+        return ids
+    }
+
+    test('for an event', async () => {
+        const mine = await make(other)
+        const large = await makeThree()
+        for (let event = 1; event <= 2; event++) {
+            await addLabel()
+            await settleJobs(server)
+            expect(await runsOf(mine)).toHaveLength(event)
+        }
+        await expectOff(large)
+    })
+
+    test('for a schedule', async () => {
+        const mine = await make(other, DAILY)
+        const large = await makeThree(DAILY)
+        for (let time = 1; time <= 2; time++) {
+            await probe({ op: 'due', ids: [...large, mine] })
+            await startSchedules()
+            await settleJobs(server)
+            expect(await runsOf(mine)).toHaveLength(time)
+        }
+        await expectOff(large)
+    })
+
+    // It reads no full rule, so each one has the error of the event
+    test('for an event that a package cannot answer', async () => {
+        const mine = await make(other)
+        const large = await makeThree()
+        await probe({ op: 'set', key: 'closed', value: true })
+        await addLabel()
+        await settleJobs(server, { expected: 'not now' })
+        for (const id of [mine, ...large]) {
+            expect(await runsOf(id)).toMatchObject([
+                { error: 'The server could not find out if this event is for this rule.' },
+            ])
+        }
+    })
+})
+
 test('an action at work reads nothing more after the delete of its owner', async () => {
     const id = await make(member, { actions: [{ uid: 'a', ref: 'gadgets:read-late', params: {} }] })
     await addLabel()
