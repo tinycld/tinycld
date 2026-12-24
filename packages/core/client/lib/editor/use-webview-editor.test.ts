@@ -242,6 +242,24 @@ test('the page ends with the hook, and not with its place on the screen', () => 
     expect(editorPages.get()).toEqual([])
 })
 
+test('an edit runs while the page can be written, also from one record to the next', () => {
+    const { hook } = mount()
+    const ends = vi.fn()
+    expect(editorPages.isEditing()).toBe(true)
+    const stop = editorPages.subscribe(() => {
+        if (!editorPages.isEditing()) ends()
+    })
+    hook.rerender({ generation: 2 })
+    expect(ends).not.toHaveBeenCalled()
+    hook.rerender({ generation: 3, editable: false })
+    expect(editorPages.isEditing()).toBe(false)
+    hook.rerender({ generation: 4, editable: true })
+    expect(editorPages.isEditing()).toBe(true)
+    stop()
+    hook.unmount()
+    expect(editorPages.isEditing()).toBe(false)
+})
+
 test('the right to write goes to the page', () => {
     const { hook, start } = mount()
     start()

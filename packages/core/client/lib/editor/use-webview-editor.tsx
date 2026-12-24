@@ -264,6 +264,8 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
     useEffect(() => {
         post(makeMessage('format', FORMAT_SET_EDITABLE, editable))
     }, [post, editable])
+    // It ends after the page left its place on the screen, because that is in the render before this effect
+    useEffect(() => (editable ? editorPages.startEdit() : undefined), [editable])
 
     const lastInit = useRef<PostedInit | null>(null)
     useEffect(() => {

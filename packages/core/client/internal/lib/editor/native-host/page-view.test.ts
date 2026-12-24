@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { isPlaced, PARKED, pageViewOf } from './page-view'
+import { hiddenInputProps, isPlaced, PARKED, pageViewOf } from './page-view'
 
 interface Setup {
     /** What the app thinks. The device can be in another state. */
@@ -69,6 +69,29 @@ test('a later focus of the same edit leaves an open keyboard alone', () => {
         const { page, calls } = setup({ focused, isKeyboardVisible: true })
         page.requestFocus(false)
         expect(calls).toEqual(['page'])
+    }
+})
+
+// Android gives it the focus when the page moves, and the keyboard closes
+test('a later focus opens a closed keyboard also when the input has the focus', () => {
+    const { page, calls } = setup({ focused: 'opener' })
+    page.requestFocus(false)
+    expect(calls).toEqual(['opener', 'page'])
+})
+
+test('the hidden input can take the focus only during an edit', () => {
+    expect(hiddenInputProps(false).editable).toBe(false)
+    expect(hiddenInputProps(true).editable).toBe(true)
+})
+
+test('the hidden input keeps no text, stays at Enter, and a screen reader does not see it', () => {
+    for (const isEditing of [true, false]) {
+        expect(hiddenInputProps(isEditing)).toMatchObject({
+            value: '',
+            submitBehavior: 'submit',
+            importantForAccessibility: 'no-hide-descendants',
+            importantForAutofill: 'no',
+        })
     }
 })
 

@@ -1,5 +1,5 @@
 import { One } from 'one'
-import { type RefObject, useCallback, useRef, useSyncExternalStore } from 'react'
+import { createRef, useCallback, useSyncExternalStore } from 'react'
 import {
     Keyboard,
     type LayoutChangeEvent,
@@ -12,12 +12,36 @@ import {
 import { WebView } from 'react-native-webview'
 import { followLink } from './open-link'
 import { editorPages, type PooledPage } from './page-pool'
-import { isPlaced, PARKED, pageViewOf } from './page-view'
+import { hiddenInputProps, isPlaced, PARKED, pageViewOf } from './page-view'
 
-/** The web views of all native editors. Each shows at the place with its name, or outside the screen with no place. */
+/** See `hiddenInputProps`. The app has one, and the pages of all editors use it. */
+const hiddenInput = createRef<TextInputInstance>()
+
+/** It must be the first view of the app that can take the focus. */
+export function EditorFocusInput() {
+    const isEditing = useSyncExternalStore(
+        editorPages.subscribe,
+        editorPages.isEditing,
+        editorPages.isEditing
+    )
+    if (Platform.OS !== 'android') return null
+    return (
+        <View
+            style={styles.parked}
+            pointerEvents="none"
+            importantForAccessibility="no-hide-descendants"
+        >
+            <TextInput ref={hiddenInput} {...hiddenInputProps(isEditing)} />
+        </View>
+    )
+}
+
+/**
+ * The web views of all native editors. Each shows at the place with its name, or outside the screen with no place. After
+ * the routes in the tree: a web view with no place can take the focus too, and Android takes the first view that can.
+ */
 export function EditorPages() {
     const pages = useSyncExternalStore(editorPages.subscribe, editorPages.get, editorPages.get)
-    const opener = useRef<TextInputInstance | null>(null)
     return (
         <View
             style={styles.parked}
@@ -26,20 +50,13 @@ export function EditorPages() {
             importantForAccessibility="no-hide-descendants"
         >
             {pages.map(page => (
-                <EditorPage key={page.source.key} page={page} opener={opener} />
+                <EditorPage key={page.source.key} page={page} />
             ))}
-            {Platform.OS === 'android' ? <TextInput ref={opener} caretHidden /> : null}
         </View>
     )
 }
 
-interface EditorPageProps {
-    page: PooledPage
-    /** See `pageViewOf`. */
-    opener: RefObject<TextInputInstance | null>
-}
-
-function EditorPage({ page: { source, boot }, opener }: EditorPageProps) {
+function EditorPage({ page: { source, boot } }: { page: PooledPage }) {
     const { key, html, scrollEnabled, backgroundColor } = source
     const setView = useCallback(
         (view: WebView | null) => {
@@ -48,13 +65,13 @@ function EditorPage({ page: { source, boot }, opener }: EditorPageProps) {
                 return
             }
             const page = pageViewOf(view, {
-                opener: () => opener.current,
+                opener: () => hiddenInput.current,
                 isInputFocused: () => TextInput.State.currentlyFocusedInput() !== null,
                 isKeyboardVisible: () => Keyboard.isVisible(),
             })
             editorPages.attach(key, boot, page)
         },
-        [key, boot, opener]
+        [key, boot]
     )
     const onLost = () => editorPages.lose(key, boot)
     const onLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
