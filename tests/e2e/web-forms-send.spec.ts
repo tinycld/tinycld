@@ -4,6 +4,7 @@
  */
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
+import { openSettingsItem } from './helpers'
 import {
     answerOfSubmit,
     buildAndPublish,
@@ -224,4 +225,32 @@ test('the theme of the address wins over that of the browser', async ({ page, br
     }
     expect(await brightness('dark')).toBeGreaterThan(128)
     expect(await brightness('light')).toBeLessThan(128)
+})
+
+test('the theme that a signed-in user chose does not reach the page of a form', async ({
+    page,
+}) => {
+    const url = await buildAndPublish(page, 'Own theme')
+    await openSettingsItem(page, 'Appearance')
+    await page.getByTestId('theme-dark').click()
+    await page.getByTestId('color-theme-forest').click()
+    const root = page.locator('html')
+    await expect(root).toHaveClass(/\bdark\b/)
+    await expect(root).toHaveClass(/\btheme-forest\b/)
+
+    const own = await page.context().newPage()
+    await own.emulateMedia({ colorScheme: 'light' })
+    // The one legitimate goto: the first load of a new tab
+    await own.goto(url)
+    await expect(nameOf(own)).toBeVisible()
+    await expect(own.locator('html')).toHaveClass(/\blight\b/)
+    await expect(own.locator('html')).not.toHaveClass(/\btheme-forest\b/)
+    await own.goto(`${url}?theme=dark`)
+    await expect(nameOf(own)).toBeVisible()
+    await expect(own.locator('html')).toHaveClass(/\bdark\b/)
+
+    // The app keeps the choice
+    await page.reload()
+    await expect(root).toHaveClass(/\bdark\b/)
+    await expect(root).toHaveClass(/\btheme-forest\b/)
 })

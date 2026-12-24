@@ -2,6 +2,8 @@
 // the app and no sign-in, it uses no session, and it reads only the public routes of its form.
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
+import { usePageTheme } from '@tinycld/core/client/internal/lib/stores/page-theme-store'
+import type { ThemePreference } from '@tinycld/core/client/internal/lib/use-theme-preference'
 import { reportHeight } from '@tinycld/core/client/internal/lib/web-forms/parent-messages'
 import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pending-files-store'
 import { browserCanSolvePow } from '@tinycld/core/client/internal/lib/web-forms/pow-capability'
@@ -32,19 +34,17 @@ import {
     View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ScopedTheme } from 'uniwind'
 import { ConfirmationText } from './Confirmation'
 
-type ThemeParam = 'light' | 'dark' | 'auto'
-
-function themeOf(raw: string | undefined): ThemeParam {
-    return raw === 'light' || raw === 'dark' ? raw : 'auto'
+/** `?theme=` of the address, else that of the device. */
+function themeOf(raw: string | undefined): ThemePreference {
+    return raw === 'light' || raw === 'dark' ? raw : 'system'
 }
 
 const onContentLayout = (e: LayoutChangeEvent) => reportHeight(e.nativeEvent.layout.height)
 
 interface ThemedProps {
-    theme: ThemeParam
+    theme: ThemePreference
     scrollRef: RefObject<ScrollViewInstance | null>
     children: ReactNode
 }
@@ -53,7 +53,9 @@ interface ThemedProps {
 // page sizes the frame to the reported content height.
 function Themed({ theme, scrollRef, children }: ThemedProps) {
     const insets = useSafeAreaInsets()
-    const body = (
+    // Not the theme that a signed-in user of this device chose: the owner of a form sees what a visitor sees
+    usePageTheme(theme)
+    return (
         <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
             <KeyboardScrollView ref={scrollRef}>
                 <View className="p-4" onLayout={onContentLayout}>
@@ -62,8 +64,6 @@ function Themed({ theme, scrollRef, children }: ThemedProps) {
             </KeyboardScrollView>
         </View>
     )
-    if (theme === 'auto') return body
-    return <ScopedTheme theme={theme}>{body}</ScopedTheme>
 }
 
 function Message({ text, testID }: { text: string; testID: string }) {
