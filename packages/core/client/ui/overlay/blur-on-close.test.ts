@@ -12,10 +12,40 @@ import { Popover } from '@tinycld/core/client/ui/popover'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { Fragment, type ReactElement, type ReactNode, useState } from 'react'
 import { Platform, TextInput } from 'react-native'
-import { GestureHandlerRootView } from 'react-native-gesture-handler'
+import { Gesture, GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 import { setOS } from '../../../../../tests/native-os'
+
+const page = vi.hoisted(() => {
+    const listeners = new Set<() => void>()
+    return {
+        pathname: '/cogs',
+        subscribe: (listener: () => void) => {
+            listeners.add(listener)
+            return () => {
+                listeners.delete(listener)
+            }
+        },
+        open: (pathname: string) => {
+            page.pathname = pathname
+            for (const listener of [...listeners]) listener()
+        },
+    }
+})
+vi.mock('@tinycld/core/client/lib/use-url', async () => {
+    const { useSyncExternalStore } = await import('react')
+    const urlOf = (pathname: string) => ({ pathname, params: {}, href: pathname })
+    const readCommitted = () => urlOf(page.pathname)
+    return {
+        useUrl: () => urlOf(useSyncExternalStore(page.subscribe, () => page.pathname)),
+        useReadCommittedUrl: () => readCommitted,
+    }
+})
+
+type SwipeEnd = Parameters<NonNullable<ReturnType<typeof Gesture.Pan>['handlers']['onEnd']>>[0]
+const swipeEnd = (translationX: number) =>
+    ({ translationX, translationY: 0, velocityX: 0, velocityY: 0 }) as SwipeEnd
 
 interface PanelProps {
     isOpen: boolean
@@ -61,6 +91,7 @@ afterEach(() => {
     cleanup()
     resetLayers()
     vi.restoreAllMocks()
+    page.pathname = '/cogs'
     Platform.OS = webOS
 })
 
@@ -123,6 +154,31 @@ describe.each(['ios', 'android'] as const)('on %s', os => {
         focus('inner')
         close()
         expect(blurred).toEqual([])
+    })
+
+    test.each(ALL)('a busy %s takes the focus from its field when the user leaves', name => {
+        renderPanel(name, { refuses: true })
+        focus('inner')
+        act(() => page.open('/gizmos'))
+        // React DOM puts the focus back after the commit, and `useHoldNativeFocusOut` then takes it again
+        expect(new Set(blurred)).toEqual(new Set(['inner']))
+        expect(screen.queryByTestId('inner')).not.toBe(document.activeElement)
+    })
+
+    // `onClose` runs at the end of the slide
+    test('a drawer takes the focus from its field when it accepts a swipe', async () => {
+        const pan = vi.spyOn(Gesture, 'Pan')
+        renderPanel('drawer', { refuses: true })
+        focus('inner')
+        const swipe = (translationX: number) => {
+            const { handlers } = pan.mock.results.at(-1)?.value as ReturnType<typeof Gesture.Pan>
+            // `runOnJS` calls back in a microtask
+            return act(async () => handlers.onEnd?.(swipeEnd(translationX), true))
+        }
+        await swipe(-20)
+        expect(blurred).toEqual([])
+        await swipe(-300)
+        expect(blurred).toEqual(['inner'])
     })
 
     test.each(ALL)('a %s leaves the focus of a dialog above it', name => {

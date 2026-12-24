@@ -61,14 +61,23 @@ export function useHoldNativeFocusOut(isHeld: boolean, container: ViewInstance |
     }, [isHeld, container])
 }
 
+/** Native: takes the focus from an input inside the container, now. */
+export function blurNativeInside(container: ViewInstance): void {
+    blurInside(inputsIn(container))
+}
+
 /**
  * Native: takes the focus from an input inside an overlay when the overlay starts to close, also when its owner goes
  * away. A press on a button leaves the focus in the field, and React Native takes it only when the field unmounts: on
  * Android the keyboard stayed open. The cleanup of a layout effect runs before the field goes.
+ *
+ * Not proven on a device: that this closes the keyboard. The steps are in `docs/v1/native-trial.md`.
+ *
+ * An inline Drawer does not have this: it is not a layer, and it gives no container.
  */
 export function useBlurOnClose(isOpen: boolean, container: ViewInstance | null): void {
     useLayoutEffect(() => {
         if (Platform.OS === 'web' || !isOpen || !container) return
-        return () => blurInside(inputsIn(container))
+        return () => blurNativeInside(container)
     }, [isOpen, container])
 }

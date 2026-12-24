@@ -26,6 +26,8 @@ interface SwipeToDismissOptions {
     anchor: SwipeAnchor
     /** Called once the panel has finished animating off-screen. */
     onClose: () => void
+    /** Called when the swipe is accepted, before the panel starts to slide away. */
+    onAccept?: () => void
     /**
      * How far the panel must travel to clear the screen. Pass a measured value
      * where the size is not a constant — a Drawer's width is a percentage class,
@@ -59,6 +61,7 @@ interface SwipeToDismissOptions {
 export function useSwipeToDismiss({
     anchor,
     onClose,
+    onAccept,
     distance,
     isOpen = true,
 }: SwipeToDismissOptions): {
@@ -102,6 +105,7 @@ export function useSwipeToDismiss({
             const travel = isHorizontal ? e.translationX : e.translationY
             const velocity = isHorizontal ? e.velocityX : e.velocityY
             if (shouldDismissSwipe(travel, velocity, dir)) {
+                if (onAccept) runOnJS(onAccept)()
                 offset.value = withSpring(dir * distance, SPRING_CONFIG, finished => {
                     if (finished) runOnJS(close)()
                 })

@@ -14,6 +14,7 @@ import {
 import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import {
+    blurNativeInside,
     useBlurOnClose,
     useHoldNativeFocusOut,
 } from '@tinycld/core/client/ui/overlay/hold-native-focus'
@@ -414,9 +415,8 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
     // Drawer permanently mounted and just toggle `isOpen`, so the Overlay can
     // never unmount on its own. Gating the whole tree on isOpen guarantees the overlay is gone the
     // moment the drawer closes — mirroring how PromptDialog/ConfirmDialog
-    // (which return null when closed) avoid the same leak. The enter slide
-    // still animates on mount; the exit slide is dropped (it was already a
-    // broken no-op on web).
+    // (which return null when closed) avoid the same leak. The exit slide
+    // still runs on web: Reanimated moves the content into a copy for it.
     if (!props.isOpen) return null
 
     if (isInline) {
@@ -511,10 +511,15 @@ const DrawerContent = React.forwardRef<
     const onClose = useDrawerClose()
     const presentation = React.useContext(DrawerPresentationContext)
     const setContentNode = React.useContext(DrawerContentRefContext)
+    const node = React.useRef<ViewInstance>(null)
     const mergedRef = React.useMemo(
-        () => mergeRefs([ref, setContentNode as React.Ref<unknown>]),
+        () => mergeRefs([ref, node, setContentNode as React.Ref<unknown>]),
         [ref, setContentNode]
     )
+    // `onClose` runs at the end of the slide, and the keyboard goes with its start
+    const blurField = () => {
+        if (node.current) blurNativeInside(node.current)
+    }
 
     // How far the panel must travel to clear the screen. Measured rather than
     // constant: a side drawer's width is `w-[80%] max-w-[32rem]`, so it depends
@@ -526,6 +531,7 @@ const DrawerContent = React.forwardRef<
     const { gesture, animatedStyle } = useSwipeToDismiss({
         anchor: parentAnchor,
         onClose: onClose ?? NOOP,
+        onAccept: blurField,
         distance: panelSize,
     })
 
@@ -594,7 +600,11 @@ const DrawerContent = React.forwardRef<
                 // onLayout.
                 onLayout={e => {
                     const { width, height } = e.nativeEvent.layout
-                    setPanelSize(isHorizontalAnchor ? width : height)
+                    // Only a swipe reads it, and web has none. There, a render
+                    // during the enter animation makes Reanimated keep the place
+                    // of that moment, and a close then slides out from there:
+                    // off the screen, where nobody sees it.
+                    if (Platform.OS !== 'web') setPanelSize(isHorizontalAnchor ? width : height)
                     // Narrowed: RN's animated prop types widen onLayout to
                     // include a SharedValue, which is not callable.
                     if (typeof props.onLayout === 'function') props.onLayout(e)
