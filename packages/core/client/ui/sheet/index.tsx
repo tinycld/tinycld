@@ -11,7 +11,7 @@ import {
 } from '@tinycld/core/client/ui/overlay'
 import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
 import { useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
-import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
+import { useFrontLayer, useSheetHost } from '@tinycld/core/client/ui/overlay/front-layer'
 import {
     useBlurOnClose,
     useHoldNativeFocusOut,
@@ -66,9 +66,9 @@ const SheetPadsBottomInsetContext = createContext(false)
  * bar — so a bottom sheet rests exactly on the bar and a top sheet clears the
  * status bar, with no offset either way. Where no such host is mounted it
  * falls back to the root host and insets its own resting edge (the top edge
- * under the status bar, the bottom edge over the home indicator); a sheet opened
- * inside an overlay Drawer takes the root host too, since the Drawer's portal
- * draws above the `sheet` host. Backdrop first,
+ * under the status bar, the bottom edge over the home indicator); a sheet that
+ * opens while a layer above that region is open (an overlay Drawer, a centered
+ * Dialog) takes the root host too, to draw above it (`useSheetHost`). Backdrop first,
  * sheet second: the sheet paints above the backdrop by sibling order, no
  * z-index needed.
  *
@@ -145,9 +145,10 @@ function SheetRoot({
     const handleColor = useThemeColor('border')
     const insets = useDeviceInsets()
     const hasSheetHost = useHasSheetHost()
-    // An overlay Drawer is a gluestack portal drawn above the `sheet` host, so
-    // a sheet opened from inside one takes the root host, which draws above it.
-    const host = useIsInOverlayDrawer() ? 'root' : 'sheet'
+    // The context is for a sheet that mounts open together with its Drawer: its
+    // effects run first, so the Drawer is not in the list of the layers yet.
+    const hostAtOpen = useSheetHost(isOpen)
+    const host = useIsInOverlayDrawer() ? 'root' : hostAtOpen
     const rendersInSheetHost = host === 'sheet' && hasSheetHost
     // The OS setting, read once at start as reanimated's own animations read
     // it. Reduced, the sheet is drawn at rest and leaves at once.

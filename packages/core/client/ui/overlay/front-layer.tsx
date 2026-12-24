@@ -1,10 +1,13 @@
 import { create } from '@tinycld/core/client/lib/store'
-import { useId, useLayoutEffect } from 'react'
+import { useId, useLayoutEffect, useState } from 'react'
 import { Platform } from 'react-native'
+import type { OverlayHostName } from './host'
 
 /**
- * What a screen reader can reach on native while a layer covers the page: the front layer, and what always stays on top
- * (the toasts, the notice of the connection). On web, `inert-siblings.ts` does this.
+ * Which layers are open, and where each one is drawn. A sheet takes its host from it (`useSheetHost`).
+ *
+ * It is also what a screen reader can reach on native while a layer covers the page: the front layer, and what always
+ * stays on top (the toasts, the notice of the connection). On web, `inert-siblings.ts` does this.
  *
  * React Native has no `inert`, and the two platforms hide a view with all that is in it. The `sheet` host is inside the
  * frame of the app, so the frame cannot hide as one: each part says which layers are drawn inside it, and it hides only
@@ -55,9 +58,10 @@ const hiddenWhen = (isHidden: boolean) =>
  */
 export function useFrontLayer(isOpen: boolean, place: LayerPlace) {
     const id = useId()
-    const isFront = useLayers(state => frontOf(state)?.id === id)
+    // On web nothing reads it, so nothing renders for it
+    const isFront = useLayers(state => Platform.OS !== 'web' && frontOf(state)?.id === id)
     useLayoutEffect(() => {
-        if (Platform.OS !== 'web' && isOpen) put({ id, place })
+        if (isOpen) put({ id, place })
     }, [isOpen, id, place])
     useLayoutEffect(() => {
         if (isOpen) return () => remove(id)
@@ -65,11 +69,32 @@ export function useFrontLayer(isOpen: boolean, place: LayerPlace) {
     return Platform.OS === 'web' ? undefined : hiddenWhen(!isFront)
 }
 
+/** The `sheet` host is in the frame of the app, and these are above the frame. */
+const ABOVE_THE_FRAME: readonly LayerPlace[] = ['root', 'drawer']
+
+/**
+ * The host of a sheet: `sheet`, or `root` when a layer above the frame is open as the sheet opens. The sheet then draws
+ * above that layer. It keeps the host until its next open, because another host mounts its content again.
+ *
+ * In a layout effect: a layer that closes in the same commit is gone by then. The sheet renders its content only after
+ * that effect.
+ */
+export function useSheetHost(isOpen: boolean): OverlayHostName {
+    const [host, setHost] = useState<OverlayHostName>('sheet')
+    useLayoutEffect(() => {
+        if (!isOpen) return
+        const { layers } = useLayers.getState()
+        setHost(layers.some(({ place }) => ABOVE_THE_FRAME.includes(place)) ? 'root' : 'sheet')
+    }, [isOpen])
+    return host
+}
+
 const NONE: readonly LayerPlace[] = []
 
 /** The props for a part of the page that hides behind a layer. `holds`: the places inside the part. */
 export function useBehindLayer(holds: readonly LayerPlace[] = NONE) {
     const isBehind = useLayers(state => {
+        if (Platform.OS === 'web') return false
         const front = frontOf(state)
         return front !== undefined && !holds.includes(front.place)
     })
