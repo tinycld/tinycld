@@ -3,6 +3,7 @@ import type { TriggerParts } from '@tinycld/core/server/automation/registry'
 import {
     type EngineServer,
     type EventChange,
+    eventsOf,
     rowsText,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import { MAX_RUNS } from '@tinycld/core/server/internal/automation/runs'
@@ -407,6 +408,16 @@ describe('a change with many rules', () => {
                 ...eventsIn([{ ...change('c0'), after: { scope: 'personal', owner: '004' } }]),
             },
             { ...base, ...eventsIn([change('c1')]) },
+        ])
+    })
+
+    test('gives the next job the fields that an update changed', async () => {
+        const { runJob, waiting } = await start(many(7, name => of(name, `rule-${name}`)))
+        const event = { ...change('c0'), operation: 'update' as const, changed: ['title'] }
+        waiting[0] = { ...base, ...eventsIn([event]) }
+        await runJob()
+        expect(waiting.map(eventsOf)).toEqual([
+            [{ ...event, after: { scope: 'personal', owner: '004' } }],
         ])
     })
 
