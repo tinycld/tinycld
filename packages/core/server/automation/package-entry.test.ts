@@ -508,6 +508,19 @@ describe('a rule sees what its owner sees', () => {
         expect((await gizmosOf(member)).filter(({ title }) => title === 'refused')).toEqual([])
     })
 
+    // The function writes with full authority, so the guard of the package does not see the person
+    test('a member who may only read the package cannot give a gizmo away', async () => {
+        const reader = await clients.signIn('member')
+        const { id } = await addGizmo(reader, { title: 'kept' })
+        const access = { user: reader.id, pkg: 'automationstub', access: 'readonly' }
+        await insert(boss, 'core/org_pkg_access', { id: newId(), ...access })
+        const gift = { gizmo: id, user: member.id, title: 'given' }
+        await expect(call(reader, 'automationstub.giveGizmo', gift)).rejects.toMatchObject({
+            code: 'package_read_only',
+        })
+        expect(await gizmosOf(reader)).toMatchObject([{ id, title: 'kept' }])
+    })
+
     test('a deleted gizmo is an event of its last owner only, with no private field', async () => {
         const mine = await makeRule(other, 'gizmo-deleted', { actions: [post.own.action] })
         const foreign = await makeRule(member, 'gizmo-deleted', { actions: [post.foreign.action] })

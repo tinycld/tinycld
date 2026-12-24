@@ -214,6 +214,12 @@ function checkRepo(repo) {
     if (repo === 'core' || repo === 'tinycld') {
         throw new Error(`${repo} is a part of the app. Give only feature repos.`)
     }
+    // pnpm would not install the dependencies of such a package, and says nothing
+    if (packageDirFor(repo).endsWith('stub')) {
+        throw new Error(
+            `${repo} ends in "stub". pnpm-workspace.yaml leaves such names out, because they are the fixture packages of the tests. Give the package another name.`
+        )
+    }
 }
 
 function execute(command, args, options) {

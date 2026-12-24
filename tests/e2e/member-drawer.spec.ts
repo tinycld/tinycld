@@ -22,6 +22,7 @@ import {
     openSettings,
     openSettingsItem,
     PHONE,
+    settingsLink,
     shellUser,
     signInWith,
     TEST_USER_EMAIL,
@@ -34,8 +35,7 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
 const row = (page: Page, email: string) => page.getByTestId(`member-row-${email}`)
 const role = (page: Page, name: string) => page.getByTestId(`role-option-${name}`)
-const membersLink = (page: Page) =>
-    page.getByTestId('settings-index').getByRole('link', { name: 'Members', exact: true })
+const membersLink = (page: Page) => settingsLink(page, 'Members')
 const mfaStatus = (page: Page) => page.getByTestId('member-mfa-status')
 const linkUrl = (page: Page) => page.getByTestId('reset-link-url')
 const proof = (page: Page) => page.getByRole('dialog', { name: 'Confirm it is you' })

@@ -5,9 +5,9 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
-import { login, loginAs, openSettingsItem, PHONE } from './helpers'
+import { login, loginAs, openSettingsItem, PHONE, settingsLink } from './helpers'
 
-const LABELS = 'Gizmo labels'
+const LABELS = ['Gizmo labels', 'automationstub'] as const
 
 const button = (scope: Page | Locator, name: string | RegExp) =>
     scope.getByRole('button', typeof name === 'string' ? { name, exact: true } : { name })
@@ -52,7 +52,7 @@ interface Account {
 
 async function openLabels(page: Page, { email, password }: Account) {
     await loginAs(page, email, password)
-    await openSettingsItem(page, LABELS)
+    await openSettingsItem(page, ...LABELS)
     await expect(editor(page)).toBeVisible()
 }
 
@@ -114,11 +114,11 @@ test.describe('the rules', () => {
             await expect(page.getByTestId('rule-builder')).toHaveCount(0)
 
             await page.getByTestId('settings-back').click()
-            await page.getByTestId('settings-index').getByRole('link', { name: LABELS }).click()
+            await settingsLink(page, ...LABELS).click()
             await page.getByTestId('gizmo-add').click()
             await expect(page.getByText('The gizmo is there.')).toBeVisible()
             await page.getByTestId('settings-back').click()
-            await page.getByTestId('settings-index').getByRole('link', { name: 'Rules' }).click()
+            await settingsLink(page, 'Rules').click()
 
             const row = page.getByTestId('rule-row').filter({ hasText: 'Tell me' })
             await expect(row).toContainText('A gizmo is added · Send me a notification')

@@ -11,6 +11,7 @@ import {
     openSettings,
     openSettingsItem,
     PHONE,
+    settingsLink,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_NAME,
 } from './helpers'
@@ -317,9 +318,8 @@ for (const role of ['member', 'guest'] as const) {
         await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
         await expect(limit(page)).toHaveCount(0)
         await openSettings(page)
-        const links = page.getByTestId('settings-index').getByRole('link')
-        await expect(links.filter({ hasText: 'Labels' })).toBeVisible()
-        await expect(links.filter({ hasText: 'Storage' })).toHaveCount(0)
+        await expect(page.getByTestId('settings-link-account-labels')).toBeVisible()
+        await expect(settingsLink(page, 'Storage')).toHaveCount(0)
     })
 }
 

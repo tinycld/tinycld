@@ -226,6 +226,17 @@ test('make refuses a name that is not one directory', async () => {
     assert.equal(existsSync(join(parent, 'tinycld-v1-ok')), false)
 })
 
+test('make and add refuse a repo that the pnpm workspace leaves out', async () => {
+    const refused = /webstub.*"stub".*fixture packages/
+    await assert.rejects(
+        makeLane({ lane: 'ok', repos: ['webstub'], parent, remoteBase, run }),
+        refused
+    )
+    assert.equal(existsSync(join(parent, 'tinycld-v1-ok')), false)
+    const appDir = join(await laneWith({}), 'tinycld')
+    await assert.rejects(addRepo({ repo: 'webstub', appDir, remoteBase, run }), refused)
+})
+
 test('add clones one repo into the app, installs and checks', async () => {
     const appDir = join(await laneWith({}), 'tinycld')
     calls = []

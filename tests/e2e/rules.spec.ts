@@ -710,10 +710,8 @@ test.describe('Rules', () => {
         await login(page)
         await page.getByTestId('nav-help').click()
         await page.getByPlaceholder('Search help topics').fill('automation')
-        await page
-            .getByTestId('help-topics')
-            .getByRole('link', { name: 'Automation rules' })
-            .click()
+        // By address: a package can have a topic with the same words in its title
+        await page.getByTestId('help-topics').locator('a[href$="/a/help/core/rules"]').click()
         await expect(page.getByText('A rule waits for something that happens')).toBeVisible()
         await expect(page).toHaveURL(/\/a\/help\/core\/rules$/)
     })

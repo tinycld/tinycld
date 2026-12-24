@@ -1,4 +1,5 @@
 import { jobs, kv, newId, reject, rpc } from 'ferrobase:server'
+import { requirePackageWrite } from '@tinycld/core/server/pkgaccess'
 import { z } from 'zod'
 import { AVAILABLE_KEY, CLASSIFY_JOB, type ClassifyPayload } from './classify'
 
@@ -24,6 +25,8 @@ const giftArgs = z.object({ gizmo: z.string(), user: z.string(), title: z.string
 export const giveGizmo = rpc.define(
     'automationstub.giveGizmo',
     async (args: { gizmo: string; user: string; title: string }, ctx) => {
+        // The write guard of the package does not see a write of `ctx.admin.db`
+        await requirePackageWrite({ db: ctx.admin.db, reject }, ctx.user, 'automationstub')
         const { success, data } = giftArgs.safeParse(args)
         const gizmo = success ? await ctx.db.get(GIZMOS, data.gizmo) : null
         if (!success || gizmo?.owner !== ctx.user.id) {
