@@ -17,9 +17,8 @@ export interface UploadingFile {
      * The address of an image on this device, to show it before the server has it. `uploadFileUri` of `lib/upload-file`
      * makes one.
      *
-     * **Who made the address releases it,** on web with `URL.revokeObjectURL`, when the row goes away. The store never
-     * does it: it does not know if another place still shows the image. So the maker keeps the address itself, because a
-     * change of the user empties the store.
+     * **The store releases the address when the row goes away,** so make it only for the store, and use it nowhere else.
+     * The maker cannot do it: a change of the user empties the store, and tells nobody.
      */
     previewUri?: string
 }
@@ -55,6 +54,16 @@ export const useUploadStore = create<UploadStoreState>()(set => {
 
 // It has names of files and addresses of images
 resetOnUserChange(useUploadStore)
+
+useUploadStore.subscribe(({ uploadingFiles }, { uploadingFiles: before }) => {
+    if (uploadingFiles === before) return
+    const inUse = new Set(uploadingFiles.map(({ previewUri }) => previewUri))
+    for (const { previewUri } of before) {
+        // A phone has the address of the file itself
+        if (!previewUri?.startsWith('blob:') || inUse.has(previewUri)) continue
+        URL.revokeObjectURL(previewUri)
+    }
+})
 
 /** From 0 to 1. A file with no size gives 0. */
 export function uploadProgress({ size, loaded }: UploadingFile): number {

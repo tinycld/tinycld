@@ -12,8 +12,10 @@ import type { ViewInstance } from 'react-native'
  * comes. **A drop needs a pointer, so the caller also has a button for the same action,** for example one that calls
  * `pickFiles`.
  *
- * - The innermost target below the pointer gets the drag. A part that takes the drag itself, such as an editor, keeps it.
- * - A disabled target takes the drag and gives no files. Without this, the browser opens the file in the place of the app.
+ * - The innermost target below the pointer gets the drag. A part that takes the drag itself keeps it, and so does an input
+ *   for files.
+ * - A disabled target gives no files. While a target is on the page, enabled or not, a file that nobody takes does not
+ *   open in the browser in the place of the app.
  * - A folder gives no file, and the user gets a message. The files beside it come.
  */
 export function useFileDrop({ onFiles, isEnabled }: FileDropOptions): FileDrop {
@@ -42,10 +44,11 @@ export function useFileDrop({ onFiles, isEnabled }: FileDropOptions): FileDrop {
 function handOver({ files, hasFolder }: DroppedFiles, onFiles: (files: File[]) => void): void {
     if (hasFolder) {
         useToastStore.getState().addToast({
-            title: 'A folder cannot be added',
-            body: 'Open the folder, and drop its files.',
+            title: 'Folders cannot be added',
+            // An `.app` or an `.rtfd` of macOS looks like a file, and the browser gives a folder
+            body: 'Some Mac files are folders too. Drop the files in the folder, or a ZIP file of it.',
             variant: 'warning',
-            duration: 5000,
+            duration: 6000,
         })
     }
     if (files.length > 0) onFiles(files)

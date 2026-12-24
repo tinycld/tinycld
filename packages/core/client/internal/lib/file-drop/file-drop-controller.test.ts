@@ -168,11 +168,34 @@ describe('a drag of files', () => {
         expect(target.isDragging).toBe(false)
     })
 
-    it('is not taken outside each target', () => {
+    it('goes away when the target came during the drag', () => {
+        const zone = partOf(document.body, 'zone')
+        const drag = dragOf([fileItem('a.txt')])
+        drag.moveTo(zone)
+        const target = dropTarget(zone)
+        drag.moveTo(zone)
+        expect(target.isDragging).toBe(true)
+        drag.end()
+        expect(target.isDragging).toBe(false)
+    })
+
+    it('is refused outside each target, so that the browser does not open the file', () => {
         const target = dropTarget(partOf(document.body, 'zone'))
         const drag = dragOf([fileItem('a.txt')])
-        expect(drag.moveTo(document.body).isTaken).toBe(false)
+        expect(drag.moveTo(document.body)).toEqual({ isTaken: true, effect: 'none' })
+        expect(drag.drop()).toBe(true)
         expect(target.changes).toEqual([])
+        expect(target.dropped).toEqual([])
+    })
+
+    it('is left to the browser when the last target is gone', () => {
+        const [first, second] = ['first', 'second'].map(id => dropTarget(partOf(document.body, id)))
+        const drag = dragOf([fileItem('a.txt')])
+        first.remove()
+        expect(drag.moveTo(document.body).isTaken).toBe(true)
+        second.remove()
+        expect(drag.moveTo(document.body)).toEqual({ isTaken: false, effect: 'move' })
+        expect(drag.drop()).toBe(false)
     })
 
     it('goes to the new target of an element whose old one is removed', () => {
@@ -285,6 +308,80 @@ describe('an inner part that takes the drag', () => {
         drag.drop()
         expect(target.isDragging).toBe(false)
         expect(target.dropped).toEqual([])
+    })
+
+    /** Stops the event before the window gets it. The browser repeats `dragover`, and the second one tells. */
+    function stoppingPart(zone: Element, takesFiles: boolean) {
+        const part = partOf(zone, 'editor')
+        for (const type of ['dragenter', 'dragover', 'drop']) {
+            part.addEventListener(type, event => {
+                if (takesFiles) event.preventDefault()
+                event.stopPropagation()
+            })
+        }
+        return part
+    }
+
+    it('hides the target around it when it also stops each event', () => {
+        const zone = partOf(document.body, 'zone')
+        const target = dropTarget(zone)
+        const part = stoppingPart(zone, true)
+        const drag = dragOf([fileItem('a.txt')])
+        drag.moveTo(zone)
+        for (let times = 0; times < 4; times++) {
+            expect(drag.moveTo(part)).toEqual({ isTaken: true, effect: 'move' })
+        }
+        expect(target.isDragging).toBe(false)
+        drag.moveTo(zone)
+        expect(target.isDragging).toBe(true)
+    })
+
+    it('is refused when a part stops each event and takes no files', () => {
+        const zone = partOf(document.body, 'zone')
+        const target = dropTarget(zone)
+        const part = stoppingPart(zone, false)
+        const drag = dragOf([fileItem('a.txt')])
+        drag.moveTo(part)
+        for (let times = 0; times < 4; times++) {
+            expect(drag.moveTo(part)).toEqual({ isTaken: true, effect: 'none' })
+        }
+        expect(target.isDragging).toBe(false)
+        const text = dragOf([textItem], ['text/plain'])
+        text.moveTo(part)
+        expect(text.moveTo(part)).toEqual({ isTaken: false, effect: 'move' })
+    })
+})
+
+describe('an input for files', () => {
+    function inputIn(parent: Element) {
+        const input = document.createElement('input')
+        input.type = 'file'
+        parent.append(input)
+        return input
+    }
+
+    it('keeps its own drop in a zone and beside it', () => {
+        const zone = partOf(document.body, 'zone')
+        const target = dropTarget(zone)
+        for (const parent of [zone, document.body]) {
+            const drag = dragOf([fileItem('a.txt')])
+            drag.moveTo(zone)
+            expect(drag.moveTo(inputIn(parent))).toEqual({ isTaken: false, effect: 'move' })
+            expect(target.isDragging).toBe(false)
+            expect(drag.drop()).toBe(false)
+        }
+        expect(target.dropped).toEqual([])
+    })
+
+    it('is a part of the zone when it is disabled', () => {
+        const zone = partOf(document.body, 'zone')
+        const target = dropTarget(zone)
+        const input = inputIn(zone)
+        input.disabled = true
+        const drag = dragOf([fileItem('a.txt')])
+        drag.moveTo(input)
+        drag.drop()
+        expect(namesOf(target)).toEqual([['a.txt']])
     })
 })
 

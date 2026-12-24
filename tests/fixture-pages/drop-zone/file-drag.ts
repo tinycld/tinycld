@@ -24,6 +24,8 @@ export async function dragFiles(page: Page, paths: string[]) {
             await send('dragOver')
             await send('dragOver')
         },
+        /** The pointer stays. A part that stops the events of the page shows only at the next `dragover`. */
+        hold: () => send('dragOver'),
         /** The page gets a `dragleave`. The HTML standard has the same event for Escape, which this protocol cannot send. */
         async leavePage() {
             at = { x: -20, y: -20 }

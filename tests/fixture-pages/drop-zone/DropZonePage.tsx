@@ -13,7 +13,7 @@ import { Text, View } from 'react-native'
 const OUTER = 'outer'
 const INNER = 'inner'
 
-/** A zone in a zone, each with its uploads, and a field that takes a drop itself. */
+/** A zone in a zone, each with its uploads, and two fields that take a drop themselves. */
 export default function DropZonePage() {
     const [isEnabled, setIsEnabled] = useState(true)
     const outer = useUploads(OUTER)
@@ -35,6 +35,7 @@ export default function DropZonePage() {
                     </Button>
                     <UploadList scopeId={OUTER} />
                     <OwnDropField />
+                    <input type="file" aria-label="Own files" />
                     <DropZone
                         testID="inner"
                         label="Drop on the inner zone"
@@ -49,7 +50,7 @@ export default function DropZonePage() {
     )
 }
 
-/** As an editor: it takes the files itself, with handlers of React. */
+/** It takes the files itself, with handlers of React that also stop the events. */
 function OwnDropField() {
     const [taken, setTaken] = useState('')
     return (
@@ -57,9 +58,13 @@ function OwnDropField() {
             aria-label="Own drop"
             value={taken}
             onChange={event => setTaken(event.target.value)}
-            onDragOver={event => event.preventDefault()}
+            onDragOver={event => {
+                event.preventDefault()
+                event.stopPropagation()
+            }}
             onDrop={event => {
                 event.preventDefault()
+                event.stopPropagation()
                 setTaken(event.dataTransfer.files[0]?.name ?? '')
             }}
         />

@@ -6,7 +6,7 @@ import {
     useUploadStore,
     useUploadsForScope,
 } from '@tinycld/core/client/file-viewer/upload-store'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { add, update, remove, clearDoneById } = useUploadStore.getState()
 
@@ -58,6 +58,55 @@ describe('useUploadStore', () => {
         ])
         for (const id of ids()) clearDoneById(id)
         expect(ids()).toEqual(['again', 'failed'])
+    })
+})
+
+describe('the address of an image', () => {
+    /** The addresses that no longer work. */
+    let released: string[]
+
+    beforeEach(() => {
+        released = []
+        vi.spyOn(URL, 'revokeObjectURL').mockImplementation(uri => void released.push(uri))
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    it('is released when its row goes away, and not before', () => {
+        add([
+            entry({ id: 'a', previewUri: 'blob:a' }),
+            entry({ id: 'b', previewUri: 'blob:b' }),
+            entry({ id: 'c' }),
+        ])
+        update('a', { loaded: 500 })
+        update('b', { status: 'done' })
+        remove('c')
+        expect(released).toEqual([])
+        clearDoneById('b')
+        expect(released).toEqual(['blob:b'])
+        remove('a')
+        expect(released).toEqual(['blob:b', 'blob:a'])
+    })
+
+    it('is released with a new one, and when the store is emptied for the next user', () => {
+        add([entry({ id: 'a', previewUri: 'blob:a' })])
+        update('a', { previewUri: 'blob:b' })
+        expect(released).toEqual(['blob:a'])
+        useUploadStore.setState(useUploadStore.getInitialState(), true)
+        expect(released).toEqual(['blob:a', 'blob:b'])
+    })
+
+    it('stays when another row has it', () => {
+        add([entry({ id: 'a', previewUri: 'blob:a' }), entry({ id: 'b', previewUri: 'blob:a' })])
+        remove('a')
+        expect(released).toEqual([])
+        remove('b')
+        expect(released).toEqual(['blob:a'])
+    })
+
+    it('of a file on a phone is not one to release', () => {
+        add([entry({ id: 'a', previewUri: 'file:///a.png' })])
+        remove('a')
+        expect(released).toEqual([])
     })
 })
 
