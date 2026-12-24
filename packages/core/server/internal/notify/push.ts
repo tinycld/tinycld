@@ -75,12 +75,18 @@ interface Run {
     server: NotifyServer
 }
 
+async function hasState(db: Db, id: string, push_state: PushState | null): Promise<boolean> {
+    const state = push_state === null ? { _is_null: true } : { _eq: push_state }
+    const found = await idsOf(notificationsOf(db, { id: { _eq: id }, push_state: state }))
+    return found.length > 0
+}
+
 /**
  * Writes the state of a notification. A device can have the push by now, and without the state it gets it again, so this
  * does not give up at the first error. It is no transaction: while a call has one open, its other sends and timers throw.
  *
- * Ferrobase gives the whole row back. With details that do not fit in the memory, this ends the run (G121). Core makes no
- * such row, and no client can.
+ * Ferrobase gives the whole row back. Details that do not fit in the memory end the run (G121), or give an error here:
+ * that is by chance. Core makes no such row, and no client can.
  */
 async function mark(id: string, push_state: PushState | null, run: Run): Promise<void> {
     for (;;) {
@@ -92,6 +98,8 @@ async function mark(id: string, push_state: PushState | null, run: Run): Promise
         } catch (error) {
             // The user or the package deleted the row during the send
             if (codeOf(error) === 'not_found') return
+            // The write is there, and only its answer was too large. Each other try would give the same error
+            if (await hasState(run.db, id, push_state).catch(() => false)) return
             if (run.isOver) throw error
             await new Promise(resolve => setTimeout(resolve, MARK_AGAIN_MS))
         }

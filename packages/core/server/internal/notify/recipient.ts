@@ -8,8 +8,8 @@ import { offName, SWITCHES_APP } from '@tinycld/core/shared/internal/lib/notify/
 type Reads = Pick<AggregateDb, 'aggregate'>
 
 /**
- * Those of the users who switched the type off. At most 100 users. It reads no `value`: a user can write a large one, and
- * a group with it would end the job.
+ * Those of the users who switched the type off. Ferrobase refuses more than 100 users in the `_in`, so it throws. It reads
+ * no `value`: a user can write a large one, and a group with it would end the job.
  */
 async function mutedOf(db: Reads, userIds: string[], type: string): Promise<Set<string>> {
     const groups = await db.aggregate('core/user_preferences', {
@@ -38,8 +38,8 @@ export interface Question {
 }
 
 /**
- * `decide` for each of the users, with the switches of now. At most 100 users: their switches come in one read, because
- * a read for each user is slow (docs/v1/notify-speed.md). `db` needs full authority.
+ * `decide` for each of the users, with the switches of now. It throws for more than 100 users: their switches come in one
+ * read (`mutedOf`), because a read for each user is slow (docs/v1/notify-speed.md). `db` needs full authority.
  */
 export async function decideFor(
     db: ReadDb & Reads,
