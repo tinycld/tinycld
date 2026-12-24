@@ -88,4 +88,6 @@ test('the CPU time of the hook', { timeout: 900_000 }, async () => {
         app.remove()
         process.stdout.write(`\n${lines.join('\n')}\n`)
     }
+    // `check.mjs` shows the output only of a step that fails
+    throw new Error('the measurement ended')
 })
