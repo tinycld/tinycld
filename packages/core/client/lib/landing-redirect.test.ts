@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook } from '@testing-library/react'
-import { isLandingStep } from '@tinycld/core/client/internal/lib/landing-step'
+import { isLandingStep, landingPathOf } from '@tinycld/core/client/internal/lib/landing-step'
 import { useLandingRedirect } from '@tinycld/core/client/lib/landing-redirect'
 import type { Href } from 'one'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -51,6 +51,7 @@ beforeEach(() => {
     vi.useFakeTimers()
     vi.stubGlobal('location', { replace: openDocument })
     h.pathname = '/gizmos'
+    h.listeners.clear()
     for (const address of Object.keys(h.loaded)) delete h.loaded[address]
     for (const mock of [h.replace, openDocument]) mock.mockClear()
     h.load.mockReset()
@@ -244,6 +245,22 @@ it('says that the move is of the app, only from the move until the next visit', 
     h.pathname = '/gizmos'
     rerender({ target: null })
     expect(isStep()).toBe(false)
+})
+
+it('knows the end of its move while the router has only a part of the path', () => {
+    const tell = (path: string) => {
+        h.pathname = path
+        for (const listener of h.listeners) listener({ routes: [{ name: path }] })
+    }
+    land('/widgets/one/home' as Href)
+    // The router tells the new state before it has it
+    tell('/gizmos')
+    tell('/widgets')
+    expect(landingPathOf('/widgets')).toBe('/widgets/one/home')
+    expect(landingPathOf('/cogs')).toBe('/cogs')
+    tell('/widgets/one/home')
+    expect(landingPathOf('/widgets')).toBe('/widgets')
+    expect(h.listeners.size).toBe(0)
 })
 
 it('does not change a move that is on its way when a new target comes', () => {

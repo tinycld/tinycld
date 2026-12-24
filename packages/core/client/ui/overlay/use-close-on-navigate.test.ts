@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { render } from '@testing-library/react'
-import { forgetLandingStep, noteLandingStep } from '@tinycld/core/client/internal/lib/landing-step'
+import {
+    endLandingMove,
+    forgetLandingStep,
+    noteLandingStep,
+} from '@tinycld/core/client/internal/lib/landing-step'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { afterEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
@@ -27,6 +31,7 @@ afterEach(() => {
     committed = null
     forgetLandingStep('/cogs')
     forgetLandingStep('/gizmos')
+    for (const path of ['/gizmos', '/gizmos/home']) endLandingMove(path)
     useUrl.mockClear()
 })
 
@@ -148,6 +153,31 @@ test('stays open when a render on the way gets only a part of the new path', () 
     pathname = '/gizmos/home'
     rerender()
     expect(onClose).not.toHaveBeenCalled()
+})
+
+test('stays open when it opens while the container has only a part of the new path', () => {
+    const onClose = vi.fn()
+    noteLandingStep('/cogs', '/gizmos/home')
+    pathname = '/gizmos'
+    const rerender = renderOverlay({ onClose })
+    pathname = '/gizmos/home'
+    rerender()
+    expect(onClose).not.toHaveBeenCalled()
+
+    pathname = '/doodads'
+    rerender()
+    expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test('closes when the user goes on from the outer page after the move of the app', () => {
+    noteLandingStep('/cogs', '/gizmos/home')
+    endLandingMove('/gizmos/home')
+    const onClose = vi.fn()
+    pathname = '/gizmos'
+    const rerender = renderOverlay({ onClose })
+    pathname = '/gizmos/home'
+    rerender()
+    expect(onClose).toHaveBeenCalledTimes(1)
 })
 
 test('stays open through two landing pages', () => {
