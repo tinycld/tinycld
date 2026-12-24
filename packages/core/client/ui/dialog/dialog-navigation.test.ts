@@ -273,7 +273,7 @@ describe.each(['ios', 'web'] as const)('on %s', os => {
         expect(notices).toEqual([])
     })
 
-    // A turn of the phone changes a dialog into a sheet, or back
+    // Its owner gives another `presentation`. A turn of the phone does not change the form: see the tests of `auto` below
     test.each([
         [Dialog, 'dialog', 'sheet'],
         [Dialog, 'sheet', 'dialog'],

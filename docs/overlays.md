@@ -146,7 +146,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   with a drag handle. Pin `dialog` only for something that must stay centered
   on a phone (a confirm). The width at the opening decides: an open dialog keeps
   its form until it closes, also when the device turns or the window changes its
-  size. Another form would mount the content again, and the typed text would go.
+  size. Another form would mount the content again: its state and the typed text
+  would go, the focus would go, and the keyboard would close. So the content must
+  fit in both forms at both sizes: put it in `Dialog.Body`, or measure the room.
 - `hasCloseButton={false}` for a dialog that must be answered. Escape and the
   backdrop still dismiss.
 - `onRestoreFocus` moves the focus on close in place of the default restore to
