@@ -199,7 +199,8 @@ describe.each(['ios', 'android'] as const)('on %s', os => {
         // React DOM puts the focus back after the commit, and `useHoldNativeFocusOut` then takes it again
         expect(new Set(blurred)).toEqual(new Set(['inner']))
         // A popover does not stay for its owner. On Android it goes one frame later, with that focus.
-        await act(() => new Promise<void>(done => requestAnimationFrame(() => done())))
+        if (os === 'android' && name === 'popover')
+            await act(() => new Promise<void>(done => requestAnimationFrame(() => done())))
         expect(screen.queryByTestId('inner')).not.toBe(document.activeElement)
     })
 

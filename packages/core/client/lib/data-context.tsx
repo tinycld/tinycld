@@ -4,6 +4,7 @@ import { publicQueryClient } from '@tinycld/core/client/internal/lib/public-quer
 import { currentDb, type Db, subscribeDb } from '@tinycld/core/client/lib/data'
 import type { ServerFetch } from '@tinycld/core/client/lib/server-fetch'
 import { carryIntoOverlays } from '@tinycld/core/client/ui/overlay/carried-contexts'
+import { dropKeptContent } from '@tinycld/core/client/ui/overlay/kept-content'
 import { createContext, type ReactNode, useContext, useSyncExternalStore } from 'react'
 
 /** `useMutation` and `useQuery` for the screens that work with no user. The root layout has it. */
@@ -44,6 +45,13 @@ export function DbProvider({ db, children }: { db: Db; children?: ReactNode }) {
 carryIntoOverlays(DbContext, ({ value, children }) =>
     value === null ? children : <DbProvider db={value}>{children}</DbProvider>
 )
+
+let lastDb = currentDb()
+subscribeDb(() => {
+    // A sign-in takes no user away
+    if (lastDb !== null) dropKeptContent()
+    lastDb = currentDb()
+})
 
 /**
  * Gives the records of the signed-in user to `children`, and renders nothing while nobody is signed in. The hooks that

@@ -16,13 +16,13 @@ import { Platform, StyleSheet, View, type ViewInstance } from 'react-native'
 import { useCarriedValues, withCarriedValues } from './carried-contexts'
 import { useErrorRelay } from './error-relay'
 import { FocusPark } from './focus-holder'
-import { afterBlur } from './hold-native-focus'
 import {
     applyInertSiblings,
     clearInertSiblings,
     inertExemptionEpoch,
     subscribeInertExemptions,
 } from './inert-siblings'
+import { contentUser, keepUntilBlur, staysUntilBlur } from './kept-content'
 import { useIsModalLayerOpen } from './layer-stack'
 
 /**
@@ -52,7 +52,8 @@ interface HostActions {
     registerHost: (host: OverlayHostName, node: HTMLElement | null) => void
     unregisterHost: (host: OverlayHostName) => void
     mount: (host: OverlayHostName, id: string, node: ReactNode) => void
-    unmount: (host: OverlayHostName, id: string) => void
+    /** `user`: the `contentUser()` of the last content. */
+    unmount: (host: OverlayHostName, id: string, user: number) => void
     /** Notes where a portal for the `sheet` host is, from its first passive effect until the answer is called. */
     settle: (host: OverlayHostName, id: string) => () => void
 }
@@ -154,9 +155,9 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
                     return { ...prev, [host]: next }
                 })
             },
-            unmount: (host, id) => {
-                if (Platform.OS !== 'android') return removeItem(host, id)
-                const stay = afterBlur(() => {
+            unmount: (host, id, user) => {
+                if (!staysUntilBlur(user)) return removeItem(host, id)
+                const stay = keepUntilBlur(() => {
                     leaving.current.delete(id)
                     removeItem(host, id)
                 })
@@ -363,13 +364,15 @@ export function PlacedPortal({ place, children }: { place: OverlayPlace; childre
     }, [settle, wanted, resolvedHost, id])
 
     // Re-published on every render so the host shows the latest children.
+    const user = useRef(0)
     useLayoutEffect(() => {
         if (Platform.OS === 'web') return
+        user.current = contentUser()
         mount(resolvedHost, id, relayErrors(withCarriedValues(carriedValues, children)))
     })
     useLayoutEffect(() => {
         if (Platform.OS === 'web') return
-        return () => unmount(resolvedHost, id)
+        return () => unmount(resolvedHost, id, user.current)
     }, [unmount, resolvedHost, id])
 
     if (Platform.OS !== 'web') return null
