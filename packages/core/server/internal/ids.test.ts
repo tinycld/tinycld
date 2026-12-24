@@ -47,6 +47,17 @@ test('gives ids that differ from the first character on', async () => {
     expect(await idsOf(fakeDb(ids), 'core/labels', {})).toEqual(ids)
 })
 
+test('splits at each character that an id can have', async () => {
+    const characters = [...'0123456789ABCDEFGHJKMNPQRSTVWXYZ']
+    const ids = characters.flatMap(character =>
+        Array.from(
+            { length: 40 },
+            (_, index) => `01KD${character}${String(index).padStart(21, '0')}`
+        )
+    )
+    expect(await idsOf(fakeDb(ids), 'core/labels', {})).toEqual(ids)
+})
+
 test('gives pages of the ids after an id', async () => {
     const db = fakeDb(idsFrom(0, 2_500))
     const pages = await all(idPagesOf(db, 'core/labels', { after: idOf(99), size: 700 }))
