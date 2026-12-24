@@ -45,9 +45,14 @@ afterEach(() => {
     Platform.OS = webOS
 })
 
-async function openKeyboard(focused: 'inside' | 'outside') {
+async function openKeyboard(focused: 'inside' | 'outside', stickyHeaderIndices?: number[]) {
     const scrolled = vi.spyOn(HTMLElement.prototype, 'scroll').mockImplementation(() => {})
-    const page = h(KeyboardScrollView, null, h(TextInput, { testID: 'inside' }))
+    const page = h(
+        KeyboardScrollView,
+        { stickyHeaderIndices },
+        h(TextInput, { key: 'first', testID: 'first' }),
+        h(TextInput, { key: 'inside', testID: 'inside' })
+    )
     render(h('div', null, page, h(TextInput, { testID: 'outside' })))
     act(() => screen.getByTestId(focused).focus())
     const show = listeners.get('keyboardDidShow')
@@ -63,6 +68,13 @@ test('the page scrolls until the button below the field shows', async () => {
     expect(scrolled).toHaveBeenCalledWith(
         expect.objectContaining({ top: FIELD.y + FIELD.height + 80 - KEYBOARD_TOP })
     )
+})
+
+// The field would go below the pinned row
+test('a page with a pinned row stays, and one with an empty list of them scrolls', async () => {
+    expect(await openKeyboard('inside', [0])).not.toHaveBeenCalled()
+    cleanup()
+    expect(await openKeyboard('inside', [])).toHaveBeenCalled()
 })
 
 test('the page stays when the field is not in it', async () => {

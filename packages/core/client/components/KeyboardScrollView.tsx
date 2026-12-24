@@ -26,7 +26,9 @@ export function KeyboardScrollView(props: KeyboardScrollViewProps) {
 /** The window of Android does not become smaller for the keyboard, and the system gives the scroll view no inset. */
 function AndroidScrollView({ onScroll, ...props }: KeyboardScrollViewProps) {
     const keyboard = useKeyboardCover(true)
-    const reveal = useRevealBelowField(keyboard, onScroll)
+    // A scroll would put the field below a pinned row, whose height nobody knows here
+    const hasPinnedRows = Boolean(props.stickyHeaderIndices?.length)
+    const reveal = useRevealBelowField(keyboard, onScroll, hasPinnedRows)
     return (
         <ScrollAboveKeyboard scrollEventThrottle={16} {...props} {...reveal} keyboard={keyboard} />
     )
