@@ -189,6 +189,19 @@ test('the frame becomes shorter when a part with its own place closes', async ({
     await expect(frameOf(page)).toHaveCSS('height', '50px')
 })
 
+test('the frame shows all of a part that a user opens many times', async ({ page }) => {
+    await openPage(page)
+    const css = 'summary { height: 50px } .part { height: 900px }'
+    await show(page, '<details><summary>More</summary><div class="part">Part</div></details>', css)
+    await expect(frameOf(page)).toHaveCSS('height', '50px')
+    const more = documentOf(page).getByText('More')
+    // With no wait between: 9 times open and 8 times closed
+    for (let press = 0; press < 17; press++) await more.click()
+    await expect(frameOf(page)).toHaveCSS('height', '950px')
+    await more.click()
+    await expect(frameOf(page)).toHaveCSS('height', '50px')
+})
+
 /** Gives the place of the document each width for a moment, as a drag of the window or a panel that moves. */
 const dragTo = (page: Page, widths: number[]) =>
     page.getByTestId('page').evaluate(async (place, all) => {
@@ -231,6 +244,19 @@ for (const { name, widths } of DRAGS) {
         await expect(frameOf(page)).toHaveCSS('height', '300px')
     })
 }
+
+test('the height is right after a drag of the window with pauses', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 })
+    await openPage(page)
+    await show(page, '<div class="part">Part</div>', '.part { aspect-ratio: 2 }')
+    for (let part = 0; part < 5; part++) {
+        await dragTo(page, [...stepsOf(1200, 900, 10), ...stepsOf(900, 1200, 10)])
+        // The script of core measures again after 1 s, and the document is right 1 s after that. The drag goes on between
+        await page.waitForTimeout(1400)
+    }
+    await dragTo(page, stepsOf(1200, 1100, 10))
+    await expect(frameOf(page)).toHaveCSS('height', '550px')
+})
 
 test('the height is right after changes that no event tells', async ({ page }) => {
     await openPage(page)
@@ -280,6 +306,83 @@ test('an animation with no end does not send messages with no end', async ({ pag
     await page.waitForTimeout(3000)
     expect(await count()).toBeLessThan(10)
 })
+
+test('a popover that moves its button has an end with the pointer at rest', async ({ page }) => {
+    await openPage(page)
+    const css = `button { display: block; height: 40px; interest-delay: 0s }
+        body:has(:popover-open) button { margin-top: 300px }`
+    await show(page, '<button interestfor="pp">More</button><div id="pp" popover>Part</div>', css)
+    const button = documentOf(page).getByRole('button', { name: 'More' })
+    await button.evaluate(node => {
+        const root = node.ownerDocument.documentElement
+        const note = () => {
+            root.dataset.toggles = String(Number(root.dataset.toggles ?? 0) + 1)
+        }
+        node.ownerDocument.addEventListener('toggle', note, true)
+    })
+    const count = await countMessages(page)
+    const box = await button.boundingBox()
+    if (box === null) throw new Error('no place for the pointer')
+    await page.mouse.move(box.x + 20, box.y + 20)
+    await page.waitForTimeout(3000)
+    // The control: the popover itself goes on
+    const toggles = await documentOf(page).locator('html').getAttribute('data-toggles')
+    expect(Number(toggles)).toBeGreaterThan(50)
+    expect(await countAtRest(page, count)).toBeLessThan(60)
+})
+
+/**
+ * 40 steps in 1.8 s of an animation of 4.5 s, and then none. A document that is cut at the end of a burst needs a rest of
+ * more than 2 s: after 1 s it gets its height, and 1 s later the script of core sees that it is right.
+ */
+const burstOf = (rule: (step: number) => string) =>
+    Array.from({ length: 40 }, (_, step) => `${step}% { ${rule(step)} }`).join(' ')
+
+// Each one fails again and again, at its own time
+const IMAGES_THAT_FAIL = Array.from(
+    { length: 30 },
+    (_, index) => `<image width="10" height="10"><animate attributeName="href"
+        values="data:,a;data:,b" dur="0.4s" begin="${index * 13}ms" repeatCount="indefinite" /></image>`
+)
+
+/** What comes again in each burst, and is a cause. */
+const BURSTS = [
+    {
+        name: 'with images that load again',
+        html: `<svg width="20" height="20">${IMAGES_THAT_FAIL.join('')}</svg>`,
+    },
+    {
+        name: 'with an end of an animation at each second step',
+        html: '<div class="shown"><b>Short</b></div>',
+        // The short animation starts again each time that its parent shows
+        css: `@keyframes show { ${burstOf(step => `display: ${step % 2 ? 'none' : 'block'}`)}
+                100% { display: none } }
+            @keyframes short { to { opacity: 0.5 } }
+            .shown { position: absolute; top: 0; animation: show 4.5s steps(1) infinite }
+            .shown b { animation: short 1ms }`,
+    },
+]
+for (const { name, html, css = '' } of BURSTS) {
+    test(`an animation that rests between its bursts gets few messages, ${name}`, async ({
+        page,
+    }) => {
+        await openPage(page)
+        const count = await countMessages(page)
+        const heights = burstOf(step => `height: ${300 + step + (step % 2) * 50}px`)
+        await show(
+            page,
+            `<div class="part">Part</div>${html}`,
+            `@keyframes a { ${heights} 100% { height: 389px } }
+            .part { height: 300px; animation: a 4.5s steps(1) infinite } ${css}`
+        )
+        await expect(documentOf(page).getByText('Part')).toBeVisible()
+        // The first turn uses up the images and the causes of the start, and then two turns count
+        await page.waitForTimeout(4500)
+        const before = await count()
+        await page.waitForTimeout(9000)
+        expect((await count()) - before).toBeLessThan(45)
+    })
+}
 
 test('a scroll bar that comes and goes with the height has an end', async ({ page }) => {
     await openPage(page)
