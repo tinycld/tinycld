@@ -167,7 +167,7 @@ read: row =>
 - Make two unique indexes, `['part', 'user']` and `['part', 'group_id']`. Then a second grant is a `conflict`.
 - When the rules of two collections name each other, give one of them a type: `const parts: CollectionDefinition<typeof partFields> = collection({ … })`. Else TypeScript cannot find the types.
 - The full schema is `packages/core/client/internal/lib/groups/access-schema.fixture.ts`, with its test `packages/core/client/lib/groups/use-group-grants.test.ts`.
-- For the screen, use `useGroupGrants` of `@tinycld/core/client/lib/groups/use-group-grants` and `GroupShareSection` of `@tinycld/core/client/components/groups/GroupShareSection`. `isForResource` is now a condition of the query, such as `grant => eq(grant.part, partId)`. Each change that fails shows a message. A load that failed gives `isError`, which the section needs: without it, the failure looks like "no group has access".
+- For the screen, use `useGroupGrants` of `@tinycld/core/client/lib/groups/use-group-grants` and `GroupShareSection` of `@tinycld/core/client/components/groups/GroupShareSection`. `isForResource` is now a condition of the query, such as `grant => eq(grant.part, partId)`, and `queryKey` has each value that it uses: `[partId]`. Each change that fails shows a message. A load that failed gives `isError`, which the section needs: without it, the failure looks like "no group has access".
 - A guest can read a grant, but not the name or the members of a group.
 
 ## pbtsdb query to the Ferrobase adapter
@@ -179,16 +179,19 @@ import { useLiveQuery } from '@tanstack/react-db'
 import schema from '../schema'
 
 const orders = usePackage('widgets').collection(schema.orders)
-const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
-    q.from({ order: orders }).where(({ order }) => eq(order.status, 'open'))
-)
+const { data, isLoadingError, isCrashed } = useLiveQuery({
+    queryKey: ['open-orders'],
+    query: q => q.from({ order: orders }).where(({ order }) => eq(order.status, 'open')),
+})
 ```
+
+Give each live query a `queryKey` with its name and each value that it uses (`['orders-of', customerId]`), and no secret. Without it, each render builds the query again, and the lint rule `live-query-key` refuses it. With a value that is absent in the key, the screen keeps the old rows when the value changes.
 
 | Old | New |
 |---|---|
 | `useStore('orders')` | `usePackage('widgets').collection(schema.orders)` |
 | `useStore('users')` | `useUsers()` of `@tinycld/core/client/lib/use-users`. Never `ferrobaseSchema.users`: it does not have the fields of the app, and two handles for `users` disturb each other |
-| `useMyLiveQuery((q, { userId }) => …)` | The same, from `@tinycld/core/client/lib/use-my-live-query` |
+| `useMyLiveQuery((q, { userId }) => …)` | The same, from `@tinycld/core/client/lib/use-my-live-query`, with `{ queryKey }` as the second argument. The hook adds the user to the key |
 | `useRecord(collection, id)` | The same, from `@tinycld/core/client/lib/use-record` |
 | `materialize()` | The same |
 | `.innerJoin()` | `materialize()` in the `select`. Use a `left` join only to filter or sort by the related row |
@@ -236,13 +239,15 @@ import schema from '../schema'
 
 function useOpenOrders() {
     const orders = usePackage('widgets').collection(schema.orders)
-    const { data, isLoading, isLoadingError, isCrashed } = useLiveQuery(q =>
-        q
-            .from({ order: orders })
-            .where(({ order }) => eq(order.status, 'open'))
-            .orderBy(({ order }) => order.due)
-            .limit(200)
-    )
+    const { data, isLoading, isLoadingError, isCrashed } = useLiveQuery({
+        queryKey: ['open-orders'],
+        query: q =>
+            q
+                .from({ order: orders })
+                .where(({ order }) => eq(order.status, 'open'))
+                .orderBy(({ order }) => order.due)
+                .limit(200),
+    })
     const close = useMutation({
         mutationFn: function* (id: string) {
             yield orders.update(id, draft => {

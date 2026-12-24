@@ -200,6 +200,17 @@
             "includes": [
                 "**/*.ts",
                 "**/*.tsx",
+                "!**/*.test.ts",
+                "!**/*.test.tsx",
+                "!packages/core/client/internal/lib/automation/use-last-runs.ts",
+                "!tests/fixtures/**"
+            ],
+            "plugins": ["./biome-plugins/live-query-key.grit"]
+        },
+        {
+            "includes": [
+                "**/*.ts",
+                "**/*.tsx",
                 "!**/*.web.ts",
                 "!**/*.web.tsx",
                 "!**/*.spec.ts",
