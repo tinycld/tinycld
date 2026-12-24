@@ -78,6 +78,9 @@ export const notify = {
             mentioned_user: relation('users', { required: true, onDelete: 'cascade' }),
             created_at: date({ required: true }),
         },
-        indexes: [{ fields: ['comment_collection', 'comment_id', 'mentioned_user'], unique: true }],
+        indexes: [
+            { fields: ['comment_collection', 'comment_id', 'mentioned_user'], unique: true },
+            { fields: ['target_collection', 'target_id'] },
+        ],
     }),
 }

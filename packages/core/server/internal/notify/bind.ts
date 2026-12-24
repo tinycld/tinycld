@@ -29,8 +29,9 @@ import {
     withdrawJob,
 } from '@tinycld/core/server/internal/notify/withdraw'
 import {
-    type DeletedComments,
     enqueueWithdrawMentions,
+    type LostMentions,
+    WITHDRAW_MENTIONS_TRIES,
     withdrawMentions,
     withdrawMentionsJob,
 } from '@tinycld/core/server/internal/notify/withdraw-mentions'
@@ -81,11 +82,12 @@ export interface Notifications {
      */
     notifyMentions(db: Tx, input: MentionInput): Promise<void>
     /**
-     * Deletes the mentions of deleted comments, and their notifications. Call it in the transaction that deletes them, for
-     * each comment: a reply that goes with its thread too. `bindComments` does it. A job does the work, so a user can see
-     * the notification for a short time after the commit. A push that a device has stays there.
+     * Deletes the mentions of the comments of a record that are gone, and their notifications. Call it one time in the
+     * transaction that deletes comments or their record: it finds the replies of a deleted thread too. `bindComments` does
+     * it. A job does the work, so a user can see the notification for a short time after the commit. A push that a device
+     * has stays there.
      */
-    withdrawMentions(comments: DeletedComments): Promise<void>
+    withdrawMentions(comments: LostMentions): Promise<void>
 }
 
 /**
@@ -157,8 +159,10 @@ export function bindNotifications(server: NotifyServer, pkg: string): Notificati
         { attempts: PUSH_RUNS }
     )
     jobs.define<WithdrawPayload>(withdrawJob(pkg), ({ payload, db }) => withdraw(payload, db))
-    jobs.define<DeletedComments>(withdrawMentionsJob(pkg), ({ payload, db }) =>
-        withdrawMentions(payload, db, pkg)
+    jobs.define<LostMentions>(
+        withdrawMentionsJob(pkg),
+        ({ payload, job, db }) => withdrawMentions(payload, job.attempt, db, pkg, server),
+        { attempts: WITHDRAW_MENTIONS_TRIES }
     )
 
     addOwnSender(pkg, (userId, request) =>

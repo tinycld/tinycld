@@ -1,4 +1,4 @@
-import { can, hooks, jobs, log, newId, push, type Rec, reject, routes } from 'ferrobase:server'
+import { can, hooks, jobs, log, newId, push, reject, routes } from 'ferrobase:server'
 import { bindComments } from '@tinycld/core/server/comments'
 import { bindNotifications } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
@@ -46,8 +46,7 @@ bindComments(
         collection: COMMENTS,
         target: { collection: NOTES, field: 'note' },
         type: 'comment_mention',
-        pathOf: ({ id, note, parent_id }: Rec<typeof COMMENTS>) =>
-            `/a/notestub?note=${note}&thread=${parent_id ?? id}`,
+        pathOf: ({ id, note, parent_id }) => `/a/notestub?note=${note}&thread=${parent_id ?? id}`,
     }
 )
 

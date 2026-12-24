@@ -1,6 +1,6 @@
 // The rules of the comment collection of a package: see "Comments" in CONVERSION.md
 
-import type { AggregateGroup, Tx } from 'ferrobase:server'
+import type { Address, AggregateGroup, Rec, Tx } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import type { Notifications } from '@tinycld/core/server/notify'
 import { cleanName, nameOfPerson } from '@tinycld/core/shared/internal/lib/person-name'
@@ -21,7 +21,7 @@ interface CommentReads {
 interface WriteContext {
     /**
      * A comment. TypeScript compares the `hooks` of the package, which have a type parameter and overloads, with no
-     * collection, so it knows only the id. `bindComments` takes the row type from `pathOf`.
+     * collection, so it knows only the id.
      */
     readonly record: { id: string }
     readonly user: { readonly id: string } | null
@@ -41,11 +41,10 @@ export interface CommentHooks {
         operation: 'update',
         run: (context: WriteContext & { readonly old: { readonly id: string } }) => Promise<void>
     ): void
-    beforeCommit(
+    before(
         address: string,
-        run: (context: {
-            readonly changes: readonly { readonly operation: string; readonly id: string }[]
-        }) => Promise<void>
+        operation: 'delete',
+        run: (context: { readonly record: { readonly id: string } }) => Promise<void>
     ): void
 }
 
@@ -58,16 +57,34 @@ export interface CommentServer {
     notifications: Pick<Notifications, 'notifyMentions' | 'withdrawMentions'>
 }
 
-export interface CommentCollection<R extends BaseCommentRow> {
+/**
+ * The collections that have the fields of a comment. TypeScript reads this file with the schemas of the package that
+ * calls it, so a wrong collection, field or `pathOf` is an error there. Core itself has no such collection.
+ */
+type CommentAddress = {
+    [A in Address]: Rec<A> extends BaseCommentRow ? A : never
+}[Address]
+
+export interface CommentCollection<A extends CommentAddress> {
     /** Such as `widgets/comments`. */
-    collection: string
+    collection: A
     /** The record that has the comments, and the field of a comment with its id. */
-    target: { collection: string; field: keyof R & string }
+    target: { collection: Address; field: keyof NoInfer<Rec<A>> & string }
     /** The kind of the notification of a mention, with the access `record`. Most packages take `comment_mention`. */
     type: string
     /** The page that shows the comment. */
-    pathOf: (comment: R) => string
+    pathOf: (comment: NoInfer<Rec<A>>) => string
 }
+
+/** The same, for a comment of any package. */
+interface AnyCollection {
+    collection: string
+    target: { collection: string; field: string }
+    type: string
+    pathOf: (comment: never) => string
+}
+
+type AnyComment = BaseCommentRow & Readonly<Record<string, unknown>>
 
 /** A client reads all comments of a record, and Ferrobase refuses a read of more than 10,000 rows: then nobody has any. */
 const MOST_COMMENTS = 5000
@@ -99,23 +116,30 @@ async function authorNameOf({ author, author_name }: BaseCommentRow, db: Tx) {
  *         collection: 'widgets/comments',
  *         target: { collection: 'widgets/orders', field: 'order' },
  *         type: 'comment_mention',
- *         pathOf: ({ id, order, parent_id }: Rec<'widgets/comments'>) =>
- *             `/a/widgets/${order}?thread=${parent_id ?? id}`,
+ *         pathOf: ({ id, order, parent_id }) => `/a/widgets/${order}?thread=${parent_id ?? id}`,
  *     })
  *
- * - A new comment gets its author and the name from the server, and its mentions notify the people.
+ * - A new comment gets its author, the name and the time from the server, and its mentions notify the people.
  * - After that, a user can change only `body`, as the author, and `resolved_at`. Server code with full authority can
  *   change each field.
  * - A record has at most 5,000 comments. Only a test gives another `most`.
- * - The delete of a comment, also with its thread or its record, takes the notifications of its mentions away.
+ * - The delete of a comment, also with its thread, and the delete of the record take the notifications of the mentions
+ *   away.
  */
-export function bindComments<R extends BaseCommentRow>(
+export function bindComments<A extends CommentAddress>(
+    server: CommentServer,
+    comments: CommentCollection<A>,
+    most?: number
+): void
+export function bindComments(
     { hooks, reject, notifications }: CommentServer,
-    { collection, target, type, pathOf }: CommentCollection<R>,
+    { collection, target, type, ...comments }: AnyCollection,
     most = MOST_COMMENTS
 ): void {
+    const pathOf = comments.pathOf as (comment: AnyComment) => string
+
     /** Refuses a wrong text, and tells the people whom it mentions. */
-    async function takeBody(record: R, db: Tx) {
+    async function takeBody(record: AnyComment, db: Tx) {
         const problem = commentProblem(record.body)
         if (problem !== null) throw reject('bad_comment', problem, { field: 'body' })
         await notifications.notifyMentions(db, {
@@ -132,7 +156,7 @@ export function bindComments<R extends BaseCommentRow>(
         })
     }
 
-    async function refuseWrongThread(record: R, db: CommentReads) {
+    async function refuseWrongThread(record: AnyComment, db: CommentReads) {
         if (record.parent_id === null) return
         const root = await db.get(collection, record.parent_id)
         if (root === null) {
@@ -146,7 +170,7 @@ export function bindComments<R extends BaseCommentRow>(
         }
     }
 
-    async function refuseTooMany(record: R, db: CommentReads) {
+    async function refuseTooMany(record: AnyComment, db: CommentReads) {
         const [all] = await db.aggregate(collection, {
             where: { [target.field]: { _eq: String(record[target.field]) } },
             measures: [{ fn: 'count', as: 'comments' }],
@@ -158,17 +182,20 @@ export function bindComments<R extends BaseCommentRow>(
     }
 
     hooks.before(collection, 'create', async ({ user, authority, db, ...context }) => {
-        const record = context.record as R
+        const record = context.record as AnyComment
         await refuseWrongThread(record, db)
         await refuseTooMany(record, db)
-        if (authority === 'user' && user !== null) record.author = user.id
+        if (authority === 'user') {
+            record.created_at = Date.now()
+            if (user !== null) record.author = user.id
+        }
         record.author_name = await authorNameOf(record, db)
         await takeBody(record, db)
     })
 
     hooks.before(collection, 'update', async ({ user, authority, db, ...context }) => {
-        const record = context.record as R
-        const old = context.old as Readonly<R>
+        const record = context.record as AnyComment
+        const old = context.old as Readonly<AnyComment>
         if (authority === 'user') {
             const field = changedField(record, old)
             if (field !== undefined) {
@@ -183,9 +210,17 @@ export function bindComments<R extends BaseCommentRow>(
         if (record.body !== old.body) await takeBody(record, db)
     })
 
-    // Not in `before`, which does not run for a comment that goes away with its thread or with its record
-    hooks.beforeCommit(collection, async ({ changes }) => {
-        const ids = changes.filter(({ operation }) => operation === 'delete').map(({ id }) => id)
-        if (ids.length > 0) await notifications.withdrawMentions({ collection, type, ids })
-    })
+    const withdrawAbout = (id: string) =>
+        notifications.withdrawMentions({
+            collection,
+            type,
+            target: { collection: target.collection, id },
+        })
+    // No `beforeCommit` hook of the comments: Ferrobase gives it the whole row of each comment that goes with the record.
+    // With 5,000 long ones, the memory of the hook is not enough, and nobody could delete the record. No `before` hook runs
+    // for these comments, so the hook of the record does the work for them.
+    hooks.before(collection, 'delete', ({ record }) =>
+        withdrawAbout(String((record as AnyComment)[target.field]))
+    )
+    hooks.before(target.collection, 'delete', ({ record }) => withdrawAbout(record.id))
 }
