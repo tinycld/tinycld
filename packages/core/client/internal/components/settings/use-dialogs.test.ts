@@ -3,31 +3,20 @@ import { act, renderHook } from '@testing-library/react'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import { expect, test } from 'vitest'
 
-const renderDialogs = () => renderHook(() => useDialogs<'link', string>('link')).result
+const renderDialogs = () => renderHook(() => useDialogs<'delete', string>('delete')).result
 
-test('a closed dialog keeps its row until it is gone', () => {
+test('a closed dialog keeps its row, which it shows while it slides out', () => {
     const result = renderDialogs()
-    act(() => result.current.open('link', 'secret'))
+    act(() => result.current.open('delete', 'first'))
     act(() => result.current.close())
-    expect(result.current.dialog).toMatchObject({ isOpen: false, row: 'secret' })
-    act(() => result.current.dropRow())
-    expect(result.current.dialog).toMatchObject({ isOpen: false, row: undefined })
+    expect(result.current.dialog).toMatchObject({ isOpen: false, row: 'first' })
 })
 
-test('an open dialog keeps its row', () => {
+test('the end of an old dialog does not close the next one', () => {
     const result = renderDialogs()
-    act(() => result.current.open('link', 'secret'))
-    act(() => result.current.dropRow())
-    expect(result.current.dialog).toMatchObject({ isOpen: true, row: 'secret' })
-})
-
-test('the end of an old dialog does not take the row of the next one', () => {
-    const result = renderDialogs()
-    act(() => result.current.open('link', 'first'))
-    act(() => result.current.close())
-    const { dropRow } = result.current
-    act(() => result.current.open('link', 'second'))
-    act(() => result.current.close())
-    act(() => dropRow())
-    expect(result.current.dialog.row).toBe('second')
+    act(() => result.current.open('delete', 'first'))
+    const { close } = result.current
+    act(() => result.current.open('delete', 'second'))
+    act(() => close())
+    expect(result.current.dialog).toMatchObject({ isOpen: true, row: 'second' })
 })

@@ -1,10 +1,9 @@
 import type { Locator } from '@playwright/test'
-import { inviteAsOwner } from './harness/accounts'
 import { expect, test } from './harness/test'
-import { TEST_USER_PASSWORD } from './helpers'
+import { login, openAccountSecurity, TEST_USER_PASSWORD } from './helpers'
 
 // Every secret field has an eye button that shows the typed text and hides it again. The login field is its own
-// input; every other secret field uses the form TextInput, so the invite form covers those.
+// input; every other secret field uses the form TextInput, so the form that changes the password covers those.
 
 async function expectRevealToggles(input: Locator, button: Locator) {
     await expect(input).toHaveAttribute('type', 'password')
@@ -28,9 +27,10 @@ test('the login password field shows and hides the typed password', async ({ pag
     await expect(input).toHaveValue(TEST_USER_PASSWORD)
 })
 
-test('a form password field shows and hides the typed password', async ({ page, server }) => {
-    const { path } = await inviteAsOwner(server, 'member')
-    await page.goto(path)
+test('a form password field shows and hides the typed password', async ({ page }) => {
+    await login(page)
+    await openAccountSecurity(page)
+    await page.getByTestId('change-password').click()
     const input = page.getByTestId('password')
     await input.fill('NotSaved1234!')
 

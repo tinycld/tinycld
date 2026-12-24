@@ -10,6 +10,8 @@ type Props = {
     setup: { secret: string; otpauthUrl: string }
     /** Sends the first code to the server; a rejection shows on the form. */
     onConfirm: (code: string) => Promise<void>
+    /** `onConfirm` can end with no result, as after a cancelled proof. The user can then send the form again. */
+    isReusable?: boolean
 }
 
 // The secret in groups of four, which is how authenticator apps ask for it
@@ -19,11 +21,12 @@ function groupSecret(secret: string): string {
 }
 
 /** Scan or type the secret, then prove it works with one code. */
-export function TotpSetupPanel({ setup, onConfirm }: Props) {
+export function TotpSetupPanel({ setup, onConfirm, isReusable }: Props) {
     const { control, submit, isBusy, error } = useAuthForm({
         schema: totpCodeSchema,
         defaultValues: { code: '' },
         operation: 'turn on two-step verification',
+        isReusable,
         save: ({ code }) => onConfirm(code),
     })
 
