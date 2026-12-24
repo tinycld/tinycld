@@ -667,7 +667,7 @@ After the run, undo the changes for the run.
 
 **A text dump breaks TalkBack in the web view.** After `uiautomator dump` in the same start of the app, TalkBack stops before the document or on it, and does not go past it. With no dump, it goes through. This was the same with the name on the web view (`accessibilityLabel`) and with the name in the `title` of the frame, with a new start for each case. With the `title`, no part of the tree had the name. So the name stays on the web view.
 
-**When the frame cannot work.** The text of the document is only in the `srcdoc` of the frame, so with no frame there is no document. The rule for all cases: on Android, each view must hear the height from its own document, with the key, by 3 s after the end of its load. If not, the sentence of step 14 is in its place, with **Try again**, which makes a new view. Each new document and each ended process gives a new view with its own time, so a view cannot remove the next one.
+**When the frame cannot work.** The text of the document is only in the `srcdoc` of the frame, so with no frame there is no document. The rule for all cases, on iOS and on web too: each view must hear the height from its own document, with the key, by 3 s after the end of its load. If not, the sentence of step 14 is in its place, with **Try again**, which makes a new view. Each new document and each ended process gives a new view with its own time, so a view cannot remove the next one.
 
 | Case | What the user sees |
 |---|---|
@@ -680,6 +680,13 @@ After the run, undo the changes for the run.
 In the second and third case, the document is in its frame, so it cannot load an address in the time before the sentence. Measured in the second run: `onLoadEnd` comes at the end of the load of the page with its frame, its images and its script, and also when the script does not come. A server that does not end its answer, and an old web view, were not tried.
 
 **What the web view must have, from the documentation and not measured:** the minimum API of the app is 24, and the system updates the web view by itself. The frame, its sandbox and the policy need version 40 or later: `srcdoc` 37, `frame-src` 25, `sandbox` 5, `form-action` and `base-uri` 40. `html-surface.js` needs version 80 (`??`). No old version was tried.
+
+**A document that says nothing on iOS.** Not done: unit tests have it. On iOS the document is the page of the web view itself, with no frame around it. From the source of the library, `onLoadEnd` comes after `didFinishNavigation`, and after an error of the load. Use the page of "Prepare the run", with `ferrobase serve` or with the proxy.
+
+1. Open a document of some lines, one of 4 MB, and one with an image that comes 5 s late. Each one stays, with its full height, for 10 s.
+2. Open a document, and go to the home screen at once. Come back after 30 s. The document shows, and no sentence, also not for a moment. Do it five times, and one time with the device locked.
+3. For the run only, change the address of `html-surface.js` in `surface-document.ts` to a wrong one. The document is 120 points high. 3 s after the end of its load, the sentence of step 14 is in its place. With VoiceOver on, the sentence is spoken with no touch.
+4. Undo the change of step 3, and stop the way to the server after the page with the document is there. Open the document: the sentence comes. Touch **Try again** with no network: the sentence comes again. Touch it with the network: the document shows with its full height.
 
 ## Drag and drop on the web
 
