@@ -2,9 +2,17 @@
 
 import type { Address, AggregateGroup, Rec, Tx } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
+import {
+    type WithdrawMentionsPayload,
+    withdrawMentionsJob,
+} from '@tinycld/core/server/internal/notify/withdraw-mentions'
 import type { Notifications } from '@tinycld/core/server/notify'
 import { cleanName, nameOfPerson } from '@tinycld/core/shared/internal/lib/person-name'
-import { type BaseCommentRow, commentProblem } from '@tinycld/core/shared/lib/comments'
+import {
+    type BaseCommentRow,
+    commentProblem,
+    MOST_CHARACTERS,
+} from '@tinycld/core/shared/lib/comments'
 
 /** The reads of a collection of the package. Core does not know its name. */
 interface CommentReads {
@@ -48,8 +56,14 @@ export interface CommentHooks {
     ): void
 }
 
+/** The part of `cron` of `ferrobase:server` that the daily check uses. */
+export interface CommentCron {
+    schedule(name: string, spec: string, job: string, options: { readonly payload: object }): void
+}
+
 /** The package's own objects. */
 export interface CommentServer {
+    cron: CommentCron
     hooks: CommentHooks
     /** `reject` of `ferrobase:server`. */
     reject: (code: string, message: string, options?: { readonly field?: string }) => Error
@@ -74,6 +88,8 @@ export interface CommentCollection<A extends CommentAddress> {
     type: string
     /** The page that shows the comment. */
     pathOf: (comment: NoInfer<Rec<A>>) => string
+    /** The longest text. 4,000 with no value, and at most 10,000. */
+    maxCharacters?: number
 }
 
 /** The same, for a comment of any package. */
@@ -82,6 +98,7 @@ interface AnyCollection {
     target: { collection: string; field: string }
     type: string
     pathOf: (comment: never) => string
+    maxCharacters?: number
 }
 
 type AnyComment = BaseCommentRow & Readonly<Record<string, unknown>>
@@ -109,10 +126,26 @@ async function authorNameOf({ author, author_name }: BaseCommentRow, db: Tx) {
 }
 
 /**
+ * Once each day, deletes the mentions whose record of `collection` is gone, and their notifications. It is for the deletes
+ * that no hook sees: a record that goes with another one. `bindComments` does it for the comments. A package that calls
+ * `notifyMentions` for another text, such as a description, calls this one time for the collection of that text, at the
+ * top of its server entry, after `bindNotifications`.
+ */
+export function checkMentionsDaily(
+    { cron }: { cron: CommentCron },
+    { collection, type }: { collection: string; type: string }
+): void {
+    const [pkg] = collection.split('/')
+    const name = `${collection.replace('/', '.')}.lost-mentions`
+    const payload: WithdrawMentionsPayload = { collection, type }
+    cron.schedule(name, '7 4 * * *', withdrawMentionsJob(pkg), { payload })
+}
+
+/**
  * The rules that the comments of each package have. Call it one time for a comment collection, at the top of the server
  * entry of the package:
  *
- *     bindComments({ hooks, reject, notifications }, {
+ *     bindComments({ cron, hooks, reject, notifications }, {
  *         collection: 'widgets/comments',
  *         target: { collection: 'widgets/orders', field: 'order' },
  *         type: 'comment_mention',
@@ -124,7 +157,7 @@ async function authorNameOf({ author, author_name }: BaseCommentRow, db: Tx) {
  *   change each field.
  * - A record has at most 5,000 comments. Only a test gives another `most`.
  * - The delete of a comment, also with its thread, and the delete of the record take the notifications of the mentions
- *   away.
+ *   away. A daily check does it for a record that goes with another one, and for a comment that server code moved.
  */
 export function bindComments<A extends CommentAddress>(
     server: CommentServer,
@@ -132,15 +165,18 @@ export function bindComments<A extends CommentAddress>(
     most?: number
 ): void
 export function bindComments(
-    { hooks, reject, notifications }: CommentServer,
-    { collection, target, type, ...comments }: AnyCollection,
+    { cron, hooks, reject, notifications }: CommentServer,
+    { collection, target, type, maxCharacters, ...comments }: AnyCollection,
     most = MOST_COMMENTS
 ): void {
+    if (maxCharacters !== undefined && maxCharacters > MOST_CHARACTERS) {
+        throw new Error(`${collection}: maxCharacters is at most ${MOST_CHARACTERS}`)
+    }
     const pathOf = comments.pathOf as (comment: AnyComment) => string
 
     /** Refuses a wrong text, and tells the people whom it mentions. */
     async function takeBody(record: AnyComment, db: Tx) {
-        const problem = commentProblem(record.body)
+        const problem = commentProblem(record.body, maxCharacters)
         if (problem !== null) throw reject('bad_comment', problem, { field: 'body' })
         await notifications.notifyMentions(db, {
             type,
@@ -223,4 +259,5 @@ export function bindComments(
         withdrawAbout(String((record as AnyComment)[target.field]))
     )
     hooks.before(target.collection, 'delete', ({ record }) => withdrawAbout(record.id))
+    checkMentionsDaily({ cron }, { collection, type })
 }

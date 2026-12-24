@@ -1,4 +1,4 @@
-import { can, hooks, jobs, log, newId, push, reject, routes } from 'ferrobase:server'
+import { can, cron, hooks, jobs, log, newId, push, reject, routes } from 'ferrobase:server'
 import { bindComments } from '@tinycld/core/server/comments'
 import { bindNotifications } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
@@ -41,7 +41,7 @@ hooks.before(NOTES, 'delete', ({ record: { id } }) =>
 )
 
 bindComments(
-    { hooks, reject, notifications },
+    { cron, hooks, reject, notifications },
     {
         collection: COMMENTS,
         target: { collection: NOTES, field: 'note' },

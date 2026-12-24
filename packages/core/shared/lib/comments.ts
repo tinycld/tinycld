@@ -102,14 +102,17 @@ export function mentionsAsMarkdown(
 /** The most people whom one comment mentions. */
 export const MAX_MENTIONS = 40
 const MAX_CHARACTERS = 4000
+/** The most that a package can choose. */
+export const MOST_CHARACTERS = 10_000
 /** An id of a user has 26 characters. A longer one is text that somebody hides in a token. */
 const MAX_ID = 32
 
 /**
  * Why nobody can save this body, for the person who writes it. Null when it is right. The fields of the kit ask it, and
- * the server code of the package must ask it too: a text field of a schema has no maximum.
+ * the server code of the package must ask it too: a text field of a schema has no maximum. A package with
+ * `maxCharacters` in `bindComments` gives the same number here.
  */
-export function commentProblem(body: string): string | null {
+export function commentProblem(body: string, maxCharacters = MAX_CHARACTERS): string | null {
     let length = 0
     for (const { text, mention } of partsOf(body)) {
         const isHiding = mention !== null && mention.userId.length > MAX_ID
@@ -117,7 +120,9 @@ export function commentProblem(body: string): string | null {
         length += isHiding ? mention.raw.length : Math.max(text.length, mention?.name?.length ?? 0)
     }
     if (body.trim() === '') return 'Write a comment first.'
-    if (length > MAX_CHARACTERS) return 'A comment has at most 4,000 characters.'
+    if (length > maxCharacters) {
+        return `A comment has at most ${maxCharacters.toLocaleString('en-US')} characters.`
+    }
     if (parseMentions(body).length > MAX_MENTIONS) return tooManyMentions
     return null
 }

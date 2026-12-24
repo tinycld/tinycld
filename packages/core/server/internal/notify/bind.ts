@@ -32,6 +32,7 @@ import {
     enqueueWithdrawMentions,
     type LostMentions,
     WITHDRAW_MENTIONS_TRIES,
+    type WithdrawMentionsPayload,
     withdrawMentions,
     withdrawMentionsJob,
 } from '@tinycld/core/server/internal/notify/withdraw-mentions'
@@ -78,7 +79,7 @@ export interface Notifications {
      * and asks `commentProblem` of `shared/lib/comments` before it: with more than 40 people, this call only throws.
      *
      * Each person gets one notification for a comment, also after an edit. The author gets none, nor does a person who is
-     * deleted or disabled, or who cannot read the target.
+     * deleted or disabled, or who cannot read the target. For a text with no author, see `isOfServer`.
      */
     notifyMentions(db: Tx, input: MentionInput): Promise<void>
     /**
@@ -159,7 +160,7 @@ export function bindNotifications(server: NotifyServer, pkg: string): Notificati
         { attempts: PUSH_RUNS }
     )
     jobs.define<WithdrawPayload>(withdrawJob(pkg), ({ payload, db }) => withdraw(payload, db))
-    jobs.define<LostMentions>(
+    jobs.define<WithdrawMentionsPayload>(
         withdrawMentionsJob(pkg),
         ({ payload, job, db }) => withdrawMentions(payload, job.attempt, db, pkg, server),
         { attempts: WITHDRAW_MENTIONS_TRIES }

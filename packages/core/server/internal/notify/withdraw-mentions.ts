@@ -2,12 +2,14 @@
 //
 // The job gets the record and not the comments. With a thread or with the record, thousands of comments go in one write,
 // and no hook can name them all in its time and memory. So the job looks which of the mentioned comments are gone.
+//
+// Once each day it does this for the full collection. Some deletes start no job: the record of the comments can go with
+// another one, whose package does not know the comments, and no `before` hook runs for it.
 
-import type { AggregateGroup, Db, Tx } from 'ferrobase:server'
+import type { AggregateGroup, Db, Rec, Tx } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
-import { type AskIds, idParts, idsOf } from '@tinycld/core/server/internal/notify/bounded-ids'
+import { type AskIds, idsOf } from '@tinycld/core/server/internal/notify/bounded-ids'
 import { notificationsOf } from '@tinycld/core/server/internal/notify/bounded-reads'
-import { groupsOf } from '@tinycld/core/server/internal/notify/groups'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 import { MENTIONS, mentionKey } from '@tinycld/core/server/internal/notify/mention-rows'
 import { notificationId } from '@tinycld/core/server/internal/notify/request'
@@ -21,65 +23,83 @@ export interface LostMentions {
     target: RecordRef
 }
 
+/** With no `target`, for all records. */
+export interface WithdrawMentionsPayload extends Omit<LostMentions, 'target'> {
+    target?: RecordRef
+    /** The mentions up to this id are done. */
+    after?: string
+}
+
+type Mention = Pick<Rec<typeof MENTIONS>, 'id' | 'comment_id' | 'mentioned_user'>
+type JobDb = Pick<Db, 'transaction' | 'aggregate' | 'find'>
+
 /** Core does not know the names of the collections of a package. */
 interface CommentIds {
     aggregate(collection: string, query: object): Promise<AggregateGroup[]>
 }
 
-/**
- * Its runs go on for more than 3 hours. After the last one nothing looks for these mentions again, and the notification of
- * a comment that is gone stays.
- */
+/** Its runs go on for more than 3 hours. After the last one, the mentions wait for the check of the next day. */
 export const WITHDRAW_MENTIONS_TRIES = 12
 
 export const withdrawMentionsJob = (pkg: string) => `${pkg}.notify.withdraw-mentions`
 
 /** The most values of one `_in`. It also keeps each transaction short. */
 const PAGE = 100
+/** Half of the 10 s that one run has. */
+const RUN_BUDGET_MS = 5000
 
 export async function enqueueWithdrawMentions(
     { collection, type, target }: LostMentions,
     pkg: string,
     { jobs }: NotifyServer
 ): Promise<void> {
-    const payload: LostMentions = { collection, type, target }
+    const payload: WithdrawMentionsPayload = { collection, type, target }
     // One job for a write that deletes many comments of a record
     const key = `${collection}:${type}:${target.collection}:${target.id}`
     await jobs.enqueue(withdrawMentionsJob(pkg), payload, { key })
 }
 
-const mentionsAbout =
-    (db: Pick<Db, 'aggregate'>, { collection, target }: LostMentions): AskIds =>
-    (ranges, query) => {
-        const where = {
-            target_collection: { _eq: target.collection },
-            target_id: { _eq: target.id },
+/** A row has only ids, so a page is small. */
+const mentionsAfter = (
+    db: JobDb,
+    { collection, target }: WithdrawMentionsPayload,
+    after: string
+): Promise<Mention[]> =>
+    db.find(MENTIONS, {
+        where: {
             comment_collection: { _eq: collection },
-        }
-        return db.aggregate(MENTIONS, { ...query, where: { _and: [where, ...ranges] } })
-    }
+            ...(target && {
+                target_collection: { _eq: target.collection },
+                target_id: { _eq: target.id },
+            }),
+            id: { _gt: after },
+        },
+        orderBy: [{ field: 'id', direction: 'asc' }],
+        limit: PAGE,
+    })
 
-async function presentComments(db: CommentIds, collection: string, ids: string[]) {
+/** Those whose comment is gone. It reads only the ids of the comments, because their texts can be long. */
+async function lostOf(db: CommentIds, collection: string, mentions: Mention[]): Promise<Mention[]> {
+    if (mentions.length === 0) return []
+    const ids = [...new Set(mentions.map(({ comment_id }) => comment_id))]
     const ask: AskIds = (_ranges, query) =>
         db.aggregate(collection, { ...query, where: { id: { _in: ids } } })
-    return new Set(await idsOf(ask))
+    const present = new Set(await idsOf(ask))
+    return mentions.filter(({ comment_id }) => !present.has(comment_id))
 }
 
 /**
  * A mention goes away in one transaction with its notification. So a delivery that comes later finds no mention, and
  * writes no row (`deliver.ts`).
  */
-async function withdrawPage(
+async function deleteLost(
     tx: Tx,
-    page: string[],
-    { collection, type }: LostMentions,
+    found: Mention[],
+    { collection, type }: WithdrawMentionsPayload,
     pkg: string
 ): Promise<void> {
-    const mentions = await tx.find(MENTIONS, { where: { id: { _in: page } } })
-    if (mentions.length === 0) return
-    const comments = [...new Set(mentions.map(({ comment_id }) => comment_id))]
-    const present = await presentComments(tx as CommentIds, collection, comments)
-    const lost = mentions.filter(({ comment_id }) => !present.has(comment_id))
+    const where = { id: { _in: found.map(({ id }) => id) } }
+    const lost = await lostOf(tx as CommentIds, collection, await tx.find(MENTIONS, { where }))
     if (lost.length === 0) return
     const notices = await Promise.all(
         lost.map(({ comment_id, mentioned_user }) =>
@@ -94,31 +114,47 @@ async function withdrawPage(
     ])
 }
 
-async function withdrawLost(
-    comments: LostMentions,
-    db: Pick<Db, 'transaction' | 'aggregate'>,
+/** The place where the run stopped, or null at the end. */
+async function withdrawInTime(
+    payload: WithdrawMentionsPayload,
+    db: JobDb,
     pkg: string
-): Promise<void> {
-    for await (const found of idParts(mentionsAbout(db, comments))) {
-        for (const page of groupsOf(found, PAGE)) {
-            await db.transaction(tx => withdrawPage(tx, page, comments, pkg))
+): Promise<string | null> {
+    const end = Date.now() + RUN_BUDGET_MS
+    let after = payload.after ?? ''
+    while (Date.now() < end) {
+        const mentions = await mentionsAfter(db, payload, after)
+        const lost = await lostOf(db as CommentIds, payload.collection, mentions)
+        if (lost.length > 0) {
+            // A run again finds other rows. With no key, Ferrobase would skip its first transactions, because the earlier
+            // run made as many
+            const key = `lost-${lost[0].id}-${lost[lost.length - 1].id}`
+            await db.transaction(tx => deleteLost(tx, lost, payload, pkg), { key })
         }
+        if (mentions.length < PAGE) return null
+        after = mentions[mentions.length - 1].id
     }
+    return after
 }
 
 export async function withdrawMentions(
-    comments: LostMentions,
+    payload: WithdrawMentionsPayload,
     attempt: number,
-    db: Pick<Db, 'transaction' | 'aggregate'>,
+    db: JobDb,
     pkg: string,
-    { log }: Pick<NotifyServer, 'log'>
+    { jobs, log }: Pick<NotifyServer, 'jobs' | 'log'>
 ): Promise<void> {
     try {
-        await withdrawLost(comments, db, pkg)
+        const after = await withdrawInTime(payload, db, pkg)
+        if (after === null) return
+        const { collection, type, target } = payload
+        // With the place in it: a run that waits at another place must not swallow this one
+        const key = `${collection}:${type}:${target?.collection}:${target?.id}:${after}`
+        await jobs.enqueue(withdrawMentionsJob(pkg), { ...payload, after }, { key })
     } catch (error) {
         if (attempt >= WITHDRAW_MENTIONS_TRIES) {
-            const text = 'notifications of deleted comments can stay, and core does not try again'
-            log.error('notify.withdraw-mentions', text, { package: pkg, ...comments })
+            const text = 'notifications of deleted comments stay until the next daily check'
+            log.error('notify.withdraw-mentions', text, { package: pkg, ...payload })
         }
         throw error
     }

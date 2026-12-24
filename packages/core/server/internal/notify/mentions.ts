@@ -28,6 +28,13 @@ export interface MentionInput {
     target: RecordRef
     /** The page that shows the comment. The package writes it, with its own parameters. */
     path: string
+    /**
+     * For a text that the server writes from the work of several persons, such as a description that they edit together.
+     * It has no author, and the title has no name. Never set it for the write of a user: a guest could then mention people.
+     * With more than 40 people, only the first 40 of the text are mentioned: the save must not fail, because nobody is
+     * there who can correct the text.
+     */
+    isOfServer?: boolean
 }
 
 type Send = (
@@ -71,11 +78,12 @@ function previewOf(body: string, names: Map<string, string>): string {
 }
 
 /** The people of the body who have no mention from an earlier save of the comment. */
-async function newlyMentioned(db: Tx, { comment }: MentionInput): Promise<string[]> {
+async function newlyMentioned(db: Tx, { comment, isOfServer }: MentionInput): Promise<string[]> {
     const mentions = parseMentions(comment.body)
     // A package that asks `commentProblem` first tells the user. This file cannot: only a package has `reject`
-    if (mentions.length > MAX_MENTIONS) throw new Error(tooManyMentions)
+    if (mentions.length > MAX_MENTIONS && !isOfServer) throw new Error(tooManyMentions)
     const ids = mentions
+        .slice(0, MAX_MENTIONS)
         .map(({ userId }) => userId)
         .filter(id => id !== comment.author && id.length <= MAX_ID)
     if (ids.length === 0) return []
@@ -84,8 +92,9 @@ async function newlyMentioned(db: Tx, { comment }: MentionInput): Promise<string
 }
 
 /** A guest cannot see the people of the organization, so a guest mentions nobody. */
-async function canMention(db: Tx, author: string | null): Promise<boolean> {
-    if (author === null) return false
+async function canMention(db: Tx, { comment, isOfServer }: MentionInput): Promise<boolean> {
+    const { author } = comment
+    if (author === null) return isOfServer === true
     const [person] = await activeUsers(db, { ids: [author] })
     return person !== undefined && person.role !== 'guest'
 }
@@ -102,7 +111,7 @@ export async function sendMentions(
 ): Promise<void> {
     const { type, comment, target, path } = input
     const people = await newlyMentioned(db, input)
-    if (people.length === 0 || !(await canMention(db, comment.author))) return
+    if (people.length === 0 || !(await canMention(db, input))) return
 
     const decisions = await decideFor(db, pkg, { type, userIds: people, record: target })
     const withDecision = (...wanted: string[]) =>
@@ -124,13 +133,16 @@ export async function sendMentions(
 
     const receivers = withDecision('deliver')
     if (receivers.length === 0) return
-    const shown = parseMentions(comment.body).map(({ userId }) => userId)
+    // The preview is short, so it shows no name after the first ones
+    const shown = parseMentions(comment.body)
+        .slice(0, MAX_MENTIONS)
+        .map(({ userId }) => userId)
     const names = await namesOf(db, [...new Set([comment.author ?? '', ...shown])])
     const author =
         cleanName(names.get(comment.author ?? '')) || cleanName(comment.authorName) || 'Someone'
     const request: NotificationRequest = {
         type,
-        title: `${author} mentioned you`,
+        title: comment.author === null ? 'You were mentioned' : `${author} mentioned you`,
         body: previewOf(comment.body, names),
         path,
         record: target,
