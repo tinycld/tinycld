@@ -1,7 +1,7 @@
 // What happens to the saved reports of a user who is deleted. "What offboard may delete" in CONVERSION.md is the rule of
 // it.
 
-import { type OffboardContext, reject, type Tx } from 'ferrobase:server'
+import { log, type OffboardContext, reject, type Tx } from 'ferrobase:server'
 import { isManager } from '@tinycld/core/server/internal/automation/owner'
 
 /** The most values that `_in` takes. */
@@ -17,15 +17,18 @@ const BY_ID = [{ field: 'id', direction: 'asc' }] as const
 const OWN_ACCOUNT =
     'You own published reports, and no admin can take them. Ask an owner to remove your account.'
 const OTHER_PERSON = 'This user owns published reports. Choose a person who takes them.'
+const MIB = 1024 * 1024
 /**
- * The most published and shipped reports that a delete with no new owner moves. All offboard hooks have 5 s together.
- * Measured with small specs: 10,000 took 2.3 s, 15,000 took 4.2 s, 20,000 failed. A server can be slower.
+ * The most published and shipped reports that a delete with no new owner moves, and the most bytes of their definitions.
+ * All offboard hooks have 5 s together. Measured with small definitions: 10,000 took 2.3 s, 15,000 took 4.2 s, 20,000
+ * failed. A server can be slower. The bounds of the bytes are an interim for G118: each move costs the whole row.
  */
-const MOST_MOVED = 5_000
-const OWN_TOO_MANY =
-    'You own more than 5,000 published reports. Ask an owner to remove your account.'
-const OTHER_TOO_MANY =
-    'This user owns more than 5,000 published reports. Choose a person who takes them.'
+const MOST_MOVED = { count: 5_000, size: 5 * MIB }
+/**
+ * The most bytes of the definitions of all reports, also the drafts, that go to a new owner. Ferrobase has no limit there,
+ * and 20 MiB of small objects cost 3.4 GiB of memory of the server.
+ */
+const MOST_REASSIGNED = 20 * MIB
 
 type Context = Pick<OffboardContext, 'user' | 'to' | 'actor' | 'self' | 'db'>
 
@@ -101,16 +104,75 @@ async function ownedOfShared(userId: string, db: Tx): Promise<ReadonlySet<string
     return owned
 }
 
-/** A published or a shipped report. A shipped key that is null or empty is none. */
-const OPEN = { _or: [{ published: { _eq: true } }, { shipped_key: { _neq: '' } }] }
+/** A shipped key that is null or empty is none. */
+const SHIPPED = { shipped_key: { _neq: '' } }
+/** A published or a shipped report. */
+const OPEN = { _or: [{ published: { _eq: true } }, SHIPPED] }
 
-/** The count of the reports of `userId`, or of the published and shipped ones, with no row in memory. */
-async function countOwned(userId: string, db: Tx, isOpenOnly = false) {
+type Filter = typeof SHIPPED | typeof OPEN | Record<string, never>
+
+/** The count of the reports of `userId` and the bytes of their definitions, with no row in memory. */
+async function ownedBy(userId: string, db: Tx, filter: Filter = {}) {
     const [all] = await db.aggregate('core/reports', {
-        where: { owner: { _eq: userId }, ...(isOpenOnly ? OPEN : {}) },
-        measures: [{ fn: 'count', as: 'reports' }],
+        where: { owner: { _eq: userId }, ...filter },
+        measures: [
+            { fn: 'count', as: 'reports' },
+            { fn: 'sum', field: 'spec_size', as: 'size' },
+        ],
     })
-    return Number(all?.values.reports ?? 0)
+    return { count: Number(all?.values.reports ?? 0), size: Number(all?.values.size ?? 0) }
+}
+
+const isTooMuchToMove = ({ count, size }: { count: number; size: number }) =>
+    count > MOST_MOVED.count || size > MOST_MOVED.size
+
+/**
+ * Whether the reports of `userId` can go to a new owner, and the bytes of their definitions.
+ *
+ * Nobody can delete a shipped report. So when the shipped ones alone are too much for a delete with no new owner, a new
+ * owner is the only way, and it has no bound.
+ */
+async function transferOf(userId: string, db: Tx) {
+    const { size } = await ownedBy(userId, db)
+    if (size <= MOST_REASSIGNED) return { isPossible: true, isOverBound: false, size }
+    const isPossible = isTooMuchToMove(await ownedBy(userId, db, SHIPPED))
+    return { isPossible, isOverBound: true, size }
+}
+
+const tooMany = (message: string) => reject('too_many_reports', message)
+
+/**
+ * Call it in the `hooks.offboard.before` of core, because the mark `offboard: 'reassign'` moves the reports after it.
+ * Refuses a new owner when the definitions are too large. Each text names a way that works for this user.
+ */
+export async function checkTransfer({ user, to, db }: Pick<Context, 'user' | 'to' | 'db'>) {
+    if (to === null) return
+    const { isPossible, isOverBound, size } = await transferOf(user.id, db)
+    if (isPossible) {
+        if (isOverBound) log.warn('reports.offboard', 'large reports go to a new owner', { size })
+        return
+    }
+    throw tooMany(
+        isTooMuchToMove(await ownedBy(user.id, db, OPEN))
+            ? 'This user owns too many reports to move at once. Delete published reports of this user, then remove the user with no new owner.'
+            : 'This user owns too many reports to move at once. Remove the user with no new owner. The drafts then stay with the removed user.'
+    )
+}
+
+/** The refusal of a delete with no new owner. */
+async function tooManyToMove({ user, self, db }: Context) {
+    const { isPossible } = await transferOf(user.id, db)
+    if (self) {
+        const way = isPossible
+            ? 'Ask an owner to remove your account.'
+            : 'Delete some of them, then try again.'
+        return tooMany(`You own too many published reports to move at once. ${way}`)
+    }
+    return tooMany(
+        isPossible
+            ? 'This user owns too many published reports to move at once. Choose a person who takes them.'
+            : 'This user owns too many reports to move at once. Delete published reports of this user, then try again.'
+    )
 }
 
 /**
@@ -163,20 +225,17 @@ async function openReports(userId: string, db: Tx) {
  */
 async function handOver(context: Context) {
     const { user, self, db } = context
-    const owned = await countOwned(user.id, db)
+    const all = await ownedBy(user.id, db)
     // A shipped report is never removed: the next start would make it again, published
-    const openCount = await countOwned(user.id, db, true)
-    const draftsKept = owned - openCount
-    if (openCount === 0) return { heir: null, moved: new Set<string>(), draftsKept }
+    const toMove = await ownedBy(user.id, db, OPEN)
+    const draftsKept = all.count - toMove.count
+    if (toMove.count === 0) return { heir: null, moved: new Set<string>(), draftsKept }
     const heir = await heirOf(context)
     if (heir === null) throw reject('reports_need_owner', self ? OWN_ACCOUNT : OTHER_PERSON)
     // Refused here, before a write: the writes of more reports can pass the time limit, and that failure has no reason
-    if (openCount > MOST_MOVED) {
-        throw reject('too_many_reports', self ? OWN_TOO_MANY : OTHER_TOO_MANY)
-    }
+    if (isTooMuchToMove(toMove)) throw await tooManyToMove(context)
     const open = await openReports(user.id, db)
-    // One row in each batch: a batch holds its rows in memory, and `Tx` has no update by a filter. A delete with a new
-    // owner does not come here, so it has no bound
+    // One row in each batch: a batch holds its rows in memory, and `Tx` has no update by a filter
     for (const id of open) {
         await db.batch([{ update: 'core/reports', id, set: { owner: heir } }])
     }

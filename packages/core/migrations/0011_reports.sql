@@ -25,8 +25,9 @@ CREATE TABLE "core_reports" (
     "shipped_revision" INTEGER CONSTRAINT "ck_core_reports_shipped_revision" CHECK ("shipped_revision" BETWEEN -9007199254740991 AND 9007199254740991),
     "source" TEXT,
     "spec" TEXT NOT NULL CONSTRAINT "ck_core_reports_spec" CHECK (json_valid("spec")),
+    "spec_size" INTEGER NOT NULL DEFAULT 0 CONSTRAINT "ck_core_reports_spec_size" CHECK ("spec_size" BETWEEN -9007199254740991 AND 9007199254740991),
     "title" TEXT NOT NULL,
-    "updated" INTEGER NOT NULL CONSTRAINT "ck_core_reports_updated" CHECK ("updated" BETWEEN -8640000000000000 AND 8640000000000000),
+    "updated" INTEGER NOT NULL DEFAULT 0 CONSTRAINT "ck_core_reports_updated" CHECK ("updated" BETWEEN -8640000000000000 AND 8640000000000000),
     "_version" INTEGER NOT NULL DEFAULT 1,
     "_seq" INTEGER NOT NULL DEFAULT 0
 ) STRICT;

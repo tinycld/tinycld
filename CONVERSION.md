@@ -3334,7 +3334,12 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
 - `options` is an object of at most 4,096 bytes, only for the hooks and the log.
 - Server code has `auth.admin.remove` and `auth.removeSelf`, in a route, a function or a listener with a signed-in user. `auth.admin.remove` asks for no proof there: your route must ask.
 - `ferrobase auth delete-user` needs a running server. `ctx.users.delete` of a seed runs the hooks with no new owner, and then removes the row.
-- With no new owner, a delete is refused when the leaver owns more than 5,000 published or shipped reports (`too_many_reports`): 10,000 took 2.3 s of the 5 s, and 20,000 failed. A delete with a new owner has no bound.
+- **Bounds for a leaver with many or large reports** (`offboard_refused`, with the reason `too_many_reports`). The dry run refuses in the same way. The bounds of the bytes are an interim for G118: they go away or rise at the pin that has the correction. They use the sum of `spec_size`, the bytes of each definition.
+    - With no new owner: at most 5,000 published or shipped reports, and at most 5 MiB of their definitions. The drafts stay with the removed user and do not count. 10,000 small reports took 2.3 s of the 5 s, and 20,000 failed.
+    - With a new owner: at most 20 MiB of the definitions of all reports, also the drafts. That still costs about 3.4 GiB of server memory in the worst form (small objects).
+    - When both refuse, an owner or an admin deletes published reports of the leaver. Then the delete with no new owner works. Each refusal names the way that works in that state.
+    - One definition has at most 128 KiB (`spec_too_large`), also from server code. This is also an interim for G118.
+    - Nobody can delete a shipped report. So when the shipped reports alone are over the first bound, a new owner takes all reports with no bound. The log then has the warning `reports.offboard` with the sum. It costs about 100 to 170 MiB of server memory for each MiB of small objects.
 - A seed that deletes a user deletes that user's report drafts first. A draft keeps its owner, so the user row cannot go. The seed then fails, and the user stays marked deleted.
 - The same failure comes when a person deletes a seeded user who has a draft, and the seed then runs again. The seed purges the deleted user before it makes the user again.
 - To repair it, delete each draft whose owner has `deleted` true. Then run the seed again.

@@ -1,0 +1,455 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { type JsonValue, newId, type Row } from '@ferrobase/client'
+import { startServer, type TestServer } from '@ferrobase/client/testing'
+import {
+    type Client,
+    denied,
+    insert,
+    remove,
+    rows,
+    type SignedInClient,
+    testClients,
+    update,
+} from '@tinycld/core/server/internal/schema-client'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+
+// Writes as the server code that keeps the shipped reports: with full authority
+const PROBE = `
+import { rpc } from 'ferrobase:server'
+
+rpc.define('core.probeSaved', async ({ op, record, id, set }, ctx) => {
+    const db = ctx.admin.db
+    if (op === 'create') return db.create('core/reports', record)
+    return db.update('core/reports', id, set)
+})
+`
+
+const REPORTS = 'core/reports'
+const SHARES = 'core/report_shares'
+
+let app: ScratchApp
+let server: TestServer
+let clients: ReturnType<typeof testClients>
+let author: SignedInClient
+let editor: SignedInClient
+let publisher: SignedInClient
+let boss: SignedInClient
+
+beforeAll(async () => {
+    app = makeScratchApp({})
+    addPage(app)
+    const directory = join(app.dir, 'packages/core/server')
+    const entry = join(directory, 'index.ts')
+    writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
+    writeFileSync(join(directory, 'probe.ts'), PROBE)
+    server = await startServer({ app: app.dir, binary: app.binary, env: 'firstrun' })
+    clients = testClients(server)
+    boss = await clients.signIn('owner')
+    publisher = await clients.signIn('admin')
+    author = await clients.signIn('member')
+    editor = await clients.signIn('member')
+})
+
+afterAll(async () => {
+    clients?.close()
+    await server?.stop()
+    app?.remove()
+})
+
+const SPEC = { source: 'widgets.orders' }
+
+const report = (owner: Client, values: Row = {}) => ({
+    id: newId(),
+    owner: owner.id,
+    title: 'Sales',
+    spec: SPEC,
+    ...values,
+})
+
+const refused = (reason: string, field: string) => ({ code: 'rejected', reason, field })
+
+async function stored(client: Client, id: string) {
+    const found = (await rows(client, REPORTS)).find(row => row.id === id)
+    if (found === undefined) throw new Error(`no report ${id}`)
+    return found
+}
+
+const make = (owner: Client, values: Row = {}) => insert(owner, REPORTS, report(owner, values))
+
+async function makeShared() {
+    const { id } = await make(author)
+    const share = { id: newId(), report: id, user: editor.id, role: 'editor' }
+    await insert(author, SHARES, share)
+    return id
+}
+
+const probe = (args: Row) => boss.connection.call('core.probeSaved', args)
+const serverCreate = (record: Row) => probe({ op: 'create', record })
+const serverUpdate = (id: string, set: Row) => probe({ op: 'update', id, set })
+
+const bytesOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
+
+describe('the definition of a report', () => {
+    test('a create and a change give the source and the size', async () => {
+        const spec = { source: 'widgets.orders', note: 'é' }
+        const { id } = await make(author, { spec })
+        expect(await stored(author, id)).toMatchObject({
+            source: 'widgets.orders',
+            spec_size: bytesOf(spec),
+        })
+        const next = { source: 'widgets.lines', columns: ['a', 'b'] }
+        await update(author, REPORTS, id, { spec: next })
+        expect(await stored(author, id)).toMatchObject({
+            source: 'widgets.lines',
+            spec_size: bytesOf(next),
+        })
+    })
+
+    test.each([
+        ['no source', {}],
+        ['a source that is no text', { source: 7 }],
+        ['an empty source', { source: ' ' }],
+        ['a list', []],
+    ])('a definition with %s is refused', async (_name, spec) => {
+        const isRefused = refused('invalid_spec', 'spec')
+        await expect(make(author, { spec })).rejects.toMatchObject(isRefused)
+        const { id } = await make(author)
+        await expect(update(author, REPORTS, id, { spec })).rejects.toMatchObject(isRefused)
+        expect(await stored(author, id)).toMatchObject({ spec: SPEC, source: SPEC.source })
+    })
+
+    /** A definition of `bytes` with as many copies of `unit` as possible. */
+    const dense = (bytes: number, unit: JsonValue) => {
+        const empty = { source: 'widgets.orders', text: '', rows: [] as JsonValue[] }
+        const length = Math.floor((bytes - 200) / (bytesOf(unit) + 1))
+        const rows = Array.from({ length }, () => unit)
+        const rest = bytes - bytesOf({ ...empty, rows })
+        return { ...empty, rows, text: 'x'.repeat(rest) }
+    }
+    const MOST = 128 * 1024
+
+    // Small objects take the most time of the hooks for each byte. Without the limit, they end in `hook_timeout`
+    test.each([
+        ['empty objects', {}],
+        ['objects with a key', { a: 1 }],
+    ])('128 KiB of %s are saved, and one byte more is refused', async (_name, unit) => {
+        const { id } = await make(author, { spec: dense(MOST, unit) })
+        expect((await stored(author, id)).spec_size).toBe(MOST)
+        await update(author, REPORTS, id, { title: 'Changed' })
+        // The last value differs, so a comparison goes through all of them. A broken report has the most work
+        await serverUpdate(id, { broken: { reason: 'gone' } })
+        const last = dense(MOST, unit)
+        last.rows[last.rows.length - 1] = ''
+        await update(author, REPORTS, id, { spec: last })
+        expect((await stored(author, id)).broken).toBeNull()
+
+        const isRefused = refused('spec_too_large', 'spec')
+        // A frame of a client has at most 1 MiB, so nobody sends much more than the last
+        for (const bytes of [MOST + 1, 256 * 1024, 1_040_000]) {
+            const spec = dense(bytes, unit)
+            await expect(make(author, { spec })).rejects.toMatchObject(isRefused)
+            await expect(update(author, REPORTS, id, { spec })).rejects.toMatchObject(isRefused)
+        }
+        await remove(author, REPORTS, id)
+    })
+
+    test('the limit counts bytes, not characters', async () => {
+        const spec = { source: 'widgets.orders', text: 'é'.repeat(MOST / 2) }
+        await expect(make(author, { spec })).rejects.toMatchObject(
+            refused('spec_too_large', 'spec')
+        )
+    })
+
+    test('a definition over the limit from server code fails with the name of the report', async () => {
+        // One text: a function has too little memory for so many objects, and then ends before the hook
+        const spec = { ...SPEC, text: 'x'.repeat(MOST) }
+        const nameOf = (name: string) => ({
+            ...refused('spec_too_large', 'spec'),
+            message: `The definition of the report ${name} has at most 128 KiB.`,
+        })
+        const shipped = report(publisher, { shipped_key: 'widgets.large' })
+        await expect(serverCreate({ ...shipped, spec })).rejects.toMatchObject(
+            nameOf('widgets.large')
+        )
+        await serverCreate(shipped)
+        const { id } = shipped
+        await expect(serverUpdate(id, { spec })).rejects.toMatchObject(nameOf('widgets.large'))
+        const { id: other } = await make(author)
+        await expect(serverUpdate(other, { spec })).rejects.toMatchObject(nameOf(other))
+    })
+
+    test('no client writes the size', async () => {
+        await expect(make(boss, { spec_size: 1 })).rejects.toMatchObject(denied)
+        const { id } = await make(boss)
+        await expect(update(boss, REPORTS, id, { spec_size: 1 })).rejects.toMatchObject(denied)
+    })
+
+    test('a new definition clears `broken`, and another change does not', async () => {
+        const spec = { ...SPEC, columns: ['a'] }
+        const { id } = await make(author, { spec })
+        const broken = { reason: 'gone' }
+        await serverUpdate(id, { broken })
+        await update(author, REPORTS, id, { title: 'Renamed' })
+        // The same definition is no change, also with its keys in another order
+        await update(author, REPORTS, id, { spec: { columns: ['a'], ...SPEC } })
+        expect(await stored(author, id)).toMatchObject({ title: 'Renamed', broken })
+        await update(author, REPORTS, id, { spec: { source: 'widgets.lines' } })
+        expect((await stored(author, id)).broken).toBeNull()
+    })
+})
+
+describe('the time of a change', () => {
+    test('it is the clock of the server, whatever the client sends', async () => {
+        const start = Date.now()
+        const isNow = async (id: string) => {
+            const { updated } = await stored(author, id)
+            expect(updated).toBeGreaterThanOrEqual(start)
+            expect(updated).toBeLessThanOrEqual(Date.now())
+        }
+        const sent: Row[] = [{}, { updated: 5 }, { updated: Date.now() + 9e8 }]
+        for (const values of sent) {
+            const { id } = await make(author, values)
+            await isNow(id)
+            await serverUpdate(id, { updated: 5 })
+            await update(author, REPORTS, id, { title: 'Changed', ...values })
+            await isNow(id)
+        }
+    })
+})
+
+describe('publish', () => {
+    test('the server says who published, and nobody after the return to a draft', async () => {
+        const created = await make(publisher, { published: true })
+        expect((await stored(publisher, created.id)).published_by).toBe(publisher.id)
+
+        const { id } = await make(publisher)
+        expect((await stored(publisher, id)).published_by).toBeNull()
+        await update(publisher, REPORTS, id, { published: true })
+        expect((await stored(publisher, id)).published_by).toBe(publisher.id)
+        await update(publisher, REPORTS, id, { title: 'Changed' })
+        expect((await stored(publisher, id)).published_by).toBe(publisher.id)
+        await update(publisher, REPORTS, id, { published: false })
+        expect((await stored(publisher, id)).published_by).toBeNull()
+    })
+})
+
+describe('the owner', () => {
+    test('an owner in an editor group of the report does not give it away', async () => {
+        const group = await insert(boss, 'user_groups', { id: newId(), name: `Group ${newId()}` })
+        const member = { id: newId(), group_id: group.id, user: author.id }
+        await insert(boss, 'group_members', member)
+        const { id } = await make(author)
+        const share = { id: newId(), report: id, group_id: group.id, role: 'editor' }
+        await insert(author, SHARES, share)
+        await expect(update(author, REPORTS, id, { owner: editor.id })).rejects.toMatchObject(
+            refused('read_only', 'owner')
+        )
+        expect((await stored(author, id)).owner).toBe(author.id)
+    })
+})
+
+describe('the texts', () => {
+    test('a title is trimmed, and is not only spaces', async () => {
+        const { id } = await make(author, { title: '  Sales ' })
+        expect((await stored(author, id)).title).toBe('Sales')
+        const isRefused = refused('title_required', 'title')
+        await expect(make(author, { title: '  ' })).rejects.toMatchObject(isRefused)
+        await expect(update(author, REPORTS, id, { title: ' \n' })).rejects.toMatchObject(isRefused)
+    })
+
+    // An emoji is one character of the limit
+    test.each([
+        ['title', 200, 'title_too_long'],
+        ['description', 2_000, 'description_too_long'],
+    ])('a %s has at most %i characters', async (field, most, reason) => {
+        const longest = '😀'.repeat(most)
+        const { id } = await make(author, { [field]: longest })
+        expect((await stored(author, id))[field]).toBe(longest)
+        const isRefused = refused(reason, field)
+        const values = { [field]: `${longest}x` }
+        await expect(make(author, values)).rejects.toMatchObject(isRefused)
+        await expect(update(author, REPORTS, id, values)).rejects.toMatchObject(isRefused)
+    })
+})
+
+describe('a write of server code', () => {
+    test('a shipped report passes with its own values, and gets the source and the size', async () => {
+        const values = {
+            shipped_key: 'widgets.orders',
+            shipped_revision: 1,
+            published: true,
+            published_by: publisher.id,
+            updated: 5,
+        }
+        const { id } = report(publisher)
+        await serverCreate(report(publisher, { id, ...values }))
+        expect(await stored(boss, id)).toMatchObject({
+            ...values,
+            source: 'widgets.orders',
+            spec_size: bytesOf(SPEC),
+        })
+        const spec = { source: 'widgets.lines' }
+        await serverUpdate(id, { spec, shipped_revision: 2, broken: { reason: 'gone' } })
+        expect(await stored(boss, id)).toMatchObject({
+            source: 'widgets.lines',
+            spec_size: bytesOf(spec),
+            shipped_revision: 2,
+            broken: { reason: 'gone' },
+            updated: 5,
+        })
+    })
+
+    test('a create with no time gets the clock', async () => {
+        const start = Date.now()
+        const { id } = report(publisher)
+        await serverCreate(report(publisher, { id, published: true }))
+        expect((await stored(boss, id)).updated).toBeGreaterThanOrEqual(start)
+    })
+})
+
+describe('the audit log', () => {
+    /** The entries of a record, as a manager who is not the owner. Each time is a millisecond, so they have no order. */
+    const entriesOf = async (record: string) =>
+        (await rows(boss, 'core/audit_logs')).filter(entry => entry.resource_id === record)
+    const HIDDEN = '[redacted]'
+    const hidden = { before: HIDDEN, after: HIDDEN, redacted: true }
+    const SECRETS = {
+        title: 'Private title',
+        description: 'Private words',
+        spec: { source: 'private.source' },
+    }
+
+    async function entryOf(record: string, verb: string) {
+        const found = (await entriesOf(record)).filter(entry => entry.verb === verb)
+        expect(found).toHaveLength(1)
+        return found[0]
+    }
+
+    async function hasNoSecret(record: string) {
+        const text = JSON.stringify(await entriesOf(record))
+        for (const secret of [/private/i, /secret/i]) expect(text).not.toMatch(secret)
+    }
+
+    test('a draft shows that it was made, changed, shared and deleted, and no text of it', async () => {
+        const { id } = await make(author, SECRETS)
+        expect(await entryOf(id, 'created')).toMatchObject({
+            actor: author.id,
+            resource_type: REPORTS,
+            resource_label: null,
+        })
+        const share = { id: newId(), report: id, user: editor.id, role: 'editor' }
+        await insert(author, SHARES, share)
+        expect(await entryOf(share.id, 'created')).toMatchObject({
+            actor: author.id,
+            resource_type: SHARES,
+        })
+        const set = {
+            title: 'Secret title',
+            description: 'Secret words',
+            spec: { source: 'secret.source' },
+        }
+        // The draft has a share now, and it is still a draft
+        await update(editor, REPORTS, id, set)
+        expect(await entryOf(id, 'updated')).toMatchObject({
+            actor: editor.id,
+            resource_label: null,
+            changes: { title: hidden, description: hidden, spec: hidden, source: hidden },
+        })
+        await remove(author, REPORTS, id)
+        expect(await entryOf(id, 'deleted')).toMatchObject({
+            resource_label: null,
+            snapshot: {
+                title: HIDDEN,
+                description: HIDDEN,
+                spec: HIDDEN,
+                source: HIDDEN,
+                owner: author.id,
+            },
+        })
+        expect(await entryOf(share.id, 'deleted')).toMatchObject({ snapshot: { report: id } })
+        await hasNoSecret(id)
+    })
+
+    test('a published report shows its texts and no definition', async () => {
+        const { id } = await make(publisher, { title: 'Open title', published: true })
+        expect((await entryOf(id, 'created'))?.resource_label).toBe('Open title')
+        await update(publisher, REPORTS, id, {
+            title: 'New title',
+            spec: { source: 'widgets.lines' },
+        })
+        expect(await entryOf(id, 'updated')).toMatchObject({
+            resource_label: 'New title',
+            changes: { title: { before: 'Open title', after: 'New title' }, spec: hidden },
+        })
+        await remove(publisher, REPORTS, id)
+        expect(await entryOf(id, 'deleted')).toMatchObject({
+            resource_label: 'New title',
+            snapshot: { title: 'New title', spec: HIDDEN, broken: HIDDEN },
+        })
+    })
+
+    test('a report that goes back to a draft hides its texts from then on', async () => {
+        const { id } = await make(publisher, SECRETS)
+        const known = new Set<unknown>()
+        async function nextEntry() {
+            const added = (await entriesOf(id)).filter(entry => !known.has(entry.id))
+            expect(added).toHaveLength(1)
+            known.add(added[0]?.id)
+            return added[0]
+        }
+        await nextEntry()
+        // The old record is a draft, so its texts stay hidden
+        await update(publisher, REPORTS, id, { published: true, title: 'Open title' })
+        expect(await nextEntry()).toMatchObject({
+            resource_label: null,
+            changes: { title: hidden, published: { before: false, after: true } },
+        })
+        await update(publisher, REPORTS, id, { description: 'Open words' })
+        const open = await nextEntry()
+        expect(open?.resource_label).toBe('Open title')
+
+        await update(publisher, REPORTS, id, { published: false, title: 'Secret title' })
+        expect(await nextEntry()).toMatchObject({
+            resource_label: null,
+            changes: { title: hidden, published: { before: true, after: false } },
+        })
+        await update(publisher, REPORTS, id, {
+            title: 'Secret name',
+            description: 'Secret words',
+            spec: { source: 'secret.source' },
+        })
+        await nextEntry()
+        const text = JSON.stringify((await entriesOf(id)).filter(entry => entry.id !== open?.id))
+        expect(text).not.toMatch(/secret|open title|open words/i)
+        // The entry of the public time does not change
+        expect((await entriesOf(id)).find(entry => entry.id === open?.id)).toEqual(open)
+    })
+
+    test('a draft that goes to a new owner at a delete of a user shows no text', async () => {
+        const leaver = await clients.signIn('member')
+        const { id } = await make(leaver, SECRETS)
+        const before = (await stored(leaver, id)).updated
+        leaver.connection.close()
+        const path = `/api/auth/admin/users/${leaver.id}?transferTo=${author.id}`
+        const answer = await boss.fetch(path, {
+            method: 'DELETE',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+        })
+        expect(answer.status).toBe(200)
+        expect(await stored(author, id)).toMatchObject({ owner: author.id, updated: before })
+        // The delete of a user runs no `beforeCommit` hook, so the only entry is that of the create
+        expect(await entriesOf(id)).toHaveLength(1)
+        await hasNoSecret(id)
+        await update(author, REPORTS, id, { title: 'Secret title' })
+        await hasNoSecret(id)
+    })
+})
+
+test('an editor changes the texts and the definition', async () => {
+    const id = await makeShared()
+    await update(editor, REPORTS, id, { title: ' New ', spec: { source: 'widgets.lines' } })
+    expect(await stored(author, id)).toMatchObject({ title: 'New', source: 'widgets.lines' })
+})

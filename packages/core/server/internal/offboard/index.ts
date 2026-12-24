@@ -2,14 +2,15 @@ import { hooks, reject } from 'ferrobase:server'
 import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
 import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
 import { offboardAccount } from '@tinycld/core/server/internal/offboard/account'
-import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
+import { checkTransfer, offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 
 // For the work of all packages: a guest can read almost nothing, so the work would be lost for the others. In the phase
 // `before`, which ends before the first `hooks.offboard`: the hook of a package with a name before `core` runs before ours.
-hooks.offboard.before(({ to }) => {
+hooks.offboard.before(async ({ user, to, db }) => {
     if (to?.role === 'guest') {
         throw reject('guest_heir', 'A guest cannot take the work. Choose another person.')
     }
+    await checkTransfer({ user, to, db })
 })
 
 // The one `hooks.offboard` of core. It is in the transaction of the delete, so a refusal of a package takes all of it back.

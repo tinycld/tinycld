@@ -1,10 +1,18 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
-import { type SignedInClient, testClients } from '@tinycld/core/server/internal/schema-client'
+import {
+    insert,
+    remove,
+    type SignedInClient,
+    testClients,
+    update,
+} from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // Each delete goes through the `hooks.offboard` of core. The probe makes rows that no client can make and reads each
@@ -18,6 +26,14 @@ rpc.define('core.probeReports', async ({ op, collection, record, writes, args },
     if (op === 'create') return db.create(collection, record)
     if (op === 'batch') return db.transaction(tx => tx.batch(writes))
     if (op === 'find') return db.find(collection)
+    if (op === 'owners') {
+        // With no spec: many large rows do not fit in the memory of a call
+        const groups = await db.aggregate('core/reports', {
+            groupBy: ['id', 'owner'],
+            measures: [{ fn: 'sum', field: 'spec_size', as: 'size' }],
+        })
+        return groups.map(({ group: [id, owner], values }) => ({ id, owner, size: values.size }))
+    }
     return db.transaction(tx => offboardReports({ ...args, db: tx }))
 })
 `
@@ -44,13 +60,15 @@ afterAll(() => {
     app?.remove()
 })
 
-/** A server with no user, and the calls of a test on it. The first call of `signIn` is the oldest account. */
-async function start() {
-    const server: TestServer = await startServer({
-        app: app.dir,
-        binary: app.binary,
-        env: 'firstrun',
-    })
+/**
+ * A server with no user, and the calls of a test on it. The first call of `signIn` is the oldest account. The log of the
+ * server goes to a file of `logs`.
+ */
+async function start(logs?: string) {
+    const startOf = (binary: string) => startServer({ app: app.dir, binary, env: 'firstrun' })
+    const server: TestServer = await (logs === undefined
+        ? startOf(app.binary)
+        : startWithLog(logs, startOf))
     const clients = testClients(server)
     let prober: SignedInClient | undefined
 
@@ -83,6 +101,8 @@ async function start() {
         return id
     }
     const ownerOf = async (id: string) => (await all(REPORTS)).find(row => row.id === id)?.owner
+    /** The id, the owner and the size of each report. */
+    const owners = async () => (await probe({ op: 'owners' })) as Row[]
     const shareIds = async (reportId: string) =>
         (await all(SHARES))
             .filter(row => row.report === reportId)
@@ -95,11 +115,16 @@ async function start() {
         )
 
     /** The delete of `leaver` as `by`, or of the own account with no `by`. */
-    async function remove(leaver: SignedInClient, by?: SignedInClient, to?: SignedInClient) {
+    async function removeUser(
+        leaver: SignedInClient,
+        by?: SignedInClient,
+        to?: SignedInClient,
+        isDryRun = false
+    ) {
         // The end of the session is an error of an open connection
-        leaver.connection.close()
+        if (!isDryRun) leaver.connection.close()
         const path = by ? `admin/users/${leaver.id}` : 'me'
-        const query = to ? `?transferTo=${to.id}` : ''
+        const query = `?dryRun=${isDryRun}${to ? `&transferTo=${to.id}` : ''}`
         const answer = await (by ?? leaver).fetch(`/api/auth/${path}${query}`, {
             method: 'DELETE',
             headers: { 'content-type': 'application/json' },
@@ -122,9 +147,10 @@ async function start() {
         share,
         all,
         ownerOf,
+        owners,
         shareIds,
         everything,
-        remove,
+        remove: removeUser,
         stop,
     }
 }
@@ -545,10 +571,13 @@ describe('more rows than one query gives', () => {
     let reader: SignedInClient
     let heir: SignedInClient
 
-    /** In parts, because a transaction has little time. */
+    /**
+     * In small parts: the hook of the audit log has 100 ms of CPU time for all records of one write. On a busy machine,
+     * 200 records were too many.
+     */
     async function makeMany(writes: object[]) {
-        for (let first = 0; first < writes.length; first += 500) {
-            await org.probe({ op: 'batch', writes: writes.slice(first, first + 500) })
+        for (let first = 0; first < writes.length; first += 50) {
+            await org.probe({ op: 'batch', writes: writes.slice(first, first + 50) })
         }
     }
 
@@ -623,12 +652,12 @@ describe('more rows than one query gives', () => {
         })
         expect(await org.remove(leaver, boss)).toMatchObject(
             refused(
-                'This user owns more than 5,000 published reports. Choose a person who takes them.'
+                'This user owns too many published reports to move at once. Choose a person who takes them.'
             )
         )
         expect(await org.remove(leaver)).toMatchObject(
             refused(
-                'You own more than 5,000 published reports. Ask an owner to remove your account.'
+                'You own too many published reports to move at once. Ask an owner to remove your account.'
             )
         )
         await org.probe({ op: 'batch', writes: [{ delete: REPORTS, id: ids[0] }] })
@@ -638,9 +667,12 @@ describe('more rows than one query gives', () => {
 
 // The hooks of a delete have little memory and time, and the spec of a report can be large
 describe('a user with large report drafts', () => {
-    // 200 KB of one text, and about 1 MB of small objects, which take the most memory for each byte
-    const TEXT = { text: 'x'.repeat(200_000) }
-    const OBJECTS = { rows: Array.from({ length: 340_000 }, () => ({})) }
+    // 120 KB, near the most of one definition: of one text, and of small objects, which take the most memory for each byte
+    const TEXT = { source: 'widgets.orders', text: 'x'.repeat(120_000) }
+    const OBJECTS = {
+        source: 'widgets.orders',
+        rows: Array.from({ length: 40_000 }, () => ({})),
+    }
     let org: Awaited<ReturnType<typeof start>>
     let boss: SignedInClient
 
@@ -680,14 +712,172 @@ describe('a user with large report drafts', () => {
         // Only an owner or an admin writes a published report
         const leaver = await org.signIn('admin')
         await large(leaver, 500, TEXT, { step: 4 })
-        await large(leaver, 5, OBJECTS, { published: true })
-        expect(await org.remove(leaver, boss)).toMatchObject(counted(5, 0, 500))
+        await large(leaver, 43, OBJECTS, { published: true })
+        expect(await org.remove(leaver, boss)).toMatchObject(counted(43, 0, 500))
     })
 
     test('the new owner has shares on large reports of the leaver', async () => {
         const leaver = await org.signIn('member')
         const heir = await org.signIn('member')
-        for (const id of await large(leaver, 12, OBJECTS)) await org.share(id, { user: heir.id })
-        expect(await org.remove(leaver, boss, heir)).toMatchObject(counted(0, 12, 0))
+        for (const id of await large(leaver, 60, OBJECTS)) await org.share(id, { user: heir.id })
+        expect(await org.remove(leaver, boss, heir)).toMatchObject(counted(0, 60, 0))
+    })
+})
+
+const MIB = 1024 * 1024
+
+// Both bounds count the bytes of the definitions, from the field that the hook of a save writes
+describe('a user whose definitions are too large in all', () => {
+    const WITH_NO_OWNER = 5 * MIB
+    const WITH_OWNER = 20 * MIB
+    let org: Awaited<ReturnType<typeof start>>
+    let boss: SignedInClient
+    let admin: SignedInClient
+    let heir: SignedInClient
+    let logs: string
+
+    beforeAll(async () => {
+        logs = mkdtempSync(join(tmpdir(), 'tinycld-reports-log-'))
+        org = await start(logs)
+        boss = await org.signIn('owner')
+        admin = await org.signIn('admin')
+        heir = await org.signIn('member')
+        org.probeAs(boss)
+    })
+
+    afterAll(async () => {
+        await org?.stop()
+        rmSync(logs, { recursive: true, force: true })
+    })
+
+    /** Reports of `owner` with `bytes` of definitions in all, as the owner writes them. */
+    async function reportsOf(owner: SignedInClient, bytes: number, { published = false } = {}) {
+        // The most of one definition
+        const most = MIB / 8
+        const empty = { source: 'widgets.orders', text: '' }
+        const ids: string[] = []
+        for (let left = bytes; left > 0; left -= most) {
+            const length = Math.min(left, most) - JSON.stringify(empty).length
+            const spec = { ...empty, text: 'x'.repeat(length) }
+            const row = { id: newId(), owner: owner.id, title: 'r', spec, published }
+            ids.push((await insert(owner, REPORTS, row)).id)
+        }
+        return ids
+    }
+
+    const OTHER = 'This user owns too many published reports to move at once. '
+    const ALL = 'This user owns too many reports to move at once. '
+    const OWN = 'You own too many published reports to move at once. '
+    const TAKES = `${OTHER}Choose a person who takes them.`
+    const DELETES = `${ALL}Delete published reports of this user, then remove the user with no new owner.`
+    const KEEPS = `${ALL}Remove the user with no new owner. The drafts then stay with the removed user.`
+
+    const refused = (message: string) => ({
+        status: 409,
+        body: {
+            error: {
+                code: 'offboard_refused',
+                detail: { package: 'core', reason: 'too_many_reports', message },
+            },
+        },
+    })
+
+    /** The dry run and the delete refuse with the same text, and nothing changes. */
+    async function isRefused(message: string, leaver: SignedInClient, to?: SignedInClient) {
+        const before = await org.owners()
+        for (const isDryRun of [true, false]) {
+            const answer = await org.remove(leaver, boss, to, isDryRun)
+            expect(answer).toMatchObject(refused(message))
+        }
+        expect(await org.owners()).toEqual(before)
+    }
+
+    test('5 MiB of published reports go with no new owner, and 100 bytes more do not', async () => {
+        const leaver = await org.signIn('admin')
+        await reportsOf(leaver, WITH_NO_OWNER, { published: true })
+        const [last] = await reportsOf(leaver, 100, { published: true })
+        await isRefused(TAKES, leaver)
+        // The way that the text names
+        expect(await org.remove(leaver, boss, heir, true)).toMatchObject({ status: 200 })
+        expect(await org.remove(leaver)).toMatchObject(
+            refused(`${OWN}Ask an owner to remove your account.`)
+        )
+        await remove(boss, REPORTS, String(last))
+        expect(await org.remove(leaver, boss, undefined, true)).toMatchObject(counted(40, 0, 0))
+        expect(await org.remove(leaver, boss)).toMatchObject(counted(40, 0, 0))
+    })
+
+    test('a shipped report counts, and a draft does not', async () => {
+        const leaver = await org.signIn('admin')
+        await reportsOf(leaver, WITH_NO_OWNER, { published: true })
+        await reportsOf(leaver, MIB)
+        expect(await org.remove(leaver, boss, undefined, true)).toMatchObject(counted(40, 0, 8))
+        await org.report(leaver, { shipped_key: `widgets.${newId()}` })
+        await isRefused(TAKES, leaver)
+    })
+
+    test('20 MiB of drafts go to a new owner, and with 100 bytes more they stay', async () => {
+        const leaver = await org.signIn('member')
+        await reportsOf(leaver, WITH_OWNER)
+        expect(await org.remove(leaver, boss, heir, true)).toMatchObject({
+            status: 200,
+            body: { reassigned: { 'core/reports.owner': 160 } },
+        })
+        await reportsOf(leaver, 100)
+        await isRefused(KEEPS, leaver, heir)
+        expect(await org.remove(leaver, boss)).toMatchObject(counted(0, 0, 161))
+    })
+
+    // Nobody can delete a shipped report, so there is no other way
+    test('with too many shipped reports, a new owner takes all, and the log has a warning', async () => {
+        const leaver = await org.signIn('member')
+        await reportsOf(leaver, WITH_OWNER)
+        // Together over 5 MiB
+        const spec = { source: 'widgets.orders', text: 'x'.repeat(125_000) }
+        const shipped = 42
+        for (let count = 0; count < shipped; count += 1) {
+            await org.report(leaver, { shipped_key: `widgets.${newId()}`, spec })
+        }
+        await isRefused(TAKES, leaver)
+        const warnings = () => linesOf(logs, 'reports.offboard', 'large reports go to a new owner')
+        expect(warnings()).toEqual([])
+        const size = WITH_OWNER + shipped * JSON.stringify(spec).length
+
+        expect(await org.remove(leaver, boss, heir)).toMatchObject({
+            status: 200,
+            body: { reassigned: { 'core/reports.owner': 160 + shipped } },
+        })
+
+        const [warning] = warnings()
+        expect(warning).toContain(String(size))
+        expect(warning).not.toContain(leaver.id)
+    })
+
+    // Neither choice of the dialog works at first
+    test.each([
+        ['an owner', () => boss],
+        ['an admin', () => admin],
+    ])('%s deletes published reports, and the removal works', async (_name, by) => {
+        // An admin cannot delete an admin. A member cannot publish, so an admin with an editor share does it
+        const leaver = await org.signIn('member')
+        await reportsOf(leaver, WITH_OWNER)
+        const published = await reportsOf(leaver, WITH_NO_OWNER + MIB)
+        for (const report of published) {
+            const share = { id: newId(), report, user: admin.id, role: 'editor' }
+            await insert(leaver, SHARES, share)
+            await update(admin, REPORTS, report, { published: true })
+            await remove(leaver, SHARES, share.id)
+        }
+        await isRefused(DELETES, leaver, heir)
+        await isRefused(`${ALL}Delete published reports of this user, then try again.`, leaver)
+        expect(await org.remove(leaver)).toMatchObject(
+            refused(`${OWN}Delete some of them, then try again.`)
+        )
+        for (const id of published.slice(0, 8)) await remove(by(), REPORTS, id)
+        // Still over the bound for a new owner, and the text now names the way that is open
+        await isRefused(KEEPS, leaver, heir)
+        expect(await org.remove(leaver, by())).toMatchObject(counted(40, 0, 160))
+        const moved = (await org.owners()).filter(({ id }) => published.includes(String(id)))
+        expect(new Set(moved.map(({ owner }) => owner))).toEqual(new Set([by().id]))
     })
 })

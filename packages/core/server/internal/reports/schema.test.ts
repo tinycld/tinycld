@@ -247,7 +247,8 @@ describe('publish', () => {
 
 describe('the fields that only the server writes', () => {
     const fields: [string, Row[string]][] = [
-        ['source', 'widgets.orders'],
+        // Not the source of the definition: the value that a field has is no change
+        ['source', 'widgets.other'],
         ['published_by', 'a user'],
         ['broken', { reason: 'gone' }],
         ['shipped_key', 'widgets.lines'],
@@ -578,13 +579,16 @@ describe('create and the owner', () => {
         )
     })
 
-    // The update rule of the row holds through the group before and after, and the owner may write `owner`
-    test('an owner who is in an editor group of the report can give it away', async () => {
+    // The rules permit it: the update rule holds through the group before and after. The hook in `saved.ts` refuses it
+    test('an owner who is in an editor group of the report does not give it away', async () => {
         const group = await makeGroup(author)
         const { id } = await makeReport()
         await share(author, id, { group_id: group.id }, 'editor')
-        await update(author, REPORTS, id, { owner: member.id })
-        expect(await reads(member, id)).toBe(true)
+        await expect(update(author, REPORTS, id, { owner: member.id })).rejects.toMatchObject({
+            code: 'rejected',
+            reason: 'read_only',
+        })
+        expect(await reads(member, id)).toBe(false)
     })
 
     test('an editor does not take the report or give it to a third user', async () => {
