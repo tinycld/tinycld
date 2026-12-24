@@ -5,6 +5,7 @@
 import type { Page } from '@playwright/test'
 import { newMemberOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
+import { watchSaves } from './held-writes'
 import { login, loginAs, openSettings, openSettingsItem, PHONE } from './helpers'
 
 const ITEM = 'AI classification'
@@ -16,6 +17,12 @@ const save = (page: Page) => page.getByTestId('classifier-save')
 const verify = (page: Page) => page.getByTestId('classifier-verify')
 const status = (page: Page) => page.getByTestId('classifier-status')
 
+/** The accepted writes that give a setting this value. */
+const savesOf = (saves: string[], value: number) =>
+    saves.filter(
+        save => save.includes('"collection":"core/settings"') && save.includes(`"value":${value}}`)
+    )
+
 async function openAsAdmin(page: Page, server: TestServer): Promise<void> {
     const { email, password } = await newMemberOf(server, 'admin')
     await loginAs(page, email, password, { startAt: server.url })
@@ -23,6 +30,7 @@ async function openAsAdmin(page: Page, server: TestServer): Promise<void> {
 }
 
 test('the numbers save together and stay after a reload', async ({ page, startSecondServer }) => {
+    const saves = watchSaves(page)
     const server = await startSecondServer()
     await login(page, { startAt: server.url })
     await openSettingsItem(page, ITEM)
@@ -39,6 +47,8 @@ test('the numbers save together and stay after a reload', async ({ page, startSe
     const spend = page.getByTestId('classifier-month-spend')
     await expect(spend).toHaveText('$0.0000 of $12.50, 0 calls')
 
+    // One write has the three numbers
+    await expect.poll(() => savesOf(saves, 0.95)).toHaveLength(1)
     await page.reload()
     await expect(budget(page)).toHaveValue('12.5')
     await expect(fullThreshold(page)).toHaveValue('0.6')
@@ -48,6 +58,7 @@ test('the numbers save together and stay after a reload', async ({ page, startSe
     await autoAction(page).fill('0.8')
     await autoAction(page).press('Enter')
     await expect(save(page)).toBeDisabled()
+    await expect.poll(() => savesOf(saves, 0.8)).toHaveLength(1)
     await page.reload()
     await expect(autoAction(page)).toHaveValue('0.8')
     await expect(budget(page)).toHaveValue('12.5')
@@ -326,6 +337,7 @@ test.describe('on a phone', () => {
     test.use({ viewport: PHONE })
 
     test('an admin saves the budget', async ({ page, startSecondServer }) => {
+        const saves = watchSaves(page)
         const server = await startSecondServer()
         await openAsAdmin(page, server)
         await expect(budget(page)).toHaveValue('5')
@@ -333,6 +345,7 @@ test.describe('on a phone', () => {
         await save(page).click()
         await expect(save(page)).toBeDisabled()
         await expect(page.getByTestId('classifier-month-spend')).toContainText('of $20.00')
+        await expect.poll(() => savesOf(saves, 20)).toHaveLength(1)
         await page.reload()
         await expect(budget(page)).toHaveValue('20')
     })

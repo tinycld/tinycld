@@ -1364,13 +1364,19 @@ To run it: start `ferrobase dev` with `--seed --env test-rules`, sign in, and op
 | With a typed name, open another page with a link: the builder hides with no question. On the way back, it shows with the text | works, with `simctl openurl` | owed |
 | The same with a push | owed | owed |
 | With a typed name, "Cancel", a swipe down, or a swipe back: asks "Discard changes?" | works | owed |
+| Change and delete a rule | works, at `cfa6f47d`: see the next section | owed |
+| Change the order of the rules, with a drag and with the arrows | works, at `7e7ab59c` | owed |
+| "Run now" in the menu of a rule: its actions run | works, at `7e7ab59c`. A notice shows, and the rule says "Ran just now" | owed |
+| "Run history" in the menu of a rule: the run and its actions show | works, at `7e7ab59c`: "Matched" and "Done Send me a notification" | owed |
+| The picker of a record, with its search field and the keyboard open: the rows are above the keyboard, and one press picks a row | works, at `7e7ab59c`. The menu ends at the keyboard. A row below the edge came into view with a scroll | owed |
 
+- The rows at `7e7ab59c` are from the third run: see "The third iOS run".
 - At `b2088dee`, a menu that hangs from the top edge above the sheet was not in the accessibility tree on iOS. At `cfa6f47d` it is: see the next section.
 - Not run: a real phone, a release bundle.
 
 ### The second iOS run, with the software keyboard
 
-The dates of this run are 2026-12-23 and 2026-12-24, at `cfa6f47d`, on the same simulator. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. **Android was not run.**
+The dates of this run are 2026-12-23 and 2026-12-24, at `cfa6f47d`, on the same simulator. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. **Android was not run:** each step of this table is owed there.
 
 To turn the simulator of Xcode 27.2: `xcrun devicectl device orientation set --device <udid> landscapeLeft` (or `portrait`). The step `setOrientation` of Maestro does nothing.
 
@@ -1394,8 +1400,52 @@ A server between the app and `ferrobase dev` held or refused the writes. It also
 Faults that this run found:
 
 1. **After a turn with the keyboard open, the focused field is cut or out of view** until the user types or scrolls. iOS scrolls to a field when it gets the focus, and nothing in the body of a sheet does it after a change of the size. Open: see "Open items" in `CONVERSION.md`.
-2. **The preview of a web form, turned from landscape to portrait, is below the status bar.** Its title is behind the clock, and a press on its close button does nothing. "Done" closes it. The dialog stays a dialog after the turn, and a `full` dialog filled the window with no safe area. Corrected in the code: the dialog now keeps its content in the safe area. The test found a second fault: with a selected field, the turn opened the sheet of that field above the preview, and its backdrop took the press on the close button. The sheet now waits until the preview closes. `web-form-builder-fields.spec.ts` tests both in Chromium. **The press on a device is owed,** with and without a selected field.
+2. **The preview of a web form, turned from landscape to portrait, is below the status bar.** Its title is behind the clock, and a press on its close button does nothing. "Done" closes it. The dialog stays a dialog after the turn, and a `full` dialog filled the window with no safe area. Corrected in the code: the dialog now keeps its content in the safe area. The test found a second fault: with a selected field, the turn opened the sheet of that field above the preview, and its backdrop took the press on the close button. The sheet now waits until the preview closes. `web-form-builder-fields.spec.ts` tests both in Chromium. Both work on the simulator at `7e7ab59c`: see the third run.
 3. **In landscape, the rail stays in the accessibility tree beside an open sheet.** `PackageRail` does not call `useBehindLayer`, as `MobileTabBar` does. Open: lane 1a corrects it.
-4. **A save that gets no answer in time showed a text for developers** ("the write may or may not be stored"). Each new save of a new rule also made a new id, so a second save after a lost answer made a second rule. Corrected: the draft has one id, and `rules.spec.ts` tests it. **A run on a device is owed.**
+4. **A save that gets no answer in time showed a text for developers** ("the write may or may not be stored"). Each new save of a new rule also made a new id, so a second save after a lost answer made a second rule. Corrected: the draft has one id, and `rules.spec.ts` tests it. It works on the simulator at `7e7ab59c`: see the third run.
 
 - Not run: VoiceOver, a tablet, a real push, a real phone, a release bundle.
+
+### The third iOS run
+
+The date of this run is 2026-12-24, at `7e7ab59c` of `v1`, on a simulator iPhone 17 with iOS 26.5. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. **Android was not run:** each step of this table is owed there. `landscapeLeft` and `landscapeRight` are the names of `devicectl`. With `landscapeRight`, the notch is on the right.
+
+| Step | iOS |
+|---|---|
+| The preview of a web form (a `full` dialog), opened in landscape: portrait, `landscapeLeft` and `landscapeRight` | works. It is clear of the notch in all three. Close works in portrait after a turn, and in `landscapeRight` |
+| The same with a selected field, then a turn to portrait | works. No "Field" sheet is above the preview. It opens after Close |
+| The same with the keyboard, in `landscapeLeft` | works. The input is in view. "Done" is below the keyboard until a drag closes the keyboard |
+| A sheet, opened in portrait and turned to `landscapeRight` | **fails**: fault A |
+| The rule builder, opened in landscape: the notch | works, on both sides |
+| The same with the keyboard | **fails**: fault B |
+| Save a new rule, open it, change it, save again. The same for a label | works. Each has one insert and one update, with the same id |
+| A new rule and a new label whose save gets no answer, then a second save | works. The text is "The server did not answer. Your change may be saved: look before you try again." The second save is an update of the same id, and there is one record |
+| A swipe back during a slow save | no question, as in the second run. The page stays |
+
+PR 629 of lane 1a corrects faults A and B in `ui/sheet/index.tsx` and `ui/dialog/index.tsx`. Lane 1a proved both on the simulator with its own surfaces. The rule form and the label form were not run again. One gap stays for lane 1a: in a `full` dialog with fields, such as the preview of a web form, the keyboard covers the buttons.
+
+- **A. In `landscapeRight`, the buttons at the right edge of a sheet do nothing.**
+    - Steps: in portrait, open "New rule" or the preview of a web form, and fill it. Turn to `landscapeRight`. Press Save, or Close.
+    - Result: nothing occurs, and no write goes to the server. Seen one time for Save of a rule, and one time for Close of the preview. After a turn to portrait, the same Save works. In `landscapeRight`, a press on a tab far from the notch works.
+    - Place: `ui/sheet/index.tsx` reads only the insets at the top and the bottom, so the sheet goes to the edge of the glass, at 874 of 874 pt. Save is at 802 to 854 pt.
+    - **Not known: why iOS takes the press there.** It is the place of the island. Nobody examined it.
+- **B. A dialog in the center does not make room for the keyboard.**
+    - Steps: in landscape, open "New rule". The name has the focus, and the keyboard is open.
+    - Result: the keyboard covers the dialog from 194 pt, and Save is at 324 to 368 pt. After Close, the two buttons of "Discard changes?" are below the keyboard too. After a drag closes the keyboard, all works. The number of tries was not recorded.
+    - Place: `ui/dialog/index.tsx` has a highest size of 90 % of the window, and does not measure the keyboard. The sheet does (`ui/sheet/keyboard-cover.ts`).
+
+Small:
+
+- In the rule builder, the heading "Please fix the following errors:" is above the text of the lost answer. There is nothing to fix.
+- Fault 1 of the second run is still there. After a turn to `landscapeLeft`, the title with the focus was out of view.
+
+Owed on iOS:
+
+- Fault A: Save of a rule, and Close of the preview, in a sheet that turned to `landscapeRight`. On a build with PR 629.
+- Fault B: Save, and the two buttons of "Discard changes?", in the rule builder opened in landscape with the keyboard. On a build with PR 629.
+- The question "Leave during the save?": not seen in two runs.
+- The save of a number in a condition: not possible yet, because `core:form-submitted` is not offered, and no other trigger has a number.
+- "New label", opened in landscape.
+- A save that does not arrive at the server, then a second save.
+- A lost answer for a rule with a webhook and a secret. This run had a rule with a notification.
+- VoiceOver, a tablet, a real push, a real phone, a release bundle.

@@ -27,7 +27,11 @@ const isOfOne = node =>
 
 /** The names of an import or an export of One that can move the user, or that hide such a name. */
 function namesOf(node) {
-    if (ts.isExportDeclaration(node)) return node.isTypeOnly ? [] : ['export from one']
+    if (ts.isExportDeclaration(node)) {
+        const hasOnlyTypes =
+            node.isTypeOnly || node.exportClause?.elements?.every(({ isTypeOnly }) => isTypeOnly)
+        return hasOnlyTypes ? [] : ['export from one']
+    }
     const { importClause } = node
     if (!importClause?.namedBindings || importClause.isTypeOnly) return []
     if (ts.isNamespaceImport(importClause.namedBindings)) return ['* as']
@@ -86,6 +90,7 @@ test('the search finds each way to move the user', () => {
         ["import { router as r } from 'one'", 'router as'],
         ["import * as one from 'one'", '* as'],
         ["export { router } from 'one'", 'export from one'],
+        ["export { type Href, router } from 'one'", 'export from one'],
         ["export * from 'one'", 'export from one'],
         ["import { useRouter } from 'one'", 'useRouter'],
         ["import { type Href, Link } from 'one'", 'Link'],
@@ -99,6 +104,7 @@ test('the search finds each way to move the user', () => {
         "import { type Link } from 'one'",
         "import type { Link } from 'one'",
         "export type { Href } from 'one'",
+        "export { type Href } from 'one'",
         "import { Linking } from 'react-native'",
         "import { Link } from 'lucide-react-native'",
         `${ROUTER}// Not router.push('/a')\nrouter.canGoBack()`,
