@@ -1,9 +1,32 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { blockersOf, buildAndStart, deviceOf, errorLines, parseArguments } from './native-debug.mjs'
+import { LOCK_FILE, takeLock } from './clone-lock.mjs'
+import {
+    blockersOf,
+    buildAndStart,
+    deviceOf,
+    errorLines,
+    main,
+    parseArguments,
+} from './native-debug.mjs'
+import { tempApp } from './temp-app.mjs'
+
+test('a native build is refused while another run holds the clone, before it looks for a device', async t => {
+    const app = tempApp(t)
+    const release = takeLock(app)
+    await assert.rejects(main(['ios'], app), /holds packages\//)
+    release()
+})
+
+// The app of the test has no Ferrobase beside it, so it stops at the check of the pin
+test('a native build that cannot start lets go of the clone', async t => {
+    const app = tempApp(t)
+    await assert.rejects(main(['ios'], app))
+    assert.ok(!existsSync(join(app, LOCK_FILE)))
+})
 
 const JDK_17 = 'IMPLEMENTOR="Azul"\nJAVA_VERSION="17.0.15"\n'
 

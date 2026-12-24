@@ -116,30 +116,47 @@ async function runProject(project, { args, isBuilt, hasFixtures }) {
     return isStopped ? 1 : runPlaywright(project, playwrightArguments(args))
 }
 
-async function run(args) {
+/** The type files after the links are gone, so that the next command does not read those of the fixtures. */
+function writeTypesAgain() {
+    const isWritten = writeTypes()
+    if (!isWritten) {
+        console.error('The type files are still those with the fixtures: run `ferrobase types`.')
+    }
+    return isWritten
+}
+
+async function runProjects(hold, args) {
     const projects = projectsOf(playwrightArguments(args))
     const hasFixtures = projects.includes('app') && needsFixtures(args, APP_DIR)
     // Before the first project runs, and not after it
     const problem = hasFixtures ? devProblem(APP_DIR) : undefined
     if (problem) throw new Error(problem)
 
-    // It also takes away the links of a killed run, which would add the fixtures to the app of a run of features
-    const hold = holdFixtures(APP_DIR, { afterUnlink: writeTypes })
     const isBuilt = args.includes(SKIP_BUILD)
     let exitCode = 0
-    try {
-        // `alone` is first: it needs packages/ without the fixtures
-        for (const project of projects) {
-            if (isStopped) return 1
-            const links = project === 'app' && hasFixtures
-            if (links) hold.link()
-            const code = await runProject(project, { args, isBuilt, hasFixtures: links })
-            exitCode ||= code
-        }
-    } finally {
-        hold.release()
+    // `alone` is first: it needs packages/ without the fixtures
+    for (const project of projects) {
+        if (isStopped) return 1
+        const links = project === 'app' && hasFixtures
+        if (links) hold.link()
+        const code = await runProject(project, { args, isBuilt, hasFixtures: links })
+        exitCode ||= code
     }
     return exitCode
+}
+
+// The lock is held for the whole run, with or without the fixtures
+async function run(args) {
+    // It also takes away the links of a killed run, which would add the fixtures to the app of a run of features
+    const hold = holdFixtures(APP_DIR, { afterUnlink: writeTypesAgain })
+    let exitCode = 1
+    let isReleased = false
+    try {
+        exitCode = await runProjects(hold, args)
+    } finally {
+        isReleased = hold.release()
+    }
+    return isReleased ? exitCode : exitCode || 1
 }
 
 async function main() {

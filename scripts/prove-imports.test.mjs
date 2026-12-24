@@ -12,8 +12,10 @@ import {
 import { tmpdir } from 'node:os'
 import { join, matchesGlob } from 'node:path'
 import { test } from 'node:test'
+import { LOCK_FILE, takeLock } from './clone-lock.mjs'
 import {
     buildErrors,
+    main,
     parseArguments,
     proveApp,
     provenTexts,
@@ -23,6 +25,26 @@ import {
     tscErrors,
     withTemporaryFiles,
 } from './prove-imports.mjs'
+import { tempApp } from './temp-app.mjs'
+
+function textsFile(app) {
+    const file = join(app, 'texts.txt')
+    writeFileSync(file, '@tinycld/core/client/lib/errors\n')
+    return file
+}
+
+test('a proof is refused while another run holds the clone', async t => {
+    const app = tempApp(t)
+    const release = takeLock(app)
+    await assert.rejects(main([textsFile(app)], app), /holds packages\//)
+    release()
+})
+
+test('a proof is refused while a fixture package is linked, and lets go of the clone', async t => {
+    const app = tempApp(t, { isLinked: true })
+    await assert.rejects(main([textsFile(app)], app), /packages\/notestub is a link to a fixture/)
+    assert.ok(!existsSync(join(app, LOCK_FILE)))
+})
 
 const ROUTE = 'app/import-proof.tsx'
 

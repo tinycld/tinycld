@@ -20,6 +20,7 @@ import {
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { withLock } from './clone-lock.mjs'
 import { linksProblem } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { checkLockfile } from './lockfile.mjs'
@@ -245,9 +246,13 @@ function readIfPresent(file) {
     return existsSync(file) ? readFileSync(file, 'utf8') : ''
 }
 
-function main() {
-    const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-    const { platform, device: wanted } = parseArguments(process.argv.slice(2))
+/** Holds the lock of the clone for the whole build: `one prebuild` and the build read packages/. */
+export function main(args, appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')) {
+    const { platform, device: wanted } = parseArguments(args)
+    return withLock(appDir, () => build(appDir, platform, wanted))
+}
+
+function build(appDir, platform, wanted) {
     const problem = pinProblem(appDir)
     if (problem) throw new Error(problem)
     const env = process.env
@@ -271,13 +276,13 @@ function main() {
 
     // A signal to the process group stops the command that runs. This process stays, so that it can install
     // node_modules again. A signal to this process only has no effect: the build runs to its end.
-    for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {})
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {})
     buildAndStart({ platform, device, env, ...runners })
 }
 
 if (import.meta.main) {
     try {
-        main()
+        await main(process.argv.slice(2))
     } catch (error) {
         console.error(error.message)
         process.exitCode = 1

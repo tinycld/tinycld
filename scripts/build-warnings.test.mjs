@@ -1,29 +1,43 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { buildApp, buildOutcome } from './build-warnings.mjs'
-
-function appWithLinkedFixture(t) {
-    const scratch = mkdtempSync(join(tmpdir(), 'tinycld-build-'))
-    t.after(() => rmSync(scratch, { recursive: true, force: true }))
-    const app = join(scratch, 'app')
-    mkdirSync(join(app, 'packages'), { recursive: true })
-    mkdirSync(join(app, 'tests/fixtures/packages/notestub'), { recursive: true })
-    symlinkSync('../tests/fixtures/packages/notestub', join(app, 'packages/notestub'))
-    return app
-}
+import { buildApp, buildOutcome, lockedBuild } from './build-warnings.mjs'
+import { LOCK_FILE, takeLock } from './clone-lock.mjs'
+import { holdFixtures } from './fixture-links.mjs'
+import { tempApp } from './temp-app.mjs'
 
 // The app of the test has no Ferrobase beside it, so a build that starts says "cannot run"
+test('the build of `check` is refused while an e2e run holds the clone', async t => {
+    const app = tempApp(t)
+    const e2e = holdFixtures(app)
+    const { status, output } = await lockedBuild(app, () => assert.fail('nothing was built'))
+    assert.equal(status, 'failed')
+    assert.match(output, new RegExp(`process ${process.pid},`))
+    e2e.release()
+})
+
+test('the build of `check` holds the clone until its reader is done, and then lets go', async t => {
+    const app = tempApp(t)
+    let refused
+    const outcome = await lockedBuild(app, () => {
+        assert.throws(() => holdFixtures(app), /holds packages\//)
+        refused = true
+    })
+    assert.match(outcome.output, /^cannot run /)
+    assert.ok(refused)
+    assert.ok(!existsSync(join(app, LOCK_FILE)))
+    takeLock(app)()
+})
+
 test('a build is refused while a fixture package is linked', t => {
-    const { status, output } = buildApp(appWithLinkedFixture(t))
+    const { status, output } = buildApp(tempApp(t, { isLinked: true }))
     assert.equal(status, 'failed')
     assert.match(output, /packages\/notestub is a link to a fixture package/)
 })
 
 test('a run that linked the fixtures itself builds them', t => {
-    const { output } = buildApp(appWithLinkedFixture(t), { hasFixtures: true })
+    const { output } = buildApp(tempApp(t, { isLinked: true }), { hasFixtures: true })
     assert.match(output, /^cannot run /)
 })
 

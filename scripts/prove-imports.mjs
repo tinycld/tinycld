@@ -22,6 +22,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { addPage, makeScratchApp } from '../packages/core/server/internal/scratch-app.ts'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
+import { withLock } from './clone-lock.mjs'
 import { linksProblem } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 
@@ -327,12 +328,16 @@ async function proveTesting(texts, { write, run }) {
     return errors.length === 0 && loaded === texts.length
 }
 
-async function main() {
-    const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-    const { file, mode } = parseArguments(process.argv.slice(2))
+/** Holds the lock of the clone for the whole proof: its builds are of the app, with the packages of packages/. */
+export function main(args, appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')) {
+    const { file, mode } = parseArguments(args)
     const texts = textsOf(contentOf(file))
+    return withLock(appDir, () => prove(appDir, texts, mode))
+}
+
+async function prove(appDir, texts, mode) {
     // Its builds are of the app, and must not hold a fixture package
-    const problem = pinProblem(appDir) ?? linksProblem(appDir)
+    const problem = linksProblem(appDir) ?? pinProblem(appDir)
     if (problem) throw new Error(problem)
     await buildEditorPage(CORE_PAGE)
 
@@ -352,7 +357,7 @@ async function main() {
 
 if (import.meta.main) {
     try {
-        await main()
+        await main(process.argv.slice(2))
     } catch (error) {
         console.error(error.message)
         process.exitCode = 1

@@ -18,9 +18,9 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
-import { buildApp, MAPS_DIR } from './build-warnings.mjs'
+import { lockedBuild, MAPS_DIR } from './build-warnings.mjs'
 import { featureNames } from './core-isolation.mjs'
-import { fixtureNames, holderProblem, withFixtures } from './fixture-links.mjs'
+import { fixtureNames, withFixtures } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { checkLockfile } from './lockfile.mjs'
 import { coreOutcome, sourcesOf } from './one-core.mjs'
@@ -179,18 +179,21 @@ function isolation() {
     return run(process.execPath, ['scripts/core-isolation.mjs'])
 }
 
-let isBuilt = false
+let guarded
 
+// The guards read `../build`, so they run while the lock of the build is held
 function build() {
-    // It refuses linked fixtures. A run that has none yet also builds into `../build`.
-    const held = holderProblem(APP_DIR)
-    if (held) return { status: 'failed', output: held }
-    const outcome = buildApp(APP_DIR)
-    isBuilt = outcome.status === 'ok'
-    return outcome
+    return lockedBuild(APP_DIR, outcome => {
+        guarded = guardsOf(outcome)
+    })
 }
 
 function guards() {
+    // No build ran when another run held the clone
+    return guarded ?? guardsOf({ status: 'failed' })
+}
+
+function guardsOf(built) {
     const features = featureNames().filter(name => only === undefined || name === only)
     if (features.length === 0) {
         return skipped(
@@ -198,7 +201,9 @@ function guards() {
         )
     }
     // After a failed build, `../build` can hold an older one
-    if (!isBuilt) return { status: 'failed', output: 'It reads the build, and the build failed.' }
+    if (built.status !== 'ok') {
+        return { status: 'failed', output: 'It reads the build, and the build failed.' }
+    }
     return run(process.execPath, ['scripts/package-guards.mjs', ...features])
 }
 
