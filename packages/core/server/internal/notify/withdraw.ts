@@ -14,7 +14,7 @@ export interface WithdrawPayload {
 
 export const withdrawJob = (pkg: string) => `${pkg}.notify.withdraw`
 
-/** The most operations of one batch, and the most values of one `_in`. */
+/** The most values of one `_in`. A batch has no limit, but a page keeps each transaction short. */
 const PAGE = 100
 
 /** Makes the jobs. With many rows, the work itself would pass the limit of the hook of the caller at each attempt. */

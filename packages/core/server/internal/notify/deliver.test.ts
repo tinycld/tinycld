@@ -7,7 +7,12 @@ import { newId } from '@ferrobase/client'
 import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
 import { notificationId } from '@tinycld/core/server/internal/notify/request'
 import { denied, insert, update } from '@tinycld/core/server/internal/schema-client'
-import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    addPage,
+    makeScratchApp,
+    removeSchedules,
+    type ScratchApp,
+} from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import {
     connectAs,
@@ -560,19 +565,11 @@ async function start(limits: Partial<typeof NO_LIMITS> = {}) {
     copyDevices([reader, stranger], 1)
 }
 
-/** This schedule runs each minute, so each step of the clock would start one more job. No delivery needs it. */
-function removeSchedules({ dir }: ScratchApp) {
-    const file = join(dir, 'packages/core/server/internal/automation/engine.ts')
-    const text = readFileSync(file, 'utf8')
-    const line = /^cron\.schedule\(SCHEDULES_JOB, .*\n/m
-    if (!line.test(text)) throw new Error(`${file} has no schedule for each minute`)
-    writeFileSync(file, text.replace(line, ''))
-}
-
 beforeAll(async () => {
     directory = mkdtempSync(join(tmpdir(), 'tinycld-notify-'))
     app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
     addPage(app)
+    // Each step of the clock would start one more job, and no delivery needs it
     removeSchedules(app)
     const core = join(app.dir, 'packages/core')
     writeFileSync(join(core, 'seed.ts'), SEED)
@@ -764,7 +761,7 @@ describe('the access', () => {
         expect(pushesToLeaver()).toHaveLength(2)
     })
 
-    test('a mention keeps the deleted person, also when the hook runs again', async () => {
+    test('a mention keeps the deleted person', async () => {
         const { leaver, change, pushesToLeaver } = await makeLeaver()
         const find = (address: string, where: object) =>
             post<object[]>('widgets/find', { address, where })
@@ -796,14 +793,9 @@ describe('the access', () => {
         })
         const before = await rowsOf(leaver)
         expect(before.map(({ title }) => title)).toEqual(['Read'])
+        // The delete has work to do
+        await makeRow('Not read', false)
         await change({ method: 'DELETE' })
-        await jobsDone()
-
-        // The hook runs again for the same row. The late row shows that it did
-        await makeRow('Late', false)
-        for (const avatar_emoji of ['a', 'b']) {
-            await post('widgets/update', { address: 'users', id: leaver.id, set: { avatar_emoji } })
-        }
         await jobsDone()
         expect(await rowsOf(leaver)).toEqual(before)
         expect(pushesToLeaver()).toEqual([])

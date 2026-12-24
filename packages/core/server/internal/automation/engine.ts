@@ -1,6 +1,6 @@
 // The jobs of the engine, and its place in the hooks of the entries. All state is in rows and in `kv`.
 
-import { cron, jobs, kv, log, type Tx } from 'ferrobase:server'
+import { cron, jobs, kv, log, reject, type Tx } from 'ferrobase:server'
 import {
     BROKEN_TRIGGER_ATTEMPTS,
     BROKEN_TRIGGER_JOB,
@@ -46,7 +46,7 @@ import {
 import { notifyAdministrators, notifyUsers } from '@tinycld/core/server/internal/notify'
 
 // The jobs and the marks belong to core, also when the hook of another package calls the engine
-const server = { jobs, kv, log, notify: { notifyUsers, notifyAdministrators } }
+const server = { jobs, kv, log, reject, notify: { notifyUsers, notifyAdministrators } }
 
 provideEngine((triggers, context) => onChanges(triggers, context, server))
 provideDryRun(dryRun)

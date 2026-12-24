@@ -9,7 +9,7 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '../../../..')
 const binary = process.env.FERROBASE_BIN ?? resolve(root, '../ferrobase/ferrobase')
@@ -41,6 +41,39 @@ export interface ScratchApp {
  * by its path in the package. For a test of code that must run in the engine of the server.
  */
 export function makeScratchApp(files: Record<string, string>): ScratchApp {
+    const app = copyApp()
+    for (const [path, text] of Object.entries({ 'manifest.ts': MANIFEST, ...files })) {
+        const file = join(app.dir, 'packages/widgets', path)
+        mkdirSync(dirname(file), { recursive: true })
+        writeFileSync(file, text)
+    }
+    return app
+}
+
+// The files of a fixture package that `.gitignore` of the app names. A check or an e2e run leaves them there. Without them,
+// the copy is the same as in a new clone.
+const GENERATED = new Set([
+    'tsconfig.ferrobase.json',
+    'ferrobase-optional.d.ts',
+    'ferrobase-slots.ts',
+    'server/ferrobase-env.d.ts',
+    'server/ferrobase-fields.ts',
+    'server/tsconfig.json',
+])
+
+/** A copy of the app with only core and one package of `tests/fixtures/packages`. */
+export function makeFixtureApp(name: string): ScratchApp {
+    const app = copyApp()
+    const copy = join(app.dir, 'packages', name)
+    const fixture = join(root, 'tests/fixtures/packages', name)
+    const isKept = (path: string) => !GENERATED.has(relative(fixture, path))
+    cpSync(fixture, copy, { recursive: true, filter: isKept })
+    // Its `tsconfig.json` extends this generated file (`startProjects` of `scripts/type-files.mjs`)
+    writeFileSync(join(copy, 'tsconfig.ferrobase.json'), '{}')
+    return app
+}
+
+function copyApp(): ScratchApp {
     const scratch = mkdtempSync(join(tmpdir(), 'tinycld-scratch-app-'))
     const app = join(scratch, 'app')
     const paths = [
@@ -58,11 +91,6 @@ export function makeScratchApp(files: Record<string, string>): ScratchApp {
     symlinkSync(join(root, 'node_modules'), join(app, 'node_modules'))
     // `@ferrobase/client` is `link:../ferrobase/client`
     symlinkSync(resolve(root, '../ferrobase'), join(scratch, 'ferrobase'))
-    for (const [path, text] of Object.entries({ 'manifest.ts': MANIFEST, ...files })) {
-        const file = join(app, 'packages/widgets', path)
-        mkdirSync(dirname(file), { recursive: true })
-        writeFileSync(file, text)
-    }
 
     function run(command: string[], env: Record<string, string> = {}) {
         const { status, stdout, stderr } = spawnSync(binary, [...command, '--app', app], {
@@ -100,4 +128,16 @@ export function allowSql(app: ScratchApp): void {
     const start = 'capabilities: { '
     if (!manifest.includes(start)) throw new Error(`${file} has no '${start}'`)
     writeFileSync(file, manifest.replace(start, `${start}sql: true, `))
+}
+
+/**
+ * For a test that has a rule that is due and must not run, or that moves the clock in many steps. The job of this schedule
+ * runs each due rule. It starts at each full minute, so also in the middle of a test.
+ */
+export function removeSchedules(app: ScratchApp): void {
+    const file = join(app.dir, 'packages/core/server/internal/automation/engine.ts')
+    const text = readFileSync(file, 'utf8')
+    const line = /^cron\.schedule\(SCHEDULES_JOB, .*\n/m
+    if (!line.test(text)) throw new Error(`${file} has no schedule for each minute`)
+    writeFileSync(file, text.replace(line, ''))
 }

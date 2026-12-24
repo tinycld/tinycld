@@ -36,7 +36,7 @@ If you pick another trigger, the conditions and the actions go away, because the
 
 ## What you can always use
 
-Each app that is installed can add triggers and actions. These are always there:
+Each app that is installed can add triggers and actions. While an app is turned off, or its [terms](help://core:package-terms) are not accepted, you cannot pick its triggers and actions for a rule. This does not stop the rules that use them already. These are always there:
 
 - **A user joins:** starts when a person joins the organization. Only a rule of the organization can use it, because nobody owns a new user. You cannot save a personal rule with it.
 - **A web form is sent:** starts for each answer to one form. See [Forms](help://core:forms).
@@ -56,7 +56,7 @@ The signing secret of a webhook is not shown again after you save it. To change 
 
 A rule of the organization acts with the access of the owner or admin who last changed what it does. A new name, another place in the list, or the switch does not change that. The rule sees each field of the item. Its run history shows values of the items to each owner and admin, also of items that they cannot open.
 
-The list shows this person after **Runs as**. When the person is deleted, disabled or no longer an owner or admin, the rule does not run. The next owner or admin who changes the rule, also with the switch or its place in the list, then takes the place of this person. Only an owner or an admin sees that another person is disabled or has another role now.
+The list shows this person after **Runs as**. When the person is disabled or no longer an owner or admin, the rule does not run. When the person is deleted, the rule goes off, or it goes to the person who gets the work. The next owner or admin who changes the rule, also with the switch or its place in the list, then takes the place of this person. Only an owner or an admin sees that another person is disabled or has another role now.
 
 A guest cannot use rules.
 

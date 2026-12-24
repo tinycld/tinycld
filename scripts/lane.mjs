@@ -18,6 +18,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { stopIfSignalled, throughSignals } from './clone-lock.mjs'
 import { holdFixtures } from './fixture-links.mjs'
+import { outDirsOf } from './out-dirs.mjs'
 import { startProjects } from './type-files.mjs'
 
 const REMOTE_BASE = 'git@github.com:tinycld/'
@@ -92,7 +93,7 @@ function fillLane({ laneDir, repos, remoteBase, run }) {
     assemble(run, appDir)
     ferrobase(run, appDir, ['migrate', 'check', '--app', '.'])
     run('pnpm', ['exec', 'tsc', '--noEmit'], { cwd: appDir })
-    ferrobase(run, appDir, ['build', '--app', '.', '--out', '../build'])
+    ferrobase(run, appDir, ['build', '--app', '.', '--out', outDirsOf(appDir).build])
 }
 
 export async function addRepo({ repo, appDir, remoteBase = REMOTE_BASE, run = execute }) {

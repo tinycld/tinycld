@@ -10,6 +10,7 @@ import {
     openSettings,
     openSettingsItem,
     PHONE,
+    settingsLink,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_NAME,
 } from './helpers'
@@ -41,6 +42,8 @@ async function addPerson(page: Page, email: string) {
     await search(page).fill(email)
     await person(page, email).getByRole('button').click()
     await expect(member(page, email)).toBeVisible()
+    // The name is beside the avatar, and a screen reader must say it one time
+    await expect(member(page, email).getByRole('img', { name: /./ })).toHaveCount(0)
 }
 
 async function deleteOpenGroup(page: Page, name: string) {
@@ -336,11 +339,8 @@ for (const role of ['member', 'guest'] as const) {
         await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
         await expect(button(page, 'New group')).toHaveCount(0)
         await openSettings(page)
-        const index = page.getByTestId('settings-index')
-        const links = index.getByRole('link')
-        // By id: a package can have a link whose text holds "Labels" too
-        await expect(index.getByTestId('settings-link-account-labels')).toBeVisible()
-        await expect(links.filter({ hasText: 'Groups' })).toHaveCount(0)
+        await expect(settingsLink(page, 'Labels')).toBeVisible()
+        await expect(settingsLink(page, 'Groups')).toHaveCount(0)
     })
 }
 

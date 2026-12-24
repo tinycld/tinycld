@@ -20,11 +20,11 @@ const nameOf = ({ name }: InstalledPackage) => name
 
 /** The settings page: the account, then the screens of core and of the open packages that the role can open. */
 export function SettingsIndex() {
-    const { role, isReady, isError } = useCurrentRole()
+    const { role, isSuperuser, isReady, isError } = useCurrentRole()
     const areAppsKnown = useAreAppsKnown()
     const isRoleLoading = !isReady && !isError
     const packages = useOpenPackages(usePackages(), nameOf)
-    const sections = settingsSections(role, coreSettingsLinks, packages)
+    const sections = settingsSections(role, coreSettingsLinks, packages, isSuperuser)
     const account = sections.find(section => section.key === 'Account')
     const others = sections.filter(section => section !== account)
     return (
@@ -42,7 +42,8 @@ export function SettingsIndex() {
 
 /**
  * For the specs, and for a screen reader on the web only: until the role is known, the groups for a manager are not there,
- * and until the hidden apps are known, the groups of the packages. On native a screen reader says nothing about it.
+ * and until the hidden apps and the state of the terms are known, the groups of some packages. On native a screen reader
+ * says nothing about it.
  */
 function MoreLoading({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null

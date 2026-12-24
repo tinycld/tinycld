@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo, Socket } from 'node:net'
 import { inspect } from 'node:util'
 import { FerrobaseError } from '@ferrobase/client'
+import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { type AuthUser, type LoginResult, signInStep, useAuth } from '@tinycld/core/client/lib/auth'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
@@ -174,6 +175,60 @@ test('a sign-in that a sign-out ends has no message for the user, and the log ge
     expect(warn.mock.calls).toEqual([
         ['[core.auth.sign-in]', 'a step of the sign-in failed', { code: 'some_rule' }],
     ])
+})
+
+test('a failure of the database of the server is not told as one of the device', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+    setActiveServer(server.url)
+    const textOf = (message: string) => {
+        const failure = new FerrobaseError('storage', message)
+        return signInStep(() => Promise.reject(failure)).catch((error: Error) => error.message)
+    }
+    expect(await textOf('the user cannot be deleted: disk I/O error')).toBe(
+        'The server could not read or save its data. Try again later.'
+    )
+})
+
+// `isOfDevice` knows the error by the start of its text. This fails when a new Ferrobase writes another text
+test('a store of the device that does not answer is told as a failure of the device', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+    setActiveServer(server.url)
+    const never = () => new Promise<never>(() => {})
+    const authWith = (hanging: object) =>
+        createAuth({
+            url: server.url,
+            storage: { ...memoryStorage(), ...hanging },
+            plainStorage: memoryStorage(),
+            storageTimeoutMs: 20,
+        })
+    const ofDevice = {
+        code: 'storage',
+        message: expect.stringContaining('This device could not save the sign-in'),
+    }
+    const read = signInStep(() => authWith({ get: never }).start())
+    await expect(read).rejects.toMatchObject(ofDevice)
+    const write = signInStep(() => authWith({ set: never }).signIn(EMAIL, PASSWORD))
+    await expect(write).rejects.toMatchObject(ofDevice)
+})
+
+test('the text of a package that refuses a delete reaches the caller, and it is no failure in the log', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+    setActiveServer(server.url)
+    const text = `Give the key of the ${'very '.repeat(50)}old cupboard to another person first.`
+    const detail = { package: 'widgets', reason: 'only_key', message: text }
+    const refused = new FerrobaseError('offboard_refused', 'text of the server', undefined, {
+        detail,
+    })
+    await expect(signInStep(() => Promise.reject(refused))).rejects.toMatchObject({
+        code: 'offboard_refused',
+        message: text,
+    })
+    const old = new FerrobaseError('offboard_refused', 'text of the server')
+    await expect(signInStep(() => Promise.reject(old))).rejects.toThrow('Text of the server')
+    expect(warn).not.toHaveBeenCalled()
 })
 
 test('the user is the same object after a new token, so the app does not render again', async () => {

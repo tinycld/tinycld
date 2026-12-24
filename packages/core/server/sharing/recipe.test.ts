@@ -1,0 +1,200 @@
+import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import type { Row } from '@ferrobase/client'
+import { startServer, type TestServer } from '@ferrobase/client/testing'
+import { rows, type SignedInClient, testClients } from '@tinycld/core/server/internal/schema-client'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+
+// The recipe "Share links" of CONVERSION.md runs here, as it is written there. The main subject is its offboard hook.
+
+const root = resolve(import.meta.dirname, '../../../..')
+const guide = readFileSync(join(root, 'CONVERSION.md'), 'utf8')
+
+/** The one example of the guide that has this text. */
+function readExample(part: string): string {
+    const found = [...guide.matchAll(/```ts\n([\s\S]*?)```/g)]
+        .map(([, code]) => code)
+        .filter(code => code.includes(part))
+    expect(found, part).toHaveLength(1)
+    return found[0]
+}
+
+/** The schema of the example app, with the collection of the links. */
+function readSchema(): string {
+    const start = 'export default defineSchema({ '
+    const schema = readExample(`${start}orders`)
+    return schema
+        .replace('    and,\n', '    and,\n    bool,\n    int,\n')
+        .replace(start, () => `${readExample('const share_links')}\n${start}share_links, `)
+}
+
+const PROBE = `
+import { files, routes } from 'ferrobase:server'
+
+const open = { public: true }
+routes.post('/probe/photo', async (_request, { admin: { db } }) => {
+    const { id: image } = await files.put('png', { name: 'a.png', type: 'image/png' })
+    const { id } = await db.create('widgets/photos', { title: 'Sunset', image })
+    return Response.json(id)
+}, open)
+routes.get('/probe/links', async (_request, { admin: { db } }) =>
+    Response.json(await db.find('widgets/share_links')), open)
+`
+
+let app: ScratchApp
+let server: TestServer
+let clients: ReturnType<typeof testClients>
+let owner: SignedInClient
+let photo: string
+
+beforeAll(async () => {
+    app = makeScratchApp({
+        'schema.ts': readSchema(),
+        'server/index.ts': "import './share'\nimport './share-offboard'\nimport './probe'\n",
+        'server/share.ts': readExample("'/share/open'"),
+        'server/share-offboard.ts': readExample('linksClosed'),
+        'server/probe.ts': PROBE,
+    })
+    addPage(app)
+    app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
+    // `share.ts` imports a file that this command writes
+    app.run(['types'])
+    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    clients = testClients(server)
+    owner = await clients.signIn('owner')
+    photo = await (await post('probe/photo', {})).json()
+})
+
+afterAll(async () => {
+    clients?.close()
+    await server?.stop()
+    app?.remove()
+})
+
+const post = (path: string, body: object, session = '') =>
+    fetch(`${server.url}/api/widgets/${path}`, {
+        method: 'POST',
+        headers: { 'X-Share-Token': session },
+        body: JSON.stringify(body),
+    })
+
+/** A link that the user makes, and the open session of a visitor. */
+async function share(user: SignedInClient) {
+    const args = { photo, role: 'editor' }
+    const { token } = (await user.connection.call('widgets.sharePhoto', args)) as { token: string }
+    const response = await post('share/open', { token })
+    expect(response.status, await response.clone().text()).toBe(200)
+    const { sessionToken } = await response.json()
+    return {
+        token,
+        open: () => post('share/open', { token }),
+        change: () => post('share/title', { title: 'Sunrise' }, sessionToken),
+        download: () =>
+            fetch(`${server.url}/api/widgets/share/file`, {
+                headers: { 'X-Share-Token': sessionToken },
+            }),
+        read: async (): Promise<Row | undefined> => {
+            const links: Row[] = await (await fetch(`${server.url}/api/widgets/probe/links`)).json()
+            return links.find(link => link.token === token)
+        },
+    }
+}
+
+async function remove(leaver: SignedInClient, heir?: SignedInClient) {
+    const query = heir ? `?transferTo=${heir.id}` : ''
+    const response = await owner.fetch(`/api/auth/admin/users/${leaver.id}${query}`, {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+    })
+    return { status: response.status, answer: await response.json() }
+}
+
+async function refusalOf(response: Response) {
+    const { error } = await response.json()
+    return [response.status, error.code]
+}
+
+test('the recipe has correct types', () => {
+    const { stdout } = spawnSync(
+        join(root, 'node_modules/.bin/tsc'),
+        ['--noEmit', '--listFiles', '-p', 'packages/widgets/server'],
+        { cwd: app.dir, encoding: 'utf8' }
+    )
+    const lines = stdout.split('\n').filter(line => line.includes('packages/widgets/server/share'))
+    // The control: tsc read the two files
+    expect(lines.filter(line => line.endsWith('/share.ts'))).toHaveLength(1)
+    expect(lines.filter(line => line.endsWith('/share-offboard.ts'))).toHaveLength(1)
+    expect(lines.filter(line => line.includes('error'))).toEqual([])
+})
+
+test('a visitor gets the bytes of the file, and the link counts one download', async () => {
+    const link = await share(await clients.signIn('member'))
+    expect(await link.read()).toMatchObject({ downloads: 0, day_downloads: 0 })
+
+    const response = await link.download()
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Type')).toBe('image/png')
+    expect(await response.text()).toBe('png')
+    expect(await link.read()).toMatchObject({ downloads: 1, day_downloads: 1 })
+})
+
+test('a body that is not JSON opens no link', async () => {
+    const response = await fetch(`${server.url}/api/widgets/share/open`, {
+        method: 'POST',
+        body: 'no JSON',
+    })
+    expect(await refusalOf(response)).toEqual([404, 'link_not_found'])
+})
+
+describe('the owner of a link leaves', () => {
+    test('with a new owner, the link and an open session go on', async () => {
+        const [leaver, heir] = [await clients.signIn('member'), await clients.signIn('member')]
+        const link = await share(leaver)
+        expect(await rows(heir, 'widgets/share_links')).toEqual([])
+
+        const { status, answer } = await remove(leaver, heir)
+        expect(status).toBe(200)
+        expect(answer.reassigned).toEqual({ 'widgets/share_links.owner': 1 })
+        const expected = { token: link.token, owner: heir.id, created_by: leaver.id }
+        expect(await rows(heir, 'widgets/share_links')).toMatchObject([expected])
+        expect(await link.read()).toMatchObject({ ...expected, is_active: true })
+        expect((await link.change()).status).toBe(204)
+        expect((await link.open()).status).toBe(200)
+    })
+
+    test('with no new owner, the link closes, also for an open session, and its row stays', async () => {
+        const [leaver, other] = [await clients.signIn('member'), await clients.signIn('member')]
+        const link = await share(leaver)
+        const linkOfOther = await share(other)
+        expect((await link.change()).status).toBe(204)
+
+        const { status, answer } = await remove(leaver)
+        expect(status).toBe(200)
+        expect(answer.packages.widgets).toEqual({ linksClosed: 1 })
+        expect(await refusalOf(await link.change())).toEqual([410, 'link_gone'])
+        expect(await refusalOf(await link.open())).toEqual([410, 'link_gone'])
+        const { id } = leaver
+        expect(await link.read()).toMatchObject({ is_active: false, owner: id, created_by: id })
+        expect((await linkOfOther.change()).status).toBe(204)
+    })
+
+    test('a guest as the new owner stops the delete, and nothing changes', async () => {
+        const [leaver, guest] = [await clients.signIn('member'), await clients.signIn('guest')]
+        const link = await share(leaver)
+        const before = await link.read()
+
+        const { status, answer } = await remove(leaver, guest)
+        expect(status).toBe(409)
+        expect(answer.error).toMatchObject({
+            code: 'offboard_refused',
+            detail: { package: 'core', reason: 'guest_heir' },
+        })
+        expect(await link.read()).toEqual(before)
+        expect((await link.change()).status).toBe(204)
+        // The leaver is still a user, who can read the link
+        expect(await rows(leaver, 'widgets/share_links')).toMatchObject([{ token: link.token }])
+    })
+})

@@ -9,6 +9,7 @@ import {
     loginAs,
     openSettings,
     PHONE,
+    settingsLink,
     signInAsCollaborator,
     signOut,
 } from './helpers'
@@ -545,7 +546,7 @@ for (const viewport of VIEWPORTS) {
         await expect(page.getByTestId('settings-index')).toBeVisible()
 
         // The Back of the header asks, and Discard goes to the list
-        await page.getByRole('link', { name: 'Forms', exact: true }).click()
+        await settingsLink(page, 'Forms').click()
         await openForm()
         await makeDirty(page, 'Draft note', isPhone)
         await page.getByTestId('form-back').click()
@@ -662,7 +663,8 @@ test('asks once for two presses of Back that come before the answer of the first
 })
 
 test('three presses of Back go back also when there is a page ahead', async ({ page }) => {
-    await login(page)
+    // Three entries before the editor. A press of the open page adds none, so the first one is another page.
+    await login(page, { startAt: '/a/help' })
     await pressSettings(page, false)
     await expect(page.getByTestId('settings-index')).toBeVisible()
     await openFormsSettings(page)
@@ -671,7 +673,7 @@ test('three presses of Back go back also when there is a page ahead', async ({ p
     const { question, discard } = leaveDialog(page)
     // Entries ahead of the editor: the steps back of the guard can go past it
     await pressSettings(page, false)
-    await page.getByRole('link', { name: 'Forms', exact: true }).click()
+    await settingsLink(page, 'Forms').click()
     await expect(page.getByTestId('forms-new')).toBeVisible()
     await page.goBack()
     await page.goBack()
@@ -825,14 +827,10 @@ test('a member and a guest do not get the editor at its address', async ({ page,
 test('a member has no Forms item in Settings', async ({ page }) => {
     await login(page)
     await openSettings(page)
-    await expect(
-        page.getByTestId('settings-index').getByRole('link', { name: 'Forms', exact: true })
-    ).toBeVisible()
+    await expect(settingsLink(page, 'Forms')).toBeVisible()
     const member = await signInAsCollaborator(page)
     await openSettings(member.page)
-    await expect(
-        member.page.getByTestId('settings-index').getByRole('link', { name: 'Forms' })
-    ).toHaveCount(0)
+    await expect(settingsLink(member.page, 'Forms')).toHaveCount(0)
     await member.close()
 
     // The address of the screen says who can change it

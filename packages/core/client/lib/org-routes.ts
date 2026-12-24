@@ -72,7 +72,7 @@ const orgHref = (path: string, params?: QueryParams): Href => {
 /**
  * Makes the paths of the app itself. A page of a package has `packageHref`.
  *
- *     router.push(orgHref('settings'))
- *     router.push(orgHref('people/[id]', { id: '123' }))
+ *     openPage(orgHref('settings'))
+ *     openPage(orgHref('people/[id]', { id: '123' }))
  */
 export const useOrgHref = () => orgHref

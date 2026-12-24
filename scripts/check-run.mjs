@@ -1,5 +1,5 @@
 // The run of the steps of `check`. It holds the lock of the clone from the first step to the last: the steps read
-// packages/ and write `../build`, so no e2e run and no other build can start between two of them.
+// packages/ and write the build directory, so no e2e run and no other build can start between two of them.
 import { stopIfSignalled, throughSignals } from './clone-lock.mjs'
 import { devProblem, holdFixtures } from './fixture-links.mjs'
 

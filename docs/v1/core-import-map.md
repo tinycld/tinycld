@@ -221,7 +221,7 @@ State after Task 20 of Plan 1 (2026-12-23). An import text is the full path that
 | `testing` | 3 | 3 | 0 |
 | `org`, only `components/Avatar`, `components/AvatarStack`, `lib/avatar` and `lib/use-avatar-url` | 4 | 4 | 0 |
 
-`packages/core/exports/base.txt` has 136 texts, each with its new path: 112 of the 116 texts that are on `v1`, `lib/use-users` and `lib/use-file-url` of Task 20 (see "Avatar" and "File field" in `CONVERSION.md`), five files that are new on `v1` (`components/PageStack`, `components/PressableLink`, `components/SlotEntries`, `components/workspace/PackageSidebar` and `lib/packages`), and 17 files that the documents, the form kit or the code of the features need, which the table in `core-layout.md` gives with a reason. The other four, `lib/load-env` and the three of `testing`, are in `scripts/import-texts-testing.txt`, because only Node loads them.
+`packages/core/exports/base.txt` has 137 texts, each with its new path: 112 of the 116 texts that are on `v1`, `lib/use-users` and `lib/use-file-url` of Task 20 (see "Avatar" and "File field" in `CONVERSION.md`), six files that are new on `v1` (`components/PageStack`, `components/PressableLink`, `components/SlotEntries`, `components/workspace/PackageSidebar`, `lib/open-page` and `lib/packages`), and 17 files that the documents, the form kit or the code of the features need, which the table in `core-layout.md` gives with a reason. The other four, `lib/load-env` and the three of `testing`, are in `scripts/import-texts-testing.txt`, because only Node loads them.
 
 These paths of `packages/core/` are missing. "Package lanes" means that no file comes back: the lane of each package that imports it changes the import.
 
@@ -231,7 +231,8 @@ These paths of `packages/core/` are missing. "Package lanes" means that no file 
 | `lib/change-signal`, `lib/read-collection-cached`, `lib/realtime-enabled`, `lib/recover-live-queries`, `lib/server-rows` | `data` | Package lanes. The client of Ferrobase does this work |
 | `lib/contacts/use-contact-suggestions` | `lib` | `contacts`, after G5, G25 and G35 |
 | `lib/proxy-image-urls` | `lib` | `mail` |
-| `components/setup/wizard/` (`SetupBackButton`, `SetupContinueButton`, `SetupTabs`, `SetupWizardShell`, `StepHeading`), `lib/setup/types`, `lib/setup/wizard-logic` | `shell` | 1g |
+| `components/setup/wizard/` (`SetupBackButton`, `SetupContinueButton`, `SetupWizardShell`, `StepHeading`) | `shell` | 1g |
+| `lib/setup/wizard-logic` | `shell` | `books`: the type `WizardSummary` is in `client/lib/setup/types`. See "Setup step" in `CONVERSION.md` |
 | `lib/packages/derive-components` | `shell` | 1g, with the setup steps of a package. The setup step of `mail` uses it. `slot` of `ferrobase:packages` takes its place: see "Client slot" in `CONVERSION.md` |
 | The name `SlotContribution` of `components/sidebar-primitives/SidebarSlot`. The path itself is there, so the rewrite of the imports changes it with no message, and `tsc` then finds the name | `shell` | 1g, with the setup steps of a package. Only the setup step of `mail` uses it, for tabs with the `label` of each entry. The label goes in the default export of the entry, and `SlotEntryBoundary` of `components/SlotEntries` goes around the part: see "What the old slot had" in `CONVERSION.md` |
 | `lib/use-mail-host`, `lib/use-managed-settings` | `shell` | `mail`: no replacement in core |

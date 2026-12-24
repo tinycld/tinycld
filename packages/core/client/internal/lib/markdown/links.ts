@@ -3,8 +3,9 @@ import type { LinkPressHandler } from '@tinycld/core/client/components/MarkdownR
 import { normalizeAddress } from '@tinycld/core/client/internal/lib/server-origin'
 import { openHelpLink } from '@tinycld/core/client/lib/help/open-help'
 import { log } from '@tinycld/core/client/lib/logger'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { getResolvedAddress } from '@tinycld/core/client/lib/server-address'
-import { type Href, router } from 'one'
+import type { Href } from 'one'
 import { Linking } from 'react-native'
 
 type LinkTarget = { page: string } | { url: string } | null
@@ -69,10 +70,27 @@ export function openLink(href: string, onLinkPress?: LinkPressHandler): void {
     if (target === null) {
         log.debug('core.markdown.link', 'did not open a link that is no page and no web address')
     } else if ('page' in target) {
-        router.push(target.page as Href)
+        openPage(target.page as Href)
     } else {
-        Linking.openURL(target.url).catch(() =>
-            log.info('core.markdown.link', 'the device did not open a link')
-        )
+        openOutside(target.url)
     }
+}
+
+const openOutside = (url: string): void => {
+    Linking.openURL(url).catch(() =>
+        log.info('core.markdown.link', 'the device did not open a link')
+    )
+}
+
+/**
+ * A handler of a link press for a text that must not move the user in the app, such as the terms of a package. Each web
+ * address opens outside, also a page of this server. A help topic and each other scheme do nothing.
+ */
+export function openLinkOutside(href: string): true {
+    const server = getResolvedAddress()
+    const target = linkTarget(href, server)
+    if (target !== null && 'url' in target) openOutside(target.url)
+    else if (target !== null && server !== null) openOutside(server + target.page)
+    else log.debug('core.markdown.link', 'did not open a link that is no web address')
+    return true
 }

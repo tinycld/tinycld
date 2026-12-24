@@ -2,7 +2,7 @@
 
 TinyCld is an app of the Ferrobase server framework, with core and a set of feature packages. It runs on web, iOS and Android. This file is for all work on the branch `v1`, in this repo and in each feature clone below `packages/`. Start each session in the root of this repo.
 
-**Not built yet (2026-12-23):** the public pages (`app/p/`); some settings screens of core (the frame is there, and each built screen has a row in `client/internal/components/settings/links/`); the viewer of `file-viewer/` (its pickers, its download, its registries and its icons are there) and `reports/` of core; the rights of a registry entry (G35); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
+**Not built yet (2026-12-24):** the public pages (`app/p/`); some settings screens of core (the frame is there, and each built screen has a row in `client/internal/components/settings/links/`); `reports/` of core; the rights of a registry entry (G35); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
 
 A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
 
@@ -72,14 +72,14 @@ A lane is one directory for one piece of work: `tinycld-v1-<lane>/`. Each lane h
 3. **Develop,** with a test before the code. Run only the checks and specs of your change while you work.
 4. **Try it** in the running app, on web and on native:
    `pnpm run dev --port 0 --seed`
-   It runs `ferrobase dev` with `--app .` and `--data ../data`, and refuses to start while the fixture packages of a test run are linked. Port 0 is a free port. Read `url` in the `ready` line. For native, boot a simulator or an emulator of your own and run `node scripts/native-debug.mjs ios --device <udid>` (or `android --device <serial>`). It builds the debug binary, installs it and starts it. Do not run `dev` during that build (G40): it gives no answer for many minutes. Start it after the build, then start the app again. The binary asks for port 8081, so one lane at a time uses `--port 8081 --native ios` (or `android`). Build it again only when a native dependency or the native config changes. On iOS, another lane can use its own port: run `xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhost:<port>`, then start the app again. Do not use `ferrobase dev device` for this: it changes **each** booted simulator, also those of other lanes. See [Native in parallel lanes](docs/v1/workspace.md#native-in-parallel-lanes). To start again with new data, stop the server and delete `../data`.
+   It runs `ferrobase dev` with `--app .` and `--data ../<clone>-data` (`<clone>` is the name of the clone directory, so `../tinycld-data` for a clone named `tinycld`), and refuses to start while the fixture packages of a test run are linked. Port 0 is a free port. Read `url` in the `ready` line. For native, boot a simulator or an emulator of your own and run `node scripts/native-debug.mjs ios --device <udid>` (or `android --device <serial>`). It builds the debug binary, installs it and starts it. Do not run `dev` during that build (G40): it gives no answer for many minutes. Start it after the build, then start the app again. The binary asks for port 8081, so one lane at a time uses `--port 8081 --native ios` (or `android`). Build it again only when a native dependency or the native config changes. On iOS, another lane can use its own port: run `xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhost:<port>`, then start the app again. Do not use `ferrobase dev device` for this: it changes **each** booted simulator, also those of other lanes. See [Native in parallel lanes](docs/v1/workspace.md#native-in-parallel-lanes). To start again with new data, stop the server and delete `../<clone>-data`.
 5. **Check it:** `pnpm run check`, then the e2e specs of the change.
 6. **Open a PR to `v1`.** Never commit to `main` or `v1`. Keep the description short. Commits and PRs credit no tool. When the change is in core and in a feature, open and merge the core PR first.
 7. **Remove it.** Stop your servers by process id, then run `node scripts/lane.mjs remove <lane>` from a clone outside the lane. It refuses when work can be lost. Read what it names before you use `--discard-ignored`.
 
 ### Ferrobase
 
-- `ferrobase-version.json` is the only version pin. To change it, edit the commit, then run `node scripts/get-ferrobase.mjs`, `../ferrobase/ferrobase ota patch --app .` and `pnpm install`, in this order. After a pull that changed the pin, run the first and the last. When the new Ferrobase refuses `../data` because an older one made it, delete that directory. Read "Next pin raise" in `FERROBASE-GAPS.md` before you raise the pin. The first build of a commit from source can take more than 30 minutes.
+- `ferrobase-version.json` is the only version pin. To change it, edit the commit, then run `node scripts/get-ferrobase.mjs`, `../ferrobase/ferrobase ota patch --app .` and `pnpm install`, in this order. After a pull that changed the pin, run the first and the last. When the new Ferrobase refuses `../<clone>-data` because an older one made it, delete that directory. Read "Next pin raise" in `FERROBASE-GAPS.md` before you raise the pin. The first build of a commit from source can take more than 30 minutes.
 - Change Ferrobase only for a bug, or for a function that is useful to other apps too. All TinyCld code is TypeScript in a package. Server code is TypeScript. When a measured hot path is too slow, the fix is first a generic feature of Ferrobase. Rust beside core (a second package, `core-native`) is the last choice: only for a measured hot path, only for code that is not generic, and only with the owner's approval for each use. `CONVERSION.md`, "Language of the server code", has the reason. When you need a Ferrobase change, add a row to `FERROBASE-GAPS.md`. Do not build a workaround that nobody can find again.
 
 ### Dependencies
@@ -157,7 +157,7 @@ All data of a collection goes through live queries and collection writes. Never 
   ../ferrobase/ferrobase types --app .
   ```
   A change of only a rule needs no migration.
-- Until a version with a migration is released, you can edit the migration, and you must then delete `../data`. A released migration never changes, because an installed server has already applied it: add a new one. When two lanes make the same number, the second one that merges generates its file again.
+- Until a version with a migration is released, you can edit the migration, and you must then delete `../<clone>-data`. A released migration never changes, because an installed server has already applied it: add a new one. When two lanes make the same number, the second one that merges generates its file again.
 
 ## Server code
 
@@ -187,7 +187,7 @@ pnpm run e2e <files…> -- -g "title" # more Playwright arguments
 pnpm run e2e --skip-build <files…>  # only when no source file changed since the last build
 ```
 
-- `check` and `e2e` write to the same `../build`. Do not run them at the same time in one lane.
+- `check` and `e2e` write to the same `../<clone>-build`. Do not run them at the same time in one clone. Two clones or worktrees below one directory share no output directory (`scripts/out-dirs.mjs`).
 - Give all spec files to one `e2e` command, because each command makes a build.
 - **When a check or a test fails, find the root cause and correct it there.** Do not ask if it is your fault, if it failed before, or if `v1` fails too: the answer does not change the work. Never get to green with a second run, a longer timeout, a serial run, a skip, a revert or a merge around it. A warning is a failure. When the correction is out of scope, stop and say so.
 - **Test UI behavior with e2e, not with unit tests.** Unit tests are for server code, for scripts, and for logic whose cases e2e cannot reach cheaply (order, merge, time). Do not mock our own components or functions.

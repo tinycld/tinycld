@@ -11,6 +11,7 @@ import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
 import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
 import { useAuth } from '@tinycld/core/client/lib/auth'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref, packageReturnHref } from '@tinycld/core/client/lib/org-routes'
 import type { NavPackage } from '@tinycld/core/client/lib/packages'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
@@ -18,7 +19,6 @@ import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { HelpCircle, LogOut, Settings, X } from 'lucide-react-native'
-import { router } from 'one'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 
 /** What a phone has no tab for: the help, the settings, the servers, the sign-out and the packages after the first ones. */
@@ -52,12 +52,12 @@ export function MoreDrawer() {
                     testID="nav-help"
                     label="Help"
                     Icon={HelpCircle}
-                    onPress={() => closeAnd(() => router.push(appHref('help')))}
+                    onPress={() => closeAnd(() => openPage(appHref('help')))}
                 />
                 <DrawerRow
                     label="Settings"
                     Icon={Settings}
-                    onPress={() => closeAnd(() => router.push(appHref('settings')))}
+                    onPress={() => closeAnd(() => openPage(appHref('settings')))}
                 />
                 <ServersDrawerSection onNavigate={closeAnd} />
                 <DrawerDivider />
@@ -132,7 +132,7 @@ function OverflowPackages({ onNavigate }: OverflowProps) {
 function PackageRow({ entry, onNavigate }: OverflowProps & { entry: NavPackage }) {
     const isActive = useActivePackage() === entry.package
     const lastHref = useWorkspaceStore(s => s.lastPackageHref[entry.package])
-    const open = () => router.navigate(packageReturnHref(entry.package, lastHref))
+    const open = () => openPage(packageReturnHref(entry.package, lastHref), { action: 'navigate' })
     return (
         <DrawerRow
             testID={`nav-${entry.package}`}

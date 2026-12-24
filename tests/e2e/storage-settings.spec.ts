@@ -13,6 +13,7 @@ import {
     openSettings,
     openSettingsItem,
     PHONE,
+    settingsLink,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_NAME,
 } from './helpers'
@@ -474,21 +475,6 @@ test('a list that does not load keeps the limit and the total', async ({ page })
     await expect(failure(page)).toHaveCount(0)
 })
 
-// The real refusal needs more than 20,000 users. The tests of the function have it
-test('an organization that is too large for the list gets a sentence, and no part of the list', async ({
-    page,
-}) => {
-    const calls = await changeListCalls(page)
-    calls.start({ reason: 'too_many_users' })
-    await login(page)
-    await openStorage(page)
-    const text = 'This organization has too many users for this list.'
-    await expect(page.getByRole('alert').filter({ hasText: text })).toBeVisible()
-    await expect(page.getByTestId(/^storage-user-/)).toHaveCount(0)
-    await expect(total(page)).toContainText('11.0 GB')
-    await expect(limit(page)).toHaveValue('5.03')
-})
-
 for (const role of ['member', 'guest'] as const) {
     test(`a ${role} gets a sentence at the address, and no link`, async ({ page, newMember }) => {
         const { email, password } = await newMember(role)
@@ -496,11 +482,8 @@ for (const role of ['member', 'guest'] as const) {
         await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
         await expect(limit(page)).toHaveCount(0)
         await openSettings(page)
-        const index = page.getByTestId('settings-index')
-        const links = index.getByRole('link')
-        // By id: a package can have a link whose text holds "Labels" too
-        await expect(index.getByTestId('settings-link-account-labels')).toBeVisible()
-        await expect(links.filter({ hasText: 'Storage' })).toHaveCount(0)
+        await expect(settingsLink(page, 'Labels')).toBeVisible()
+        await expect(settingsLink(page, 'Storage')).toHaveCount(0)
     })
 }
 

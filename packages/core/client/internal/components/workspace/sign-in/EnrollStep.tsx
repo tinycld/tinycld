@@ -5,6 +5,7 @@ import { TextLink } from '@tinycld/core/client/internal/components/connect/TextL
 import { TotpSetupPanel } from '@tinycld/core/client/internal/components/settings/security/TotpSetupPanel'
 import {
     confirmEnrolment,
+    leaveEnrolment,
     newEnrolmentSecret,
 } from '@tinycld/core/client/internal/lib/stores/enrolment-store'
 import { useAuth } from '@tinycld/core/client/lib/auth'
@@ -30,6 +31,10 @@ function useNewSecret() {
 export function EnrollStep() {
     const { logout } = useAuth({ throwIfAnon: false })
     const { setup, isStarting, error, start } = useNewSecret()
+    const leave = () => {
+        leaveEnrolment()
+        logout()
+    }
     return (
         <PreAuthCard
             testID="enroll-step"
@@ -40,7 +45,7 @@ export function EnrollStep() {
             <StartButton isVisible={setup === null} isStarting={isStarting} onPress={start} />
             <SetupPanel setup={setup} />
             <View className="mt-5 items-center">
-                <TextLink testID="enroll-back" label="Back to sign in" onPress={logout} />
+                <TextLink testID="enroll-back" label="Back to sign in" onPress={leave} />
             </View>
         </PreAuthCard>
     )
