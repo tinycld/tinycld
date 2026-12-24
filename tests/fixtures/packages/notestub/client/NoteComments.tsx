@@ -4,6 +4,7 @@ import { useLiveQuery } from '@tanstack/react-db'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { packageHref } from '@tinycld/core/client/lib/org-routes'
+import { queryFailure } from '@tinycld/core/client/lib/query-failure'
 import { useCommentsDrawerStore } from '@tinycld/core/client/lib/stores/comments-drawer-store'
 import { useBaseCommentMutations } from '@tinycld/core/client/lib/use-comment-mutations'
 import { useUrl } from '@tinycld/core/client/lib/use-url'
@@ -117,19 +118,43 @@ export function NoteComments() {
     const note = useCommentsDrawerStore(s =>
         s.target?.package === PACKAGE ? s.target.targetId : null
     )
-    if (note === null) return null
-    return <CommentsOfNote key={note} note={note} isOpen={isOpen} />
+    const [isReadOnly, setIsReadOnly] = useState(false)
+    return (
+        <>
+            <Button
+                size="sm"
+                variant="ghost"
+                className="self-start"
+                onPress={() => setIsReadOnly(!isReadOnly)}
+            >
+                <ButtonText>{isReadOnly ? 'Write comments' : 'Only read comments'}</ButtonText>
+            </Button>
+            <CommentsOfNote key={note} note={note} isOpen={isOpen} isReadOnly={isReadOnly} />
+        </>
+    )
 }
 
-function CommentsOfNote({ note, isOpen }: { note: string; isOpen: boolean }) {
+interface CommentsOfNoteProps {
+    note: string | null
+    isOpen: boolean
+    isReadOnly: boolean
+}
+
+function CommentsOfNote({ note, ...props }: CommentsOfNoteProps) {
+    if (note === null) return null
+    return <NoteDrawer note={note} {...props} />
+}
+
+function NoteDrawer({ note, isOpen, isReadOnly }: CommentsOfNoteProps & { note: string }) {
     const { user } = useAuth()
     const comments = useComments()
     const focusedThreadId = useCommentsDrawerStore(s => s.focusedThreadId)
     const close = useCommentsDrawerStore(s => s.close)
-    const { data, isLoading } = useLiveQuery({
+    const { data, isLoading, ...query } = useLiveQuery({
         queryKey: ['notestub-comments', note],
         query: q => q.from({ comment: comments }).where(({ comment }) => eq(comment.note, note)),
     })
+    const { isError, retry } = queryFailure(comments, query, 'notestub.comments')
     const { reply, editBody, resolve, reopen, remove } = useCommentMutations()
     const groups = [...groupCommentsByKey(data ?? [], ({ place }) => place)].map(([key, rows]) => ({
         key,
@@ -143,6 +168,9 @@ function CommentsOfNote({ note, isOpen }: { note: string; isOpen: boolean }) {
             onClose={close}
             groups={groups}
             isLoading={isLoading}
+            isError={isError}
+            onRetry={() => void retry()}
+            isReadOnly={isReadOnly}
             currentUserId={user.id}
             focusedThreadId={focusedThreadId}
             onReply={(group, threadId, written) =>

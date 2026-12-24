@@ -13,6 +13,8 @@ CREATE TABLE "notestub_comments" (
     "_version" INTEGER NOT NULL DEFAULT 1,
     "_seq" INTEGER NOT NULL DEFAULT 0
 ) STRICT;
+CREATE INDEX "ix_notestub_comments:note,id" ON "notestub_comments" ("note", "id");
+CREATE INDEX "ix_notestub_comments:parent_id" ON "notestub_comments" ("parent_id");
 CREATE INDEX "ix_notestub_comments:_seq" ON "notestub_comments" ("_seq");
 -- down
 -- This step loses the data of: notestub_comments

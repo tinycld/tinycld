@@ -26,7 +26,7 @@ export default defineSchema({
             delete: row => and(notGuest(), eq(row.owner, user.id)),
         },
     }),
-    // Each member can answer, resolve and reopen. The server code keeps the text for its author.
+    // Each member can answer, resolve and reopen. `bindComments` refuses each other change, and keeps the text for its author.
     comments: collection({
         fields: {
             note: relation('notes', { required: true, onDelete: 'cascade' }),
@@ -39,6 +39,9 @@ export default defineSchema({
             author_name: text(),
             created_at: date({ required: true }),
         },
+        // The first one is for the read of the drawer and for the count of `bindComments`. Without the second one, the
+        // delete of a note reads all comments again for each comment of the note
+        indexes: [{ fields: ['note', 'id'] }, { fields: ['parent_id'] }],
         rules: {
             read: notGuest,
             create: row => and(notGuest(), eq(row.author, user.id)),

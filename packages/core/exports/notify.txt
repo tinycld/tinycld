@@ -24,12 +24,14 @@
 @tinycld/core/client/lib/notify/events
 @tinycld/core/client/lib/notify/notification-types
 @tinycld/core/client/lib/notify/registry
+@tinycld/core/client/lib/query-failure
 @tinycld/core/client/lib/realtime/types
 @tinycld/core/client/lib/realtime/use-remote-awareness
 @tinycld/core/client/lib/realtime/use-y-undo-manager
 @tinycld/core/client/lib/stores/comments-drawer-store
 @tinycld/core/client/lib/use-comment-mutations
 @tinycld/core/client/lib/use-mention-candidates
+@tinycld/core/server/comments
 @tinycld/core/server/notify
 @tinycld/core/server/notify/registry
 @tinycld/core/shared/lib/comments

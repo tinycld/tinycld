@@ -259,9 +259,14 @@ describe('the text of the notification', () => {
     }
 
     test('has the names of now in place of the tokens', async () => {
-        expect(await bodyOf(`Ask ${token(by.admin, 'Eve')}, ${token({ id: 'x' }, 'Bo')} or `)).toBe(
-            'Ask @Ada Admin, @Bo or @Olga Owner'
+        expect(await bodyOf(`Ask ${token(by.admin, 'Eve')} or `)).toBe(
+            'Ask @Ada Admin or @Olga Owner'
         )
+    })
+
+    test('shows an id that is no user as plain text, with no @', async () => {
+        const unknown = `${token({ id: 'x' }, 'Bo')}, ${token({ id: newId() })}`
+        expect(await bodyOf(`Ask ${unknown} or `)).toBe('Ask Bo, someone or @Olga Owner')
     })
 
     test('has at most 200 characters, and no part of a name at the end', async () => {

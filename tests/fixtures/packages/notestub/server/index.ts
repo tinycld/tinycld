@@ -1,19 +1,8 @@
-import {
-    can,
-    hooks,
-    jobs,
-    log,
-    newId,
-    push,
-    type Rec,
-    reject,
-    routes,
-    type Tx,
-} from 'ferrobase:server'
+import { can, hooks, jobs, log, newId, push, type Rec, reject, routes } from 'ferrobase:server'
+import { bindComments } from '@tinycld/core/server/comments'
 import { bindNotifications } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
 import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
-import { commentProblem } from '@tinycld/core/shared/lib/comments'
 
 const NOTES = 'notestub/notes'
 const COMMENTS = 'notestub/comments'
@@ -34,10 +23,7 @@ provideNotificationKinds('notestub', [
         },
     },
 ])
-const { notifyMentions, withdrawNotifications } = bindNotifications(
-    { jobs, log, newId, push },
-    'notestub'
-)
+const notifications = bindNotifications({ jobs, log, newId, push }, 'notestub')
 
 const TITLE_MAX = 200
 
@@ -51,36 +37,19 @@ function refuseTooLong({ title }: { title: string }) {
 hooks.before(NOTES, 'create', ({ record }) => refuseTooLong(record))
 hooks.before(NOTES, 'update', ({ record }) => refuseTooLong(record))
 hooks.before(NOTES, 'delete', ({ record: { id } }) =>
-    withdrawNotifications({ collection: NOTES, id })
+    notifications.withdrawNotifications({ collection: NOTES, id })
 )
 
-/** Checks the text of a comment, and tells the people whom it mentions. */
-async function takeComment(record: Rec<typeof COMMENTS>, db: Tx) {
-    const problem = commentProblem(record.body)
-    if (problem !== null) throw reject('bad_comment', problem, { field: 'body' })
-    await notifyMentions(db, {
+bindComments(
+    { hooks, reject, notifications },
+    {
+        collection: COMMENTS,
+        target: { collection: NOTES, field: 'note' },
         type: 'comment_mention',
-        comment: {
-            collection: COMMENTS,
-            id: record.id,
-            body: record.body,
-            author: record.author,
-            authorName: record.author_name,
-        },
-        target: { collection: NOTES, id: record.note },
-        path: `/a/notestub?note=${record.note}&thread=${record.parent_id ?? record.id}`,
-    })
-}
-
-hooks.before(COMMENTS, 'create', ({ record, db }) => takeComment(record, db))
-hooks.before(COMMENTS, 'update', async ({ record, old, user, db }) => {
-    if (record.body === old.body) return
-    // The rule lets each member resolve a thread
-    if (user !== null && user.id !== old.author) {
-        throw reject('not_yours', 'Only the author can change the text of a comment.')
+        pathOf: ({ id, note, parent_id }: Rec<typeof COMMENTS>) =>
+            `/a/notestub?note=${note}&thread=${parent_id ?? id}`,
     }
-    await takeComment(record, db)
-})
+)
 
 /** A spec of a long list cannot write each comment on the screen. The comment with the lowest number is the oldest. */
 routes.post('/many-comments', async (request, { user, db }) => {

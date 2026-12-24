@@ -1,11 +1,17 @@
 import type { Tx } from 'ferrobase:server'
-import type { NotifyOptions } from '@tinycld/core/server/internal/notify/bind'
 import { fitText, type TextLimits } from '@tinycld/core/server/internal/notify/fit-text'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
+import { MENTIONS, mentionedOf } from '@tinycld/core/server/internal/notify/mention-rows'
 import { activeUsers } from '@tinycld/core/server/internal/notify/people'
 import { decideFor } from '@tinycld/core/server/internal/notify/recipient'
 import type { NotificationRequest } from '@tinycld/core/server/internal/notify/request'
-import { mentionText, partsOf } from '@tinycld/core/shared/internal/lib/comment-parts'
+import {
+    type Mention,
+    mentionText,
+    partsOf,
+    unknownPersonText,
+} from '@tinycld/core/shared/internal/lib/comment-parts'
+import { cleanName } from '@tinycld/core/shared/internal/lib/person-name'
 import { MAX_MENTIONS, parseMentions, tooManyMentions } from '@tinycld/core/shared/lib/comments'
 
 export interface MentionInput {
@@ -27,10 +33,9 @@ export interface MentionInput {
 type Send = (
     userIds: readonly string[],
     request: NotificationRequest,
-    options: NotifyOptions
+    comment: RecordRef
 ) => Promise<void>
 
-const MENTIONS = 'core/comment_mentions'
 const BODY: TextLimits = { characters: 200, bytes: 800 }
 const NO_LIMIT: TextLimits = { characters: Infinity, bytes: Infinity }
 /** A longer id is of no user, and it could make a write too large. */
@@ -46,16 +51,17 @@ async function namesOf(db: Tx, ids: string[]): Promise<Map<string, string>> {
     return new Map(groups.map(({ group: [id, name] }) => [String(id), String(name ?? '')]))
 }
 
+/** `names` has each user of the tokens. The same rule as `MentionName` of the client. */
+const shownMention = ({ userId, name }: Mention, names: Map<string, string>) =>
+    names.has(userId) ? mentionText(names.get(userId) || name) : unknownPersonText(name)
+
 /** The start of the comment, with names. A cut in a name takes the whole name away: a part of it can be another person. */
 function previewOf(body: string, names: Map<string, string>): string {
     let text = ''
     for (const { mention, text: plain } of partsOf(body)) {
         const start = text.length
         // Clean, so that the cut below is at the same place in `text`
-        text += fitText(
-            mention ? mentionText(names.get(mention.userId) || mention.name) : plain,
-            NO_LIMIT
-        )
+        text += fitText(mention ? shownMention(mention, names) : plain, NO_LIMIT)
         const fitted = fitText(text, BODY)
         if (fitted === text) continue
         const isCutInName = mention !== null && start > 0
@@ -73,14 +79,7 @@ async function newlyMentioned(db: Tx, { comment }: MentionInput): Promise<string
         .map(({ userId }) => userId)
         .filter(id => id !== comment.author && id.length <= MAX_ID)
     if (ids.length === 0) return []
-    const stored = await db.find(MENTIONS, {
-        where: {
-            comment_collection: { _eq: comment.collection },
-            comment_id: { _eq: comment.id },
-            mentioned_user: { _in: ids },
-        },
-    })
-    const known = new Set(stored.map(({ mentioned_user }) => mentioned_user))
+    const known = await mentionedOf(db, comment, ids)
     return ids.filter(id => !known.has(id))
 }
 
@@ -128,7 +127,7 @@ export async function sendMentions(
     const shown = parseMentions(comment.body).map(({ userId }) => userId)
     const names = await namesOf(db, [...new Set([comment.author ?? '', ...shown])])
     const author =
-        names.get(comment.author ?? '')?.trim() || comment.authorName?.trim() || 'Someone'
+        cleanName(names.get(comment.author ?? '')) || cleanName(comment.authorName) || 'Someone'
     const request: NotificationRequest = {
         type,
         title: `${author} mentioned you`,
@@ -137,6 +136,5 @@ export async function sendMentions(
         record: target,
         details: { commentCollection: comment.collection, commentId: comment.id },
     }
-    // The key names the comment and not the edit, so a job that runs again sends nothing twice
-    await send(receivers, request, { key: `mention:${comment.collection}:${comment.id}` })
+    await send(receivers, request, { collection: comment.collection, id: comment.id })
 }

@@ -85,6 +85,9 @@ test('a comment has a text that is not too long, and only its author changes it'
         code: 'rejected',
         reason: 'not_yours',
     })
+    await expect(
+        update(other, COMMENTS, comment.id, { author: other.id, body: 'Mine' })
+    ).rejects.toMatchObject({ code: 'rejected', reason: 'not_changeable', field: 'author' })
     await update(other, COMMENTS, comment.id, { resolved_at: Date.now() })
     const stored = (await rows(author, COMMENTS)).find(({ id }) => id === comment.id)
     expect(stored).toMatchObject({ body: 'Hello', resolved_at: expect.any(Number) })
