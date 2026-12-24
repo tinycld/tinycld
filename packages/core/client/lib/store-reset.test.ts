@@ -26,6 +26,7 @@ async function startApp() {
     onTestFinished(() => setActiveServer(null))
     return {
         signIn: (email: string) => currentSession()?.signIn(email, PASSWORD),
+        signOut: () => currentSession()?.auth.signOut(),
         /** What the module of a store does at its import. */
         loadDraftStore() {
             const useDraft = create<{ text: string }>()(
@@ -68,6 +69,40 @@ test('a saved draft with no known owner goes to nobody', async () => {
     const useDraft = app.loadDraftStore()
     await app.signIn(OWNER)
     expect(useDraft.getState()).toEqual({ text: '' })
+})
+
+const savedOwner = () => localStorage.getItem('draft_test.owner')
+
+test('a sign-out leaves nothing of the user on the device, and the next sign-in saves its owner', async () => {
+    const app = await startApp()
+    await app.signIn(OWNER)
+    const useDraft = app.loadDraftStore()
+    useDraft.setState({ text: 'of the owner' })
+    expect(savedOwner()).toContain(server.url)
+    await app.signOut()
+    expect(savedOwner()).toBeNull()
+    expect(useDraft.getState()).toEqual({ text: '' })
+    await app.signIn(MEMBER)
+    expect(savedOwner()).toContain(server.url)
+})
+
+// Such as a start with no answer from the server yet
+test('a start with nobody signed in keeps the draft and its owner', async () => {
+    await leaveDraft()
+    const owner = savedOwner()
+    const app = await startApp()
+    expect(app.loadDraftStore().getState().text).toBe('of the owner')
+    expect(owner).not.toBeNull()
+    expect(savedOwner()).toBe(owner)
+})
+
+test('a sign-out leaves the owner that another tab saved after its sign-in', async () => {
+    const app = await startApp()
+    await app.signIn(OWNER)
+    app.loadDraftStore()
+    localStorage.setItem('draft_test.owner', 'the user of the other tab')
+    await app.signOut()
+    expect(savedOwner()).toBe('the user of the other tab')
 })
 
 test('a failed write of the owner stops neither the import nor the later resets', async () => {

@@ -20,6 +20,29 @@ function page(isOpen: boolean) {
     )
 }
 
+describe('the button "Close" for a screen reader', () => {
+    const closeButtons = () => screen.getAllByRole('button', { name: 'Close' })
+
+    it('is only the one of the title', () => {
+        render(page(true))
+        expect(closeButtons()).toHaveLength(1)
+        expect(closeButtons()[0].closest('[role="dialog"]')).not.toBeNull()
+    })
+
+    it('is the backdrop of a sheet with no title', () => {
+        const props = { isOpen: true, onClose: () => {}, label: 'Sheet' }
+        render(h(OverlayProvider, null, h(Sheet, props, h(Text, null, 'body'))))
+        expect(closeButtons()).toHaveLength(1)
+        expect(closeButtons()[0].closest('[role="dialog"]')).toBeNull()
+    })
+
+    it('is not the backdrop of a sheet whose content has its own', () => {
+        const props = { isOpen: true, onClose: () => {}, label: 'Sheet', hasOwnClose: true }
+        render(h(OverlayProvider, null, h(Sheet, props, h(Text, null, 'body'))))
+        expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+    })
+})
+
 describe('a sheet that opens from a button in a centered dialog', () => {
     async function openAbove(props: { onRestoreFocus?: () => void } = {}) {
         const pageOf = (isOpen: boolean) =>
@@ -38,10 +61,9 @@ describe('a sheet that opens from a button in a centered dialog', () => {
         document.getElementById('opener')?.focus()
         rerender(pageOf(true))
         await nextFrame()
-        // The other ones are in the title of a surface
-        const backdrop = screen
-            .getAllByRole('button', { name: 'Close' })
-            .find(element => element.closest('[role="dialog"]') === null)
+        // The backdrop of the dialog comes first
+        const backdrops = document.querySelectorAll<HTMLElement>('[data-overlay-backdrop]')
+        const backdrop = [...backdrops].at(-1)
         if (!backdrop) throw new Error('the sheet has no backdrop')
         return { backdrop, close: () => rerender(pageOf(false)) }
     }

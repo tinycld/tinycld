@@ -11,7 +11,7 @@
 // dependency turns into an import cycle the bundler resolves differently from
 // the test runner.
 export { LayerEscape, LayerScope } from './escape'
-export { BACKDROP_PROPS, moveFocusIn, useLayerFocus } from './focus'
+export { BACKDROP_PROPS, backdropName, moveFocusIn, useLayerFocus } from './focus'
 export {
     OverlayHost,
     type OverlayHostName,
