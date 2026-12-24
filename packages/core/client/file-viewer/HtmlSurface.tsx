@@ -9,8 +9,8 @@ import {
 } from '@tinycld/core/client/internal/file-viewer/use-html-surface'
 import { useSilence } from '@tinycld/core/client/internal/file-viewer/use-silence'
 import { useViews } from '@tinycld/core/client/internal/file-viewer/use-views'
-import { useEffectEvent, useLayoutEffect, useRef } from 'react'
-import { View } from 'react-native'
+import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { View, type ViewInstance } from 'react-native'
 
 /**
  * Shows a fragment of HTML that the server made of a file. It is as high as the document, so the parent must scroll. A
@@ -24,10 +24,12 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
         props,
         document.documentElement.lang
     )
-    const { view, isSilent, onSilent, onRetry } = useViews(key)
-    if (isSilent) return <SilentDocument onRetry={onRetry} />
-    return (
-        <View className="w-full">
+    const { view, isSilent, ...views } = useViews(key)
+    const { place, isRetryFocused, onSilent, onRetry } = useKeptFocus(views)
+    const surface = isSilent ? (
+        <SilentDocument isRetryFocused={isRetryFocused} onRetry={onRetry} />
+    ) : (
+        <>
             <SurfaceNotice isVisible={isMissingImages} text={IMAGES_MISSING} />
             <DocumentFrame
                 key={view}
@@ -37,8 +39,38 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
                 onMessage={onMessage}
                 onSilent={onSilent}
             />
+        </>
+    )
+    return (
+        <View ref={place} tabIndex={-1} className="w-full">
+            {surface}
         </View>
     )
+}
+
+/**
+ * The frame and "Try again" take the place of each other, and the one that goes away can have the focus. The focus then
+ * stays in this place. It is not in the frame: a key that the user presses there does not come to the app.
+ */
+function useKeptFocus({
+    onSilent,
+    onRetry,
+}: Pick<ReturnType<typeof useViews>, 'onSilent' | 'onRetry'>) {
+    const place = useRef<ViewInstance>(null)
+    const [isRetryFocused, setIsRetryFocused] = useState(false)
+    const elementOf = () => place.current as unknown as HTMLElement | null
+    return {
+        place,
+        isRetryFocused,
+        onSilent: () => {
+            setIsRetryFocused(elementOf()?.contains(document.activeElement) ?? false)
+            onSilent()
+        },
+        onRetry: () => {
+            elementOf()?.focus({ preventScroll: true })
+            onRetry()
+        },
+    }
 }
 
 interface DocumentFrameProps
