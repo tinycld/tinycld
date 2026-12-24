@@ -360,6 +360,11 @@ export default function WidgetsLayout() {
 | Each other id | An owner or an admin |
 
   Another role gets no link. At the address of the screen it gets a sentence, and the screen does not mount. This check is no access control: the rules of the collection protect the data.
+- **The owner can hide an app** (Settings → Apps). A hidden app is closed for each user, the owner too. The frame does all of this, and a package has no code for it:
+  - The app is not in the rail, the tab bar, the start page, the list of the settings or the help.
+  - At an address of the app, the user reads "This app is turned off." The pages of the package do not mount, also when the owner hides the app while a page is open. The page then loses text that is not saved.
+  - The data stays, and the rules of its collections do not change. Hiding is no access control.
+- **A list of packages in core leaves the closed ones out** with `useOpenPackages(entries, nameOf)` of `client/internal/lib/closed-packages`: for example the entries of a client slot, the sources of a search, or the commands of a palette. `useOpenApps()` is the same for the apps of the rail, in the order of the user. Do not read `hidden_apps` in another place. Until the hidden apps are known, the list has only the entries of core, for 2 seconds at most: `useAreAppsKnown()` is false in that time, so do not show an "empty" text then. A list that must show each installed package (Settings → Apps, About) uses `usePackages`.
 - The provider, the event source and the setup step of the old manifest become entries of a client slot. The lane that owns the part of core declares the slot: see "Client slot".
 - A package with a `nav` entry must have `routes/index.tsx`.
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.

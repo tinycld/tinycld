@@ -219,6 +219,7 @@ These cases wait for the fixture packages, because core has no package with a pa
 - A spec for each of `navigateToPackage`, `packageScreen`, `clickSidebarItem` and `openSettingsItem`.
 - A real settings screen of a package in `PackageSettingsScreen`.
 - The order of the apps on the Appearance screen, which shows only with two or more apps: a drag, and the steps by keyboard only (the order of the rail, the focus after each step, the order after a reload), at both sizes.
+- A hidden app, in two browsers and at both sizes. The owner clears the app in Settings → Apps. For a member with an open page, `nav-<name>` goes with no reload, and the page shows "This app is turned off." The links of its settings and its help go too. The owner shows the app again, and all of it comes back. Also: all apps hidden (the start page opens the settings), the card with the keyboard, and the order of the apps, which leaves a hidden app out and keeps its place.
 - "Back" from `/a/connect` to a private page that is not the landing target. In `public-page-back.spec.ts` the page before is `/a/settings`, which is also the landing target, so that spec looks at each address.
 
 ## CI jobs

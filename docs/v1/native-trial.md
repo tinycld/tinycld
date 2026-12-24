@@ -441,6 +441,18 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 8. Save a new logo and open **About** at once. Go back to **Branding**: the new logo shows.
 9. **Remove**: the initials show in the section, in the drawer and on the sign-in page.
 10. Choose a photo of a wide-color camera that is a PNG (16 bits for a color). Does the logo go to the server? If it has more than 2 MB, the message "This logo is larger than 2 MB." shows before the dialog.
+11. In light, look at the logo in the drawer and in the rail of a tablet while the server does not give the picture. The initials show, with no light edge around their color.
+
+### Hidden apps
+
+Not run on a device. Steps 2 to 6 need two packages with a page, and two devices: the owner on one, a member on the other.
+
+1. As the owner, open Settings → **Apps**. With no package, the text is "No apps are installed." As an admin, there is no link **Apps**.
+2. Touch the card of an app, at its edge also. The check goes at once. VoiceOver and TalkBack read the name of the app, "checkbox" and its state.
+3. The member has a page of that app open. The page changes to "This app is turned off.", and the tab of the app goes. Touch **Go to the start page**: the first open app shows.
+4. On iOS, swipe from the left edge on "This app is turned off." Nothing breaks, and the pages of the app do not show.
+5. Show the app again. The tab comes back for the member, and the page opens.
+6. Close the app and open it again with the server stopped. The apps show after 2 seconds at most.
 
 ## The shell
 

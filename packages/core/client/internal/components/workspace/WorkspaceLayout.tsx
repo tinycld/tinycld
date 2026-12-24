@@ -3,7 +3,9 @@ import { HelpDrawer } from '@tinycld/core/client/internal/components/help/HelpDr
 import { HelpSearchPalette } from '@tinycld/core/client/internal/components/help/HelpSearchPalette'
 import { MobileTabBar } from '@tinycld/core/client/internal/components/workspace/MobileTabBar'
 import { MoreDrawer } from '@tinycld/core/client/internal/components/workspace/MoreDrawer'
+import { PageGate } from '@tinycld/core/client/internal/components/workspace/PackageGate'
 import { PackageRail } from '@tinycld/core/client/internal/components/workspace/PackageRail'
+import { useStartWaitClock } from '@tinycld/core/client/internal/lib/start-wait'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
@@ -26,6 +28,7 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
     const activePackage = useActivePackage()
     const { top, left, right, bottom } = useDeviceInsets()
     usePackageHistory(activePackage)
+    useStartWaitClock()
     // The sidebar of a phone is a layer inside the page. A sheet is beside the page.
     const behindLayer = useBehindLayer(SIDEBAR_PLACE)
 
@@ -46,7 +49,7 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
                     style={contentStyle}
                 >
                     <View testID={pageId} className="min-h-0 flex-1" {...behindLayer}>
-                        {children}
+                        <PageGate>{children}</PageGate>
                     </View>
                     <MobileOverlays isVisible={isMobile} />
                 </View>
