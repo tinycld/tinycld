@@ -4,8 +4,9 @@ import { act, cleanup, fireEvent, render as renderBare } from '@testing-library/
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
+import { triggerName } from '@tinycld/core/client/ui/popover/trigger-name'
 import type { ReactElement } from 'react'
-import { Pressable, Text } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 
@@ -526,6 +527,20 @@ describe('the name of a Menu', () => {
         fireEvent.click(getByText('Status'))
         const names = getAllByRole('menu').map(menu => menu.getAttribute('aria-label'))
         expect(names).toEqual(['Card', 'Status'])
+    })
+})
+
+describe('triggerName', () => {
+    const text = (...children: (string | number)[]) => h(Text, null, ...children)
+
+    it('puts a space between two elements', () => {
+        expect(triggerName(h(View, null, text('Filter'), text('3')))).toBe('Filter 3')
+    })
+
+    it('keeps the parts of one text together', () => {
+        expect(triggerName(h(View, null, text('Page ', 3, ', of Ada', "'s book")))).toBe(
+            "Page 3, of Ada's book"
+        )
     })
 })
 

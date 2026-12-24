@@ -17,11 +17,12 @@ export function triggerName(trigger: ReactNode): string | undefined {
     const ownName = accessibilityLabel ?? ariaLabel
     if (ownName) return ownName
     if (typeof label === 'string' && label) return label
-    return textOf(children).trim() || undefined
+    return textOf(children).replace(/\s+/g, ' ').trim() || undefined
 }
 
+/** A space around each element: "Filter" beside a badge with "3" is "Filter 3". The parts of one text stay as they are. */
 function textOf(node: ReactNode): string {
     if (typeof node === 'string' || typeof node === 'number') return String(node)
     if (Array.isArray(node)) return node.map(textOf).join('')
-    return isValidElement<NamedProps>(node) ? textOf(node.props.children) : ''
+    return isValidElement<NamedProps>(node) ? ` ${textOf(node.props.children)} ` : ''
 }
