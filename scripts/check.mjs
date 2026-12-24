@@ -15,11 +15,13 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
 import { buildApp, MAPS_DIR } from './build-warnings.mjs'
 import { featureNames } from './core-isolation.mjs'
+import { devProblem, fixtureNames, linkFixtures } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { checkLockfile } from './lockfile.mjs'
 import { coreOutcome, sourcesOf } from './one-core.mjs'
@@ -87,7 +89,37 @@ function types() {
 function featureTypes() {
     const features = featureNames().filter(name => only === undefined || name === only)
     if (features.length === 0) return skipped('no feature package to check')
-    const outcomes = features.flatMap(name => {
+    return typesOf(features)
+}
+
+// The fixture packages are features for this step: it links them, so their types are those that a feature gets
+async function fixtureTypes() {
+    if (only !== undefined) return skipped('--package names one feature')
+    const dev = devProblem(APP_DIR)
+    if (dev) return skipped(dev)
+
+    // A signal must not end this process before the links are gone. `spawnSync` hands it over after the command.
+    let signal
+    const stop = received => {
+        signal = received
+    }
+    const signals = ['SIGINT', 'SIGTERM']
+    for (const name of signals) process.on(name, stop)
+    const unlink = await linkFixtures(APP_DIR)
+    try {
+        startProjects(APP_DIR)
+        const written = ferrobase('types')
+        return written.status === 'failed' ? written : typesOf(fixtureNames(APP_DIR))
+    } finally {
+        await unlink()
+        await setImmediate()
+        for (const name of signals) process.off(name, stop)
+        if (signal) process.kill(process.pid, signal)
+    }
+}
+
+function typesOf(names) {
+    const outcomes = names.flatMap(name => {
         const config = `packages/${name}/tsconfig.json`
         if (!existsSync(join(APP_DIR, config))) {
             const output = `${config} is not there. See "Types of a feature" in CONVERSION.md.`
@@ -208,6 +240,8 @@ if (problem) {
 }
 
 const steps = [
+    // Before `ferrobase types`, which then writes the files of the app again for the packages that stay
+    ['tsc of the fixture packages', fixtureTypes],
     ['ferrobase types', types],
     ['ferrobase package check', () => ferrobase('package', 'check')],
     ['ferrobase ota patch --check', () => ferrobase('ota', 'patch', '--check')],

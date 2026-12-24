@@ -218,8 +218,8 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) and `notestub` (one page), for what needs two packages. Neither depends on the other. A new fixture is a directory in `tests/fixtures/packages/`, whose name ends with `stub`: `pnpm-workspace.yaml` leaves these out of the workspace, because pnpm would refuse `pnpm run` while the link is there. So pnpm installs no dependency of a fixture. It has the files of a feature: `package.json`, `manifest.ts` and the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`. Core code never names a fixture: `scripts/fixture-links.test.mjs` checks it.
 
 - **Two places read the `tsconfig.json` of a fixture.** `tsc` reads it from the link, where `../../tsconfig.json` is the file of the app. The build of Ferrobase reads it from the real directory, where the same text is `tests/fixtures/tsconfig.json`, which extends the file of the app.
-- **`pnpm run check` sees a fixture only as a file of `tests/`:** the `tsc` of the app and Biome read it. A fixture with a `server/` or a `schema.ts` needs a step of its own there, as a feature has: the lane that adds it adds the step.
-- To check one fixture as a feature, while it is linked (in an e2e run it is): `pnpm exec tsc --noEmit -p packages/shortcutstub`.
+- **`pnpm run check` compiles each fixture as a feature** (step "tsc of the fixture packages"): it links the fixtures, runs `ferrobase types` and `tsc` for each one and for its `server/`, and removes the links. `notestub/lib/core-types.tsx` proves there that the types of core reach a feature: an `@ts-expect-error` line with no error stops the step. A fixture with a `schema.ts` or migrations may need more: the lane that adds it extends the step.
+- To check one fixture by hand, while it is linked (in an e2e run it is): `pnpm exec tsc --noEmit -p packages/shortcutstub`.
 
 These cases had to wait for the fixture packages, and no spec has them yet:
 

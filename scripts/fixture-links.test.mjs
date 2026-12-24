@@ -124,6 +124,19 @@ test('the name of each fixture package ends with `stub`', () => {
     assert.deepEqual(others, [])
 })
 
+// The type check of the fixtures proves the recipe that a feature copies
+test('each fixture package has the tsconfig.json of "Types of a feature"', () => {
+    const guide = readFileSync(join(APP_DIR, 'CONVERSION.md'), 'utf8')
+    const recipes = [...guide.matchAll(/```json\n([\s\S]*?)```/g)]
+        .map(([, code]) => code)
+        .filter(code => code.includes('tsconfig.ferrobase.json'))
+    assert.equal(recipes.length, 1)
+    for (const name of fixtureNames(APP_DIR)) {
+        const file = join(APP_DIR, 'tests/fixtures/packages', name, 'tsconfig.json')
+        assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), JSON.parse(recipes[0]), name)
+    }
+})
+
 // `core-isolation.mjs` sees only what is in packages/, and no check runs while the fixtures are linked
 test('only the specs name a fixture package', () => {
     const packages = fixtureNames(APP_DIR).map(name => ({ name, collections: [] }))
