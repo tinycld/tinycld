@@ -24,6 +24,7 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
         props,
         document.documentElement.lang
     )
+    const name = props.ariaLabel ?? 'Document'
     const { view, isSilent, ...views } = useViews(key)
     const { place, isRetryFocused, onSilent, onRetry } = useKeptFocus(views)
     const surface = isSilent ? (
@@ -33,7 +34,7 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
             <SurfaceNotice isVisible={isMissingImages} text={IMAGES_MISSING} />
             <DocumentFrame
                 key={view}
-                name={props.ariaLabel ?? 'Document'}
+                name={name}
                 page={page}
                 height={height}
                 onMessage={onMessage}
@@ -42,7 +43,13 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
         </>
     )
     return (
-        <View ref={place} tabIndex={-1} className="w-full">
+        <View
+            ref={place}
+            role="group"
+            aria-label={name}
+            tabIndex={-1}
+            className="w-full web:outline-none"
+        >
             {surface}
         </View>
     )
