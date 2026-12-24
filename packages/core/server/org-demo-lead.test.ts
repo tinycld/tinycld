@@ -32,11 +32,8 @@ afterAll(async () => {
     app?.remove()
 })
 
-// The limit is for the whole server: each test starts at the start of an hour
-beforeEach(async () => {
-    const now = await server.clock.advance(0)
-    await server.clock.advance(HOUR - (now % HOUR))
-})
+// The limit is for the whole server, and its hour starts with the first lead: each test starts after a full hour
+beforeEach(() => server.clock.advance(HOUR))
 
 const post = (body: string, headers: Record<string, string> = {}) =>
     server.fetch(PATH, { method: 'POST', body, headers })
@@ -60,6 +57,14 @@ test('a visitor with no session leaves a lead', async () => {
     expect(others).toEqual([])
     expect(stored).toMatchObject({ ...lead, user_agent: 'Test browser', ip: null })
     expect(Math.abs(now - Number(stored?.created))).toBeLessThan(60_000)
+})
+
+// A header has bytes and no encoding. `fetch` sends é in one byte, which is not UTF-8
+test('a browser whose name is not UTF-8 leaves a lead', async () => {
+    const email = 'latin@example.test'
+    const answer = await post(JSON.stringify({ email }), { 'user-agent': 'Caf\u00e9' })
+    expect(answer.status).toBe(204)
+    expect(await leadsOf(email)).toMatchObject([{ user_agent: 'Caf\u00e9' }])
 })
 
 test('an email has no spaces around it, and a reason is not necessary', async () => {

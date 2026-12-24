@@ -1,7 +1,7 @@
 import type * as ferrobase from 'ferrobase:server'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { newId } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import {
@@ -45,7 +45,7 @@ function define(run: RunSearch) {
     if (!call) throw new Error('no function was defined')
     const [name, handler, options] = call
     const user = { id: 'user-1', role: 'member' }
-    const db = {} as ferrobase.Db
+    const db = {} as ferrobase.RpcContext['db']
     const context = { user, db, admin: { db: {} as ferrobase.Db }, call: { id: 'call-1' } }
     return { name, options, error, user, db, search: (args: unknown) => handler(args, context) }
 }
@@ -217,7 +217,7 @@ describe('a failure', () => {
     })
 })
 
-// The rules of a collection work only in a server. The two packages have the search of a feature until G59.
+// The rules of a collection work only in a server. The two packages filter in code until G59.
 
 const manifestOf = (name: string) => `
 import { defineManifest } from '@ferrobase/client/manifest'
@@ -254,7 +254,7 @@ export default defineSchema({
 
 const serverOf = (name: string) => `
 import { log, reject, rpc } from 'ferrobase:server'
-import { defineSearch } from '../../../lib/search/define-search'
+import { defineSearch } from '@tinycld/core/server/search/define-search'
 
 defineSearch({ rpc, log, reject }, '${name}', async ({ include, exclude, limit }, ctx) => {
     if ('admin' in ctx) throw new Error('full authority')
@@ -280,27 +280,6 @@ defineSearch({ rpc, log, reject }, '${name}', async ({ include, exclude, limit }
 /** A busy machine can pass the normal limits of the server code. No test here is about them. */
 const NO_LIMIT_MS = 60 * 60 * 1000
 
-/** A feature cannot import a file of core before G25. See `addModules` in `storage-source.test.ts`. */
-function addModules(app: ScratchApp): void {
-    const target = join(app.dir, 'lib/search')
-    mkdirSync(target, { recursive: true })
-    const modules = [
-        'server/search/define-search',
-        'server/internal/automation/error-kind',
-        'shared/internal/lib/search/clean-term',
-        'shared/lib/search/request-limits',
-        'shared/lib/search/search-text',
-        'shared/lib/search/types',
-    ]
-    for (const path of modules) {
-        const text = readFileSync(resolve(import.meta.dirname, '../..', `${path}.ts`), 'utf8')
-        writeFileSync(
-            join(target, `${path.split('/').at(-1)}.ts`),
-            text.replaceAll(/'@tinycld\/core\/[\w/-]*\/([\w-]+)'/g, "'./$1'")
-        )
-    }
-}
-
 function addPackage(app: ScratchApp, name: string): void {
     const directory = join(app.dir, 'packages', name)
     mkdirSync(join(directory, 'server'), { recursive: true })
@@ -323,7 +302,6 @@ describe('in a server', () => {
     beforeAll(async () => {
         directory = mkdtempSync(join(tmpdir(), 'tinycld-search-'))
         app = makeScratchApp({})
-        addModules(app)
         addPage(app)
         addPackage(app, 'searchalpha')
         addPackage(app, 'searchbeta')

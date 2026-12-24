@@ -13,12 +13,15 @@ import { z } from 'zod'
 const MAX_LIMIT = 100
 const DEFAULT_LIMIT = 20
 
+/** What a search uses of the context of a call. */
+type CallerContext = Pick<RpcContext, 'user' | 'db'>
+
 /** The package's own objects of `ferrobase:server`. */
 export interface SearchServer {
     rpc: {
         define(
             name: `${string}.search`,
-            run: (args: unknown, ctx: RpcContext) => Promise<SearchAnswer>,
+            run: (args: unknown, ctx: CallerContext) => Promise<SearchAnswer>,
             options: { readonly scope: 'read' }
         ): unknown
     }
@@ -70,7 +73,7 @@ export function defineSearch(
         return reject('search_failed', 'The search failed. Try again.')
     }
 
-    async function rowsOf(request: SearchRequest, { user, db }: RpcContext) {
+    async function rowsOf(request: SearchRequest, { user, db }: CallerContext) {
         try {
             // Not the full context: it has `admin`, and a search with it would show rows that the caller cannot read
             const rows = await run(request, { user, db })

@@ -1,10 +1,36 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { writtenAgain } from './type-files.mjs'
+import { startProjects, writtenAgain } from './type-files.mjs'
+
+test('a new clone of a feature gets the empty file that its project extends', t => {
+    const app = mkdtempSync(join(tmpdir(), 'tinycld-type-files-'))
+    t.after(() => rmSync(app, { recursive: true, force: true }))
+    const project = '{ "extends": ["../../tsconfig.json", "./tsconfig.ferrobase.json"] }'
+    const files = {
+        'core/manifest.ts': '',
+        'fresh/tsconfig.json': project,
+        'plain/tsconfig.json': '{ "extends": "../../tsconfig.json" }',
+        'ready/tsconfig.json': project,
+        'ready/tsconfig.ferrobase.json': '{ "files": [] }',
+    }
+    for (const [file, text] of Object.entries(files)) {
+        mkdirSync(join(app, 'packages', file, '..'), { recursive: true })
+        writeFileSync(join(app, 'packages', file), text)
+    }
+    startProjects(app)
+    const made = globSync('packages/*/tsconfig.ferrobase.json', { cwd: app }).sort()
+    assert.deepEqual(
+        made.map(file => [file, readFileSync(join(app, file), 'utf8')]),
+        [
+            ['packages/fresh/tsconfig.ferrobase.json', '{}\n'],
+            ['packages/ready/tsconfig.ferrobase.json', '{ "files": [] }'],
+        ]
+    )
+})
 
 // `ferrobase types` prints the path of each file that it wrote
 test('a file that git keeps must be current, and one that git ignores must not', t => {

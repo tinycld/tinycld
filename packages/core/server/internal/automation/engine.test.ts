@@ -22,7 +22,7 @@ import {
 } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-// A package cannot import core before G25 closes. So the server code of core in the copy of the app registers fictional
+// A package cannot import the engine, which is internal. So the server code of core in the copy of the app registers fictional
 // packages. `gadgets` has the objects of core. `widgets` is a real package, and
 // gives its own objects through a global, because the packages of an app share the globals.
 const PROBE = `

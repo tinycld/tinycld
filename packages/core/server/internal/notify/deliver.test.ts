@@ -17,8 +17,7 @@ import {
 } from '@tinycld/core/server/internal/test-server'
 import { afterAll, aroundEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
-// The delivery in a real server, for a package that has its own jobs. A package cannot import core before G25 closes, so
-// `widgets` gets the functions of core through a global: the packages of an app share the globals.
+// The delivery in a real server, for a package that has its own jobs.
 //
 // Each test asks only about its own notifications, by their title or their id. No test depends on the speed of the machine:
 // the limits of time are off, and a test about a limit says itself when the limit ends.
@@ -52,8 +51,6 @@ const NO_LIMITS = {
 
 const PROBE = `
 import { routes } from 'ferrobase:server'
-import { bindNotifications, isMuted } from '@tinycld/core/server/notify'
-import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
 import { notifyAdministrators } from '@tinycld/core/server/internal/notify'
 
 // The limit that core has for a push is a timer of some seconds. Here it ends only when a test says so
@@ -66,11 +63,10 @@ globalThis.setTimeout = (run, ms, ...args) => {
 }
 // Ferrobase ends a job after this time by default, so a limit of core that is not shorter never comes
 const JOB_LIMIT_MS = 10_000
-const endLimits = () => {
+// The packages of an app share the globals
+globalThis.endLimits = () => {
     for (const { run, ms } of limits.splice(0)) if (ms < JOB_LIMIT_MS) run()
 }
-
-globalThis.coreNotify = { bindNotifications, isMuted, provideNotificationKinds, endLimits }
 
 routes.post('/administrators', async request => {
     const { title } = await request.json()
@@ -91,7 +87,10 @@ export default defineSchema({
 
 const SERVER = `
 import { can, db, hooks, jobs, kv, log, newId, push, routes } from 'ferrobase:server'
-const { bindNotifications, isMuted, provideNotificationKinds, endLimits } = globalThis.coreNotify
+import { bindNotifications, isMuted } from '@tinycld/core/server/notify'
+import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
+
+const { endLimits } = globalThis
 
 provideNotificationKinds('widgets', [
     {

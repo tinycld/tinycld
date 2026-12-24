@@ -25,7 +25,7 @@ import { pinProblem } from './get-ferrobase.mjs'
 import { checkLockfile } from './lockfile.mjs'
 import { coreOutcome, sourcesOf } from './one-core.mjs'
 import { strayTests } from './stray-tests.mjs'
-import { writtenAgain } from './type-files.mjs'
+import { startProjects, writtenAgain } from './type-files.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FERROBASE_DIR = resolve(APP_DIR, '../ferrobase')
@@ -71,6 +71,7 @@ const bin = (name, commandArgs, options) =>
 const ferrobase = (...commandArgs) => run(FERROBASE, [...commandArgs, '--app', '.'])
 
 function types() {
+    startProjects(APP_DIR)
     const result = spawnSync(FERROBASE, ['types', '--app', '.'], {
         cwd: APP_DIR,
         encoding: 'utf8',
@@ -81,6 +82,25 @@ function types() {
     if (files.length === 0) return outcome
     const rule = 'These files were not current. They are written again: commit them.'
     return { status: 'failed', output: [rule, ...files].join('\n') }
+}
+
+// Each feature has its own TypeScript project: `ferrobase types` writes there which files its peers export
+function featureTypes() {
+    const features = featureNames().filter(name => only === undefined || name === only)
+    if (features.length === 0) return skipped('no feature package to check')
+    const outcomes = features.flatMap(name => {
+        const config = `packages/${name}/tsconfig.json`
+        if (!existsSync(join(APP_DIR, config))) {
+            const output = `${config} is not there. See "Types of a feature" in CONVERSION.md.`
+            return [{ status: 'failed', output }]
+        }
+        return [config, `packages/${name}/server/tsconfig.json`]
+            .filter(project => existsSync(join(APP_DIR, project)))
+            .map(project => bin('tsc', ['--noEmit', '-p', project]))
+    })
+    const output = outcomes.flatMap(outcome => outcome.output ?? []).join('\n')
+    const isFailed = outcomes.some(({ status }) => status === 'failed')
+    return { status: isFailed ? 'failed' : 'ok', output }
 }
 
 function listSpecs() {
@@ -201,6 +221,7 @@ const steps = [
     ['page of the native editor', () => buildEditorPage(CORE_PAGE).then(() => ({ status: 'ok' }))],
     ['files of the PDF viewer', pdfAssets],
     ['tsc --noEmit', () => bin('tsc', ['--noEmit'])],
+    ['tsc of the features', featureTypes],
     ['biome check', biome],
     ['node --test', () => run(process.execPath, ['--test', 'scripts/**/*.test.mjs'])],
     ['vitest run', () => bin('vitest', ['run', ...scope], { env: { FERROBASE_BIN: FERROBASE } })],

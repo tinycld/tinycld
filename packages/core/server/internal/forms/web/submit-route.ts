@@ -208,7 +208,7 @@ async function submit(request: Request, ctx: RouteContext<true>, live: LivePubli
     if (stamp === 'too_fast') return tooFast()
     if (stamp === 'invalid') return invalidStamp()
     if (await isStored(ctx.admin.db, publication.id, body.clientId)) return accepted()
-    // Only for this form: a route has no address of its client at the pin (G19, Task 16)
+    // Only for this form: the limit for each address comes with Task 16
     if (!(await allowRequest({ db: ctx.admin.db, kv }, SUBMITS, publication.id))) {
         return tooManyRequests(HOUR_MS)
     }
