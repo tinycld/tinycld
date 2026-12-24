@@ -212,8 +212,9 @@ test('the setup goes on without a step that gives no answer in 10 seconds', asyn
     const readAskedAt = () => page.evaluate(() => localStorage.getItem('stepstub.asked'))
     await expect.poll(readAskedAt).not.toBeNull()
     const askedAt = Number(await readAskedAt())
-    // From here on the clock moves only by `fastForward`, so the time that the test itself takes does not count
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000)
+    // From here on the clock moves only by `fastForward`, so the time that the test itself takes does not count. The
+    // clock runs until the pause, and a pause in the past is an error, so there are some seconds for a slow machine.
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5_000)
     const now = await page.evaluate(() => performance.now())
     await page.clock.fastForward(Math.max(0, Math.floor(askedAt + 9_900 - now)))
     await expect(async () => {
