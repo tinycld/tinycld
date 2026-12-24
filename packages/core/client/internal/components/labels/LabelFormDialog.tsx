@@ -3,7 +3,6 @@ import {
     labelSchema,
 } from '@tinycld/core/client/internal/components/labels/label-schema'
 import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
-import { hasCode } from '@tinycld/core/client/internal/lib/refusals'
 import { useLabelMutations } from '@tinycld/core/client/lib/labels/use-label-mutations'
 import type { Label } from '@tinycld/core/client/lib/labels/use-labels'
 import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
@@ -23,7 +22,6 @@ import {
     useForm,
     zodResolver,
 } from '@tinycld/core/client/ui/form'
-import { useState } from 'react'
 import { Text, View } from 'react-native'
 
 interface LabelFormDialogProps {
@@ -83,9 +81,7 @@ function useLabelForm({ onClose, label }: Pick<LabelFormDialogProps, 'onClose' |
             isShared: false,
         },
     })
-    const { id } = useNewRecordId()
-    // The server can have the label after a save with no answer, and there it stays shared or personal
-    const [isMaybeSaved, setIsMaybeSaved] = useState(false)
+    const record = useNewRecordId()
     const { createLabel, updateLabel } = useLabelMutations({
         setError,
         getValues,
@@ -96,20 +92,14 @@ function useLabelForm({ onClose, label }: Pick<LabelFormDialogProps, 'onClose' |
     const canSave = useWritesAvailable().available && !isSaving
     const save = handleSubmit(({ isShared, ...values }) => {
         if (!canSave) return
-        if (label) {
-            updateLabel.mutate({ id: label.id, ...values }, { onSuccess: onClose })
-            return
-        }
-        const onError = (error: unknown) => {
-            if (hasCode('unknown_outcome')(error)) setIsMaybeSaved(true)
-        }
-        createLabel.mutate({ id, ...values, isShared }, { onSuccess: onClose, onError })
+        if (label) updateLabel.mutate({ id: label.id, ...values }, { onSuccess: onClose })
+        else createLabel.mutate({ record, ...values, isShared }, { onSuccess: onClose })
     })
     return {
         control,
         refusal: formState.errors.root?.message,
         isSaving,
-        isMaybeSaved,
+        isMaybeSaved: record.isMaybeSaved,
         save: () => void save(),
     }
 }
@@ -137,6 +127,7 @@ function ColorField({ control }: { control: Control<LabelValues> }) {
 interface SharedToggleProps {
     control: Control<LabelValues>
     isVisible: boolean
+    /** The server can have the label, and there it stays shared or personal. */
     isFixed: boolean
 }
 

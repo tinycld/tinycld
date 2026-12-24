@@ -22,21 +22,19 @@ import { useState } from 'react'
 
 /** What the form of the builder starts from. It stays the same until the builder closes. */
 export interface DraftStart {
-    /** Of the rule. A new rule has its id from here on, so each save of the draft is one of the same rule. */
-    id: string
     /** The rule as the builder opened it. Without it, the rule is new. */
     stored: RuleDraft | undefined
     initial: RuleDraft
     formControl: DraftControl
 }
 
-function startOf(id: string, initial: RuleDraft, stored?: RuleDraft): DraftStart {
-    return { id, stored, initial, formControl: makeDraftControl(initial) }
+function startOf(initial: RuleDraft, stored?: RuleDraft): DraftStart {
+    return { stored, initial, formControl: makeDraftControl(initial) }
 }
 
 function startOfRule(rule: Rule): DraftStart {
     const stored = draftOfRule(rule)
-    return startOf(rule.id, stored, stored)
+    return startOf(stored, stored)
 }
 
 const NOTICE_MS = 5000
@@ -54,17 +52,18 @@ function noteOtherList({ name, scope }: RuleDraft): void {
 
 /** One open of the builder: the rule that it loads, the draft, the save, and the question before a draft goes away. */
 export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleBuilderProps) {
-    const { id: idOfNew } = useNewRecordId()
-    // The drafts of the saves that got no answer: the server can have the last one that reached it
+    const newRule = useNewRecordId()
+    // The drafts of the saves that got no answer: the server can have the last one that reached it. Also of a rule that
+    // exists, which `newRule` does not know
     const [unanswered, setUnanswered] = useState<RuleDraft[]>([])
     const isMaybeSaved = unanswered.length > 0
-    const idOnServer = isMaybeSaved ? (ruleId ?? idOfNew) : ruleId
+    const idOnServer = isMaybeSaved ? (ruleId ?? newRule.id) : ruleId
     // A closed builder needs no live query
     const { rule: current, isLoading, ...stored } = useRule(isOpen ? idOnServer : undefined)
     const { catalog, ...known } = useAutomationCatalog()
     // From the open: another device can change or delete the rule, and the typed text must not go away with it
     const [start, setStart] = useState(() =>
-        ruleId === undefined ? startOf(idOfNew, emptyDraft(scope, preset)) : undefined
+        ruleId === undefined ? startOf(emptyDraft(scope, preset)) : undefined
     )
     if (start === undefined && current !== undefined) setStart(startOfRule(current))
 
@@ -103,8 +102,7 @@ export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleB
                 onClose()
                 if (ruleId === undefined && draft.scope !== scope) noteOtherList(draft)
             }
-            const isNew = start.stored === undefined
-            save.mutate({ id: start.id, isNew, isGone, draft }, { onSuccess })
+            save.mutate({ target: ruleId ?? newRule, isGone, draft }, { onSuccess })
         },
         requestClose: () => {
             if (isSaving) return

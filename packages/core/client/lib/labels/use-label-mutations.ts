@@ -16,7 +16,7 @@ import {
     handleMutationErrorsWithForm,
 } from '@tinycld/core/client/lib/errors'
 import { useMutation, useStagedMutation } from '@tinycld/core/client/lib/mutations'
-import { saveNewRecord } from '@tinycld/core/client/lib/new-record'
+import { type NewRecord, saveNewRecord } from '@tinycld/core/client/lib/new-record'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import schema from '@tinycld/core/schema'
@@ -122,21 +122,21 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
 
     const createLabel = useMutation({
         /**
-         * `id` is that of `useNewRecordId`: the same one for each try of a form. `isShared` makes a label for each member.
-         * Only an owner or an admin may do it, and it is fixed after that.
+         * `record` comes from `useNewRecordId`. `isShared` makes a label for each member. Only an owner or an admin may do
+         * it, and it is fixed after that.
          */
         mutationFn: ({
-            id,
+            record,
             name,
             color,
             isShared = false,
-        }: LabelInput & { id: string; isShared?: boolean }) => {
+        }: LabelInput & { record: NewRecord; isShared?: boolean }) => {
             const kind = isShared
                 ? ({ scope: 'shared', user: null } as const)
                 : ({ scope: 'personal', user: userId } as const)
-            return saveNewRecord(labels, id, {
-                insert: () => labels.insert({ id, name, color, ...kind }),
-                change: () => changeLabel({ id, name, color }),
+            return saveNewRecord(labels, record, {
+                insert: id => labels.insert({ id, name, color, ...kind }),
+                change: id => changeLabel({ id, name, color }),
             })
         },
         onError: showError('create'),

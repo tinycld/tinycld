@@ -2,7 +2,7 @@
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
 import { FerrobaseError, newId } from '@ferrobase/client'
-import { act, cleanup } from '@testing-library/react'
+import { act, cleanup, renderHook } from '@testing-library/react'
 import { emptyDraft, type RuleDraft } from '@tinycld/core/client/internal/lib/automation/draft'
 import { useLastRuns } from '@tinycld/core/client/internal/lib/automation/use-last-runs'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
@@ -10,6 +10,7 @@ import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/l
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
 import { UNKNOWN_OUTCOME_MESSAGE } from '@tinycld/core/client/lib/errors'
+import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { rows } from '@tinycld/core/server/internal/schema-client'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
@@ -64,12 +65,17 @@ const savedNames = async () => (await savedRules()).map(({ name }) => name)
 
 const render = () => renderLiveHook(() => ({ ...useRuleMutations(), runs: useLastRuns() }), { db })
 
-const asNew = (draft: RuleDraft) => ({ id: newId(), isNew: true, draft })
+/** The record of a builder that opened for a new rule. */
+const newRecord = () => renderHook(() => useNewRecordId()).result
+
+const asNew = (draft: RuleDraft) => ({ target: newRecord().current, draft })
 
 async function renderWith(...names: string[]) {
     const view = render()
     for (const name of names) {
-        await act(() => view.result.current.save.mutateAsync(asNew(draftWith(name))))
+        // Not inside `act`, which holds the first render of the record until its end
+        const sent = asNew(draftWith(name))
+        await act(() => view.result.current.save.mutateAsync(sent))
     }
     return view
 }
@@ -104,7 +110,8 @@ const NO_ANSWER = new FerrobaseError('unknown_outcome', 'the write may or may no
 describe('save', () => {
     test('a new rule is on, belongs to the user and comes last of its scope', async () => {
         const { result } = await renderWith('One', 'Two')
-        await act(() => result.current.save.mutateAsync(asNew(draftWith('Org', { scope: 'org' }))))
+        const sent = asNew(draftWith('Org', { scope: 'org' }))
+        await act(() => result.current.save.mutateAsync(sent))
         expect(await savedRules()).toMatchObject([
             { name: 'One', position: 0, enabled: true, owner: db.userId },
             { name: 'Two', position: 1 },
@@ -118,7 +125,9 @@ describe('save', () => {
         const [one] = await savedRules()
         const id = String(one?.id)
         await act(() => result.current.setEnabled.mutateAsync({ id, enabled: false }))
-        await act(() => result.current.save.mutateAsync({ id, draft: draftWith('Changed') }))
+        await act(() =>
+            result.current.save.mutateAsync({ target: id, draft: draftWith('Changed') })
+        )
         const [changed] = await savedRules()
         expect(changed).toMatchObject({ id, name: 'Changed', enabled: false, position: 0 })
     })
@@ -146,7 +155,7 @@ describe('a second save of a new rule after a lost answer', () => {
             ],
         })
 
-    // The slow connection: the server refuses the id of the second save before the page has the row of the first one
+    // The slow connection: the second save starts before the page has the row of the first one
     test.each([
         { isSlow: false, isStored: true },
         { isSlow: true, isStored: true },
@@ -154,9 +163,10 @@ describe('a second save of a new rule after a lost answer', () => {
     ])('gives one rule with the newest text: %o', async ({ isSlow, isStored }) => {
         const release = isSlow ? holdChanges() : () => {}
         const { result, until } = render()
-        const id = newId()
+        const record = newRecord()
+        const { id } = record.current
         const save = (draft: RuleDraft) =>
-            result.current.save.mutateAsync({ id, isNew: true, draft })
+            result.current.save.mutateAsync({ target: record.current, draft })
         const { write } = db.connection
         const writes = vi.spyOn(db.connection, 'write')
         writes.mockImplementationOnce(async (...args) => {
@@ -169,9 +179,8 @@ describe('a second save of a new rule after a lost answer', () => {
 
         const second = save(hook('Newest', 'two'))
         if (isSlow) {
-            // The insert, which the server refuses. The change can come after it at once: it loads the rule itself
-            await vi.waitFor(() => expect(writes.mock.calls.length).toBeGreaterThanOrEqual(2))
-            await expect(writes.mock.results[1]?.value).rejects.toMatchObject({ code: 'conflict' })
+            // The save loads the rule itself, so its change goes out before the first row comes
+            await vi.waitFor(() => expect(writes).toHaveBeenCalledTimes(2))
             release()
         }
         await act(() => second)
@@ -186,10 +195,10 @@ describe('a second save of a new rule after a lost answer', () => {
 
 test('a save of a rule that is not on this device tells a gone one from one that did not load', async () => {
     const { result } = render()
-    const id = newId()
+    const target = newId()
     const draft = draftWith('Lost')
     const save = (isGone: boolean) =>
-        act(() => result.current.save.mutateAsync({ id, isGone, draft }).catch(() => {}))
+        act(() => result.current.save.mutateAsync({ target, isGone, draft }).catch(() => {}))
     await save(true)
     expect(notices.at(-1)).toMatchObject({ body: 'This rule does not exist any more.' })
     await save(false)

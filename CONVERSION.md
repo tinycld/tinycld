@@ -85,13 +85,14 @@ const photos = collection({
         title: text({ required: true }),
         image: file({ required: true, types: ['image/*'], maxBytes: 5_000_000 }),
     },
-    rules: { read: notGuest, create: notGuest },
+    // The create form needs `update` too: see "Mutation"
+    rules: { read: notGuest, create: notGuest, update: notGuest },
 })
 
 export default defineSchema({ orders, order_lines, photos })
 ```
 
-- An order line and a photo have no `update` and no `delete` rule, so no client changes or deletes one. Add the rules that your screen needs. The delete of an order also deletes its lines.
+- An order line has no `update` and no `delete` rule, and a photo has no `delete` rule. No client can do what has no rule. Add the rules that your screen needs. The delete of an order also deletes its lines.
 - `due` is a day with no time, so it is a `text` field. `sent_at` is a moment, so it is a `date` field.
 - Then generate the migration and the types: see "Schema and rules" in `CLAUDE.md`.
 
@@ -652,16 +653,16 @@ export function useCreateOrder(close: () => void) {
         resolver: zodResolver(orderSchema),
         defaultValues: { title: '', due: '' },
     })
-    const { id } = useNewRecordId()
+    const record = useNewRecordId()
     const create = useMutation({
         mutationFn: ({ title, due }: OrderValues) =>
-            saveNewRecord(orders, id, {
-                insert: () =>
+            saveNewRecord(orders, record, {
+                insert: id =>
                     atomic(() => {
                         orders.insert({ id, title, due, status: 'open', author: user.id })
                         lines.insert({ id: newId(), order_id: id })
                     }),
-                change: () =>
+                change: id =>
                     orders.update(id, draft => {
                         draft.title = title
                         draft.due = due
@@ -680,11 +681,12 @@ export function useCreateOrder(close: () => void) {
 
 - "File field" has a full form with its inputs.
 - Import `useForm` from `@tinycld/core/client/ui/form`, and give `handleMutationErrorsWithForm` its own `setError`, not a wrapper of it. Then a refusal that comes after the form left the screen shows as a message. Put this handler in the options of `useMutation`: an `onError` of `mutate(values, { onError })` does not run after the form is gone.
-- **A create form makes the id of its record ONE time, when the form opens, and uses it again at each try.** The answer of a save can get lost (`unknown_outcome`): the server can have the record, and the form stays open. With a new id for each try, the second save makes a second record. With the same id, the server refuses the second insert with `conflict`, or takes it when it does not have the record.
-    - `useNewRecordId()` keeps the id, and `saveNewRecord(collection, id, { insert, change })` does the save. When the server has the record already, it runs `change`, so the newest text wins. Both are in `@tinycld/core/client/lib/new-record`. `packages/core/client/internal/components/labels/LabelFormDialog.tsx` with `createLabel` of `client/lib/labels/use-label-mutations.ts` is a full example.
-    - `change` writes each field that the form can change. After `unknown_outcome`, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
-    - The id is for one record. Give the form a new `key` at each open. A form that stays open for the next record calls `renew()` of `useNewRecordId()` in `onSuccess`: without it, the next save changes the record before it.
-    - Put the rows that belong together in one `atomic` in `insert`. With one `yield` for each row, a lost answer can leave the first row with no second one, and `conflict` does not say so.
+- **A create form uses one id for its record at each try.** The answer of a save can get lost (`unknown_outcome`): the server can have the record, and the form stays open. With a new id for each try, the second save makes a second record.
+    - `useNewRecordId()` gives the record of the form, and `saveNewRecord(collection, record, { insert, change })` does the save. After a lost answer, the next save first looks if the server has the record. If the record is there, it runs `change`, so the newest text wins. If not, it runs `insert`. With no lost answer before it, a save shows a clash of a unique index at once. Both are in `@tinycld/core/client/lib/new-record`. `packages/core/client/internal/components/labels/LabelFormDialog.tsx` with `createLabel` of `client/lib/labels/use-label-mutations.ts` is a full example.
+    - **The collection needs an `update` rule for the person who creates.** Without it, the server refuses each save after a lost answer that stored the record.
+    - `change` writes each field that the form can change. It replaces a change that another person made after the lost save. When `record.isMaybeSaved` is true, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
+    - After a save that succeeds, the record gets a new id. So a form that stays open makes a second record with the next save. Give a form that the user can cancel a new `key` at each open: after a lost answer and a cancel, the next draft would else change the first record.
+    - Put the rows that belong together in one `atomic` in `insert`. With one `yield` for each row, a lost answer can leave the first row with no second one, and the next save then only changes the first row.
     - The form shows its own text for `unknown_outcome` through `handleMutationErrorsWithForm`. Do not write one.
 
 | Old | New |
@@ -2665,15 +2667,15 @@ function usePhotoForm(onSaved: () => void) {
         return id
     }
 
-    const { id, renew } = useNewRecordId()
+    const record = useNewRecordId()
     const save = useMutation({
         mutationFn: async ({ title, image }: PhotoValues) => {
             setSent(0)
             running.current = new AbortController()
             const fileId = await idOf(image, running.current.signal)
-            await saveNewRecord(photos, id, {
-                insert: () => photos.insert({ id, title, image: fileId }),
-                change: () =>
+            await saveNewRecord(photos, record, {
+                insert: id => photos.insert({ id, title, image: fileId }),
+                change: id =>
                     photos.update(id, draft => {
                         draft.title = title
                         draft.image = fileId
@@ -2681,8 +2683,7 @@ function usePhotoForm(onSaved: () => void) {
             })
         },
         onSuccess: () => {
-            // A second record needs an id and an upload of its own
-            renew()
+            // A second record needs an upload of its own
             uploadedId.current = null
             onSaved()
         },

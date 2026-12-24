@@ -5,15 +5,14 @@ import { SAVE_REFUSALS } from '@tinycld/core/client/internal/lib/automation/rule
 import { useAutomationCalls } from '@tinycld/core/client/internal/lib/automation/use-automation-calls'
 import { isGone, saved, showRefusal } from '@tinycld/core/client/internal/lib/refusals'
 import { atomic, useMutation } from '@tinycld/core/client/lib/mutations'
-import { saveNewRecord } from '@tinycld/core/client/lib/new-record'
+import { type NewRecord, saveNewRecord } from '@tinycld/core/client/lib/new-record'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import schema from '@tinycld/core/schema'
 
 interface SavedDraft {
-    /** Of a new rule: that of `useNewRecordId`, the same one for each save of the draft. */
-    id: string
-    isNew?: boolean
+    /** The id of a rule that exists, or the record of `useNewRecordId` for a new one. */
+    target: string | NewRecord
     /** The live query of the rule answered, and the rule is not there. Without it, the rule can be one that did not load. */
     isGone?: boolean
     draft: RuleDraft
@@ -69,19 +68,20 @@ export function useRuleMutations({ onSaveError }: RuleMutationsOptions = {}) {
     const save = useMutation({
         mutationKey: ['automation', 'save'],
         mutationFn: async (sent: SavedDraft) => {
-            const { id, isNew = false, isGone: isRuleGone = false, draft } = sent
+            const { target, isGone: isRuleGone = false, draft } = sent
             const row = rowOfDraft(draft)
-            const change = () => rules.update(id, stored => void Object.assign(stored, row))
-            if (!isNew) {
-                if (rules.has(id)) return saved(change(), () => false)
+            const change = (id: string) =>
+                rules.update(id, stored => void Object.assign(stored, row))
+            if (typeof target === 'string') {
+                if (rules.has(target)) return saved(change(target), () => false)
                 throw new UserError(isRuleGone ? SAVE_REFUSALS.not_found : NOT_LOADED)
             }
             // A return would close the builder as after a save
             if (userId === null) throw new UserError('You are not signed in.')
             const { scope } = draft
-            const place = { id, owner: userId, scope, position: await nextPosition(scope) }
-            await saveNewRecord(rules, id, {
-                insert: () => rules.insert({ ...place, enabled: true, ...row }),
+            const place = { owner: userId, scope, position: await nextPosition(scope) }
+            await saveNewRecord(rules, target, {
+                insert: id => rules.insert({ id, ...place, enabled: true, ...row }),
                 change,
             })
         },
