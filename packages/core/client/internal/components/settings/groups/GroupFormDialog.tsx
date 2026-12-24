@@ -7,9 +7,11 @@ import {
     useSaveGroup,
 } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
 import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
 import { TextInput, useForm, zodResolver } from '@tinycld/core/client/ui/form'
+import { useRef } from 'react'
 
 interface GroupFormDialogProps {
     title: string
@@ -65,12 +67,19 @@ function useGroupForm({ group, onSaved }: Pick<GroupFormDialogProps, 'group' | '
         resolver: zodResolver(groupSchema),
         defaultValues: { name: group?.name ?? '', description: group?.description ?? '' },
     })
-    const saveGroup = useSaveGroup(group?.id, { setError, getValues, rootMessage: true })
+    const { dirtyFields } = formState
+    const record = useNewRecordId()
+    const saveGroup = useSaveGroup(group?.id, record, { setError, getValues, rootMessage: true })
     const isSaving = saveGroup.isPending
     // The button disables itself; this also stops the Enter key
     const canSave = useWritesAvailable().available && !isSaving
+    // A save that failed can be stored, so a field that the user puts back goes out too
+    const changed = useRef(new Set<keyof GroupValues>())
     const save = handleSubmit(values => {
-        if (canSave) saveGroup.mutate(values, { onSuccess: onSaved })
+        if (!canSave) return
+        if (dirtyFields.name) changed.current.add('name')
+        if (dirtyFields.description) changed.current.add('description')
+        saveGroup.mutate({ values, changed: changed.current }, { onSuccess: onSaved })
     })
     const refusal = formState.errors.root?.message
     return { control, refusal, isSaving, save: () => void save() }

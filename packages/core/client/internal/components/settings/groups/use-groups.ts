@@ -18,6 +18,7 @@ import {
     handleMutationErrorsWithForm,
 } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { type NewRecord, saveNewRecord } from '@tinycld/core/client/lib/new-record'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
 
 const useUserGroups = () => useFerrobaseCollection({ collection: ferrobaseSchema.user_groups })
@@ -90,20 +91,46 @@ const CREATE_TEXTS = { rule_denied: 'You cannot make a group.', conflict: NAME_I
 const UPDATE_TEXTS = { rule_denied: 'You cannot change this group.', conflict: NAME_IN_USE }
 const GONE_TEXTS = { not_found: 'This group does not exist now.' }
 
-/** Makes a group, or changes the group `groupId`. It gives the id. `form` gets the errors. */
-export function useSaveGroup(groupId: string | undefined, form: FormErrorHandler<GroupValues>) {
+export interface GroupSave {
+    values: GroupValues
+    /** A save of a group that exists writes only these, so it keeps what another manager changed. */
+    changed: ReadonlySet<keyof GroupValues>
+}
+
+/**
+ * Changes the group `groupId`, or makes `record`, which comes from `useNewRecordId`. It gives the id. `form` gets the
+ * errors.
+ */
+export function useSaveGroup(
+    groupId: string | undefined,
+    record: NewRecord,
+    form: FormErrorHandler<GroupValues>
+) {
     const groups = useUserGroups()
     const operation = groupId === undefined ? 'groups.create' : 'groups.update'
     const texts = groupId === undefined ? CREATE_TEXTS : UPDATE_TEXTS
     return useMutation({
-        mutationFn: function* ({ name, description }: GroupValues) {
-            const values = { name, description: description || null }
-            const id = groupId ?? newId()
-            yield groupId === undefined
-                ? groups.insert({ id, ...values })
-                : groups.update(id, draft => {
-                      Object.assign(draft, values)
-                  })
+        mutationFn: async ({ values, changed }: GroupSave) => {
+            const { name } = values
+            const description = values.description || null
+            if (groupId !== undefined) {
+                const update = groups.update(groupId, draft => {
+                    if (changed.has('name')) draft.name = name
+                    if (changed.has('description')) draft.description = description
+                })
+                await saved(update, () => false)
+                return groupId
+            }
+            // The record has another id after the save
+            const { id } = record.store.getState()
+            await saveNewRecord(groups, record, {
+                insert: () => groups.insert({ id, name, description }),
+                change: () =>
+                    groups.update(id, draft => {
+                        draft.name = name
+                        draft.description = description
+                    }),
+            })
             return id
         },
         onError: error => {
