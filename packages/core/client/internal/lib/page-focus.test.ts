@@ -4,6 +4,7 @@ import { cleanup, render } from '@testing-library/react'
 import { PageHeading } from '@tinycld/core/client/components/PageHeading'
 import {
     expectBack,
+    forgetBack,
     keepPressesOf,
     pageChanged,
     setPageReader,
@@ -213,6 +214,25 @@ it('gives a way back the pressed link only while it is there', () => {
     byId('two').click()
     goTo('/b', app, heading('B'))
     expectBack()
+    goTo('/a', app, heading('A'), link('one'))
+    expect(focused()?.textContent).toBe('A')
+})
+
+it('does not take a move forward for a way back', () => {
+    const app = showApp(link('one'))
+    byId('one').click()
+    goTo('/café', app, heading('B'))
+    // A Back in the query only. The browser gives the path in its encoded form.
+    history.replaceState(null, '', '/caf%C3%A9')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    goTo('/a', app, heading('A'), link('one'))
+    expect(focused()?.textContent).toBe('A')
+
+    byId('one').click()
+    goTo('/b', app, heading('B'))
+    // The question of unsaved work, and the user stays
+    expectBack()
+    forgetBack()
     goTo('/a', app, heading('A'), link('one'))
     expect(focused()?.textContent).toBe('A')
 })
