@@ -43,18 +43,26 @@
     // its height, and the rest scrolls in it. When all is quiet, `settle` corrects the height.
     //
     // A document can also bring a cause itself, again and again: the end of a transition, a font of an `@media`, or a
-    // scroll bar of the app that comes and goes with the height. So the causes are limited until the document is at rest
-    // with its right height, and one that follows the height of its frame never is.
+    // scroll bar of the app that comes and goes with the height. So the causes are limited. One that follows the height of
+    // its frame is never at rest with its right height, and it ends.
     const MAX_CAUSES = 20
-    // A width and an image cost nothing the first time: a drag of the window has many widths
-    const MAX_FIRST = 300
+    // A loop can rest between its bursts. So a rest gives back only a few causes, and such a loop stays slow. For a right
+    // document this is enough: with no cause left, its height comes when all is quiet.
+    const CAUSES_OF_REST = 5
     const MAX_REPAIRS = 3
     const QUIET_MS = 1000
+    // A scroll bar comes at once after a new height, so a later width is from the user. On a device, a document can also
+    // change its own width later. Then it gets at most one repair in `QUIET_MS`.
+    const SCROLL_BAR_MS = 300
     let causes = 0
     let repairs = 0
-    /** The widths and the images that were a cause already. */
-    const seen = new Set()
+    // Each one costs nothing the first time
+    /** A drag of the window has many. They are new again after a rest. */
+    const widths = { seen: new Set(), max: 300 }
+    /** They stay counted after a rest, or a loop could use them again. So a document gets more of them. */
+    const images = { seen: new Set(), max: 1000 }
     let settling
+    let toldAt = 0
     let told = { height: null, isCut: false }
     let width = 0
 
@@ -77,6 +85,7 @@
 
     function tellHeight(height, isCut) {
         told = { height, isCut }
+        toldAt = performance.now()
         tell({ type: 'height', height, isCut })
     }
 
@@ -85,17 +94,13 @@
         settling = setTimeout(settle, QUIET_MS)
     }
 
-    function renew() {
-        causes = 0
-        repairs = 0
-        seen.clear()
-    }
-
     /** There was no cause and no change for some time. */
     function settle() {
         const height = measure()
         if (isRight(height)) {
-            renew()
+            causes = Math.max(0, causes - CAUSES_OF_REST)
+            repairs = 0
+            widths.seen.clear()
             return
         }
         if (repairs >= MAX_REPAIRS) return
@@ -104,22 +109,23 @@
         settleLater()
     }
 
-    function isPermitted(first) {
-        if (first !== undefined && !seen.has(first) && seen.size < MAX_FIRST) {
-            seen.add(first)
+    function isPermitted(firsts, first) {
+        if (firsts !== undefined && !firsts.seen.has(first) && firsts.seen.size < firsts.max) {
+            firsts.seen.add(first)
             return true
         }
+        if (causes >= MAX_CAUSES) return false
         causes += 1
-        return causes <= MAX_CAUSES
+        return true
     }
 
-    /** `first` is the width or the image of the cause. */
-    function onCause(first) {
+    /** `firsts` is `widths` or `images`, and `first` the one that is the cause. */
+    function onCause(firsts, first) {
         const height = measure()
         // A cause that changes nothing does not count: an image can load again and again in a right document
         if (isRight(height)) return
         settleLater()
-        if (isPermitted(first)) tellHeight(height, false)
+        if (isPermitted(firsts, first)) tellHeight(height, false)
         else cut(height)
     }
 
@@ -130,7 +136,9 @@
     function onResize() {
         if (window.innerWidth !== width) {
             width = window.innerWidth
-            onCause(width)
+            // A slow drag of the window uses up the repairs of a right document, as a pointer does. See `onInput`.
+            if (performance.now() - toldAt >= SCROLL_BAR_MS) repairs = 0
+            onCause(widths, width)
             return
         }
         const height = measure()
@@ -141,7 +149,10 @@
 
     /** The user or the device did it. A document cannot repeat it, so all starts again. */
     function onUser() {
-        renew()
+        causes = 0
+        repairs = 0
+        widths.seen.clear()
+        images.seen.clear()
         onCause()
     }
 
@@ -156,7 +167,7 @@
 
     /** An image came or failed. An `<animate>` can give it a new address again and again, so only its first one counts. */
     function onLoad({ target }) {
-        if (!seen.has(target)) onCause(target)
+        if (!images.seen.has(target)) onCause(images, target)
     }
 
     /**
@@ -177,7 +188,9 @@
         listen(window, 'load', onLoad)
         // Not all of them go up, so on the way down
         for (const cause of ['load', 'error']) listen(document, cause, onLoad, true)
-        for (const cause of ['toggle', 'change']) listen(document, cause, onUser, true)
+        listen(document, 'change', onUser, true)
+        // Not of the user only: a popover that moves its button opens and closes again and again below a pointer at rest
+        listen(document, 'toggle', () => onCause(), true)
         // Not `pointerover`, which also comes when a part moves below a pointer at rest
         for (const input of ['pointermove', 'pointerdown', 'keydown']) {
             listen(document, input, onInput, true)
