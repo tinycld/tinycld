@@ -249,7 +249,7 @@ address.
   the delivery, and `X-TinyCld-Timestamp` has the time in seconds since 1970.
   There is no `X-TinyCld-Event`. With a secret, `X-TinyCld-Signature-256` has the
   signature. The secret is nowhere else in the request. Without a secret there
-  is no signature.
+  is no signature. "Check a post of a rule" below has an example with values.
 - The address starts with `https://` or `http://`, and has no user name. A
   placeholder can be in the path, the query or the fragment, and not in the
   host. Each value is escaped with `encodeURIComponent`, so it cannot add a part
@@ -262,6 +262,57 @@ address.
   never shows the answer.
 - The posts have the same two limits as the emails, with their own numbers.
 
+### Check a post of a rule
+
+A receiver on another server makes the same signature and compares. With the
+secret `a-secret-of-the-rule`, core sends for example these headers and this
+body:
+
+```
+X-TinyCld-Delivery: 0b7f4a52-6c1d-4e9b-9d3a-5f2e8c7a1b60-0
+X-TinyCld-Timestamp: 1767225600
+X-TinyCld-Signature-256: sha256=b9e04be24c4c3f38ddeeddf1b35adde27e12fe06847f55cd21a5f6f757bfe44c
+
+{"collection":"widgets/orders","record":{"title":"A new order"},"rule":{"id":"rule-1","name":"Tell the shop"}}
+```
+
+The signed text has four lines, and then the bytes of the body: `v1`, the id, the
+time and the event. A post of a rule has no event, so the fourth line is empty.
+No line feed comes after the body.
+
+```
+v1
+0b7f4a52-6c1d-4e9b-9d3a-5f2e8c7a1b60-0
+1767225600
+
+{"collection":"widgets/orders","record":{"title":"A new order"},"rule":{"id":"rule-1","name":"Tell the shop"}}
+```
+
+The signature is the HMAC-SHA-256 of this text with the secret as the key, in
+hexadecimal. In JavaScript for Node:
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
+// `body` has the bytes as they came. Do not parse and write the JSON again: one other space changes the signature.
+export function isFromTinyCld(headers, body, secret, now = Date.now()) {
+    const id = headers['x-tinycld-delivery'] ?? ''
+    const time = headers['x-tinycld-timestamp'] ?? ''
+    const event = headers['x-tinycld-event'] ?? ''
+    // An old post that somebody sends again
+    if (!(Math.abs(now / 1000 - Number(time)) <= 300)) return false
+    const hmac = createHmac('sha256', secret)
+    hmac.update(`v1\n${id}\n${time}\n${event}\n`).update(body)
+    const expected = Buffer.from(`sha256=${hmac.digest('hex')}`)
+    const given = Buffer.from(headers['x-tinycld-signature-256'] ?? '')
+    return given.length === expected.length && timingSafeEqual(given, expected)
+}
+```
+
+Keep the id of each post for a time, and ignore a post with an id that you have.
+
+### The limits
+
 **The numbers of these limits are in one file,**
 `packages/core/server/internal/automation/limits.ts`. To change a limit, change
 its number there. The text for the person and the tests use the same number.
@@ -270,8 +321,9 @@ its number there. The text for the person and the tests use the same number.
 personal rules that are on for one trigger. A save refuses one more with the
 code `too_many_rules`. The person must turn another rule off first. A rule that is
 off is not counted, and a rule of the organization has no such limit. The reason
-is that one job starts all the rules of a person for an event. With too many
-rules, this job would not end, and the persons after this one would get no runs.
+is that one transaction writes the runs of all the rules of a person for an
+event. It has 1 s for this. Only after a failure does the server write them in
+smaller parts.
 
 **Each of the two sends one time at most.** When the server stops during the
 send, nobody knows if the message left. So the run shows "The server stopped
@@ -311,6 +363,42 @@ This section describes the server on Ferrobase.
   person who switched this type off, who gets nothing.
 - A step that runs again sends no second notification. So this action has no
   limit for an hour.
+
+## An event that is slow
+
+This section describes the server on Ferrobase.
+
+One job starts the rules for an event. It has five attempts, in about 150 s.
+
+- **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next
+  job does the rest, and its size grows again when the writes are fast. The
+  rules and their actions keep their order.
+- **A slow record does not stop the others.** After a failure, each record of the
+  job gets a job of its own. This needs one record for which `accepts` and
+  `owners` work. If they fail for each record that the attempts ask for, these
+  records end. The other records of the job get one more job, one time only.
+- **The last attempt evaluates no rule.** It starts the rules that come next.
+  The rule at which the attempts ended gets an error in its history:
+  - "The server could not finish this rule in time." The evaluation of the rule
+    ended the attempts. This counts as a failure of the rule.
+  - "The server was too slow to run this rule. The rule did not cause this." The
+    write of the run ended the attempts. This does not count.
+
+  A rule that went off in this time gets no error, and the other rules go on.
+- **`accepts` and `owners` have 2 s for each call.** The number is `PACKAGE_TIME`
+  in `limits.ts`. A loop with no wait does not see this limit. The server ends
+  it after 1 s.
+- **An error of `accepts` or `owners` is no failure of a rule.** When all the
+  attempts end in one of them, the events of the job end. The rules get the error
+  "The server could not find out if this event is for this rule." It does not
+  count. Each rule gets it one time in an hour at most.
+  - A personal rule gets it only if `owners` works, and if its owner can read the
+    record. If `owners` fails, only the log says it.
+  - The owner and the admins of the organization get a notification of the type
+    `automation_disabled`. It comes one time in a day at most for each trigger.
+    It names the package and the trigger, and no record.
+- **A run that no job can end gets an error after 30 days.** A job of each day
+  does this. It does not count.
 
 ## A rule that goes off
 
