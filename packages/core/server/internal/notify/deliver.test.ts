@@ -1163,9 +1163,39 @@ describe('a push that fails', () => {
         expect(pushesOf(row)).toHaveLength(pushed)
         const keys = pushesOf(row).map(({ payload }) => payload.android.collapse_key)
         expect(keys).toEqual(Array(pushed).fill(row.id))
-        // After a run that ended early, only Ferrobase can write a line
-        const lines = linesOf(directory, row.id, 'core does not try again')
-        expect(lines).toHaveLength(mode === 'stop' ? 0 : 1)
+        expect(linesOf(directory, row.id, 'core does not try again')).toHaveLength(1)
+        // A fifth run that comes to its end writes the line, and the job is done. After one that is cut, a sixth does it
+        const pushRuns = failedRuns().filter(line => line.includes(PUSH))
+        expect(pushRuns).toHaveLength(mode === 'stop' ? 5 : 4)
+    })
+
+    // Only one push is open after the first cut, so it gets no new job, and each run of this job is cut
+    test('the only open push of a job that is cut at each try has one line', async () => {
+        await setMode(`cut:${stranger.id}`)
+        await send([reader.id, stranger.id], ready('Cut at each try'))
+        await idle()
+        const [known] = await titled('Cut at each try', reader)
+        const [open] = await titled('Cut at each try', stranger)
+        expect(await statesOf([known, open])).toEqual(['sent', 'waiting'])
+        const lines = () => linesOf(directory, open.id, 'core does not try again')
+        for (const tries of [2, 3, 4, 5]) {
+            await advance((nextRun() ?? 0) - (await advance(0)))
+            await idle()
+            expect(await sendsOf(open)).toBe(tries)
+        }
+        expect(lines()).toHaveLength(0)
+        const wait = (nextRun() ?? 0) - (await advance(0))
+        expect(wait).toBeGreaterThan(0)
+        // 160 s with the 10 s of a server that is not of a test
+        expect(wait).toBeLessThanOrEqual(16 * NO_LIMITS.JOB_RETRY_BASE_MS)
+        await advance(wait)
+        await idle()
+        expect(lines()).toHaveLength(1)
+        expect(nextRun()).toBeUndefined()
+        expect(await stateOf(open)).toBe('no_answer')
+        expect(await allSendsOf([known, open])).toEqual([1, 5])
+        expect([pushesOf(known).length, pushesOf(open).length]).toEqual([1, 0])
+        await settle('the run is cut')
     })
 
     test('no answer, and then a good service', async () => {
