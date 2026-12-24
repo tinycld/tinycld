@@ -363,6 +363,7 @@ export default function WidgetsLayout() {
   - The app is not in the rail, the tab bar, the start page, the list of the settings or the help.
   - At an address of the app, the user reads "This app is turned off." The pages of the package do not mount, also when the owner hides the app while a page is open. The page then loses text that is not saved.
   - The data stays, and the rules of its collections do not change. Hiding is no access control.
+  - The rule builder does not offer its triggers and actions. This does not stop the automation rules that use them already: the server does not look at `hidden_apps`. The same is true for a package whose terms are not accepted.
 - **A list of packages in core leaves the closed ones out** with `useOpenPackages(entries, nameOf)` of `client/internal/lib/closed-packages`: for example the sources of a search, or the commands of a palette. For a client slot it depends on the slot:
   - **A slot that is drawn** leaves the closed packages out. `SlotEntries` and `SidebarSlot` do it. An owner that places its entries itself, such as tabs, calls `useOpenPackages(entries, nameOf)` with `const nameOf = (entry: SlotEntry<…>) => entry.package` outside the component. That hook is internal to core: the first feature that needs it asks for a public path.
   - **A slot that core reads as data**, such as `core.issueAddress`, keeps all packages. A package whose terms wait must still give its terms.
@@ -1539,6 +1540,7 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 - Start the server in `startWithJobs(() => startServer(…))`, and wait with `await settleJobs(server)` (`packages/core/server/internal/test-server.ts`). Use `idle` only to see the state between two tries, and say so in a comment.
 - Look only at the rows of your own records, never at a count of all rows of a collection.
 - **Each step of the clock past a minute also runs `automation-schedules`,** the schedule of core for the rules of automation. Each run loads the server code again, which is about 47 ms of CPU. In `deliver.test.ts` this was 111 of 876 loads. A test with many steps makes fewer steps, or removes that schedule from its copy of the app, as `removeSchedules` in `packages/core/server/internal/notify/deliver.test.ts` does.
+- **Before you move the clock, wait until no job is at work.** The timers of the server code run on the clock of the test. So a move of the clock ends a job at work that has a time limit (`withinTime`, `AbortSignal.timeout`), though only some milliseconds passed. The error is a `TimeoutError`, and it comes only on a busy machine. Call `await settleJobs(server)` before `clock.advance`, or `idle` where the test must see the state between two tries. Only a test of the limit itself moves the clock while its job is at work.
 - A test that is near its time limit does too much on the server. Count its runs of jobs and hooks, and prove a pure rule in a unit test. Do not raise the limit.
 
 ## Registry registration

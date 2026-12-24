@@ -49,7 +49,7 @@ If you see **The terms of this app cannot be read**, the app has a fault that an
 
 ## What the terms do not stop
 
-The terms close the app on the screen. They do not protect its data, and they do not stop its work on the server: its rules and its webhooks go on. To remove an app and its data, see [Installing packages](help://core:installing-packages).
+The terms close the app on the screen. They do not protect its data, and they do not stop its work on the server, such as its rules and its webhooks. To stop a rule, turn it off in **Settings → Rules**. An owner or an admin can turn off the rules of the organization. Each person turns off their own rules. You cannot pick the triggers and actions of the app for a rule until the terms are accepted. To remove an app and its data, see [Installing packages](help://core:installing-packages).
 
 ## What is saved
 

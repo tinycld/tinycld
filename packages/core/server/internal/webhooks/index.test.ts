@@ -502,6 +502,8 @@ describe('a refusal', () => {
         }
         expect(lines()).toHaveLength(1)
         expect(await postToHub('x')).toEqual(OK)
+        // The limit of a source runs on this clock, so the move would end a delivery that is at work
+        await settleJobs(server)
         await server.clock.advance(MINUTE)
         expect(await post('probe', 'x')).toEqual(OK)
     })

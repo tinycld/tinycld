@@ -8,6 +8,7 @@ export default defineManifest({
     peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
     server: 'server/index.ts',
     client: {
+        nav: { label: 'Automation Stub', icon: 'wrench', order: 1001 },
         // `account-`: the screen is for each user
         settings: [
             { id: 'account-taxonomy', label: 'Gizmo labels', component: 'settings/taxonomy' },
