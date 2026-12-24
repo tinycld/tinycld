@@ -38,6 +38,21 @@ export function RuleBuilder(props: RuleBuilderProps) {
     return <BuilderDialog key={session.count} {...props} />
 }
 
+const DISCARD_QUESTION = {
+    title: 'Discard changes?',
+    message: 'Your changes to this rule are not saved.',
+    confirmLabel: 'Discard',
+    isDestructive: true,
+}
+
+// The write is on its way, so to leave discards nothing
+const SAVING_QUESTION = {
+    title: 'Leave during the save?',
+    message: 'The rule is still being saved. If you leave, you do not see if it fails.',
+    confirmLabel: 'Leave',
+    isDestructive: false,
+}
+
 /**
  * The draft and its guard are here, in the page, and not in the content of the dialog: on native, the content is drawn
  * outside of the page, where nothing can hold a move of the page.
@@ -64,11 +79,8 @@ function BuilderDialog(props: RuleBuilderProps) {
                 // A move that removes the page can come while another page is above it, and it waits for the answer
                 closesOnNavigate={!discard.isMoveWaiting}
                 onConfirm={discard.confirm}
-                title="Discard changes?"
-                message="Your changes to this rule are not saved."
-                confirmLabel="Discard"
+                {...(session.isSaving ? SAVING_QUESTION : DISCARD_QUESTION)}
                 cancelLabel="Keep editing"
-                isDestructive
                 requiresServer={false}
             />
         </>

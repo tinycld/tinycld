@@ -347,11 +347,22 @@ test.describe('Rules', () => {
         await writes.arrived()
 
         await page.goBack()
-        const ask = page.getByRole('dialog', { name: 'Discard changes?' })
+        // The write is on its way, so the question does not offer to discard it
+        const ask = page.getByRole('dialog', { name: 'Leave during the save?' })
+        await expect(ask).toContainText(
+            'The rule is still being saved. If you leave, you do not see if it fails.'
+        )
+        await expect(button(ask, 'Leave')).toBeVisible()
+        await expect(button(ask, 'Discard')).toHaveCount(0)
         await button(ask, 'Keep editing').click()
         await writes.refuse({ code: 'rejected', reason: 'other', message: 'Not now.' })
         await expect(builder(page)).toContainText('Not now.')
         await expect(nameInput(page)).toHaveValue('Held')
+        // After the refusal, the text is only here
+        await page.goBack()
+        const discard = page.getByRole('dialog', { name: 'Discard changes?' })
+        await expect(discard).toContainText('Your changes to this rule are not saved.')
+        await button(discard, 'Keep editing').click()
 
         // The save ends while the question is open: there is nothing to lose any more
         await save(page).click()
