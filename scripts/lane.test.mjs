@@ -182,7 +182,7 @@ test('make clones the repos and then runs the first commands in order', async ()
             '../ferrobase/ferrobase package check --app .',
             '../ferrobase/ferrobase migrate check --app .',
             'pnpm exec tsc --noEmit',
-            '../ferrobase/ferrobase build --app . --out ../build',
+            '../ferrobase/ferrobase build --app . --out ../tinycld-build',
         ]
     )
     assert.deepEqual([...new Set(calls.map(call => call.cwd))], [app])

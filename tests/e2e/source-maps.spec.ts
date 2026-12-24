@@ -1,8 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { SourceMap } from 'node:module'
-import { basename, join } from 'node:path'
-import { MAPS_DIR } from '../../scripts/build-warnings.mjs'
+import { basename, join, resolve } from 'node:path'
+import { outDirsOf } from '../../scripts/out-dirs.mjs'
 import { expect, test } from './harness/test'
+
+const APP_DIR = resolve(import.meta.dirname, '../..')
+const MAPS_DIR = resolve(APP_DIR, outDirsOf(APP_DIR).maps)
 
 declare global {
     interface Window {
