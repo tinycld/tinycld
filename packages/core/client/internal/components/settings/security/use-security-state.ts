@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAccountStep } from '@tinycld/core/client/lib/auth'
 import { useServerFetch } from '@tinycld/core/client/lib/data-context'
 import { isRecord, isSessionEnd } from '@tinycld/core/client/lib/errors'
-import { refusalOf } from '@tinycld/core/client/lib/server-fetch'
+import { refusalOf, type ServerFetch } from '@tinycld/core/client/lib/server-fetch'
 import { useFocusEffect } from 'one'
 import { useCallback } from 'react'
 
@@ -32,6 +32,8 @@ export function useRefreshSecurityOnFocus() {
 
 export interface SecondFactorState {
     isEnrolled: boolean
+    /** The organization requires it, so the server refuses to turn it off. */
+    isRequired: boolean
     /** How many recovery codes the user did not use. */
     codesLeft: number
 }
@@ -41,24 +43,50 @@ function secondFactorOf(answer: unknown): SecondFactorState {
     if (!isRecord(mfa) || typeof mfa.enrolled !== 'boolean') {
         throw new FerrobaseError('invalid_message', 'the answer has no state of the second factor')
     }
-    const { enrolled, recoveryCodesLeft } = mfa
+    const { enrolled, required, recoveryCodesLeft } = mfa
     return {
         isEnrolled: enrolled,
+        isRequired: required === true,
         codesLeft: typeof recoveryCodesLeft === 'number' ? recoveryCodesLeft : 0,
     }
+}
+
+const SECOND_FACTOR_KEY = [SECURITY_KEY, 'second-factor']
+
+async function readSecondFactor(serverFetch: ServerFetch, signal?: AbortSignal) {
+    const response = await serverFetch('/api/auth/me', { signal })
+    if (!response.ok) throw await refusalOf(response, 'the account did not load')
+    return secondFactorOf(await response.json())
 }
 
 export function useSecondFactor() {
     const serverFetch = useServerFetch()
     return useQuery({
-        queryKey: [SECURITY_KEY, 'second-factor'],
-        queryFn: async ({ signal }) => {
-            const response = await serverFetch('/api/auth/me', { signal })
-            if (!response.ok) throw await refusalOf(response, 'the account did not load')
-            return secondFactorOf(await response.json())
-        },
+        queryKey: SECOND_FACTOR_KEY,
+        queryFn: ({ signal }) => readSecondFactor(serverFetch, signal),
         retry,
     })
+}
+
+/**
+ * Asks the server now, one time, and shows the answer. Null when no answer comes. Not `refetch`: it waits for the network
+ * with no end while the browser is offline.
+ */
+export function useReadSecondFactor() {
+    const serverFetch = useServerFetch()
+    const queryClient = useQueryClient()
+    return async (): Promise<SecondFactorState | null> => {
+        // An older read must not write over this one
+        await queryClient.cancelQueries({ queryKey: SECOND_FACTOR_KEY })
+        try {
+            const state = await readSecondFactor(serverFetch)
+            queryClient.setQueryData(SECOND_FACTOR_KEY, state)
+            return state
+        } catch {
+            // The caller has the error of the step itself, and the page has its own read
+            return null
+        }
+    }
 }
 
 export function useSessions() {

@@ -1,4 +1,5 @@
 import {
+    useReadSecondFactor,
     useRefreshSecurity,
     useSecondFactor,
 } from '@tinycld/core/client/internal/components/settings/security/use-security-state'
@@ -6,6 +7,7 @@ import { useDialogs } from '@tinycld/core/client/internal/components/settings/us
 import { showRefusal } from '@tinycld/core/client/internal/lib/refusals'
 import { useShownSecret } from '@tinycld/core/client/internal/lib/use-shown-secret'
 import { type AccountStep, SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
+import { isCancelled } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useReauth } from '@tinycld/core/client/lib/use-reauth'
 import { useState } from 'react'
@@ -19,17 +21,21 @@ interface TotpSetup {
 
 type Secret = { kind: 'setup'; setup: TotpSetup } | { kind: 'codes'; codes: string[] }
 
-/** The refusals after which the setup on the screen has no use. */
-const ENDS: Partial<Record<string, string>> = {
-    pending_expired: 'The setup took too long, or too many codes were wrong. Start again.',
-    already_enrolled: 'An authenticator app is set up already, on another device.',
-}
+const EXPIRED = 'The setup took too long, or too many codes were wrong. Start again.'
 
-const endOf = (error: unknown) => (error instanceof SignInError ? ENDS[error.code] : undefined)
+const CODES_LOST =
+    'Two-step verification is on, but your recovery codes did not arrive here. Select “New recovery codes” to get them.'
+
+const ALREADY_ON =
+    'Two-step verification is on already. If you did not save your recovery codes, select “New recovery codes”.'
+
+const hasCode = (error: unknown, code: string) =>
+    error instanceof SignInError && error.code === code
 
 /** The authenticator app of the own account. */
 export function useTotp() {
     const { data: state, isError, refetch } = useSecondFactor()
+    const readState = useReadSecondFactor()
     const refresh = useRefreshSecurity()
     const accountStep = useAccountStep()
     const { withProof, dialog: proofDialog } = useReauth()
@@ -51,9 +57,8 @@ export function useTotp() {
             show({ kind: 'setup', setup })
         },
         onError: async error => {
-            const end = endOf(error)
-            if (end === undefined) showRefusal(START_SETUP, {})(error)
-            else await endSetup(end)
+            if (hasCode(error, 'already_enrolled')) await endSetup(ALREADY_ON)
+            else showRefusal(START_SETUP, {})(error)
         },
     })
 
@@ -64,18 +69,30 @@ export function useTotp() {
             )
             show({ kind: 'codes', codes: recoveryCodes })
         } catch (error) {
-            const end = endOf(error)
-            // The other errors are for the form of the setup, which stays
-            if (end === undefined) throw error
-            await endSetup(end)
+            if (isCancelled(error)) throw error
+            // The server can have turned it on although its answer did not arrive. The next code then gets
+            // `pending_expired`, so no error alone says that the setup failed.
+            const now = await readState()
+            if (now?.isEnrolled) await endSetup(CODES_LOST)
+            else if (now && hasCode(error, 'pending_expired')) await endSetup(EXPIRED)
+            // For the form of the setup, which stays
+            else throw error
             return
         }
         await refresh()
     }
 
+    /** The setup can be on: an answer that did not arrive looks like a failure. */
+    const cancel = async () => {
+        hide()
+        const now = await readState()
+        if (now?.isEnrolled) setMessage(CODES_LOST)
+    }
+
     return {
         isOn: state?.isEnrolled === true && secret === null,
         isOff: state?.isEnrolled === false && secret === null,
+        isRequired: state?.isRequired === true,
         codesLeft: state?.codesLeft ?? 0,
         isError: isError && secret === null,
         retry: () => void refetch(),
@@ -88,6 +105,7 @@ export function useTotp() {
             start.mutate()
         },
         confirm,
+        cancel: () => void cancel(),
         hide,
         proofDialog,
         dialog,
@@ -100,6 +118,7 @@ export function useTotp() {
         },
         onChanged: () => {
             close()
+            setMessage(null)
             void refresh()
         },
     }

@@ -30,5 +30,6 @@ In **Settings → Security**, select the bin beside the app password, then **Rev
 
 - You set a new password with a link, because you forgot the old one.
 - An owner or an admin disables your account.
+- The person who manages the server sets a new password for you, or changes the keys of the server.
 
 They continue to work when you change your password in **Settings → Security**. If another person can know one, revoke it.

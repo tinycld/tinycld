@@ -27,9 +27,14 @@ See [Signing in](help://core:signing-in). Each code works one time. If a code is
 
 On the code page, select **Use a recovery code** and type one of your codes. Each recovery code works one time. **Settings → Security** shows how many are left.
 
-Then remove the authenticator app and set it up on your new phone. The removal can ask for one more recovery code.
+Then select **Turn off** in **Settings → Security**, and set up the app on your new phone. **Turn off** can ask for one more recovery code.
 
-If you have no recovery code left, ask an owner or an admin of your organization to reset your two-step verification. See [Help a member sign in](help://core:member-sign-in-help).
+Ask an owner or an admin to reset your two-step verification in these cases:
+
+- **Your organization requires two-step verification.** You cannot turn it off yourself, and **Settings → Security** says so. After the reset, your next sign-in asks you to set up the new phone.
+- **You have no recovery code left.**
+
+See [Help a member sign in](help://core:member-sign-in-help). An owner or an admin can help only a person with a lower role. If nobody has a higher role than you, ask the person who manages the server.
 
 ## To make new recovery codes
 

@@ -11,9 +11,11 @@ import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/
 import { useRef } from 'react'
 import { Text, View, type ViewInstance } from 'react-native'
 
-const DISABLE_REFUSALS = {
-    mfa_required: 'Your organization requires two-step verification, so you cannot turn it off.',
-}
+const REQUIRED_TEXT =
+    'Your organization requires two-step verification, so you cannot turn it off. For a new phone, ask an owner or an admin to reset it.'
+
+// For a rule that is newer than the page
+const DISABLE_REFUSALS = { mfa_required: REQUIRED_TEXT }
 
 const DISABLE_TEXT =
     'A sign-in then asks only for your password. The recovery codes stop at once. App passwords continue to work.'
@@ -29,7 +31,11 @@ export function TotpSection() {
     const focusSection = () => {
         if (section.current) moveFocus(section.current)
     }
-    const hide = () => {
+    const cancel = () => {
+        totp.cancel()
+        focusSection()
+    }
+    const hideCodes = () => {
         totp.hide()
         focusSection()
     }
@@ -47,10 +53,11 @@ export function TotpSection() {
                 </Text>
                 <FormMessage testID="totp-message" text={totp.message} />
                 <OffView isVisible={totp.isOff} onStart={totp.start} />
-                <SetupView setup={totp.setup} onConfirm={totp.confirm} onCancel={hide} />
-                <CodesView codes={totp.codes} onDone={hide} />
+                <SetupView setup={totp.setup} onConfirm={totp.confirm} onCancel={cancel} />
+                <CodesView codes={totp.codes} onDone={hideCodes} />
                 <OnView
                     isVisible={totp.isOn}
+                    isRequired={totp.isRequired}
                     codesLeft={totp.codesLeft}
                     onRegenerate={() => totp.openDialog('regenerate')}
                     onDisable={() => totp.openDialog('disable')}
@@ -141,6 +148,7 @@ function CodesView({ codes, onDone }: { codes: string[] | null; onDone: () => vo
 
 interface OnViewProps {
     isVisible: boolean
+    isRequired: boolean
     codesLeft: number
     onRegenerate: () => void
     onDisable: () => void
@@ -148,7 +156,7 @@ interface OnViewProps {
 
 const codesText = (count: number) => (count === 1 ? '1 recovery code' : `${count} recovery codes`)
 
-function OnView({ isVisible, codesLeft, onRegenerate, onDisable }: OnViewProps) {
+function OnView({ isVisible, isRequired, codesLeft, onRegenerate, onDisable }: OnViewProps) {
     const className = useTouchTarget()
     if (!isVisible) return null
     return (
@@ -166,16 +174,35 @@ function OnView({ isVisible, codesLeft, onRegenerate, onDisable }: OnViewProps) 
                 >
                     <ButtonText>New recovery codes</ButtonText>
                 </Button>
-                <Button
-                    testID="totp-disable"
-                    variant="outline"
-                    size="sm"
-                    className={className}
-                    onPress={onDisable}
-                >
-                    <ButtonText className="text-danger">Turn off</ButtonText>
-                </Button>
+                <DisableButton isVisible={!isRequired} onPress={onDisable} />
             </View>
+            <RequiredNote isVisible={isRequired} />
         </View>
+    )
+}
+
+function DisableButton({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
+    const className = useTouchTarget()
+    if (!isVisible) return null
+    return (
+        <Button
+            testID="totp-disable"
+            variant="outline"
+            size="sm"
+            className={className}
+            onPress={onPress}
+        >
+            <ButtonText className="text-danger">Turn off</ButtonText>
+        </Button>
+    )
+}
+
+/** In place of the button: the proof for a turn-off can cost a recovery code, and the server would refuse it. */
+function RequiredNote({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <Text testID="totp-required" className="text-sm text-muted-foreground">
+            {REQUIRED_TEXT}
+        </Text>
     )
 }
