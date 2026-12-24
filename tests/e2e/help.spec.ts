@@ -13,6 +13,7 @@ import {
     signOut,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_PASSWORD,
+    helpTopicLink as topicLink,
 } from './helpers'
 import { slowAnimationFrames } from './slow-frames'
 
@@ -26,15 +27,12 @@ const NOT_FOUND = 'This topic does not exist or does not apply here.'
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
 const hubField = (page: Page) => page.getByPlaceholder('Search help topics')
-/** The id of a topic of core. By id, because a package can have a topic with the same title. */
-type TopicId = 'groups' | 'labels' | 'servers' | 'signing-in'
-const topicLink = (page: Page, id: TopicId) =>
-    page.getByTestId('help-topics').locator(`a[href$="/a/help/core/${id}"]`)
 const helpIcon = (page: Page) => page.getByRole('button', { name: 'Open help', exact: true })
 const drawer = (page: Page, title: string) => page.getByRole('dialog', { name: title, exact: true })
 const search = (page: Page) => page.getByRole('dialog', { name: 'Search help' })
 const searchField = (page: Page) => page.getByRole('combobox', { name: 'Search help' })
-const option = (page: Page, id: TopicId) =>
+/** A result of the search, by the id of its topic of core. */
+const option = (page: Page, id: string) =>
     search(page).locator(`[role="option"][id$="-core:${id}"]`)
 /** With no app, the start page opens the settings. That change of the page closes a search that is open. */
 const startPage = (page: Page) => page.getByTestId('settings-index')
@@ -184,7 +182,7 @@ test('each settings screen with a topic has its icon', async ({ page }) => {
 test('the hub opens the topic of the themes', async ({ page }) => {
     await login(page)
     await page.getByTestId('nav-help').click()
-    await topicLink(page, 'Light and dark themes').click()
+    await topicLink(page, 'themes').click()
     await expect(page).toHaveURL(/\/a\/help\/core\/themes$/)
     await expect(heading(page, 'Light and dark themes')).toBeVisible()
     await expect(heading(page, 'To choose the accent color')).toBeVisible()

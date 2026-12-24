@@ -177,7 +177,11 @@ export async function openSettingsItem(page: Page, label: string, pkg = 'core'):
     await settingsLink(page, label, pkg).click()
 }
 
-/** Opens the list of members. Only an owner or an admin gets it. */
+/** The link to a help topic of core. By address, because a package can have a topic with the same title. */
+export const helpTopicLink = (page: Page, id: string) =>
+    page.getByTestId('help-topics').locator(`a[href$="/a/help/core/${id}"]`)
+
+/** Opens the list of members.Only an owner or an admin gets it. */
 export async function openMembers(page: Page): Promise<void> {
     await openSettingsItem(page, 'Members')
     await expect(page.getByTestId('members-invite')).toBeVisible()

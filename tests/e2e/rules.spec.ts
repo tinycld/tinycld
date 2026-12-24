@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test'
 import { newMemberOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
 import { holdWrites } from './held-writes'
-import { layoutSizeOf, login, loginAs, openSettingsItem, PHONE } from './helpers'
+import { helpTopicLink, layoutSizeOf, login, loginAs, openSettingsItem, PHONE } from './helpers'
 
 test.use({ seedEnv: 'test-rules' })
 
@@ -710,8 +710,7 @@ test.describe('Rules', () => {
         await login(page)
         await page.getByTestId('nav-help').click()
         await page.getByPlaceholder('Search help topics').fill('automation')
-        // By address: a package can have a topic with the same words in its title
-        await page.getByTestId('help-topics').locator('a[href$="/a/help/core/rules"]').click()
+        await helpTopicLink(page, 'rules').click()
         await expect(page.getByText('A rule waits for something that happens')).toBeVisible()
         await expect(page).toHaveURL(/\/a\/help\/core\/rules$/)
     })

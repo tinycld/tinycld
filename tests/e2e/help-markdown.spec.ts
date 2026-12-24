@@ -4,7 +4,7 @@
 // last test reads a real topic with a picture.
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { login, openSettingsItem, openUserMenu, PHONE } from './helpers'
+import { login, openSettingsItem, openUserMenu, PHONE, helpTopicLink as topicLink } from './helpers'
 
 /** Only the text of the topic `servers` has it. */
 const SERVERS_TEXT = 'The app can keep more than one server'
@@ -14,8 +14,6 @@ const PICTURE = '/app-icon.png'
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
 const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true })
-const topicLink = (page: Page, title: string) =>
-    page.getByTestId('help-topics').getByRole('link', { name: title })
 const drawer = (page: Page, title: string) => page.getByRole('dialog', { name: title, exact: true })
 
 /** Gives the topic `servers` this text. `images/picture.png` is a picture of the topic. */
@@ -41,7 +39,7 @@ async function openTopic(page: Page, markdown: string, isPhone = false): Promise
     await login(page)
     await serveTopic(page, markdown)
     await openHub(page, isPhone)
-    await topicLink(page, 'Servers').click()
+    await topicLink(page, 'servers').click()
     await expect(heading(page, 'Servers')).toBeVisible()
 }
 
@@ -354,7 +352,7 @@ for (const { how, press } of PRESSES) {
 
             for (const name of ['list of the topics', 'the same list']) {
                 await press(link(page, name))
-                await topicLink(page, 'Servers').click()
+                await topicLink(page, 'servers').click()
                 await expect(heading(page, 'Servers')).toBeVisible()
             }
             expect(page.context().pages()).toHaveLength(1)
@@ -408,7 +406,7 @@ for (const { how, press } of PRESSES) {
 test('a picture of a real topic loads', async ({ page }) => {
     await login(page)
     await openHub(page)
-    await topicLink(page, 'Light and dark themes').click()
+    await topicLink(page, 'themes').click()
     await expect(heading(page, 'Light and dark themes')).toBeVisible()
     const picture = page.locator('img[src*="themes-1"]')
     await expect(picture).toBeVisible()
