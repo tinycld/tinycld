@@ -23,7 +23,7 @@ You can also open a link to a page of the app. An owner sees the terms there, wi
 
 When you start the app and an app waits for your decision, **App terms** opens first. This occurs one time for each start. A link to a page opens that page, and nothing asks you.
 
-To decide later, press **Not now**. This saves nothing, and the app asks you again at the next start.
+To decide later, go to another page. In the terms, press **Not now**. This saves nothing, and the app asks you again at the next start.
 
 ## To decline
 

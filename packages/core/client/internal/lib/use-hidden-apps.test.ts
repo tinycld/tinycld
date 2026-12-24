@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
+import { FerrobaseError } from '@ferrobase/client'
 import { act, cleanup } from '@testing-library/react'
 import {
     useClosedPackages,
@@ -137,6 +138,41 @@ test('fast changes end with the last one', async () => {
     act(() => owner.result.current.setHidden('stock', false))
     await member.until(({ hidden }) => expect([...hidden]).toEqual([]))
     expect(notices).toEqual([])
+})
+
+test('one "Try again" is for each part of the app that reads the hidden apps', async () => {
+    const owner = await openApps('owner')
+    act(() => owner.result.current.setHidden('shop', true))
+    await owner.until(({ gate }) => expect(gate).toBe('hidden'))
+    await owner.settled()
+
+    const { id, token } = await server.signIn({ role: 'member' })
+    const auth = (() => token) as unknown as Parameters<typeof openDb>[0]['auth']
+    const db: Db = openDb({ url: server.url, auth }, id)
+    onTestFinished(() => db.close())
+    const read = db.connection.subscribe.bind(db.connection)
+    let isBroken = true
+    vi.spyOn(db.connection, 'subscribe').mockImplementation((...args) => {
+        const [address, , { onError }] = args
+        if (address !== 'core/hidden_apps' || !isBroken) return read(...args)
+        queueMicrotask(() => onError?.(new FerrobaseError('invalid_query', 'No')))
+        return () => {}
+    })
+    // Each of the two hooks has a read of its own
+    const { until, result } = renderLiveHook(
+        () => ({ screen: useHiddenApps(), rail: useOpenPackages(NAMES, nameOf) }),
+        { db }
+    )
+    await until(({ screen, rail }) => expect([screen.isError, rail]).toEqual([true, NAMES]))
+    isBroken = false
+    await until(
+        ({ screen, rail }) => expect([[...screen.hidden], rail]).toEqual([['shop'], ['stock']]),
+        () => act(() => result.current.screen.retry())
+    )
+
+    act(() => owner.result.current.setHidden('shop', false))
+    await owner.until(({ gate }) => expect(gate).toBe('open'))
+    await owner.settled()
 })
 
 test('a refusal takes the change back and tells the user', async () => {

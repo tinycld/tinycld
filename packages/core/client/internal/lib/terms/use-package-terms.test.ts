@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
-import { FerrobaseError } from '@ferrobase/client'
+import { FerrobaseError, newId } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import {
@@ -41,7 +41,7 @@ import {
 // The server keeps each decision, so a test that accepts has a name of its own
 const NAMES = vi.hoisted(() => [
     ...['shop', 'stock', 'tools', 'cogs', 'forge', 'depot'],
-    ...['vault', 'attic', 'yard'],
+    ...['vault', 'attic', 'yard', 'cellar'],
 ])
 const given = vi.hoisted(() => ({ terms: [] as { package: string; load: () => unknown }[] }))
 
@@ -108,6 +108,7 @@ const ACCEPT = { version: '2', decision: 'accepted' } as const
 const DECLINE = { version: '2', decision: 'declined' } as const
 
 type Subscribe = Db['connection']['subscribe']
+type Row = Parameters<Parameters<Subscribe>[2]['onInsert']>[0]
 
 async function openTerms(
     role: 'owner' | 'admin' | 'member',
@@ -128,6 +129,7 @@ async function openTerms(
     const write = vi.spyOn(db.connection, 'write')
     const onDecided = vi.fn()
     const gates: string[] = []
+    const states: (string | undefined)[] = []
     const prompts: ReturnType<typeof useTermsPrompt>[] = []
     let hasOpened = false
     const view = renderLiveHook(
@@ -139,8 +141,10 @@ async function openTerms(
             hasOpened ||= gate === 'open' || open.includes(name)
             gates.push(gate)
             prompts.push(prompt)
+            const list = usePackageTermsList()
+            states.push(list.entries.find(entry => entry.package === name)?.state)
             return {
-                ...usePackageTermsList(),
+                ...list,
                 ...useTermsDecision({ onDecided }),
                 facts: useTermsFacts(),
                 setHidden: useHiddenApps().setHidden,
@@ -159,7 +163,7 @@ async function openTerms(
             .map(([, query]) => JSON.stringify(query))
     /** True when one render, the present one or an earlier one, had the app open. */
     const wasOpen = () => hasOpened
-    return { ...view, db, write, onDecided, reads, wasOpen, gates, prompts }
+    return { ...view, db, subscribe, write, onDecided, reads, wasOpen, gates, states, prompts }
 }
 
 /** Each read of the decisions fails until `mend`. */
@@ -433,6 +437,55 @@ describe('after the app knew the acceptance one time', () => {
         act(() => owner.result.current.setHidden('vault', false))
         await owner.until(({ gate }) => expect(gate).toBe('open'))
         expect(owner.gates).not.toContain('loading')
+    })
+
+    // A native app stays connected with its old build after an update of the server
+    test('its page stays when the owner accepts the terms of a newer build', async () => {
+        given.terms = [termsOf('cellar')]
+        const accepted = vi.fn<(row: Row) => void>()
+        const owner = await openTerms('owner', 'cellar', (read, address, query, handlers) => {
+            const isOfAcceptances = JSON.stringify(query).includes('accepted')
+            const onInsert: typeof handlers.onInsert = (row, ...rest) => {
+                handlers.onInsert(row, ...rest)
+                accepted(row)
+            }
+            return read(address, query, isOfAcceptances ? { ...handlers, onInsert } : handlers)
+        })
+        // The server of the test knows one version, so the row of the next one comes from here
+        const all: Parameters<Subscribe>[2][] = []
+        await owner.until(({ gate }) => expect(gate).toBe('terms'))
+        for (const [address, query, handlers] of owner.subscribe.mock.calls) {
+            const isRead = address === 'core/terms_decisions'
+            if (isRead && JSON.stringify(query).includes('accepted')) all.push(handlers)
+        }
+        act(() => owner.result.current.decide({ package: 'cellar', ...ACCEPT }))
+        await owner.until(({ gate, entries }) =>
+            expect([gate, entries[0]?.state]).toEqual(['open', 'accepted'])
+        )
+        await vi.waitFor(() => expect(accepted).toHaveBeenCalled())
+
+        owner.gates.length = 0
+        owner.states.length = 0
+        const [first] = accepted.mock.calls[0]
+        const next = {
+            ...first,
+            id: newId(),
+            terms_version: '3',
+            decided_at: Number(first.decided_at) + 1,
+        }
+        act(() => {
+            for (const handlers of all) handlers.onInsert(next)
+        })
+        const rows = owner.db.context.collection({
+            package: 'core',
+            collection: schema.terms_decisions,
+        })
+        await vi.waitFor(() => expect(rows.has(next.id)).toBe(true))
+        await vi.waitFor(() => expect(owner.gates.length).toBeGreaterThan(0))
+        expect(new Set(owner.gates)).toEqual(new Set(['open']))
+        // An `Agree` would only give `not_current`
+        expect(new Set(owner.states)).toEqual(new Set(['accepted']))
+        expect(owner.result.current.prompt.href).toBeNull()
     })
 
     test('another user starts with no knowledge', async () => {

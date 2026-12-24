@@ -36,6 +36,8 @@ function useTermsOfApps() {
     const [openName, setOpenName] = useState<string | null>(null)
     const close = () => setOpenName(null)
     const { decide, isPending } = useTermsDecision({ onDecided: close })
+    // Else the dialog, which closes when the decisions are lost, would open again by itself when they come back
+    if (openName !== null && !areDecisionsKnown) close()
     // Before the decisions are known, each state would read "Not accepted"
     const known = areDecisionsKnown ? entries : []
     return {

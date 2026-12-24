@@ -4,8 +4,12 @@ import { and, eq, inArray } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { loadAppAgain } from '@tinycld/core/client/internal/lib/app-updates'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import {
+    type MissingReads,
+    readMissing,
+    useMissingRead,
+} from '@tinycld/core/client/internal/lib/missing-reads'
 import { hasReason, saved, showRefusal } from '@tinycld/core/client/internal/lib/refusals'
-import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import {
     retryTerms,
     useDeclaredTerms,
@@ -60,24 +64,16 @@ function useDecisions(decision: Decision, names: readonly string[]) {
     const isError = isLoadingError || isCrashed
     const isReady = source === undefined || (isSettled && !isError)
 
-    useEffect(() => {
-        if (source === undefined || isReady) return
-        const read = () => reloadQuery(source, query)
-        missingReads.add(read)
-        return () => {
-            missingReads.delete(read)
-        }
-    }, [source, query, isReady])
+    useMissingRead(missingReads, { source, query, isReady })
     return { rowsOf, isReady, isError }
 }
 
-/** The reads that have no answer. Each use of the hook has a query of its own, and one "Try again" is for all of them. */
-const missingReads = new Set<() => Promise<void>>()
+const missingReads: MissingReads = new Set()
 
 /** Reads again what the app does not know about the terms: the texts and the decisions. */
 export async function retryMissingTerms(): Promise<void> {
     try {
-        await Promise.all([retryTerms(), ...[...missingReads].map(read => read())])
+        await Promise.all([retryTerms(), readMissing(missingReads)])
     } catch (error) {
         logFailure(OPERATION, error)
     }
@@ -100,7 +96,10 @@ export interface TermsFacts {
     unknown: ReadonlySet<string>
     /** Those of `unknown` that wait for a read that failed. */
     failed: ReadonlySet<string>
-    /** Those whose present terms nobody accepted, also when the app cannot read the terms. */
+    /**
+     * Those whose present terms nobody accepted, also when the app cannot read the terms. A package that the app knew as
+     * accepted is not in it, also after an acceptance of another version.
+     */
     pending: ReadonlySet<string>
 }
 
@@ -115,9 +114,12 @@ export function useTermsFacts(): TermsFacts {
         const pending = new Set<string>()
         const known = new Set<string>()
         for (const [name, terms] of declared) {
-            if (terms === null) pending.add(name)
-            else if (terms === undefined || !isReady) {
-                if (wasAccepted(db, name)) continue
+            if (terms === null) {
+                pending.add(name)
+                continue
+            }
+            if (wasAccepted(db, name)) continue
+            if (terms === undefined || !isReady) {
                 unknown.add(name)
                 if (isError || failedTexts.has(name)) failed.add(name)
             } else {
@@ -160,6 +162,7 @@ const NO_NAMES: readonly string[] = []
  * `areDecisionsKnown`, a state can be wrong. Until `isReady`, a package can also be missing.
  */
 export function usePackageTermsList() {
+    const db = useDb()
     const { declared, failed, names, accepted } = useTerms()
     const role = useCurrentRole()
     const declined = useDecisions('declined', role.isAdmin ? names : NO_NAMES)
@@ -170,7 +173,10 @@ export function usePackageTermsList() {
                 if (!terms) return []
                 const { version, body } = terms
                 const newest = newestDecision(accepted.rowsOf(name))
-                const isOpen = termsStateOf(version, newest?.terms_version ?? null) === 'accepted'
+                // As the gate: an old native app would offer `Agree` for a version that the server does not take now
+                const isOpen =
+                    wasAccepted(db, name) ||
+                    termsStateOf(version, newest?.terms_version ?? null) === 'accepted'
                 return [
                     {
                         package: name,
@@ -182,7 +188,7 @@ export function usePackageTermsList() {
                     },
                 ]
             }),
-        [declared, accepted.rowsOf, declined.rowsOf, packages]
+        [db, declared, accepted.rowsOf, declined.rowsOf, packages]
     )
     /** Those whose terms are wrong. Nobody can accept them. */
     const unreadable = useMemo(

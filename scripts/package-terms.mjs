@@ -5,8 +5,10 @@
 // It reads the source and does not run it. So it takes each call in the package as one that runs at the load, also a call
 // in a function or in a file that the entry does not import. It does not find a slot that the manifest takes from another
 // file, nor a call by a re-export of `provideTerms` or by a function around it.
+//
+// It also finds a relative import of the terms in a file with the call, which the web build refuses.
 import { existsSync, globSync, readFileSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, posix, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 
@@ -17,13 +19,38 @@ const PROVIDE = 'provideTerms'
 
 const parse = (file, text) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
 
-const hasSlotIn = node => isSlot(node) || ts.forEachChild(node, hasSlotIn) || false
+/** The property of the slot in the manifest, or undefined. */
+const slotIn = node => (isSlot(node) ? node : ts.forEachChild(node, slotIn))
 
 function isSlot(node) {
     if (!ts.isPropertyAssignment(node)) return false
     const { name } = node
     const text = ts.isComputedPropertyName(name) ? name.expression : name
     return ts.isStringLiteralLike(text) && text.text === SLOT
+}
+
+const withoutExtension = path => path.replace(/\.(ts|tsx|js|mjs)$/, '')
+
+/** The path of the module of the slot in the package, with no extension. Null when it is not there as a text. */
+function moduleOf(slot) {
+    const value = slot?.initializer
+    if (value === undefined) return null
+    const property =
+        ts.isObjectLiteralExpression(value) &&
+        value.properties.find(entry => entry.name?.getText() === 'module')
+    const text = property ? property.initializer : value
+    return text && ts.isStringLiteralLike(text)
+        ? withoutExtension(posix.normalize(text.text))
+        : null
+}
+
+/** The relative paths by which `source`, the file `file` of the package, imports `module`. */
+function relativeImports(source, file, module) {
+    return source.statements
+        .filter(statement => ts.isImportDeclaration(statement))
+        .map(statement => statement.moduleSpecifier.text)
+        .filter(path => path.startsWith('.'))
+        .filter(path => withoutExtension(posix.join(posix.dirname(file), path)) === module)
 }
 
 /** The texts that call `provideTerms` in this file, such as `registry.provideTerms`. */
@@ -45,9 +72,13 @@ function callNames(source) {
     return names
 }
 
-/** The calls of `provideTerms` in the package. `name` is null when the call does not have it as a text. */
-function callsOf(dir) {
+/**
+ * The calls of `provideTerms` in the package, and the imports of `module` by a relative path in the files with a call.
+ * The `name` of a call is null when the call does not have it as a text.
+ */
+function callsOf(dir, module) {
     const calls = []
+    const imports = []
     const files = globSync('**/*.{ts,tsx,js,mjs}', { cwd: dir, exclude: ['**/node_modules'] })
     for (const file of files.sort()) {
         if (/\.(test|spec)\.\w+$/.test(file)) continue
@@ -64,15 +95,19 @@ function callsOf(dir) {
             ts.forEachChild(node, visit)
         }
         visit(source)
+        if (!calls.some(call => call.file === file)) continue
+        for (const path of relativeImports(source, file, module)) imports.push({ file, path })
     }
-    return calls
+    return { calls, imports }
 }
 
 /** The problems of the package in the directory `dir`, whose last part is its name. */
 export function termsProblems(dir) {
     const pkg = basename(dir)
-    const hasSlot = hasSlotIn(parse('manifest.ts', readFileSync(join(dir, 'manifest.ts'), 'utf8')))
-    const calls = callsOf(dir)
+    const slot = slotIn(parse('manifest.ts', readFileSync(join(dir, 'manifest.ts'), 'utf8')))
+    const hasSlot = slot !== undefined
+    const module = moduleOf(slot)
+    const { calls, imports } = callsOf(dir, module)
     const isOfOther = ({ name }) => name !== null && name !== pkg
     const problems = calls
         .filter(isOfOther)
@@ -80,6 +115,11 @@ export function termsProblems(dir) {
             ({ file, name }) =>
                 `${pkg}: ${file} calls ${PROVIDE}('${name}', …). A package gives only its own terms`
         )
+    for (const { file, path } of imports) {
+        problems.push(
+            `${pkg}: ${file} imports the terms as '${path}'. A file that server code imports by a relative path is server code for the build, and the web build then stops with server_code_imported. Import '@tinycld/${pkg}/${module}'`
+        )
+    }
     const own = calls.find(call => !isOfOther(call))
     if (hasSlot && own === undefined) {
         problems.push(

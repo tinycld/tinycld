@@ -24,6 +24,7 @@ function useLastEntry(entry: PackageTermsEntry | null): PackageTermsEntry | null
 /** The terms of one app in a dialog. For accepted terms it has only `Close`. `Agree` has no shortcut on purpose. */
 export function TermsDialog({ entry, onClose, onDecide, isSubmitting }: TermsDialogProps) {
     const shown = useLastEntry(entry)
+    const canDecline = shown?.state === 'pending' && !shown.isDeclined
     // Without the dialog, a refusal would show with nothing around it that tells what it is about
     const close = () => {
         if (!isSubmitting) onClose()
@@ -48,12 +49,13 @@ export function TermsDialog({ entry, onClose, onDecide, isSubmitting }: TermsDia
                     testID="pkg-terms-dialog-close"
                 />
                 <DeclineAction
-                    isVisible={shown.state === 'pending' && !shown.isDeclined}
+                    isVisible={canDecline}
                     isDisabled={isSubmitting}
                     onPress={() => onDecide(shown, 'declined')}
                 />
                 <AgreeAction
                     isVisible={shown.state === 'pending'}
+                    showsReason={!canDecline}
                     isDisabled={isSubmitting}
                     onPress={() => onDecide(shown, 'accepted')}
                 />
@@ -81,11 +83,17 @@ function DeclineAction({ isVisible, isDisabled, onPress }: ActionProps) {
     )
 }
 
-function AgreeAction({ isVisible, isDisabled, onPress }: ActionProps) {
+interface AgreeActionProps extends ActionProps {
+    /** False when `Decline` shows it. */
+    showsReason: boolean
+}
+
+function AgreeAction({ isVisible, showsReason, isDisabled, onPress }: AgreeActionProps) {
     if (!isVisible) return null
     return (
         <Dialog.ActionButton
             label="Agree"
+            showsReason={showsReason}
             onPress={onPress}
             isDisabled={isDisabled}
             testID="pkg-terms-dialog-agree"

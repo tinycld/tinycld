@@ -41,5 +41,6 @@ function TermsOfOwner({ name }: { name: string }) {
     if (!entry || !areDecisionsKnown) {
         return <LoadingOrFailure {...FAILURE} isError={isError} onRetry={retry} />
     }
-    return <PackageTermsReview entry={entry} />
+    // Without the key, the end of a decision on one app would lead the owner away from the next app
+    return <PackageTermsReview key={name} entry={entry} />
 }

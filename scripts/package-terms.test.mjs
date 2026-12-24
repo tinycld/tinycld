@@ -25,7 +25,7 @@ export default defineManifest({ name: 'widgets', client: ${client} })`
 const WITH_SLOT = manifest(`{ slots: { 'core.terms': 'terms' } }`)
 const WITHOUT_SLOT = manifest(`{ slots: { 'core.issueAddress': 'lib/issues' } }`)
 const IMPORT = `import { provideTerms } from '@tinycld/core/server/terms/registry'`
-const CALL = `${IMPORT}\nimport terms from '../terms'\nprovideTerms('widgets', terms)`
+const CALL = `${IMPORT}\nimport terms from '@tinycld/widgets/terms'\nprovideTerms('widgets', terms)`
 
 const NO_CALL = [
     `widgets: the manifest gives terms to the slot 'core.terms', and no file of the package calls provideTerms('widgets', …). The server would refuse each acceptance`,
@@ -81,6 +81,29 @@ test('a comment, a text, a test and another function are no call', () => {
     }
     assert.deepEqual(problemsOf({ 'manifest.ts': WITH_SLOT, ...others }), NO_CALL)
     assert.deepEqual(problemsOf({ 'manifest.ts': WITHOUT_SLOT, ...others }), [])
+})
+
+test('an import of the terms by a relative path is a problem', () => {
+    const problem = (file, path, name) =>
+        `widgets: ${file} imports the terms as '${path}'. A file that server code imports by a relative path is server code for the build, and the web build then stops with server_code_imported. Import '@tinycld/widgets/${name}'`
+    const relative = path => CALL.replace('@tinycld/widgets/terms', path)
+    const slots = [
+        ['server/index.ts', '../terms', 'terms', 'terms'],
+        ['server/index.ts', '../terms.ts', 'terms', 'terms'],
+        ['server/internal/give.ts', '../../lib/terms', 'lib/terms', 'lib/terms'],
+        ['register-terms.ts', './terms', './terms.ts', 'terms'],
+    ]
+    for (const [file, path, module, name] of slots) {
+        for (const value of [`'${module}'`, `{ module: '${module}' }`]) {
+            const files = {
+                'manifest.ts': manifest(`{ slots: { 'core.terms': ${value} } }`),
+                [file]: relative(path),
+            }
+            assert.deepEqual(problemsOf(files), [problem(file, path, name)], `${path} ${value}`)
+        }
+    }
+    const other = `${CALL}\nimport { help } from './help'`
+    assert.deepEqual(problemsOf({ 'manifest.ts': WITH_SLOT, 'server/index.ts': other }), [])
 })
 
 test('a slot in a comment of the manifest is no slot', () => {

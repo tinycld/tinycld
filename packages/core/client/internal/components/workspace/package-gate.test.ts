@@ -25,16 +25,33 @@ const terms = vi.hoisted(() => ({
     /** The end of a decision, as the hook tells it. */
     onDecided: (_decision: string) => {},
 }))
-vi.mock('@tinycld/core/client/internal/lib/terms/use-package-terms', () => ({
-    retryMissingTerms: terms.retry,
-    useTermsFacts: () => terms.facts,
-    useAppName: () => 'Shop',
-    usePackageTermsList: () => terms.list,
-    useTermsDecision: ({ onDecided }: { onDecided: () => void }) => {
-        terms.onDecided = onDecided
-        return { decide: terms.decide, isPending: terms.isPending }
-    },
-}))
+vi.mock('@tinycld/core/client/internal/lib/terms/use-package-terms', async () => {
+    const { useEffect, useRef } = await import('react')
+    return {
+        retryMissingTerms: terms.retry,
+        useTermsFacts: () => terms.facts,
+        useAppName: () => 'Shop',
+        usePackageTermsList: () => terms.list,
+        useTermsDecision: ({ onDecided }: { onDecided: (decision: string) => void }) => {
+            // As the hook: it tells nothing after its component is gone
+            const isThere = useRef(true)
+            useEffect(() => {
+                isThere.current = true
+                return () => {
+                    isThere.current = false
+                }
+            }, [])
+            const end = (decision: string) => {
+                if (isThere.current) onDecided(decision)
+            }
+            const decide = (input: unknown) => {
+                terms.decide(input)
+                terms.onDecided = end
+            }
+            return { decide, isPending: terms.isPending }
+        },
+    }
+})
 vi.mock('@tinycld/core/client/internal/lib/terms/declared-terms', () => ({
     useDeclaredTerms: () => ({ terms: terms.declared, failed: NONE }),
     declaredTerms: () => [],
@@ -170,11 +187,28 @@ it('leads the owner to the list after a decline, and to the start page with no d
     terms.facts = { ...terms.facts, pending: SHOP }
     user.isOwner = true
     render(gate('shop'))
-    act(() => terms.onDecided('accepted'))
-    expect(push).not.toHaveBeenCalled()
-    act(() => terms.onDecided('declined'))
-    expect(push).toHaveBeenLastCalledWith('/a/settings/package-terms')
     press('pkg-terms-later')
     expect(push).toHaveBeenLastCalledWith('/a')
     expect(terms.decide).not.toHaveBeenCalled()
+    push.mockClear()
+    press('pkg-terms-agree')
+    act(() => terms.onDecided('accepted'))
+    expect(push).not.toHaveBeenCalled()
+    press('pkg-terms-decline')
+    act(() => terms.onDecided('declined'))
+    expect(push).toHaveBeenLastCalledWith('/a/settings/package-terms')
+})
+
+it('does not lead the owner away from the next app when the decline of the first one ends', () => {
+    const both = new Set(['shop', 'stock'])
+    terms.facts = { ...terms.facts, declared: both, pending: both }
+    terms.declared.set('stock', TERMS)
+    terms.list.entries = [ENTRY, { ...ENTRY, package: 'stock', name: 'Stock' }]
+    user.isOwner = true
+    const { rerender } = render(gate('shop'))
+    press('pkg-terms-decline')
+    rerender(gate('stock'))
+    expect(screen.queryByText('Terms of Stock')).not.toBeNull()
+    act(() => terms.onDecided('declined'))
+    expect(push).not.toHaveBeenCalled()
 })
