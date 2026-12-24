@@ -157,7 +157,6 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1a org | `admin-role-access` (what a member sees) | The settings screens |
 | 1b forms | `forms-table`, `web-forms`, `web-forms-phone-layout`, `web-forms-rules`, `web-forms-select`, `web-forms-widths` | The screens of the lane, and the fixture package of the forms |
 | 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
-| 1d automation | `menu-pointer-focus`: the focus stays in the search while the options come | A way to hold the answer of a live query. The search itself, with the arrow keys and Enter, is in `tests/e2e/rules.spec.ts` |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1f search and sharing | `search-palette` | The search, and its fixture packages |
 | 1g settings and help | `package-terms-owner`, `package-terms-blocked`, `admin`, `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |

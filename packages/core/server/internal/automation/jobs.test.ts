@@ -413,7 +413,7 @@ describe('a change with many rules', () => {
 
     test('gives the next job the fields that an update changed', async () => {
         const { runJob, waiting } = await start(many(7, name => of(name, `rule-${name}`)))
-        const event = { ...change('c0'), operation: 'update' as const, changed: ['title'] }
+        const event = { ...change('c0'), operation: 'update' as const, changed: ['title', 'color'] }
         waiting[0] = { ...base, ...eventsIn([event]) }
         await runJob()
         expect(waiting.map(eventsOf)).toEqual([

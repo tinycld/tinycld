@@ -35,9 +35,9 @@ export const PACKAGE_TIME = 2_000
 export const MAX_EVENTS_OF_WRITE = 2_000
 
 /**
- * What the person who writes gets above `MAX_EVENTS_OF_WRITE`. The rules can be of other people, so the text names no
- * rule. `operations` has the one of each trigger with a rule. With more than one trigger, `events` is not the number of
- * the records.
+ * What the person who writes gets above `MAX_EVENTS_OF_WRITE`. A rule can be of another person, so the text names none.
+ * It is true for one rule and for more. `operations` has the one of each trigger with a rule. With more than one trigger,
+ * `events` is not the number of the records.
  */
 export function tooManyRecords(
     collection: string,
@@ -45,14 +45,14 @@ export function tooManyRecords(
     operations: readonly ('create' | 'update' | 'delete')[]
 ) {
     const most = `The most is ${MAX_EVENTS_OF_WRITE} at one time.`
-    const ofOthers = 'They can be rules of other people.'
+    const ofOther = 'A rule can be of another person.'
     if (operations.length > 1) {
-        return `This write makes ${events} events for the rules of ${collection}. ${most} Turn off these rules, or change fewer records at one time. ${ofOthers}`
+        return `This write makes ${events} events for the rules of ${collection}. ${most} Turn off the rules for them, or change fewer records at one time. ${ofOther}`
     }
     const isDelete = operations[0] === 'delete'
     const what = isDelete ? 'delete removes' : 'write has'
     const inParts = isDelete ? 'delete the records in parts' : 'write the records in parts'
-    return `This ${what} ${events} records of ${collection}, and automation rules wait for them. ${most} Turn off these rules, or ${inParts}. ${ofOthers}`
+    return `This ${what} ${events} records of ${collection}, and automation waits for them. ${most} Turn off the rules for them, or ${inParts}. ${ofOther}`
 }
 
 /**
