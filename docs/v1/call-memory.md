@@ -1,8 +1,8 @@
 # Memory of a call
 
-A call of the server (a route, a job, an rpc function) has 16 MiB (16,384 KiB). By default each call starts a new runtime. That runtime loads the server code of all packages, and the code counts against the 16 MiB. This page says what the code takes, and what we tried.
+A call of the server (a route, a job, an rpc function) has 16 MiB (16,384 KiB). This is the default. A package can give the calls of its routes and rpc functions another value with `routeMemoryMb` in its manifest. By default each call starts a new runtime. That runtime loads the server code of all packages, and the code counts against the 16 MiB. This page says what the code takes, and what we tried.
 
-**All numbers are from a Mac**, on 2026-12-24, with one exception: the number of the check on Linux. On Linux the engine counts 8 bytes more for each allocation, so less memory is left there. We counted 70,920 allocations after the load.
+**All numbers are from a Mac**, on 2026-12-24, with one exception: the number of the check on Linux. On Linux the engine counts 8 bytes more for each allocation, so less memory is left there. We counted 70,920 allocations after the load. That is 554 KiB, most of the difference of 660 KiB.
 
 | System | Free in the app of the check (KiB) |
 |---|---|
@@ -14,18 +14,20 @@ A call of the server (a route, a job, an rpc function) has 16 MiB (16,384 KiB). 
 
 ## What a call pays for
 
-From the server:
+From the server, in the app of the check. It has core and one small package with one route:
 
 | Part | KiB |
 |---|---|
-| The engine, with a package that has one small route | 1,117 |
-| The server code of core | 4,989 |
-| Free, with core only | 10,278 |
-| Free, with core and one small package. The check uses this app | 10,223 |
+| The engine and the small package, measured without core | 1,117 |
+| What core adds | 5,044 |
+| Free | 10,223 |
+| **Sum** | **16,384** |
+
+An app with only core, and the same route in core, has 10,278 KiB free. So a small package beside core takes 55 KiB.
 
 ### By import of `server/index.ts`
 
-From the server. The imports are added one after the other, in the order of the file, with the small package. A module that two imports use counts for the first one.
+From the server, in the app of the check. These parts are the 5,044 KiB of core. The imports are added one after the other, in the order of the file. A module that two imports use counts for the first one.
 
 | Part | KiB |
 |---|---|
@@ -99,7 +101,7 @@ The rows that a call reads count too. These numbers are from the server, in step
 | 4,000 | the call ends |
 | A withdraw of 50,000 notifications, which reads only ids, in pages | 9.56 |
 
-- A test read 5,000 whole notifications in one call. That needs 14 to 15 of the 16 MiB. It passed on a Mac and failed on Linux.
+- A test read 5,000 whole notifications in one call. With the code, that takes 13.7 of the 16 MiB on a Mac (16 less the 2.31 of the table). Lane 1c measured 14 to 15 MiB with another method. The test passed on a Mac and failed on Linux.
 - A call without memory gives the status 500 "the server could not answer this request". Only the log says "out of memory".
 - So read many rows in pages, and only the fields that the call needs. Do not write a read without a limit for a collection that grows.
 
@@ -109,7 +111,7 @@ The rows that a call reads count too. These numbers are from the server, in step
 
 ## Tried and parked: schemas that are made at their first use
 
-The branch `lane-1e-lazy-schemas` has the proof for one file, `definition-schema.ts`. It is not merged, because Ferrobase will take the code out of the memory of a call (G125).
+We made a proof for one file, `definition-schema.ts`. It is not merged, because Ferrobase will take the code out of the memory of a call (G125 in `FERROBASE-GAPS.md`). The proof is only in a local branch, `lane-1e-lazy-schemas` in the clone of lane 1e, so this page has all that you need to make it again: put each schema of the file in this helper.
 
 ```ts
 /** Runs `make` at the first call and keeps its result. */
@@ -136,15 +138,19 @@ export const pageSchema = lazySchema(() => z.object({ key: keySchema }))
 
 From the server:
 
-| Variant | Free (KiB) | Gain (KiB) |
-|---|---|---|
-| Before | 10,223 | |
-| Only `definition-schema.ts` | 10,476 | 253 |
-| And `check-definition.ts` does not read `shape` when it loads | 10,517 | 294 |
-| And `hosts.ts` checks the hosts of core at the first read | 10,869 | 646 |
-| Both | 10,964 | 741 |
+- **Change A:** the schemas of `definition-schema.ts` are made at their first use.
+- **Change B:** `check-definition.ts` does not read `shape` when it loads.
+- **Change C:** `hosts.ts` checks the hosts of core at the first read.
 
-- The branch has only the change of the first file. The last three rows are from copies of the app.
+| Changes | Free (KiB) | Gain (KiB) |
+|---|---|---|
+| None | 10,223 | |
+| A | 10,476 | 253 |
+| A and B | 10,517 | 294 |
+| A and C | 10,869 | 646 |
+| A, B and C | 10,964 | 741 |
+
+- The branch has only change A. The rows with B or C are from copies of the app.
 - All callers stay the same: tsc is clean, and the 1,316 tests of the forms passed without a change.
 - The first use takes 1 to 2 ms more than an empty call. We could not show that the load is faster.
 
