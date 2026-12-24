@@ -1,6 +1,8 @@
+import { editorHtml } from '@tinycld/core/client/internal/editor-page/page.generated'
 import { followLink } from '@tinycld/core/client/internal/lib/editor/native-host/open-link'
 import { registerEditorOverlay } from '@tinycld/core/client/internal/lib/editor/overlay/editor-overlay-registry'
 import { publishUiMessage } from '@tinycld/core/client/internal/lib/editor/overlay/ui-message-bus'
+import { tellNotAdded } from '@tinycld/core/client/internal/lib/file-drop/drop-messages'
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { UI_POPOVER_DISMISS_ON_SCROLL } from '@tinycld/core/client/lib/editor/message-bus/popover-protocol'
 import { makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
@@ -18,7 +20,6 @@ import type { UseRichEditorOptions } from './options'
 import { createRichPageHost, type PageKey } from './rich-page-host'
 import { richToolbarStateOf } from './toolbar-state'
 import type { PageConfig } from './webview/messages'
-import { editorHtml } from './webview/page.generated'
 
 let instances = 0
 
@@ -110,6 +111,7 @@ export function useNativeRichEditor(options: UseRichEditorOptions = {}): RichEdi
             fileUrl: signedAddress,
             onKey,
             onLink: followLink,
+            onFilesLeft: tellNotAdded,
         })
     )
 

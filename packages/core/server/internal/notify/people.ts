@@ -1,61 +1,70 @@
-import type { ReadDb } from 'ferrobase:server'
+import type { AggregateDb } from 'ferrobase:server'
+import {
+    type AskIds,
+    idParts,
+    idsOf,
+    MOST_IDS,
+    rangeOf,
+} from '@tinycld/core/server/internal/notify/bounded-ids'
+import { groupsOf } from '@tinycld/core/server/internal/notify/groups'
 import type { Reader } from '@tinycld/core/server/internal/notify/kinds'
+import { ROLE_ORDER } from '@tinycld/core/shared/lib/roles'
 
-/** A read with no limit fails above 10,000 rows. */
-const PAGE = 500
 /** The most values of one `_in`. */
-const MOST_IDS = 100
+const MOST_VALUES = 100
 
-type Users = Pick<ReadDb, 'find'>
+type Users = Pick<AggregateDb, 'aggregate'>
 interface Lists {
-    role?: { _in: string[] }
-    ids?: string[]
+    roles?: readonly string[]
+    ids?: readonly string[]
 }
 
-async function readAll(db: Users, { role, ids }: Lists, limit: number): Promise<Reader[]> {
-    const found: Reader[] = []
-    for (let last = ''; ; ) {
-        const page = await db.find('users', {
-            where: {
-                // The id of an account is never empty, so the first page starts at the first one
-                id: ids === undefined ? { _gt: last } : { _gt: last, _in: ids },
-                ...(role === undefined ? {} : { role }),
-                // Ferrobase also disables a deleted user. This is a second guard, and no test can see it alone
-                deleted: { _eq: false },
-                disabled: { _eq: false },
-            },
-            orderBy: [{ field: 'id', direction: 'asc' }],
-            limit,
-        })
-        // A field with a read rule can be absent. With full authority it is there, and a default must give no access
-        for (const { id, role: name = '', disabled = true } of page) {
-            found.push({ id, role: name, disabled })
+const activeOf =
+    (db: Users, { roles, ids }: Lists): AskIds =>
+    (ranges, query) => {
+        const where = {
+            // Ferrobase also disables a deleted user. This is a second guard, and no test can see it alone
+            deleted: { _eq: false },
+            disabled: { _eq: false },
+            ...(roles !== undefined && { role: { _in: roles } }),
+            ...(ids !== undefined && { id: { _in: ids } }),
         }
-        const end = page.at(-1)
-        if (end === undefined || page.length < limit) return found
-        last = end.id
+        return db.aggregate('users', { ...query, where: { _and: [where, ...ranges] } })
     }
-}
 
 /**
  * The users of these roles and of these ids, without the deleted and the disabled ones, each one time. A list that is
  * absent limits nothing, and an empty list is nobody. `db` needs full authority.
  *
- * Only a test gives another `pageSize`: each account of a test costs the hash of a password.
+ * It reads no row of `users`: a user can write large texts for the avatar, and a group of them would end the job. An
+ * aggregate cannot give the role, because the field has a read rule. But it can filter by it, so each role is a read.
+ *
+ * Only a test gives another `most`: each account of a test costs the hash of a password.
  */
 export async function activeUsers(
     db: Users,
-    { roles, ids }: { roles?: string[]; ids?: string[] },
-    pageSize = PAGE
+    { roles, ids }: Lists,
+    most = MOST_IDS
 ): Promise<Reader[]> {
     if (roles?.length === 0) return []
-    const role = roles === undefined ? undefined : { _in: roles }
-    if (ids === undefined) return readAll(db, { role }, pageSize)
-    const each = [...new Set(ids)]
+    const lists = ids === undefined ? [undefined] : [...groupsOf([...new Set(ids)], MOST_VALUES)]
     const found: Reader[] = []
-    for (let start = 0; start < each.length; start += MOST_IDS) {
-        const some = each.slice(start, start + MOST_IDS)
-        found.push(...(await readAll(db, { role, ids: some }, pageSize)))
+    for (const some of lists) {
+        const ask = activeOf(db, { roles, ids: some })
+        // At most 100 ids are one part, without the count of `idParts`. A delivery to one user reads this each time
+        const parts = some === undefined ? idParts(ask, most) : [await idsOf(ask)]
+        for await (const part of parts) {
+            if (part.length === 0) continue
+            const roleOf = new Map<string, string>()
+            const range = rangeOf(part[0], part[part.length - 1])
+            for (const role of roles ?? ROLE_ORDER) {
+                if (part.every(id => roleOf.has(id))) break
+                const same = await idsOf(activeOf(db, { roles: [role], ids: some }), [range])
+                for (const id of same) roleOf.set(id, role)
+            }
+            // A role that changes between two reads can be absent. An empty one gives no access
+            for (const id of part) found.push({ id, role: roleOf.get(id) ?? '', disabled: false })
+        }
     }
     return found
 }
