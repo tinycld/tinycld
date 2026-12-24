@@ -5,6 +5,8 @@ import { linkOf, type MemberLink } from '@tinycld/core/client/internal/lib/membe
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
 import {
+    INVITE_ROLES,
+    type InviteRole,
     type InviteValues,
     inviteSchema,
     needsSeat,
@@ -36,8 +38,16 @@ export interface NewInvite {
 
 const REFUSALS = {
     conflict: {
-        text: 'A person in the organization has this email already. If the invite is still open, open the person in the list to make a new link.',
+        text: 'A person in the organization has this email already. If the invite is still open, open the person in Settings → Members to make a new link.',
         field: 'email',
+    },
+}
+
+// The text of the server says that a guest uses no seat
+const REFUSALS_WITH_NO_GUEST = {
+    ...REFUSALS,
+    seat_refused: {
+        text: 'No seat is free. To free a seat, disable or remove a person in Settings → Members.',
     },
 }
 
@@ -73,8 +83,14 @@ function useFindInvite() {
     }
 }
 
-function optionsFor(role: string | null, isAtLimit: boolean): RadioOption[] {
-    return rolesBelow(role).map(value => {
+interface Offer {
+    offered: readonly string[]
+    isAtLimit: boolean
+}
+
+function optionsFor(role: string | null, { offered, isAtLimit }: Offer): RadioOption[] {
+    const values = rolesBelow(role).filter(value => offered.includes(value))
+    return values.map(value => {
         const isDisabled = isAtLimit && needsSeat(value)
         return {
             value,
@@ -88,6 +104,10 @@ function optionsFor(role: string | null, isAtLimit: boolean): RadioOption[] {
 export interface InviteMemberOptions {
     isAtLimit: boolean
     onInvited: (invite: NewInvite) => void
+    /** The roles that the form offers, of those below the role of the manager. Default: all of them. Keep `member` in it. */
+    roles?: readonly InviteRole[]
+    /** The form stays for the next person. An invite empties it, but not a field that the user changed meanwhile. */
+    isForMany?: boolean
 }
 
 /**
@@ -105,19 +125,29 @@ export interface InviteMemberOptions {
  *     // On the next screen, with the invite that `showInvite` got
  *     <InviteLinkPanel {...invite} />
  */
-export function useInviteMember({ isAtLimit, onInvited }: InviteMemberOptions) {
+export function useInviteMember({
+    isAtLimit,
+    onInvited,
+    roles: offered = INVITE_ROLES,
+    isForMany = false,
+}: InviteMemberOptions) {
     const { role } = useCurrentRole()
     const { available: canSend } = useWritesAvailable()
-    const inviteStep = useInviteStep(REFUSALS)
+    const inviteStep = useInviteStep(offered.includes('guest') ? REFUSALS : REFUSALS_WITH_NO_GUEST)
     const findInvite = useFindInvite()
     // One id for each try: the server refuses a second invite with the same id, and sends no second mail
     const { isMaybeSaved, store } = useNewRecordId()
     const { control, error, isBusy, submit } = useAuthForm<InviteValues, NewInvite>({
         // The invite whose answer got lost can have the last seat, and the next try must find it
-        schema: inviteSchema({ isAtLimit: isAtLimit && !isMaybeSaved }),
-        defaultValues: { name: '', email: '', role: isAtLimit ? 'guest' : 'member' },
+        schema: inviteSchema({ isAtLimit: isAtLimit && !isMaybeSaved, roles: offered }),
+        defaultValues: {
+            name: '',
+            email: '',
+            role: isAtLimit && offered.includes('guest') ? 'guest' : 'member',
+        },
         operation: 'members.invite',
         isReusable: true,
+        isEmptyAfterSave: isForMany,
         save: async values => {
             const { name, email, role: newRole } = values
             const { id, isMaybeSaved: isRepeat } = store.getState()
@@ -150,7 +180,7 @@ export function useInviteMember({ isAtLimit, onInvited }: InviteMemberOptions) {
         /** A refusal that belongs to no field. */
         error,
         isBusy,
-        roles: optionsFor(role, isAtLimit && !isMaybeSaved),
+        roles: optionsFor(role, { offered, isAtLimit: isAtLimit && !isMaybeSaved }),
         // The button disables itself; this also stops the Enter key
         send: () => {
             if (canSend) submit()

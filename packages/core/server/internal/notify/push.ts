@@ -35,8 +35,14 @@ export const MAX_PUSHES = 8
 /** How long a push can wait while the server sends too many. A later one is no news. */
 export const PUSH_WAIT_MS = 60 * 60 * 1000
 
-/** The tries of a push that fails, and the runs of its job. Ferrobase waits 10, 20, 40 and 80 s between them. */
-export const PUSH_TRIES = 5
+/** The tries of a push that fails. Ferrobase waits 10, 20, 40 and 80 s between them. */
+const PUSH_TRIES = 5
+
+/**
+ * The runs of a job. A last try whose run is cut leaves no line in the log, so one more run writes it, 160 s later. That
+ * run sends nothing: each of its pushes had its tries.
+ */
+export const PUSH_RUNS = PUSH_TRIES + 1
 
 type PushState = NonNullable<Rec<'core/notifications'>['push_state']>
 

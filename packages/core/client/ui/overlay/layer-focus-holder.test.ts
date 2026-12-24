@@ -10,6 +10,7 @@ import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { Drawer, DrawerBody, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
+import { isUserField } from '@tinycld/core/client/ui/overlay/user-field'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import type { ReactElement, ReactNode } from 'react'
 import { Platform, Text, TextInput } from 'react-native'
@@ -79,6 +80,12 @@ describe('on android', () => {
     test.each(NOT_THE_DRAWER)('a field with `autoFocus` in a %s gets the focus', name => {
         render(root(PANELS[name](true, field('inner', true))))
         expect(document.activeElement).toBe(screen.getByTestId('inner'))
+    })
+
+    test('the holder is no field of the user', () => {
+        render(root(PANELS.dialog(true, field('inner'))))
+        expect(isUserField(screen.getByTestId(HOLDER))).toBe(false)
+        expect(isUserField(screen.getByTestId('inner'))).toBe(true)
     })
 
     // Android itself moves the focus there, so a test can show only the order

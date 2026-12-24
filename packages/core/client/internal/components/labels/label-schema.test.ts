@@ -17,9 +17,16 @@ describe('labelSchema', () => {
         expect(parse({ name: '   ' }).error?.issues[0]?.message).toBe('Name is required')
     })
 
-    it('rejects a name over 50 characters', () => {
-        const result = parse({ name: 'x'.repeat(51) })
-        expect(result.error?.issues[0]?.message).toBe('Name must be 50 characters or fewer')
+    it('rejects a name over 60 characters', () => {
+        expect(parse({ name: 'x'.repeat(60) }).success).toBe(true)
+        const result = parse({ name: 'x'.repeat(61) })
+        expect(result.error?.issues[0]?.message).toBe('Name must be 60 characters or fewer')
+    })
+
+    it('rejects a color that the server refuses', () => {
+        expect(parse({ color: 'x'.repeat(33) }).error?.issues[0]?.message).toBe(
+            'Pick another color'
+        )
     })
 
     it('requires a color', () => {

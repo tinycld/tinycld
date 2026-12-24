@@ -90,7 +90,7 @@ test('the keys open the form and send it, and the errors show on the fields', as
     await page.getByTestId('invite-email').fill(TEST_COLLABORATOR_EMAIL)
     await page.keyboard.press('ControlOrMeta+Enter')
     await expect(form.getByText('A person in the organization has this email')).toContainText(
-        'open the person in the list'
+        'open the person in Settings → Members to make a new link'
     )
 
     // Without a name, the list shows the email
@@ -458,7 +458,7 @@ test('a corrected address after a lost answer makes no second person, and the ap
     )
     // A withdrawn person stays in the list and keeps the seat
     await expect(droppedChange(page)).toContainText(
-        'If the address is wrong, remove this person from the list of members and invite the right person.'
+        'If the address is wrong, remove this person in Settings → Members and invite the right person.'
     )
     await expect(status(page)).toContainText(`The invite for ${user.name} is made`)
     expect(new Set(sent.map(({ id }) => id)).size).toBe(1)
@@ -482,9 +482,7 @@ test('a corrected role after a lost answer is not used, and the app says so', as
     await expect(droppedChange(page)).toContainText(
         `for ${user.email} as Member. Your change was not used.`
     )
-    await expect(droppedChange(page)).toContainText(
-        'You can change the role in the list of members.'
-    )
+    await expect(droppedChange(page)).toContainText('You can change the role there too.')
     await button(page, 'Done').click()
     await expect(await findMember(page, user.email)).toContainText('Member')
 })

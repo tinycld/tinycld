@@ -112,7 +112,7 @@ function DroppedChange({ email, role, isVisible }: DroppedChangeProps) {
             className="rounded-lg border border-border bg-surface p-3"
         >
             <Text className="text-sm text-foreground">
-                {`The first try made the invite, for ${email} as ${label}. Your change was not used. If the address is wrong, remove this person from the list of members and invite the right person. You can change the role in the list of members.`}
+                {`The first try made the invite, for ${email} as ${label}. Your change was not used. If the address is wrong, remove this person in Settings → Members and invite the right person. You can change the role there too.`}
             </Text>
         </View>
     )

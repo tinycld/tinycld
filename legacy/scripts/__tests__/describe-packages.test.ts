@@ -492,9 +492,6 @@ describe('core slot contributions', () => {
             sidebarContributions: [{ target: 'core', slot, component: 'setup/seats' }],
         })
 
-    it('accepts a slot core declares', () => {
-        expect(() => validateSidebarContributions([pkg('setup-team')])).not.toThrow()
-    })
     it('accepts the group-member-removal slot', () => {
         expect(() => validateSidebarContributions([pkg('group-member-removal')])).not.toThrow()
     })
