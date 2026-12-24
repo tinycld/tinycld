@@ -134,6 +134,9 @@ test('a signed-in browser uses no session on the page of a form', async ({ page 
     const reset = await secondTab(page, new URL('/a/reset-password', url).href)
     await expect.poll(() => reset.used).toContain('/api/auth/refresh')
 
+    const connect = await secondTab(page, new URL('/a/connect', url).href)
+    await expect.poll(() => connect.used).toContain('/api/auth/refresh')
+
     // A page of the app opens with its user: the sign-in never shows before the session is known
     await page.context().addInitScript(() => {
         new MutationObserver(() => {
