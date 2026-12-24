@@ -460,7 +460,10 @@ turn it off, because the write of the row takes too long, the rule stays on and
 does not run. Its owner hears it one time in a day at most. When the notification
 fails each time, the rule is off all the same: the history of the rule and a line
 in the log say it. A personal rule of a deleted person stays as it is, and no job
-tries to turn it off for its size.
+tries to turn it off for its size. A save that turns such a rule on again gets the
+refusal `too_large`, if it does not also make the rule smaller. A save that turns
+it off is permitted, and so is its delete. But with more than about 10,000
+actions, these take longer than a hook has, and the server refuses them.
 
 ## Receiving webhooks
 

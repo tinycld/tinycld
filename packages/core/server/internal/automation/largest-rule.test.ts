@@ -78,6 +78,7 @@ rpc.define('core.probeLargest', async ({ op, collection, where, id, set, key, va
     if (op === 'enqueue') return jobs.enqueue(key, value)
     if (op === 'start') return db.transaction(tx => startRun(tx, request))
     if (op === 'get') return kv.get(key)
+    if (op === 'delete') return kv.delete(key)
 })
 `
 
@@ -317,6 +318,8 @@ describe('a rule above the limits', () => {
     const DAILY = { trigger_ref: 'core:schedule', trigger_config: { cron: '0 0 1 1 *' } }
     /** So many actions that one write needs more than the time of a hook here. */
     const VERY_MANY = 18_000
+    /** So few that Ferrobase can copy the row in the time of a hook here. */
+    const ABOVE = 5 * RULE_LIMITS.actions
     async function makeAbove(client: SignedInClient, values: Row = {}, count = VERY_MANY) {
         const id = await make(client, values)
         await withLog(server, () => probe({ op: 'fill', id, count, size: SIZE }))
@@ -341,6 +344,29 @@ describe('a rule above the limits', () => {
         )
     })
 
+    test.each([
+        ['not known', null],
+        ['known', SIZE],
+    ])('cannot be turned on, and the text says why, when its size is %s', async (_what, size) => {
+        const id = await make(boss, { enabled: false })
+        await probe({ op: 'fill', id, count: ABOVE, size })
+        const refused = {
+            reason: 'too_large',
+            message: expect.stringContaining('more than 200 actions'),
+        }
+        await withLog(server, () =>
+            expect(update(boss, 'core/rules', id, { enabled: true })).rejects.toMatchObject(refused)
+        )
+        expect(await stateOf(id)).toMatchObject({ is_on: 0 })
+        // One save can make it smaller and turn it on
+        await update(boss, 'core/rules', id, { enabled: true, actions: SMALL })
+        expect(await ruleOf(id)).toMatchObject({ enabled: true, actions: SMALL })
+        await probe({ op: 'fill', id, count: ABOVE, size })
+        await update(boss, 'core/rules', id, { enabled: false })
+        await remove(boss, 'core/rules', id)
+        expect(await stateOf(id)).toBeUndefined()
+    })
+
     const NOT_ACTIVE = 'The author of this rule cannot use rules any more.'
     const NOT_ADMIN =
         'The author of this rule is not an admin any more. An admin must save it again.'
@@ -348,6 +374,8 @@ describe('a rule above the limits', () => {
         ['personal', NOT_ACTIVE],
         ['org', NOT_ADMIN],
     ])('never runs after the delete of its owner: %s', async (scope, error) => {
+        // The rules of other tests act
+        await probe({ op: 'delete', key: 'acted' })
         const leaver = await clients.signIn('admin')
         // So few that a job can read the rule and write its next time: then only `ruleActor` stops it
         const few = 5 * RULE_LIMITS.actions

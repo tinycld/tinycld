@@ -21,7 +21,7 @@ test.each([
         position: 0,
         size: RULE_COST + 1,
     }
-    const write = vi.fn()
+    const write = vi.fn(async () => ({ id: 'run' }))
     const tx = { ...fakeRuleReads(() => [rule]), update: write, create: write }
     const transaction = async (run: (handle: typeof tx) => unknown) => {
         Object.assign(rule, change)
