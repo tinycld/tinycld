@@ -22,6 +22,7 @@ import { rpc } from 'ferrobase:server'
 rpc.define('core.probeSaved', async ({ op, record, id, set }, ctx) => {
     const db = ctx.admin.db
     if (op === 'create') return db.create('core/reports', record)
+    if (op === 'batch') return db.batch(record)
     return db.update('core/reports', id, set)
 })
 `
@@ -118,6 +119,28 @@ describe('the definition of a report', () => {
         const { id } = await make(author)
         await expect(update(author, REPORTS, id, { spec })).rejects.toMatchObject(isRefused)
         expect(await stored(author, id)).toMatchObject({ spec: SPEC, source: SPEC.source })
+    })
+
+    // The source is copied to a field with an index
+    test('a source has at most 200 characters, also from server code', async () => {
+        const longest = '😀'.repeat(200)
+        const { id } = await make(author, { spec: { source: longest } })
+        expect((await stored(author, id)).source).toBe(longest)
+        const spec = { source: `${longest}x` }
+        const ofPerson = {
+            ...refused('invalid_spec', 'spec'),
+            message: 'The source of a report has at most 200 characters.',
+        }
+        await expect(make(author, { spec })).rejects.toMatchObject(ofPerson)
+        await expect(update(author, REPORTS, id, { spec })).rejects.toMatchObject(ofPerson)
+        const ofServer = {
+            ...refused('invalid_spec', 'spec'),
+            message: `The source of the report ${id} has at most 200 characters.`,
+        }
+        await expect(serverUpdate(id, { spec })).rejects.toMatchObject(ofServer)
+        await expect(serverCreate(report(author, { spec }))).rejects.toMatchObject(
+            refused('invalid_spec', 'spec')
+        )
     })
 
     /** A definition of `bytes` with as many copies of `unit` as possible. */
@@ -306,6 +329,40 @@ describe('a write of server code', () => {
         const { id } = report(publisher)
         await serverCreate(report(publisher, { id, published: true }))
         expect((await stored(boss, id)).updated).toBeGreaterThanOrEqual(start)
+    })
+
+    test('a definition with no source fails with the name of the report', async () => {
+        const nameOf = (name: string) => ({
+            ...refused('invalid_spec', 'spec'),
+            message: `The definition of the report ${name} needs a source.`,
+        })
+        const shipped = report(publisher, { shipped_key: 'widgets.none' })
+        await expect(serverCreate({ ...shipped, spec: {} })).rejects.toMatchObject(
+            nameOf('widgets.none')
+        )
+        const { id } = await make(author)
+        await expect(serverUpdate(id, { spec: { source: ' ' } })).rejects.toMatchObject(nameOf(id))
+        expect(await stored(author, id)).toMatchObject({ spec: SPEC, source: SPEC.source })
+    })
+
+    test('a report can get more than 200 shares', async () => {
+        const { id } = await make(author)
+        const groups = Array.from({ length: 201 }, () => newId())
+        // In parts, for the time of the hook of the audit log
+        for (let first = 0; first < groups.length; first += 50) {
+            const part = groups.slice(first, first + 50)
+            const made = part.map(group => ({
+                create: 'user_groups',
+                record: { id: group, name: `Group ${group}` },
+            }))
+            const shared = part.map(group_id => ({
+                create: SHARES,
+                record: { id: newId(), report: id, group_id, role: 'viewer' },
+            }))
+            await probe({ op: 'batch', record: [...made, ...shared] })
+        }
+        const shares = (await rows(author, SHARES)).filter(row => row.report === id)
+        expect(shares).toHaveLength(201)
     })
 })
 

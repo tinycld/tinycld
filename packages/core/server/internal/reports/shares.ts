@@ -20,9 +20,13 @@ hooks.before('core/report_shares', 'update', ({ record, old, authority }) => {
 // write comes between the count and the commit
 hooks.beforeCommit('core/report_shares', async ({ changes, authority, db }) => {
     if (authority !== 'user') return
+    // A share that the write deletes and makes again with its id is one change with an old record, which can be of another
+    // report. So `old` does not say that the share is there already
     const reports = [
         ...new Set(
-            changes.flatMap(({ record, old }) => (old === null ? (record?.report ?? []) : []))
+            changes.flatMap(({ record, old }) =>
+                record?.report === old?.report ? [] : (record?.report ?? [])
+            )
         ),
     ]
     for (let start = 0; start < reports.length; start += MOST_VALUES) {

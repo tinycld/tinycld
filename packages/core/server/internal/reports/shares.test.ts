@@ -122,6 +122,33 @@ describe('at most 200 shares for each report', () => {
         await expect(author.connection.write(inserts(SHARES, both))).rejects.toMatchObject(tooMany)
         expect(await sharesOf(author, free.id)).toHaveLength(1)
     })
+
+    // Ferrobase joins the changes of one record in a write, so the hook gets one change with an old record
+    test('a share that is deleted and made again with its id counts for its new report', async () => {
+        const { id } = await makeShared(MOST)
+        const other = await makeShared(1)
+        const moved = String(other.shares[0]?.id)
+        const added = { ...share(id, { group_id: groups[MOST] }), id: moved }
+        await expect(
+            author.connection.write([
+                { op: 'delete', collection: SHARES, id: moved },
+                ...inserts(SHARES, [added]),
+            ])
+        ).rejects.toMatchObject(tooMany)
+        expect(await sharesOf(author, id)).toHaveLength(MOST)
+        expect(await sharesOf(author, other.id)).toHaveLength(1)
+    })
+
+    // One count takes at most 100 reports
+    test('a full report is found after 100 others in one write', async () => {
+        const { id } = await makeShared(MOST)
+        const reports = Array.from({ length: 100 }, () => reportRow(newId()))
+        await author.connection.write(inserts(REPORTS, reports), { jsonFields: new Set(['spec']) })
+        const target = { group_id: groups[MOST] }
+        const added = [...reports.map(report => share(report.id, target)), share(id, target)]
+        await expect(author.connection.write(inserts(SHARES, added))).rejects.toMatchObject(tooMany)
+        expect(await sharesOf(author, id)).toHaveLength(MOST)
+    })
 })
 
 describe('a change of a share', () => {

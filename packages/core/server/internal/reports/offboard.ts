@@ -19,11 +19,11 @@ const OWN_ACCOUNT =
 const OTHER_PERSON = 'This user owns published reports. Choose a person who takes them.'
 const MIB = 1024 * 1024
 /**
- * The most published and shipped reports that a delete with no new owner moves, and the most bytes of their definitions.
- * All offboard hooks have 5 s together. Measured with small definitions: 10,000 took 2.3 s, 15,000 took 4.2 s, 20,000
- * failed. A server can be slower. The bounds of the bytes are an interim for G118: each move costs the whole row.
+ * The most published and shipped reports that a delete with no new owner moves when their definitions have no size, and
+ * the most bytes of their definitions when the reports cost nothing. The two costs add: see `isTooMuchToMove`. All offboard
+ * hooks have 5 s together, and a server can be slow. The bytes are an interim for G118: each move costs the whole row.
  */
-const MOST_MOVED = { count: 5_000, size: 5 * MIB }
+const MOST_MOVED = { count: 4_000, size: 4 * MIB }
 /**
  * The most bytes of the definitions of all reports, also the drafts, that go to a new owner. Ferrobase has no limit there,
  * and 20 MiB of small objects cost 3.4 GiB of memory of the server.
@@ -124,7 +124,7 @@ async function ownedBy(userId: string, db: Tx, filter: Filter = {}) {
 }
 
 const isTooMuchToMove = ({ count, size }: { count: number; size: number }) =>
-    count > MOST_MOVED.count || size > MOST_MOVED.size
+    count / MOST_MOVED.count + size / MOST_MOVED.size > 1
 
 /**
  * Whether the reports of `userId` can go to a new owner, and the bytes of their definitions.
@@ -154,8 +154,8 @@ export async function checkTransfer({ user, to, db }: Pick<Context, 'user' | 'to
     }
     throw tooMany(
         isTooMuchToMove(await ownedBy(user.id, db, OPEN))
-            ? 'This user owns too many reports to move at once. Delete published reports of this user, then remove the user with no new owner.'
-            : 'This user owns too many reports to move at once. Remove the user with no new owner. The drafts then stay with the removed user.'
+            ? 'The reports of this user are too large to move at once. Delete published reports of this user, then remove the user with no new owner.'
+            : 'The reports of this user are too large to move at once. Remove the user with no new owner. The drafts then stay with the removed user.'
     )
 }
 
@@ -166,12 +166,13 @@ async function tooManyToMove({ user, self, db }: Context) {
         const way = isPossible
             ? 'Ask an owner to remove your account.'
             : 'Delete some of them, then try again.'
-        return tooMany(`You own too many published reports to move at once. ${way}`)
+        return tooMany(`Your published reports are too many or too large to move at once. ${way}`)
     }
+    const way = isPossible
+        ? 'Choose a person who takes them.'
+        : 'Delete some of them, then try again.'
     return tooMany(
-        isPossible
-            ? 'This user owns too many published reports to move at once. Choose a person who takes them.'
-            : 'This user owns too many reports to move at once. Delete published reports of this user, then try again.'
+        `The published reports of this user are too many or too large to move at once. ${way}`
     )
 }
 
