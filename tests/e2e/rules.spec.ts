@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test'
 import { deleteUser, disableUser, newMemberOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
 import { holdWrites } from './held-writes'
-import { layoutSizeOf, login, loginAs, openSettingsItem, PHONE } from './helpers'
+import { layoutSizeOf, login, loginAs, openMembers, openSettingsItem, PHONE } from './helpers'
 
 test.use({ seedEnv: 'test-rules' })
 
@@ -283,31 +283,43 @@ test.describe('Rules', () => {
         await other.close()
     })
 
-    test('an organization rule shows whose rights it uses, also when this person is gone', async ({
+    test('the open list of an admin shows whose rights an organization rule uses, and follows', async ({
         page,
         startSecondServer,
     }) => {
         const server = await startSecondServer()
-        const other = await signInAsSecondAdmin(page, server)
-        await openRules(other.page)
-        await other.page.getByTestId('rules-tab-org').click()
+        const author = await signInAsSecondAdmin(page, server)
+        await openRules(author.page)
+        await author.page.getByTestId('rules-tab-org').click()
         const name = 'Rule of another admin'
-        await createManualRule(other.page, name)
-        await other.close()
+        await createManualRule(author.page, name)
+        await author.close()
+
+        const reader = await signInAsSecondAdmin(page, server)
+        await openRules(reader.page)
+        await reader.page.getByTestId('rules-tab-org').click()
+        const runsAs = row(reader.page, name).getByTestId('rule-runs-as')
+        await expect(runsAs).toHaveText('Runs as New User')
 
         await login(page, { startAt: server.url })
-        await openRules(page)
-        await page.getByTestId('rules-tab-org').click()
-        const runsAs = row(page, name).getByTestId('rule-runs-as')
-        await expect(runsAs).toHaveText('Runs as New User')
-        await disableUser(server, other.id)
+        await openMembers(page)
+        await page.getByRole('textbox', { name: 'Search members', exact: true }).fill(author.email)
+        await page.getByTestId(`member-row-${author.email}`).click()
+        const drawer = page.getByRole('dialog', { name: 'New User', exact: true })
+        await expect(drawer).toContainText(author.email)
+        await page.getByTestId('role-option-member').click()
+        await expect(page.getByTestId('role-option-member')).toBeChecked()
+        await expect(runsAs).toHaveText('Runs as New User (no longer an admin)')
+
+        await disableUser(server, author.id)
         await expect(runsAs).toHaveText('Runs as New User (disabled)')
-        await deleteUser(server, other.email)
+        await deleteUser(server, author.email)
         await expect(runsAs).toHaveText('Runs as New User (deleted)')
 
         // Who turns it off or on takes the place of this person
-        await page.getByRole('switch', { name: `Disable ${name}` }).click()
-        await expect(runsAs).toHaveText('Runs as Test User')
+        await reader.page.getByRole('switch', { name: `Disable ${name}` }).click()
+        await expect(runsAs).toHaveText('Runs as New User')
+        await reader.close()
     })
 
     // The link chose the list below the builder, and the rule of the link goes away

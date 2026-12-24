@@ -2057,18 +2057,23 @@ describe('a feature package', () => {
         })
 
         type Change = (member: SignedInClient, part: string) => Promise<unknown>
-        test.each<[string, Change]>([
+        test.each<[string, number, Change]>([
+            // Without it, a run that gets no files after a wait would pass the other two
+            ['stays as it is', 1, async () => {}],
             [
                 'goes to another person',
+                0,
                 (member, part) => update(member, 'widgets/parts', part, { owner: boss.id }),
             ],
-            ['is deleted', (member, part) => remove(member, 'widgets/parts', part)],
-        ])('are none when the record %s before the action', async (_what, change) => {
+            ['is deleted', 0, (member, part) => remove(member, 'widgets/parts', part)],
+        ])('when the record %s before the action: %i', async (_what, count, change) => {
             const member = await clients.signIn('member')
             const actions = [stub('hold', 'a', 'widgets'), files]
             const personal = await makeRule(member, { trigger_ref, actions })
             await whileHeld(member, ({ id }) => change(member, id), addPart)
-            expect(await filesOf(personal)).toEqual([[]])
+            const found = await filesOf(personal)
+            expect(found).toHaveLength(1)
+            expect(found[0]).toHaveLength(count)
         })
     })
 
