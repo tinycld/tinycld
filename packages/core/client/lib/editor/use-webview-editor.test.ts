@@ -158,7 +158,8 @@ test('the focus goes to the page again when the web view gets its place late', (
     expect(view.requestFocus).toHaveBeenCalledOnce()
     editorPages.noteLayout(key)
     vi.advanceTimersByTime(1000)
-    expect(view.requestFocus).toHaveBeenCalledTimes(2)
+    // The keyboard of the device needs the difference between a new edit and a focus that comes back
+    expect(view.requestFocus.mock.calls).toEqual([['end'], ['keep']])
     expect(posted().at(-1)).toEqual({ namespace: 'app', type: 'focus', payload: 'keep' })
 })
 

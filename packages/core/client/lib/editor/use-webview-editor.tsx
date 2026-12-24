@@ -168,7 +168,7 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
         createPageFocus({
             place: () => placeOf(measureRef),
             give: position => {
-                editorPages.focus(key)
+                editorPages.focus(key, position)
                 post(makeMessage('app', APP_FOCUS, position))
             },
         })

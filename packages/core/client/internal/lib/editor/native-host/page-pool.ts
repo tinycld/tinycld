@@ -1,7 +1,10 @@
+import type { FocusPosition } from '@tinycld/core/client/lib/editor/rich/webview/host-commands'
+
 /** The part of a web view that the host of an editor uses. */
 export interface PageView {
     postMessage(data: string): void
-    requestFocus(): void
+    /** `keep` when a page gets back the focus that it had: the user can be typing. Another position is a new edit. */
+    requestFocus(position: FocusPosition): void
 }
 
 export interface PageSource {
@@ -82,8 +85,8 @@ export function createPagePool() {
             view?.postMessage(data)
             return view !== undefined
         },
-        focus(key: string) {
-            views.get(key)?.requestFocus()
+        focus(key: string, position: FocusPosition) {
+            views.get(key)?.requestFocus(position)
         },
         /** A message counts only when it comes from the page itself, and from its last start. */
         receive(key: string, boot: number, url: string, data: string) {
