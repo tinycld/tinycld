@@ -1035,6 +1035,7 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 - `beforeCommit` is the correct place. It runs one time, with the last values of the record.
 - `before` is safe too, but it runs for each write of the record, and a later hook can still change the values.
 - `after` is wrong for it: a server that stops after the commit loses the call. If you must use `after`, give a `key`. See the next part.
+- At the delete of a user, no `beforeCommit` hook runs for a row that goes to the new owner, so this hook sends nothing. To tell the new owner, call `notifyUsers` in `hooks.offboard`: see "Offboard".
 
 ## Notification of the server
 
@@ -2921,9 +2922,9 @@ hooks.offboard(async ({ user, to, db }) => {
 | A marked field goes to the new owner | No | No | Yes |
 | A write of your `hooks.offboard` | Yes | No | Yes |
 
-- **The `after` hooks run after the commit.** Their `user` is the signed-in caller of the delete route. It is null for the command line, a seed, `auth.admin.remove` in server code, and a delete of the own account.
+- **The `after` hooks run after the commit, and their `user` is null** for all three rows of the table, also when a manager made the call (G82, the same test). The `before` hook of a write of `hooks.offboard` gets null too. From Ferrobase #152, which is not in the pin, `user` of the `after` hooks is the signed-in caller of the delete route. Until then, only `actor` of `hooks.offboard` says who deletes.
 - **So an `after` hook that sends a mail or a notification also does it here,** for each row that goes to the new owner. Look at each `after` hook of a marked collection. The hook cannot know that the write is a part of an offboard. A mark for that is planned in Ferrobase.
-- **What a `beforeCommit` hook keeps does not follow,** because no such hook sees these rows. Do that work in an `after` hook or in `hooks.offboard`. This is so for a row that goes to the new owner and for a write of `hooks.offboard`. **No `notifyUsers` in a `beforeCommit` hook runs, so no such notification goes out, and no automation rule starts.** The audit log gets no entry for these rows. The storage counter of `registerStorageSources` stays with the leaver until the recount of the night: when a marked field is its `ownerField`, enqueue `storage-recount` in `hooks.offboard`.
+- **What a `beforeCommit` hook keeps does not follow,** because no such hook sees these rows. Do that work in `hooks.offboard`, which is in the transaction. An `after` hook can lose its work when the server stops, and a `notifyUsers` in it needs a `key`: see "`after` is wrong for it" in the recipe of `notifyUsers`. This is so for a row that goes to the new owner and for a write of `hooks.offboard`. **No `notifyUsers` in a `beforeCommit` hook runs, so no such notification goes out, and no automation rule starts.** The audit log gets no entry for these rows. The storage counter of `registerStorageSources` stays with the leaver until the recount of the night: when a marked field is its `ownerField`, enqueue `storage-recount` in `hooks.offboard`.
 
 **The calls**
 

@@ -13,35 +13,37 @@ export default defineSchema({
     notes: collection({
         fields: { title: text(), owner: relation('users', { onDelete: 'setNull', offboard: 'reassign' }) },
     }),
-    seen: collection({ fields: { hook: text(), operation: text(), title: text() } }),
+    seen: collection({ fields: { hook: text(), operation: text(), title: text(), caller: text() } }),
 })
 `
 const SERVER = `
 import { hooks, routes } from 'ferrobase:server'
 
 const open = { public: true }
-const saw = (db, hook, operation, { title = 'a user' }) => db.create('widgets/seen', { hook, operation, title })
+const saw = ({ db, user }, hook, operation, title) =>
+    db.create('widgets/seen', { hook, operation, title, caller: user?.role ?? 'nobody' })
+const change = record => (record.deleted ? 'a deleted user' : 'a new name')
 
 for (const operation of ['create', 'update']) {
-    hooks.before('widgets/notes', operation, async ({ record, db }) => {
-        await saw(db, 'before', operation, record)
+    hooks.before('widgets/notes', operation, async ctx => {
+        await saw(ctx, 'before', operation, ctx.record.title)
     })
-    hooks.after('widgets/notes', operation, async ({ record, db }) => {
-        await saw(db, 'after', operation, record)
+    hooks.after('widgets/notes', operation, async ctx => {
+        await saw(ctx, 'after', operation, ctx.record.title)
     })
 }
-hooks.beforeCommit('widgets/notes', async ({ changes, db }) => {
-    for (const { operation, record } of changes) await saw(db, 'beforeCommit', operation, record)
+hooks.beforeCommit('widgets/notes', async ctx => {
+    for (const { operation, record } of ctx.changes) await saw(ctx, 'beforeCommit', operation, record.title)
 })
-hooks.after('users', 'update', async ({ record, db }) => {
-    if (record.deleted) await saw(db, 'after of users', 'update', record)
+hooks.after('users', 'update', async ctx => {
+    await saw(ctx, 'after of users', 'update', change(ctx.record))
 })
-hooks.before('users', 'update', async ({ record, db }) => {
-    await saw(db, 'before of users', 'update', record.deleted ? {} : { title: 'a new name' })
+hooks.before('users', 'update', async ctx => {
+    await saw(ctx, 'before of users', 'update', change(ctx.record))
 })
-hooks.beforeCommit('users', async ({ changes, db }) => {
-    for (const { operation, record } of changes) {
-        await saw(db, 'beforeCommit of users', operation, record.deleted ? {} : { title: 'a new name' })
+hooks.beforeCommit('users', async ctx => {
+    for (const { operation, record } of ctx.changes) {
+        await saw(ctx, 'beforeCommit of users', operation, change(record))
     }
 })
 hooks.offboard(async ({ to, db }) => {
@@ -90,7 +92,7 @@ async function all(name: string): Promise<Row[]> {
 
 async function send(path: string, value: object) {
     const body = JSON.stringify(value)
-    const answer = await fetch(`${server.url}/api/widgets/${path}`, { method: 'POST', body })
+    const answer = await owner.fetch(`/api/widgets/${path}`, { method: 'POST', body })
     expect(await answer.text()).toBe('null')
 }
 
@@ -100,15 +102,16 @@ test('a delete of a user runs each after hook, and no beforeCommit hook', async 
     await send('note', { id: newId(), title: 'of the leaver', owner: leaver.id })
     await send('name', { id: leaver.id, name: 'New Name' })
     const told = (rows: Row[]) =>
-        rows.map(({ hook, operation, title }) => `${hook} ${operation}: ${title}`).sort()
-    // Each hook runs at a usual write
+        rows.map(row => `${row.hook} ${row.operation}: ${row.title}, by ${row.caller}`).sort()
+    // Each hook runs at a usual write, and knows the caller
     const before = await all('seen')
     expect(told(before)).toEqual([
-        'after create: of the leaver',
-        'before create: of the leaver',
-        'before of users update: a new name',
-        'beforeCommit create: of the leaver',
-        'beforeCommit of users update: a new name',
+        'after create: of the leaver, by owner',
+        'after of users update: a new name, by owner',
+        'before create: of the leaver, by owner',
+        'before of users update: a new name, by owner',
+        'beforeCommit create: of the leaver, by owner',
+        'beforeCommit of users update: a new name, by owner',
     ])
 
     const answer = await owner.fetch(`/api/auth/admin/users/${leaver.id}?transferTo=${heir.id}`, {
@@ -127,11 +130,11 @@ test('a delete of a user runs each after hook, and no beforeCommit hook', async 
             ['made by offboard', heir.id],
         ])
     )
-    // No beforeCommit, and no before for the row that Ferrobase gives to the heir
+    // No beforeCommit, and no before for the row that Ferrobase gives to the heir. No after hook knows the caller (G82)
     expect(told(added)).toEqual([
-        'after create: made by offboard',
-        'after of users update: a user',
-        'after update: of the leaver',
-        'before create: made by offboard',
+        'after create: made by offboard, by nobody',
+        'after of users update: a deleted user, by nobody',
+        'after update: of the leaver, by nobody',
+        'before create: made by offboard, by nobody',
     ])
 })
