@@ -20,7 +20,7 @@ import { addPage, makeFixtureApp, type ScratchApp } from '@tinycld/core/server/i
 import { startWithLog } from '@tinycld/core/server/internal/server-log'
 import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
 import type { DryRunResponse } from '@tinycld/core/shared/internal/lib/automation/api'
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // The package `tests/fixtures/packages/automationstub` runs here as it is written. It imports only public modules of
 // core, and core has no line about it.
@@ -273,5 +273,166 @@ describe('a package gives core', () => {
         expect(more).toEqual([])
         expect(sent).toContain('to classify')
         expect(sent).not.toContain('for me')
+    })
+})
+
+// Two members, one server. `other` has the records, and nothing of core shows `member` more than the rules of the
+// schema of the package do.
+describe('a rule sees what its owner sees', () => {
+    const SECRET = 'the private note'
+    const DENIED = 'The author of this rule may not do this.'
+    let member: SignedInClient
+    let other: SignedInClient
+    let post: Record<'own' | 'foreign', { path: string; action: ReturnType<typeof action> }>
+
+    beforeAll(async () => {
+        member = await clients.signIn('member')
+        other = await clients.signIn('member')
+    })
+
+    // One test must not start the rules of another one
+    afterEach(async () => {
+        for (const client of [member, other]) {
+            const mine = (await rows(client, 'core/rules')).filter(rule => rule.owner === client.id)
+            for (const { id } of mine) await remove(client, 'core/rules', id as string)
+        }
+    })
+
+    const webhookOf = (path: string, port: number) => ({
+        path,
+        action: action('core:post-webhook', { url: `http://127.0.0.1:${port}${path}` }),
+    })
+    beforeEach(() => {
+        const { port } = outside.address() as AddressInfo
+        const id = newId()
+        post = {
+            own: webhookOf(`/own/${id}`, port),
+            foreign: webhookOf(`/foreign/${id}`, port),
+        }
+    })
+
+    const noteContains = (value: string) => {
+        const conditions = [{ field: 'private_note', op: 'contains', value }]
+        return { conditions: { match: 'all', groups: [{ match: 'all', conditions }] } }
+    }
+    const addSecret = (values: Row = {}) => addGizmo(other, { private_note: SECRET, ...values })
+
+    test('no run and no webhook for a gizmo of another member', async () => {
+        const values = { actions: [post.foreign.action] }
+        const foreign = [
+            await makeRule(member, 'gizmo-added', values),
+            await makeRule(member, 'gizmo-renamed', values),
+        ]
+        const mine = await makeRule(other, 'gizmo-added', { actions: [post.own.action] })
+        // The member can read the second one, and it is not an event of the member
+        for (const shared of [false, true]) {
+            const { id } = await addSecret({ shared })
+            await update(other, GIZMOS, id, { title: 'another' })
+        }
+        expect(await runsOf(other, mine)).toHaveLength(2)
+        expect(textsAt(post.own.path)).toHaveLength(2)
+        for (const rule of foreign) expect(await runsOf(member, rule)).toEqual([])
+        expect(textsAt(post.foreign.path)).toEqual([])
+    })
+
+    test('no private field in a summary, a template, a condition and a webhook', async () => {
+        const copy = { title: '{{title}}: {{private_note}}.' }
+        const copyAndPost = (client: SignedInClient, webhook: ReturnType<typeof action>) => {
+            const add = action('automationstub:add-gizmo', { ...copy, owner: client.id })
+            return makeRule(client, 'gizmo-added', { actions: [add, { ...webhook, uid: 'b' }] })
+        }
+        const watching = await copyAndPost(member, post.foreign.action)
+        const guessing = await makeRule(member, 'gizmo-added', noteContains('private'))
+        const mine = await copyAndPost(other, post.own.action)
+        const { id } = await addSecret({ watcher: member.id })
+
+        const ofGizmo = async (client: SignedInClient, rule: string) =>
+            (await runsOf(client, rule)).filter(run => run.record_id === id)
+        const ok = [{ status: 'ok' }, { status: 'ok' }]
+        const [run] = await ofGizmo(member, watching)
+        expect(run).toMatchObject({ matched: true, results: ok })
+        // Soft: a leak shows each place where the note comes out
+        expect.soft(run?.trigger_summary).toEqual({ title: 'a gizmo' })
+        expect.soft(await ofGizmo(member, guessing)).toMatchObject([{ matched: false }])
+        const titles = async (client: SignedInClient) =>
+            (await gizmosOf(client)).filter(row => row.owner === client.id).map(row => row.title)
+        expect.soft(await titles(member)).toContain('a gizmo: .')
+        const sent = textsAt(post.foreign.path)
+        expect(sent.length).toBeGreaterThan(0)
+        expect.soft(sent.join()).not.toContain(SECRET)
+
+        // The owner of the gizmo gets the note in each of these places
+        const [full] = await ofGizmo(other, mine)
+        const fields = { title: 'a gizmo', private_note: SECRET }
+        expect(full?.trigger_summary).toEqual(fields)
+        expect(await titles(other)).toContain(`a gizmo: ${SECRET}.`)
+        expect(textsAt(post.own.path).map(text => JSON.parse(text).record)).toContainEqual(fields)
+    })
+
+    test('a native action cannot change a gizmo of another member', async () => {
+        const rename = action('automationstub:rename-gizmo', { title: 'stolen' })
+        const rule = await makeRule(member, 'gizmo-added', { actions: [rename] })
+        const { id } = await addSecret({ watcher: member.id })
+        expect(await runsOf(member, rule)).toMatchObject([
+            { results: [{ ref: rename.ref, status: 'error', message: DENIED }] },
+        ])
+        const found = (await gizmosOf(other)).find(row => row.id === id)
+        expect(found?.title).toBe('a gizmo')
+    })
+
+    test('a record action cannot make a gizmo of another member', async () => {
+        const add = action('automationstub:add-gizmo', { title: 'forced', owner: other.id })
+        const rule = await makeRule(member, 'gizmo-added', { actions: [add] })
+        await addGizmo(member)
+        expect(await runsOf(member, rule)).toMatchObject([
+            { results: [{ ref: add.ref, status: 'error', message: DENIED }] },
+        ])
+        expect((await gizmosOf(other)).filter(({ title }) => title === 'forced')).toEqual([])
+    })
+
+    test('a deleted gizmo is an event of its last owner only, with no private field', async () => {
+        const mine = await makeRule(other, 'gizmo-deleted', { actions: [post.own.action] })
+        const foreign = await makeRule(member, 'gizmo-deleted', { actions: [post.foreign.action] })
+        // Before the delete, the member can read it for two reasons
+        const { id } = await addSecret({ watcher: member.id, shared: true })
+        await remove(other, GIZMOS, id)
+        const summary = { title: 'a gizmo' }
+        const runs = await runsOf(other, mine)
+        expect(runs.map(run => run.trigger_summary)).toEqual([summary])
+        expect(textsAt(post.own.path).map(text => JSON.parse(text).record)).toEqual([summary])
+        expect(await runsOf(member, foreign)).toEqual([])
+        expect(textsAt(post.foreign.path)).toEqual([])
+    })
+
+    test('a dry run has no gizmo and no private field of another member', async () => {
+        const reader = await clients.signIn('member')
+        const { id: own } = await addGizmo(reader, { title: 'own', private_note: 'own note' })
+        await addSecret()
+        await addSecret({ shared: true })
+        const { id: watched } = await addSecret({ watcher: reader.id })
+        expect(await dryRun(reader)).toEqual({
+            total: 2,
+            matches: [
+                { id: watched, summary: { title: 'a gizmo' } },
+                { id: own, summary: { title: 'own', private_note: 'own note' } },
+            ],
+        })
+        const byNote = await dryRun(reader, 'gizmo-added', noteContains('note'))
+        expect(byNote.matches.map(({ id }) => id)).toEqual([own])
+        expect(await dryRun(reader, 'gizmo-renamed')).toMatchObject({ total: 1 })
+    })
+
+    test('the history has no run of another member and none of the organization', async () => {
+        const mine = await makeRule(other, 'gizmo-added')
+        const ofOrg = await makeRule(boss, 'gizmo-added', { scope: 'org' })
+        await addSecret({ watcher: member.id, shared: true })
+        const full = [{ trigger_summary: { private_note: SECRET } }]
+        expect(await runsOf(other, mine)).toMatchObject(full)
+        // The schema of the package names the field in the trigger, so a rule of the organization has it
+        expect(await runsOf(boss, ofOrg)).toMatchObject(full)
+        expect(await runsOf(member, mine)).toEqual([])
+        expect(await runsOf(member, ofOrg)).toEqual([])
+        expect(JSON.stringify(await rows(member, 'core/rule_runs'))).not.toContain(SECRET)
+        await remove(boss, 'core/rules', ofOrg)
     })
 })
