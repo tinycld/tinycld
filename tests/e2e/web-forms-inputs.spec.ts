@@ -175,6 +175,37 @@ test('a checklist and a table hold what the visitor does', async ({ page, browse
     expect(visitorErrors(visitor)).toEqual([])
 })
 
+test('a number and a cell that the visitor clears do not stop the send', async ({
+    page,
+    browser,
+    server,
+}) => {
+    await login(page)
+    await openFormsSettings(page)
+    await createForm(page, `Cleared ${Date.now()}`)
+    const [first] = await pageKeys(page)
+    await addField(page, first, 'text', 'Name')
+    await addField(page, first, 'number', 'Extra')
+    await addPartsTable(page, first)
+    await saveForm(page)
+
+    const visitor = await visitAnonymously(browser, await publishDraft(page))
+    const name = `Cleared visitor ${Date.now()}`
+    await visitor.getByTestId('form-input-name').fill(name)
+    const row = await addRow(visitor)
+    await cell(visitor, row, 'item').fill('Bolt')
+    for (const input of [visitor.getByTestId('form-input-extra'), cell(visitor, row, 'qty')]) {
+        await input.fill('5')
+        await expect(input).toHaveValue('5')
+        await input.fill('')
+        await expect(input).toHaveValue('')
+    }
+    await sendAndWait(visitor)
+    await expect(visitor.getByTestId('web-form-confirmation')).toBeVisible()
+    const [stored] = await submissionsNamed(server, name)
+    expect(stored?.answers).toMatchObject({ extra: null, parts: [{ item: 'Bolt', qty: null }] })
+})
+
 test('rules and pages hold what the visitor does', async ({ page, browser, server }) => {
     await login(page)
     await openFormsSettings(page)
