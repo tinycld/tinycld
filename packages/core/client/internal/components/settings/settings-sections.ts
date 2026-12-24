@@ -39,8 +39,12 @@ export function settingsSections(
     links: readonly CoreSettingsLink[],
     packages: readonly PackageWithSettings[]
 ): SettingsSection[] {
+    const isMember = role !== null && role !== 'guest'
     const visible = links.filter(
-        link => mayOpen(audienceOf(link.id), role) && (link.isVisible?.() ?? true)
+        link =>
+            mayOpen(audienceOf(link.id), role) &&
+            (link.isForGuests !== false || isMember) &&
+            (link.isVisible?.() ?? true)
     )
     const coreSection = (title: CoreSettingsLink['group']): SettingsSection => ({
         key: title,

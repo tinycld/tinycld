@@ -8,11 +8,16 @@ import {
     readableFieldOf,
     targetOf,
 } from '@tinycld/core/server/internal/automation/checks'
-import { findAction, findTrigger } from '@tinycld/core/server/internal/automation/entries'
+import {
+    findAction,
+    findTrigger,
+    isOrgOnly,
+} from '@tinycld/core/server/internal/automation/entries'
 import type { SchemaShape } from '@tinycld/core/server/internal/automation/parts'
-import type {
-    ConditionsAst,
-    RuleActionItem,
+import {
+    type ConditionsAst,
+    type RuleActionItem,
+    TRIGGER_ORG_ONLY,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
 import { dateOf, numberOf } from '@tinycld/core/shared/internal/lib/automation/evaluate'
@@ -68,6 +73,14 @@ export function checkTrigger(ref: string, { cron = '' }: TriggerConfig): void {
     const { trigger } = knownTrigger(ref)
     if ('synthetic' in trigger && trigger.synthetic === 'schedule' && parseCron(cron) === null) {
         throw refusal('invalid_cron', 'This schedule is not correct.', 'trigger_config.cron')
+    }
+}
+
+/** Refuses a personal rule that would look active and never run. A trigger that is not installed has its own check. */
+export function checkOwners(ref: string): void {
+    const found = findTrigger(ref)
+    if (found && isOrgOnly(found.entry, found.trigger)) {
+        throw refusal('trigger_org_only', TRIGGER_ORG_ONLY, 'trigger_ref')
     }
 }
 

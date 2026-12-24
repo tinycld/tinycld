@@ -214,6 +214,32 @@ describe('Menu (web)', () => {
         expect(onOpenChange).toHaveBeenLastCalledWith(false)
     })
 
+    it('goes from a search field to the rows and back, and leaves the arrows to an open IME', () => {
+        const { getByPlaceholderText, getByTestId } = render(
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 10 },
+                    presentation: 'popover',
+                },
+                h(Menu.Custom, null, h('input', { placeholder: 'Search' })),
+                h(Menu.Item, { label: 'One', onSelect: () => {}, testID: 'one' }),
+                h(Menu.Item, { label: 'Two', onSelect: () => {}, testID: 'two' })
+            )
+        )
+        const field = getByPlaceholderText('Search')
+        field.focus()
+        // The arrow picks a word of the IME
+        fireEvent.keyDown(field, { key: 'ArrowDown', isComposing: true })
+        expect(document.activeElement).toBe(field)
+        fireEvent.keyDown(field, { key: 'ArrowDown' })
+        expect(document.activeElement).toBe(getByTestId('one'))
+        fireEvent.keyDown(getByTestId('one'), { key: 'ArrowUp' })
+        expect(document.activeElement).toBe(field)
+    })
+
     it('draws a description under the label, also on a disabled row, and typeahead reads the label', () => {
         const { container, getByTestId } = render(
             h(

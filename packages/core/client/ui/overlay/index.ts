@@ -17,7 +17,9 @@ export {
     type OverlayHostName,
     OverlayPortal,
     OverlayProvider,
-    useHasSheetHost,
+    PlacedPortal,
+    useIsSheetHostInUse,
+    useOverlayPlace,
 } from './host'
 export {
     type LayerRecord,

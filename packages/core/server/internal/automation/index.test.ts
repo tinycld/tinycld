@@ -54,6 +54,7 @@ describe('core.automationCatalog', () => {
                 pkg: 'core',
                 label: 'A user joins',
                 collection: 'users',
+                orgOnly: true,
                 fields: [
                     text('name', 'Name'),
                     text('username', 'Username'),

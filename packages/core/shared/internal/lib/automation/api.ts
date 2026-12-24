@@ -19,6 +19,10 @@ import type { z } from 'zod'
  */
 export const SAVED_SECRET = '__saved__'
 
+/** Why a personal rule cannot have a trigger with `orgOnly`. The builder and the server say the same. */
+export const TRIGGER_ORG_ONLY =
+    'Only a rule of the organization can use this trigger. A personal rule with it never runs.'
+
 export type ConditionsAst = z.infer<typeof conditionsAstSchema>
 export type RuleActionItem = z.infer<typeof ruleActionSchema>
 
@@ -54,6 +58,8 @@ export interface CatalogTrigger {
     /** Only for a trigger with no record. */
     synthetic?: SyntheticTriggerDef['synthetic']
     collection?: string
+    /** Nobody owns its records, so a personal rule would never run. */
+    orgOnly?: true
     fields: CatalogField[]
 }
 
