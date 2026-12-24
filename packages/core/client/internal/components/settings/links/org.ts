@@ -3,6 +3,7 @@ import {
     Building2,
     CircleUserRound,
     LockKeyhole,
+    ScrollText,
     ShieldCheck,
     Tag,
     UserRoundPlus,
@@ -48,6 +49,13 @@ export const orgSettingsLinks: readonly CoreSettingsLink[] = [
         group: 'Organization',
     },
     { id: 'groups', path: 'groups', label: 'Groups', icon: UsersRound, group: 'Organization' },
+    {
+        id: 'audit-log',
+        path: 'audit-log',
+        label: 'Audit log',
+        icon: ScrollText,
+        group: 'Organization',
+    },
     {
         id: 'system-sign-in-security',
         path: 'sign-in-security',

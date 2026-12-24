@@ -425,10 +425,11 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 **A settings screen with a list,** such as the labels (`LabelManagerPanel.tsx` and `LabelFormDialog.tsx` in `packages/core/client/internal/components/labels/`, with the spec `tests/e2e/labels.spec.ts`):
 
 - The add button is above the list. "Edit" and "Delete" are buttons in the row, and their names have the name of the row (`Edit label Urgent`). A user who may not change a row gets no button.
+- A list that can have hundreds of rows is a virtual list (`FlashList`), on a `CoreSettingsScreen` with `isVirtualList`. A row is a `memo` component with its id as the `key`. A row that is not on the screen has no button, so a dialog of a row gives the focus back with `onRestoreFocus`: `focusRow` in `LabelManagerPanel.tsx` scrolls to the row when it is not on the screen.
 - A dialog makes or changes a row. Give the dialog a new `key` for each open: the form then starts from the saved row. A dialog that changes a row holds it with `useLiveForm` (see "Form over a stored row"). Give the form `rootMessage: true`, and show the root error in the dialog.
 - Do not close a form while it saves: its `onClose` does nothing while the mutation is pending (`LabelFormDialog`). A refusal shows only in the form, so a form that is gone gives a failed save with no word to the user. The cancel button of the footer is disabled then, but Escape, the X and the backdrop also call `onClose`.
 - A user can close a `ConfirmDialog` before the answer, and open another dialog. So the end of a delete closes only the dialog that asked for it (`useDialogs` in `client/internal/components/settings/use-dialogs.ts`).
-- A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`. It moves the focus to the delete button of the row when a refusal gave the row back, else to the add button.
+- A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`. It moves the focus to the delete button of the row when a refusal gave the row back, else to the one of the row that takes its place (after the last row, the row before it). With no row left, it goes to the add button. `rowInPlaceOf` in `client/internal/components/labels/row-in-place.ts` finds the row.
 - Keep the row of the last dialog in the state after the close. On a phone the dialog is a sheet, which still shows the row and reads `onRestoreFocus` while it slides out.
 - A secret that the answer of a form gives, such as a link or a password, is never in that row. Use `useSecretDialogs` (`use-secret-dialogs.ts` in the same directory): the secret goes away with the dialog and with the page, and an answer that comes after the user left is dropped.
 - A refusal that says that the server has the result already is a success: `not_found` for a delete, `conflict` for a row that must be there one time. `useStagedMutation` has `isDoneBy` for it.
@@ -1334,6 +1335,7 @@ The first four are CPU time: the time in which the hook and its calls of the dat
 - **Private rows need the same care.** When a manager cannot read each row of a collection, redact the fields that say something private. Example: `packages/core/server/internal/org/audit.ts` hides the `name` of a personal label.
 - A name in `redact` or `label` that is no field of the collection fails each write of a user with `server_error`. A wrong name from `redactRecord` fails only the writes of the records for which it returns that name. The server log has the name. So test one write of each collection in the log, and one of a record for each name that `redactRecord` can return.
 - When only some records have a secret, use `redactRecord: record => ['value']`. An update hides the fields that it gives for the old or the new record.
+- The log cuts a text after 2,000 characters, other JSON after 64 KiB, and the label after 200 characters. The value then ends with `… [cut, 9000 characters in all]`. When a json field can have a long text as its value, name it in `jsonFields`: the text then has the limit of JSON. The log does not cut the `metadata` of `auditEvent`, so give it short values.
 - `label` is the field that names the record, or a list of fields, joined with `:`. Without it, the first of `name`, `title`, `label` and `address` that has a value is used. Give `[]` when that field is a relation: the entry would show an id. The label never shows a redacted field.
 - A write with no user (see the table above) gives no entry. When a person must see it in the log, call `auditEvent` with a `db` of full authority. Use it also for an event that is no change of a record, with a verb of your own. `key` is required: a second call with the same key, verb and record writes nothing. In an `after` hook it is `${record.id}:${seq}`, and in a job `job.id`. Never use a value that a client can choose, such as a date field: a client could then stop an entry. Put no secret in it. `null` says that your code does not run again, as in a route or a function:
 
@@ -1368,8 +1370,12 @@ The first four are CPU time: the time in which the hook and its calls of the dat
   )
   ```
 
-- When the `actor` of an `auditEvent` does not exist, the entry has no actor.
-- **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. On a development machine (Apple Silicon, 14 cores, under load) the log alone took about 40 ms of the clock for 500 inserts and 55 ms for 500 updates. The limit is CPU time now, and this is not measured again, and not on a slow server. See "Limits" for what happens above the limit.
+- When the `actor` of an `auditEvent` does not exist, the entry has no actor, and its `actor_name` is an empty text. The screen shows "Unknown person". With `actor: null` the name is null too, and the screen shows "System".
+- The screen (**Settings**, **Audit log**) shows the address of a collection and a verb in plain words: `widgets/parts` as "Widgets: parts", `backup.created` as "Backup created". So choose names that a person can read. When the words of an address are not clear, give `typeName`: `auditCollection({ hooks }, 'widgets/part_uses', { typeName: 'Use of a part' })`. The filters have each verb and type that is in the log (`core.auditFacets`), and need no list.
+- **A record of two ids has no name of its own.** Give `labelRecords`, which gets all records of one write and reads the names of the users and the groups with `findNamed`. The example is `group_members` in `packages/core/server/internal/org/audit.ts`. Read each collection one time for all records, and never one time for each record. Each manager reads the label, and it stays as it was at the time of the write.
+- The field `via` is `api_token` or `impersonation` when the user did not write in a session of their own. The screen says it. It is null for each other entry, also for one of `auditEvent`.
+- **A write with an app password has no `via`.** That is Basic auth, as DAV and mail use it. Its session has the kind `server`, which does not say how the person signed in (`crates/ferrobase-auth/src/basic.rs`). So the entry looks like a change that the person made in the app. The first package with DAV or mail must look at this case.
+- **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. The log alone uses this much CPU time for a write of `core/labels`: 45 to 50 ms for 500 inserts, 55 to 60 ms for 500 updates, 90 to 100 ms for 1,000 inserts, and 100 to 110 ms for 1,000 updates. So a write of 1,000 updates can get `hook_timeout`, and 1,000 inserts are at the limit. These are the smallest limits at which 5 of 5 writes passed (measured on 2026-12-24 at `6fcd7676`, Apple Silicon, 14 cores, load 8 to 13, while another lane had the other slot for heavy runs). It is not measured on a slow server. A write of 200 records uses 30 ms or less, which leaves time for a slower server and for your hooks. That is measured in the same way (load 23 to 26) for inserts of `core/labels` and `core/org_pkg_access`, and for inserts and deletes of `group_members` in 200 groups, whose labels read the names. All records were of one person: the names of 200 persons need one more read. See "Limits" for what happens above the limit.
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
 - `audit.RegisterCollections` with many names is one call for each collection.
 
@@ -3207,9 +3213,9 @@ Each sign-in helper waits for the frame of the shell, but `signInWith` does not 
 - It makes these calls to the server from Node: the sign-in of the owner of the seed, the invite (`POST /api/auth/admin/users`), and the accept of the invite. Use it in place of the invite screens when the invite is not the subject.
 - **The user stays in the database of the worker.** So a spec must not count the users of a shared server. Look for the row of your user by its email, or count on a server of your own.
 - **The helpers keep one session of the owner of the seed on each server.** So a spec must not count the sessions of that owner. Look for the session of this browser, or sign in as a `newMember` and count its sessions.
-- **One server takes 30 requests that can send a mail in 15 minutes from one client address, and 3 in an hour for one email address** (G26). These count: an invite, a new invite link, a reset link of an admin, a reset request on the sign-in form, an email verification, an email change and a sign-in code. The specs of a worker share the number.
-  - `newMember`, `inviteAsOwner` and `resetLinkAsOwner` send each request from a new client address (`server.fetchFrom`), so the 30 do not stop them. A page keeps its own address.
-  - The requests of a page all have one address, so they count together. Past a limit, the sign-in form shows the usual answer and the server sends no mail.
+- **One server takes 30 requests that can send a mail in 15 minutes from one client address, and 3 in an hour for one email address** (G26). These count: an invite, a new invite link, a reset link of an admin, a reset request on the sign-in form, an email verification, an email change and a sign-in code.
+  - `newMember`, `inviteAsOwner` and `resetLinkAsOwner` send each request from a new client address (`server.fetchFrom`), so the 30 do not stop them.
+  - Each browser context has a client address of its own, from the harness. All pages of one context have the same address, so their requests count together. Past a limit, the sign-in form shows the usual answer and the server sends no mail.
   - Ways out: an account of the seed, users in a seed environment, or a server of your own.
 
 **Two users at the same time.** The second one gets a browser context of their own:
@@ -3855,7 +3861,7 @@ The pin `6fcd7676` has these. No code of core uses them yet, but for the SQL rea
 
 ### The native audit of records
 
-For lane 1a, which decides if it replaces `auditCollection` of core. "The audit log" in the README. A package names its collections, and Ferrobase writes one row of the core collection `audit` for each changed record, in the transaction of the change and with the actor. It uses no time of a hook:
+**It does not replace `auditCollection` of core** (lane 1a, 2026-12-24): see the list. Do not use it for a collection that must show in the audit log of the settings. "The audit log" in the README. A package names its collections, and Ferrobase writes one row of the core collection `audit` for each changed record, in the transaction of the change and with the actor. It uses no time of a hook:
 
 ```ts
 import { registries } from 'ferrobase:server'
@@ -3872,7 +3878,7 @@ registries.provide('ferrobase.audit', { collection: 'orders', fields: ['title', 
 
 ### Sign-in events
 
-For lane 1a. "Auth" in the README. The log of the sign-ins, the resets and the changes of an account, in a function or in a route with a user:
+"Auth" in the README. The audit log of the settings shows them, with `auth.admin.events`. The log of the sign-ins, the resets and the changes of an account, in a function or in a route with a user:
 
 ```ts
 import { rpc } from 'ferrobase:server'
@@ -4422,6 +4428,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 
 | Item | When, and by whom |
 |---|---|
+| The form of a group (`GroupFormDialog.tsx`) uses the shared pattern for a form that edits a live record. Today it has its own code: it sends only the fields that the user changed, and it does not show a change of another manager while it is open | Lane 1a, after lane 1b has the shared pattern |
 | **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). TalkBack does not go past "Link" in an open edit, also with the old code (Task 4j). Not run yet: a press in an open edit, a kept draft that shows, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |

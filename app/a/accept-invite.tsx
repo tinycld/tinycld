@@ -113,7 +113,8 @@ function AcceptForm({ token, linkNumber, invite }: AcceptFormProps) {
             <InvitedAccount name={singleLine(invite.email ?? invite.username ?? '')} />
             <SignedInNote
                 testID="invite-signs-out"
-                effect="This signs you out."
+                // The new account can need a second factor. Until that is complete, the session of this user lives on.
+                effect="You are signed out of this account when the sign-in to the new one is complete, or when you stop it with “Back to sign in”."
                 // The new user takes the place of this one at some moment of the save
                 isVisible={!isBusy}
             />

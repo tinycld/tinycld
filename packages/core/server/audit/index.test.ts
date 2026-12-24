@@ -20,8 +20,8 @@ function change(config: AuditConfig) {
     const unused = () => Promise.reject(new Error('the hook used db'))
     return run?.({
         changes: [{ id: '1', old: null, record: { id: '1', title: 'Bolt', token: null } }],
-        user: { id: 'u' },
-        db: { get: unused, batch: unused },
+        user: { id: 'u', session: { kind: 'user' } },
+        db: { get: unused, find: unused, batch: unused },
     })
 }
 

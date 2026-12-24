@@ -401,6 +401,114 @@ for (const role of ['member', 'guest'] as const) {
     })
 }
 
+const groupRows = (page: Page) => page.getByTestId(/^group-row-/)
+
+for (const { lost, isStored } of [
+    { lost: 'answer', isStored: true },
+    { lost: 'save', isStored: false },
+]) {
+    test(`a second save after a lost ${lost} makes one group, with the newest text`, async ({
+        page,
+    }) => {
+        const writes = await holdWrites(page)
+        await login(page)
+        await openGroups(page)
+        const name = `Lost ${lost}`
+        await button(page, 'New group').click()
+        await field(page, 'Name').fill(name)
+        await field(page, 'Description').fill('First text')
+        writes.start()
+        await button(page, 'Save').click()
+        if (isStored) await writes.loseAnswer()
+        else await writes.loseWrite()
+        const form = dialog(page, 'New group')
+        await expect(form).toContainText('Your change may be saved: look before you try again.')
+        writes.stop()
+
+        // The same name: it is the one of this group, and not of another one
+        await field(page, 'Description').fill('Newest text')
+        await button(page, 'Save').click()
+        const drawer = dialog(page, name)
+        await expect(drawer).toContainText('Newest text')
+        await page.keyboard.press('Escape')
+        await expect(groupRows(page).filter({ hasText: name })).toHaveCount(1)
+
+        // The next group is another one
+        await makeGroup(page, `${name}, the next`)
+        await page.keyboard.press('Escape')
+        await expect(groupRows(page).filter({ hasText: name })).toHaveCount(2)
+    })
+}
+
+test('a user who puts the old name back after a lost answer gets the old name', async ({
+    page,
+}) => {
+    const writes = await holdWrites(page)
+    await login(page)
+    await openGroups(page)
+    await makeGroup(page, 'First name')
+    await button(page, 'Edit group').click()
+    const form = dialog(page, 'Edit group')
+    await field(page, 'Name').fill('Second name')
+    writes.start()
+    await button(page, 'Save').click()
+    await writes.loseAnswer()
+    await expect(form).toContainText('Your change may be saved: look before you try again.')
+    writes.stop()
+
+    await field(page, 'Name').fill('First name')
+    await button(page, 'Save').click()
+    await expect(form).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    // What the server has, and not what this page believes
+    await page.reload()
+    await expect(row(page, 'First name')).toBeVisible()
+    await expect(row(page, 'Second name')).toHaveCount(0)
+})
+
+test('a second press after a lost answer puts a person in the group one time', async ({ page }) => {
+    const writes = await holdWrites(page)
+    await login(page)
+    await openGroups(page)
+    await makeGroup(page, 'Lost person')
+    for (const isStored of [false, true]) {
+        await search(page).fill(TEST_COLLABORATOR_EMAIL)
+        writes.start()
+        await person(page, TEST_COLLABORATOR_EMAIL).getByRole('button').click()
+        if (isStored) await writes.loseAnswer()
+        else await writes.loseWrite()
+        await expect(page.getByTestId('toast-card').last()).toContainText('may be saved')
+        writes.stop()
+        // The list says what the server has, so a person who is in the group is not offered again
+        await expect(member(page, TEST_COLLABORATOR_EMAIL)).toHaveCount(isStored ? 1 : 0)
+    }
+    await search(page).fill(TEST_COLLABORATOR_EMAIL)
+    await expect(page.getByText('No person found', { exact: true })).toBeVisible()
+})
+
+test('a save of a group sends only what the user changed', async ({ page, newMember, browser }) => {
+    await login(page)
+    await openGroups(page)
+    await makeGroup(page, 'Two managers', 'Old text')
+    await button(page, 'Edit group').click()
+    await field(page, 'Name').fill('Two managers, new name')
+
+    const other = await newMember('admin')
+    const context = await browser.newContext()
+    const otherPage = await context.newPage()
+    await loginAs(otherPage, other.email, other.password)
+    await openGroups(otherPage)
+    await row(otherPage, 'Two managers').click()
+    await button(otherPage, 'Edit group').click()
+    await field(otherPage, 'Description').fill('Text of the other manager')
+    await button(otherPage, 'Save').click()
+    await expect(dialog(otherPage, 'Two managers')).toContainText('Text of the other manager')
+    await context.close()
+
+    await button(page, 'Save').click()
+    await expect(dialog(page, 'Two managers, new name')).toContainText('Text of the other manager')
+})
+
 // The dialogs are sheets there, above the drawer
 test.describe('on a phone', () => {
     test.use({ viewport: PHONE })

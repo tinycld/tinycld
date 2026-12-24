@@ -6,6 +6,7 @@ import {
     layoutSizeOf,
     login,
     loginAs,
+    navigateToPackage,
     openSettingsItem,
     PHONE,
     signInAsCollaborator,
@@ -35,6 +36,27 @@ async function expectForFinger(target: Locator) {
 async function openLabels(page: Page) {
     await openSettingsItem(page, 'Labels')
     await expect(button(page, 'New label')).toBeVisible()
+}
+
+/** Opens the dialog of the fixture package. Gives its element with `text`. */
+async function openLabelDialog(page: Page, text: string): Promise<Locator> {
+    await navigateToPackage(page, 'automationstub')
+    await button(page, 'Manage labels').click()
+    const content = page.getByRole('dialog', { name: 'Labels' }).getByText(text, { exact: true })
+    await expect(content).toBeVisible()
+    return content
+}
+
+async function roomInDialogBelow(content: Locator) {
+    const dialog = await boxOf(content.page().getByRole('dialog', { name: 'Labels' }))
+    const { y, height } = await boxOf(content)
+    return dialog.y + dialog.height - y - height
+}
+
+function browserOf(page: Page) {
+    const browser = page.context().browser()
+    if (browser === null) throw new Error('the page has no browser that can open a second context')
+    return browser
 }
 
 test('a shared label reaches each member, and a personal label stays with its user', async ({
@@ -235,6 +257,72 @@ test('a refused delete gives the row and the focus back, and closes no other dia
     await writes.refuse('conflict')
     await expect(row(page, 'Home')).toBeAttached()
     await expect(nameInput(page)).toHaveValue('Work')
+})
+
+test('the dialog of a package is as high as its labels', async ({ page, newMember }) => {
+    const { email, password } = await newMember()
+    await loginAs(page, email, password)
+    const empty = await openLabelDialog(page, 'No labels yet')
+    await expect.poll(() => roomInDialogBelow(empty)).toBeLessThan(40)
+
+    await button(page, 'New label').click()
+    await nameInput(page).fill('Home')
+    await nameInput(page).press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await expect(button(page, 'New label')).toBeFocused()
+    await expect.poll(() => roomInDialogBelow(row(page, 'Home'))).toBeLessThan(40)
+})
+
+test('the dialog of a package is as high as the sentence for a guest', async ({
+    page,
+    newMember,
+}) => {
+    const { email, password } = await newMember('guest')
+    await loginAs(page, email, password)
+    const sentence = await openLabelDialog(page, 'A guest cannot use labels.')
+    await expect.poll(() => roomInDialogBelow(sentence)).toBeLessThan(40)
+})
+
+test('after a delete, the focus goes to the row that takes the place', async ({
+    page,
+    newMember,
+}) => {
+    const { email, password } = await newMember()
+    await loginAs(page, email, password)
+    await openLabels(page)
+    await expect(page.getByRole('region', { name: 'Labels', exact: true })).toBeVisible()
+    for (const name of ['Ant', 'Bee', 'Cat', 'Dog']) {
+        await button(page, 'New label').click()
+        await nameInput(page).fill(name)
+        await nameInput(page).press('Enter')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        await expect(row(page, name)).toBeVisible()
+    }
+    const context = await browserOf(page).newContext()
+    const other = await context.newPage()
+    await loginAs(other, email, password)
+    await openLabels(other)
+
+    // Another page deletes the label of the open dialog
+    await button(page, 'Edit label Bee').press('Enter')
+    await expect(nameInput(page)).toHaveValue('Bee')
+    await button(other, 'Delete label Bee').click()
+    await button(other, 'Delete').click()
+    await expect(row(page, 'Bee')).toHaveCount(0)
+    await nameInput(page).press('Escape')
+    await expect(button(page, 'Edit label Cat')).toBeFocused()
+    await context.close()
+
+    for (const { name, next } of [
+        { name: 'Ant', next: 'Delete label Cat' },
+        { name: 'Dog', next: 'Delete label Cat' },
+        { name: 'Cat', next: 'New label' },
+    ]) {
+        await button(page, `Delete label ${name}`).press('Enter')
+        await button(page, 'Delete').press('Enter')
+        await expect(row(page, name)).toHaveCount(0)
+        await expect(button(page, next)).toBeFocused()
+    }
 })
 
 test('a guest gets a sentence, and no label', async ({ page, newMember }) => {
