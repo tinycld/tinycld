@@ -111,7 +111,7 @@ pnpm install
 
 | Task | Command (in `$L/tinycld`) |
 |---|---|
-| Dev server | `../ferrobase/ferrobase dev --app . --data ../data --port 0 --seed` |
+| Dev server | `pnpm run dev --port 0 --seed`: `ferrobase dev` with `--app . --data ../data`, and its process id in `.ferrobase/dev.pid`, which the e2e run reads. It cannot start during a `check` or an e2e run of the same clone (the clone lock: `test-harness.md`, "Stub packages") |
 | Test server | `../ferrobase/ferrobase test-server --app . --prebuilt ../build` |
 | Server tests | `FERROBASE_BIN="$PWD/../ferrobase/ferrobase" pnpm exec vitest run` |
 | Commit in a feature | `git -C packages/mail commit ...` |
@@ -312,9 +312,10 @@ A file of the app or of core imports core by name, and the text names the side: 
 - **A list of targets works and was refused** (decided by the owner, 2026-12-22). With `["./packages/core/client/*", "./packages/core/shared/*", …]`, the old texts without a side stay valid. A trial at `27adc964` worked in `tsc`, the web, iOS and Android builds, `dev` on web and on an iOS simulator, Playwright, and Vitest with `resolve.tsconfigPaths`. `dev` on Android was not tried. The reason of the refusal: a text must show which file it imports.
 - **The targets of the map have no extension** (`"./client/*": "./client/*"`). One with an extension hides the `.web` and `.native` files.
 - **An internal folder has only a target for `types`, not `null`.** `ferrobase types` writes the map into the project of each feature. With `null`, `tsc` in a feature does not find the internal files that the public files of core import by name. Tried again on 2026-12-23 at `6fcd7676`, with a feature that imports a type of `shared/lib/forms/definition`: 7 errors TS2307 in files of core (`shared/lib/forms/definition.ts`, `client/lib/sentry.ts`), and the type became `any`, so a wrong value had no error. With the target for `types`, the only error was the wrong value. The build refuses an internal import of a feature in both cases, with `package_export_missing`. `tsc` does not refuse an `import type` of an internal file, so the check of `scripts/core-layout.mjs` stays.
-- `packages/core/server/internal/package-imports.test.ts` proves what the build and `tsc` permit and refuse to a feature.
+- `packages/core/server/internal/package-imports.test.ts` proves what the build permits and refuses to a feature. The types that a feature gets are proved by the step "tsc of the fixture packages" of `pnpm run check`.
 - **Each feature has its own TypeScript project,** and the one of the app does not read the features: see "Types of a feature" in `CONVERSION.md`. `pnpm run check` runs all of them.
 - Without the `paths` entry, Playwright and a config file fail: the module search of Node adds no extension.
+- The fixture packages of `tests/fixtures/packages/` are packages that use these texts: a `.tsx` file, a directory with `index.tsx` and a file with a `.native` version. With the links of an e2e run, `ferrobase build`, `build-native`, `tsc -p packages/shortcutstub` and Biome take them. A fixture needs one file more than a feature, `tests/fixtures/tsconfig.json`: see "Stub packages" in `test-harness.md`.
 
 The proof (2026-12-22, Ferrobase `4f345674`) used one probe file for each form: a `.ts` file, a `.tsx` file, a directory with `index.tsx`, a file with `.web` and `.native` versions, and a pair with no plain file. The probe is not in the repo.
 
@@ -362,6 +363,10 @@ On iOS and Android, the rich text editor is a page in a web view. The page is on
 - **`ferrobase dev` does not build the page.** After a change of the code of the page, or of code that it imports, run `node scripts/build-editor-page.mjs`. A running `dev` then builds the bundle again.
 - The script writes the file only when its text changes.
 - A feature with a page of its own calls `buildEditorPage({ entryHtml, entryScript, outFile })` of `scripts/build-editor-page.mjs` from a script, and shows the page with `useWebViewEditor`. Give the file a name that ends with `.generated.ts`: then Biome does not read it.
+
+## The files of the PDF viewer
+
+The browser loads the worker of `pdfjs-dist` and two style sheets of `react-pdf` by their address. `scripts/copy-pdf-assets.mjs` copies them from `node_modules/` to `public/pdf-viewer/`, and Git ignores that directory. `pnpm install`, `check` and `e2e` run the script, so the worker always has the version of the installed viewer: another version refuses to work. After a pull, run `pnpm install`.
 
 ## Evidence
 

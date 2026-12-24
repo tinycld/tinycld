@@ -5,12 +5,12 @@ test.each([
     '/a',
     '/a/',
     '/a?tab=1',
-    '/a/notestub/1?thread=2',
-    '/a/notestub/1#end',
-    '/a/notestub/..name/1.2',
-    '/a/notestub/%C3%A9%20b',
-    '/a/notestub?next=//x/../y%2Fz',
-    '/p/notestub/share/abc',
+    '/a/widgets/1?thread=2',
+    '/a/widgets/1#end',
+    '/a/widgets/..name/1.2',
+    '/a/widgets/%C3%A9%20b',
+    '/a/widgets?next=//x/../y%2Fz',
+    '/p/widgets/share/abc',
 ])('%s is a page of the app', path => {
     expect(safePath(path)).toBe(path)
 })
@@ -18,7 +18,7 @@ test.each([
 test.each([
     null,
     '',
-    'a/notestub',
+    'a/widgets',
     ' /a',
     '/a ',
     '/a/.. ',
@@ -31,7 +31,7 @@ test.each([
     '/a/x%25252fy',
     '//x.example/a',
     'https://x.example',
-    'https://x.example/a/notestub',
+    'https://x.example/a/widgets',
     'javascript:alert(1)',
     '/',
     '/abc',

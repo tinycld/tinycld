@@ -11,11 +11,13 @@ import {
     showRefusal,
     textOfUse,
 } from '@tinycld/core/client/internal/lib/refusals'
+import { inTime } from '@tinycld/core/client/internal/lib/time-limit'
 import {
     type FormErrorHandler,
     handleMutationErrorsWithForm,
 } from '@tinycld/core/client/lib/errors'
 import { useMutation, useStagedMutation } from '@tinycld/core/client/lib/mutations'
+import { type NewRecord, saveNewRecord } from '@tinycld/core/client/lib/new-record'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import schema from '@tinycld/core/schema'
@@ -61,23 +63,15 @@ interface FoundRows {
  */
 async function deleteFound(found: FoundRows, remove: (ids: string[]) => Transaction) {
     try {
-        const rows = await inTime(found.toArrayWhenReady())
+        const tooLate = () => new FerrobaseError('offline', 'The rows did not come in time')
+        // The time limit of a write. Without it, the load waits for the server with no end.
+        const rows = await inTime(found.toArrayWhenReady(), MAX_WRITE_WAIT_MS, tooLate)
         // A row that is not saved yet is of a later call, which waits for its turn
         const ids = rows.filter(row => !row.$hasPendingWrites).map(({ id }) => id)
         if (ids.length > 0) await saved(remove(ids), isGone)
     } finally {
         await found.cleanup()
     }
-}
-
-/** Gives a load the time limit of a write. Without it, a load waits for the server with no end. */
-function inTime<T>(load: Promise<T>): Promise<T> {
-    let timer: ReturnType<typeof setTimeout>
-    const limit = new Promise<never>((_, reject) => {
-        const end = () => reject(new FerrobaseError('offline', 'The rows did not come in time'))
-        timer = setTimeout(end, MAX_WRITE_WAIT_MS)
-    })
-    return Promise.race([load, limit]).finally(() => clearTimeout(timer))
 }
 
 /**
@@ -113,28 +107,38 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
         handleMutationErrorsWithForm({ ...form, ...options })(explained(error, texts))
     }
 
+    const changeLabel = ({ id, name, color }: LabelInput & { id: string }) =>
+        labels.update(id, draft => {
+            draft.name = name
+            draft.color = color
+        })
+
     const createLabel = useMutation({
-        /** `isShared` makes a label for each member. Only an owner or an admin may do it, and it is fixed after that. */
-        mutationFn: function* ({
+        /**
+         * `record` comes from `useNewRecordId`. `isShared` makes a label for each member. Only an owner or an admin may do
+         * it, and it is fixed after that.
+         */
+        mutationFn: ({
+            record,
             name,
             color,
             isShared = false,
-        }: LabelInput & { isShared?: boolean }) {
+        }: LabelInput & { record: NewRecord; isShared?: boolean }) => {
             const kind = isShared
                 ? ({ scope: 'shared', user: null } as const)
                 : ({ scope: 'personal', user: userId } as const)
-            yield labels.insert({ id: newId(), name, color, ...kind })
+            return saveNewRecord(labels, record, {
+                insert: id => labels.insert({ id, name, color, ...kind }),
+                change: id => changeLabel({ id, name, color }),
+            })
         },
         onError: showError('create'),
     })
 
     const updateLabel = useMutation({
-        mutationFn: function* ({ id, name, color }: LabelInput & { id: string }) {
-            if (!labels.has(id)) throw new UserError('This label does not exist now.')
-            yield labels.update(id, draft => {
-                draft.name = name
-                draft.color = color
-            })
+        mutationFn: function* (input: LabelInput & { id: string }) {
+            if (!labels.has(input.id)) throw new UserError('This label does not exist now.')
+            yield changeLabel(input)
         },
         onError: showError('update'),
     })

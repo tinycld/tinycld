@@ -12,7 +12,13 @@ const ROOT_LAYOUT = 'app/_layout.tsx'
 const read = file => readFileSync(resolve(APP_DIR, file), 'utf8')
 
 test('each route file exports the error boundary of the app', () => {
-    const files = globSync(['app/**/*.tsx', 'packages/*/routes/**/*.tsx'], { cwd: APP_DIR })
+    // The fixture packages are in packages/ only while the e2e run lasts, so their own directory is read
+    const routes = [
+        'app/**/*.tsx',
+        'packages/*/routes/**/*.tsx',
+        'tests/fixtures/packages/*/routes/**/*.tsx',
+    ]
+    const files = globSync(routes, { cwd: APP_DIR })
         // `prove-imports` makes this one, and removes it
         .filter(file => file !== 'app/import-proof.tsx' && file !== ROOT_LAYOUT)
     assert.ok(files.includes('app/index.tsx'))

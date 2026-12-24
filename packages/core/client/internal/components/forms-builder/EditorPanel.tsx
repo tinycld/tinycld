@@ -10,18 +10,31 @@ import { useFingerTarget } from './use-finger-target'
 export interface EditorPanelProps {
     isOpen: boolean
     onClose: () => void
+    /** A dialog is open. A phone that turns then makes a sheet of the column, and it would open above that dialog. */
+    isBehindDialog: boolean
     title: string
     children: ReactNode
 }
 
 /** Inline column beside the canvas on tablet and desktop; a bottom sheet on a phone. */
-export function EditorPanel({ isOpen, onClose, title, children }: EditorPanelProps) {
+export function EditorPanel({
+    isOpen,
+    onClose,
+    isBehindDialog,
+    title,
+    children,
+}: EditorPanelProps) {
     const isMobile = useBreakpoint() === 'mobile'
     const muted = useThemeColor('muted-foreground')
     const finger = useFingerTarget()
     if (isMobile) {
         return (
-            <Sheet isOpen={isOpen} onClose={onClose} title={title} testID="form-panel-sheet">
+            <Sheet
+                isOpen={isOpen && !isBehindDialog}
+                onClose={onClose}
+                title={title}
+                testID="form-panel-sheet"
+            >
                 <Sheet.Body>{children}</Sheet.Body>
             </Sheet>
         )

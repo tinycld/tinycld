@@ -1,9 +1,7 @@
-import { createContext, use, useEffect, useRef, useState } from 'react'
+import { createContext, type EffectCallback, use, useEffect, useRef, useState } from 'react'
 
 /** Says to a screen of a unit test if it has the focus. */
 export const ScreenFocus = createContext(true)
-
-type EffectCallback = () => undefined | (() => void)
 
 /**
  * `useFocusEffect` of `one` for a unit test, which has no navigation: `vi.mock('one', () => import(…))`.

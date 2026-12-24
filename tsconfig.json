@@ -19,7 +19,8 @@
         "types": ["react", "vite/client"],
         "lib": ["dom", "esnext"]
     },
-    // The shell and core. Each feature has its own project, which knows the entries of its peers
+    // The shell and core. Each feature has its own project, which knows the entries of its peers. So has each fixture
+    // package: `check` compiles it as a feature
     "include": ["*.ts", "app", "config", "lib", "migrations", "packages/core", "tests"],
-    "exclude": ["node_modules"]
+    "exclude": ["node_modules", "tests/fixtures"]
 }

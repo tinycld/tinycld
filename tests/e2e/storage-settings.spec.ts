@@ -1,8 +1,10 @@
 // The limit of the storage of each user, and who uses the storage. No package of core stores data that counts, so the
-// counters come from the seed `test-storage`. That a write over the limit is refused is in the tests of
-// packages/core/server/internal/quota/.
+// counters come from the seed `test-storage`. The users of a list with more than one page come from the seed
+// `test-many-users`: 57 invites and sign-ups are too slow, and the server permits only 30 invites in 15 minutes. That a
+// write over the limit is refused is in the tests of packages/core/server/internal/quota/. No client can change a total,
+// so no spec shows that a new total loads the list again.
 import type { Locator, Page } from '@playwright/test'
-import { deleteUser, disableUser, newMemberOf } from './harness/accounts'
+import { deleteUser, disableUser, newMemberOf, ownerOf } from './harness/accounts'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
 import {
@@ -63,7 +65,7 @@ for (const { layout, viewport } of [
         await openStorage(page)
         await expect(limit(page)).toHaveValue('5.03')
         await expect(saveButton(page)).toBeDisabled()
-        // The largest use first, then by email
+        // The largest use first, then by name
         // Other tests of the worker add users with the name "New User"
         const rows = page.getByTestId(/^storage-user-/).filter({ hasNotText: 'New User' })
         await expect(rows).toContainText([
@@ -310,6 +312,183 @@ test('a deleted user is not in the list, and the bytes stay in the total', async
     await expect(total(page)).toContainText('11.0 GB')
 })
 
+const MANY_USERS = 'test-many-users'
+/** The last user of that seed: no storage, and the last name. It is on the second page. */
+const LAST_EMAIL = 'user@tinycld.org'
+
+/**
+ * Answers the calls of the list in place of the server while `reason` has a text, or holds them. `start` names the calls:
+ * each one, or only those of a next page. Call it before the page loads the app.
+ */
+async function changeListCalls(page: Page) {
+    const state: { reason?: string; isHeld?: boolean; onlyNext?: boolean } = {}
+    let release = () => {}
+    let count = 0
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(message => {
+            const { t, id, name, args } = JSON.parse(String(message))
+            const isOfList = t === 'call' && name === 'core.storageUseByUser'
+            if (isOfList) count += 1
+            const isMeant = isOfList && (!state.onlyNext || args.after !== undefined)
+            if (isMeant && state.reason !== undefined) {
+                const error = { code: 'rejected', message: 'text', reason: state.reason }
+                socket.send(JSON.stringify({ t: 'callResult', id, ok: false, error }))
+            } else if (isMeant && state.isHeld) release = () => server.send(message)
+            else server.send(message)
+        })
+    })
+    return {
+        count: () => count,
+        start: (next: typeof state) => Object.assign(state, next),
+        stop() {
+            state.reason = undefined
+            state.isHeld = false
+            release()
+        },
+    }
+}
+
+const failure = (page: Page) => page.getByTestId('storage-failure')
+
+/** Turns the wheel until `part` is there. Only the rows near the screen are in the page. */
+async function scrollTo(page: Page, part: Locator, step = 1500) {
+    await page
+        .getByText('Used by each user')
+        .or(page.getByTestId(/^storage-user-/))
+        .first()
+        .hover()
+    await expect(async () => {
+        await page.mouse.wheel(0, step)
+        await expect(part).toBeInViewport({ timeout: 500 })
+    }).toPass()
+}
+
+/** The place of `part` on the screen, which changes when the list scrolls. */
+const topOf = async (part: Locator) => Math.round((await part.boundingBox())?.y ?? Number.NaN)
+
+for (const { layout, viewport } of [
+    { layout: 'wide', viewport: null },
+    { layout: 'phone', viewport: PHONE },
+]) {
+    test(`more users than a page: the scroll loads them, and the typed limit stays, ${layout}`, async ({
+        page,
+        startSecondServer,
+    }) => {
+        if (viewport) await page.setViewportSize(viewport)
+        const second = await startSecondServer(MANY_USERS)
+        const calls = await changeListCalls(page)
+        calls.start({ isHeld: true, onlyNext: true })
+        await login(page, { startAt: second.url })
+        await openStorage(page)
+        await expect(row(page, 'person01@tinycld.org')).toContainText('57.0 MB')
+        await limit(page).fill('12')
+        // The next page did not come yet: the last row is the 50th
+        await scrollTo(page, page.getByTestId('storage-loading'))
+        await expect(row(page, 'person50@tinycld.org')).toBeVisible()
+        await expect(row(page, 'person51@tinycld.org')).toHaveCount(0)
+        calls.stop()
+        await scrollTo(page, row(page, LAST_EMAIL))
+        await expect(row(page, LAST_EMAIL)).toContainText('0 B')
+        await expect(page.getByTestId('storage-loading')).toHaveCount(0)
+        await expect(limit(page)).toBeFocused()
+        await expect(limit(page)).toHaveValue('12')
+        await scrollTo(page, limit(page), -1500)
+        await expect(limit(page)).toHaveValue('12')
+    })
+}
+
+test('a change of a user shows on a later page, and the list does not move', async ({
+    page,
+    startSecondServer,
+}) => {
+    const second = await startSecondServer(MANY_USERS)
+    await login(page, { startAt: second.url })
+    await openStorage(page)
+    await scrollTo(page, row(page, LAST_EMAIL))
+    const person = row(page, 'person57@tinycld.org')
+    await expect(person).toBeInViewport()
+    const before = await topOf(person)
+    const { users } = await (await ownerOf(second)).admin.users({ limit: 100 })
+    const { id = '' } = users.find(({ email }) => email === 'person57@tinycld.org') ?? {}
+    await disableUser(second, id)
+    await expect(person).toContainText('Disabled')
+    expect(await topOf(person)).toBe(before)
+})
+
+test('a next page that does not load has a sentence and a button', async ({
+    page,
+    startSecondServer,
+}) => {
+    const second = await startSecondServer(MANY_USERS)
+    const calls = await changeListCalls(page)
+    calls.start({ reason: 'broken', onlyNext: true })
+    await login(page, { startAt: second.url })
+    await openStorage(page)
+    await scrollTo(page, failure(page))
+    await expect(failure(page).getByRole('alert')).toHaveText('More users did not load.')
+    await expect(row(page, 'person50@tinycld.org')).toBeVisible()
+    calls.stop()
+    calls.start({ isHeld: true, onlyNext: true })
+    await failure(page).getByRole('button', { name: 'Try again' }).press('Enter')
+    await expect(page.getByRole('progressbar', { name: 'Loading users' })).toBeVisible()
+    // The button is gone, and the focus is not back at the start of the page
+    await expect(page.getByTestId('storage-end')).toBeFocused()
+    calls.stop()
+    await expect(failure(page)).toHaveCount(0)
+    await scrollTo(page, row(page, LAST_EMAIL))
+})
+
+test('the list is read again when the user comes back to the screen', async ({ page }) => {
+    const calls = await changeListCalls(page)
+    await login(page)
+    await openStorage(page)
+    await expect(row(page, TEST_COLLABORATOR_EMAIL)).toBeVisible()
+    // The reads of the start: a later one of them would show the same
+    await expect(async () => {
+        const before = calls.count()
+        await page.waitForTimeout(3_000)
+        expect(calls.count()).toBe(before)
+    }).toPass()
+    await openSettingsItem(page, 'Labels')
+    await expect(limit(page)).toBeHidden()
+    calls.start({ reason: 'broken' })
+    await openStorage(page)
+    await expect(failure(page).getByRole('alert')).toHaveText(
+        'The list can be out of date, because the last update did not load.'
+    )
+    await expect(row(page, TEST_COLLABORATOR_EMAIL)).toBeVisible()
+})
+
+test('a list that does not load keeps the limit and the total', async ({ page }) => {
+    const calls = await changeListCalls(page)
+    calls.start({ reason: 'broken' })
+    await login(page)
+    await openStorage(page)
+    await expect(failure(page).getByRole('alert')).toHaveText('The users did not load.')
+    await expect(limit(page)).toHaveValue('5.03')
+    await expect(total(page)).toContainText('11.0 GB')
+    calls.stop()
+    await failure(page).getByRole('button', { name: 'Try again' }).click()
+    await expect(row(page, TEST_COLLABORATOR_EMAIL)).toBeVisible()
+    await expect(failure(page)).toHaveCount(0)
+})
+
+// The real refusal needs more than 20,000 users. The tests of the function have it
+test('an organization that is too large for the list gets a sentence, and no part of the list', async ({
+    page,
+}) => {
+    const calls = await changeListCalls(page)
+    calls.start({ reason: 'too_many_users' })
+    await login(page)
+    await openStorage(page)
+    const text = 'This organization has too many users for this list.'
+    await expect(page.getByRole('alert').filter({ hasText: text })).toBeVisible()
+    await expect(page.getByTestId(/^storage-user-/)).toHaveCount(0)
+    await expect(total(page)).toContainText('11.0 GB')
+    await expect(limit(page)).toHaveValue('5.03')
+})
+
 for (const role of ['member', 'guest'] as const) {
     test(`a ${role} gets a sentence at the address, and no link`, async ({ page, newMember }) => {
         const { email, password } = await newMember(role)
@@ -317,8 +496,10 @@ for (const role of ['member', 'guest'] as const) {
         await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
         await expect(limit(page)).toHaveCount(0)
         await openSettings(page)
-        const links = page.getByTestId('settings-index').getByRole('link')
-        await expect(links.filter({ hasText: 'Labels' })).toBeVisible()
+        const index = page.getByTestId('settings-index')
+        const links = index.getByRole('link')
+        // By id: a package can have a link whose text holds "Labels" too
+        await expect(index.getByTestId('settings-link-account-labels')).toBeVisible()
         await expect(links.filter({ hasText: 'Storage' })).toHaveCount(0)
     })
 }

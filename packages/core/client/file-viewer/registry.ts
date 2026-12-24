@@ -1,27 +1,18 @@
 import type { PreviewRegistryEntry, ShareEditorEntry } from '@tinycld/core/client/file-viewer/types'
-
-const previews = new Map<string, PreviewRegistryEntry>()
-const shareEditors = new Map<string, ShareEditorEntry>()
+import { registerParts } from '@tinycld/core/client/internal/file-viewer/previews-store'
+import { plainMimeType } from '@tinycld/core/shared/internal/lib/mime-type'
 
 /**
  * Gives the viewer of a type of file. `pattern` is a type (`text/csv`), a group (`image/*`), or `*` for all. Call it at
- * the top of a client module of the package. When two packages give the same pattern, the last call wins.
+ * the top of a client module that surely loads. A package gives its viewers in the slot `core.previews`, which needs no
+ * such module, and an entry of the slot wins over this. Of two calls with the same pattern, the last one wins.
+ * `usePreviews` reads it.
  */
 export function registerPreview(pattern: string, entry: PreviewRegistryEntry): void {
-    previews.set(pattern, entry)
+    registerParts(({ previews }) => previews.set(plainMimeType(pattern), entry))
 }
 
-/** The full type wins over the group, and the group over `*`. */
-export function getPreviewEntry(mimeType: string): PreviewRegistryEntry | undefined {
-    const group = `${mimeType.split('/')[0]}/*`
-    return previews.get(mimeType) ?? previews.get(group) ?? previews.get('*')
-}
-
-/** Gives the editor of a type for the page of a share. When two packages give the same type, the last call wins. */
+/** Gives the editor of a type for the page of a share. The same rules as for `registerPreview`. */
 export function registerShareEditor(mimeType: string, entry: ShareEditorEntry): void {
-    shareEditors.set(mimeType, entry)
-}
-
-export function getShareEditor(mimeType: string): ShareEditorEntry | undefined {
-    return shareEditors.get(mimeType)
+    registerParts(({ shareEditors }) => shareEditors.set(plainMimeType(mimeType), entry))
 }

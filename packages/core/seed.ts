@@ -2,7 +2,7 @@ import { defineSeed, type SeedContext, type SeedUserInput } from '@ferrobase/cli
 import { seedAutomation } from '@tinycld/core/server/internal/automation/seed-rows'
 import { seedRules } from '@tinycld/core/server/internal/automation/seed-rules'
 import { seedForms } from '@tinycld/core/server/internal/forms/seed-rows'
-import { seedStorage } from '@tinycld/core/server/internal/quota/seed-rows'
+import { seedManyUsers, seedStorage } from '@tinycld/core/server/internal/quota/seed-rows'
 import { ORG_ROW_ID } from '@tinycld/core/shared/internal/lib/org-row'
 
 // The e2e helpers and the unit tests sign in with these values. They are test data, not secrets.
@@ -64,6 +64,7 @@ export default defineSeed(async ctx => {
     if (ctx.env === 'test-rules') await seedRules(ctx)
     if (ctx.env === 'test-avatar') await putAvatars(ctx)
     if (ctx.env === 'test-storage') await seedStorage(ctx)
+    if (ctx.env === 'test-many-users') await seedManyUsers(ctx)
 })
 
 /**
