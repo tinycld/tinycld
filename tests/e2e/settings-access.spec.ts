@@ -1,5 +1,5 @@
 // The settings page of each role, at both sizes, and the refusal of a screen for an owner or an admin. The refusal of a
-// screen for the owner only is in `hidden-apps.spec.ts`, and the link for a superuser only in `sign-in-security.spec.ts`.
+// screen for the owner only is in `core-alone/apps.spec.ts`, and the link for a superuser only in `sign-in-security.spec.ts`.
 import { expect, test } from './harness/test'
 import { login, loginAs, openSettings, openSettingsItem, PHONE } from './helpers'
 

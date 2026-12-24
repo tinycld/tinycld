@@ -9,7 +9,7 @@ import { expect, test } from './harness/test'
 import {
     createInvitedUser,
     expectSignedInAs,
-    type InvitedUser,
+    findMember,
     login,
     loginAs,
     newInvitedUser,
@@ -23,8 +23,6 @@ import {
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
-const row = (page: Page, { email }: Pick<InvitedUser, 'email'>) =>
-    page.getByTestId(`member-row-${email}`)
 const status = (page: Page) => page.getByTestId('invite-link-status')
 
 /** Opens the link of `path` in a browser where nobody is signed in, and gives the page to `check`. */
@@ -69,8 +67,8 @@ for (const { layout, viewport } of [
         const { user, page: invited, close } = await createInvitedUser(page, 'Joins')
         await expectSignedInAs(invited, user.email)
         // The list of the manager follows the person: the state is not in a live row
-        await expect(row(page, user)).toContainText(user.name)
-        await expect(row(page, user)).not.toContainText('Invited')
+        await expect(await findMember(page, user.email)).toContainText(user.name)
+        await expect(await findMember(page, user.email)).not.toContainText('Invited')
 
         await signOut(invited)
         await loginAs(invited, user.email, user.password)
@@ -103,7 +101,7 @@ test('the keys open the form and send it, and the errors show on the fields', as
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(button(page, 'Invite')).toBeFocused()
-    await expect(row(page, user)).toContainText('Invited')
+    await expect(await findMember(page, user.email)).toContainText('Invited')
 })
 
 test('the link is only on the screen', async ({ page }) => {
@@ -125,7 +123,7 @@ test('a new link stops the old one, and a withdrawn invite has no link', async (
     await openMembers(page)
     const user = newInvitedUser('Rotated')
     const first = await sendInvite(page, user)
-    await row(page, user).click()
+    await (await findMember(page, user.email)).click()
     const drawer = dialog(page, user.name)
     // The app does not keep the link
     await expect(status(page)).toContainText('An older link, if there is one, stops.')
@@ -145,7 +143,7 @@ test('a new link stops the old one, and a withdrawn invite has no link', async (
     await expect(button(page, 'Withdraw invite')).toHaveCount(0)
     await withLink(browser, `${server.url}${second}`, isEnded)
     await drawer.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(row(page, user)).toBeVisible()
+    await expect(await findMember(page, user.email)).toBeVisible()
 })
 
 test('a new role stops the invite, and the next link gives the new role', async ({
@@ -157,7 +155,7 @@ test('a new role stops the invite, and the next link gives the new role', async 
     await openMembers(page)
     const user = newInvitedUser('Moved')
     await sendInvite(page, user)
-    await row(page, user).click()
+    await (await findMember(page, user.email)).click()
     await button(page, 'Make a new link').click()
     await expect(page.getByTestId('invite-link-url')).toBeVisible()
     const first = await shownInvitePath(page)
@@ -192,7 +190,7 @@ test('a new role stops the invite, and the next link gives the new role', async 
     // The accept changes no field of the live row, so the state comes with the next open of the drawer
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await row(page, user).click()
+    await (await findMember(page, user.email)).click()
     await expect(page.getByTestId('invite-link-panel')).toHaveCount(0)
     await expect(guest).toBeChecked()
 })
@@ -204,7 +202,7 @@ test('a disable stops the invite, and the drawer asks for a new link after the e
     await openMembers(page)
     const user = newInvitedUser('Paused')
     await sendInvite(page, user)
-    await row(page, user).click()
+    await (await findMember(page, user.email)).click()
     await page.getByTestId('member-disable').click()
     const confirm = dialog(page, 'Disable the account')
     await expect(confirm).toContainText('The invite link that was sent stops at once.')
@@ -224,7 +222,7 @@ test('the drawer that opens knows that the person accepted', async ({ page, brow
     await openMembers(page)
     const user = newInvitedUser('Same')
     await sendInvite(page, user)
-    await row(page, user).click()
+    await (await findMember(page, user.email)).click()
     await button(page, 'Make a new link').click()
     const path = await shownInvitePath(page)
     await page.keyboard.press('Escape')
@@ -233,11 +231,11 @@ test('the drawer that opens knows that the person accepted', async ({ page, brow
         await acceptInvite(invited, user.name)
         await expectSignedInAs(invited, user.email)
     })
-    await row(page, user).click()
+    await (await findMember(page, user.email)).click()
     await expect(dialog(page, user.name)).toContainText(user.email)
     await expect(page.getByTestId('invite-link-panel')).toHaveCount(0)
     await page.keyboard.press('Escape')
-    await expect(row(page, user)).not.toContainText('Invited')
+    await expect(await findMember(page, user.email)).not.toContainText('Invited')
 })
 
 test('a refusal of a new link shows why', async ({ page }) => {
@@ -252,7 +250,7 @@ test('a refusal of a new link shows why', async ({ page }) => {
     await openMembers(page)
     const user = newInvitedUser('Refused')
     await sendInvite(page, user)
-    await row(page, user).click()
+    await (await findMember(page, user.email)).click()
     await button(page, 'Make a new link').click()
     const text = 'Your role does not permit an invite for this person.'
     await expect(page.getByTestId('toast-card')).toContainText(text)
@@ -270,7 +268,7 @@ test('a new link goes to another address, and the account keeps its email', asyn
     await openMembers(page)
     const user = newInvitedUser('Mailed')
     const first = await sendInvite(page, user)
-    await row(page, user).click()
+    await (await findMember(page, user.email)).click()
     await button(page, 'Email a new link').click()
     const form = dialog(page, 'Email a new link')
     await expect(form).toContainText('An older link then stops.')
@@ -369,8 +367,8 @@ test('an invite whose answer nobody saw is in the list, with a way to a new link
     expect((await answer).ok()).toBe(true)
 
     await openMembers(page)
-    await expect(row(page, user)).toContainText('Invited')
-    await row(page, user).click()
+    await expect(await findMember(page, user.email)).toContainText('Invited')
+    await (await findMember(page, user.email)).click()
     await button(page, 'Make a new link').click()
     await expect(page.getByTestId('invite-link-url')).toBeVisible()
 })
@@ -509,7 +507,7 @@ test('the server refuses the seat that another manager took, and the form tells 
     await page.getByTestId('invite-send').click()
     await expect(page.getByTestId('invite-link-url')).toBeVisible()
     await button(page, 'Done').click()
-    await expect(row(page, user)).toContainText('Guest')
+    await expect(await findMember(page, user.email)).toContainText('Guest')
     await context.close()
 })
 
@@ -519,7 +517,7 @@ test('with no free seat, only a guest gets an invite', async ({ browser, startSe
     const page = await context.newPage()
     await login(page)
     await openMembers(page)
-    await expect(page.getByTestId('member-row-admin@tinycld.org')).toBeVisible()
+    await expect(await findMember(page, 'admin@tinycld.org')).toBeVisible()
     await expect(page.getByTestId('members-limit-reached')).toHaveCount(0)
     await page.getByTestId('members-invite').click()
     await expect(page.getByRole('radio', { name: 'Member', exact: true })).toBeChecked()
@@ -542,6 +540,6 @@ test('with no free seat, only a guest gets an invite', async ({ browser, startSe
     await page.getByTestId('invite-send').click()
     await expect(page.getByTestId('invite-link-url')).toBeVisible()
     await button(page, 'Done').click()
-    await expect(row(page, guest)).toContainText('Guest')
+    await expect(await findMember(page, guest.email)).toContainText('Guest')
     await context.close()
 })

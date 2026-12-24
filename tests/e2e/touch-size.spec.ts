@@ -3,6 +3,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import {
+    findMember,
     layoutSizeOf,
     login,
     newInvitedUser,
@@ -88,7 +89,7 @@ async function visitButtons(page: Page, check: (target: Locator) => Promise<void
     await check(button(page, 'Done'))
     await button(page, 'Done').click()
 
-    await page.getByTestId(`member-row-${TEST_COLLABORATOR_EMAIL}`).click()
+    await (await findMember(page, TEST_COLLABORATOR_EMAIL)).click()
     for (const testID of [
         'member-make-reset',
         'member-send-reset',
