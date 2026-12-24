@@ -1,4 +1,4 @@
-import { FerrobaseError, newId } from '@ferrobase/client'
+import { FerrobaseError } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import {
@@ -11,6 +11,7 @@ import {
 import { useFormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { atomic, useMutation } from '@tinycld/core/client/lib/mutations'
+import { type NewRecord, saveNewRecord } from '@tinycld/core/client/lib/new-record'
 import schema from '@tinycld/core/schema'
 import { keyFromLabel } from '@tinycld/core/shared/internal/lib/forms/builder/key'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
@@ -38,39 +39,53 @@ export function useFormAdmin(hostKey: string | undefined) {
     const host = useFormHost(hostKey)
     const collection = usePackage('core').collection(schema.forms)
     const { forms, defaultForm, isReady } = useFormsOfHost(hostKey)
-    const slugs = () => new Set(forms.map(f => f.slug))
+    /** `ownId` is a form whose slug does not count: the one that gets the new slug. */
+    const slugOf = (name: string, ownId: string) =>
+        slugFor(name, new Set(forms.filter(f => f.id !== ownId).map(f => f.slug)))
     const nextPosition = () => forms.reduce((max, f) => Math.max(max, f.position), -1) + 1
 
-    const insert = (name: string, definition: FormDefinition) => {
+    const insert = (id: string, name: string, definition: FormDefinition) => {
         if (!hostKey) throw new Error('no form host')
-        const id = newId()
-        const transaction = collection.insert({
+        return collection.insert({
             id,
             host: hostKey,
             name,
-            slug: slugFor(name, slugs()),
+            slug: slugOf(name, id),
             definition: asJson(definition),
             is_default: false,
             archived: false,
             position: nextPosition(),
         })
-        return { id, transaction }
     }
 
-    const create = useMutation<string, Error, string>({
-        mutationFn: function* (name) {
+    const create = useMutation<string, Error, { name: string; record: NewRecord }>({
+        mutationFn: async ({ name: typed, record }) => {
             if (!host) throw new Error('no form host')
-            const { id, transaction } = insert(name.trim(), defaultDefinitionFor(host))
-            yield transaction
+            const name = typed.trim()
+            const { id } = record.store.getState()
+            await saveNewRecord(collection, record, {
+                insert: id => insert(id, name, defaultDefinitionFor(host)),
+                change: id =>
+                    collection.update(id, draft => {
+                        // The server can have changed the slug of this name to a free one
+                        if (draft.name === name) return
+                        draft.name = name
+                        draft.slug = slugOf(name, id)
+                    }),
+            })
             return id
         },
     })
-    const duplicate = useMutation<string, Error, string>({
-        mutationFn: function* (sourceId) {
+    const duplicate = useMutation<string, Error, { sourceId: string; record: NewRecord }>({
+        mutationFn: async ({ sourceId, record }) => {
             const source = forms.find(f => f.id === sourceId)
             if (!source) throw new Error('no such form')
-            const { id, transaction } = insert(`${source.name} copy`, source.definition)
-            yield transaction
+            const { id } = record.store.getState()
+            await saveNewRecord(collection, record, {
+                insert: id => insert(id, `${source.name} copy`, source.definition),
+                // Nothing: the copy is in the list since the lost answer, so a person can have changed it there
+                change: id => collection.update(id, () => {}),
+            })
             return id
         },
     })
