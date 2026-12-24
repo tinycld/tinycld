@@ -43,14 +43,8 @@ export interface ChangeContext {
     readonly commit?: { readonly seq: number; readonly db: Pick<Db, 'transaction'> }
 }
 
-export interface EventChange {
-    id: string
-    collection: string
-    operation: Change['operation']
-    /** The `eventFields` at the time of the event. Null for a change that is too large: the dispatch reads the row. */
-    snapshot: Record<string, unknown> | null
-    /** The fields that an update changed. */
-    changed: string[]
+/** What the earlier jobs did for a change. `room` and `cut` are there only with `after`. */
+interface Progress {
     /** The last group of rules that an earlier job took for this change. This job goes on after it. */
     after?: Place
     /** The most rules that fit in one transaction, when an earlier job could not write more. */
@@ -64,25 +58,37 @@ export interface EventChange {
     }
 }
 
-/** What all the events that the hook puts in one job have in common. */
+export interface EventChange extends Progress {
+    id: string
+    collection: string
+    operation: Change['operation']
+    /** The `eventFields` at the time of the event. Null for a change that is too large: the dispatch reads the row. */
+    snapshot: Record<string, unknown> | null
+    /** The fields that an update changed. */
+    changed: string[]
+}
+
+/** What all the events of one job have in common. */
 interface EventFacts extends Pick<EventChange, 'collection' | 'operation'> {
     /** The names of the values, in their order in each `EventRow`. */
     keys: string[]
 }
 
-/** An `EventChange` of the hook, without its `EventFacts`. `values` is null when the snapshot is. */
-type EventRow = [id: string, values: unknown[] | null, changed?: string[]]
+/** An `EventChange` without its `EventFacts`. `values` is null when the snapshot is. */
+type EventRow = [id: string, values: unknown[] | null, changed?: string[], progress?: Progress]
 
 export interface DispatchPayload {
     triggerRef: string
     /**
-     * The JSON of a list of `EventChange`, or of `EventRow` when there are `facts`. Read it with `eventsOf`.
-     * `jobs.enqueue` walks each value of a payload in JS, which takes too long in the hook of a write of many records. A
-     * text is one value.
+     * The JSON of a list of `EventRow`. Read it with `eventsOf`, and write it with `rowsText`. `jobs.enqueue` walks each
+     * value of a payload in JS, which takes too long in the hook of a write of many records. A text is one value.
      */
     changes: string
-    /** Only in a job of the hook. `jobs.enqueue` takes most of the time there, and its time grows with the bytes. */
-    facts?: EventFacts
+    /**
+     * Not in each event: `jobs.enqueue` takes most of the time of the hook, and its time grows with the bytes. Each job
+     * that comes from a job of the hook has them too. So its events have the size that the hook made to fit.
+     */
+    facts: EventFacts
     /** How many rules came before, each of which started the next one. */
     depth: number
     /** The rule whose action made the change. It does not start itself. */
@@ -98,13 +104,26 @@ export interface Mark {
 }
 
 export function eventsOf({ changes, facts }: Pick<DispatchPayload, 'changes' | 'facts'>) {
-    if (facts === undefined) return JSON.parse(changes) as EventChange[]
     const { collection, operation, keys } = facts
-    return (JSON.parse(changes) as EventRow[]).map(([id, values, changed = []]): EventChange => {
+    return (JSON.parse(changes) as EventRow[]).map((row): EventChange => {
+        const [id, values, changed = [], progress] = row
         const snapshot =
             values && Object.fromEntries(keys.map((key, index) => [key, values[index]]))
-        return { id, collection, operation, snapshot, changed }
+        return { id, collection, operation, snapshot, changed, ...progress }
     })
+}
+
+const eventRow = (id: string, values: unknown[] | null, changed: string[]): EventRow =>
+    changed.length === 0 ? [id, values] : [id, values, changed]
+
+/** The `changes` of a next job, for events that `eventsOf` gave with the same facts. */
+export function rowsText(events: readonly EventChange[], { keys }: EventFacts): string {
+    const rows = events.map(({ id, snapshot, changed, after, room, cut }): EventRow => {
+        const values = snapshot && keys.map(key => snapshot[key])
+        if (after === undefined) return eventRow(id, values, changed)
+        return [id, values, changed, { after, room, cut }]
+    })
+    return JSON.stringify(rows)
 }
 
 export const DISPATCH_JOB = 'automation-dispatch'
@@ -268,12 +287,12 @@ function eventMaker({ entry, trigger }: BoundTrigger) {
         const values = record ?? old ?? {}
         const given = keys.map(key => values[key] ?? null)
         const changed = on === 'update' ? fields.filter(key => isChanged(old, values, key)) : []
-        const json = JSON.stringify(changed.length === 0 ? [id, given] : [id, given, changed])
+        const json = JSON.stringify(eventRow(id, given, changed))
         if (on === 'delete') {
             // So short that no text in it is too long
             return json.length * 3 <= MAX_DELETED_TEXT ? json : fittedText(id, given)
         }
-        return fits(json) ? json : JSON.stringify([id, null, changed] satisfies EventRow)
+        return fits(json) ? json : JSON.stringify(eventRow(id, null, changed))
     }
     // The operation is the one of the trigger for each change that it is for
     return { facts: { collection, operation: on, keys } satisfies EventFacts, rowOf }
@@ -366,7 +385,9 @@ export async function onChanges(
     // cannot be refused, and an `after` hook gets one change
     const events = waiting.reduce((sum, item) => sum + item.changes.length, 0)
     if (commit === undefined && events > MAX_EVENTS_OF_WRITE) {
-        throw reject('too_many_records', tooManyRecords(events, waiting.length))
+        const operations = waiting.map(({ bound }) => bound.trigger.on)
+        const { collection } = first.bound.trigger
+        throw reject('too_many_records', tooManyRecords(collection, events, operations))
     }
 
     // No rule makes the write of a person, so it needs no read of the marks

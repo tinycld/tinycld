@@ -36,6 +36,7 @@ import {
     type EngineServer,
     type EventChange,
     eventsOf,
+    rowsText,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Row } from '@tinycld/core/server/internal/automation/parts'
 import {
@@ -260,9 +261,9 @@ async function goOn(
 
 const enqueueChanges = (
     changes: readonly EventChange[],
-    { facts: _facts, ...payload }: DispatchPayload,
+    payload: DispatchPayload,
     jobs: EngineServer['jobs']
-) => jobs.enqueue(DISPATCH_JOB, { ...payload, changes: JSON.stringify(changes) })
+) => jobs.enqueue(DISPATCH_JOB, { ...payload, changes: rowsText(changes, payload.facts) })
 
 /**
  * Starts the rules for a change. When there are too many for one job, a next job goes on with this change. It does not
@@ -430,11 +431,12 @@ async function giveUpEvents(
         organizationRules: rules.filter(({ scope }) => scope === 'org').length,
         personalRules: rules.filter(({ scope }) => scope === 'personal').length,
     })
-    const { triggerRef, sourceRule } = payload
+    const { triggerRef, sourceRule, facts } = payload
     const broken: BrokenTriggerPayload = {
         triggerRef,
         sourceRule,
-        changes: JSON.stringify(changes),
+        facts,
+        changes: rowsText(changes, facts),
         firedAt: Date.now(),
     }
     const write = async () => {

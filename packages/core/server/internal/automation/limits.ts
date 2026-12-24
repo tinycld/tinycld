@@ -34,12 +34,24 @@ export const PACKAGE_TIME = 2_000
  */
 export const MAX_EVENTS_OF_WRITE = 2_000
 
-/** What a write above `MAX_EVENTS_OF_WRITE` gets. */
-export function tooManyRecords(events: number, triggers: number) {
-    const text = `This write has ${events} records, and a rule waits for them. The most is ${MAX_EVENTS_OF_WRITE}: write them in parts.`
-    return triggers === 1
-        ? text
-        : `${text} A record counts one time for each of the ${triggers} triggers.`
+/**
+ * What the person who writes gets above `MAX_EVENTS_OF_WRITE`. The rule can be of another person, so the text names no
+ * rule. `operations` has the one of each trigger with a rule. With more than one trigger, `events` is not the number of
+ * the records.
+ */
+export function tooManyRecords(
+    collection: string,
+    events: number,
+    operations: readonly ('create' | 'update' | 'delete')[]
+) {
+    const most = `The most is ${MAX_EVENTS_OF_WRITE} at one time.`
+    if (operations.length > 1) {
+        return `This write makes ${events} events for the rules of ${collection}. ${most} Turn off a rule, or change fewer records at one time. It can be a rule of another person.`
+    }
+    const isDelete = operations[0] === 'delete'
+    const what = isDelete ? 'delete removes' : 'write has'
+    const inParts = isDelete ? 'delete the records in parts' : 'write the records in parts'
+    return `This ${what} ${events} records of ${collection}, and a rule waits for them. ${most} Turn off the rule, or ${inParts}. It can be a rule of another person.`
 }
 
 /**
