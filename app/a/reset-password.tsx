@@ -10,6 +10,7 @@ import {
     TokenLinkPage,
     type TokenLinkProps,
 } from '@tinycld/core/client/internal/components/connect/TokenLinkPage'
+import { WithSession } from '@tinycld/core/client/internal/components/WithSession'
 import { finishLink } from '@tinycld/core/client/internal/lib/link-token'
 import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
@@ -25,10 +26,10 @@ export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/componen
 
 export default function ResetPassword() {
     return (
-        <>
+        <WithSession>
             <DocumentTitle title="Reset password" includeOrg={false} />
             <TokenLinkPage page="/a/reset-password" Content={ResetPasswordBody} />
-        </>
+        </WithSession>
     )
 }
 

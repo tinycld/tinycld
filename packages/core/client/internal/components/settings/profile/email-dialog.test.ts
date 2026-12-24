@@ -8,7 +8,7 @@ import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/l
 import { currentDb, type Db } from '@tinycld/core/client/lib/data'
 import { DbProvider } from '@tinycld/core/client/lib/data-context'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
-import { currentSession } from '@tinycld/core/client/lib/session'
+import { currentSession, startSession } from '@tinycld/core/client/lib/session'
 import { resetScopes } from '@tinycld/core/client/lib/shortcuts/scopes'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
@@ -104,6 +104,8 @@ let stopNotices = () => {}
 beforeEach(async () => {
     vi.stubGlobal('WebSocket', ClosedSocket)
     server = startFakeServer()
+    // As a page of the app does
+    startSession()
     setActiveServer('http://127.0.0.1:9')
     await currentSession()?.signIn(USER.email, 'a password')
     notices = []

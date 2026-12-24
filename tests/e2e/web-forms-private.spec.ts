@@ -22,6 +22,7 @@ import {
     propControl,
     properties,
     saveForm,
+    watchErrors,
 } from './web-forms-helpers'
 
 async function newForm(page: Page): Promise<string> {
@@ -86,6 +87,65 @@ async function visit(page: Page, browser: Browser) {
     }
     return { visitor, input, send, uploads }
 }
+
+/**
+ * A second tab of the same browser, which has the session of the first one in its storage, with what it does with that
+ * session.
+ */
+async function secondTab(page: Page, url: string) {
+    const tab = await page.context().newPage()
+    const used: string[] = []
+    tab.on('request', request => {
+        const sends = request.headers().authorization ? 'token ' : ''
+        const path = new URL(request.url()).pathname
+        if (sends || path.startsWith('/api/auth')) used.push(`${sends}${path}`)
+    })
+    tab.on('websocket', socket => used.push(`socket ${new URL(socket.url()).pathname}`))
+    // The one legitimate goto: the first load of a new tab
+    await tab.goto(url)
+    return { tab, used }
+}
+
+test('a signed-in browser uses no session on the page of a form', async ({ page }) => {
+    await newForm(page)
+    await saveForm(page)
+    const url = await publishDraft(page)
+
+    const form = await secondTab(page, url)
+    const errors = watchErrors(form.tab)
+    await form.tab.getByTestId('form-input-name').fill('Signed in')
+    // The send too goes out with no token
+    await form.tab.getByTestId('form-wizard-next').click()
+    await expect(form.tab.getByTestId('web-form-confirmation')).toBeVisible()
+    await form.tab.waitForLoadState('networkidle')
+    expect(form.used).toEqual([])
+    expect(errors).toEqual([])
+
+    // Back and forward can take such a document into the app with no new load: its session starts then
+    await form.tab.evaluate(() => {
+        history.pushState({}, '', '/a/settings')
+        dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await expect(form.tab.getByRole('button', { name: 'User menu' })).toBeVisible()
+
+    // A page with no sign-in of its own uses the session too
+    const reset = await secondTab(page, new URL('/a/reset-password', url).href)
+    await expect.poll(() => reset.used).toContain('/api/auth/refresh')
+
+    // A page of the app opens with its user: the sign-in never shows before the session is known
+    await page.context().addInitScript(() => {
+        new MutationObserver(() => {
+            if (document.querySelector('[data-testid="login-submit"]')) {
+                sessionStorage.setItem('sign-in-showed', 'yes')
+            }
+        }).observe(document, { childList: true, subtree: true })
+    })
+    for (const path of ['/', '/a/settings']) {
+        const cold = await secondTab(page, new URL(path, url).href)
+        await expect(cold.tab.getByRole('button', { name: 'User menu' })).toBeVisible()
+        expect(await cold.tab.evaluate(() => sessionStorage.getItem('sign-in-showed'))).toBeNull()
+    }
+})
 
 test('a field that a rule hides sends no value and uploads no file', async ({
     page,
