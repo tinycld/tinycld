@@ -138,6 +138,7 @@ export function CommentItem({ row, isOwn, isFocused, onEdit, onAskDelete }: Comm
                     </Text>
                     <OwnActions
                         isVisible={isOwn && !isEditing}
+                        comment={comment}
                         editRef={edit.ref}
                         onEdit={startEdit}
                         onDelete={() => onAskDelete(row)}
@@ -156,18 +157,29 @@ export function CommentItem({ row, isOwn, isFocused, onEdit, onAskDelete }: Comm
 
 interface OwnActionsProps {
     isVisible: boolean
+    comment: BaseCommentRow
     editRef: (button: ViewInstance | null) => void
     onEdit: () => void
     onDelete: () => void
 }
 
-function OwnActions({ isVisible, editRef, onEdit, onDelete }: OwnActionsProps) {
+function OwnActions({ isVisible, comment, editRef, onEdit, onDelete }: OwnActionsProps) {
     if (!isVisible) return null
-    return (
+    const buttons = (name: string) => (
         <View className="flex-row">
-            <RowAction ref={editRef} label="Edit comment" icon={Pencil} onPress={onEdit} />
-            <RowAction label="Delete comment" icon={Trash2} onPress={onDelete} />
+            <RowAction
+                ref={editRef}
+                label={`Edit comment by ${name}`}
+                icon={Pencil}
+                onPress={onEdit}
+            />
+            <RowAction label={`Delete comment by ${name}`} icon={Trash2} onPress={onDelete} />
         </View>
+    )
+    return (
+        <WithPersonName userId={comment.author} storedName={comment.author_name}>
+            {buttons}
+        </WithPersonName>
     )
 }
 

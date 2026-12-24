@@ -41,6 +41,9 @@ export const newComment = (page: Page) => field(page, 'New comment')
 /** The buttons of a thread have the name of its author. */
 export const threadButton = (page: Page, action: 'Reply to' | 'Resolve' | 'Reopen') =>
     drawer(page).getByRole('button', { name: new RegExp(`^${action} `) })
+/** The buttons of a comment have the name of its author. */
+export const ownButton = (place: Locator, action: 'Edit' | 'Delete') =>
+    place.getByRole('button', { name: new RegExp(`^${action} comment by `) })
 /** Only a text field, because the button of a reply has the same name. */
 export const replyField = (page: Page) =>
     drawer(page)

@@ -14,6 +14,7 @@ import {
     newComment,
     openAs,
     openComments,
+    ownButton,
     people,
     person,
     replyField,
@@ -146,7 +147,7 @@ test('the author edits and deletes a comment, and nobody else can', async ({
     await addComment(page, 'A draft')
     await openComments(page)
 
-    await inDrawer(page, 'Edit comment').click()
+    await inDrawer(page, `Edit comment by ${ann.name}`).click()
     const edit = field(page, 'Edit comment text')
     await expect(edit).toBeFocused()
     await expect(edit).toHaveValue('A draft')
@@ -161,8 +162,8 @@ test('the author edits and deletes a comment, and nobody else can', async ({
     await bell(other.page).click()
     await notice(other.page).click()
     await expect(comments(other.page)).toHaveCount(1)
-    await expect(inDrawer(other.page, 'Edit comment')).toHaveCount(0)
-    await expect(inDrawer(other.page, 'Delete comment')).toHaveCount(0)
+    await expect(ownButton(drawer(other.page), 'Edit')).toHaveCount(0)
+    await expect(ownButton(drawer(other.page), 'Delete')).toHaveCount(0)
     await threadButton(other.page, 'Reply to').click()
     await replyField(other.page).fill('Thanks')
     await replyField(other.page).press('ControlOrMeta+Enter')
@@ -171,7 +172,7 @@ test('the author edits and deletes a comment, and nobody else can', async ({
     await replyField(other.page).fill('One more thing')
 
     await commentWith(page, 'A draft')
-        .getByRole('button', { name: 'Delete comment', exact: true })
+        .getByRole('button', { name: `Delete comment by ${ann.name}`, exact: true })
         .click()
     const question = page.getByRole('dialog', { name: 'Delete this comment?' })
     await expect(question).toContainText('1 reply')
@@ -207,7 +208,7 @@ test('a reply to a deleted thread stays until the user discards it', async ({
     await threadButton(other.page, 'Reply to').click()
     await replyField(other.page).fill('Half an answer')
     await openComments(page)
-    await inDrawer(page, 'Delete comment').click()
+    await ownButton(drawer(page), 'Delete').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
 
     const lost = other.page.getByTestId('lost-reply')
@@ -232,8 +233,8 @@ test('a person who can only read has no button that changes a comment', async ({
     const buttons = [
         threadButton(page, 'Reply to'),
         threadButton(page, 'Resolve'),
-        inDrawer(page, 'Edit comment'),
-        inDrawer(page, 'Delete comment'),
+        ownButton(drawer(page), 'Edit'),
+        ownButton(drawer(page), 'Delete'),
     ]
     for (const button of buttons) await expect(button).toBeVisible()
     await page.keyboard.press('Escape')
@@ -484,8 +485,8 @@ test.describe('with a finger', () => {
         for (const button of [
             threadButton(page, 'Reply to'),
             threadButton(page, 'Resolve'),
-            inDrawer(page, 'Edit comment'),
-            inDrawer(page, 'Delete comment'),
+            ownButton(drawer(page), 'Edit'),
+            ownButton(drawer(page), 'Delete'),
         ]) {
             const { width, height } = await layoutSizeOf(button)
             expect(Math.min(width, height), String(button)).toBeGreaterThanOrEqual(44)
