@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
 import { log } from '@tinycld/core/client/lib/logger'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
@@ -23,6 +23,7 @@ import * as Y from 'yjs'
 import { h } from '../../../../../../../tests/element'
 import {
     editorOf,
+    eventually,
     loadEditor,
     newProbe,
     type Probe,
@@ -129,7 +130,7 @@ describe('a record after a reload', () => {
 
         await act(async () => probe.handle?.submit())
         expect(save).toHaveBeenCalledExactlyOnceWith('one more')
-        await waitFor(() => expect(stored()).toHaveLength(0))
+        await eventually(() => expect(stored()).toHaveLength(0))
         expect(row()).toBeNull()
     })
 
@@ -177,7 +178,7 @@ describe('the copy goes away', () => {
     test('not with a save that the server refuses', async () => {
         await editNote({ onCommit: () => Promise.reject(new Error('no')) })
         await act(async () => probe.handle?.submit())
-        await waitFor(() => expect(row()).not.toBeNull())
+        await eventually(() => expect(row()).not.toBeNull())
         expect(storedTexts()).toEqual(['one more'])
         await reload()
         render(note())
@@ -242,7 +243,7 @@ test('a text that `onCommit` throws back is in the edit and on the device', asyn
     })
     await act(async () => probe.handle?.submit())
     await editorOf('note:a', 'one more')
-    await waitFor(() => expect(storedTexts()).toEqual(['one more']))
+    await eventually(() => expect(storedTexts()).toEqual(['one more']))
 })
 
 describe('a record that changed in the meantime', () => {
@@ -254,7 +255,7 @@ describe('a record that changed in the meantime', () => {
         expect(row()?.textContent).toContain('This text changed after you wrote yours.')
         await press('editor-draft-continue')
         await editorOf('note:a', 'one more')
-        await waitFor(() => expect(row()?.textContent).toContain('it replaces the new text'))
+        await eventually(() => expect(row()?.textContent).toContain('it replaces the new text'))
         await press('editor-draft-use-saved')
         expect(cancel).toHaveBeenCalledOnce()
         expect(row()).toBeNull()
@@ -265,7 +266,7 @@ describe('a record that changed in the meantime', () => {
         await editNote()
         await reload()
         render(note({ value: 'one more' }))
-        await waitFor(() => expect(stored()).toHaveLength(0))
+        await eventually(() => expect(stored()).toHaveLength(0))
         expect(row()).toBeNull()
     })
 
@@ -303,9 +304,9 @@ describe('a reply box', () => {
 
         render(reply({ onCommit: async () => {} }))
         await editorOf('reply:a', 'first')
-        await waitFor(() => expect(stored().map(({ key }) => key)).toHaveLength(1))
+        await eventually(() => expect(stored().map(({ key }) => key)).toHaveLength(1))
         await act(async () => probe.handle?.submit())
-        await waitFor(() => expect(stored()).toHaveLength(0))
+        await eventually(() => expect(stored()).toHaveLength(0))
         typeAtEnd(await editorOf('reply:a', ''), 'second')
         await reload()
         render(reply())
@@ -332,7 +333,7 @@ describe('a reply box', () => {
         await editorOf('reply:a', 'first')
         expect(row()).toBeNull()
         await act(async () => probe.handle?.submit())
-        await waitFor(() => expect(stored()).toHaveLength(0))
+        await eventually(() => expect(stored()).toHaveLength(0))
         expect(row()).toBeNull()
     })
 
@@ -397,7 +398,7 @@ describe('the user', () => {
             setActiveServer(null)
             setActiveServer(server.url)
         })
-        await waitFor(() => expect(row()).not.toBeNull())
+        await eventually(() => expect(row()).not.toBeNull())
         await press('editor-draft-continue')
         await editorOf('note:a', 'one more')
     })
@@ -577,7 +578,7 @@ describe('a last text that the device does not take', () => {
         const { editor } = await editNote({ onCommit: async () => {} })
         await growTooLong(editor, 'one more')
         await act(async () => probe.handle?.submit())
-        await waitFor(() => expect(stored()).toHaveLength(0))
+        await eventually(() => expect(stored()).toHaveLength(0))
     })
 
     test('leaves the older one when `onCommit` throws the last one back', async () => {
@@ -613,7 +614,7 @@ describe('a last text that the device does not take', () => {
         const cancel = vi.fn()
         render(note({ startOpen: true, onCancel: cancel }))
         await editorOf('note:a', 'one more')
-        await waitFor(() => expect(row()?.textContent).toContain(OLDER))
+        await eventually(() => expect(row()?.textContent).toContain(OLDER))
         await press('editor-draft-discard')
         expect(cancel).toHaveBeenCalledOnce()
         expect(row()).toBeNull()
@@ -630,7 +631,7 @@ describe('a last text that the device does not take', () => {
             await reload()
             const view = render(note({ startOpen: true, ...props }))
             const shown = await editorOf('note:a', 'one more')
-            await waitFor(() => expect(row()?.textContent).toContain(OLDER))
+            await eventually(() => expect(row()?.textContent).toContain(OLDER))
             /** Another text takes the place of the surface, or the page of it closes. */
             const leave = () => act(async () => view.rerender(page()))
             return { ...view, editor: shown, leave }
@@ -647,7 +648,7 @@ describe('a last text that the device does not take', () => {
 
             rerender(note({ startOpen: true, commitOnDisplace: true, onCommit: save }))
             await editorOf('note:a', 'one more')
-            await waitFor(() => expect(row()?.textContent).toContain(OLDER))
+            await eventually(() => expect(row()?.textContent).toContain(OLDER))
         })
 
         test('a press on the edit button is no answer', async () => {
@@ -684,7 +685,7 @@ describe('a last text that the device does not take', () => {
             await press('editor-draft-continue')
             await leave()
             expect(save).toHaveBeenCalledExactlyOnceWith('one more')
-            await waitFor(() => expect(stored()).toHaveLength(0))
+            await eventually(() => expect(stored()).toHaveLength(0))
         })
 
         test('a typed change makes it a usual edit too', async () => {
@@ -694,7 +695,7 @@ describe('a last text that the device does not take', () => {
             typeAtEnd(editor, '!')
             await leave()
             expect(save).toHaveBeenCalledExactlyOnceWith('one more!')
-            await waitFor(() => expect(stored()).toHaveLength(0))
+            await eventually(() => expect(stored()).toHaveLength(0))
         })
 
         test('a text of a reply box that Markdown cannot hold keeps its mark', async () => {
@@ -759,7 +760,7 @@ describe('a last text that the device does not take', () => {
         expect(send).toHaveBeenCalledTimes(2)
         expect(storedTexts()).toEqual(['half'])
         await act(async () => answers[1].resolve())
-        await waitFor(() => expect(stored()).toHaveLength(0))
+        await eventually(() => expect(stored()).toHaveLength(0))
     })
 
     /** A reply box after a reload, whose device has only the older text. */
@@ -831,7 +832,7 @@ describe('a last text that the device does not take', () => {
         await editorOf('reply:a', '')
         expect(storedTexts()).toEqual(['half'])
         await act(async () => answer.resolve())
-        await waitFor(() => expect(stored()).toHaveLength(0))
+        await eventually(() => expect(stored()).toHaveLength(0))
         expect(row()).toBeNull()
     })
 
@@ -881,7 +882,7 @@ test('Discard and "Use the saved text" give the focus to the edit button of the 
     await reload()
     const { unmount } = render(note({ accessibilityLabel: 'Description' }))
     await press('editor-draft-discard')
-    await waitFor(() => expect(document.activeElement).toBe(editButton()))
+    await eventually(() => expect(document.activeElement).toBe(editButton()))
     unmount()
 
     await editNote()
@@ -889,7 +890,7 @@ test('Discard and "Use the saved text" give the focus to the edit button of the 
     render(note({ value: 'two', accessibilityLabel: 'Description' }))
     await press('editor-draft-continue')
     await editorOf('note:a', 'one more')
-    await waitFor(() => expect(row()).not.toBeNull())
+    await eventually(() => expect(row()).not.toBeNull())
     await press('editor-draft-use-saved')
-    await waitFor(() => expect(document.activeElement).toBe(editButton()))
+    await eventually(() => expect(document.activeElement).toBe(editButton()))
 })

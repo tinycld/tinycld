@@ -1,4 +1,4 @@
-import { act, waitFor } from '@testing-library/react'
+import { act, getConfig } from '@testing-library/react'
 import type { LazyEditorHandle } from '@tinycld/core/client/components/editor/LazyEditor'
 import {
     type LazyEditorProps,
@@ -9,6 +9,7 @@ import type { Editor } from '@tiptap/core'
 import { createElement, type ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import { expect } from 'vitest'
+import { untilPasses } from '../../../../../../tests/until-passes'
 import { useDraft } from './warm/draft-store'
 import { EditorSingletonProvider, useDraftStore } from './warm/editor-singleton'
 
@@ -93,9 +94,16 @@ export function liveEditor(root: ParentNode = document): Editor | null {
     return element?.editor ?? null
 }
 
+/**
+ * As `waitFor` of Testing Library, with no limit in time (`untilPasses`). `asyncWrapper` says to React that these renders
+ * do not come from `act`.
+ */
+export const eventually = <T>(check: () => T | Promise<T>): Promise<T> =>
+    getConfig().asyncWrapper(() => untilPasses(check))
+
 /** The editor of one surface, when it is there with the given text. */
 export async function editorOf(surfaceId: string, text: string): Promise<Editor> {
-    return waitFor(() => {
+    return eventually(() => {
         const surface = document.querySelector(`[data-testid="${surfaceId}"]`)
         const editor = surface && liveEditor(surface)
         if (!editor) throw new Error(`${surfaceId} has no editor`)

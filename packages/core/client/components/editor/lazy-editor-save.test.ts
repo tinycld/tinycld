@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render } from '@testing-library/react'
 import {
     editorOf,
+    eventually,
     loadEditor,
     newProbe,
     page,
@@ -439,7 +440,7 @@ describe('a save that the server refuses later', () => {
         act(() => a.handle?.edit())
         typeAtEnd(await editorOf('note:a', 'one'), ' more')
         await act(async () => a.handle?.submit())
-        await vi.waitFor(() => expect(notices).not.toHaveLength(0))
+        await eventually(() => expect(notices).not.toHaveLength(0))
         await act(async () => {})
         expect(notices.map(({ body }) => body)).toEqual(['This record is locked'])
         await act(async () => a.handle?.edit())

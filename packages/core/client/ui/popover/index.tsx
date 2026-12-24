@@ -1,4 +1,5 @@
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
+import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import {
     moveFocusIn,
     OverlayPortal,
@@ -536,6 +537,8 @@ function OpenPopoverLayer({
         return () => observer.disconnect()
     }, [contentNode, updateSize])
 
+    // The hook can give a new object in each render, and a new place in each render would not end
+    const { top, right, bottom, left } = useDeviceInsets()
     const placed = useMemo(
         () =>
             measured
@@ -544,9 +547,10 @@ function OpenPopoverLayer({
                       size,
                       viewport: measured.viewport,
                       placement,
+                      insets: { top, right, bottom, left },
                   })
                 : null,
-        [measured, size, placement]
+        [measured, size, placement, top, right, bottom, left]
     )
 
     // Publish where the surface landed, for submenus. After the position is
@@ -688,7 +692,7 @@ function OpenPopoverLayer({
     // container that stacks above every host, shares measureInWindow's
     // coordinates (the Android app is edge-to-edge, so both start at the true
     // top of the screen), and gives the backdrop something to catch outside taps on.
-    return (
+    const modal = (
         <RNModal
             transparent
             statusBarTranslucent
@@ -706,6 +710,9 @@ function OpenPopoverLayer({
             {surface}
         </RNModal>
     )
+    // The host keeps it until the blur of its field is sent (`afterBlur`). Not on iOS: a Modal there must be inside the
+    // Modal that it opens from.
+    return Platform.OS === 'android' ? <OverlayPortal>{modal}</OverlayPortal> : modal
 }
 
 const SURFACE_CLASS = 'min-w-[200px] border border-border bg-background rounded-lg py-1'

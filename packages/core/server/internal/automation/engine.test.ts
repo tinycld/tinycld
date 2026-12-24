@@ -20,6 +20,7 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
+import { offName, SWITCHES_APP } from '@tinycld/core/shared/internal/lib/notify/switches'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // A package cannot import the engine, which is internal. So the server code of core in the copy of the app registers fictional
@@ -66,12 +67,12 @@ function makeStub(address, valuesOf) {
             case 'recolor': return void (await ctx.write(tx => tx.update(address, record.id, { color: 'c' + Date.now() })))
             case 'delete it': return void (await ctx.write(tx => tx.delete(trigger.collection, record.id)))
             case 'new name': return void (await ctx.write(tx => tx.update(address, record.id, { name: newId() })))
-            case 'new emoji': return void (await ctx.write(tx => tx.update('users', owner.id, { avatar_emoji: newId() })))
+            case 'new emoji': return void (await ctx.write(tx => tx.update('users', owner.id, { avatar_emoji: newId().slice(-16) })))
             case 'rename two times': return void (await ctx.write(async tx => {
                 await tx.update(address, record.id, { name: 'x' })
                 await tx.update(address, record.id, { name: 'y' })
             }))
-            case 'paint me': return void (await ctx.write(tx => tx.update('users', owner.id, { avatar_color: 'c' + Date.now() })))
+            case 'paint me': return void (await ctx.write(async tx => tx.update('users', owner.id, { avatar_color: (await tx.get('users', owner.id)).avatar_color === 'teal' ? 'pink' : 'teal' })))
             case 'my emoji': return void (await ctx.write(tx => tx.update('users', owner.id, { avatar_emoji: 'by a rule' })))
             case 'direct': return void (await ctx.db.create(address, valuesOf(ctx)))
             case 'fail': throw new Error('It failed.\\nwith a second line')
@@ -1338,10 +1339,10 @@ describe('core:notify', () => {
         const member = await clients.signIn('member')
         await insert(member, 'core/user_preferences', {
             id: newId(),
-            app: 'notifications',
-            name: 'preferences',
+            app: SWITCHES_APP,
+            name: offName('automation'),
             user: member.id,
-            value: { automation: false },
+            value: false,
         })
         const id = await makeRule(member, onPart({ title: 'x' }))
         await addPart(member)

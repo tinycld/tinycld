@@ -1,5 +1,4 @@
 import { SlotEntryBoundary } from '@tinycld/core/client/components/SlotEntries'
-import { ScrollAboveKeyboard } from '@tinycld/core/client/internal/components/ScrollAboveKeyboard'
 import { SearchBar } from '@tinycld/core/client/internal/components/search/SearchBar'
 import { SearchFailure } from '@tinycld/core/client/internal/components/search/SearchFailure'
 import {
@@ -11,7 +10,6 @@ import { getIcon } from '@tinycld/core/client/internal/components/workspace/pack
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
-import { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import type {
     SearchPackage,
     SearchSection,
@@ -132,7 +130,6 @@ function Results({ palette, isFull }: { palette: Palette; isFull: boolean }) {
     const sections = palette.sections.map((section, index) => (
         <Section key={section.title ?? index} section={section} palette={palette} />
     ))
-    const List = isFull ? FullList : PaletteList
     return (
         <>
             {/* Also with no text: a screen reader can miss a live region that comes with its text in it */}
@@ -141,6 +138,7 @@ function Results({ palette, isFull }: { palette: Palette; isFull: boolean }) {
             </View>
             <List
                 {...LIST_ROLE}
+                isFull={isFull}
                 id={palette.listId}
                 aria-label="Results"
                 footer={<Notes notes={palette.notes} />}
@@ -152,20 +150,20 @@ function Results({ palette, isFull }: { palette: Palette; isFull: boolean }) {
 }
 
 interface ListProps extends ComponentProps<typeof ScrollView> {
+    isFull: boolean
     /** Below the rows, so that it moves none of them when it comes. It does not scroll. */
     footer: ReactNode
 }
 
-const PaletteList = ({ footer, ...props }: ListProps) => (
-    <>
-        <ScrollView keyboardShouldPersistTaps="handled" className="shrink grow-0" {...props} />
-        {footer}
-    </>
-)
-
-function FullList(props: ListProps) {
-    const keyboard = useKeyboardCover(true)
-    return <ScrollAboveKeyboard keyboard={keyboard} {...props} />
+/** No room for the keyboard here: the dialog ends above it, also the full-screen one. */
+function List({ isFull, footer, ...props }: ListProps) {
+    const size = isFull ? 'flex-1' : 'shrink grow-0'
+    return (
+        <>
+            <ScrollView keyboardShouldPersistTaps="handled" className={size} {...props} />
+            {footer}
+        </>
+    )
 }
 
 function EmptyText({ text }: { text: string }) {
