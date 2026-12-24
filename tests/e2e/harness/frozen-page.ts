@@ -313,11 +313,14 @@ async function openPage(
     session.on('Page.frameStoppedLoading', ({ frameId }) => navigating.delete(frameId))
     // The first commit can come before the answer to `Page.enable`, and the session then gets no event of it. The answer
     // to `Page.getFrameTree` names that document, but a freeze in its first script can keep the answer back. Playwright
-    // sees the commit. It also tells of a change of only the address, which needs no answer from the server.
+    // sees the commit. It also tells of a change of only the address, which needs no answer from the server. A first
+    // document with no HTTP response (`data:`, `about:blank`, `blob:`) has no such answer, so a freeze in its first script
+    // can give no record.
     let hasFirstAnswer = false
     page.on('response', response => {
         const request = response.request()
-        const isRedirect = response.status() >= 300 && response.status() < 400
+        const status = response.status()
+        const isRedirect = status >= 300 && status < 400 && status !== 304
         if (isRedirect || !request.isNavigationRequest()) return
         if (request.frame() === page.mainFrame()) hasFirstAnswer = true
     })
