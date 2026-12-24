@@ -10,7 +10,7 @@ import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import type { DefaultValues, FieldValues, Path, UseFormReturn } from 'react-hook-form'
 import type { ZodType } from 'zod'
 import { unseenErrors } from './unseen-errors'
-import { useLiveDraft } from './use-live-draft'
+import { useLiveDraft, withoutFilled } from './use-live-draft'
 
 export interface LiveFormInput<T extends FieldValues>
     extends Pick<FormErrorHandler, 'collection' | 'rootMessage'> {
@@ -63,7 +63,9 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
     const { schema, name, values, collection, rootMessage } = input
     // Not the `values` prop: react-hook-form would keep a typed value that the row has too as a change for all time
     const form = useForm<T>({
-        resolver: zodResolver(schema),
+        // The schema must not find null for a value that the row lacks
+        resolver: (held, context, options) =>
+            zodResolver(schema)(withoutFilled(held, values ?? {}) as T, context, options),
         defaultValues: values as DefaultValues<T> | undefined,
     })
     const live = useLiveDraft({
@@ -76,9 +78,7 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
         computedOf: () => NOTHING_COMPUTED,
         complete: given => given,
     })
-    const { isDirty, defaultValues } = form.formState
-    // While a row loads, each input has a value that is not there, and react-hook-form calls that a change
-    const hasRow = Object.keys(defaultValues ?? {}).length > 0
+    const { isDirty } = form.formState
     const isLoaded = () => Object.keys(live.draft().state.live).length > 0
     const options = { operation: 'save form', collection, rootMessage }
     const showError = handleMutationErrorsWithForm({
@@ -99,7 +99,7 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
             return null
         }
         // Both before the check, which waits: a value that comes during it is no change of the user
-        const typed: T = { ...form.getValues() }
+        const typed = { ...live.typed() } as T
         const known = live.expected()
         let checked: T | undefined
         let unseen: string[] = []
@@ -135,8 +135,11 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
 
     return {
         form,
-        /** True while a save would write something. The question of `useLeaveGuard` and the Save button read it. */
-        isDirty: isDirty && hasRow,
+        /**
+         * True while a save would write something, and for a text that the user typed before the row came. The question
+         * of `useLeaveGuard` and the Save button read it.
+         */
+        isDirty,
         /**
          * Checks the form, and gives the fields that the user changed: `{}` for none. Null when the save cannot go on,
          * and then the user sees why. A second call at the same time waits for the first.
