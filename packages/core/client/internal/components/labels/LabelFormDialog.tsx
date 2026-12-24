@@ -30,6 +30,8 @@ interface LabelFormDialogProps {
     onClose: () => void
     /** The label to change. Without it, the dialog makes a new one. */
     label?: Label
+    /** Gets the id of a new label after the save, before `onClose`. */
+    onCreated?: (id: string) => void
     /** See `onRestoreFocus` of `Dialog`. */
     onRestoreFocus?: () => void
 }
@@ -38,7 +40,7 @@ interface LabelFormDialogProps {
 export function LabelFormDialog(props: LabelFormDialogProps) {
     const { title, isOpen, onClose, label, onRestoreFocus } = props
     const { isAdmin } = useCurrentRole()
-    const { control, refusal, isSaving, isMaybeSaved, save } = useLabelForm({ onClose, label })
+    const { control, refusal, isSaving, isMaybeSaved, save } = useLabelForm(props)
     // A refusal shows in the form, so the form stays until the answer
     const close = () => {
         if (!isSaving) onClose()
@@ -75,7 +77,7 @@ export function LabelFormDialog(props: LabelFormDialogProps) {
     )
 }
 
-function useLabelForm({ onClose, label }: Pick<LabelFormDialogProps, 'onClose' | 'label'>) {
+function useLabelForm({ onClose, label, onCreated }: LabelFormDialogProps) {
     const { control, handleSubmit, setError, getValues, formState } = useForm<LabelValues>({
         resolver: zodResolver(labelSchema),
         defaultValues: {
@@ -93,10 +95,14 @@ function useLabelForm({ onClose, label }: Pick<LabelFormDialogProps, 'onClose' |
     const isSaving = createLabel.isPending || updateLabel.isPending
     // The button disables itself; this also stops the Enter key
     const canSave = useWritesAvailable().available && !isSaving
+    const endCreate = () => {
+        onCreated?.(record.id)
+        onClose()
+    }
     const save = handleSubmit(({ isShared, ...values }) => {
         if (!canSave) return
         if (label) updateLabel.mutate({ id: label.id, ...values }, { onSuccess: onClose })
-        else createLabel.mutate({ record, ...values, isShared }, { onSuccess: onClose })
+        else createLabel.mutate({ record, ...values, isShared }, { onSuccess: endCreate })
     })
     return {
         control,
