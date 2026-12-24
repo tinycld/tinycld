@@ -1891,7 +1891,7 @@ provideTerms('widgets', terms)
 - **Terms that are not valid** stop the load of the server code. In the client they keep the package closed, with one line in the log (`core.terms`).
 - **A decision:** the owner makes it, and nobody changes or deletes it. A hook of core gives `decided_at` and refuses with a reason: `unknown_package`, `not_current` (the client and the server have different versions, so the user must load the app again) or `already_accepted`.
 - **The seed of the package** can write a decision with `ctx.put('core/terms_decisions', { id, package, terms_version, decision, user })`. The hook checks it too. Give no `decided_at`.
-- Closed is not protected: the rules of your collections do not know the terms.
+- **The server does not enforce the terms.** Only the client closes the app (owner decision, 2026-11-23: `docs/plans/2026-11-23-package-terms-part1.md`, line 5, on `main`). The server refuses no record, file, route, search or report because of terms, and the rules, jobs and webhooks of the package run. So the terms are no access control. Core hides in the client what belongs to a closed package, with `usePackageGate` or `useOpenPackages`: a report, for example. One question to the owner is in "Open items".
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
@@ -3455,6 +3455,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Item | When, and by whom |
 |---|---|
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
+| Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
