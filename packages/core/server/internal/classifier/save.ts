@@ -10,8 +10,8 @@ export interface UserResult {
 }
 
 /**
- * Saves the results of one record, for `MOST_USERS` users at most. Each one replaces the result that the user has for the record.
- * `tx` needs full authority. Gives the time of the rows.
+ * Saves the results of one record. Each one replaces the result that the user has for the record. `tx` needs full
+ * authority. Gives the time of the rows.
  */
 export async function saveClassifications(
     tx: Tx,

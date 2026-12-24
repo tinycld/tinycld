@@ -4,6 +4,7 @@ import {
 } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { MobileDrawer } from '@tinycld/core/client/internal/components/workspace/MobileDrawer'
 import { usePanelStore } from '@tinycld/core/client/internal/lib/stores/panel-store'
+import { useBehindLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { type ReactNode, useEffect } from 'react'
 import { Platform, View } from 'react-native'
 
@@ -40,12 +41,15 @@ export function PackageSidebar({ sidebar, children }: PackageSidebarProps) {
     const breakpoint = useBreakpoint()
     const isMobile = breakpoint === 'mobile'
     useHasSidebar()
+    const behindLayer = useBehindLayer()
     return (
         <View className="min-h-0 flex-1 flex-row">
             <DockedSidebar isVisible={!isMobile} width={WIDTHS[breakpoint]}>
                 {sidebar}
             </DockedSidebar>
-            <View className="min-h-0 min-w-0 flex-1">{children}</View>
+            <View className="min-h-0 min-w-0 flex-1" {...behindLayer}>
+                {children}
+            </View>
             <MobileDrawer isVisible={isMobile}>{sidebar}</MobileDrawer>
         </View>
     )

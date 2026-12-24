@@ -10,6 +10,7 @@ import {
     type Stage,
     type TaxonomyLabel,
 } from '@tinycld/core/server/internal/classifier/payload'
+import type { OwnOption } from '@tinycld/core/server/internal/classifier/works'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 export interface Member {
@@ -18,6 +19,8 @@ export interface Member {
     user: Actor
     labels: readonly TaxonomyLabel[]
     needsFull: boolean
+    /** In the second stage, the option of the first answer. The labels can have changed since then. */
+    firstOption?: OwnOption
 }
 
 export interface Group {

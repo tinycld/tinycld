@@ -7,6 +7,9 @@ import type { Connection } from '@tinycld/core/server/internal/classifier/connec
 
 const MAX_ANSWER_BYTES = 1024 * 1024
 
+// The packages share the globals, and core loads first. A package that replaces `fetch` later does not get the key
+const send = globalThis.fetch
+
 /** The text of the answer, or null when it is too large. */
 async function textOf({ body }: Response): Promise<string | null> {
     if (body === null) return ''
@@ -38,7 +41,7 @@ export async function ask(
     limitMs: number
 ): Promise<HttpAnswer | 'lost' | 'refused'> {
     try {
-        const response = await fetch(endpoint, {
+        const response = await send(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
             body: payload,

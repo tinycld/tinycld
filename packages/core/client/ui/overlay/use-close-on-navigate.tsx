@@ -1,4 +1,5 @@
 import { IsFocusedContext } from '@react-navigation/native'
+import { isLandingStep } from '@tinycld/core/client/internal/lib/landing-step'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useReadCommittedUrl, useUrl } from '@tinycld/core/client/lib/use-url'
 import { useIsAbandoned } from '@tinycld/core/client/ui/overlay/covered'
@@ -71,10 +72,14 @@ export function useCloseOnNavigate(
 type Place = 'here' | 'away' | 'left'
 
 /**
- * The path at the open is the one to compare with. It is read from the
+ * The path at the open is the one to compare with. Each path is read from the
  * committed URL, not from the one of the render: an overlay that mounts open as
  * part of a navigation first renders while `useUrl` still answers the page
- * that the user leaves.
+ * that the user leaves. And on the way from `/` to `/a/settings`, one render
+ * gets `/a`.
+ *
+ * A landing page that sends the user on (`useLandingRedirect`) is a step of the
+ * app: the overlay stays open, and has the new path as its own from then on.
  *
  * `onMove` renders the overlay again, and only then the owner is asked. A path
  * that itself closes the overlay (the open state is in the path) has done it by
@@ -93,11 +98,12 @@ function PathWatcher({
     const isFocused = use(IsFocusedContext) !== false
     const openedAt = useRef<string | null>(null)
     useEffect(() => {
-        if (openedAt.current === null) {
-            openedAt.current = readCommittedUrl()?.pathname ?? pathname
+        const path = readCommittedUrl()?.pathname ?? pathname
+        if (openedAt.current === null || isLandingStep(openedAt.current, path)) {
+            openedAt.current = path
             return
         }
-        const isSamePath = pathname === openedAt.current
+        const isSamePath = path === openedAt.current
         if (!keepsDraft) onMove(isSamePath ? 'here' : 'left')
         else onMove(isSamePath && isFocused ? 'here' : 'away')
     }, [pathname, readCommittedUrl, isFocused, keepsDraft, onMove])

@@ -29,10 +29,15 @@ the custom keyframe that froze dialog size on web.
 
 The engine (`core/client/ui/overlay/`, not for a package) owns:
 
-- **The layer host.** One RN `Modal` per layer on native (full-screen, status
-  bar translucent, so `measureInWindow` and the layer share a coordinate
-  space); one portal into the app root on web. Layers stack in mount order, so
-  a menu inside a dialog inside a dialog needs no z-index.
+- **The layer host.** A view at the app root for a Dialog; a Sheet has its own
+  above the tab bar of a phone. On native, a Popover and a Menu use an RN
+  `Modal` in place of a host (full-screen, status bar translucent, so
+  `measureInWindow` and the layer share a coordinate space). Layers stack in
+  mount order, so a menu inside a dialog inside a dialog needs no z-index.
+- **The screen reader.** While a Dialog, a Sheet or a Drawer is open on native, a
+  screen reader reaches only the front one, and the messages and notices of the
+  app. A package adds nothing for this. A panel that a package draws over its
+  page by hand does not hide the page: use a surface of the kit.
 - **Contexts on native.** A Dialog, a Sheet and a phone Popover render in a host
   at the app root, so the declaring screen's React contexts do not reach them
   there. A package whose layer content reads its own context registers it once
@@ -65,6 +70,10 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
     a save is slow, the warning comes too, and is no defect.
   - `onClose` must be safe to call again before `isOpen` is false: an owner that
     closes later (after an animation or a request) gets more than one call.
+  - A landing page that sends the user on with `useLandingRedirect` is a step of
+    the app, not of the user. A surface that is open then, such as the user menu,
+    stays open, and closes at the next change of the path. A surface of the
+    landing page itself goes away with its page.
   - A surface opened from the content of a hidden one stays hidden with it.
   - A surface that a page opens while another page has the focus (the late
     answer of a save opens the next drawer) does not show. Its owner is asked to
@@ -283,6 +292,8 @@ its own Escape handling and its own hard unmount on close.
 - `packages/core/client/ui/overlay/overlay-dismiss.test.ts` pins the dismissal
   predicate: inside the surface, inside a nested surface, on the trigger,
   outside.
+- `packages/core/client/ui/overlay/front-layer.test.ts` pins what a screen reader
+  reaches on native, in the frame of the app.
 - `packages/core/client/ui/dialog/dialog-navigation.test.ts` pins what each
   surface does when the path changes, on web and on native.
 - Every package's e2e suite is the acceptance test; the migration plan

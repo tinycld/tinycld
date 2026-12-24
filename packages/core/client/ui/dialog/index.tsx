@@ -12,6 +12,7 @@ import {
 } from '@tinycld/core/client/ui/overlay'
 import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
 import { AbandonedProvider, useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
+import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { useHoldNativeFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { useIsSheet } from '@tinycld/core/client/ui/overlay/use-is-sheet'
@@ -240,6 +241,7 @@ function DialogLayer({
         onRestoreFocus,
     })
     useHoldNativeFocusOut(isAbandoned, surfaceNode)
+    const frontLayer = useFrontLayer(!isAbandoned, 'root')
 
     return (
         <OverlayPortal>
@@ -247,6 +249,7 @@ function DialogLayer({
                 <View
                     style={[StyleSheet.absoluteFill, isAbandoned && HIDDEN]}
                     className="items-center justify-center"
+                    {...frontLayer}
                 >
                     <Animated.View
                         entering={FadeIn.duration(150)}

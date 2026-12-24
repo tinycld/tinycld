@@ -7,8 +7,11 @@ import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-sto
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useUrl } from '@tinycld/core/client/lib/use-url'
 import { OverlayHost, useIsSheetHostInUse } from '@tinycld/core/client/ui/overlay'
+import { type LayerPlace, useBehindLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { type ReactNode, useEffect } from 'react'
 import { View } from 'react-native'
+
+const SIDEBAR_PLACE: readonly LayerPlace[] = ['page']
 
 /**
  * The frame of the app around the page of a signed-in user: the rail in a wide window, the tab bar on a phone.
@@ -21,6 +24,8 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
     const activePackage = useActivePackage()
     const { top, left, right, bottom } = useDeviceInsets()
     usePackageHistory(activePackage)
+    // The sidebar of a phone is a layer inside the page. A sheet is beside the page.
+    const behindLayer = useBehindLayer(SIDEBAR_PLACE)
 
     // The rail and the tab bar take the insets of their own edges, so their background goes to the edge of the glass
     const contentStyle = isMobile
@@ -32,8 +37,13 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
         <View testID="app-frame" className="flex-1 bg-background" style={{ paddingTop: top }}>
             <View className={isMobile ? 'min-h-0 flex-1' : 'min-h-0 flex-1 flex-row'}>
                 <PackageRail isVisible={!isMobile} />
-                <View className="min-h-0 min-w-0 flex-1 overflow-hidden" style={contentStyle}>
-                    <View testID={pageId} className="min-h-0 flex-1">
+                {/* `clip` on web: a browser scrolls a `hidden` box to show a field that takes the focus, and a sheet with
+                    such a field would be at its last place before it slides in */}
+                <View
+                    className="min-h-0 min-w-0 flex-1 overflow-hidden web:overflow-clip"
+                    style={contentStyle}
+                >
+                    <View testID={pageId} className="min-h-0 flex-1" {...behindLayer}>
                         {children}
                     </View>
                     <SheetHost isMobile={isMobile} />

@@ -179,7 +179,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
  * app content so a bottom sheet rests on the mobile tab bar rather than under
  * it. Wrapping made the sheet's own content inert the moment it opened.
  *
- * Web only. On native an RN `Modal` already owns the screen.
+ * Web only. Native has no `inert`: front-layer.tsx hides the page from a screen
+ * reader there, and the backdrop of the layer takes the touches.
  */
 function ModalInertGate({ domNodes }: { domNodes: HostState['domNodes'] }) {
     const isModalOpen = useIsModalLayerOpen()
