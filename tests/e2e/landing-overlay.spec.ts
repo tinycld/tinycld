@@ -146,6 +146,7 @@ test.describe('on a phone', () => {
         await openUserMenu(page)
         await page.getByTestId('drawer-add-server').click()
         await isAsked
+        gone.answer()
         await gone.expectMoreTries()
         expect(gone.documents()).toBe(0)
         release()
@@ -158,12 +159,17 @@ const CONNECT_FILE = /\/assets\/route-a-connect[^/]*\.js$/
 /** When the server answers, the app opens the page as a document about 4 seconds after the first load failed. */
 const LONGER_THAN_DOCUMENT_MS = 7_000
 
-/** The file of the settings page is not on the server, as after a new version. `restore` gives it back. */
+/**
+ * The file of the settings page is not on the server, as after a new version. The app gets this answer only from
+ * `answer()` on, so its time to the document starts after the steps of the test. `restore` gives the file back.
+ */
 async function loseSettings(page: Page) {
+    const { promise: isAnswering, resolve: answer } = Promise.withResolvers<void>()
     let isLost = true
     const requests: number[] = []
     let documents = 0
-    await page.route(SETTINGS_FILE, route => {
+    await page.route(SETTINGS_FILE, async route => {
+        await isAnswering
         requests.push(Date.now())
         return isLost ? route.fulfill({ status: 404 }) : route.fallback()
     })
@@ -172,6 +178,7 @@ async function loseSettings(page: Page) {
         return route.fallback()
     })
     return {
+        answer,
         restore: () => {
             isLost = false
         },
@@ -197,6 +204,7 @@ test('the page opens as a document when the server answers and its file is gone'
         return route.fallback()
     })
     await login(page)
+    gone.answer()
     await expect(settings(page)).toBeVisible({ timeout: 25_000 })
     expect(gone.documents()).toBe(1)
 })
@@ -208,6 +216,7 @@ test('the app stays and says that it has no connection while the server does not
     const gone = await loseSettings(page)
     await login(page)
     await down.start()
+    gone.answer()
     await gone.expectMoreTries()
     expect(gone.documents()).toBe(0)
     await expect(page.getByTestId('connection-indicator')).toBeVisible()
