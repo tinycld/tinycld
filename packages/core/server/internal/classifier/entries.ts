@@ -30,7 +30,7 @@ export interface ClassificationEvidence {
     users: readonly string[]
     /**
      * What each request sends, such as `subject` and `from`. A text has at most 512 bytes, and `snippet` 1,200. A longer
-     * one loses its end. An empty one is not sent.
+     * one loses its end. An empty one is not sent. `null` is an error: give an empty text for a field with no value.
      */
     metadata: Readonly<Record<string, string>>
     /** The text of the record, at most 5,000 bytes of it. Core sends it only in the stage `full`. */
@@ -39,11 +39,19 @@ export interface ClassificationEvidence {
 
 /**
  * What a package gives for its classifications. The functions run in a job of core, with the `ferrobase:server` of the
- * package: `db` has the rights of the package. Each user is active and no guest. `options` and `evidence` have 5 s
- * together, and `onResult` has 5 s. When one throws, the log gets the name and the code of the error, never its text.
+ * package: `db` has the rights of the package. Each user is active and no guest. `options` has 2 s, `options` and
+ * `evidence` have 5 s together, and `onResult` has 5 s. When one throws, the log gets the name and the code of the error,
+ * never its text, and core calls it again: five times at most.
+ *
+ * A `fetch` in them uses the grant of core, which is each public host. A job of the package uses the grant of the package.
  */
 export interface ClassificationSource {
-    /** The choices of one user. Core calls it for each user at each step. */
+    /**
+     * The choices of one user. Core calls it for each user at each step, for all users of a step at one time. An error
+     * for one user does not stop the others.
+     *
+     * It must not open a `db.transaction`: until its end, the `db` of the calls for the other users throws.
+     */
     options?(
         user: Actor
     ): ClassificationOptions | undefined | Promise<ClassificationOptions | undefined>
@@ -107,16 +115,26 @@ export function findSource(app: string): ClassificationSource | undefined {
     return sources.get(app)
 }
 
-type IsAvailable = () => Promise<boolean>
-let isAvailable: IsAvailable | undefined
+/** What the public module needs of core. It cannot import it: these functions need `ferrobase:server`. */
+export interface CoreFunctions {
+    isAvailable(): Promise<boolean>
+    newId(): string
+    /**
+     * Starts the job of core for rows of `core/classifier_requests`. The job is a part of the open transaction, also when
+     * this is one of another package. No `beforeCommit` hook of core on the collection may do it: such a hook has its turn
+     * before those of the packages, and the server then refuses the row that a hook of a package writes.
+     */
+    start(record: ClassifiedRecord & { app: string }, requests: string[]): Promise<void>
+}
+let core: CoreFunctions | undefined
 
-/** Core gives it while it loads. The public module cannot import it: it needs `ferrobase:server`. */
-export function provideAvailability(given: IsAvailable): void {
-    if (isAvailable !== undefined) throw new Error('classifier: core gave its function')
-    isAvailable = given
+/** Core calls it one time, while it loads. */
+export function provideCore(given: CoreFunctions): void {
+    if (core !== undefined) throw new Error('classifier: core gave its functions')
+    core = given
 }
 
-export function askAvailability(): Promise<boolean> {
-    if (isAvailable === undefined) throw new Error('classifier: core gave no function')
-    return isAvailable()
+export function fromCore(): CoreFunctions {
+    if (core === undefined) throw new Error('classifier: core gave no functions')
+    return core
 }

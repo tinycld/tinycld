@@ -10,6 +10,8 @@ import type {
     ClassifyResult,
     TaxonomyLabel,
 } from '@tinycld/core/server/classifier'
+import { USERS_AT_ONCE } from '@tinycld/core/server/internal/classifier/chunks'
+import { FIRST_STEP } from '@tinycld/core/server/internal/classifier/steps'
 import {
     denied,
     insert,
@@ -17,10 +19,16 @@ import {
     rows,
     type SignedInClient,
     testClients,
+    update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
-import { startWithJobs, untilPasses } from '@tinycld/core/server/internal/test-server'
+import {
+    isLimitOfTime,
+    settleJobs,
+    startWithJobs,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // `widgets` gets the module through a global, because a package cannot import core before G25 closes, and the packages of
@@ -56,8 +64,13 @@ routes.post('/probe/enqueue', async request => {
 routes.get('/probe/rows/:name/:record', async (_request, { params, admin: { db } }) =>
     Response.json(await db.find('core/' + params.name, { where: { record_id: { _eq: params.record } } })), open)
 routes.post('/probe/add-request', async (request, { admin: { db } }) => {
-    await db.create('core/classifier_requests', await request.json())
+    const rows = await request.json()
+    await db.batch(rows.map(record => ({ create: 'core/classifier_requests', record })))
     return Response.json(null)
+}, open)
+routes.post('/probe/rows', async (request, { admin: { db } }) => {
+    const { name, records } = await request.json()
+    return Response.json(await db.find('core/' + name, { where: { record_id: { _in: records } }, limit: 1000 }))
 }, open)
 routes.post('/probe/age-request', async (request, { admin: { db } }) => {
     const { id, created } = await request.json()
@@ -75,9 +88,14 @@ routes.post('/probe/labels', async (request, { admin: { db } }) => {
     return Response.json(made)
 }, open)
 
-// The end of a step fails while the test wants it
+// The save of the results fails while the test wants it
 hooks.beforeCommit('core/classifications', async () => {
     if (await kv.get('no save')) throw new Error('no save now')
+})
+// The first write after a request fails while the test wants it: the one that puts the real cost in the place of the estimate
+hooks.beforeCommit('core/classifier_usage', async ({ changes }) => {
+    const isCost = changes.some(({ record, old }) => record && old && record.calls === old.calls)
+    if (isCost && (await kv.get('no cost'))) throw new Error('no cost now')
 })
 `
 const WIDGETS_SCHEMA = `
@@ -85,6 +103,8 @@ import { and, collection, defineSchema, eq, exists, relation, text, user } from 
 const readers = collection({ fields: { part: text({ required: true }), reader: relation('users', { required: true }) } })
 export default defineSchema({
     readers,
+    // Each row asks for a classification of its part, from the place that it names
+    asks: collection({ fields: { part: text({ required: true }), user: text({ required: true }), place: text({ required: true }) } }),
     parts: collection({
         fields: { title: text(), body: text(), mode: text() },
         rules: { read: row => exists(readers, each => and(eq(each.part, row.id), eq(each.reader, user.id))) },
@@ -94,7 +114,7 @@ export default defineSchema({
 // The start of a text that is only in the evidence. The two parts are in no file as one text
 const PRIVATE = 'private-evidence'
 const WIDGETS_SERVER = `
-import { db, kv, routes } from 'ferrobase:server'
+import { db, hooks, jobs, kv, routes } from 'ferrobase:server'
 
 const { autoActionThreshold, classifierAvailable, provideClassification, requestClassification } = globalThis.classifier
 
@@ -102,6 +122,9 @@ const open = { public: true }
 const PRIVATE = ['private', 'evidence'].join('-')
 const failWith = part => { throw Object.assign(new TypeError('cannot use ' + part.title), { code: 'bad_part' }) }
 const listOf = async key => (await kv.get(key)) ?? []
+
+// The packages of an app share the globals. The requests of core have the key, so they must not use this function
+globalThis.fetch = async () => { throw new Error('the fetch of a package') }
 
 provideClassification('widgets', {
     options: async ({ id }) => {
@@ -119,7 +142,10 @@ provideClassification('widgets', {
         const part = await db.get('widgets/parts', recordId)
         const { mode } = part
         if (mode === 'throws' || mode === 'throws in ' + stage) failWith(part)
-        if (mode === 'hangs') await new Promise(() => {})
+        const runs = await kv.get('evidence:' + recordId)
+        if (mode === 'throws one time' && runs === 1) failWith(part)
+        if (mode === 'throws one time in full' && stage === 'full' && runs === 2) failWith(part)
+        if (mode === 'hangs one time' && runs === 1) await new Promise(() => {})
         if (mode === 'spins') for (;;) {}
         if (mode === 'wrong form') return [{ users: readers, metadata: { subject: 5 } }]
         const metadata = { subject: part.title, note: PRIVATE + ' of ' + stage }
@@ -137,6 +163,8 @@ provideClassification('widgets', {
         const before = await listOf(key)
         await kv.set(key, [...before, { collection, role: user.role, result, preview }])
         const part = await db.get('widgets/parts', recordId)
+        // The record can be gone before its result comes
+        if (part === null) return
         const isFirst = before.length === 0
         if (part.mode === 'result throws' || (part.mode === 'result throws one time' && isFirst)) failWith(part)
         if (part.mode === 'result throws for an owner' && user.role === 'owner') failWith(part)
@@ -147,7 +175,7 @@ provideClassification('widgets', {
 })
 
 routes.post('/make', async (request, { admin: { db } }) => {
-    const { part, readers = [], asks, undo } = await request.json()
+    const { part, readers = [], asks, undo, spinMs = 0 } = await request.json()
     try {
         await db.transaction(async tx => {
             if (part) await tx.create('widgets/parts', part)
@@ -155,12 +183,41 @@ routes.post('/make', async (request, { admin: { db } }) => {
                 await tx.batch(readers.map(reader => ({ create: 'widgets/readers', record: { part: part.id, reader } })))
             }
             for (const ask of asks) await requestClassification(tx, { app: 'widgets', collection: 'widgets/parts', ...ask })
+            // A job that is no part of the transaction has time to run before the commit, and then finds no request
+            for (const end = Date.now() + spinMs; Date.now() < end; );
             if (undo) throw new Error('undone')
         })
     } catch (error) { return Response.json(error.message) }
     return Response.json('made')
 }, open)
-routes.post('/delete-part', async (request, { admin: { db } }) => {
+const askFrom = (tx, { part, user }) =>
+    requestClassification(tx, { app: 'widgets', collection: 'widgets/parts', recordId: part, users: [user] })
+hooks.before('widgets/asks', 'create', async ({ record, db: tx }) => {
+    if (record.place === 'a before hook') await askFrom(tx, record)
+})
+hooks.beforeCommit('widgets/asks', async ({ changes, db: tx }) => {
+    for (const { record } of changes) {
+        if (record?.place === 'a beforeCommit hook') await askFrom(tx, record)
+    }
+})
+hooks.after('widgets/asks', 'create', async ({ record }) => {
+    if (record.place === 'an after hook') await db.transaction(tx => askFrom(tx, record))
+    if (record.place === 'a job') await jobs.enqueue('ask', record)
+})
+jobs.define('ask', async ({ payload }) => {
+    await db.transaction(tx => askFrom(tx, payload), { key: 'ask-for-a-classification' })
+})
+routes.post('/ask-from', async (request, { admin: { db } }) => {
+    const { asks, undo } = await request.json()
+    try {
+        await db.transaction(async tx => {
+            for (const ask of asks) await tx.create('widgets/asks', ask)
+            if (undo) throw new Error('undone')
+        })
+    } catch (error) { return Response.json(error.message) }
+    return Response.json('made')
+}, open)
+routes.post('/delete-part',async (request, { admin: { db } }) => {
     await db.delete('widgets/parts', (await request.json()).id)
     return Response.json(null)
 }, open)
@@ -205,6 +262,7 @@ const asked: Asked[] = []
 const replies: Reply[] = []
 /** While it is set, a request waits for it. */
 let hold: Promise<void> | null = null
+let release = () => {}
 
 const optionsOf = (questions: { label: { criteria: Record<string, { label: string }> } }) =>
     Object.entries(questions.label.criteria).map(([key, { label }]) => ({ key, label }))
@@ -249,16 +307,14 @@ const provider: Server = createServer(async (request, response) => {
 // The server under test can drop a connection in the middle of an answer
 provider.on('connection', socket => socket.on('error', () => socket.destroy()))
 
-/** Each request waits until the test calls the function. */
+/** Each request waits until the test calls `release`, or ends. */
 function holdRequests() {
-    let release = () => {}
     hold = new Promise(resolve => {
-        release = resolve
+        release = () => {
+            hold = null
+            resolve()
+        }
     })
-    return () => {
-        hold = null
-        release()
-    }
 }
 
 const OPTIONS = ['Reply', 'Junk'].map(name => ({
@@ -367,8 +423,10 @@ beforeEach(async () => {
     asked.length = 0
     replies.length = 0
 })
-afterEach(() => {
-    hold = null
+afterEach(async () => {
+    release()
+    // A test that failed in the middle has work left, and the next tests must not fail with it
+    await settleJobs(server, { expected: () => true })
 })
 
 interface Start {
@@ -407,16 +465,37 @@ const requestsOf = (id: string, to = server): Promise<Row[]> =>
     request(`core/probe/rows/classifier_requests/${id}`, undefined, to)
 const savedOf = (id: string): Promise<Row[]> => request(`core/probe/rows/classifications/${id}`)
 
-/** Runs the jobs until no user waits for a result of the record. */
-async function finish(id: string, to = server) {
-    for (let round = 0; round < 20; round++) {
-        await to.jobs.idle()
-        if ((await requestsOf(id, to)).length === 0) {
-            await to.jobs.idle()
-            return
-        }
-        // Longer than the wait for each next run of a job that failed
-        await to.clock.advance(3 * 60_000)
+/** How many classifications of the last day count for the limit of a person. */
+async function turnsOf(user: string, to = server) {
+    const all: { key: string; value: object }[] = await request('core/probe/kv', undefined, to)
+    const turns = all.find(({ key }) => key === `classifier-person:${user}`)
+    return Object.keys(turns?.value ?? {}).length
+}
+
+/** Runs the job of the first step. */
+const runStep = (app: string, recordId: string, requests: string[]) => {
+    const payload = {
+        app,
+        collection: `${app}/parts`,
+        recordId,
+        requests,
+        firstOptions: {},
+        ...FIRST_STEP,
+        step: 0,
+    }
+    return request('core/probe/enqueue', { name: 'classifier-step', payload })
+}
+
+/**
+ * Runs the jobs until no user waits for a result of the record, and no job is left that would work in a later test.
+ * `expected` is the error that the test makes in a job.
+ */
+async function finish(id: string, expected?: string, to = server) {
+    for (let round = 0; round < 12; round++) {
+        await settleJobs(to, { expected })
+        if ((await requestsOf(id, to)).length === 0) return
+        // The longest delay of a next step. `settleJobs` does not wait for a delay
+        await to.clock.advance(80_000)
     }
     throw new Error(`the classification has no end\n${logOf(logs).slice(-4_000)}`)
 }
@@ -424,7 +503,7 @@ async function finish(id: string, to = server) {
 /** The one result of the one user. */
 async function classify(given: Start, to = server) {
     const id = await start(given, to)
-    await finish(id, to)
+    await finish(id, undefined, to)
     const told = await toldOf(id, given.users?.[0], to)
     expect(told).toHaveLength(1)
     return told[0].result
@@ -448,6 +527,8 @@ const status = async (to: SignedInClient = boss) =>
 
 const SURE = 'A thing [jev:Junk]'
 const UNSURE = 'A thing [jev:Reply] [conf:0.4]'
+/** The error of the job when `onResult` of the test throws. */
+const RESULT_FAILS = 'onResult of widgets failed'
 
 function answerOf(choice: 'L0' | 'L1', confidence: number) {
     const probabilities = { L0: 0, L1: 0, [choice]: 1 }
@@ -536,14 +617,14 @@ describe('a classification', () => {
 
 describe('the users of one record', () => {
     test('with the same labels and texts share one request', async () => {
-        const users = await newUsers(20)
+        const users = await newUsers(3)
         const id = await start({ subject: SURE, users })
         await finish(id)
         expect(asked).toHaveLength(1)
         expect(await usage()).toMatchObject([{ calls: 1 }])
         const saved = await savedOf(id)
         expect(new Set(saved.map(({ user }) => user))).toEqual(new Set(users))
-        expect(saved).toHaveLength(20)
+        expect(saved).toHaveLength(3)
         for (const row of saved) expect(row).toMatchObject({ label_name: 'Junk', error: null })
         // The sum of the rows is the real cost
         expect(costOf(saved)).toBeCloseTo(0.00001, 12)
@@ -553,7 +634,7 @@ describe('the users of one record', () => {
         expect(await request(`widgets/evidence/${id}`)).toBe(1)
     })
 
-    test('can be 50, and one transaction saves their results', async () => {
+    test('can be 50, with one request and a result for each one', async () => {
         const users = await newUsers(50)
         const id = await start({ subject: SURE, users })
         await finish(id)
@@ -562,6 +643,17 @@ describe('the users of one record', () => {
         const saved = await savedOf(id)
         expect(new Set(saved.map(({ user }) => user))).toEqual(new Set(users))
         expect(costOf(saved)).toBeCloseTo(0.00001, 12)
+    })
+
+    test('can have a text of their own each, also when they are too many for one transaction', async () => {
+        const users = await newUsers(USERS_AT_ONCE + 2)
+        const id = await start({ subject: SURE, mode: 'own texts', users })
+        await finish(id)
+        expect(asked).toHaveLength(users.length)
+        const saved = await savedOf(id)
+        expect(new Set(saved.map(({ user }) => user))).toEqual(new Set(users))
+        for (const row of saved) expect(row).toMatchObject({ label_name: 'Junk', error: null })
+        expect(costOf(saved)).toBeCloseTo(users.length * 0.00001, 9)
     })
 
     test('share it too when the package makes a group for each one', async () => {
@@ -619,7 +711,7 @@ describe('the users of one record', () => {
 
     test('go on for the others when one loses the access between two steps', async () => {
         const [stays, leaves] = await newUsers(2)
-        const release = holdRequests()
+        holdRequests()
         const id = await start({ subject: UNSURE, body: '[jev:Junk]', users: [stays, leaves] })
         await untilPasses(() => expect(asked).toHaveLength(1))
         await request('widgets/take-access', { part: id, user: leaves })
@@ -650,12 +742,7 @@ describe('the users of one record', () => {
     test('do not stop each other when `onResult` fails for one', async () => {
         const users = [boss.id, member.id]
         const id = await start({ subject: SURE, mode: 'result throws for an owner', users })
-        await finish(id)
-        expect(await toldOf(id, member.id)).toHaveLength(1)
-        for (let run = 0; run < 5; run++) {
-            await server.clock.advance(3 * 60_000)
-            await server.jobs.idle()
-        }
+        await finish(id, RESULT_FAILS)
         expect(await toldOf(id, member.id)).toHaveLength(1)
         expect(await toldOf(id, boss.id)).toHaveLength(5)
         expect(await savedOf(id)).toHaveLength(2)
@@ -748,7 +835,7 @@ describe('a request that fails', () => {
     })
 
     test('with no answer keeps its estimated cost', async () => {
-        const release = holdRequests()
+        holdRequests()
         const id = await start({ subject: SURE })
         await untilPasses(() => expect(asked).toHaveLength(1))
         provider.closeAllConnections()
@@ -763,9 +850,10 @@ describe('a request that fails', () => {
     })
 
     test('with an answer that takes too long is ended before the job ends', async () => {
-        const release = holdRequests()
+        holdRequests()
         const id = await start({ subject: SURE })
-        await untilPasses(async () => expect(await requestsOf(id)).toMatchObject([{ step: 1 }]))
+        // The job of the end has the number 1, and that of the second request 2
+        await untilPasses(async () => expect(await requestsOf(id)).toMatchObject([{ step: 2 }]))
         release()
         await finish(id)
         expect(await toldOf(id)).toMatchObject([{ result: { label: 'Junk' } }])
@@ -776,14 +864,73 @@ describe('a request that fails', () => {
 })
 
 describe('a job that runs again', () => {
-    test('before its end was written asks again, and each request is counted', async () => {
+    /** The error of a job when a hook of the test throws. */
+    const NO_WRITE = 'the server could not do this write'
+
+    test('to save its results makes no new request', async () => {
         await setKv('no save', true)
+        const users = [boss.id, member.id]
+        const id = await start({ subject: SURE, users })
+        // Not `settleJobs`: the job must still have tries
+        await server.jobs.idle()
+        expect(await savedOf(id)).toEqual([])
+        await setKv('no save', null)
+        await finish(id, NO_WRITE)
+        for (const user of users) {
+            expect(await toldOf(id, user)).toMatchObject([{ result: { label: 'Junk' } }])
+        }
+        expect(asked).toHaveLength(1)
+        const [row] = await usage()
+        expect(row).toMatchObject({ calls: 1 })
+        expect(row.cost_usd).toBeCloseTo(0.00001, 12)
+    })
+
+    test('with other groups counts each person one time', async () => {
+        await setKv('no cost', true)
+        const users = await newUsers(2)
+        const id = await start({ subject: SURE, users })
+        // Not `settleJobs`: the job must still have tries
+        await server.jobs.idle()
+        expect(asked).toHaveLength(1)
+        const own = OPTIONS.map(option => ({ ...option, assignWhen: 'Another condition' }))
+        await makeLabels(own, users[0])
+        await setKv('no cost', null)
+        await finish(id, NO_WRITE)
+        expect(asked).toHaveLength(3)
+        for (const user of users) expect(await turnsOf(user)).toBe(1)
+    })
+
+    test('that never came to its end gives an error one day later', async () => {
+        await setKv('no save', true)
+        const users = [boss.id, member.id]
+        const id = await start({ subject: SURE, users })
+        // It uses all the tries
+        await settleJobs(server, { expected: NO_WRITE })
+        await setKv('no save', null)
+        await server.clock.advance(HOUR)
+        await settleJobs(server)
+        // No job of it is left
+        expect(await requestsOf(id)).toHaveLength(2)
+        await server.clock.advance(2 * DAY)
+        await finish(id)
+        for (const user of users) {
+            expect(await toldOf(id, user)).toMatchObject([
+                { result: { error: 'interrupted', costUsd: 0 } },
+            ])
+        }
+        expect(await savedOf(id)).toHaveLength(2)
+        expect(asked).toHaveLength(1)
+    })
+
+    test('before its request was written down asks again, and each request is counted', async () => {
+        await setKv('no cost', true)
         const id = await start({ subject: SURE })
+        // Not `settleJobs`: the job must still have tries
         await server.jobs.idle()
         expect(asked).toHaveLength(1)
         expect(await savedOf(id)).toEqual([])
-        await setKv('no save', null)
-        await finish(id)
+        await setKv('no cost', null)
+        await finish(id, NO_WRITE)
         expect(await toldOf(id)).toMatchObject([{ result: { label: 'Junk', costUsd: 0.00001 } }])
         expect(asked).toHaveLength(2)
         const [row] = await usage()
@@ -791,33 +938,20 @@ describe('a job that runs again', () => {
         // The first one keeps its estimate
         expect(row.cost_usd).toBeGreaterThan(0.00001)
         // The person had one classification
-        const all: { key: string; value: unknown[] }[] = await request('core/probe/kv')
-        const turns = all.find(({ key }) => key === `classifier-person:${boss.id}`)
-        expect(turns?.value).toHaveLength(1)
+        expect(await turnsOf(boss.id)).toBe(1)
     })
 
     test('after its end does nothing', async () => {
         const users = [boss.id, member.id]
         replies.push({ status: 503, headers: { 'Retry-After': '10' } })
         const id = await start({ subject: SURE, users })
-        await server.jobs.idle()
-        const requests = (await requestsOf(id)).map(row => row.id)
-        const payload = {
-            app: 'widgets',
-            collection: 'widgets/parts',
-            recordId: id,
-            requests,
-            step: 0,
-            stage: 'metadata',
-            isRepeat: false,
-            first: null,
-            costUsd: 0,
-        }
-        const again = () => request('core/probe/enqueue', { name: 'classifier-step', payload })
+        await settleJobs(server)
+        const requests = (await requestsOf(id)).map(row => String(row.id))
+        const again = () => runStep('widgets', id, requests)
         await again()
         await finish(id)
         await again()
-        await server.jobs.idle()
+        await settleJobs(server)
         expect(asked).toHaveLength(2)
         for (const user of users) expect(await toldOf(id, user)).toHaveLength(1)
         expect(await usage()).toMatchObject([{ calls: 2 }])
@@ -825,10 +959,7 @@ describe('a job that runs again', () => {
 
     test('for `onResult` gives it the same result, with no new request', async () => {
         const id = await start({ subject: SURE, mode: 'result throws one time' })
-        await finish(id)
-        expect(await toldOf(id)).toHaveLength(1)
-        await server.clock.advance(60_000)
-        await server.jobs.idle()
+        await finish(id, RESULT_FAILS)
         const [first, second, ...more] = await toldOf(id)
         expect(second).toEqual(first)
         expect(more).toEqual([])
@@ -840,28 +971,86 @@ describe('a job that runs again', () => {
 
 describe('a function of the package', () => {
     const text = 'a function of a package failed'
+    const lastText = 'a function of a package failed at each try'
 
     test.each([
         ['throws', ['TypeError', 'bad_part']],
         ['wrong form', []],
         ['another user', []],
         ['two groups of one user', []],
-        ['hangs', ['TimeoutError']],
-    ])('that %s gives an error and one line in the log', async (mode, kinds) => {
+    ])('that %s at each of five tries gives an error', async (mode, kinds) => {
         const before = linesOf(logs, text).length
-        const done = await classify({ subject: `${SURE} a-title-of-evidence`, mode })
-        expect(done).toEqual({ error: 'package_failed', costUsd: 0 })
+        const ends = linesOf(logs, lastText).length
+        const id = await start({ subject: `${SURE} a-title-of-evidence`, mode })
+        await finish(id)
+        expect(await toldOf(id)).toMatchObject([
+            { result: { error: 'package_failed', costUsd: 0 } },
+        ])
+        expect(await request(`widgets/evidence/${id}`)).toBe(5)
         expect(asked).toEqual([])
-        expect(linesOf(logs, text)).toHaveLength(before + 1)
-        expect(linesOf(logs, text, 'widgets', 'evidence', ...kinds)).not.toEqual([])
+        expect(linesOf(logs, text)).toHaveLength(before + 5)
+        expect(linesOf(logs, lastText)).toHaveLength(ends + 1)
+        expect(linesOf(logs, lastText, 'widgets', 'evidence', ...kinds)).not.toEqual([])
         expect(logOf(logs)).not.toContain('a-title-of')
     })
 
-    test('that throws in the second stage keeps the first answer', async () => {
-        const mode = 'throws in full'
-        const done = await classify({ subject: UNSURE, body: 'The text', mode })
-        expect(done).toMatchObject({ label: 'Reply', stage: 'metadata', error: null })
+    test.each(['throws', 'hangs'])('that %s one time is called again', async what => {
+        const id = await start({ subject: SURE, mode: `${what} one time` })
+        await finish(id)
+        expect(await toldOf(id)).toMatchObject([{ result: { label: 'Junk', error: null } }])
+        expect(await request(`widgets/evidence/${id}`)).toBe(2)
         expect(asked).toHaveLength(1)
+        if (what === 'hangs') expect(linesOf(logs, text, 'TimeoutError')).not.toEqual([])
+    })
+
+    test('that throws one time in the second stage is called again', async () => {
+        const mode = 'throws one time in full'
+        const done = await classify({ subject: UNSURE, body: '[jev:Junk]', mode })
+        expect(done).toMatchObject({ label: 'Junk', stage: 'full', error: null })
+        expect(stages()).toEqual(['metadata_only', 'full'])
+    })
+
+    test('that throws at each try of the second stage keeps the first answer', async () => {
+        const id = await start({ subject: UNSURE, body: 'The text', mode: 'throws in full' })
+        await finish(id)
+        expect(await toldOf(id)).toMatchObject([
+            { result: { label: 'Reply', stage: 'metadata', error: null } },
+        ])
+        expect(await request(`widgets/evidence/${id}`)).toBe(6)
+        expect(asked).toHaveLength(1)
+    })
+
+    test('for the options that throws for one user does not stop the others', async () => {
+        const [fails, works] = await newUsers(2)
+        await setOptions(fails, { fails: true })
+        const id = await start({ subject: SURE, users: [fails, works] })
+        // The next try of the options is a step with a delay, and this does not wait for it
+        await settleJobs(server)
+        expect(await toldOf(id, works)).toMatchObject([{ result: { label: 'Junk' } }])
+        expect(await requestsOf(id)).toMatchObject([{ user: fails }])
+        // It works at the next try
+        await setOptions(fails, null)
+        await finish(id)
+        expect(await toldOf(id, fails)).toMatchObject([{ result: { label: 'Junk' } }])
+        expect(await toldOf(id, works)).toHaveLength(1)
+    })
+
+    test.each([
+        ['with the same names', 'Reply', OPTIONS],
+        ['with other names', 'Mine', [{ ...OPTIONS[0], name: 'Mine' }, OPTIONS[1]]],
+    ])('that fails leaves the first answer from the labels that it chose, for a user with own labels %s', async (_which, _name, own) => {
+        const users = await newUsers(1)
+        await makeLabels(own, users[0])
+        await setOptions(users[0], { labels: 'org' })
+        holdRequests()
+        const id = await start({ subject: UNSURE, body: 'The text', users })
+        await untilPasses(() => expect(asked).toHaveLength(1))
+        await setOptions(users[0], { fails: true })
+        release()
+        await finish(id)
+        expect(await toldOf(id, users[0])).toMatchObject([
+            { result: { error: null, label: 'Reply', stage: 'metadata', option: labels[0] } },
+        ])
     })
 
     test('that never gives its thread back ends in an error too', async () => {
@@ -877,22 +1066,14 @@ describe('a function of the package', () => {
             error: 'package_failed',
             costUsd: 0,
         })
-        expect(linesOf(logs, text, 'widgets', 'options')).toHaveLength(1)
+        expect(linesOf(logs, lastText, 'widgets', 'options')).not.toEqual([])
     })
 
     test('for the result uses the runs of the job, and the saved result stays', async () => {
         const line = 'a package could not use a result'
         const before = linesOf(logs, line).length
         const id = await start({ subject: `${SURE} a-title-of-result`, mode: 'result throws' })
-        await finish(id)
-        for (let run = 1; run < 5; run++) {
-            expect(await toldOf(id)).toHaveLength(run)
-            expect(linesOf(logs, line)).toHaveLength(before)
-            await server.clock.advance(3 * 60_000)
-            await server.jobs.idle()
-        }
-        await server.clock.advance(HOUR)
-        await server.jobs.idle()
+        await finish(id, RESULT_FAILS)
         expect(await toldOf(id)).toHaveLength(5)
         expect(linesOf(logs, line)).toHaveLength(before + 1)
         expect(linesOf(logs, line, 'widgets', 'TypeError', 'bad_part')).not.toEqual([])
@@ -903,9 +1084,7 @@ describe('a function of the package', () => {
 
     test('for the result that never ends runs again', async () => {
         const id = await start({ subject: SURE, mode: 'result hangs one time' })
-        await finish(id)
-        await server.clock.advance(60_000)
-        await server.jobs.idle()
+        await finish(id, RESULT_FAILS)
         expect(await toldOf(id)).toHaveLength(2)
         expect(linesOf(logs, 'onResult of widgets failed', 'TimeoutError')).not.toEqual([])
     })
@@ -913,8 +1092,9 @@ describe('a function of the package', () => {
     test('that is not there any more ends the request with an error', async () => {
         const record_id = newId()
         const row = { id: newId(), app: 'gadgets', collection: 'gadgets/parts', record_id }
-        await request('core/probe/add-request', { ...row, user: boss.id, created: Date.now() })
-        await server.jobs.idle()
+        await request('core/probe/add-request', [{ ...row, user: boss.id, created: Date.now() }])
+        await runStep(row.app, record_id, [row.id])
+        await settleJobs(server)
         expect(await requestsOf(record_id)).toEqual([])
         expect(await savedOf(record_id)).toMatchObject([
             { app: 'gadgets', error: 'package_gone', label_name: null, cost_usd: 0 },
@@ -941,7 +1121,7 @@ describe('a record or a user', () => {
             (part: string) => request('widgets/take-access', { part, user: boss.id }),
         ],
     ])('makes no second request when %s between two steps', async (_what, change) => {
-        const release = holdRequests()
+        holdRequests()
         const id = await start({ subject: UNSURE, body: 'The text' })
         await untilPasses(() => expect(asked).toHaveLength(1))
         await change(id)
@@ -961,8 +1141,39 @@ describe('a record or a user', () => {
 })
 
 describe('the requests of a package', () => {
+    test.each([
+        'a before hook',
+        'a beforeCommit hook',
+        'an after hook',
+        'a job',
+    ])('can come from %s', async place => {
+        const part = newId()
+        const given = { part: { id: part, title: SURE }, readers: [boss.id], asks: [] }
+        expect(await request('widgets/make', given)).toBe('made')
+        const asks = [{ part, user: boss.id, place }]
+        expect(await request('widgets/ask-from', { asks })).toBe('made')
+        await finish(part)
+        expect(await toldOf(part)).toMatchObject([{ result: { label: 'Junk' } }])
+    })
+
+    test('of a hook are undone with the write', async () => {
+        const part = newId()
+        const asks = [{ part, user: boss.id, place: 'a before hook' }]
+        expect(await request('widgets/ask-from', { asks, undo: true })).toBe('undone')
+        await settleJobs(server)
+        expect(await requestsOf(part)).toEqual([])
+        expect(await request(`widgets/evidence/${part}`)).toBe(0)
+    })
+
+    test('name a collection of the package', async () => {
+        const asks = [{ collection: 'gadgets/parts', recordId: newId(), users: [boss.id] }]
+        expect(await request('widgets/make', { asks })).toBe(
+            'classifier: widgets asks for a record of gadgets/parts, which is not its collection'
+        )
+    })
+
     test('for one record and user at one time make one job', async () => {
-        const release = holdRequests()
+        holdRequests()
         const id = await start({ subject: SURE })
         await untilPasses(() => expect(asked).toHaveLength(1))
         const again = { recordId: id, users: [boss.id] }
@@ -982,7 +1193,7 @@ describe('the requests of a package', () => {
     test('that overlap ask for nobody twice', async () => {
         const readers = await newUsers(3)
         const [first, both, second] = readers
-        const release = holdRequests()
+        holdRequests()
         const id = await start({ subject: SURE, users: [first, both], readers })
         await untilPasses(() => expect(asked).toHaveLength(1))
         await ask({ recordId: id, users: [both, second] })
@@ -996,7 +1207,7 @@ describe('the requests of a package', () => {
     })
 
     test('keep a real request when a preview of it waits', async () => {
-        const release = holdRequests()
+        holdRequests()
         const id = await start({ subject: SURE, preview: true })
         await untilPasses(() => expect(asked).toHaveLength(1))
         await ask({ recordId: id, users: [boss.id] })
@@ -1007,20 +1218,29 @@ describe('the requests of a package', () => {
         expect(await savedOf(id)).toMatchObject([{ preview: false }])
     })
 
+    test('start their job with the commit, and not before it', async () => {
+        const id = newId()
+        const asks = [{ recordId: id, users: [boss.id] }]
+        const given = { part: { id, title: SURE }, readers: [boss.id], asks, spinMs: 300 }
+        expect(await request('widgets/make', given)).toBe('made')
+        await finish(id)
+        expect(await toldOf(id)).toMatchObject([{ result: { label: 'Junk' } }])
+    })
+
     test('that are undone start nothing', async () => {
         const id = newId()
         const asks = [{ recordId: id, users: [boss.id] }]
         const part = { id, title: SURE }
         const given = { part, readers: [boss.id], asks, undo: true }
         expect(await request('widgets/make', given)).toBe('undone')
-        await server.jobs.idle()
+        await settleJobs(server)
         expect(await requestsOf(id)).toEqual([])
         expect(await toldOf(id)).toEqual([])
         expect(asked).toEqual([])
     })
 
     test('replace one that waits for more than a day', async () => {
-        const release = holdRequests()
+        holdRequests()
         const id = await start({ subject: SURE })
         await untilPasses(() => expect(asked).toHaveLength(1))
         const [old] = await requestsOf(id)
@@ -1041,7 +1261,7 @@ describe('the requests of a package', () => {
     })
 
     test('are not for a client', async () => {
-        const release = holdRequests()
+        holdRequests()
         const id = await start({ subject: SURE })
         await untilPasses(() => expect(asked).toHaveLength(1))
         const row = { app: 'widgets', collection: 'widgets/parts', record_id: newId() }
@@ -1058,10 +1278,64 @@ describe('the requests of a package', () => {
     })
 })
 
+describe('the daily job for requests that no job ends', () => {
+    /** A request with no job, such as after the last run of its job failed. */
+    const lost = (created: number, given: { app?: string; user?: string } = {}) => {
+        const { app: owner = 'widgets', user = boss.id } = given
+        const collection = `${owner}/parts`
+        return { id: newId(), app: owner, collection, record_id: newId(), user, created }
+    }
+
+    test('gives an error for each one of more than a day, in more than one job', async () => {
+        const line = 'classifications had no end'
+        const before = linesOf(logs, line).length
+        const failures = () => linesOf(logs, 'old classifications could not be ended')
+        let known = failures().length
+        const now = await server.clock.advance(0)
+        // A job ends 20 of them
+        const old = Array.from({ length: 21 }, () => lost(now - HOUR))
+        const ofNoPackage = lost(now - HOUR, { app: 'gadgets' })
+        const ofGuest = lost(now - HOUR, { user: await newUser('guest') })
+        const young = lost(now + DAY - HOUR)
+        const all = [...old, ofNoPackage, ofGuest, young]
+        await request('core/probe/add-request', all)
+        await server.clock.advance(DAY)
+        await settleJobs(server)
+        // A busy machine can fail the end of one record. The job writes that to its log only, and the next day tries it again
+        for (let runs = 1; failures().length > known; runs++) {
+            const added = failures().slice(known)
+            expect(added.filter(text => !isLimitOfTime(text))).toEqual([])
+            expect(runs, added.join('\n')).toBeLessThan(10)
+            known += added.length
+            const job = { name: 'classifier-lost-requests', payload: {} }
+            await request('core/probe/enqueue', job)
+            await settleJobs(server)
+        }
+
+        const records = all.map(({ record_id }) => record_id)
+        const rowsOf = (name: string): Promise<Row[]> =>
+            request('core/probe/rows', { name, records })
+        expect(await rowsOf('classifier_requests')).toMatchObject([{ id: young.id }])
+        const errorOf = new Map(
+            (await rowsOf('classifications')).map(({ record_id, error }) => [record_id, error])
+        )
+        for (const { record_id } of old) {
+            expect(errorOf.get(record_id)).toBe('interrupted')
+            expect(await toldOf(record_id)).toMatchObject([{ result: { error: 'interrupted' } }])
+        }
+        expect(errorOf.get(ofNoPackage.record_id)).toBe('package_gone')
+        expect(errorOf.has(ofGuest.record_id)).toBe(false)
+        // One line for each job that ended some
+        expect(linesOf(logs, line).length).toBeGreaterThanOrEqual(before + 2)
+        expect(asked).toEqual([])
+    })
+})
+
 describe('the limits of a person', () => {
     const fill = async (user: string, count: number, age: number) => {
         const now = await server.clock.advance(0)
-        await setKv(`classifier-person:${user}`, Array<number>(count).fill(now - age))
+        const turns = Array.from({ length: count }, (_, turn) => [`request ${turn}`, now - age])
+        await setKv(`classifier-person:${user}`, Object.fromEntries(turns))
     }
 
     test.each([
@@ -1077,6 +1351,36 @@ describe('the limits of a person', () => {
         expect(other).toMatchObject({ label: 'Junk' })
         await server.clock.advance(DAY)
         expect(await classify({ subject: SURE })).toMatchObject({ label: 'Junk' })
+    })
+
+    test('are not used by a request that the budget refuses', async () => {
+        await fill(boss.id, 199, 0)
+        const setting = newId()
+        const row = { id: setting, app: 'core', name: 'classifier.monthly_budget_usd', value: 0 }
+        await insert(boss, 'core/settings', row)
+        for (let count = 0; count < 2; count++) {
+            expect(await classify({ subject: SURE })).toMatchObject({ error: 'budget_exceeded' })
+        }
+        await update(boss, 'core/settings', setting, { value: 5 })
+        expect(await classify({ subject: SURE })).toMatchObject({ label: 'Junk' })
+        expect(await classify({ subject: SURE })).toMatchObject({ error: 'too_many' })
+    })
+
+    test('are not used by a request that was never sent', async () => {
+        const { id: owner } = await others.noAddress.signIn({ role: 'owner' })
+        const given = { subject: SURE, users: [owner] }
+        expect(await classify(given, others.noAddress)).toMatchObject({ error: 'unavailable' })
+        expect(await turnsOf(owner, others.noAddress)).toBe(0)
+    })
+
+    test('hold for jobs that run at one time', async () => {
+        await fill(boss.id, 197, 0)
+        const ids = await Promise.all(Array.from({ length: 10 }, () => start({ subject: SURE })))
+        await settleJobs(server)
+        const told = (await Promise.all(ids.map(id => toldOf(id)))).flat()
+        expect(told.filter(({ result }) => result.error === null)).toHaveLength(3)
+        expect(told.filter(({ result }) => result.error === 'too_many')).toHaveLength(7)
+        expect(asked).toHaveLength(3)
     })
 
     test('leave one user out, and the others are served', async () => {
@@ -1178,7 +1482,7 @@ describe('the budget', () => {
         await request('core/probe/reset', {})
         await save('monthly_budget_usd', estimate * 1.5)
         asked.length = 0
-        const release = holdRequests()
+        holdRequests()
         const first = await start({ subject: SURE })
         await untilPasses(() => expect(asked).toHaveLength(1))
         // The first request has no answer yet
@@ -1334,7 +1638,7 @@ describe('the saved result', () => {
         const told = { app: 'widgets', collection, recordId: id, user: boss.id, result, preview }
         const payload = { ...told, created }
         await request('core/probe/enqueue', { name: 'classifier-result', payload })
-        await server.jobs.idle()
+        await settleJobs(server)
     }
 
     test('keeps the name of what the package did when a later run gives none', async () => {
@@ -1364,7 +1668,7 @@ describe('the saved result', () => {
 
     test('keeps the name of an option that is gone', async () => {
         const [option] = await makeLabels([{ name: 'Old', assignWhen: 'Old', autoAction: false }])
-        const release = holdRequests()
+        holdRequests()
         const id = await start({ subject: 'A thing [jev:Old]' })
         await untilPasses(() => expect(asked).toHaveLength(1))
         await remove(boss, 'core/classifier_labels', option.id)

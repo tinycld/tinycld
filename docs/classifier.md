@@ -44,8 +44,9 @@ Each request to the provider has a cost.
   from a text that this user may not read.
 - "Verify" in the settings makes one small request. It runs at most 10 times in
   an hour. It also runs when the budget is used.
-- A job that stops in the middle of a request, or before its result is saved,
-  makes the request again. Both requests count.
+- A job that stops in the middle of a request, or in the short write directly after
+  it, makes the request again. Both requests count. The save of the results is a
+  job of its own, and it makes no request when it runs again.
 
 **The cost of a shared request counts one time** in the budget and in the spend of
 the month. In the rows of `core/classifications`, `cost_usd` is an equal part for
@@ -59,7 +60,9 @@ that a request serves counts one, also when many users share the request. The
 reason: an incoming mail has no person who caused it. So the limit is of the
 person who gets the result, and nobody can use up the limit of another person. A
 user above the limit gets the result `too_many`, with no request, and the others
-are served.
+are served. A classification counts one time, also when it needs two requests or its
+job runs again. It does not count when no request was made, such as when the budget
+has no room.
 
 The spend of each month (UTC) is in `core/classifier_usage`. Before a request,
 the server adds its estimated cost, and it refuses the request when the sum is
@@ -104,10 +107,17 @@ classifier", has a full example.
    core the functions of the package. A second source of one package, a wrong name
    and a call after the load are errors.
 2. **`requestClassification(tx, { app, collection, recordId, users })`** asks for
-   a result for each of the users, 1 to 50. It writes in the transaction of the
-   package, so a transaction that is undone starts nothing. Give all the users of
-   a record in one call: only they can share a request. A record with more than 50
-   users needs a call, and so a request, for each 50.
+   a result for each of the users, 1 to 50. The collection must be one of the
+   package. It writes in the transaction of the package, so a transaction that is
+   undone starts nothing. Give all the users of a record in one call: only they can
+   share a request. A record with more than 50 users needs a call, and so a request,
+   for each 50. Call it from one of these places:
+   - A `beforeCommit` hook, or a `before` hook, with the `db` of the hook. The hooks
+     have 100 ms: a `before` hook for one record, and the `beforeCommit` hooks of a
+     collection for all the records of a write together. So a write that asks in a
+     hook has 20 records at most.
+   - `db.transaction` in a job or an `after` hook, and `ctx.admin.db.transaction` in
+     a route. A transaction has 1 s.
 3. Core calls `source.options(user)` and `source.evidence(…)` before each request
    to the provider.
 4. Core saves a row in `core/classifications` for each user, and then calls
@@ -116,9 +126,11 @@ classifier", has a full example.
 The steps of core:
 
 - **The texts are in no payload, no row and no log.** Core asks for them again
-  before each request. A user who may not read the record at that time gets no
-  more requests and no result, and the others go on. When nobody is left, core
-  makes no request.
+  before each request. A user for whom `evidence` then gives no text, because the
+  user may not read the record any more, gets no more requests and no result, and
+  the others go on. When nobody is left, core makes no request.
+- **A text must not be `null`.** An empty text is not sent. A `null` or a number in
+  `metadata` is an error of `evidence`. Only `body` can be `null`.
 - **The groups.** `evidence` gives the users who have the same texts together.
   Core joins groups with the same texts, and splits them by the labels. When the
   users of a job need different requests, each group goes on in its own job.
@@ -133,13 +145,27 @@ The steps of core:
 - **A request that waits.** A second request for the same record and user starts
   nothing: the user gets one result. A request with no `preview` changes a preview
   that waits into a real one. After a day, a new request replaces one that waits.
+- **A record that changes while its request waits** is not classified again, and the
+  package gets no sign of it. The result can come from the texts before the change.
+  When this is important, compare the record in `onResult`, and ask again from there.
+- **No classification is lost with no word.** A step that stops five times gives
+  `interrupted`. When the server cannot write this end too, a job at 3:57 (UTC) each
+  day gives `interrupted` to each request of more than a day. `onResult` runs for it.
+  After the server was off for a day, this can also end a request that still had a job.
 - **The users.** A guest, and a user who is off or deleted, gets nothing.
-- **The time.** `options` and `evidence` have 5 s together, and `onResult` has 5 s.
-  A slow `evidence` leaves less time for the provider: 1 s at least, and 8 s at
-  most.
-- **An error of `options` or `evidence`** gives `package_failed` to the users of
-  the step. The log has the name of the package and the name of the error, never
-  its text.
+- **The time.** `options` has 2 s, for all users of the step at one time. `options`
+  and `evidence` have 5 s together, and `onResult` has 5 s. A slow `evidence` leaves
+  less time for the provider: 1 s at least, and 7.5 s at most.
+- **An error of `options` or `evidence`** is tried again after 10, 20, 40 and 80 s.
+  An error of `options` is only for its user, and the others go on. An error of
+  `evidence` is for all the users of the call. After the fifth error the result is
+  `package_failed`. After an error in the second stage, the result is the first
+  answer: core made that request with texts that the user could read then. The log
+  has a line for each try, with the name of the package and the name of the error,
+  never its text.
+- **A `fetch` in the functions of the package** uses the grant of core, because a job
+  of core runs them. This grant is each public host, and the manifest of the package
+  does not show it. A job of the package uses the grant of the package.
 - **`onResult` can run two times** for one result, so it must be safe to repeat.
   After an error it runs again, 5 times at most, and then the log has one line. An
   error for one user does not stop the others, and the saved result stays. When a
@@ -156,11 +182,15 @@ The steps of core:
 - **To classify many old records, go slowly.** A person gets 200 results in an
   hour, and a request above this limit is not repeated later: its result is
   `too_many`. So ask for fewer than 200 records of a user in each hour, and leave
-  room for the new ones.
+  room for the new ones. Do it in a job, with a transaction for each record.
 - **`classifierAvailable()`** says if there is a key and no pause. Without a check,
   each request ends with `unavailable`.
 - **A client cannot ask.** No client reads or writes `core/classifier_requests`,
   and a user reads only the own results.
+- **Core cannot know which package calls.** `app` is what the caller says, and the
+  packages of an app trust each other. A package that gives the name of another one
+  gets nothing: the functions and the result are those of the named package. But it
+  uses the budget and the limits of the users.
 
 The codes in `error`:
 
@@ -168,9 +198,9 @@ The codes in `error`:
 |---|---|
 | `unavailable` | No key, a wrong address, a pause, or a server that may not reach the provider |
 | `too_many` | The user is above the limit of a person |
-| `package_failed` | `options` or `evidence` of the package failed, took too long, or gave a wrong form |
+| `package_failed` | `options` or `evidence` of the package failed, took too long, or gave a wrong form, five times |
 | `package_gone` | The package is not on this server any more |
-| `interrupted` | No run of the job came to its end |
+| `interrupted` | No run of a job came to its end |
 | `budget_exceeded` | The budget of the month has no room |
 | `payload_too_large` | The labels and the metadata have more than 29,000 bytes |
 | `authentication_failed`, `insufficient_credits`, `access_denied` | The status 401, 402 or 403. The classifier pauses |

@@ -1,8 +1,8 @@
 import type { ReadDb } from 'ferrobase:server'
 import {
     addSource,
-    askAvailability,
     type ClassificationSource,
+    fromCore,
 } from '@tinycld/core/server/internal/classifier/entries'
 import { readClassifierSettings } from '@tinycld/core/server/internal/classifier/settings'
 
@@ -32,7 +32,7 @@ export const provideClassification = (app: string, source: ClassificationSource)
  * Whether the classifier has a key and is not paused. Without it, each request ends with the error `unavailable`. It works
  * in a job, an `after` hook, a route and a function. In another hook it throws, because no secret can be read there.
  */
-export const classifierAvailable = (): Promise<boolean> => askAvailability()
+export const classifierAvailable = (): Promise<boolean> => fromCore().isAvailable()
 
 /** The confidence from which a package may act by itself on an option with `autoAction`. `db` must read `core/settings`. */
 export const autoActionThreshold = async (db: ReadDb): Promise<number> =>
