@@ -19,10 +19,11 @@ import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
 import { Popover } from '@tinycld/core/client/ui/popover'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import type { ReactNode } from 'react'
-import { Platform, Text, TextInput } from 'react-native'
+import { Platform, Text } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
+import { setOS } from '../../../../../tests/native-os'
 
 // The frame shows records of the server, and there is none. No test here is about them.
 vi.mock('@tinycld/core/client/internal/lib/use-saved-package-order', () => ({
@@ -51,11 +52,8 @@ const webOS = Platform.OS
 const webSize = useWindowSizeStore.getState()
 
 beforeEach(() => {
-    Platform.OS = 'ios'
+    setOS('ios')
     useWindowSizeStore.setState(PHONE)
-    // React Native Web has this function only with its older name
-    const state = TextInput.State as unknown as Record<string, () => unknown>
-    state.currentlyFocusedInput = () => state.currentlyFocusedField()
 })
 
 afterEach(() => {
