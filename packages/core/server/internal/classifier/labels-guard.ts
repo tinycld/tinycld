@@ -1,6 +1,8 @@
 import { hooks, reject, type Tx } from 'ferrobase:server'
 import {
+    CLASSIFIER_APP_MAX,
     CLASSIFIER_ASSIGN_WHEN_MAX,
+    CLASSIFIER_LABELS_MAX,
     CLASSIFIER_NAME_MAX,
 } from '@tinycld/core/shared/internal/lib/classifier-limits'
 
@@ -14,7 +16,14 @@ interface Option {
 }
 
 // A text field of the schema has no maximum
-function refuseTooLong({ name, assign_when }: Option) {
+function refuseTooLong({ app, name, assign_when }: Option) {
+    if (app.length > CLASSIFIER_APP_MAX) {
+        throw reject(
+            'app_too_long',
+            `The name of an app has at most ${CLASSIFIER_APP_MAX} characters.`,
+            { field: 'app' }
+        )
+    }
     if (name.length > CLASSIFIER_NAME_MAX) {
         throw reject('name_too_long', `A name has at most ${CLASSIFIER_NAME_MAX} characters.`, {
             field: 'name',
@@ -53,10 +62,24 @@ async function refuseDuplicate(db: Tx, record: Option) {
     }
 }
 
+/** For a row that comes into a list. The list has its other rows, also those of the same write. */
+async function refuseTooMany(db: Tx, record: Option) {
+    const [found] = await db.aggregate('core/classifier_labels', {
+        where: { app: { _eq: record.app }, scope: { _eq: scopeOf(record) } },
+        measures: [{ fn: 'count', as: 'count' }],
+    })
+    if (Number(found?.values.count ?? 0) >= CLASSIFIER_LABELS_MAX) {
+        throw reject('too_many_labels', `Use at most ${CLASSIFIER_LABELS_MAX} labels.`, {
+            field: 'name',
+        })
+    }
+}
+
 hooks.before('core/classifier_labels', 'create', async ({ record, db }) => {
     refuseTooLong(record)
     record.scope = scopeOf(record)
     await refuseDuplicate(db, record)
+    await refuseTooMany(db, record)
 })
 
 // The rules let a manager write both kinds, and they cannot compare the old row with the new one
@@ -71,4 +94,5 @@ hooks.before('core/classifier_labels', 'update', async ({ record, old, db }) => 
     refuseTooLong(record)
     record.scope = scopeOf(record)
     await refuseDuplicate(db, record)
+    if (record.app !== old.app) await refuseTooMany(db, record)
 })
