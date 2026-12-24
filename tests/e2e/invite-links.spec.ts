@@ -101,7 +101,7 @@ test('a reset link sets a new password', async ({ page, server }) => {
     await expect.poll(() => hashOf(page)).toBe('')
     await setPassword(page, 'Changed1234567!')
     await expect(page.getByTestId('sign-in-notice')).toContainText('Your new password is set')
-    await expect(page.getByTestId('sign-in-notice')).toHaveRole('status')
+    await expect(page.getByTestId('sign-in-notice')).toHaveRole('alert')
 
     await signInWith(page, email, NEW_PASSWORD)
     await expect(page.getByTestId('sign-in-error')).toContainText('Failed to authenticate')

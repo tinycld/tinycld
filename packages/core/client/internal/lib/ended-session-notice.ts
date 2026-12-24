@@ -23,7 +23,7 @@ function showNotice(): void {
     if (!isEnded && notice === SESSION_ENDED) clear()
     // Another notice tells more, as after the delete of the own account
     if (!isEnded || notice !== null) return
-    setNotice(SESSION_ENDED, { isUrgent: true })
+    setNotice(SESSION_ENDED)
     // The role `alert` of the notice is sufficient on web
     if (Platform.OS === 'web') return
     AccessibilityInfo.announceForAccessibilityWithOptions(SESSION_ENDED, { queue: true })

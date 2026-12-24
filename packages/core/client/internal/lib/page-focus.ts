@@ -91,33 +91,35 @@ function notePress({ target }: Event): void {
     if (!(target instanceof Element)) return
     const element = target.closest<HTMLElement>(PRESSABLE)
     anchor = element ?? target
-    if (element === null || isEditable(target)) return
+    const isWithLayer = target instanceof HTMLElement && isInLayer(target)
+    const isPress = element !== null && !isEditable(target)
+    // In a layer, Enter in a field or a row that takes no Tab can open a page too
+    if (!isPress && !isWithLayer) return
     const heading = currentHeading()
     press = {
-        element,
-        isInLayer: isInLayer(element),
+        element: element ?? target,
+        isInLayer: isWithLayer,
         heading,
         text: heading?.textContent,
     }
-    noteMark(element)
+    if (isPress) noteMark(element)
 }
 
 function noteKey(event: KeyboardEvent): void {
     // A key that the user holds since the page before
     if (event.repeat) return
-    noteAct(event)
+    noteAct()
     if (event.target instanceof Element) anchor = event.target
     // An element with no role gets no `click` for it: React Native Web calls `onPress` itself
     if (event.key === 'Enter' || event.key === ' ') notePress(event)
 }
 
 /** The user works in the page, so a heading that comes later must not take the focus. */
-function noteAct({ target }: Event): void {
+function noteAct(): void {
     isHeadingAwaited = false
     returned = null
-    // "Keep editing" in the question of a guard of unsaved work, which held the page
-    const isAnswer = target instanceof HTMLElement && isInLayer(target)
-    if (!isAnswer) held = null
+    // An open layer can be the question of a guard of unsaved work, which held the page. Its backdrop answers it too.
+    if (!hasOpenLayer()) held = null
 }
 
 /** Native only: the web hears each act on the document. */

@@ -25,6 +25,9 @@ const heading = (text = 'Title') => h(PageHeading, { key: text }, text)
 const link = (id: string) => h('a', { key: id, id, href: `/${id}` }, id)
 const setRegion = (node: HTMLElement | null) => setPageRegion(node as unknown as HostInstance)
 
+/** A row of a menu or of a list of choices. */
+const ROW = '<div id="row" role="option" tabindex="-1">Row</div>'
+
 const pressKey = (key: string) =>
     focused()?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
 
@@ -51,9 +54,9 @@ function showApp(...first: ReactNode[]) {
             shown = content
             rerender(app(content))
         },
-        openLayer: () => {
+        openLayer: (surfaceContent = '<button id="row">Row</button>') => {
             const surface = document.createElement('div')
-            surface.innerHTML = '<button id="row">Row</button>'
+            surface.innerHTML = surfaceContent
             document.body.append(surface)
             rerender(app(shown, surface))
             return (...content: ReactNode[]) => {
@@ -200,19 +203,27 @@ for (const [name, field] of [
     })
 }
 
-it('gives a page that a row of a layer opened the focus, and not the opener that stays', async () => {
-    const opener = () => link('opener')
-    const app = showApp(heading('One'), opener())
-    byId('opener').focus()
-    const close = app.openLayer()
-    byId('row').click()
-    state.path = '/b'
-    pageChanged()
-    close(heading('Two'), opener())
-    await nextFrame()
-    await nextFrame()
-    expect(focused()?.textContent).toBe('Two')
-})
+for (const [name, content, act] of [
+    ['a button', '<button id="row"></button>', () => byId('row').click()],
+    ['a row that only a script gives the focus', ROW, () => byId('row').click()],
+    ['Enter on such a row', ROW, () => pressKey('Enter')],
+    ['Enter in a field', '<input id="row">', () => pressKey('Enter')],
+] as const) {
+    it(`gives a page that ${name} of a layer opened the focus, and not the opener that stays`, async () => {
+        const opener = () => link('opener')
+        const app = showApp(heading('One'), opener())
+        byId('opener').focus()
+        const close = app.openLayer(content)
+        byId('row').focus()
+        act()
+        state.path = '/b'
+        pageChanged()
+        close(heading('Two'), opener())
+        await nextFrame()
+        await nextFrame()
+        expect(focused()?.textContent).toBe('Two')
+    })
+}
 
 it('takes the focus from the opener when the page of the row comes after the layer closed', async () => {
     const opener = () => link('opener')
@@ -242,26 +253,31 @@ it('leaves the opener its focus when the row of a layer changes only the detail'
     expect(focused()).toBe(byId('opener'))
 })
 
-it('gives the opener its focus after "Keep editing" in the question that held the page', async () => {
-    const ending = Promise.withResolvers<boolean>()
-    const spy = vi.spyOn(pageMoves, 'pageOnItsWay').mockReturnValue(ending.promise)
-    const app = showApp(heading('A'))
-    byId('rail').focus()
-    app.openLayer()(heading('A'))
-    await nextFrame()
-    await nextFrame()
+for (const [name, answered] of [
+    ['"Keep editing"', () => byId('row')],
+    // The backdrop is outside the surface
+    ['a press beside', () => document.body],
+] as const) {
+    it(`gives the opener its focus after ${name} in the question that held the page`, async () => {
+        const ending = Promise.withResolvers<boolean>()
+        const spy = vi.spyOn(pageMoves, 'pageOnItsWay').mockReturnValue(ending.promise)
+        const app = showApp(heading('A'))
+        byId('rail').focus()
+        app.openLayer()(heading('A'))
+        await nextFrame()
+        await nextFrame()
 
-    spy.mockReturnValue(null)
-    ending.resolve(true)
-    const answer = app.openLayer()
-    pressKey('Enter')
-    byId('row').dispatchEvent(new Event('pointerdown', { bubbles: true }))
-    byId('row').click()
-    answer(heading('A'))
-    await nextFrame()
-    await nextFrame()
-    expect(focused()).toBe(byId('rail'))
-})
+        spy.mockReturnValue(null)
+        ending.resolve(true)
+        const answer = app.openLayer()
+        answered().dispatchEvent(new Event('pointerdown', { bubbles: true }))
+        answered().click()
+        answer(heading('A'))
+        await nextFrame()
+        await nextFrame()
+        expect(focused()).toBe(byId('rail'))
+    })
+}
 
 it('gives the opener of a layer no focus while a page is on its way', async () => {
     const ending = Promise.withResolvers<boolean>()

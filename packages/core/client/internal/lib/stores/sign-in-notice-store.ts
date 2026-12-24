@@ -13,11 +13,9 @@ import { useEffect, useRef } from 'react'
  */
 interface SignInNoticeStoreState {
     notice: string | null
-    /** A screen reader reads it at once: the user did nothing to get it. */
-    isUrgent: boolean
     /** The sign-in screen that showed the current notice; null until one did. */
     shownBy: object | null
-    setNotice: (text: string, options?: { isUrgent: boolean }) => void
+    setNotice: (text: string) => void
     /**
      * Called by a mounted sign-in screen. The first screen to show a notice
      * owns it. A different screen claiming it means the owner went away
@@ -29,10 +27,8 @@ interface SignInNoticeStoreState {
 
 export const useSignInNoticeStore = create<SignInNoticeStoreState>()(set => ({
     notice: null,
-    isUrgent: false,
     shownBy: null,
-    setNotice: (text, { isUrgent } = { isUrgent: false }) =>
-        set({ notice: text, isUrgent, shownBy: null }),
+    setNotice: text => set({ notice: text, shownBy: null }),
     claim: screen =>
         set(s => {
             if (s.notice === null || s.shownBy === screen) return s

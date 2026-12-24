@@ -51,18 +51,12 @@ function useSignInForm() {
 function SignInCard({ onForgotPassword }: { onForgotPassword: () => void }) {
     const { control, submit, prefill, isBusy, error } = useSignInForm()
     const notice = useSignInNotice()
-    const isUrgent = useSignInNoticeStore(state => state.isUrgent)
     const host = useServerHost()
     return (
         <PreAuthCard title="Sign in" host={host}>
             <DocumentTitle title="Sign in" />
             <SignInOrg />
-            <FormMessage
-                testID="sign-in-notice"
-                tone="info"
-                role={isUrgent ? 'alert' : 'status'}
-                text={notice}
-            />
+            <FormMessage testID="sign-in-notice" tone="info" role="alert" text={notice} />
             <FormMessage testID="sign-in-error" text={error} />
             <TextInput
                 control={control}
