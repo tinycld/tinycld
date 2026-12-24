@@ -9,12 +9,16 @@ import {
     type BoundTrigger,
     COLLECTION_OF_SIGN_IN,
 } from '@tinycld/core/server/internal/automation/entries'
+import {
+    MAX_EVENTS_OF_WRITE,
+    tooManyRecords,
+} from '@tinycld/core/server/internal/automation/limits'
 import type { Place } from '@tinycld/core/server/internal/automation/rule-groups'
 import type { Notifications } from '@tinycld/core/server/internal/notify/bind'
 
 /** The objects of `ferrobase:server` of core, and its delivery. The engine gets them, so that a test can give others. */
 export interface EngineServer
-    extends Pick<typeof import('ferrobase:server'), 'jobs' | 'kv' | 'log'> {
+    extends Pick<typeof import('ferrobase:server'), 'jobs' | 'kv' | 'log' | 'reject'> {
     notify: Pick<Notifications, 'notifyUsers' | 'notifyAdministrators'>
 }
 
@@ -341,7 +345,7 @@ function chainsOf(changes: readonly Change[], marks: ReadonlyMap<string, Mark>) 
 export async function onChanges(
     triggers: readonly BoundTrigger[],
     { changes, user, db, commit }: ChangeContext,
-    { jobs, kv, log }: EngineServer
+    { jobs, kv, log, reject }: EngineServer
 ): Promise<void> {
     const waiting: { bound: BoundTrigger; changes: Change[] }[] = []
     for (const bound of triggers) {
@@ -357,6 +361,13 @@ export async function onChanges(
     }
     const [first] = waiting
     if (first === undefined) return
+
+    // By the number and not by the time, so that a write has the same answer on each computer. A write that has its commit
+    // cannot be refused, and an `after` hook gets one change
+    const events = waiting.reduce((sum, item) => sum + item.changes.length, 0)
+    if (commit === undefined && events > MAX_EVENTS_OF_WRITE) {
+        throw reject('too_many_records', tooManyRecords(events, waiting.length))
+    }
 
     // No rule makes the write of a person, so it needs no read of the marks
     const isOfPerson = user !== null && user.session.kind !== 'server'

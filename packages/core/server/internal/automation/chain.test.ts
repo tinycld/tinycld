@@ -1,4 +1,5 @@
 import type { BoundTrigger } from '@tinycld/core/server/internal/automation/entries'
+import { MAX_EVENTS_OF_WRITE } from '@tinycld/core/server/internal/automation/limits'
 import {
     type ChangeContext,
     type DispatchPayload,
@@ -56,6 +57,8 @@ const created = (id: string, values: Values = {}): Change => ({
     old: null,
     record: { id, title: 'a', ...values },
 })
+const manyCreated = (length: number, values?: Values) =>
+    Array.from({ length }, (_, index) => created(`c${index}`, values))
 const updated = (id: string, old: Values, record: Values): Change => ({
     operation: 'update',
     id,
@@ -111,7 +114,9 @@ function fakeServer({ hasRule = true } = {}) {
             return 'job'
         }),
     }
-    const server = { kv, jobs, log } as unknown as Parameters<typeof onChanges>[2]
+    const reject = (reason: string, message: string) =>
+        Object.assign(new Error(message), { reason })
+    const server = { kv, jobs, log, reject } as unknown as Parameters<typeof onChanges>[2]
     const db = { find } as unknown as ChangeContext['db']
     return { server, db, find, kv, log, store, payloads, sizes }
 }
@@ -197,7 +202,8 @@ describe('the chain of rules', () => {
 
     test('a write of many records makes few reads of the marks', async () => {
         const fake = fakeServer()
-        const ids = Array.from({ length: 3000 }, (_, index) => `c${index}`)
+        const ids = Array.from({ length: MAX_EVENTS_OF_WRITE }, (_, index) => `c${index}`)
+        // `kv.list` gives 1,000 marks for each read
         for (const id of ids.slice(0, 1500)) {
             await markWrite(fake.server.kv, target(id, 1), { ruleId: 'a', depth: 0 })
         }
@@ -209,7 +215,7 @@ describe('the chain of rules', () => {
         expect([get, list, remove].map(({ mock }) => mock.calls.length)).toEqual([0, 2, 0])
         const count = (depth: number) =>
             fake.payloads.filter(job => job.depth === depth).flatMap(job => job.changes).length
-        expect([count(0), count(1)]).toEqual([1500, 1500])
+        expect([count(0), count(1)]).toEqual([MAX_EVENTS_OF_WRITE - 1500, 1500])
     })
 
     test('the chain ends at depth 3, with a warning', async () => {
@@ -263,6 +269,39 @@ describe('the reads of the hook', () => {
     })
 })
 
+describe('a write of too many records', () => {
+    const tooMany = MAX_EVENTS_OF_WRITE + 1
+    const refusal = { reason: 'too_many_records' }
+
+    test('is refused before the work, and the text has both numbers', async () => {
+        const fake = fakeServer()
+        const message = `This write has ${tooMany} records, and a rule waits for them. The most is ${MAX_EVENTS_OF_WRITE}: write them in parts.`
+        await expect(run(manyCreated(tooMany), { fake })).rejects.toMatchObject({
+            ...refusal,
+            message,
+        })
+        expect(fake.kv.list).not.toHaveBeenCalled()
+        expect(fake.payloads).toEqual([])
+    })
+
+    test('counts only the records that a rule waits for', async () => {
+        await run(manyCreated(tooMany), { fake: fakeServer({ hasRule: false }) })
+        const others = Array.from({ length: 10 }, (_, index) => deleted(`d${index}`, {}))
+        const jobs = await run([...manyCreated(MAX_EVENTS_OF_WRITE), ...others])
+        expect(jobs.flatMap(({ changes }) => changes)).toHaveLength(MAX_EVENTS_OF_WRITE)
+    })
+
+    test('counts a record one time for each trigger', async () => {
+        const triggers = [bound(), bound({ id: 'x' })]
+        const half = MAX_EVENTS_OF_WRITE / 2
+        await run(manyCreated(half), { triggers })
+        await expect(run(manyCreated(half + 1), { triggers })).rejects.toMatchObject({
+            ...refusal,
+            message: expect.stringContaining('one time for each of the 2 triggers'),
+        })
+    })
+})
+
 describe('the jobs', () => {
     test('have the changes that `watch` names, and the names of the changed fields', async () => {
         const triggers = [bound({ id: 'x', on: 'update', watch: ['title'] })]
@@ -305,7 +344,7 @@ describe('the jobs', () => {
     })
 
     test('are few for a write of many records, and each has at most 200 KiB', async () => {
-        const many = Array.from({ length: 5000 }, (_, index) => created(`c${index}`))
+        const many = manyCreated(MAX_EVENTS_OF_WRITE)
         const fake = fakeServer()
         const jobs = await run(many, { fake })
         expect(jobs.length).toBeLessThan(20)
@@ -381,7 +420,7 @@ describe('the jobs', () => {
         ['control characters', '\u0001'.repeat(60)],
         ['a letter', 'x'.repeat(60)],
     ])('have at most 200 KiB each, and each change one time in the order, for texts of %s', async (_name, title) => {
-        const many = Array.from({ length: 3000 }, (_, index) => created(`c${index}`, { title }))
+        const many = manyCreated(MAX_EVENTS_OF_WRITE, { title })
         const fake = fakeServer()
         const payloads = await run(many, { fake })
         // The facts of the trigger come on top of the 200 KiB

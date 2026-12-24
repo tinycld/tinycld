@@ -28,6 +28,21 @@ export const POSTS = hourly('webhook', 'webhook post', { rule: 60, person: 300 }
 export const PACKAGE_TIME = 2_000
 
 /**
+ * The records of one write that rules wait for. A record counts one time for each trigger that has a rule. The time of
+ * the hook grows with this number, and all the `beforeCommit` hooks of a collection have 100 ms of CPU time together. See
+ * "A large write" in `CONVERSION.md` for the measurement behind the number.
+ */
+export const MAX_EVENTS_OF_WRITE = 2_000
+
+/** What a write above `MAX_EVENTS_OF_WRITE` gets. */
+export function tooManyRecords(events: number, triggers: number) {
+    const text = `This write has ${events} records, and a rule waits for them. The most is ${MAX_EVENTS_OF_WRITE}: write them in parts.`
+    return triggers === 1
+        ? text
+        : `${text} A record counts one time for each of the ${triggers} triggers.`
+}
+
+/**
  * The personal rules of one person that are on for one trigger. One transaction writes all their runs for an event, so
  * the number is not above `MAX_RUNS`. Only after a failed attempt does a job cut the rules of a person. A rule of the
  * organization has no such limit: a job can stop after each one.
