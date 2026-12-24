@@ -27,7 +27,9 @@ const MOST_MOVED = { count: 3_000, size: 3 * MIB }
 /**
  * The time for the work before the last move and for the moves, when a slow server needs more than the bound expects. The
  * rest of the 5 s is for the other offboard hooks and for the shares. Past the 5 s, Ferrobase ends the hook, and that
- * failure has no reason for the user. G118 makes a move cheap; look at this number again then.
+ * failure has no reason for the user. G118 makes a move cheap; look at this number again then. One state has no way out
+ * before G118: this time ends the move of shipped reports, which nobody can delete, and the drafts are over
+ * `MOST_REASSIGNED`.
  */
 const MOST_MOVE_MS = 3_500
 /**
