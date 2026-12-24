@@ -410,8 +410,10 @@ const newUser = async (role = 'member') => (await server.signIn({ role })).id
 async function newUsers(count: number) {
     const users: string[] = []
     while (users.length < count) users.push(await newUser())
-    // Each new user starts `after` hooks, and each of these loads the server code on the threads of the routes. On a busy
-    // machine, the next call then waits behind 100 loads, and passes its limit of 10 s before its code starts
+    // Do not remove this wait (G105). Each new user starts `after` hooks, and each of these loads the server code on the
+    // threads of the routes. On a busy machine, the next call waits behind 100 loads, and gets a 500 (its limit of 10 s)
+    // or a 503 (its thread is abandoned) before its code starts. Users of a seed start the same hooks. The wait has no
+    // limit of its own, and a hook that fails ends it too
     await server.hooks.settled()
     return users
 }
