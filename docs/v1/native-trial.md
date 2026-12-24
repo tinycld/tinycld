@@ -887,26 +887,26 @@ Before the correction, the keyboard stayed open on the Android emulator after "N
 | Step | Correct result | iOS | Android |
 |---|---|---|---|
 | 1. **Settings**, **Profile**. Touch **Name**, then **Choose emoji**. Press keys of a hardware keyboard, then **Close** | the keyboard closes with the open. The name has no new letter, and the keyboard stays closed | passed. No field had the focus, so the script could not press keys | not done |
-| 2. Trial page: touch "Page field", then **Sheet**. Type a letter | the keyboard stays open, and the letter is in "Sheet field". **Most important on Android:** a late blur would close the keyboard | not done | not done |
-| 3. Trial page: touch "Page field", then **Sidebar** | the keyboard closes | not done | not done |
-| 4. Trial page: touch "Edit", write `@` and `A` | the list with "Ann" shows, the keyboard stays, and the next letter goes to the editor | not done | not done |
-| 5. Trial page: touch "Edit", type a word, then touch **Sheet**. Type a letter, close the sheet, and type again | write down where each letter goes, and if the keyboard stays. The kit takes no focus from an editor, because the editor is a web view (`docs/overlays.md`) | not done | not done |
-| 6. The same with **Drawer**, which has no field. Type a letter while it is open | write down if the letter goes to the hidden editor. This is the known limit | not done | not done |
+| 2. Trial page: touch "Page field", then **Sheet**. Type a letter | the keyboard stays open, and the letter is in "Sheet field". **Most important on Android:** a late blur would close the keyboard | passed | not done |
+| 3. Trial page: touch "Page field", then **Sidebar** | the keyboard closes | passed | not done |
+| 4. Trial page: touch "Edit", write `@` and `A` | the list with "Ann" shows, the keyboard stays, and the next letter goes to the editor | the keyboard stays, and the next letter goes to the editor. The list does not show: the trial page draws none, because its `onStateChange` does nothing. To test the list, use a page with `AnchoredOverlayController` | not done |
+| 5. Trial page: touch "Edit", type a word, then touch **Sheet**. Type a letter, close the sheet, and type again | write down where each letter goes, and if the keyboard stays. The kit takes no focus from an editor, because the editor is a web view (`docs/overlays.md`) | the letter goes to "Sheet field". After the close, the keyboard is closed, and a letter goes nowhere. The text of the editor stays | not done |
+| 6. The same with **Drawer**, which has no field. Type a letter while it is open | write down if the letter goes to the hidden editor. This is the known limit | the keyboard stays open above the drawer, and two letters went to the hidden editor | not done |
 | 7. On its side, one time turned left and one time turned right: open the user menu of the rail. Then **Settings**, **Rules**, **New rule**, and touch the trigger | the app does not turn, the menu is beside its trigger, and a row takes the press | the user menu passed on both sides, with a press on **Settings**. The menu of the trigger: not done | not done |
 | 8. On its side: **Settings**, **Labels**, **New label**, type a name. Stop the server and wait for the notice of the connection. Touch the notice, then close the options | the notice is above the dialog, the options open, and "New label" is still there with its name | passed. When the server was back, **Save** worked | not done |
 | 9. Trial page: open **Dialog**, touch **Message** in it. Touch the text "Trial", then **Dismiss notification**. Do the same with **Drawer** and with **Sheet** | the message is above each surface. The first touch closes nothing, the second one only the message. **On Android,** the shadow of the drawer (elevation) must not cover the message | passed with all three | not done |
-| 10. Trial page: touch **Message** on the page. While it shows, touch a button of the page below its text | the button takes the press | not done | not done |
+| 10. Trial page: touch **Message** on the page. While it shows, touch a button of the page below its text | the button takes the press | passed | not done |
 | 11. On its side, trial page: **Groups**. The keyboard is open. Scroll, and touch **Add** in the last row | the search stays, the roles scroll away, two rows or more show above the keyboard, and one press on **Add** works | not done | not done |
 | 12. On its side: **Settings**, **Groups**, **New group**, touch **Description**. Then **Save** with a name, and again with the keyboard closed first | **Cancel** and **Save** are above the keyboard, the title is below the status bar, and **Save** takes one press. With the keyboard closed, the dialog is in the middle | passed on both sides, but **Description** shows only after a scroll. **Save** with the keyboard closed: not done | not done |
 | 13. On its side, trial page: **Dialog**, which is higher than the room. Touch "Dialog field 1", scroll, touch "Dialog field 12" | the title and **Cancel** stay on the screen with and without the keyboard, and only the fields scroll. Write down if field 12 comes above the keyboard by itself: the kit does not do it | the title, **Cancel** and **Save** stay above the keyboard, with a similar dialog of 10 fields. The last field: not done | not done |
 | 14. On its side: press ⌘/ on a hardware keyboard, or open the search from a page with `HelpSearchButton`. Open the soft keyboard | the dialog stays at the top, and its list ends above the keyboard | passed with a dialog of a temporary page with `placement="top"`. The search of the help: not done | not done |
-| 15. `ferrobase dev`: sign in and wait 11 minutes. **Settings**, **Security**, **Change password**. Type a new password two times, with the focus in the second field, then touch **Change password** | the question for the proof opens, its field has the focus, and the keys go there | not done | not done |
+| 15. `ferrobase dev`: sign in and wait 11 minutes. **Settings**, **Security**, **Change password**. Type a new password two times, with the focus in the second field, then touch **Change password** | the question for the proof opens, its field has the focus, and the keys go there | passed, two times of two | not done |
 | 16. On its side, with the camera at the left and then at the right, trial page: **Dialog**, then **Sheet** in it | nothing in the sheet is below the camera | passed on both sides, with a similar page | not done |
 | 17. Trial page, upright: **Sheet**. Turn the phone to its side | the sheet has no empty strip between the rail and its content | passed with "New group", on both sides | not done |
-| 18. Touch **More** in the tab bar, turn the phone to its side and back. Then the same on the trial page with **Sidebar** | the drawer is closed after the turn back | passed with **More**. **Sidebar**: not done | not done |
+| 18. Touch **More** in the tab bar, turn the phone to its side and back. Then the same on the trial page with **Sidebar** | the drawer is closed after the turn back | passed with both | not done |
 | 19. VoiceOver and TalkBack: a row of **Settings**, **Members**, and a row of a member in a group | the reader says the name one time | not done | not done |
-| 20. **Settings**, **Members**, touch a member | on iOS the content goes to about 34 pt above the lower edge, with no empty strip | not done | not done |
-| 21. Trial page: touch **Error**. Then go to **Settings** with the tab bar | the page shows its error in the place of the content. The tab bar and the rest of the app work | the page shows its error, the tab bar stays, and a link to another page works. The debug binary first shows its own error screen, which **Dismiss** closes. The press on the tab bar: not done | not done |
+| 20. **Settings**, **Members**, touch a member | on iOS the content goes to about 34 pt above the lower edge, with no empty strip | passed | not done |
+| 21. Trial page: touch **Error**. Then go to **Settings** with the tab bar | the page shows its error in the place of the content. The tab bar and the rest of the app work | passed, with **More**, then **Settings**. The debug binary first shows its own error screen, which **Dismiss** closes | not done |
 
 The corrections of the faults of Android. "The state of the input" is `adb shell dumpsys input_method \| grep -E "mInputShown\|mServedView"` and the view with `focused="true"` in `uiautomator dump`. `adb shell input text` acts as a hardware keyboard.
 
@@ -1123,6 +1123,24 @@ After **Save** on its side, the keyboard stays for "Add a person" in the drawer 
 |---|---|---|---|
 | On its side, the keyboard covers **Cancel** and **Save** of a `full` dialog. The X works | low: the only `full` dialogs in core are two previews | `useDialogKeyboard` in `ui/dialog/index.tsx` leaves out `full` | Use the cover of the keyboard for `full` too, before a package gets a `full` dialog with a form |
 | The backdrop of a sheet is an element with the name "Close" and the full size, in the list of the Xcode test. The list of `idb` does not have it | low | The backdrop has a label | Hide it from the screen reader when the sheet has an X |
+
+### Remove a member and delete the own account, iOS, 2026-12-24
+
+The phone upright, the same device and bundle. A second client had a session of the member over HTTP. No package was installed, so nobody owned work.
+
+| Step | iOS |
+|---|---|
+| **Remove from the organization**, a part of the name, **Cancel** | the sheet and the keyboard close, the drawer stays, and no field has the focus. The cursor of VoiceOver: not possible on a simulator |
+| **Give their work to another person**, choose a person, with a sign-in older than 10 minutes | the proof opens and its field has the focus |
+| **Cancel** in the proof | "The work is not counted, because you gave no proof." shows with **Count again**, the chosen person stays, and the field for the name has the focus. **Remove** is off |
+| The same with the password | "The person who leaves owns no work." shows |
+| The full name, then **Remove** | the sheet and the drawer close, and the row is gone. The session of the member ended, and the member cannot sign in. No message shows, because no work moved |
+| As a new member: **Account access**, **Delete my account**, a part of the email | the button is off. With the full email it is on |
+| **Delete my account** less than 10 minutes after the sign-in | the sign-in form shows "Your account is deleted.", with no proof before. The notice is gone after a new start of the app |
+| After that | the session on the second client ended, and the user cannot sign in |
+| The files of the app | the file of the drafts is gone, also with a text that was not saved. No file has the name or the email. The server stays in the list of servers. The keychain was not read: after a new start, the app is signed out |
+
+One thing stays on the device: `tinycld_theme.owner` and `tinycld_workspace.owner` keep the id of the deleted user, until the next user signs in. An ordinary sign-out also keeps them: `lib/store-reset.ts` writes the owner and does not remove it at the sign-out. The id is a random text with a date, so the weight is low. Proposal: remove the two keys when the stores are set back at a sign-out.
 
 ## Gestures
 
