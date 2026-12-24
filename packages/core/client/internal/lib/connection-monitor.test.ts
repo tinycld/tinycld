@@ -53,6 +53,21 @@ function deadServer(probe: ReturnType<typeof monitor>['probe']) {
 
 const pauses = (times: number[]) => times.slice(1).map((time, index) => time - times[index])
 
+it('tells if the connection was open one time, until it stops', async () => {
+    const hasConnected = () => useConnectionStateStore.getState().hasConnected
+    const { become, stop } = monitor('connecting')
+    await vi.advanceTimersByTimeAsync(MONITOR_TICK_MS)
+    expect(hasConnected()).toBe(false)
+    become('open')
+    await vi.advanceTimersByTimeAsync(MONITOR_TICK_MS)
+    expect(hasConnected()).toBe(true)
+    become('closed')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(hasConnected()).toBe(true)
+    stop()
+    expect(hasConnected()).toBe(false)
+})
+
 it('asks nothing of the server while the connection is open', async () => {
     const { probe } = monitor()
     await vi.advanceTimersByTimeAsync(60_000)

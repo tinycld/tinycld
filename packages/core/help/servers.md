@@ -15,6 +15,8 @@ The app can keep more than one server, for example one for work and one for your
 
 You stay signed in to the server that you used before.
 
+The app keeps at most ten servers. When you add one more, the oldest server goes out of the list, but never the one that you use now. In the mobile app, you are also signed out of the server that goes.
+
 ## To change to another server
 
 On a phone, open **More** and select the server under **Servers**. In a wide window, open the user menu at the bottom of the rail: the servers show there when you have two or more. **Settings**, **Servers** also has the list.
@@ -24,6 +26,8 @@ In the mobile app, you do not sign in again. In a browser, the other server open
 ## To remove a server
 
 Open **Settings**, select **Servers**, then select the cross beside the server and confirm. In a wide window, you can also open the user menu and select **Remove server**.
+
+The page where you add a server has the same cross. There, the app asks no question: the cross removes the server at once.
 
 In the mobile app, this signs you out of that server on this device. In a browser, it only removes the server from the list. Your account on the server does not change.
 
