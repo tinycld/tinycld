@@ -1316,6 +1316,40 @@ describe('a push that fails', () => {
         }
     })
 
+    // One of them can cut each run, so it must be alone. Here none has a result after the first run
+    test('after a cut, each push that is open gets a job of its own', async () => {
+        const users = copyUsers('member', 3)
+        copyDevices(users, 1)
+        const rows = await waitingRows('Each in its own job', users)
+        const before = rows.map(row => pushesOf(row).length)
+        const ids = rows.map(({ id }) => id)
+        const jobsOfRows = () => waitingPushes(rows).map(({ payload }) => JSON.parse(payload))
+        await setMode('stop')
+        const until = (await advance(0)) + 60 * MINUTE
+        await enqueue(PUSH, { ids, until })
+        await idle()
+        expect(jobsOfRows()).toEqual([{ ids, until }])
+
+        // With this answer each new job waits for its turn, so the test can see it
+        await setMode('limited')
+        await advance((nextRun() ?? 0) - (await advance(0)))
+        await settle('the run is cut')
+        const alone = ids.map(id => ({ ids: [id], until, tries: { [id]: 1 }, isAfterCut: true }))
+        const found = jobsOfRows()
+        expect(found).toHaveLength(alone.length)
+        expect(found).toEqual(expect.arrayContaining(alone))
+
+        const [bad, ...others] = rows
+        await setMode(`stop:${users[0].id}`)
+        await jobsDone('the run is cut')
+        expect(await statesOf(others)).toEqual(['sent', 'sent'])
+        expect(await stateOf(bad)).toBe('no_answer')
+        // Each of the others has the push one time, and the bad one has none
+        const added = rows.map((row, index) => pushesOf(row).length - before[index])
+        expect(added).toEqual([0, 1, 1])
+        expect(linesOf(directory, bad.id, 'core does not try again')).toHaveLength(1)
+    })
+
     test('a push that waits for its turn after a cut still writes before it sends', async () => {
         const [user] = copyUsers('member', 1)
         copyDevices([user], 1)
