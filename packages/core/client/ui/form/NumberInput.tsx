@@ -19,8 +19,10 @@ import {
 import { numberSigns } from './decimal-sign'
 import { FieldError } from './FieldError'
 import { iosInputCenteringStyle } from './ios-input-style'
+import { LiveNoteText } from './LiveNote'
 import { numberKeyboardType, parseNumberText, plainNumber } from './number-input-text'
 import { useController } from './use-form'
+import { useInputNote } from './use-input-note'
 
 type NumberInputCommonProps = {
     label?: string
@@ -202,10 +204,21 @@ function FieldNumberInput<T extends FieldValues>(
     const canIncrement = canStep && (max === undefined || field.value < max)
     const stepName = props.accessibilityLabel ?? props.label ?? name
     const inputTestID = props.testID ?? name
+    const { note, noteId } = useInputNote({
+        name,
+        label: props.accessibilityLabel ?? props.label,
+        control,
+        value: field.value,
+        kind: 'number',
+        hideError: props.hideError ?? false,
+        noteId: props.noteId,
+    })
 
     return (
         <NumberInputView
             {...props}
+            note={note}
+            noteId={noteId}
             displayValue={displayValue}
             onTextChange={handleTextChange}
             onStep={handleStep}
@@ -280,6 +293,8 @@ type NumberInputViewProps = NumberInputCommonProps & {
     errorMessage: string | undefined
     stepName: string
     inputTestID: string | undefined
+    /** What another person did to the field. A caller with text mode shows its own. */
+    note?: { id: string; message: string | undefined }
 }
 
 function NumberInputView({
@@ -314,6 +329,7 @@ function NumberInputView({
     errorMessage,
     stepName,
     inputTestID,
+    note,
 }: NumberInputViewProps) {
     const placeholderColor = useThemeColor('field-placeholder')
     const iconColor = useThemeColor('foreground')
@@ -391,6 +407,7 @@ function NumberInputView({
                 </Stepper>
             </View>
             <HintText isVisible={showHint} text={hint} />
+            <LiveNoteText {...note} label={stepName} testID={`${inputTestID}-note`} className="" />
             <FieldError message={shownError} id={ownErrorId} />
         </View>
     )

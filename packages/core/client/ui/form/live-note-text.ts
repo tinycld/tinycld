@@ -4,7 +4,9 @@ import { rowsOf } from '@tinycld/core/shared/internal/lib/forms/sent-changes'
 import type { HostTableColumn, SelectOption } from '@tinycld/core/shared/lib/forms/definition'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 
-// The other value is a hint beside the control, not the place to read a long text
+const CHANGED_TO = 'Another person changed this to '
+
+// A long text at once would push the form away, and a screen reader would read all of it while the user types
 const MAX_VALUE_LENGTH = 60
 
 const isBlank = (value: unknown) =>
@@ -47,8 +49,13 @@ function otherValueText(
     if (isBlank(theirs)) return 'Another person cleared this.'
     const shown = shownValue(kind, theirs, options)
     if (shown === undefined) return 'Another person changed this.'
-    const short = shown.length > MAX_VALUE_LENGTH ? `${shown.slice(0, MAX_VALUE_LENGTH)}…` : shown
-    return `Another person changed this to ${short}`
+    return `${CHANGED_TO}${shown}`
+}
+
+/** The text with a long value cut. The note shows all of it when the user asks. */
+export function shortNote(text: string): string {
+    const limit = CHANGED_TO.length + MAX_VALUE_LENGTH
+    return text.startsWith(CHANGED_TO) && text.length > limit ? `${text.slice(0, limit)}…` : text
 }
 
 /** The text under a cell that the user and another person changed. */

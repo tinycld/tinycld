@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import {
+    TOAST_ACTION_COLOR,
+    TOAST_ICON_COLORS,
+} from '@tinycld/core/client/internal/components/toast-colors'
 import { COLOR_THEMES } from '@tinycld/core/client/internal/lib/color-themes'
 import { relativeLuminance } from '@tinycld/core/shared/lib/color-utils'
 import { describe, expect, it } from 'vitest'
@@ -117,6 +121,74 @@ const TEXTS = ['light', 'dark'].flatMap(mode =>
     TEXT_ON.flatMap(([text, surfaces]) => surfaces.map(surface => ({ mode, text, surface })))
 )
 
+const toLinear = (part: number) =>
+    part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4
+const fromLinear = (part: number) =>
+    part <= 0.0031308 ? part * 12.92 : 1.055 * part ** (1 / 2.4) - 0.055
+
+type Matrix = [number, number, number][]
+const times = (matrix: Matrix, [x, y, z]: number[]) =>
+    matrix.map(([a, b, c]) => a * x + b * y + c * z)
+
+// The matrices of https://bottosson.github.io/posts/oklab
+const RGB_TO_LMS: Matrix = [
+    [0.4122214708, 0.5363325363, 0.0514459929],
+    [0.2119034982, 0.6806995451, 0.1073969566],
+    [0.0883024619, 0.2817188376, 0.6299787005],
+]
+const LMS_TO_RGB: Matrix = [
+    [4.0767416621, -3.3077115913, 0.2309699292],
+    [-1.2684380046, 2.6097574011, -0.3413193965],
+    [-0.0041960863, -0.7034186147, 1.707614701],
+]
+
+const channels = (value: string) => value.split(' ').map(Number)
+const blend = (one: number[], other: number[], share: number) =>
+    one.map((part, index) => part * share + other[index] * (1 - share))
+
+/** `color-mix(in oklab)`. The step from the cube roots to Lab is linear, so the mix is the same without it. */
+function mixOnWeb(one: string, other: string, share: number): string {
+    const roots = (value: string) =>
+        times(
+            RGB_TO_LMS,
+            channels(value).map(part => toLinear(part / 255))
+        ).map(Math.cbrt)
+    const lms = blend(roots(one), roots(other), share).map(part => part ** 3)
+    return times(LMS_TO_RGB, lms)
+        .map(part => Math.round(Math.min(1, Math.max(0, fromLinear(part))) * 255))
+        .join(' ')
+}
+
+/** On native, uniwind mixes the RGB values and does not read the `in oklab`. */
+const mixOnNative = (one: string, other: string, share: number) =>
+    blend(channels(one), channels(other), share).map(Math.round).join(' ')
+
+/** The values of a `--color-*` in one mode, in each theme. A mix has one for the web and one for native. */
+function drawnValuesOf(mode: string, name: string): string[] {
+    const [, value = ''] = css.match(new RegExp(`--color-${name}: ([^;]+);`)) ?? []
+    const [, plain] = value.match(/^rgb\(var\(--([a-z-]+)\)\)$/) ?? []
+    if (plain) return valuesOf(mode, plain)
+    const mix =
+        /^color-mix\(in oklab, rgb\(var\(--([a-z-]+)\)\) (\d+)%, rgb\(var\(--([a-z-]+)\)\)\)$/
+    const [, one, percent, other] = value.match(mix) ?? []
+    if (!one) throw new Error(`cannot read --color-${name}: ${value}`)
+    return valuesOf(mode, one).flatMap(first =>
+        valuesOf(mode, other).flatMap(second =>
+            [mixOnWeb, mixOnNative].map(mixed => mixed(first, second, Number(percent) / 100))
+        )
+    )
+}
+
+const TOAST_PARTS = ['light', 'dark'].flatMap(mode => [
+    { mode, name: 'the action of a message', color: TOAST_ACTION_COLOR, least: 4.5 },
+    ...Object.entries(TOAST_ICON_COLORS).map(([variant, color]) => ({
+        mode,
+        name: `the icon of ${variant}`,
+        color,
+        least: 3,
+    })),
+])
+
 describe('theme colors', () => {
     it('defines every color name the type offers, except the listed ones', () => {
         const defined = colorNames(css)
@@ -147,6 +219,14 @@ describe('theme colors', () => {
         for (let theme = 0; theme < count; theme++) {
             const [text, surface] = [colors[theme] ?? colors[0], surfaces[theme] ?? surfaces[0]]
             expect(contrast(text, surface), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5)
+        }
+    })
+
+    // WCAG AA: 3 for an icon, 4.5 for text of a normal size
+    it.each(TOAST_PARTS)('gives $name a contrast of $least on its card in $mode mode', part => {
+        const [card] = valuesOf(part.mode, 'surface-secondary')
+        for (const color of drawnValuesOf(part.mode, part.color)) {
+            expect(contrast(color, card), `${color} on ${card}`).toBeGreaterThanOrEqual(part.least)
         }
     })
 
