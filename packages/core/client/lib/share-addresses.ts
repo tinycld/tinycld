@@ -16,22 +16,29 @@ export function batchShareAddresses(
 ): (record: string) => Promise<string | null> {
     const waiting = new Map<string, ((url: string | null) => void)[]>()
     let isRunning = false
+    // `async`, because `ask` can also throw before it gives a promise
+    const askNow = async (records: string[]) => ask(records)
+
+    async function sendNext() {
+        const records = [...waiting.keys()].slice(0, MOST_RECORDS)
+        const listeners = records.map(record => waiting.get(record) ?? [])
+        for (const record of records) waiting.delete(record)
+        // The failure is that of each file, which its viewer shows
+        const urls = await askNow(records).catch(() => [])
+        for (const [index, tell] of listeners.entries()) {
+            for (const listener of tell) listener(urls[index] ?? null)
+        }
+    }
 
     async function run() {
         isRunning = true
-        // The files of one render fail one after the other, in the same turn
-        await Promise.resolve()
-        while (waiting.size > 0) {
-            const records = [...waiting.keys()].slice(0, MOST_RECORDS)
-            const listeners = records.map(record => waiting.get(record) ?? [])
-            for (const record of records) waiting.delete(record)
-            // The failure is that of each file, which its viewer shows
-            const urls = await ask(records).catch(() => [])
-            for (const [index, tell] of listeners.entries()) {
-                for (const listener of tell) listener(urls[index] ?? null)
-            }
+        try {
+            // The files of one render fail one after the other, in the same turn
+            await Promise.resolve()
+            while (waiting.size > 0) await sendNext()
+        } finally {
+            isRunning = false
         }
-        isRunning = false
     }
 
     return record =>

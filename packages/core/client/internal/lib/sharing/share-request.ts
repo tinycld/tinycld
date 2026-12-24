@@ -30,6 +30,27 @@ export async function checkShareAnswer(response: Response): Promise<Response> {
     throw await refusalOf(response, 'The server could not answer.')
 }
 
+const ends = new WeakMap<PublicShareError, () => void>()
+
+/**
+ * `answer`, and what to do when its refusal is the end of the link. Only the page knows that: a 404 can also be of one
+ * file in a shared folder. The page calls `endSession` with the error.
+ */
+export async function whenLinkIsGone<T>(
+    answer: Promise<T>,
+    end: (refusal: PublicShareError) => void
+): Promise<T> {
+    try {
+        return await answer
+    } catch (error) {
+        if (error instanceof PublicShareError) ends.set(error, () => end(error))
+        throw error
+    }
+}
+
+/** Takes the session away that a refused request used. */
+export const endSession = (refusal: PublicShareError): void => ends.get(refusal)?.()
+
 /** What a query of a share keeps. The refusal is an answer too. */
 export type ShareAnswer<T> =
     | { value: T; refusal: null }

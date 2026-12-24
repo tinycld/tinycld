@@ -1,3 +1,4 @@
+import { hashKey } from '@tanstack/react-query'
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import type { PublicShareMetadata } from '@tinycld/core/client/components/public-share/types'
@@ -37,7 +38,12 @@ export interface PublicShareLayoutProps extends PublicShareOptions {
  *         />
  *     )
  */
-export function PublicShareLayout({ renderPreview, ...options }: PublicShareLayoutProps) {
+export function PublicShareLayout(props: PublicShareLayoutProps) {
+    // A new mount for another link: nothing of the first one can stay on the screen
+    return <SharePage key={hashKey(props.queryKey)} {...props} />
+}
+
+function SharePage({ renderPreview, ...options }: PublicShareLayoutProps) {
     const { metadata, source, refusal, error, retry, download } = usePublicShare(options)
     if (refusal) return <Refused status={refusal.status} />
     if (metadata === null || source === null) return <NotYetOpen error={error} onRetry={retry} />
@@ -66,21 +72,9 @@ interface ShareHeaderProps {
 }
 
 function ShareHeader({ source, orgName, onDownload }: ShareHeaderProps) {
-    const { paddingBottom: _, ...padding } = useSafeAreaPadding({ horizontal: 16, top: 8 })
     const { isDownloading, download } = useDownload(source, onDownload)
     return (
-        <View className="flex-row items-center gap-3 border-b border-border pb-2" style={padding}>
-            <View className="min-w-0 flex-1">
-                <Text
-                    role="heading"
-                    aria-level={1}
-                    numberOfLines={1}
-                    className="text-base font-semibold text-foreground"
-                >
-                    {source.displayName}
-                </Text>
-                <SharedFrom name={orgName} />
-            </View>
+        <HeaderBar title={source.displayName} orgName={orgName}>
             <Button
                 className="min-h-11"
                 accessibilityLabel={`Download ${source.displayName}`}
@@ -90,6 +84,32 @@ function ShareHeader({ source, orgName, onDownload }: ShareHeaderProps) {
                 <ButtonIcon as={Download} />
                 <ButtonText>{isDownloading ? 'Downloading…' : 'Download'}</ButtonText>
             </Button>
+        </HeaderBar>
+    )
+}
+
+interface HeaderBarProps {
+    title: string
+    orgName?: string
+    children?: ReactNode
+}
+
+function HeaderBar({ title, orgName, children }: HeaderBarProps) {
+    const { paddingBottom: _, ...padding } = useSafeAreaPadding({ horizontal: 16, top: 8 })
+    return (
+        <View className="flex-row items-center gap-3 border-b border-border pb-2" style={padding}>
+            <View className="min-h-11 min-w-0 flex-1 justify-center">
+                <Text
+                    role="heading"
+                    aria-level={1}
+                    numberOfLines={1}
+                    className="text-base font-semibold text-foreground"
+                >
+                    {title}
+                </Text>
+                <SharedFrom name={orgName} />
+            </View>
+            {children}
         </View>
     )
 }
@@ -103,22 +123,54 @@ function SharedFrom({ name }: { name?: string }) {
     )
 }
 
-function ReadFailedNotice({ isVisible, onRetry }: { isVisible: boolean; onRetry: () => void }) {
+interface NoticeProps {
+    isVisible: boolean
+    onRetry: () => void
+}
+
+function ReadFailedNotice({ isVisible, onRetry }: NoticeProps) {
+    const look = isVisible ? 'border-b border-border bg-muted px-4 py-1' : ''
+    return (
+        <View className={`flex-row items-center gap-3 ${look}`}>
+            {/* Always there: a screen reader reads a change of the text, and not an element that comes with its text. */}
+            <View role="status" aria-live="polite" className="flex-1">
+                <NoticeText isVisible={isVisible} />
+            </View>
+            <RetryButton isVisible={isVisible} onRetry={onRetry} />
+        </View>
+    )
+}
+
+function NoticeText({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null
     return (
-        <View className="flex-row items-center gap-3 border-b border-border bg-muted px-4 py-1">
-            <Text role="status" className="flex-1 text-sm text-foreground">
-                The server could not be asked if this link is still open.
-            </Text>
-            <Button variant="outline" className="min-h-11" onPress={onRetry}>
-                <ButtonText>Try again</ButtonText>
-            </Button>
+        <Text className="text-sm text-foreground">
+            The server could not be asked if this link is still open.
+        </Text>
+    )
+}
+
+function RetryButton({ isVisible, onRetry }: NoticeProps) {
+    if (!isVisible) return null
+    return (
+        <Button variant="outline" className="min-h-11" onPress={onRetry}>
+            <ButtonText>Try again</ButtonText>
+        </Button>
+    )
+}
+
+function Loading() {
+    return (
+        <View className="flex-1 bg-background">
+            <DocumentTitle title="Shared file" includeOrg={false} />
+            <HeaderBar title="Shared file" />
+            <LoadingState message="Loading the shared file…" />
         </View>
     )
 }
 
 function NotYetOpen({ error, onRetry }: { error: Error | null; onRetry: () => void }) {
-    if (error === null) return <LoadingState message="Loading the shared file…" />
+    if (error === null) return <Loading />
     return (
         <Message
             icon={CloudOff}

@@ -65,6 +65,34 @@ it('asks one time for a new address, and then shows the failure', async () => {
     expect(asked()).toBe(1)
 })
 
+it('a stored file that failed is shown again when a new address comes by itself', async () => {
+    const { address } = storedFile(['two'])
+    const view = show(address)
+    await fail(view)
+    await fail(view)
+    expect(view.result.current.state).toBe('failed')
+    view.rerender({ ...address, url: 'three' })
+    expect(view.result.current).toMatchObject({ state: 'ready', url: 'three' })
+})
+
+it('a shared file that failed waits for a press, also when new addresses come', async () => {
+    const { address, asked } = storedFile(['two', 'five'])
+    const shared = { ...address, isRetryByHand: true }
+    const view = show(shared)
+    await fail(view)
+    view.rerender({ ...shared, url: 'two' })
+    await fail(view)
+    for (const url of ['three', 'four']) {
+        view.rerender({ ...shared, url })
+        expect(view.result.current.state).toBe('failed')
+    }
+    await retry(view)
+    expect(view.result.current).toMatchObject({ state: 'ready', url: 'four' })
+    await fail(view)
+    expect(view.result.current).toMatchObject({ state: 'ready', url: 'five' })
+    expect(asked()).toBe(2)
+})
+
 it('shows the failure when no new address comes, or the same one', async () => {
     for (const next of [null, 'one']) {
         const view = show(storedFile([next]).address)

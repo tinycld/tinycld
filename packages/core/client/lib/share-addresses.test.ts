@@ -54,6 +54,17 @@ test('a request has at most 100 files', async () => {
     expect(await all).toEqual(addresses(records))
 })
 
+test('an `ask` that throws at once is a failure like the others', async () => {
+    let calls = 0
+    const renew = batchShareAddresses(() => {
+        calls += 1
+        if (calls === 1) throw new Error('no session')
+        return Promise.resolve(['/file/a'])
+    })
+    expect(await renew('a')).toBeNull()
+    expect(await renew('a')).toBe('/file/a')
+})
+
 test('a failure gives null for its files, and the next request goes out', async () => {
     const { calls, renew } = heldServer()
     const failed = renew('a')

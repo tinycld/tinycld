@@ -22,7 +22,14 @@ export function ViewerFile(props: ViewerFileProps) {
     // Another file must not have the address that `useViewerAddress` keeps for this one
     const key = fileKeyOf(props.source)
     if (url === undefined) return <StoredFile key={key} {...props} />
-    return <AddressedFile key={key} {...props} address={{ url, isError: false, renew: renewUrl }} />
+    const address = {
+        url,
+        isError: false,
+        renew: renewUrl,
+        // The page of a share gets a new address each 9 minutes. The card of a broken file must stay
+        isRetryByHand: renewUrl !== undefined,
+    }
+    return <AddressedFile key={key} {...props} address={address} />
 }
 
 // A component of its own: `useFileUrl` throws on the page of a share, which has no user

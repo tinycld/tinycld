@@ -2471,7 +2471,7 @@ export function SharedPhoto({ token }: { token: string }) {
 | `category` and `thumbnail_url` of the metadata, `DefaultPublicPreviewFrame` | They are gone. `mimeType` chooses the viewer, and the viewers of the packages show here too |
 | `file_url` with `?inline=0` for the download | `fetchDownloadUrl`, which asks the route that counts the download |
 | `mime_type`, `file_url`, `org_name` | `mimeType`, `fileUrl`, `orgName`. `publicShareMetadataSchema` has all fields |
-| `setShareToken` with the token of the link | `useShareSession` sets it, with the token of the session. Only a request that no hook makes reads `shareTokenHeaders()` |
+| `setShareToken` with the token of the link | `useShareSession` sets it, with the token of the session, for as long as the page is mounted, also for a signed-in user. Only a request that no hook makes reads `shareTokenHeaders()` |
 
 - **Until a package can have a public page (G33),** its page is behind the sign-in. `tests/fixtures/packages/sharestub` is the example that runs.
 - **The page needs no user, and uses none.** A person who is signed in gets the same page, with the access of the link only.

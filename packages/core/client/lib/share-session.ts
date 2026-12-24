@@ -4,11 +4,12 @@ import {
     answerOrRefusal,
     checkShareAnswer,
     sendShareRequest,
+    whenLinkIsGone,
 } from '@tinycld/core/client/internal/lib/sharing/share-request'
 import { readVisitorId, saveVisitorId } from '@tinycld/core/client/internal/lib/sharing/visitor-id'
 import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
-import { getShareToken, setShareToken } from '@tinycld/core/client/lib/share-token'
-import { useCallback, useEffect } from 'react'
+import { setShareToken } from '@tinycld/core/client/lib/share-token'
+import { useCallback, useEffect, useState } from 'react'
 import { z } from 'zod'
 
 const HOUR = 60 * 60 * 1000
@@ -109,14 +110,19 @@ export function useShareSession({ address, token, enabled = true }: ShareSession
                 headers.set('X-Share-Token', sessionToken)
                 return sendShareRequest(server ?? '', path, { ...init, headers })
             }
+            // The session has the name of the file
+            const check = (response: Response) =>
+                whenLinkIsGone(checkShareAnswer(response), refusal =>
+                    publicQueryClient.setQueryData(query.queryKey, { value: null, refusal })
+                )
             const used = await current()
             const first = await send(used)
-            if (first.status !== 401) return checkShareAnswer(first)
+            if (first.status !== 401) return check(first)
             // Another request can have the new session already
             if ((await current()) === used) {
                 await publicQueryClient.fetchQuery({ ...query, staleTime: 0 })
             }
-            return checkShareAnswer(await send(await current()))
+            return check(await send(await current()))
         },
         [server, address, token]
     )
@@ -125,12 +131,8 @@ export function useShareSession({ address, token, enabled = true }: ShareSession
 
 /** For the requests that no hook makes: see `lib/share-token`. */
 function useCurrentToken(sessionToken: string | null) {
-    useEffect(() => {
-        if (sessionToken === null) return
-        setShareToken(sessionToken)
-        return () => {
-            // The page of another link can have set its own one
-            if (getShareToken() === sessionToken) setShareToken(null)
-        }
-    }, [sessionToken])
+    const [holder] = useState(() => Symbol('share session'))
+    useEffect(() => setShareToken(holder, sessionToken), [holder, sessionToken])
+    // An effect of its own: with the cleanup in the first one, a new token would lose the place of the holder
+    useEffect(() => () => setShareToken(holder, null), [holder])
 }

@@ -8,9 +8,13 @@ import { downloadFromUrl } from '@tinycld/core/client/file-viewer/download'
 import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
 import { publicQueryClient } from '@tinycld/core/client/internal/lib/public-query-client'
 import { nextReadIn } from '@tinycld/core/client/internal/lib/sharing/next-read'
-import { answerOrRefusal } from '@tinycld/core/client/internal/lib/sharing/share-request'
+import {
+    answerOrRefusal,
+    endSession,
+} from '@tinycld/core/client/internal/lib/sharing/share-request'
 import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
 import { UserError } from '@tinycld/core/client/lib/user-error'
+import { useId } from 'react'
 
 export interface PublicShareOptions {
     /**
@@ -27,16 +31,23 @@ export interface PublicShareOptions {
 /** A focus comes with each change of the tab, and a page that just read the link does not read it again. */
 const FRESH_MS = 5_000
 
-/** What the page of a share shows now. It reads the link again, so a link that was closed takes the file away. */
+/**
+ * What the page of a share shows now. It reads the link again, so a link that was closed takes the file away. Another link
+ * needs a new mount: see `PublicShareLayout`.
+ */
 export function usePublicShare({ queryKey, fetchMetadata, fetchDownloadUrl }: PublicShareOptions) {
+    const page = useId()
     const server = useServerAddress() ?? ''
     const { data, error, refetch } = useQuery(
         {
             queryKey,
-            queryFn: () =>
-                answerOrRefusal(queryKey[0], async () =>
+            queryFn: async () => {
+                const answer = await answerOrRefusal(queryKey[0], async () =>
                     publicShareMetadataSchema.parse(await fetchMetadata())
-                ),
+                )
+                if (answer.refusal) endSession(answer.refusal)
+                return answer
+            },
             staleTime: ({ state }) => (state.data?.refusal ? Number.POSITIVE_INFINITY : FRESH_MS),
             refetchInterval: ({ state }) => {
                 if (!state.data?.value) return false
@@ -72,7 +83,7 @@ export function usePublicShare({ queryKey, fetchMetadata, fetchDownloadUrl }: Pu
     }
 
     const metadata = data?.value ?? null
-    const source = metadata && sourceOf(metadata, fullUrl(metadata.fileUrl), renewUrl)
+    const source = metadata && sourceOf(page, metadata, fullUrl(metadata.fileUrl), renewUrl)
     return {
         metadata,
         source,
@@ -88,12 +99,14 @@ export function usePublicShare({ queryKey, fetchMetadata, fetchDownloadUrl }: Pu
 }
 
 const sourceOf = (
+    page: string,
     { name, mimeType, size, updated }: PublicShareMetadata,
     url: string,
     renewUrl: () => Promise<string | null>
 ): FilePreviewSource => ({
-    // Each answer has a new address, so the address does not name the file
-    fileId: `share ${updated ?? ''} ${size}`,
+    // Each answer has a new address, so the address does not name the file. Two links can have files of the same size, so
+    // the page is in it. Not the token: the id goes into stores and keys
+    fileId: `share ${page} ${updated ?? ''} ${size}`,
     displayName: name,
     mimeType,
     size,

@@ -6,29 +6,6 @@ import { useShareSession } from '@tinycld/core/client/lib/share-session'
 import { getShareToken, shareTokenHeaders } from '@tinycld/core/client/lib/share-token'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-/** The signed-in user. A real one needs a server: `lib/data.test.ts` has the change of the user with it. */
-const users = vi.hoisted(() => {
-    const listeners = new Set<() => void>()
-    let isSignedIn = false
-    return {
-        current: () => (isSignedIn ? { url: 'https://x.test', userId: 'ada' } : null),
-        subscribe: (listener: () => void) => {
-            listeners.add(listener)
-            return () => listeners.delete(listener)
-        },
-        change: (next: boolean) => {
-            isSignedIn = next
-            for (const listener of listeners) listener()
-        },
-    }
-})
-
-vi.mock('@tinycld/core/client/lib/data', async importOriginal => ({
-    ...(await importOriginal<object>()),
-    currentDb: users.current,
-    subscribeDb: users.subscribe,
-}))
-
 const OPEN = '/api/widgets/share/open'
 const PHOTO = '/api/widgets/share/photo'
 const token = 'L'.repeat(64)
@@ -68,17 +45,17 @@ beforeEach(() => {
 
 afterEach(() => {
     cleanup()
-    users.change(false)
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
 })
 
-const show = () => renderHook(() => useShareSession({ address: OPEN, token }))
+const show = (link = token) => renderHook(() => useShareSession({ address: OPEN, token: link }))
 const openings = () => sent.filter(({ url }) => url.endsWith(OPEN))
 const bodyOf = ({ init }: { init: RequestInit }) => JSON.parse(String(init.body))
 
-async function showOpen() {
-    const view = show()
+async function showOpen(link?: string) {
+    const view = show(link)
     await waitFor(() => expect(view.result.current.session).not.toBeNull())
     return view
 }
@@ -171,14 +148,36 @@ test('a request goes only to the server of the app', async () => {
     expect(sent).toHaveLength(1)
 })
 
-test('the token for the other requests goes with the page, and at a sign-in', async () => {
+test('the token for the other requests stays until the last part of the page goes away', async () => {
     const first = await showOpen()
+    const second = await showOpen()
     expect(shareTokenHeaders()).toEqual({ 'X-Share-Token': 'session-1' })
+    second.unmount()
+    expect(getShareToken()).toBe('session-1')
+    first.unmount()
+    expect(shareTokenHeaders()).toBeUndefined()
+})
+
+test('of two links, the last one that opened has the token, and then the first one again', async () => {
+    const first = await showOpen()
+    const second = await showOpen('M'.repeat(64))
+    expect(getShareToken()).toBe('session-2')
+    second.unmount()
+    expect(getShareToken()).toBe('session-1')
     first.unmount()
     expect(getShareToken()).toBeNull()
+})
 
-    await showOpen()
+test('a session gets a new token after 6 hours, long before its end', async () => {
+    vi.useFakeTimers()
+    const { result } = show()
+    await act(() => vi.advanceTimersByTimeAsync(0))
     expect(getShareToken()).toBe('session-1')
-    act(() => users.change(true))
-    expect(shareTokenHeaders()).toBeUndefined()
+    const HOUR = 60 * 60_000
+    await act(() => vi.advanceTimersByTimeAsync(5.9 * HOUR))
+    expect(openings()).toHaveLength(1)
+    await act(() => vi.advanceTimersByTimeAsync(0.2 * HOUR))
+    expect(openings()).toHaveLength(2)
+    expect(result.current.session?.sessionToken).toBe('session-2')
+    expect(getShareToken()).toBe('session-2')
 })

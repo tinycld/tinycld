@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 interface FileAddress {
     /** Null while there is none that works. */
@@ -9,23 +9,45 @@ interface FileAddress {
     isPaused?: boolean
     /** Asks for a new address and gives it, or null. Not there for an address that has no end. */
     renew?: () => Promise<string | null>
+    /** After the last failure, a new `url` shows only when the user calls `retry`. */
+    isRetryByHand?: boolean
 }
+
+/**
+ * A broken file fails after some seconds. An address that was on the screen for longer did work, and then came to its end:
+ * a film can need many addresses.
+ */
+const WORKED_MS = 60_000
 
 /**
  * The address that a viewer shows. It stays until it fails, also when `url` changes: a new address starts a video again,
  * and loads a PDF again. The first failure asks for a new address, one time. After the next one, the state is `failed`
  * until the user calls `retry`.
  */
-export function useViewerAddress({ url, isError, isPaused = false, renew }: FileAddress) {
+export function useViewerAddress({
+    url,
+    isError,
+    isPaused = false,
+    renew,
+    isRetryByHand = false,
+}: FileAddress) {
     const [kept, setKept] = useState(url)
     // All of them: the caller can still give an address that failed before the present one
     const [failed, setFailed] = useState<readonly (string | null)[]>([])
     const [isRenewing, setIsRenewing] = useState(false)
     const [attempt, setAttempt] = useState(0)
+    const [isOver, setIsOver] = useState(false)
     const hasRenewed = useRef(false)
+    const shown = useRef({ key: '', at: 0 })
 
     const isKeptUsable = kept !== null && !failed.includes(kept)
-    if (!isKeptUsable && url !== null && !failed.includes(url)) setKept(url)
+    if (!isKeptUsable && !isOver && url !== null && !failed.includes(url)) setKept(url)
+
+    const usable = isKeptUsable ? kept : null
+    const key = `${attempt} ${usable}`
+    useEffect(() => {
+        shown.current = { key, at: Date.now() }
+    }, [key])
 
     const askForNew = async () => {
         if (renew === undefined || hasRenewed.current) return
@@ -39,21 +61,27 @@ export function useViewerAddress({ url, isError, isPaused = false, renew }: File
 
     const onFail = () => {
         setFailed([...failed, kept])
+        if (isRetryByHand) {
+            if (Date.now() - shown.current.at > WORKED_MS) hasRenewed.current = false
+            if (hasRenewed.current) return setIsOver(true)
+        }
         // A newer address can be there already
         if (url === kept || failed.includes(url)) void askForNew()
     }
 
     const retry = () => {
         hasRenewed.current = false
+        setIsOver(false)
         setAttempt(count => count + 1)
         // The same address first: the network can be back. When it fails, the viewer gets a new one.
         setFailed([])
+        // Newer ones came while the card was there, and the old one can be at its end
+        if (isRetryByHand) setKept(url)
         if (url === null) void askForNew()
     }
 
-    const shown = isKeptUsable ? kept : null
     // With no network, the wait can have no end, so the user sees the failure and not a spinner
     const isWaiting = !isPaused && (isRenewing || (url === null && !isError))
-    const state = shown !== null ? 'ready' : isWaiting ? 'loading' : 'failed'
-    return { state, url: shown, key: `${attempt} ${shown}`, onFail, retry }
+    const state = usable !== null ? 'ready' : isWaiting ? 'loading' : 'failed'
+    return { state, url: usable, key, onFail, retry }
 }
