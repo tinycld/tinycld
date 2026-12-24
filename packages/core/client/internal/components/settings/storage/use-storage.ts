@@ -90,6 +90,7 @@ export function useLimitForm({ limit, rowId, isInvalid }: LimitRow) {
         schema: storageLimitSchema,
         name: 'core.storage-limit',
         values: limitToValues(limit),
+        operation: 'storage.limit',
         rootMessage: true,
     })
     const save = useMutation({

@@ -195,11 +195,33 @@ test('a group that another manager deletes closes its drawer', async ({
     await context.close()
 })
 
+test('a text that a manager types during a save stays, and the dialog too', async ({ page }) => {
+    const writes = await holdWrites(page)
+    await login(page)
+    await openGroups(page)
+    await makeGroup(page, 'Slow')
+    await button(page, 'Edit group').click()
+    await field(page, 'Name').fill('Slow crew')
+    writes.start()
+    await button(page, 'Save').click()
+    await writes.arrived()
+    await field(page, 'Description').fill('Late team')
+    writes.stop()
+    await writes.accept()
+    await expect(button(page, 'Save')).toBeEnabled()
+    await expect(field(page, 'Description')).toHaveValue('Late team')
+    await button(page, 'Save').click()
+    await expect(dialog(page, 'Edit group')).toHaveCount(0)
+    await expect(dialog(page, 'Slow crew')).toContainText('Late team')
+    await deleteOpenGroup(page, 'Slow crew')
+})
+
 test('of two managers who change a group, each keeps the text of the other', async ({
     page,
     browser,
     newMember,
 }) => {
+    const saves = watchSaves(page)
     await login(page)
     await openGroups(page)
     await makeGroup(page, 'Pair', 'Day team')
@@ -226,6 +248,9 @@ test('of two managers who change a group, each keeps the text of the other', asy
     await expect(field(page, 'Name')).toHaveValue('Pair of two')
     await button(page, 'Save').click()
     await expect(dialog(page, 'Edit group')).toHaveCount(0)
+    // Only what this manager changed
+    await expect.poll(() => saves.at(-1)).toContain('Pair of two')
+    expect(saves.at(-1)).not.toContain('description')
     await expect(dialog(other, 'Pair of two')).toContainText('Night team')
     await deleteOpenGroup(page, 'Pair of two')
     await context.close()

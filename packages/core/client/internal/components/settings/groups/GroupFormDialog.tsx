@@ -1,4 +1,3 @@
-import { newId } from '@ferrobase/client'
 import {
     type GroupValues,
     groupSchema,
@@ -12,7 +11,6 @@ import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-availabl
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
 import { TextInput } from '@tinycld/core/client/ui/form'
 import { useLiveForm } from '@tinycld/core/client/ui/forms'
-import { useState } from 'react'
 
 interface GroupFormDialogProps {
     title: string
@@ -64,12 +62,11 @@ export function GroupFormDialog({ title, isOpen, onClose, ...form }: GroupFormDi
 }
 
 function useGroupForm({ group, onSaved }: Pick<GroupFormDialogProps, 'group' | 'onSaved'>) {
-    // A name of its own for each new group: the form takes the text of a save with the same name that still runs
-    const [newName] = useState(newId)
     const live = useLiveForm<GroupValues>({
         schema: groupSchema,
-        name: group?.id ?? newName,
+        name: group?.id ?? 'new',
         values: { name: group?.name ?? '', description: group?.description ?? '' },
+        operation: group === undefined ? 'groups.create' : 'groups.update',
         rootMessage: true,
     })
     const saveGroup = useSaveGroup(group?.id, {

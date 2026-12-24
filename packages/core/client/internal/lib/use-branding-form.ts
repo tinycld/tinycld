@@ -23,6 +23,7 @@ export function useBrandingForm<F extends Field>(
         schema,
         name: `core.branding.${field}`,
         values: { [field]: stored } as Values<F>,
+        operation: `settings.${field}`,
         rootMessage: true,
     })
     const { control, setValue, clearErrors } = live.form

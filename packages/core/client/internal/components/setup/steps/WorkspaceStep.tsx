@@ -3,6 +3,7 @@ import { StepHeading } from '@tinycld/core/client/components/setup/wizard/StepHe
 import { BrandColorFields } from '@tinycld/core/client/internal/components/settings/BrandColorFields'
 import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { OrgLogoSection } from '@tinycld/core/client/internal/components/settings/OrgLogoSection'
+import { isFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { SETUP_WORKSPACE_NAME_TEST_ID } from '@tinycld/core/client/internal/lib/setup/step-ids'
 import { useSetupWizardState } from '@tinycld/core/client/internal/lib/setup/use-setup-wizard-state'
 import { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-branding'
@@ -65,6 +66,7 @@ function useWorkspaceForm({ branding: { branding, save }, next }: WorkspaceFormP
         schema: workspaceSchema,
         name: 'core.setup.workspace',
         values: { name: branding?.name ?? '', brand_color: branding?.brand_color ?? '' },
+        operation: 'setup.workspace',
         rootMessage: true,
     })
     const { control, setValue, clearErrors } = live.form
@@ -78,8 +80,10 @@ function useWorkspaceForm({ branding: { branding, save }, next }: WorkspaceFormP
             if (Object.keys(patch).length > 0) await save(patch)
         },
         onSuccess: (_saved, changes) => {
-            // The user can have typed more during the save
-            if (live.markSaved(changes).isClean) next()
+            const { isClean } = live.markSaved(changes)
+            // The user can have typed more during the save. A user who opened another step gets this one as done, and
+            // `next` leaves the page as it is.
+            if (isClean || isFormGone(live.form.setError)) next()
         },
         onError: live.onError,
     })
