@@ -101,6 +101,16 @@ test('a change after a lost answer is stored as a new submission, with its file'
     expect(posts.filter(path => path.includes('/files/'))).toHaveLength(2)
 })
 
+/** The page asks for its first proof when it loads. The browser lists a request when its answer is there. */
+const waitForChallenge = (visitor: Page) =>
+    expect
+        .poll(() =>
+            visitor.evaluate(() =>
+                performance.getEntriesByType('resource').some(e => e.name.endsWith('/challenge'))
+            )
+        )
+        .toBe(true)
+
 test('a second Send with no network ends with a text, as the first does', async ({
     page,
     browser,
@@ -108,12 +118,7 @@ test('a second Send with no network ends with a text, as the first does', async 
     const url = await buildAndPublish(page, 'Offline', { pow: true })
     const visitor = await visitAnonymously(browser, url)
     await nameOf(visitor).fill('No network')
-    // The page asks for its first proof when it loads. The browser lists a request when its answer is there
-    const hasChallenge = () =>
-        visitor.evaluate(() =>
-            performance.getEntriesByType('resource').some(e => e.name.endsWith('/challenge'))
-        )
-    await expect.poll(hasChallenge).toBe(true)
+    await waitForChallenge(visitor)
     await visitor.context().setOffline(true)
     const unreached = visitor.getByText('The server could not be reached.')
     await sendOf(visitor).click()
@@ -139,6 +144,8 @@ for (const [when, pow] of [
         const url = await buildAndPublish(page, 'Revoked', { pow })
         const visitor = await visitAnonymously(browser, url)
         await nameOf(visitor).fill('Too late')
+        // A first proof that comes after the form is off says it at once, and then there is no Send
+        if (pow) await waitForChallenge(visitor)
         await page.getByTestId('web-form-enabled').click()
         await savePublication(page)
         await sendOf(visitor).click()
