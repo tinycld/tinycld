@@ -16,11 +16,11 @@ const ORIGIN = /^https?:\/\/[^/?#]+/i
 /**
  * False for a text that is no path of a server. A second slash, or a backslash, makes it the address of another server.
  * The parser of the Markdown puts a slash before each address with no scheme that it knows: `java script:x` becomes
- * `/java script:x`.
+ * `/java script:x`, and ` //example.org` becomes `/ //example.org`. So a space after the first slash names no page.
  */
 function isPath(path: string): boolean {
     const [first = ''] = path.slice(1).split(/[/?#]/, 1)
-    return /^\/(?!\/)[^\\]*$/.test(path) && !first.includes(':')
+    return /^\/(?![/\s])[^\\]*$/.test(path) && !first.includes(':')
 }
 
 function pathOf(url: string): string {

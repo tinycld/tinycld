@@ -101,8 +101,9 @@ const focusedRoute = (state: NavState) => state.routes[state.index ?? state.rout
 const EMPTY_URL: Url = { pathname: '/', params: {}, href: '/' }
 
 /**
- * The URL that a root navigation state stands for. Components use `useUrl`. The one exception is the root layout
- * (`app/_layout.tsx`): it chooses the gate for the page that `Slot` draws, and `useUrl` changes after that page.
+ * The URL that a root navigation state stands for. Components use `useUrl`. The exceptions are the root layout
+ * (`app/_layout.tsx`) and `PageGate` of the frame: each chooses a gate for the page that `Slot` draws, and `useUrl`
+ * changes after that page.
  */
 export function urlFromState(state: NavState | undefined): Url {
     if (!state || state.routes.length === 0) return EMPTY_URL

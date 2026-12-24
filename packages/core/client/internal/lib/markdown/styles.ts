@@ -12,6 +12,15 @@ export interface MarkdownColors {
 
 const MONOSPACE = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
+/** The line below a heading of the first two levels, for a text with such lines. */
+export const headingRuleStyle = (
+    colors: MarkdownColors,
+    scale: MarkdownScale
+): TextStyle | undefined =>
+    scale.headingRule
+        ? { borderBottomColor: colors.border, borderBottomWidth: 1, paddingBottom: 4 }
+        : undefined
+
 // The styles go on top of the ones of the library, so each value of the library that is wrong here has its own line.
 export function markdownStyles(
     colors: MarkdownColors,
@@ -36,9 +45,9 @@ export function markdownStyles(
             marginBottom,
         }
     }
-    const rule: TextStyle = scale.headingRule
-        ? { borderBottomColor: colors.border }
-        : { borderBottomWidth: 0, paddingBottom: 0 }
+    // The library gives the style of a heading to each word in it too, and on web each one would draw a line of its own. So
+    // the renderer draws the line: see `headingRuleStyle`.
+    const noRule: TextStyle = { borderBottomWidth: 0, paddingBottom: 0 }
     // In a comment, a small heading is only a word with weight, and gray would make it less than the text around it
     const small: TextStyle = purpose === 'documentation' ? { color: colors.muted } : {}
 
@@ -56,8 +65,8 @@ export function markdownStyles(
             fontStyle: undefined,
             textDecorationLine: 'underline',
         },
-        h1: { ...heading('h1'), ...rule },
-        h2: { ...heading('h2'), ...rule },
+        h1: { ...heading('h1'), ...noRule },
+        h2: { ...heading('h2'), ...noRule },
         h3: heading('h3'),
         h4: heading('h4'),
         h5: { ...heading('h5'), ...small },
@@ -79,6 +88,7 @@ export function markdownStyles(
             padding: 12,
             borderWidth: 1,
             borderColor: colors.border,
+            marginTop: scale.paragraphSpacing,
         },
         codeText: { color: colors.text, fontFamily: MONOSPACE, fontSize: 13, lineHeight: 20 },
         blockquote: {
@@ -86,12 +96,14 @@ export function markdownStyles(
             borderLeftColor: colors.border,
             paddingLeft: 12,
             marginVertical: 8,
+            // The library makes a quote paler, and a link in it is then hard to read
+            opacity: 1,
         },
         hr: { borderBottomColor: colors.border, borderBottomWidth: 1, marginVertical: 12 },
         // Only the text of an item, and no margin: the library also gives this to the marker
         li: body,
         // `MarkdownTable` draws the lines itself
-        table: { borderColor: colors.border, borderWidth: 0 },
+        table: { borderColor: colors.border, borderWidth: 0, marginTop: scale.paragraphSpacing },
         tableCell: { padding: 8 },
     }
 }

@@ -5,6 +5,7 @@ import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import { AudienceGate } from '@tinycld/core/client/internal/components/settings/AudienceGate'
 import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { SettingsPage } from '@tinycld/core/client/internal/components/settings/SettingsPage'
+import { PackageGate } from '@tinycld/core/client/internal/components/workspace/PackageGate'
 import { usePackages } from '@tinycld/core/client/lib/packages'
 
 interface PackageSettingsScreenProps {
@@ -24,9 +25,11 @@ export function PackageSettingsScreen({ packageName, id }: PackageSettingsScreen
     }
     return (
         <SettingsPage title={screen.label}>
-            <AudienceGate id={screen.id}>
-                <ScreenContent packageName={packageName} screen={screen} />
-            </AudienceGate>
+            <PackageGate name={packageName}>
+                <AudienceGate id={screen.id}>
+                    <ScreenContent packageName={packageName} screen={screen} />
+                </AudienceGate>
+            </PackageGate>
         </SettingsPage>
     )
 }

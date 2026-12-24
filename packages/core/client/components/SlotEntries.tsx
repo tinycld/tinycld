@@ -1,4 +1,5 @@
 import { type SlotEntry, type SlotTypes, slot } from 'ferrobase:packages'
+import { useOpenPackages } from '@tinycld/core/client/internal/lib/closed-packages'
 import { log } from '@tinycld/core/client/lib/logger'
 import { Component, type ComponentType, lazy, type ReactNode, Suspense, useState } from 'react'
 
@@ -26,6 +27,8 @@ type SlotEntriesProps<Name extends ComponentSlotName> = {
 
 type AnyComponent = ComponentType<object>
 type Entry = SlotEntry<AnyComponent>
+
+const nameOf = (entry: Entry) => entry.package
 
 // `lazy` in a render would make another component each time, which loads and mounts again
 const components = new WeakMap<SlotEntry<unknown>, AnyComponent>()
@@ -80,18 +83,21 @@ function EntryView({ entry, props }: { entry: Entry; props?: object }) {
 
 /**
  * Draws each entry of a slot whose entries are components, and gives `props` to each. An entry that fails is reported and
- * draws nothing, and the others stay. It draws nothing when no package gives an entry.
+ * draws nothing, and the others stay. An entry of a closed package, such as a hidden app, does not mount. It draws nothing
+ * when no package gives an entry.
  */
 export function SlotEntries<Name extends ComponentSlotName>({
     name,
     props,
 }: SlotEntriesProps<Name>) {
     // The type of the slot was compared with `props` above, and with each entry in `ferrobase-slots.ts`
-    const entries = slot<string>(name) as readonly Entry[]
-    return entries.map((entry, index) => (
+    const all = slot<string>(name) as readonly Entry[]
+    const entries = useOpenPackages(all, nameOf)
+    return entries.map(entry => (
         <EntryView
-            // With the slot, because `EntryView` keeps the component of its entry when `name` changes
-            key={`${entry.slot}-${entry.package}-${index}`}
+            // With the slot, because `EntryView` keeps the component of its entry when `name` changes. The place in the
+            // full list does not change when an app is hidden, so the others do not mount again.
+            key={`${entry.slot}-${entry.package}-${all.indexOf(entry)}`}
             entry={entry}
             props={props}
         />
