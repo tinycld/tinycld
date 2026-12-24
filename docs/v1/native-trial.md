@@ -975,6 +975,8 @@ The corrections of the faults of Android. "The state of the input" is `adb shell
 | 38. With the soft keyboard: **Forms**, **Rename…** in the menu of a form, 5 times. Then type | the keyboard opens each time with no second touch, and the letters go to the field | no such rule | not done |
 | 39. The same with a popover, and with a menu in a dialog, that open a dialog with a field | the same | no such rule | not done |
 | 40. Touch a field, close the keyboard with the back button, open a menu and close it. Then pull down the notifications and close them | the keyboard stays closed | no such rule | not done |
+| 41. A rule with a schedule: touch the cron field, open the menu above it and choose **Custom…** | write down if the keyboard stays, comes back, or stays closed. The kit does not ask for it here. The letters go to the cron field | no such rule | not done |
+| 42. A tablet, an editor with text: open a menu of the toolbar, choose a row, and type. 10 times | the letters go to the text each time | no such rule | not done |
 
 ```tsx
 import { LazyEditor } from '@tinycld/core/client/components/editor/LazyEditor'

@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { askForKeyboardAfterWindow } from './keyboard-after-window'
+import { markAsNoUserField } from './user-field'
 
 const device = vi.hoisted(() => ({
     OS: 'android',
@@ -48,6 +49,16 @@ test('a field from before does not: the user can have closed its keyboard', () =
     askForKeyboardAfterWindow()
     device.focused = {}
     moveWindowFocus('blur')
+    moveWindowFocus('focus')
+    expect(device.asked).toEqual([])
+})
+
+test('an input that is no field of the user does not', () => {
+    askForKeyboardAfterWindow()
+    const opener = {}
+    markAsNoUserField(opener)
+    moveWindowFocus('blur')
+    device.focused = opener
     moveWindowFocus('focus')
     expect(device.asked).toEqual([])
 })

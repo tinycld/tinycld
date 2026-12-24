@@ -5,6 +5,7 @@ import {
     TextInput,
     type ViewInstance,
 } from 'react-native'
+import { isUserField } from './user-field'
 
 interface InputCommands {
     focus: (input: ViewInstance) => void
@@ -32,8 +33,9 @@ export function askForKeyboardAfterWindow(): () => void {
     })
     const focus = AppState.addEventListener('focus', () => {
         const input = focused()
-        if (away !== null && input != null && input !== away.before) Commands.focus(input)
+        const isNew = away !== null && input !== away.before
         away = null
+        if (isNew && input != null && isUserField(input)) Commands.focus(input)
     })
     return () => {
         blur.remove()

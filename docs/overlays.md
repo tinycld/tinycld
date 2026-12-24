@@ -179,8 +179,18 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   of their own. A field with `autoFocus` in a Dialog that opens from one asks for
   the keyboard while that window still has the focus, and Android ignores it. So
   the kit asks again when the window of the app gets the focus
-  (`overlay/keyboard-after-window.native.ts`). A package adds nothing for this. No
-  device ran it yet.
+  (`overlay/keyboard-after-window.native.ts`). A package adds nothing for this. A
+  hidden input that opens the keyboard for another view is no field of the user:
+  its owner calls `markAsNoUserField` (`overlay/user-field.ts`). No device ran this
+  yet. Known limits:
+  - When the field with the focus goes away, Android can choose another field by
+    itself. The kit cannot see the difference, so that field asks too.
+  - A web editor does not ask: React Native knows only the focus of a `TextInput`.
+  - A menu row that focuses the field that had the focus before (**Custom…** of a
+    schedule, `TriggerCard.tsx`) gets no second request, because the user can have
+    closed the keyboard of that field.
+  - When the field gets the focus less than about one frame before the window, its
+    event can come after the one of the window. Then nothing asks again.
 - **A removed layer on Android.** React Native sends a blur at the end of the JS
   task, and the removal of a view in the same task can come before it, also from a
   microtask or an effect. So the content of each layer that goes away stays until a
