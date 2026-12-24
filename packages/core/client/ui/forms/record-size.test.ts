@@ -279,6 +279,7 @@ describe('a form that changes while a person types', () => {
         const { page, now, show, patch } = start([wide, other], live.fields)
         await type(page, 'size', '42')
         await type(page, 'note', 'typed')
+        await type(page, 'title', 'New')
 
         // The save goes out before the change comes to this device
         const early = await patch()
@@ -291,8 +292,10 @@ describe('a form that changes while a person types', () => {
         await act(async () => show(change))
         expect(page.queryByTestId('form-field-size')).toBeNull()
         expect(inputOf(page, 'note').value).toBe('typed')
+        expect(inputOf(page, 'title').value).toBe('New')
         const second = await patch()
         expect(aboveForm(page)).toBeNull()
+        expect(second?.columns).toEqual({ title: 'New' })
         expect(second?.fields).toEqual({ note: 'typed', size: 1 })
         expect(await refusalOf(second, stored, formsNow)).toBeNull()
     })
@@ -307,18 +310,18 @@ describe('a form that changes while a person types', () => {
         expect(await refusalOf(result, live, [narrow])).toBeNull()
     })
 
-    it('has the values of the first save in the second, while both are on their way', async () => {
+    it.each([
+        ['on its way', false],
+        ['answered, and the live row is old', true],
+    ])('has the values of the first save in the second: the first is %s', async (_, isAnswered) => {
         const { page, now, patch } = start([wide], live.fields)
         await type(page, 'note', 'typed')
         const first = await patch()
+        if (isAnswered) act(() => now().markSaved(first?.written ?? {}))
         await type(page, 'size', '42')
         const second = await patch()
         expect(first?.fields).toEqual({ note: 'typed', size: 1 })
         expect(second?.fields).toEqual({ note: 'typed', size: 42 })
-        act(() => {
-            now().markSaved(first?.written ?? {})
-            now().markSaved(second?.written ?? {})
-        })
         const afterFirst = { ...live, fields: { note: 'typed', size: 1 } }
         expect(await refusalOf(first, live, [wide])).toBeNull()
         expect(await refusalOf(second, afterFirst, [wide])).toBeNull()
