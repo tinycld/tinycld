@@ -8,7 +8,10 @@ import type {
     CatalogTrigger,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
-import { OPERATORS_BY_TYPE } from '@tinycld/core/shared/internal/lib/automation/helpers'
+import {
+    NO_VALUE_OPS,
+    OPERATORS_BY_TYPE,
+} from '@tinycld/core/shared/internal/lib/automation/helpers'
 import type { ConditionOp } from '@tinycld/core/shared/lib/automation/types'
 
 type Match = 'all' | 'any'
@@ -34,17 +37,13 @@ export interface DraftConditions {
 
 export type ConditionPatch = Partial<Omit<DraftCondition, 'uid'>>
 
-const newCondition = (patch: ConditionPatch = {}): DraftCondition => ({
-    uid: newId(),
-    field: '',
-    op: '',
-    ...patch,
-})
+const newCondition = (): DraftCondition => ({ uid: newId(), field: '', op: '' })
 
-const newGroup = (patch?: ConditionPatch): DraftGroup => ({
+/** With one empty condition: a rule with an empty group cannot be saved. */
+export const newGroup = (): DraftGroup => ({
     uid: newId(),
     match: 'all',
-    conditions: [newCondition(patch)],
+    conditions: [newCondition()],
 })
 
 /** An empty list for a type that this client does not know. */
@@ -72,20 +71,17 @@ const OPERATOR_LABELS: Record<ConditionOp, string> = {
 
 export const operatorLabel = (op: string): string => OPERATOR_LABELS[op as ConditionOp] ?? op
 
-/** Adds a group with one empty condition: a rule with an empty group cannot be saved. */
+/** The change of a condition whose test changes. A value of another kind goes away: a number of days is no date. */
+export function patchForOp({ op: before, value }: DraftCondition, op: string): ConditionPatch {
+    const isDays = (id: string) => id === 'within_last_days'
+    const isKept = !NO_VALUE_OPS.has(op as ConditionOp) && isDays(op) === isDays(before)
+    return { op, value: isKept ? value : undefined }
+}
+
 export const addGroup = (ast: DraftConditions): DraftConditions => ({
     ...ast,
     groups: [...ast.groups, newGroup()],
 })
-
-/**
- * The first condition of a rule. The builder shows a row for it that is not in the draft, so that a user who does not
- * touch it can save a rule with no conditions. The pick of a field puts it in the draft.
- */
-export function seedFirstCondition(ast: DraftConditions, patch: ConditionPatch): DraftConditions {
-    if (!patch.field) return ast
-    return { ...ast, groups: [newGroup(patch)] }
-}
 
 export const removeGroup = (ast: DraftConditions, group: string): DraftConditions => ({
     ...ast,

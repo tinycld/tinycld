@@ -8,9 +8,9 @@ import {
     mergeReorderedSubset,
     operatorLabel,
     operatorsForField,
+    patchForOp,
     removeCondition,
     removeGroup,
-    seedFirstCondition,
     setGroupMatch,
     setTopMatch,
     updateCondition,
@@ -87,17 +87,14 @@ describe('the changes of the conditions', () => {
         expect([match, ...groups.map(group => group.match)]).toEqual(['any', 'all', 'any'])
     })
 
-    test('the first condition comes with the pick of a field, and only one time', () => {
-        expect(seedFirstCondition(NONE, { op: 'contains' })).toEqual(NONE)
-        const once = seedFirstCondition(
-            { match: 'any', groups: [] },
-            { field: 'a', op: 'contains' }
-        )
-        expect(once).toMatchObject({
-            match: 'any',
-            groups: [{ match: 'all', conditions: [{ field: 'a', op: 'contains' }] }],
-        })
-        expect(seedFirstCondition(once, { field: 'b', op: 'is' }).groups).toHaveLength(1)
+    test('another test keeps the value only when it is of the same kind', () => {
+        const before = { uid: 'c', field: 'due', op: 'before', value: '2026-01-02' }
+        expect(patchForOp(before, 'after')).toEqual({ op: 'after', value: '2026-01-02' })
+        for (const op of ['within_last_days', 'is_empty']) {
+            expect(patchForOp(before, op)).toEqual({ op, value: undefined })
+        }
+        const days = { ...before, op: 'within_last_days', value: 7 }
+        expect(patchForOp(days, 'before')).toEqual({ op: 'before', value: undefined })
     })
 })
 

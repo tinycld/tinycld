@@ -12,6 +12,8 @@ import { useMemo, useState } from 'react'
 import { createFormControl, useFormState } from 'react-hook-form'
 
 const WATCHED = ['name', 'scope', 'trigger', 'triggerConfig', 'conditions', 'actions'] as const
+/** What a test against the records reads. */
+const TESTED = ['triggerConfig', 'conditions'] as const
 
 /**
  * The values of the builder. It is apart from `useRuleDraft`, because the catalog for the checks can depend on them: a web
@@ -61,10 +63,15 @@ export function useRuleDraft(
     // Not the `formState` of the form: its object changes and the form does not, so compiled code can keep an old one
     const { errors, isSubmitted } = useFormState({ control })
 
-    // Of the whole draft: one change can make another part right or wrong
     const check = () => {
+        // Of the whole draft: one change can make another part right or wrong
         if (isSubmitted) void validate()
+        // The errors that a test showed
+        else if (Object.keys(errors).length > 0) void validate(TESTED)
     }
+
+    /** Before a test: whether the server can take the parts that it reads. Shows what is wrong with them. */
+    const checkForTest = () => validate(TESTED)
 
     function selectTrigger(ref: string): void {
         // The menu shows the choice, so a press on it is a way to close the menu and must not clear the rule
@@ -127,6 +134,7 @@ export function useRuleDraft(
         setParam,
         /** For an input with a name of its own, whose change can make another part right or wrong. */
         check,
+        checkForTest,
     }
 }
 
