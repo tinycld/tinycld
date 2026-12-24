@@ -97,7 +97,10 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
             <View
                 accessibilityRole="radiogroup"
                 accessibilityLabel={label}
-                {...invalidA11y(hasError, describedBy(hideError ? errorId : ownErrorId, noteId))}
+                {...invalidA11y(
+                    hasError,
+                    describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
+                )}
                 className={horizontal ? 'flex-row gap-2 flex-wrap' : 'flex-col gap-1'}
             >
                 {options.map(option => {

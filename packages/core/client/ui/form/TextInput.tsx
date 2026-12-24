@@ -126,7 +126,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
                         accessibilityLabel={accessibilityLabel ?? label}
                         {...invalidA11y(
                             hasError,
-                            describedBy(hideError ? errorId : ownErrorId, noteId)
+                            describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
                         )}
                         testID={testID ?? name}
                         placeholderTextColor={placeholderColor}

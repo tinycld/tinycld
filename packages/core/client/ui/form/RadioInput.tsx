@@ -144,7 +144,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
             <View
                 accessibilityRole="radiogroup"
                 accessibilityLabel={label}
-                {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
+                {...invalidA11y(hasError, hasError && !hideError ? ownErrorId : errorId)}
                 className={isSegmented ? 'flex-row flex-wrap gap-1.5' : ''}
             >
                 {rows}

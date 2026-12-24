@@ -40,11 +40,15 @@ export function selectedA11y(selected: boolean, disabled?: boolean): Accessibili
 }
 
 /**
- * An input whose value is wrong: aria-invalid on web, and the id of the element with the error text. React Native has
- * no such state, so on native only the error text itself is spoken, by `FieldError`.
+ * An input that can be wrong: aria-invalid on web, and the ids of the texts that show for it now (`describedBy`), such
+ * as its error. A note can show with no error. React Native has no such state, so on native only the text itself is
+ * spoken, by `FieldError` or the note.
  */
-export function invalidA11y(isInvalid: boolean, errorId: string | undefined) {
-    return isInvalid ? { 'aria-invalid': true, 'aria-describedby': errorId } : {}
+export function invalidA11y(isInvalid: boolean, textIds: string | undefined) {
+    return {
+        ...(isInvalid ? { 'aria-invalid': true } : {}),
+        ...(textIds ? { 'aria-describedby': textIds } : {}),
+    }
 }
 
 /** The ids of all the texts that a screen reader says for one input, such as an error and a note. */
@@ -52,12 +56,16 @@ export function describedBy(...ids: (string | undefined)[]): string | undefined 
     return ids.filter(id => id !== undefined).join(' ') || undefined
 }
 
-/** A group of controls that is one field, such as a list of checkboxes. `errorId` only while it has an error. */
-export function groupA11y(label: string | undefined, errorId: string | undefined) {
+/** A group of controls that is one field, such as a list of checkboxes. The rest is as in `invalidA11y`. */
+export function groupA11y(
+    label: string | undefined,
+    isInvalid: boolean,
+    textIds: string | undefined
+) {
     return {
         role: 'group' as const,
         accessibilityLabel: label,
-        ...invalidA11y(errorId !== undefined, errorId),
+        ...invalidA11y(isInvalid, textIds),
     }
 }
 

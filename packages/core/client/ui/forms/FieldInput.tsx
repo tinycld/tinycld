@@ -56,7 +56,8 @@ export interface FieldInputProps {
     computed?: FormValues
     /** Create mode on a page with no session: hold picked files until submit. */
     pendingFiles?: boolean
-    /** The id of the error text of the cell, for a screen reader. Only while the cell shows an error. */
+    isInvalid?: boolean
+    /** The ids of the error and the note that the cell shows now, for a screen reader. */
     errorId?: string
 }
 
@@ -116,6 +117,7 @@ function CheckboxRows({
     disabled,
     testID,
     label,
+    isInvalid,
     errorId,
 }: {
     options: SelectOption[]
@@ -124,10 +126,11 @@ function CheckboxRows({
     disabled: boolean
     testID: string
     label: string
+    isInvalid: boolean
     errorId?: string
 }) {
     return (
-        <View testID={testID} {...groupA11y(label, errorId)}>
+        <View testID={testID} {...groupA11y(label, isInvalid, errorId)}>
             {options.map(o => (
                 <CheckboxRow
                     key={o.value}
@@ -162,7 +165,7 @@ function CheckboxGroup({
         <Uncontrolled<string[] | null>
             name={name}
             control={control}
-            render={(value, onChange) => {
+            render={(value, onChange, isInvalid) => {
                 const selected = Array.isArray(value) ? value : []
                 const toggle = (v: string) =>
                     onChange(
@@ -176,6 +179,7 @@ function CheckboxGroup({
                         disabled={disabled}
                         testID={testID}
                         label={label}
+                        isInvalid={isInvalid}
                         errorId={errorId}
                     />
                 )
@@ -380,13 +384,14 @@ function ChecklistKind({ field, control, disabled, testID, label, errorId }: Kin
         <Uncontrolled<ChecklistItem[] | null>
             name={field.key}
             control={control}
-            render={(v, set) => (
+            render={(v, set, isInvalid) => (
                 <ChecklistField
                     value={v}
                     onChange={set}
                     disabled={disabled}
                     testID={testID}
                     accessibilityLabel={label}
+                    isInvalid={isInvalid}
                     errorId={errorId}
                 />
             )}
@@ -594,6 +599,7 @@ function TableKind(props: KindProps) {
             rowShortcuts={resolved.builtin?.rowShortcuts ?? false}
             insertShortcuts={resolved.builtin?.insertShortcuts}
             testID={testID}
+            isInvalid={props.isInvalid ?? false}
             errorId={props.errorId}
         />
     )

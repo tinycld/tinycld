@@ -369,7 +369,7 @@ function NumberInputView({
                     accessibilityLabel={accessibilityLabel ?? label}
                     {...invalidA11y(
                         hasError,
-                        describedBy(hideError ? errorId : ownErrorId, noteId)
+                        describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
                     )}
                     testID={inputTestID}
                     placeholder={placeholder}

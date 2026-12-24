@@ -8,7 +8,7 @@ import { fieldNoteText } from './live-note-text'
 
 interface LiveNoteTextProps {
     message?: string
-    /** For `aria-describedby` of the input, when that has an error too. */
+    /** For `aria-describedby` of the input. */
     id?: string
     testID: string
 }

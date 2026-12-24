@@ -72,7 +72,9 @@ export interface TableFieldProps {
     /** The host's own keys for the insert actions, shown on the row menu only. */
     insertShortcuts?: HostInsertShortcuts
     testID: string
-    /** The id of the error text of the table itself, while there is one. A cell has its own error. */
+    /** The table itself has an error. A cell has its own. */
+    isInvalid: boolean
+    /** The ids of the error and the note of the table itself that show now. */
     errorId?: string
 }
 
@@ -236,7 +238,7 @@ function DateCell({
                 testID={testID}
                 accessibilityLabel={label}
                 isInvalid={fieldState.invalid}
-                errorId={describedBy(errorId, noteId)}
+                errorId={describedBy(fieldState.error ? errorId : undefined, noteId)}
             />
             <FieldError message={fieldState.error?.message} id={errorId} className="mt-1" />
         </View>
@@ -315,7 +317,7 @@ function HostCell({
                         disabled={!base.isEditable}
                         table={context}
                         isInvalid={fieldState.invalid}
-                        errorId={describedBy(errorId, noteId)}
+                        errorId={describedBy(fieldState.error ? errorId : undefined, noteId)}
                     />
                     <FieldError message={fieldState.error?.message} id={errorId} className="mt-1" />
                 </View>
@@ -1003,7 +1005,7 @@ export function TableField(props: TableFieldProps) {
     const isNarrow = props.containerWidth > 0 && props.containerWidth < NARROW_BELOW
     if (table.isPending) return <PendingRows testID={`${base.ids}-pending`} />
     return (
-        <View testID={props.testID} {...groupA11y(props.label, props.errorId)}>
+        <View testID={props.testID} {...groupA11y(props.label, props.isInvalid, props.errorId)}>
             <GridHeader base={base} isVisible={!isNarrow} />
             <Rows base={base} table={table} isNarrow={isNarrow} />
             <EmptyRows isVisible={table.rows.length === 0} testID={`${base.ids}-empty`} />

@@ -13,7 +13,8 @@ export interface ChecklistFieldProps {
     disabled?: boolean
     testID?: string
     accessibilityLabel?: string
-    /** The id of the error text, while there is one. */
+    isInvalid?: boolean
+    /** The ids of the error and the note that show now. */
     errorId?: string
 }
 
@@ -115,10 +116,11 @@ function ChecklistBody({
     disabled,
     testID,
     accessibilityLabel,
+    isInvalid = false,
     errorId,
-}: ViewProps & Pick<ChecklistFieldProps, 'accessibilityLabel' | 'errorId'>) {
+}: ViewProps & Pick<ChecklistFieldProps, 'accessibilityLabel' | 'isInvalid' | 'errorId'>) {
     return (
-        <View testID={testID} {...groupA11y(accessibilityLabel, errorId)}>
+        <View testID={testID} {...groupA11y(accessibilityLabel, isInvalid, errorId)}>
             <Rows store={store} disabled={disabled} testID={testID} />
             <Composer store={store} disabled={disabled} testID={testID} />
         </View>
@@ -131,6 +133,7 @@ function LocalChecklist({
     disabled,
     testID,
     accessibilityLabel,
+    isInvalid,
     errorId,
 }: ChecklistFieldProps & { testID: string }) {
     const store = useLocalStore(value, onChange)
@@ -140,6 +143,7 @@ function LocalChecklist({
             disabled={disabled}
             testID={testID}
             accessibilityLabel={accessibilityLabel}
+            isInvalid={isInvalid}
             errorId={errorId}
         />
     )
