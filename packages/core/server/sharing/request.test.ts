@@ -18,10 +18,10 @@ import { kv, routes } from 'ferrobase:server'
 import { answerShareRequest } from './sharing/request'
 import { resolveShareLink } from './sharing/link'
 
-const find = async token => {
+const find = async ({ token }) => {
     if (token.startsWith('fails')) throw new Error('the lookup ran')
     if (!token.startsWith('open')) return null
-    return { token, role: 'viewer', isActive: true, expiresAt: null, target: 'record-1' }
+    return { id: 'id of ' + token, token,role: 'viewer', isActive: true, expiresAt: null, target: 'record-1' }
 }
 
 routes.post('/probe/request', async (request, ctx) => {

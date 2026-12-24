@@ -27,7 +27,7 @@ interface ShareServer {
  * a refused flood costs no parse.
  *
  * The limit of the network comes before `check`, so a flood of wrong tokens stops too. The other one comes after it: its
- * key has the token of the checked link, so a wrong token gets no count of its own, and a new session gets no new one.
+ * key has the id of the checked link, so a wrong token gets no count of its own, and a new session gets no new one.
  *
  * A link has no limit over all networks, because a few networks could then close it for each other visitor. So this does
  * not stop many networks that load the server together.
@@ -48,8 +48,8 @@ export async function answerShareRequest<T extends { link: CheckedShareLink }>(
             return tooManyRequests(network.windowMs)
         }
         const checked = await check()
-        const { token } = checked.link
-        if (!(await isAllowed(visitor, client === null ? token : `${token} ${client.network}`))) {
+        const { id } = checked.link
+        if (!(await isAllowed(visitor, client === null ? id : `${id} ${client.network}`))) {
             return tooManyRequests(visitor.windowMs)
         }
         return await run(checked)

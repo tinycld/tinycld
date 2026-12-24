@@ -39,6 +39,11 @@ routes.post('/probe/photo', async (_request, { admin: { db } }) => {
     const { id } = await db.create('widgets/photos', { title: 'Sunset', image })
     return Response.json(id)
 }, open)
+routes.post('/probe/link', async (request, { admin: { db } }) => {
+    const { id, change } = await request.json()
+    await db.update('widgets/share_links', id, change)
+    return new Response(null, { status: 204 })
+}, open)
 routes.get('/probe/links', async (_request, { admin: { db } }) =>
     Response.json(await db.find('widgets/share_links')), open)
 `
@@ -197,4 +202,20 @@ describe('the owner of a link leaves', () => {
         // The leaver is still a user, who can read the link
         expect(await rows(leaver, 'widgets/share_links')).toMatchObject([{ token: link.token }])
     })
+})
+
+/** Changes the row of a link, as its owner does with a function that the recipe does not show. */
+async function changeRow(link: Awaited<ReturnType<typeof share>>, change: object) {
+    const response = await post('probe/link', { id: (await link.read())?.id, change })
+    expect(response.status).toBe(204)
+}
+
+test('a new token in the same row ends the old link and its open sessions', async () => {
+    const link = await share(await clients.signIn('member'))
+    expect((await link.change()).status).toBe(204)
+    const token = 'n'.repeat(64)
+    await changeRow(link, { token })
+    expect(await refusalOf(await link.open())).toEqual([404, 'link_not_found'])
+    expect(await refusalOf(await link.change())).toEqual([404, 'link_not_found'])
+    expect((await post('share/open', { token })).status).toBe(200)
 })

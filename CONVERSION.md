@@ -2026,6 +2026,7 @@ import {
     type FindShareLink,
     newShareToken,
     resolveShareLink,
+    type ShareLinkKey,
 } from '@tinycld/core/server/sharing/link'
 import { answerShareRequest } from '@tinycld/core/server/sharing/request'
 import {
@@ -2068,18 +2069,19 @@ export const sharePhoto = rpc.define(
 )
 
 // A visitor has no user, so each read and write below has full authority. The token of the link protects the data
-async function rowOf(db: ReadDb, token: string) {
-    const where = eq(links.token, token)
+async function rowOf(db: ReadDb, key: ShareLinkKey) {
+    const where = 'token' in key ? eq(links.token, key.token) : eq(links.id, key.id)
     const [row] = await db.find('widgets/share_links', { where, limit: 1 })
     return row ?? null
 }
 
 const findIn =
     (db: ReadDb): FindShareLink =>
-    async token => {
-        const row = await rowOf(db, token)
+    async key => {
+        const row = await rowOf(db, key)
         if (row === null) return null
         return {
+            id: row.id,
             token: row.token,
             role: row.role,
             isActive: row.is_active,
@@ -2089,9 +2091,9 @@ const findIn =
     }
 
 /** Counts one download of the link. False when it has none left. The read and the write are in one transaction. */
-const countOne = (db: Db, token: string) =>
+const countOne = (db: Db, id: string) =>
     db.transaction(async tx => {
-        const row = await rowOf(tx, token)
+        const row = await rowOf(tx, { id })
         // The link went away after its check. This one request gets 429, and the next one gets 404
         if (row === null) return false
         const counters = {
@@ -2167,7 +2169,7 @@ routes.get(
         return answerShareRequest(server, SHARE_LIMITS.attachment, check, async ({ link }) => {
             const photo = await db.get('widgets/photos', link.target)
             if (photo === null) return notFound()
-            if (startsDownload(request) && !(await countOne(db, link.token))) {
+            if (startsDownload(request) && !(await countOne(db, link.id))) {
                 return downloadLimitReached()
             }
             return sharedFileResponse({ files }, photo.image, { inline: true, request })
@@ -2225,15 +2227,17 @@ hooks.offboard(async ({ user, to, db }) => {
 - **People behind one address share both limits,** such as an office. The 61st opening or change of one link in a minute gets 429, no matter who sends it.
 - **With no known network** (`ctx.client` is null), only the second limit applies, and all visitors of the link share it. The server does not know the network when the request has no address. Behind a proxy that is not in `--trusted-proxy`, all visitors have the network of the proxy, and one of them can then lock out the others.
 - **Keep no address.** Write the network of a visitor to no log and no row. It is only in the keys of `kv.limit`, and it stays there longer than the window: about an hour, and longer on a server with no writes. The server deletes ended windows at most one time an hour, and only before a write.
-- **The key has the token of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count.
+- **The key has the id of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count.
 - **A code by email** has the limit `SHARE_LIMITS.code`, with the email as the key of `allowRequest`. Call it in a route that `answerShareRequest` runs with `SHARE_LIMITS.link`, so that the two limits of the network apply too.
 - **Each GET of the file counts as a download,** also one with a `Range`, because the answer is always the full file until G63. HEAD does not count. A download that is cut has counted too.
 - **Interim until G63: the app on Android refuses a shared file over 8 MB.** The answer has no ranges, and a large one ends the app there. The user sees "This file is too large to download on this device. Open it on a computer."
 - **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.
 - **The package that opens a session checks it.** Ferrobase signs a token for one package, so another package cannot check it.
-- **No token of a link in a URL of the API or in a log.** The address of the share page has it, and nothing else. The session token contains the token of the link, so the same rule applies to it.
+- **No token of a link in a URL of the API or in a log.** The address of the share page has it, and nothing else.
+- **A session token is a secret too,** for 12 hours: no URL and no log has it. Its holder can read it, so it does not have the token of the link: it has the id of the row and a SHA-256 digest of the token. A session that gets out ends with the link, or after 12 hours, and it does not give the link itself.
+- **One function finds a link,** by its token or by the id of its row. Do not write two: a rule of the package, such as the one for a trash, could then be absent in one of them.
 - **Make the token with `newShareToken()` in a function or a route.** A seed gets the same random values at each run, so each person knows the token that a seed makes. Never use such a link on a real server.
-- **A new token replaces the old one in the same row.** The old token must then find nothing: test it.
+- **A new token replaces the old one in the same row.** The old token must then find nothing, and an open session of the old token gets 404 `link_not_found`: test it.
 - When a package keeps a deleted record (a trash), `findIn` gives null for it. In the example, the link goes with the photo.
 - For a link to a folder, the request can name a file in it. Prove that this record is below `link.target` before you use it.
 - `sharedFileResponse` takes the `name` of the record. Give it when a user can rename the record, with the extension.
