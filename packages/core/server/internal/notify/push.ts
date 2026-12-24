@@ -3,10 +3,13 @@
 // The row says what became of its push (`push_state`). A run sends only what has no end, so a job that runs again, for
 // each cause, sends nothing that a device has. The states are in "The state of the push" in CONVERSION.md.
 
-import type { Db, Rec } from 'ferrobase:server'
+import type { Db, PushSendOptions, Rec } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
+import { codeOf, idsOf, readPushRow } from '@tinycld/core/server/internal/notify/bounded-reads'
+import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 import { pushMessage } from '@tinycld/core/server/internal/notify/push-message'
 import { decideFor } from '@tinycld/core/server/internal/notify/recipient'
+import { MAX_RECORD_PART } from '@tinycld/core/server/internal/notify/request'
 
 export interface PushPayload {
     /** At most `MAX_PUSHES`. */
@@ -15,6 +18,8 @@ export interface PushPayload {
     until: number
     /** By id: the tries in earlier jobs. */
     tries?: Record<string, number>
+    /** A run with this one was cut, so it has a job of its own. */
+    isAfterCut?: boolean
 }
 
 export const pushJob = (pkg: string) => `${pkg}.notify.push`
@@ -41,11 +46,24 @@ const MARK_AGAIN_MS = 250
 /** The server counts its sends in windows of one minute. The random part keeps a crowd from coming back at one time. */
 const nextTurnMs = () => 30_000 + Math.random() * 90_000
 
-const codeOf = (error: unknown) =>
-    error instanceof Error && 'code' in error ? error.code : undefined
+const endKey = (attempt: number) => `notify-push-ended-${attempt}`
+
+/** For the next run: this one ends with an error, and is not cut. */
+const markEnd = (attempt: number, db: Db) =>
+    db.transaction(async () => 'ended', { key: endKey(attempt) })
+
+/**
+ * Whether the run before this one stopped in the middle: at a limit, at a stop of the server, or at a row that does not
+ * fit in its memory. No code runs after such a stop, so only a mark that is absent tells it. A transaction with a key
+ * that is stored gives the stored answer.
+ */
+const isAfterCutRun = async (attempt: number, db: Db) =>
+    attempt > 1 && (await db.transaction(async () => 'cut', { key: endKey(attempt - 1) })) === 'cut'
 
 interface Run {
     until: number
+    /** The run before this one, or the one that made this job, was cut. */
+    isAfterCut: boolean
     /** The time for the sends ended. What has no result then is tried again. */
     isOver: boolean
     db: Db
@@ -55,6 +73,9 @@ interface Run {
 /**
  * Writes the state of a notification. A device can have the push by now, and without the state it gets it again, so this
  * does not give up at the first error. It is no transaction: while a call has one open, its other sends and timers throw.
+ *
+ * Ferrobase gives the whole row back. With details that do not fit in the memory, this ends the run (G121). Core makes no
+ * such row, and no client can.
  */
 async function mark(id: string, push_state: PushState | null, run: Run): Promise<void> {
     for (;;) {
@@ -75,7 +96,34 @@ async function mark(id: string, push_state: PushState | null, run: Run): Promise
 /** `limited` when the server sends too many now. An error is worth another try. */
 type Result = 'done' | 'limited'
 
-async function sendOne(id: string, isLastTry: boolean, run: Run): Promise<Result> {
+/** A row with its push. No part of it is large, so that the rows of a run fit in the memory together. */
+interface Owed {
+    id: string
+    type: string
+    owner: string
+    user: string
+    record: RecordRef | null
+    isSeen: boolean
+    message: PushSendOptions
+}
+
+/** Null when the row is gone. */
+async function readOwed(db: Db, id: string): Promise<Owed | 'too_large' | null> {
+    const row = await readPushRow(db, id)
+    if (row === null || row === 'too_large') return row
+    const { type, package: owner, user, record_collection: collection, record_id: recordId } = row
+    const names = [type, owner, collection ?? '', recordId ?? '']
+    if (names.some(name => name.length > MAX_RECORD_PART)) return 'too_large'
+    const record = collection && recordId ? { collection, id: recordId } : null
+    return { id, type, owner, user, record, isSeen: row.isSeen, message: pushMessage(row) }
+}
+
+async function sendOne(
+    id: string,
+    owed: Owed | 'too_large' | null,
+    isLastTry: boolean,
+    run: Run
+): Promise<Result> {
     const { until, db, server } = run
     const { log } = server
     const end = async (state: PushState | null): Promise<Result> => {
@@ -83,21 +131,25 @@ async function sendOne(id: string, isLastTry: boolean, run: Run): Promise<Result
         return 'done'
     }
 
-    const row = await db.get('core/notifications', id)
     // The package withdrew it
-    if (row === null) return 'done'
-    const { type, package: owner, user, record_collection: collection, record_id: recordId } = row
+    if (owed === null) return 'done'
+    if (owed === 'too_large') {
+        const text = 'this notification is over the limits, and its push does not go out'
+        log.error('notify.push', text, { notification: id })
+        return end('invalid')
+    }
+    const { type, owner, user, record } = owed
     const extra = { type, user, notification: id }
-    if (row.is_read || row.is_dismissed) return end(null)
+    if (owed.isSeen) return end(null)
     // It waited too long: the server sent too many, or it was off
     if (Date.now() >= until) {
         log.warn('notify.push', 'this push is too old, and does not go out', extra)
         return end('expired')
     }
     // First of all, so the row says that nothing is known also when the last try has no answer about the access, or when its
-    // run ends in the middle. A result writes over it
-    if (isLastTry) await mark(id, 'no_answer', run)
-    const record = collection && recordId ? { collection, id: recordId } : null
+    // run ends in the middle. A result writes over it. After a cut too: when the write of this row cuts the run, the
+    // device does not get the push again at each try
+    if (isLastTry || run.isAfterCut) await mark(id, 'no_answer', run)
     const decisions = await decideFor(db, owner, { type, userIds: [user], record })
     const decision = decisions.get(user)
     if (decision === 'unknown_kind') {
@@ -111,7 +163,7 @@ async function sendOne(id: string, isLastTry: boolean, run: Run): Promise<Result
 
     let state: PushState
     try {
-        state = stateAfter(await server.push.send(pushMessage(row)))
+        state = stateAfter(await server.push.send(owed.message))
     } catch (error) {
         const code = codeOf(error)
         if (code === 'rate_limited') return 'limited'
@@ -133,19 +185,16 @@ function stateAfter({ sent, failed }: { sent: number; failed: number }): PushSta
 
 /** `attempt` is 1 for the first time that the job runs. */
 export async function sendPushes(
-    { ids, until, tries = {} }: PushPayload,
+    { ids, until, tries = {}, isAfterCut = false }: PushPayload,
     attempt: number,
     db: Db,
     pkg: string,
     server: NotifyServer
 ): Promise<void> {
     const { jobs, log } = server
-    const rows = await db.find('core/notifications', {
-        where: { id: { _in: ids }, push_state: { _in: OPEN_STATES } },
-    })
+    const known = await idsOf(db, { id: { _in: ids }, push_state: { _in: OPEN_STATES } })
     /** The try of this run, from 1. */
     const tryOf = (id: string) => (tries[id] ?? 0) + attempt
-    const known = rows.map(({ id }) => id)
     const open = known.filter(id => tryOf(id) <= PUSH_TRIES)
     const logLost = (notifications: string[], error: string) => {
         if (notifications.length === 0) return
@@ -156,7 +205,24 @@ export async function sendPushes(
     const ended = known.filter(id => tryOf(id) === PUSH_TRIES + 1)
     logLost(ended, 'the last try was in an earlier run')
 
-    const run: Run = { until, isOver: false, db, server }
+    const isCut = await isAfterCutRun(attempt, db)
+    if (isCut && open.length > 1) {
+        // One of them can cut each run, and nobody can tell which. So each one goes on in a job of its own
+        const split = async () => {
+            for (const id of open) {
+                const next = { ids: [id], until, tries: { [id]: tryOf(id) - 1 }, isAfterCut: true }
+                await jobs.enqueue(pushJob(pkg), next)
+            }
+        }
+        await db.transaction(split, { key: `notify-push-split-${attempt}` })
+        return
+    }
+
+    // One after the other, so that at most one large answer is in the memory
+    const owed = new Map<string, Owed | 'too_large' | null>()
+    for (const id of open) owed.set(id, await readOwed(db, id))
+
+    const run: Run = { until, isAfterCut: isAfterCut || isCut, isOver: false, db, server }
     let timer: ReturnType<typeof setTimeout> | undefined
     const limit = new Promise<Result>((_, reject) => {
         timer = setTimeout(() => {
@@ -165,7 +231,9 @@ export async function sendPushes(
         }, SEND_LIMIT_MS)
     })
     const results = await Promise.allSettled(
-        open.map(id => Promise.race([sendOne(id, tryOf(id) === PUSH_TRIES, run), limit]))
+        [...owed].map(([id, one]) =>
+            Promise.race([sendOne(id, one, tryOf(id) === PUSH_TRIES, run), limit])
+        )
     )
     clearTimeout(timer)
 
@@ -190,6 +258,7 @@ export async function sendPushes(
         }
         await jobs.enqueue(pushJob(pkg), next, { delay: nextTurnMs() })
     } else if (again.length > 0) {
+        await markEnd(attempt, db)
         throw failure
     }
     // Only here, where no other run of this job comes: the next run would write the same line

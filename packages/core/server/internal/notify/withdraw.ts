@@ -1,7 +1,13 @@
 // The job that deletes the notifications about a record.
 
-import type { Db, Where } from 'ferrobase:server'
+import type { Db } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
+import {
+    idParts,
+    idsOf,
+    type NotificationFilter,
+} from '@tinycld/core/server/internal/notify/bounded-reads'
+import { groupsOf } from '@tinycld/core/server/internal/notify/groups'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 
 export interface WithdrawPayload {
@@ -38,7 +44,7 @@ export async function enqueueWithdraw(
 /** A clock that goes back leaves a row here. */
 export async function withdraw(
     { record, userIds, until }: WithdrawPayload,
-    db: Pick<Db, 'transaction'>
+    db: Pick<Db, 'transaction' | 'aggregate'>
 ): Promise<void> {
     const where = {
         record_collection: { _eq: record.collection },
@@ -50,19 +56,22 @@ export async function withdraw(
 }
 
 /**
- * Each page is a transaction of its own, so another write waits for one page at most. The read is in it: the delete of a
- * row that another write removed in the meantime would make the job fail.
+ * It reads only ids, because one large row would keep the notifications of all the others (`bounded-reads.ts`).
+ *
+ * Each page is a transaction of its own, so another write waits for one page at most. The page reads its ids again in it:
+ * the delete of a row that another write removed in the meantime would make the job fail.
  */
 export async function deleteNotifications(
-    where: Where<'core/notifications'>,
-    db: Pick<Db, 'transaction'>
+    where: NotificationFilter,
+    db: Pick<Db, 'transaction' | 'aggregate'>
 ): Promise<void> {
-    const deletePage = () =>
+    const deletePage = (page: string[]) =>
         db.transaction(async tx => {
-            const rows = await tx.find('core/notifications', { where, limit: PAGE })
-            if (rows.length === 0) return 0
-            await tx.batch(rows.map(({ id }) => ({ delete: 'core/notifications', id })))
-            return rows.length
+            const ids = await idsOf(tx, { id: { _in: page } })
+            if (ids.length === 0) return
+            await tx.batch(ids.map(id => ({ delete: 'core/notifications', id })))
         })
-    while ((await deletePage()) === PAGE);
+    for await (const ids of idParts(db, where)) {
+        for (const page of groupsOf(ids, PAGE)) await deletePage(page)
+    }
 }

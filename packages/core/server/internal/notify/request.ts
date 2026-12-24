@@ -3,8 +3,8 @@ import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 import { MAX_PATH, safePath } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 
-/** The first character of an id from a key, and the highest one of a ULID. `core/schema/notify.ts` has it too. */
-const SERVER_ID_MARK = '7'
+/** The highest first character of a ULID. An id of `newId()` starts with the time, and gets it only after the year 9,000. */
+const KEY_ID_MARK = '7'
 
 export interface NotificationRequest {
     type: string
@@ -26,7 +26,7 @@ export interface NotificationRequest {
 // A write gives the whole row back to the job. A row that does not fit in its memory ends the job, and code cannot catch
 // that (G121).
 const MAX_DETAILS_BYTES = 8 * 1024
-const MAX_RECORD_PART = 200
+export const MAX_RECORD_PART = 200
 
 // Four bytes is the most for one character
 const TITLE = { characters: 200, bytes: 800 }
@@ -81,8 +81,8 @@ const ULID_CHARACTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
  * The id of the notification of a user for a key. It is a ULID with no time in it. The same call always gives the same
  * id, so the row itself says that the user has this notification.
  *
- * Another user can know each of the parts. So the id has a mark, and the rules of the collection refuse a row of a
- * client with the mark: that row would take the place of the notification.
+ * Another user can know each of the parts. So no client may create a row: with this id, it would take the place of the
+ * notification.
  */
 export async function notificationId(
     pkg: string,
@@ -94,5 +94,5 @@ export async function notificationId(
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', parts))
     // A ULID has 26 characters of 5 bits
     const characters = Array.from(digest.subarray(0, 25), byte => ULID_CHARACTERS.charAt(byte % 32))
-    return SERVER_ID_MARK + characters.join('')
+    return KEY_ID_MARK + characters.join('')
 }
