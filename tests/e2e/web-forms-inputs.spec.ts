@@ -271,6 +271,29 @@ test('rules and pages hold what the visitor does', async ({ page, browser, serve
     expect(visitorErrors(visitor)).toEqual([])
 })
 
+test('each empty required cell of a row says so with the name of its column', async ({
+    page,
+    browser,
+}) => {
+    await login(page)
+    await openFormsSettings(page)
+    await createForm(page, `Cells ${Date.now()}`)
+    const [first] = await pageKeys(page)
+    await addPartsTable(page, first)
+    await properties(page).getByRole('button', { name: 'Edit column Qty' }).click()
+    await propControl(page, 'columns.1.required').click()
+    await saveForm(page)
+
+    const visitor = await visitAnonymously(browser, await publishDraft(page))
+    await addRow(visitor)
+    await visitor.getByTestId('form-wizard-next').click()
+    const parts = visitor.getByTestId('form-field-parts')
+    await expect(parts).toContainText('Item is required')
+    await expect(parts).toContainText('Qty is required')
+    // No text of the schema library reaches the visitor
+    await expect(visitor.locator('body')).not.toContainText(/expected/i)
+})
+
 test('on a phone a table is cards, and each row action puts the focus on its place', async ({
     page,
     browser,
