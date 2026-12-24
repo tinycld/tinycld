@@ -11,6 +11,7 @@ import { PartBoundary } from '@tinycld/core/client/internal/file-viewer/PartBoun
 import { PreviewFailure } from '@tinycld/core/client/internal/file-viewer/PreviewFailure'
 import { PreviewToolbar } from '@tinycld/core/client/internal/file-viewer/PreviewToolbar'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
+import { plainMimeType } from '@tinycld/core/shared/internal/lib/mime-type'
 import { useRef, useState } from 'react'
 import { View, type ViewInstance } from 'react-native'
 
@@ -51,12 +52,14 @@ function PreviewContent({ actions, ...preview }: PreviewProps & { actions?: Prev
     const previews = usePreviews()
     const viewer = useRef<ViewInstance>(null)
     useNeighborKeys(preview, viewer)
-    const { url, fileId } = preview.source
+    const { url, fileId, mimeType } = preview.source
+    // With the type: the viewer is for it, and a file can get another type under the same id
+    const file = `${plainMimeType(mimeType)} ${url ?? fileId}`
     return (
         <>
             <PreviewToolbar {...preview} actions={actions} />
             <View ref={viewer} className="flex-1 overflow-hidden">
-                <PreviewBody key={url ?? fileId} previews={previews} {...preview} />
+                <PreviewBody key={file} previews={previews} {...preview} />
             </View>
         </>
     )

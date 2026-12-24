@@ -80,9 +80,6 @@ const PROBLEM_TEXTS = {
     update: 'The list can be out of date, because the last update did not load.',
 }
 
-const TOO_MANY_TEXT =
-    'This organization has too many users for this list. The limit and the total above are correct.'
-
 /**
  * What is below the rows: the wait, a failure, or the way to more users. The list loads more by itself at its end. The
  * button is for the case that it does not, for example after a failure that a later update repaired.
@@ -93,7 +90,7 @@ function ListEnd({ list }: { list: UserPages }) {
     const hasFocus = useRef(false)
     // A button goes away while it has the focus, and the browser would then start again at the top of the page. From here
     // the next Tab goes to the button that comes back. React gives no blur for a part that it removes.
-    const hasButton = stage !== 'loading' && stage !== 'complete' && stage !== 'tooMany'
+    const hasButton = stage !== 'loading' && stage !== 'complete'
     useLayoutEffect(() => {
         if (!hasButton && hasFocus.current) end.current?.focus()
     }, [hasButton])
@@ -119,7 +116,6 @@ function ListEnd({ list }: { list: UserPages }) {
 type UserPages = ReturnType<typeof useUserPages>
 
 function stageOf({ users, isLoading, hasMore, problem }: UserPages) {
-    if (problem === 'tooMany') return problem
     if (isLoading && (hasMore || users.length === 0)) return 'loading'
     return problem ?? (hasMore ? 'more' : 'complete')
 }
@@ -130,8 +126,6 @@ function EndContent({ stage, list }: { stage: ReturnType<typeof stageOf>; list: 
     switch (stage) {
         case 'complete':
             return null
-        case 'tooMany':
-            return <ListMessage isAlert text={TOO_MANY_TEXT} />
         case 'loading':
             return (
                 <View testID="storage-loading" className="min-h-14 items-center justify-center">
