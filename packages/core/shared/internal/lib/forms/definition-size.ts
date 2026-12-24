@@ -8,8 +8,11 @@ import { utf8Size } from '@tinycld/core/shared/internal/lib/utf8-size'
  *
  * An interim limit: the owner wants no limits of the form engine. Ferrobase makes a copy of the record in each `before`
  * hook (G120), so the hook cannot finish its check of a much larger form in its time. Raise or remove it with G120.
+ *
+ * A save of each kind of form of this size passes with a third of the time of a hook, because a slower machine must
+ * pass too.
  */
-export const DEFINITION_MAX_BYTES = 128 * 1024
+export const DEFINITION_MAX_BYTES = 64 * 1024
 
 export const isDefinitionTooLarge = (json: string) => utf8Size(json) > DEFINITION_MAX_BYTES
 

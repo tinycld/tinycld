@@ -162,17 +162,18 @@ hooks.before('core/forms', 'update', async ({ record, old, db }) => {
             field: 'slug',
         })
     }
-    // A stored definition follows the built-ins that its host has now, and this save stores the result. A definition
-    // that the write sends is checked as it is
+    // A stored definition follows the built-ins that its host has now, and this save stores the result.
+    // `reconcileDefinition` gives the old object itself when it changes nothing
     const definition = isSameDefinition
         ? reconcileDefinition(old.definition, host)
         : record.definition
-    // `reconcileDefinition` gives the old object itself when it changes nothing, and `sent` is its text
-    const isChanged = isSameDefinition && definition !== old.definition
-    const json = isChanged ? JSON.stringify(definition) : sent
-    // A write that does not change a large definition leaves it: a form from before the limit stays usable
-    if (!isSameDefinition || !isDefinitionTooLarge(json)) {
-        record.definition = checkedDefinition(definition, json, host)
+    // A write that changes nothing in the definition does not check it: the check takes most of the time of a hook.
+    // It also leaves a definition that would be above the limit: a form from before the limit stays usable
+    if (definition !== old.definition) {
+        const json = isSameDefinition ? JSON.stringify(definition) : sent
+        if (!isSameDefinition || !isDefinitionTooLarge(json)) {
+            record.definition = checkedDefinition(definition, json, host)
+        }
     }
     if (record.is_default && !old.is_default) await clearOtherDefaults(db, record)
 })
