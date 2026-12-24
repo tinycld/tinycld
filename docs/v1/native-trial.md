@@ -363,18 +363,21 @@ The owner files it in the Reanimated project. Then write its address here. Remov
 
 ### A link that does nothing on Android
 
-**Open.** In three tries of an earlier run, a `tinycld://` link to an app that was already open did nothing for 5 s or 6 s. In one of them, the next link then opened the page of the first.
+**A link that comes during the start of the app is lost. It is G49, and it stays so by an owner decision of 2026-12-23:** the user gets the start page, and a second tap works. See "Links to the app" in "Sign-in" for iOS and the two causes.
+
+**Rule for each test and each hand step:** send a link only to a stopped app, or to an app whose first page shows. Never send it during the start.
+
+In three tries of an earlier run, a link to an app that was already open did nothing for 5 s or 6 s. In one of them, the next link then opened the page of the first. This was not seen again.
 
 | | |
 |---|---|
 | Steps | `adb shell am start -W -a android.intent.action.VIEW -d 'tinycld://a/<page>'`, with a debug binary and the bundle of `ferrobase dev`. A log wrote the time of the intent, of the `url` event in JavaScript and of the render of the page |
 | An app that is open | **Not seen again:** 32 of 32 links came. The event came at most 65 ms after the intent. The page rendered at most 1 s after it, in each of the 27 tries that logged a render. The tries: with and without `-W`, from the home screen, with the keyboard open, and between pages of two stacks |
-| An app that is in its start | **The link is lost.** A link came 8 s after the start, and 21 s before the first line of JavaScript. No event came, and the app opened its first page. One full try |
+| A stopped app that the link starts, as a link in a mail does | **Works, 10 of 10,** with two pages and a signed-in user. No process of the app was there before. A link with a token was not run in this way |
+| An app that is in its start | **The link is lost.** A link came 8 s after the start, and 21 s before the first line of JavaScript. No event came, and the app opened its first page. In a second try, a link 4 s after the start was lost too, and the same link after the start opened its page |
 | Why it is lost (from the source, not measured) | React Native gives a new intent to JavaScript only as an event. Before JavaScript runs, nobody gets the event. `getInitialURL()` then reads the first intent of the activity, because `MainActivity` does not call `setIntent` in `onNewIntent` |
 | Ruled out for an open app, in the 32 tries | `am start`, the activity, and the way from the event to the page |
 | Not known | if the three late links came during a start or a reload of the app. A reload also ends the JavaScript, and a save in the app directory makes one. A link with a token during the start was not run |
-
-A possible correction for the start: `setIntent(intent)` in `onNewIntent` of `MainActivity`, which One writes. It was not tried.
 
 ## The settings and the organization
 
