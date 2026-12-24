@@ -2,7 +2,7 @@ import { surfaceDocument } from '@tinycld/core/client/internal/file-viewer/surfa
 import { readSurfaceMessage } from '@tinycld/core/client/internal/file-viewer/surface-message'
 import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
 import { log } from '@tinycld/core/client/lib/logger'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Linking } from 'react-native'
 
 export interface HtmlSurfaceProps {
@@ -16,10 +16,13 @@ export interface HtmlSurfaceProps {
 /** Until the document tells its height. */
 const START_SIZE = { height: 120, isCut: true }
 
+/** One press opens one link. No document can open many tabs, also when it finds a way to send more messages. */
+const LINK_PAUSE_MS = 1000
+
 /** What the surface does on web and on native. The two files differ only in the frame. */
 export function useHtmlSurface({ html, css }: HtmlSurfaceProps, lang?: string) {
     const origin = useServerAddress() ?? ''
-    const page = useMemo(
+    const { page, key } = useMemo(
         () => surfaceDocument({ html, css, origin, lang }),
         [html, css, origin, lang]
     )
@@ -27,15 +30,26 @@ export function useHtmlSurface({ html, css }: HtmlSurfaceProps, lang?: string) {
     // Not the size of the last document: one that follows the height of the frame would start from it
     const { height, isCut } = size.page === page ? size : START_SIZE
     const [blockedPage, setBlockedPage] = useState<string | null>(null)
+    const lastOpened = useRef(Number.NEGATIVE_INFINITY)
 
     /** For the data of a message from the frame of this surface, and from no other one. */
     const onMessage = (data: unknown) => {
-        const message = readSurfaceMessage(data)
+        const message = readSurfaceMessage(data, key)
         if (message?.type === 'height') {
-            setSize({ page, height: message.height, isCut: message.isCut })
+            const { height, isCut } = message
+            setSize(old =>
+                old.page === page && old.height === height && old.isCut === isCut
+                    ? old
+                    : { page, height, isCut }
+            )
         }
         if (message?.type === 'images-blocked') setBlockedPage(page)
-        if (message?.type === 'link') openOutside(message.href)
+        if (message?.type === 'link') {
+            const now = performance.now()
+            if (now - lastOpened.current < LINK_PAUSE_MS) return
+            lastOpened.current = now
+            openOutside(message.href)
+        }
     }
     return {
         page,

@@ -11,7 +11,11 @@ interface WebViewProps {
     scrollEnabled: boolean
     nestedScrollEnabled: boolean
     style: { height: number }
-    onMessage: (event: { nativeEvent: { data: string } }) => void
+    allowsLinkPreview: boolean
+    setSupportMultipleWindows: boolean
+    onOpenWindow: (event: { nativeEvent: { targetUrl: string } }) => void
+    onMessage: (event: { nativeEvent: { url: string; data: string } }) => void
+    onLoadStart: (event: { nativeEvent: { url: string } }) => void
     onShouldStartLoadWithRequest: (request: { url: string }) => boolean
     onContentProcessDidTerminate: () => void
     onRenderProcessGone: () => void
@@ -39,9 +43,13 @@ vi.mock('react-native', async () => {
 vi.mock('one', () => ({ One: { Storage: localStorage } }))
 
 const shown = () => device.views.at(-1) as WebViewProps
-const send = (data: string) => act(() => shown().onMessage({ nativeEvent: { data } }))
-const message = (value: object) =>
-    send(JSON.stringify({ source: 'tinycld-html-surface', ...value }))
+const send = (data: string, url = 'about:blank') =>
+    act(() => shown().onMessage({ nativeEvent: { url, data } }))
+const keyOf = (page: string) => /<script nonce="([^"]*)"/.exec(page)?.[1]
+const message = (value: object, url?: string) => {
+    const key = keyOf(shown().source.html)
+    send(JSON.stringify({ source: 'tinycld-html-surface', key, ...value }), url)
+}
 
 beforeEach(() => {
     device.openURL.mockResolvedValue(undefined)
@@ -121,6 +129,42 @@ it('loads no address, and opens a pressed link outside', () => {
     expect(device.openURL).not.toHaveBeenCalled()
     message({ type: 'link', href: 'https://x.test/a' })
     expect(device.openURL).toHaveBeenCalledExactlyOnceWith('https://x.test/a')
+})
+
+it('takes no message of another page', () => {
+    render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    message({ type: 'height', height: 420 })
+    message({ type: 'height', height: 900 }, 'https://x.test/')
+    // A page can also have no origin, and it has the address `null` then, as the document. But it does not know the key.
+    message({ type: 'height', height: 900, key: 'wrong' }, 'null')
+    message({ type: 'link', href: 'https://x.test/a', key: undefined }, 'null')
+    expect(shown().style.height).toBe(420)
+    expect(device.openURL).not.toHaveBeenCalled()
+    // Android gives the origin of the document and not its address
+    message({ type: 'height', height: 430 }, 'null')
+    expect(shown().style.height).toBe(430)
+})
+
+it('puts a new view in the place of one that loads another page', () => {
+    const { container } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    const start = (url: string) => act(() => shown().onLoadStart({ nativeEvent: { url } }))
+    start('about:blank')
+    expect(device.mounted).toHaveBeenCalledTimes(1)
+    // Android loads it when the app does not answer in 250 ms
+    start('https://x.test/')
+    expect(device.mounted).toHaveBeenCalledTimes(2)
+    start('HTTP://x.test/')
+    start('https://x.test/')
+    expect(container.textContent).toBe('The document could not be shown.')
+})
+
+it('opens no window and no preview of a link', () => {
+    render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    expect(shown().allowsLinkPreview).toBe(false)
+    // With false, Android loads the address of a new window in this view
+    expect(shown().setSupportMultipleWindows).toBe(true)
+    shown().onOpenWindow({ nativeEvent: { targetUrl: 'https://x.test' } })
+    expect(device.openURL).not.toHaveBeenCalled()
 })
 
 it('cannot print yet', async () => {

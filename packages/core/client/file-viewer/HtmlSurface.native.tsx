@@ -7,6 +7,7 @@ import {
     type HtmlSurfaceProps,
     useHtmlSurface,
 } from '@tinycld/core/client/internal/file-viewer/use-html-surface'
+import { isPageAddress } from '@tinycld/core/client/internal/lib/is-page-address'
 import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { WebView } from 'react-native-webview'
@@ -28,12 +29,23 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
                 key={lost}
                 accessibilityLabel={props.ariaLabel}
                 source={source}
-                onMessage={({ nativeEvent }) => onMessage(parsed(nativeEvent.data))}
+                onMessage={({ nativeEvent: { url, data } }) => {
+                    if (isPageAddress(url)) onMessage(parsed(data))
+                }}
                 // Not a list of addresses: the library gives each other one to the device, with no question to us
                 originWhitelist={ANY}
-                // Only the document itself. A pressed link comes as a message.
+                // Only the document itself. A pressed link comes as a message. Android asks this only for 250 ms, and
+                // then it loads the address: `html-surface.js` and the next three props are for that case.
                 onShouldStartLoadWithRequest={({ url }) => url === 'about:blank'}
+                // The script gives each link a new window as its target. With these two, the library refuses a new
+                // window itself, with no question to the app. With `false`, Android would load the address in this view.
+                setSupportMultipleWindows
                 onOpenWindow={openNothing}
+                onLoadStart={({ nativeEvent: { url } }) => {
+                    if (OTHER_PAGE.test(url)) onLost()
+                }}
+                // A long press on iOS would load the site of a link inside the app
+                allowsLinkPreview={false}
                 onContentProcessDidTerminate={onLost}
                 onRenderProcessGone={onLost}
                 scrollEnabled={isCut}
@@ -55,6 +67,8 @@ const ANY = ['*']
 
 /** The views that one document can end before the user sees a text in its place. */
 const MAX_LOST = 3
+
+const OTHER_PAGE = /^https?:/i
 
 // With no handler, Android opens the address in a view of its own
 const openNothing = () => {}

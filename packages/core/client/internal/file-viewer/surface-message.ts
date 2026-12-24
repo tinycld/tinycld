@@ -14,10 +14,11 @@ export type SurfaceMessage =
 
 /**
  * A message of `public/html-surface.js`, or null for all else. The caller first checks that it comes from its own frame.
- * The shape is checked too, because the frame has the text of other users.
+ * The shape is checked too, because the frame has the text of other users. `key` is that of `surfaceDocument`: only the
+ * script of the document knows it, and not another page that a link put in the frame.
  */
-export function readSurfaceMessage(data: unknown): SurfaceMessage | null {
-    if (!isRecord(data) || data.source !== 'tinycld-html-surface') return null
+export function readSurfaceMessage(data: unknown, key: string): SurfaceMessage | null {
+    if (!isRecord(data) || data.source !== 'tinycld-html-surface' || data.key !== key) return null
     const { type, height, href } = data
     // Also 0: an empty document must not keep the height of the last one
     if (type === 'height' && typeof height === 'number' && Number.isFinite(height) && height >= 0) {

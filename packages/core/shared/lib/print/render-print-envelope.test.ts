@@ -43,6 +43,8 @@ describe('renderPrintEnvelope', () => {
         expect(policy).toContain("img-src 'self' data: blob:")
         expect(policy).not.toContain('script-src')
         expect(page.indexOf('Content-Security-Policy')).toBeLessThan(page.indexOf('<title>'))
+        // The name of a server in a link would tell its owner who prints
+        expect(page).toContain('<meta http-equiv="x-dns-prefetch-control" content="off">')
     })
 
     it.each([

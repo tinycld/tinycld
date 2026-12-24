@@ -6,6 +6,9 @@ export const escapeHtml = (text: string): string =>
         .replaceAll('>', '&gt;')
         .replaceAll('"', '&quot;')
 
+/** With no such tag, a browser can ask for the address of the server of each link, and so tell who reads the document. */
+export const NO_DNS_PREFETCH = '<meta http-equiv="x-dns-prefetch-control" content="off">'
+
 /** CSS for a `<style>` element, which ends at the first `</style`. In CSS, `\/` is the same as `/`. */
 export const styleText = (css: string): string => css.replace(/<\/(?=style)/gi, '<\\/')
 
