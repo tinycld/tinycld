@@ -112,6 +112,25 @@ test('a row at which the server ends each run keeps no other row, and the admini
     expect(left(form)).toEqual([])
 })
 
+// A run again of the same job sees fewer rows than the run before it, so its writes are not at the same places. A write that
+// the server takes for one that is done would leave its row with no error
+test('a run that the server ends after some deletes leaves no row when it runs again', async () => {
+    const admin = await clients.signIn('admin')
+    const form = await publishForm(admin, { retention_days: 1 })
+    // 40 ms for each delete, and a run has a second: some runs, and fewer than a job has tries
+    const created = (await now()) - 2 * DAY
+    await forms.submissions(form, { client: 'slow', count: 50, created })
+    const cuts = () => forms.linesOf('job_attempt_failed', 'forms.retention.link').length
+    const known = cuts()
+    await forms.slow(HOUR)
+
+    await night()
+
+    // Proof that the server ended a run
+    expect(cuts()).toBeGreaterThan(known)
+    expect(left(form)).toEqual([])
+})
+
 test('a notice that fails stops no delete, is in the log, and comes after the next night', async () => {
     const form = await withOld('stuck', 'free')
     const later = await withOld('free')
