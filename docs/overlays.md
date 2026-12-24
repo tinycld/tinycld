@@ -171,15 +171,21 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   be a button: Space or Enter would press it. So each surface but a Popover, which
   is a window of its own, has a hidden input that holds the focus when no field of
   the surface takes it. And the app starts with a hidden view that takes the focus
-  and does nothing (`overlay/focus-holder.tsx`). No device ran this yet. Before
-  API 30 there is no hidden input, because a `ScrollView` there would use the first
-  press only to take the focus from it. The focus does not go back to the button
-  that opened the surface: React Native 0.88 can focus only a text input there.
-  Known limits, both accepted: with a surface open and no field in use, and after a
-  surface closed with a touch, the first key can open the soft keyboard with no
-  field. With a USB keyboard only the small button of Gboard shows. Without the
-  hidden input, the key goes to the page below, and text was saved in a hidden
-  field.
+  and does nothing (`overlay/focus-holder.tsx`). The results on a device are in
+  `docs/v1/native-trial.md`. Before API 30 there is no hidden input, because a
+  `ScrollView` there would use the first press only to take the focus from it. The
+  hidden input is a choice: a `View` with `hasTVPreferredFocus` could hold the focus
+  too. The focus does not go back to the button that opened the surface. Known
+  limits, both accepted:
+  - While a surface is open and no field is in use, a key can open the soft keyboard
+    with no field. In `v1`, before the kit, the key went to the page below, and text
+    was saved in a hidden field.
+  - After a surface closed with a touch, a key can open the soft keyboard with no
+    field. The hidden input helps only while a surface is open, so `v1` before the
+    kit did the same.
+
+  With a USB keyboard that `uinput` simulated, only the small button of Gboard
+  showed. No real USB keyboard ran.
 - **A field that opens from a menu on Android.** A Menu and a Popover are a window
   of their own. A field with `autoFocus` in a Dialog that opens from one asks for
   the keyboard while that window still has the focus, and Android ignores it. So
@@ -188,17 +194,16 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   one of the field, so the kit then waits for the next field that takes the focus.
   A touch or a new loss of the window ends the wait. A package adds nothing for
   this. A hidden input that opens the keyboard for another view is no field of the
-  user: its owner calls `markAsNoUserField` (`overlay/user-field.ts`). The first
-  form, which did not wait, worked in 2 of 3 runs on a device. No device ran this
-  one yet. Known limits:
+  user: its owner calls `markAsNoUserField` (`overlay/user-field.ts`). A menu takes
+  the focus from the field of the page when it opens. So a row that gives it back
+  (**Custom…** of a schedule, `TriggerCard.tsx`) opens the keyboard too. The first
+  form, which did not wait, worked in 2 of 3 runs on a device; the results are in
+  `docs/v1/native-trial.md`. Known limits:
   - When the field with the focus goes away, Android can choose another field by
     itself. The kit cannot see the difference, so that field asks too.
   - A web editor does not ask: React Native knows only the focus of a `TextInput`.
     Its hidden input for the keyboard does not call `markAsNoUserField` yet, so the
     kit can take the focus from the editor when a menu closes.
-  - A menu row that focuses the field that had the focus before (**Custom…** of a
-    schedule, `TriggerCard.tsx`) gets no second request, because the user can have
-    closed the keyboard of that field.
   - A touch in the moment before the event of the field comes ends the wait. The
     keyboard then stays closed until a touch on the field.
 - **A removed layer on Android.** React Native sends a blur at the end of the JS

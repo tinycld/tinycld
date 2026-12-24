@@ -1,6 +1,9 @@
 import { railWidth } from '@tinycld/core/client/components/workspace/rail-width'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
-import { TOAST_COLORS } from '@tinycld/core/client/internal/components/toast-colors'
+import {
+    TOAST_ACTION_COLOR,
+    TOAST_ICON_COLORS,
+} from '@tinycld/core/client/internal/components/toast-colors'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { type Toast as ToastType, useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
@@ -128,7 +131,8 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
     const bgColor = useThemeColor('surface-secondary')
     const borderColor = useThemeColor('border')
     const mutedColor = useThemeColor('muted-foreground')
-    const variantColor = useThemeColor(TOAST_COLORS[toast.variant])
+    const iconColor = useThemeColor(TOAST_ICON_COLORS[toast.variant])
+    const actionColor = useThemeColor(TOAST_ACTION_COLOR)
     const shadow = useSurfaceShadow(6)
 
     // RN Animated ignores the OS reduced-motion setting, so the card reads it
@@ -201,7 +205,7 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
             }}
         >
             <View style={NO_PRESS}>
-                <Icon size={18} color={variantColor} style={{ marginTop: 1 }} />
+                <Icon size={18} color={iconColor} style={{ marginTop: 1 }} />
             </View>
 
             {/* The variant otherwise shows only as a colour; the testID lets e2e assert it. */}
@@ -214,7 +218,7 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
                     <Text className="text-sm font-semibold text-foreground">{toast.title}</Text>
                 </View>
                 <ToastBody isVisible={!!toast.body} body={toast.body} color={mutedColor} />
-                <ToastAction action={toast.action} color={variantColor} />
+                <ToastAction action={toast.action} color={actionColor} />
             </View>
 
             <Pressable
