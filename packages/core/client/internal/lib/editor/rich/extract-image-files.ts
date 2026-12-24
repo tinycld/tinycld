@@ -44,7 +44,10 @@ export const isDragOfText = (view: { dragging: unknown }, data: Transfer | null)
 export const hasText = (data: Transfer) =>
     ['text/plain', 'text/html', 'text/uri-list'].some(type => data.getData(type) !== '')
 
-/** An address on the disk of the user, in the memory of another page, or in a mail. This page can load none of them. */
+/**
+ * An address on the disk of the user, in the memory of a page, or in a mail. None of them stays: a `blob:` address of
+ * Safari can load, but only until the page closes.
+ */
 const LOCAL_SOURCE = /^(?:file|blob|cid):/i
 
 /** The document loads nothing and runs nothing. */
