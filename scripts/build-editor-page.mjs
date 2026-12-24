@@ -3,13 +3,13 @@
 //   node scripts/build-editor-page.mjs
 // A package that has `index.html` and `entry.ts` in `client/editor-page/` gets `page.generated.ts` beside them, and git
 // ignores that file. Core has the same files one level lower, in `client/internal/`. Nobody has to run this by hand:
-// `pnpm install`, `check`, `e2e`, `prove-imports.mjs` and `clone-features.mjs` do, and `dev` watches the sources.
+// `pnpm install`, `check`, `e2e` and `prove-imports.mjs` do, and `dev` watches the sources.
 import './node-version.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
-import { build, context } from 'esbuild'
+import { build, context, transform } from 'esbuild'
 
 const APP = resolve(import.meta.dirname, '..')
 const PLACES = ['client/editor-page', 'client/internal/editor-page']
@@ -141,9 +141,9 @@ function replace(file, text) {
 
 /** A feature is a repo of its own, so the `.gitignore` of the app does not hold for it. */
 function ignoreProblem(appDir, { outFile }) {
-    const { status } = spawnSync('git', ['check-ignore', '-q', '--', basename(outFile)], {
-        cwd: dirname(outFile),
-    })
+    // Without `--no-index`, git says of a file in its index that no line ignores it
+    const args = ['check-ignore', '--no-index', '-q', '--', basename(outFile)]
+    const { status } = spawnSync('git', args, { cwd: dirname(outFile) })
     // 128 is the answer outside a repo, where nobody can commit the file
     if (status !== 1) return []
     const [name, ...inside] = relative(join(appDir, 'packages'), outFile).split(sep)
@@ -166,19 +166,34 @@ export async function buildEditorPages(appDir = APP) {
     return built
 }
 
-/** Builds one page now and after each change of a file that it reads. Gives the function that ends this. */
+/**
+ * Builds one page now and after each change of a file that it reads, until `end`. `restore` writes the last good page
+ * again when somebody deleted it: esbuild builds only after a change of a source.
+ */
 function watchPage(page, appDir, say) {
     const name = relative(appDir, page.outFile)
     let isWrong = false
+    let lastHtml
     // Not async: a Ctrl+C also stops esbuild, and an answer to it after that would be an error that nobody catches
     const write = result => {
         try {
-            const isWritten = writePage(page, htmlOf(page.entryHtml, result))
+            const html = htmlOf(page.entryHtml, result)
+            const isWritten = writePage(page, html)
+            lastHtml = html
             if (isWritten || isWrong) say(`${name}: built`)
             isWrong = false
         } catch (error) {
             isWrong = true
             say(`${name} is not built, and the last page stays:\n${error.message}`)
+        }
+    }
+    const restore = () => {
+        if (lastHtml === undefined || existsSync(page.outFile)) return
+        try {
+            writePage(page, lastHtml)
+            say(`${name}: written again`)
+        } catch {
+            // The directory of the page can go in this moment. The next look sees that
         }
     }
     const plugin = {
@@ -199,7 +214,7 @@ function watchPage(page, appDir, say) {
     const started = start().catch(error => {
         say(`${name} is not watched. Start again after the correction:\n${error.message}`)
     })
-    return async () => (await started)?.dispose()
+    return { restore, end: async () => (await started)?.dispose() }
 }
 
 /**
@@ -207,7 +222,7 @@ function watchPage(page, appDir, say) {
  * process of ours: esbuild runs as a child of this one, and it ends by itself when this one is gone, also after a kill.
  */
 export function watchEditorPages(appDir = APP, { print = console.error, lookEvery = 1000 } = {}) {
-    const ends = new Map()
+    const watches = new Map()
     let shown = ''
     let isStopped = false
     const say = text => {
@@ -217,28 +232,37 @@ export function watchEditorPages(appDir = APP, { print = console.error, lookEver
     function look() {
         const { pages, problems } = findEditorPages(appDir)
         const files = new Set(pages.map(({ outFile }) => outFile))
-        for (const [outFile, end] of ends) {
+        for (const [outFile, { end }] of watches) {
             if (files.has(outFile)) continue
-            ends.delete(outFile)
+            watches.delete(outFile)
             end()
         }
         for (const page of pages) {
-            if (!ends.has(page.outFile)) ends.set(page.outFile, watchPage(page, appDir, say))
+            const watch = watches.get(page.outFile)
+            if (watch) watch.restore()
+            else watches.set(page.outFile, watchPage(page, appDir, say))
         }
         const text = problems.join('\n')
         if (text !== '' && text !== shown) say(text)
         shown = text
+        if (watches.size > 0) transform('').catch(stopAfterCrash)
     }
 
-    look()
-    const timer = setInterval(look, lookEvery)
-    return {
-        async stop() {
-            isStopped = true
-            clearInterval(timer)
-            await Promise.all([...ends.values()].map(end => end()))
-        },
+    // esbuild does not tell its watches that its process ended, and it starts no new one
+    function stopAfterCrash() {
+        say('esbuild stopped, so no editor page is built: start `pnpm run dev` again')
+        stop()
     }
+
+    async function stop() {
+        isStopped = true
+        clearInterval(timer)
+        await Promise.all([...watches.values()].map(({ end }) => end()))
+    }
+
+    const timer = setInterval(look, lookEvery)
+    look()
+    return { stop }
 }
 
 if (import.meta.main) {

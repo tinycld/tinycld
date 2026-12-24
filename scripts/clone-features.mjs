@@ -7,7 +7,6 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildEditorPages } from './build-editor-page.mjs'
 import { childEnv, packageDirFor } from './lane.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -72,13 +71,7 @@ function writeNameOnly(target, name) {
     writeFileSync(join(target, 'manifest.ts'), `export default ${JSON.stringify(manifest)}\n`)
 }
 
-export async function cloneFeatures({
-    appDir,
-    read,
-    clone = gitClone,
-    buildPages = buildEditorPages,
-    print = console.log,
-}) {
+export async function cloneFeatures({ appDir, read, clone = gitClone, print = console.log }) {
     for (const repo of await featureRepos(read)) {
         const name = packageDirFor(repo)
         const dir = `packages/${name}`
@@ -92,8 +85,6 @@ export async function cloneFeatures({
         if (!hasSchema) writeNameOnly(target, name)
         print(`${dir}: ${hasSchema ? 'name and collections' : 'name only, no schema.ts'}`)
     }
-    // The install ran before the clones, so it did not build these
-    await buildPages(appDir)
 }
 
 if (import.meta.main) await cloneFeatures({ appDir: APP_DIR })
