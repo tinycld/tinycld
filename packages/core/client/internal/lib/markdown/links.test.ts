@@ -10,6 +10,7 @@ import { log } from '@tinycld/core/client/lib/logger'
 import { router } from 'one'
 import { Linking } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { untilPasses } from '../../../../../../tests/until-passes'
 
 const SERVER = 'https://cloud.example.com'
 
@@ -214,7 +215,7 @@ describe('openLink', () => {
     it('logs that no app opened the address, without the address', async () => {
         opened.outside.mockRejectedValue(new Error('Unable to open URL: mailto:a@example.com'))
         openLink('mailto:a@example.com')
-        await vi.waitFor(() => expect(opened.info).toHaveBeenCalledOnce())
+        await untilPasses(() => expect(opened.info).toHaveBeenCalledOnce())
         expect(JSON.stringify(opened.info.mock.calls)).not.toContain('example.com')
     })
 })
