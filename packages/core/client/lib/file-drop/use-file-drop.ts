@@ -1,5 +1,8 @@
-import { tellNoFolders } from '@tinycld/core/client/internal/lib/file-drop/drop-messages'
-import type { DroppedFiles } from '@tinycld/core/client/internal/lib/file-drop/dropped-files'
+import { tellNotAdded } from '@tinycld/core/client/internal/lib/file-drop/drop-messages'
+import {
+    type DroppedFiles,
+    notAddedOf,
+} from '@tinycld/core/client/internal/lib/file-drop/dropped-files'
 import { addDropTarget } from '@tinycld/core/client/internal/lib/file-drop/file-drop-controller'
 import type { FileDrop, FileDropOptions } from '@tinycld/core/client/internal/lib/file-drop/types'
 import { useCallback, useRef, useState } from 'react'
@@ -40,7 +43,7 @@ export function useFileDrop({ onFiles, isEnabled }: FileDropOptions): FileDrop {
     return { isDragging: isDragging && isEnabled, dropRef }
 }
 
-function handOver({ files, hasFolder }: DroppedFiles, onFiles: (files: File[]) => void): void {
-    if (hasFolder) tellNoFolders()
-    if (files.length > 0) onFiles(files)
+function handOver(dropped: DroppedFiles, onFiles: (files: File[]) => void): void {
+    tellNotAdded(notAddedOf({ ...dropped, files: [] }))
+    if (dropped.files.length > 0) onFiles(dropped.files)
 }

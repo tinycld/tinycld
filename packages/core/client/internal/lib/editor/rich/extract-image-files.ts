@@ -33,31 +33,66 @@ export function isDragOfOtherFiles(event: DragOverEventLike, takesImages: boolea
     return files.length > 0 && !canBeImage
 }
 
-/** A line of a text that only names one of the files, with or without its path. */
+/**
+ * True when the user moves a part of the text. A browser gives a file for an image in it. The page can miss the end of a
+ * drag, so `view.dragging` alone does not tell.
+ */
+export const isDragOfText = (view: { dragging: unknown }, data: Transfer | null) =>
+    view.dragging !== null && (data?.getData('text/html').includes('data-pm-slice') ?? false)
+
+/** For a drop, ProseMirror takes the event when there is one of these. */
+export const hasText = (data: Transfer) =>
+    ['text/plain', 'text/html', 'text/uri-list'].some(type => data.getData(type) !== '')
+
+// A value in quotes can have a ">"
+const PICTURE_TAG = /<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi
+const LOCAL_SOURCE = /\ssrc\s*=\s*["']?(file:[^"'>\s]*)/i
+
+/** Office programs give the address of a picture on the disk of the user, and a page cannot load that. */
+export const withoutLocalPictures = (html: string) =>
+    html.replace(PICTURE_TAG, tag => (LOCAL_SOURCE.test(tag) ? '' : tag))
+
+const lastPartOf = (path: string) => path.split(/[/\\]/).at(-1) ?? ''
+
+const localPicturesOf = (html: string) =>
+    (html.match(PICTURE_TAG) ?? [])
+        .map(tag => LOCAL_SOURCE.exec(tag)?.[1])
+        .filter(source => source !== undefined)
+        .map(lastPartOf)
+
+/** A line that is only the name of one of the files, or an absolute path to it. */
 function isNameOfFile(line: string, names: (string | undefined)[]): boolean {
-    if (/^file:/i.test(line)) return true
-    return names.includes(line.split(/[/\\]/).at(-1)?.normalize())
+    if (/^file:\/\//i.test(line)) return true
+    const isPath = /^(?:\/|\\\\|[a-z]:[\\/])/i.test(line)
+    return names.includes((isPath ? lastPartOf(line) : line).normalize())
 }
 
-/**
- * What the data has beside its files. A file manager also gives the names of the files as a text: that is nothing. A
- * browser gives an image also as HTML or as an address: that is a picture. An office program gives a picture of a text.
- */
-function besideFiles(data: Transfer, { content, size }: Slice): 'nothing' | 'picture' | 'text' {
-    if (size === 0) return 'nothing'
-    if (data.getData('text/html')) {
-        const text = content.textBetween(0, content.size, ' ')
-        return text.trim() === '' ? 'picture' : 'text'
+/** A file manager gives the names of the files as a text: that is "none". A browser gives the address of an image. */
+function textBeside(data: Transfer, { content }: Slice): 'none' | 'address' | 'text' {
+    if (data.getData('text/html') !== '') {
+        // `trim` also removes the space of `&nbsp;`
+        return content.textBetween(0, content.size, ' ').trim() === '' ? 'none' : 'text'
     }
     const plain = data.getData('text/plain') || data.getData('text/uri-list')
     const lines = plain
         .split(/[\r\n]+/)
         .map(line => line.trim())
         .filter(line => line !== '')
+    if (lines.length > 0 && lines.every(line => /^https?:\S+$/i.test(line))) return 'address'
     // Also those of the folders
-    const names = Array.from(data.items).map(item => item.getAsFile()?.name.normalize())
-    if (lines.every(line => isNameOfFile(line, names))) return 'nothing'
-    return lines.every(line => /^https?:\S+$/i.test(line)) ? 'picture' : 'text'
+    const names = Array.from(data.items).map(item =>
+        (item.getAsFile() ?? item.webkitGetAsEntry())?.name.normalize()
+    )
+    return lines.every(line => isNameOfFile(line, names)) ? 'none' : 'text'
+}
+
+/** The pictures in the content that a browser can load. */
+function countPictures({ content }: Slice): number {
+    let count = 0
+    content.descendants(({ type, attrs }) => {
+        if (type.name === 'image' && /^https?:/i.test(String(attrs.src))) count += 1
+    })
+    return count
 }
 
 interface FileShare {
@@ -69,14 +104,41 @@ interface FileShare {
     keepsContent: boolean
 }
 
-/** Shares the files of a drop or a paste. `slice` is what the editor made of the data beside them. Null with no files. */
+/**
+ * Shares the files of a drop or a paste. `slice` is what the editor made of the data beside them. Null with no files. A
+ * file that is no image is always in `rest`. The images:
+ *
+ * | Beside the images                                     | Images                  | Content           |
+ * |-------------------------------------------------------|-------------------------|-------------------|
+ * | nothing, or the names of the files                    | editor                  | none              |
+ * | no text, and an address or not more pictures          | editor                  | dropped: the same |
+ * | as many pictures as images, or more                   | dropped: in the content | kept              |
+ * | HTML with a text, one image, and no picture on a disk | dropped: shows the text | kept              |
+ * | each other text or picture                            | editor                  | kept              |
+ *
+ * The first row that fits counts. An editor that takes no images has "rest" for "editor", and it skips the second row.
+ */
 export function shareFiles(data: Transfer, slice: Slice, takesImages: boolean): FileShare | null {
-    const { files, hasFolder } = droppedFiles(data)
-    if (files.length === 0 && !hasFolder) return null
-    const beside = besideFiles(data, slice)
-    const images = takesImages && beside !== 'text' ? files.filter(isImage) : []
-    const keepsContent = images.length === 0 && beside !== 'nothing'
-    const hasImages = images.length > 0 || keepsContent
-    const rest = hasImages ? files.filter(file => !isImage(file)) : files
-    return { images, rest: { files: rest, hasFolder }, keepsContent }
+    const dropped = droppedFiles(data)
+    const images = dropped.files.filter(isImage)
+    const html = data.getData('text/html')
+    const localPictures = localPicturesOf(html)
+    // The files are the first ones of these, and nobody has the others
+    const unreadable = [...dropped.unreadable, ...localPictures.slice(images.length)]
+    if (dropped.files.length + unreadable.length === 0 && !dropped.hasFolder) return null
+
+    const text = textBeside(data, slice)
+    const pictures = html === '' ? 0 : countPictures(slice)
+    const takesPlace =
+        takesImages && images.length > 0 && text !== 'text' && images.length >= pictures
+    const showsText =
+        html !== '' && text === 'text' && images.length === 1 && localPictures.length === 0
+    const isInContent = !takesPlace && (images.length <= pictures || showsText)
+
+    const isLeft = (file: File) => !isImage(file) || (!takesImages && !isInContent)
+    return {
+        images: takesImages && !isInContent ? images : [],
+        rest: { ...dropped, files: dropped.files.filter(isLeft), unreadable },
+        keepsContent: !takesPlace && (text !== 'none' || pictures > 0),
+    }
 }

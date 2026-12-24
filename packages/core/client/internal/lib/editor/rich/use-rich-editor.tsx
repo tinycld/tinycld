@@ -1,4 +1,5 @@
 import { tellNotAdded } from '@tinycld/core/client/internal/lib/file-drop/drop-messages'
+import { notAddedOf } from '@tinycld/core/client/internal/lib/file-drop/dropped-files'
 import {
     addDropEditor,
     passOnFiles,
@@ -26,7 +27,13 @@ import {
 } from './editor-content-styles'
 import { EscapeKey } from './escape-key'
 import { buildRichEditorExtensions } from './extensions'
-import { isDragOfOtherFiles, shareFiles } from './extract-image-files'
+import {
+    hasText,
+    isDragOfOtherFiles,
+    isDragOfText,
+    shareFiles,
+    withoutLocalPictures,
+} from './extract-image-files'
 import type { RichEditorHandle, RichEditorResult } from './handle'
 import { useLinkShortcutListeners } from './link-shortcut-listeners'
 import { mentionsAsText, resetMentionLabels, setMentionLabels } from './mention-node'
@@ -110,13 +117,14 @@ const takesImages = ({ options }: Live) => options.onImageDrop !== undefined
 
 /** True when the editor must put nothing in its text itself. */
 function dropFiles(live: Live, view: EditorView, event: DragEvent, slice: Slice): boolean {
-    // A browser gives a file for an image that the user moves in the text
-    if (view.dragging || !event.dataTransfer) return false
-    const share = shareFiles(event.dataTransfer, slice, takesImages(live))
+    const { dataTransfer } = event
+    if (!dataTransfer || isDragOfText(view, dataTransfer)) return false
+    const share = shareFiles(dataTransfer, slice, takesImages(live))
     if (!share) return false
     const { images, rest, keepsContent } = share
-    // Nothing here is for the editor, so the page gets the event itself. `addDropEditor` has the message.
-    if (images.length === 0 && slice.size === 0) return false
+    // Nothing here is for the editor, so the page gets the event itself. `addDropEditor` has the message. With a text or
+    // an old drag, ProseMirror would take the event, also when it puts nothing in the text.
+    if (images.length === 0 && slice.size === 0 && !hasText(dataTransfer)) return false
     event.preventDefault()
     // The page would attach the image too
     event.stopPropagation()
@@ -135,7 +143,7 @@ function pasteFiles(live: Live, view: EditorView, event: ClipboardEvent, slice: 
     const { images, rest, keepsContent } = share
     if (images.length > 0) live.options.onImageDrop?.(images, view.state.selection.from)
     // No zone takes a paste
-    tellNotAdded(rest)
+    tellNotAdded(notAddedOf(rest))
     return !keepsContent
 }
 
@@ -260,6 +268,7 @@ export function useRichEditor(options: UseRichEditorOptions = {}): RichEditorRes
                 },
                 handleDrop: (view, event, slice) => dropFiles(live, view, event, slice),
                 handlePaste: (view, event, slice) => pasteFiles(live, view, event, slice),
+                transformPastedHTML: withoutLocalPictures,
             },
         },
         // A new generation is a new editor: the next surface gets no text, no undo history and no caret of this one.

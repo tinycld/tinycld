@@ -81,11 +81,12 @@ export interface UseRichEditorOptions {
      * know where files go.
      *
      * The other files of a drop go to the DropZone around the editor. With no
-     * zone, and for a paste, a message names them. An image beside a pasted
-     * text is only a picture of that text, so it does not come here.
+     * zone, and for a paste, a message names them. One image beside a text in
+     * HTML is only a picture of that text, so it does not come here. The table
+     * at `shareFiles` has each case.
      *
      * Web only: the page of the native editor cannot send a file, so there a
-     * message names each file of a paste or a drop.
+     * message names the images too.
      */
     onImageDrop?: (files: File[], pos: number) => void
     /** Native WebView chrome color. Web themes through CSS custom properties. */

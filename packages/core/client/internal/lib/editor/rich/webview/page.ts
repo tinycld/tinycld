@@ -1,3 +1,4 @@
+import { notAddedOf } from '@tinycld/core/client/internal/lib/file-drop/dropped-files'
 import {
     makeMessage,
     type RawEditorMessage,
@@ -33,7 +34,7 @@ import {
 import { commandsOf } from '../editor-commands'
 import { EscapeKey } from '../escape-key'
 import { buildRichEditorExtensions } from '../extensions'
-import { shareFiles } from '../extract-image-files'
+import { isDragOfText, shareFiles, withoutLocalPictures } from '../extract-image-files'
 import { mentionsAsText } from '../mention-node'
 import {
     APP_CONFIGURE,
@@ -206,11 +207,8 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
     function leaveFiles(data: DataTransfer | null, slice: Slice): boolean {
         const share = data && shareFiles(data, slice, false)
         if (!share) return false
-        const { files, hasFolder } = share.rest
-        if (files.length > 0 || hasFolder) {
-            const names = files.map(({ name }) => ({ name }))
-            post(makeMessage('app', APP_FILES_LEFT, { files: names, hasFolder }))
-        }
+        const left = notAddedOf(share.rest)
+        if (left.count > 0 || left.hasFolder) post(makeMessage('app', APP_FILES_LEFT, left))
         return !share.keepsContent
     }
 
@@ -284,8 +282,9 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             editorProps: {
                 attributes: attributesOf(config),
                 handlePaste: (_, event, slice) => leaveFiles(event.clipboardData, slice),
-                handleDrop: (view, event, slice) =>
-                    !view.dragging && leaveFiles(event.dataTransfer, slice),
+                handleDrop: (view, { dataTransfer }, slice) =>
+                    !isDragOfText(view, dataTransfer) && leaveFiles(dataTransfer, slice),
+                transformPastedHTML: withoutLocalPictures,
             },
         })
         const memory = takeover.memory ?? { start: null }

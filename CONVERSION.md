@@ -3642,12 +3642,13 @@ onCommit={text => {
 - **Escape** drops what the user typed in this edit. A text that the server refused before stays for the next edit. The open list of a trigger closes first, and so does a dialog around the editor. Return true from `editorOptions.onEscape` to keep the edit open.
 - **The toolbar must not move the text.** When the text moves at the start of the edit, the caret does not go where the user pressed. Put the toolbar below the text, or use `renderHeader` of `useLazyEditor` with a row that has the same height in both states. Give the read view the font size and the line height of the editor: `editorScaleFor`.
 - **`accessibilityLabel`** names the editor and the button that starts the edit.
-- **Files on the editor.** No file of a drop or a paste is lost without a message:
-    - With `onImageDrop` in `editorOptions`, the editor gives you the images. The other files of the same drop go to the `DropZone` around the editor, and the images do not. With no enabled zone, a message names the files.
+- **Files on the editor.** Each file of a drop or a paste goes to the editor or to a zone, or a message names it:
+    - With `onImageDrop` in `editorOptions`, the editor gives you the images. The other files of the same drop go to the `DropZone` around the editor, and the images do not. With no enabled zone, a message names the other files.
+    - With no enabled zone, the editor refuses a drag that has nothing for it, such as a document. The pointer shows that, the browser sends no drop, and so no message comes. When the browser does not tell the type during the drag, the drop comes, and so does the message.
     - No zone takes a paste, so the message names each file that the editor does not take.
-    - A text beside the files goes in the editor, and an image beside it is only a picture of that text: an office program gives both. The names of the files are not a text.
-    - The editor stops a drop that it takes a part of. A page with a drop handler of its own then gets nothing, and the message names the rest. A drop with nothing for the editor goes to that handler.
-    - On native, `onImageDrop` never runs, because the page of the editor cannot send a file. The message names each file.
+    - A text beside the files goes in the editor. The names of the files are not a text. One image beside a text in HTML is only a picture of that text, and it goes away with no message: an office program gives both. The table at `shareFiles` has each case.
+    - The editor stops a drop that has something for it, or a text. A page with a drop handler of its own then gets nothing, and the message names the rest. A drop of only files that the editor does not take goes to that handler, when the page also takes the `dragover`.
+    - On native, `onImageDrop` never runs, because the page of the editor cannot send a file. The message names the images too.
 - **A test** finds the editor with the role `textbox` and that name. A press on the read view, or the button `Edit: <name>` with the keyboard, starts the edit.
 
 | Old | New |

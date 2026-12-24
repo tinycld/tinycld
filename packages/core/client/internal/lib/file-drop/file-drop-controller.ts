@@ -5,7 +5,7 @@
 // One gap stays: over a part that stops the events, only the second `dragover` shows that nobody takes the drag, so a drop
 // between the first and the second one can still open the file.
 import { tellNotAdded } from './drop-messages'
-import { type DroppedFiles, droppedFiles } from './dropped-files'
+import { type DroppedFiles, droppedFiles, notAddedOf } from './dropped-files'
 
 export interface DropTarget {
     isEnabled: () => boolean
@@ -95,7 +95,7 @@ function onDrop(event: DragEvent): void {
     const dropped = droppedFiles(event.dataTransfer)
     if (target) target.onDrop(dropped)
     // Elsewhere the pointer showed that nobody takes the files. An editor can keep the drag until the drop.
-    else if (isOverEditor(event)) tellNotAdded(dropped)
+    else if (isOverEditor(event)) tellNotAdded(notAddedOf(dropped))
 }
 
 /**
@@ -103,10 +103,9 @@ function onDrop(event: DragEvent): void {
  * in the handler of the drop. The target around the part gets the other files. With none, the user gets a message.
  */
 export function passOnFiles(event: DragEvent, rest: DroppedFiles): void {
-    if (rest.files.length === 0 && !rest.hasFolder) return
     const target = openTargetOf(event)
     if (target) target.onDrop(rest)
-    else tellNotAdded(rest)
+    else tellNotAdded(notAddedOf(rest))
 }
 
 function listen(signal: AbortSignal): void {
@@ -151,7 +150,7 @@ export function addDropTarget(element: HTMLElement, target: DropTarget): () => v
 
 /**
  * Marks the element of an editor, until the call of the function that it gives. Files that the editor leaves go to the
- * target around it. With none, the browser does not open them, and a drop gives a message. For web only.
+ * target around it. With none, the drag is refused, and a drop that still comes gives a message. For web only.
  */
 export function addDropEditor(element: HTMLElement): () => void {
     editors.add(element)

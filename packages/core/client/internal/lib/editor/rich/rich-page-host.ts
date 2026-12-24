@@ -1,3 +1,4 @@
+import type { NotAdded } from '@tinycld/core/client/internal/lib/file-drop/dropped-files'
 import {
     type EditorMessage,
     makeMessage,
@@ -30,7 +31,6 @@ import {
     DOCUMENT_SELECTION,
     DOCUMENT_SET,
     decode,
-    type FilesLeft,
     filesLeftSchema,
     imageWantedSchema,
     keySchema,
@@ -74,7 +74,7 @@ export interface RichPageHostOptions {
     /** The user pressed a link in a text that nobody edits. */
     onLink: (address: string) => void
     /** The user pasted or dropped files, and the page does not take them. */
-    onFilesLeft: (left: FilesLeft) => void
+    onFilesLeft: (left: NotAdded) => void
 }
 
 interface Waiting {
