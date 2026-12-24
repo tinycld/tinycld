@@ -20,6 +20,7 @@ import {
     syncUrl,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
+import { avatarTextsSchema } from '@tinycld/core/shared/lib/avatar'
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 
 const PASSWORD = 'TestUser1234!'
@@ -96,6 +97,15 @@ test('what the app writes, and a null, stay possible', async () => {
     expect(await userRow(member, member.id)).toMatchObject(none)
 })
 
+test('an emoji of many joined parts is one that the form takes, and the server stores it', async () => {
+    const member = await clients.signIn('member')
+    // 11 characters, and 19 for `length`
+    const texts = { avatar_emoji: '👨🏽‍👩🏽‍👧🏽‍👦🏽' }
+    expect(avatarTextsSchema.partial().parse(texts)).toEqual(texts)
+    await update(member, 'users', member.id, texts)
+    expect(await userRow(member, member.id)).toMatchObject(texts)
+})
+
 test('a write of more than one operation does not go around the bound', async () => {
     const member = await clients.signIn('member')
     const op = (set: Record<string, string>) =>
@@ -158,7 +168,7 @@ function openDatabase() {
 }
 
 /** What a user can store at most, in characters that are not Latin. */
-const LONGEST = { crop: '€'.repeat(200), color: '€'.repeat(20), emoji: '€'.repeat(16) }
+const LONGEST = { crop: '🦖'.repeat(200), color: '🦖'.repeat(20), emoji: '🦖'.repeat(16) }
 
 const STORE = `UPDATE users SET avatar_crop = @crop, avatar_color = @color, avatar_emoji = @emoji
     WHERE id = @id`

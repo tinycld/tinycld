@@ -12,7 +12,7 @@ export interface Person {
 const SEES_EMAILS: ReadonlySet<string> = new Set(['owner', 'admin', 'member'])
 
 /**
- * The rows in memory at one time. A read gives whole rows, and `user-bounds.ts` keeps the texts of one below about 1,200
+ * The rows in memory at one time. A read gives whole rows, and `user-bounds.ts` keeps the texts of one below about 1,500
  * characters, and its metadata at 16 KiB. A call has 16 MiB for the page, its answer as text and the page before it. With
  * the longest texts, 75 rows had room and 100 did not (measured).
  */
