@@ -26,6 +26,8 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
     let isFocused = false
     let hadFocus = false
     let isFirst = true
+    // This edit gave the focus. A page can keep the focus of the last edit, and it says so before that.
+    let wasGiven = false
     let places = 0
     let isMoving = false
     let isSettled = false
@@ -35,6 +37,8 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
         // A page that has the focus already says nothing about it, so nothing would end the wait
         isGiven = !isFocused
         give(position, isFirst)
+        wasGiven = true
+        if (isFocused) isFirst = false
     }
 
     async function run() {
@@ -100,7 +104,7 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
             isFocused = next
             if (!next) return
             isGiven = false
-            isFirst = false
+            if (wasGiven) isFirst = false
         },
         /** Another edit begins: it asks for the focus itself. */
         reset() {
@@ -110,6 +114,7 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
             isFocused = false
             hadFocus = false
             isFirst = true
+            wasGiven = false
         },
     }
 }
