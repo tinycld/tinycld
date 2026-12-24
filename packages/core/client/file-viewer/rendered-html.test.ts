@@ -52,7 +52,7 @@ const entryOf = (contribution: PreviewContribution) => ({
 })
 
 const address = ({ record }: FilePreviewSource, options: Record<string, string>) =>
-    `/api/pkg/cogs/render/${record?.id}?${new URLSearchParams(options)}`
+    `/api/cogs/render/${record?.id}?${new URLSearchParams(options)}`
 
 /** The registry starts empty, as in a new runtime, with these entries in the slot. */
 async function start(...entries: unknown[]) {
@@ -76,21 +76,19 @@ describe('fetchRenderedHtml', () => {
         const { asked, serverFetch } = serverOf()
         const answer = await fetchRenderedHtml(serverFetch, source)
         expect(answer).toEqual({ html: '<section></section>', etag: '"abc"' })
-        expect(asked).toEqual([
-            { path: '/api/pkg/cogs/render/r1?', headers: { accept: 'text/html' } },
-        ])
+        expect(asked).toEqual([{ path: '/api/cogs/render/r1?', headers: { accept: 'text/html' } }])
     })
 
     it('asks the address of a call, and the one of the slot wins over it', async () => {
         const entry = entryOf({ renderedHtml: { [STUB]: address } })
         const { fetchRenderedHtml, registerRenderedHtml } = await start(entry)
-        registerRenderedHtml('Text/X-Other; a=b', () => '/api/pkg/cogs/other')
-        registerRenderedHtml(STUB, () => '/api/pkg/cogs/old')
+        registerRenderedHtml('Text/X-Other; a=b', () => '/api/cogs/other')
+        registerRenderedHtml(STUB, () => '/api/cogs/old')
         const { asked, serverFetch } = serverOf()
         await fetchRenderedHtml(serverFetch, { ...source, mimeType: 'text/x-other' })
         await fetchRenderedHtml(serverFetch, source)
         const paths = asked.map(({ path }) => path)
-        expect(paths).toEqual(['/api/pkg/cogs/other', '/api/pkg/cogs/render/r1?'])
+        expect(paths).toEqual(['/api/cogs/other', '/api/cogs/render/r1?'])
     })
 
     it('gives the options to the package', async () => {
@@ -98,7 +96,7 @@ describe('fetchRenderedHtml', () => {
         registerRenderedHtml(STUB, address)
         const { asked, serverFetch } = serverOf()
         await fetchRenderedHtml(serverFetch, source, { part: 'a b', images: 'embed' })
-        expect(asked[0].path).toBe('/api/pkg/cogs/render/r1?part=a+b&images=embed')
+        expect(asked[0].path).toBe('/api/cogs/render/r1?part=a+b&images=embed')
     })
 
     it.each([
@@ -197,7 +195,7 @@ describe('useRenderedHtml', () => {
         const { queryClient, rerender, asked, result } = await show([page])
         await waitFor(() => expect(result.current.isLoading).toBe(false))
         const queries = queryClient.getQueryCache().getAll()
-        const path = '/api/pkg/cogs/render/r1?a=1&b=2'
+        const path = '/api/cogs/render/r1?a=1&b=2'
         const options = [
             ['a', '1'],
             ['b', '2'],

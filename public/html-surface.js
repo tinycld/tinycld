@@ -7,7 +7,8 @@
 // never read a property of a node of the fragment or of `document`.
 //
 // With no answer for this file, a document on web has no guard of its links. That is accepted: a document cannot cause it,
-// the policy of the app permits no page of another site in a frame, and the pages of the app refuse to be in one.
+// the policy of the app permits no page of another site in a frame, and the pages of the app refuse to be in one. On
+// Android, the policy of the page around it (`surface-shell.ts`) permits no address in a frame.
 ;(() => {
     const method = (type, name) => Function.prototype.call.bind(type.prototype[name])
     const getter = (type, name) =>
@@ -33,9 +34,11 @@
     const key = currentScript.nonce
     const tell = message => {
         const text = { source: 'tinycld-html-surface', key, ...message }
-        if (native) native.postMessage(JSON.stringify(text))
-        // The frame has no origin, so it cannot name the one of the app. Only the app makes such a frame.
-        else parent.postMessage(text, '*')
+        // On web and on Android the document is in a frame. The library of the web view gives `native` to each frame too,
+        // but the page around this one is the only way out of it, as on web. The frame has no origin, so it cannot name
+        // the one of that page. Only the app makes such a frame.
+        if (parent !== window) parent.postMessage(text, '*')
+        else native.postMessage(JSON.stringify(text))
     }
 
     // A document with `vh` in its CSS follows the height of the frame, which follows the document: each message would

@@ -7,25 +7,37 @@ import {
     IMAGES_MISSING,
     SurfaceNotice,
 } from '@tinycld/core/client/internal/file-viewer/SurfaceNotice'
+import { surfaceShell } from '@tinycld/core/client/internal/file-viewer/surface-shell'
 import {
     type HtmlSurfaceProps,
     useHtmlSurface,
 } from '@tinycld/core/client/internal/file-viewer/use-html-surface'
 import { isPageAddress } from '@tinycld/core/client/internal/lib/is-page-address'
 import { useMemo, useState } from 'react'
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 import { WebView } from 'react-native-webview'
 
-/** As `HtmlSurface.tsx`, in a web view. On Android, a sentence is in its place for now. */
+/**
+ * As `HtmlSurface.tsx`, in a web view. On Android, a sentence is in its place until `DocumentView` was tried on a device:
+ * see `document-hold.ts`.
+ */
 export function HtmlSurface(props: HtmlSurfaceProps) {
     // Here too, for a page or a share editor of a package, which the viewer does not choose
     if (isDocumentHeldBack()) return <SurfaceNotice isVisible text={DOCUMENT_HELD_BACK} />
     return <DocumentView {...props} />
 }
 
-function DocumentView(props: HtmlSurfaceProps) {
-    const { page, height, isCut, isMissingImages, onMessage } = useHtmlSurface(props)
-    const source = useMemo(() => ({ html: page }), [page])
+/** It has an export only for its test on Android, where `HtmlSurface` does not draw it yet. */
+export function DocumentView(props: HtmlSurfaceProps) {
+    const { page, key, origin, height, isCut, isMissingImages, onMessage } = useHtmlSurface(props)
+    // Of the document only, and not of its name: a new source loads the document again
+    const source = useMemo(
+        () => ({
+            // On iOS, no load starts before the app answers, so the document needs no frame there
+            html: Platform.OS === 'android' ? surfaceShell({ page, key, origin }) : page,
+        }),
+        [page, key, origin]
+    )
     // The system ends the process of a view to get memory back. The view is then empty, and only a new one shows a page.
     // A document can also be the cause itself, and then each new view would end too.
     const [last, setLost] = useState({ page, count: 0 })
@@ -37,7 +49,7 @@ function DocumentView(props: HtmlSurfaceProps) {
             <SurfaceNotice isVisible={isMissingImages} text={IMAGES_MISSING} />
             <WebView<object>
                 key={lost}
-                accessibilityLabel={props.ariaLabel}
+                accessibilityLabel={props.ariaLabel ?? 'Document'}
                 source={source}
                 onMessage={({ nativeEvent: { url, data } }) => {
                     if (isPageAddress(url)) onMessage(parsed(data))
@@ -45,10 +57,11 @@ function DocumentView(props: HtmlSurfaceProps) {
                 // Not a list of addresses: the library gives each other one to the device, with no question to us
                 originWhitelist={ANY}
                 // Only the document itself. A pressed link comes as a message. Android asks this only for 250 ms, and
-                // then it loads the address: `html-surface.js` and the next three props are for that case.
+                // then it loads the address. There, the frame of `surfaceShell` stops the document before that. This and
+                // the next three props are a second protection.
                 onShouldStartLoadWithRequest={({ url }) => url === 'about:blank'}
-                // The script gives each link a new window as its target. With these two, the library refuses a new
-                // window itself, with no question to the app. With `false`, Android would load the address in this view.
+                // With these two, the library refuses a new window itself, with no question to the app. With `false`,
+                // Android would load the address in this view.
                 setSupportMultipleWindows
                 onOpenWindow={openNothing}
                 onLoadStart={({ nativeEvent: { url } }) => {

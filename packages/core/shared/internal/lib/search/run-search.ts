@@ -33,6 +33,8 @@ export interface SearchResult {
     rows: SearchRow[]
     /** The names of the packages that failed or did not answer in time. Their rows are not in `rows`. */
     failed: string[]
+    /** The names of the packages that refused the text because it has too many matches. It is no failure. */
+    tooMany: string[]
     /** The names of the packages that have more matches than they gave. */
     more: string[]
 }
@@ -57,8 +59,18 @@ export interface SearchOptions {
     signal?: AbortSignal
 }
 
-/** Null is a package that failed. A package that still runs is not in the map. */
-type Answers = ReadonlyMap<string, SearchAnswer | null>
+type Outcome = SearchAnswer | 'failed' | 'tooMany'
+
+/** A package that still runs is not in the map. */
+type Answers = ReadonlyMap<string, Outcome>
+
+/** The refusal of `defineSearch`. Not `instanceof`: the server uses this module too, and it has another class. */
+const isTooMany = (error: unknown): boolean =>
+    error instanceof Error &&
+    'code' in error &&
+    'reason' in error &&
+    error.code === 'rejected' &&
+    error.reason === 'too_many_matches'
 
 /** `include` has the terms that the packages got. */
 function resultOf(
@@ -66,15 +78,19 @@ function resultOf(
     include: readonly string[],
     answers: Answers
 ): SearchResult {
-    const parts = packages.map(({ name, order }) => ({ name, order, answer: answers.get(name) }))
+    const parts = packages.map(({ name, order }) => {
+        const outcome = answers.get(name)
+        const answer = typeof outcome === 'object' ? outcome : undefined
+        return { name, order, outcome, rows: answer?.rows ?? [], hasMore: answer?.more === true }
+    })
     const exactTitle = EXACT_TITLE_FIRST ? include.join(' ') : undefined
+    const namesOf = (isIn: (part: (typeof parts)[number]) => boolean) =>
+        parts.filter(isIn).map(({ name }) => name)
     return {
-        rows: mergeRows(
-            parts.map(({ name, order, answer }) => ({ name, order, rows: answer?.rows ?? [] })),
-            exactTitle
-        ),
-        failed: parts.flatMap(({ name, answer }) => (answer === null ? [name] : [])),
-        more: parts.flatMap(({ name, answer }) => (answer?.more ? [name] : [])),
+        rows: mergeRows(parts, exactTitle),
+        failed: namesOf(({ outcome }) => outcome === 'failed'),
+        tooMany: namesOf(({ outcome }) => outcome === 'tooMany'),
+        more: namesOf(({ hasMore }) => hasMore),
     }
 }
 
@@ -88,8 +104,8 @@ function answerOf(name: string, value: unknown): SearchAnswer {
 
 /**
  * Asks the function `<package>.search` of each package, and puts their rows in one order. It does not reject for a
- * package that fails: `failed` names it, and the rows of the others are there. A request with no term to find gives an
- * empty result, and no package gets a call.
+ * package that fails: `failed` or `tooMany` names it, and the rows of the others are there. A request with no term to
+ * find gives an empty result, and no package gets a call.
  *
  *     const call = (name: string, args: unknown) => connection.call(name, args)
  *     const result = await runSearch({ call, packages, request, signal })
@@ -105,7 +121,7 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
     // An excluded term takes rows away and finds none
     const hasTerms = sent.include.length > 0
     return new Promise((resolve, reject) => {
-        const answers = new Map<string, SearchAnswer | null>()
+        const answers = new Map<string, Outcome>()
         const resultNow = () => resultOf(packages, sent.include, answers)
         const called = new Set<string>()
         // Takes the calls that still wait for a place out of both queues
@@ -126,7 +142,7 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
             resolve(resultNow())
         }
         function noteFailure(name: string, error: unknown): void {
-            answers.set(name, null)
+            answers.set(name, 'failed')
             onFailure?.(name, error)
         }
         function endAtLimit(): void {
@@ -158,6 +174,7 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
                 .catch((error: unknown) => ({ error }))
             if (ended.signal.aborted) return
             if ('answer' in outcome) answers.set(name, outcome.answer)
+            else if (isTooMany(outcome.error)) answers.set(name, 'tooMany')
             else noteFailure(name, outcome.error)
             if (answers.size === packages.length) finish()
             else onPart?.(resultNow())

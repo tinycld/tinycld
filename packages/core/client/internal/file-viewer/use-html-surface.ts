@@ -53,6 +53,9 @@ export function useHtmlSurface({ html, css }: HtmlSurfaceProps, lang?: string) {
     }
     return {
         page,
+        /** `surfaceShell` permits the script with this nonce, and the images of this server. */
+        key,
+        origin,
         onMessage,
         height,
         /** The frame does not show the full document, so it must scroll. */

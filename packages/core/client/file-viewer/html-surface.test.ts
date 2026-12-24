@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { h } from '../../../../tests/element'
 
 // happy-dom has no sandbox and no policy, so these see only what the app does with a message.
-// `tests/fixture-pages/rendered-html/` has the frame in a real browser.
+// `tests/e2e/rendered-html.spec.ts` has the frame in a real browser.
 
 const opened = vi.fn()
 
