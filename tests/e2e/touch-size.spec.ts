@@ -91,6 +91,7 @@ async function visitButtons(page: Page, check: (target: Locator) => Promise<void
         'member-send-reset',
         'member-sign-out',
         'member-disable',
+        'member-remove',
     ]) {
         await check(page.getByTestId(testID))
     }

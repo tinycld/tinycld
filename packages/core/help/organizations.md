@@ -1,7 +1,7 @@
 ---
 title: Members and roles
 summary: Invite persons to your organization, and choose what each of them can do
-tags: [members, invite, roles, organization, users]
+tags: [members, invite, roles, organization, users, remove]
 order: 20
 ---
 
@@ -76,6 +76,34 @@ The old link stops when you make a new one.
 
 Choose the person in the list, then choose **Withdraw invite**. The link stops at
 once. The person stays in the list, and you can make a new link later.
+
+## Remove a member
+
+A person whom you remove leaves the organization for ever. To stop the sign-in only
+for a time, choose **Disable the account** instead.
+
+1. Open **Settings → Members** and choose the person.
+2. Choose **Remove from the organization**.
+3. Choose what happens to the work:
+   - **Keep their work**: all records stay as they are. The rules that the person
+     owns go off.
+   - **Give their work to another person**: choose the new owner. The app then shows
+     how many records of each app go to that person.
+4. Type the name of the person, then choose **Remove**. The app can ask for your own
+   password first.
+
+The person is signed out at once, and the app passwords, an open invite and the
+devices for notifications go too. The name and the picture stay on the work. Nobody
+can bring the account back, but you can invite the same email again. That is a new
+account, and it does not get the old work.
+
+An app can refuse the removal, for example because only this person has something
+that the others need. The dialog then says what to do first.
+
+Only an owner or an admin can own a rule of the organization. When you give the work
+to a member, these rules go off. An admin who turns one on again becomes its owner.
+
+You can remove only a person whose role is below your own.
 
 ## User limit
 

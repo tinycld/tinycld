@@ -531,6 +531,7 @@ async function expectNoAction(page: Page) {
         'member-make-reset',
         'member-mfa-reset',
         'member-sign-out',
+        'member-remove',
     ]) {
         await expect(page.getByTestId(id), id).toHaveCount(0)
     }

@@ -19,6 +19,7 @@ import {
 } from '@tinycld/core/client/internal/lib/members/use-members'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import type { NewInvite } from '@tinycld/core/client/lib/members/use-invite-member'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useSeatUsage } from '@tinycld/core/client/lib/quota/use-seat-usage'
 import { useShortcutScope } from '@tinycld/core/client/lib/shortcuts'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
@@ -46,7 +47,10 @@ function findMembers(members: Member[], search: string) {
 }
 
 function MemberManager() {
-    const { members, isReady, isError, hasStates, statesFailed, retry } = useMembers()
+    const { members: liveMembers, isReady, isError, hasStates, statesFailed, retry } = useMembers()
+    // The answer of the server can come before the live row goes
+    const [removedId, setRemovedId] = useState<string>()
+    const members = liveMembers.filter(({ id }) => id !== removedId)
     const refreshStates = useRefreshMemberStates()
     const seats = useSeatUsage()
     const { dialog, open, close, secret, openSecret, dropSecret } = useSecretDialogs<
@@ -56,11 +60,16 @@ function MemberManager() {
     >('invite')
     const [search, setSearch] = useState('')
     const inviteButton = useRef<ViewInstance>(null)
+    const list = useRef<ViewInstance>(null)
+    const focusList = () => {
+        if (list.current) moveFocus(list.current)
+    }
     const found = findMembers(members, useDeferredValue(search))
 
     const memberId = dialog.isOpen && dialog.kind === 'member' ? dialog.row : undefined
     // From the live rows: the drawer closes when another manager removes the member
     const member = members.find(({ id }) => id === memberId)
+    const isMemberGone = memberId !== undefined && member === undefined
     const isAlone = members.length === 1
     const openMember = ({ id }: Member) => {
         // The person can have accepted the invite or changed the second factor a moment ago
@@ -87,13 +96,21 @@ function MemberManager() {
     )
     return (
         <View className="flex-1">
-            <MemberList
-                members={isError ? [] : found}
-                onOpen={openMember}
-                header={header}
-                empty={<NoRows isError={isError} isReady={isReady} />}
-                footer={<AloneHint isVisible={isReady && !isError && isAlone} />}
-            />
+            <View
+                ref={list}
+                tabIndex={-1}
+                testID="members-list"
+                accessibilityLabel="Members"
+                className="flex-1 web:outline-none"
+            >
+                <MemberList
+                    members={isError ? [] : found}
+                    onOpen={openMember}
+                    header={header}
+                    empty={<NoRows isError={isError} isReady={isReady} />}
+                    footer={<AloneHint isVisible={isReady && !isError && isAlone} />}
+                />
+            </View>
             <InviteDialog
                 key={`invite-${dialog.id}`}
                 isOpen={dialog.isOpen && dialog.kind === 'invite'}
@@ -116,6 +133,9 @@ function MemberManager() {
                 hasFailed={statesFailed}
                 onRetry={retry}
                 onClose={close}
+                onRemoved={setRemovedId}
+                isMemberGone={isMemberGone}
+                focusList={focusList}
             />
         </View>
     )

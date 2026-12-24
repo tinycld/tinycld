@@ -2932,6 +2932,8 @@ hooks.offboard(async ({ user, to, db }) => {
 ```
 
 - The context is `{ user, to, actor, options, dryRun, self, db }`. `to` is null when there is no new owner. `db` has full authority. The hook gives nothing, or a record of counts.
+- **The names of the counts.** The dialog that removes a member shows, before the delete, how many records of each package go to the new owner. That is the sum of the marked fields and of each count whose name ends with `Moved`, such as `keysMoved`. A name that ends with `NotMoved` is not in the sum. The name of the package in the dialog is the label of its `nav`.
+- **The message of a `reject` is for the user.** The dialog shows it alone, up to 500 characters. So say what the user must do first.
 - **All or nothing.** A `throw`, a time-out or a refusal stops the whole delete. `fetch` and `mail` are not there, and `jobs.enqueue` waits for the commit.
 - **Which hooks of a collection run in the delete** (`packages/core/server/offboard.test.ts` proves it). The README at the pin says that no `after` hook runs. That is wrong: Ferrobase confirms the behavior of the server, and corrects the text after the pin:
 

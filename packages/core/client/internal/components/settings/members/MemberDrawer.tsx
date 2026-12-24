@@ -6,6 +6,7 @@ import { StateBadge } from '@tinycld/core/client/internal/components/settings/me
 import { MemberGroupsSection } from '@tinycld/core/client/internal/components/settings/members/MemberGroupsSection'
 import { MemberSection } from '@tinycld/core/client/internal/components/settings/members/MemberSection'
 import { PackageAccessSection } from '@tinycld/core/client/internal/components/settings/members/PackageAccessSection'
+import { RemoveSection } from '@tinycld/core/client/internal/components/settings/members/RemoveSection'
 import { RoleSection } from '@tinycld/core/client/internal/components/settings/members/RoleSection'
 import { SignInHelpSection } from '@tinycld/core/client/internal/components/settings/members/SignInHelpSection'
 import { useLinkEnds } from '@tinycld/core/client/internal/lib/members/use-account-link'
@@ -34,15 +35,22 @@ interface MemberDrawerProps {
     hasFailed: boolean
     onRetry: () => void
     onClose: () => void
+    /** The manager removed the member. The caller takes the member away. */
+    onRemoved: (userId: string) => void
+    /** The member is gone, and the row that opened the drawer too. */
+    isMemberGone: boolean
+    /** Moves the focus to the list of the members. */
+    focusList: () => void
 }
 
-export function MemberDrawer({ onClose, ...props }: MemberDrawerProps) {
+export function MemberDrawer({ onClose, isMemberGone, ...props }: MemberDrawerProps) {
     const { member } = props
     const isMobile = useBreakpoint() === 'mobile'
     return (
         <Drawer
             isOpen={member !== undefined}
             onClose={onClose}
+            onRestoreFocus={isMemberGone ? props.focusList : undefined}
             anchor="right"
             size={isMobile ? 'full' : 'md'}
         >
@@ -52,9 +60,10 @@ export function MemberDrawer({ onClose, ...props }: MemberDrawerProps) {
     )
 }
 
-type OpenedMemberProps = Omit<MemberDrawerProps, 'onClose'>
+type OpenedMemberProps = Omit<MemberDrawerProps, 'onClose' | 'isMemberGone'>
 
-function OpenedMember({ member, actions, hasFailed, onRetry }: OpenedMemberProps) {
+function OpenedMember(props: OpenedMemberProps) {
+    const { member, actions, hasFailed, onRetry, onRemoved, focusList } = props
     if (member === undefined) return null
     return (
         <DrawerContent aria-label={memberName(member)}>
@@ -70,7 +79,13 @@ function OpenedMember({ member, actions, hasFailed, onRetry }: OpenedMemberProps
                     <InviteSection member={member} isVisible={actions?.canInviteAgain === true} />
                     <PackageAccessSection member={member} />
                     <MemberGroupsSection userId={member.id} />
-                    <MemberActionSections member={member} actions={actions} onRetry={onRetry} />
+                    <MemberActionSections
+                        member={member}
+                        actions={actions}
+                        onRetry={onRetry}
+                        onRemoved={onRemoved}
+                        focusList={focusList}
+                    />
                 </View>
             </DrawerBody>
         </DrawerContent>
@@ -80,7 +95,7 @@ function OpenedMember({ member, actions, hasFailed, onRetry }: OpenedMemberProps
 /** Why the manager has no action, or null. */
 function reasonOf(member: Member, actions: MemberActions | null): string | null {
     if (member.isSelf) {
-        return 'This is your account. You cannot change your own role or disable yourself.'
+        return 'This is your account. You cannot change your own role, disable yourself or remove yourself here.'
     }
     if (actions === null || actions.roles.length > 0) return null
     if (actions.canSignOut) {
@@ -93,14 +108,23 @@ interface MemberActionSectionsProps {
     member: Member
     actions: MemberActions | null
     onRetry: () => void
+    onRemoved: (userId: string) => void
+    focusList: () => void
 }
 
-function MemberActionSections({ member, actions, onRetry }: MemberActionSectionsProps) {
+function MemberActionSections(props: MemberActionSectionsProps) {
+    const { member, actions, onRetry, onRemoved, focusList } = props
     if (actions === null) return null
     return (
         <>
             <SignInHelpSection member={member} actions={actions} onRetry={onRetry} />
             <AccountSection member={member} actions={actions} />
+            <RemoveSection
+                member={member}
+                canRemove={actions.canRemove}
+                onRemoved={() => onRemoved(member.id)}
+                focusList={focusList}
+            />
         </>
     )
 }

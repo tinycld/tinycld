@@ -85,6 +85,14 @@ const REFUSALS: Partial<Record<string, Partial<Refusal>>> = {
     conflict: {},
     // The text of the server tells how to free a seat
     seat_refused: {},
+    // The text of the package: see `refusalTextOf`
+    offboard_refused: {},
+    last_owner: {
+        text: 'This is the last owner. Make another person an owner first.',
+    },
+    transfer_target_invalid: {
+        text: 'This person cannot take the work now. Choose another person.',
+    },
 }
 
 /** A step of a sign-in that failed, with a text for the user. A form takes it in `handleMutationErrorsWithForm`. */
@@ -102,6 +110,12 @@ export class SignInError extends UserError {
     }
 }
 
+/** The text of a refusal. A package that keeps a user from the delete writes its own, and tells there what to do first. */
+function refusalTextOf({ code, detail, message }: FerrobaseError): string {
+    const isOfPackage = code === 'offboard_refused' && typeof detail?.message === 'string'
+    return isOfPackage ? singleLine(String(detail.message), 500) : singleLine(message, 200)
+}
+
 function signInErrorOf(error: unknown): SignInError {
     if (isNoAnswer(error)) {
         const text = 'The server did not answer. Check your connection and try again.'
@@ -115,7 +129,7 @@ function signInErrorOf(error: unknown): SignInError {
         return new SignInError('storage', { text })
     }
     // The server writes "a password has at least 12 characters"
-    const message = singleLine(error.message, 200)
+    const message = refusalTextOf(error)
     const text = `${message.charAt(0).toUpperCase()}${message.slice(1)}`
     return new SignInError(error.code, { text, ...REFUSALS[error.code] })
 }

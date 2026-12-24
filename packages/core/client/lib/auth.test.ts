@@ -176,6 +176,24 @@ test('a sign-in that a sign-out ends has no message for the user, and the log ge
     ])
 })
 
+test('the text of a package that refuses a delete reaches the caller, and it is no failure in the log', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+    setActiveServer(server.url)
+    const text = `Give the key of the ${'very '.repeat(50)}old cupboard to another person first.`
+    const detail = { package: 'widgets', reason: 'only_key', message: text }
+    const refused = new FerrobaseError('offboard_refused', 'text of the server', undefined, {
+        detail,
+    })
+    await expect(signInStep(() => Promise.reject(refused))).rejects.toMatchObject({
+        code: 'offboard_refused',
+        message: text,
+    })
+    const old = new FerrobaseError('offboard_refused', 'text of the server')
+    await expect(signInStep(() => Promise.reject(old))).rejects.toThrow('Text of the server')
+    expect(warn).not.toHaveBeenCalled()
+})
+
 test('the user is the same object after a new token, so the app does not render again', async () => {
     setActiveServer(server.url)
     await anyone().login(EMAIL, PASSWORD)
