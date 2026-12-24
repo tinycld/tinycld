@@ -8,11 +8,7 @@ import { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-brandi
 /** What the organization looks like for each user and visitor. */
 export function BrandingScreen() {
     return (
-        <CoreSettingsScreen
-            id="org-branding"
-            title="Branding"
-            help="core:organization-branding"
-        >
+        <CoreSettingsScreen id="org-branding" title="Branding" help="core:organization-branding">
             <Branding />
         </CoreSettingsScreen>
     )
