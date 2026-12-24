@@ -18,6 +18,8 @@ export interface RowMergeInput {
     live: Rows
     /** The computed cells. The engine fills them, so they are never a change of a person. */
     computed: Cells
+    /** The rows that a save on its way inserts. The live rows can lack them, and that is no removal of a person. */
+    adding?: ReadonlySet<string>
 }
 
 export interface RowMerge {
@@ -112,7 +114,7 @@ export function mergeRows(input: RowMergeInput): RowMerge {
             nextOrigin.set(id, merged.origin)
         } else if (!before) {
             rows.set(id, row)
-        } else if (!isSameRow(before, row, computed)) {
+        } else if (input.adding?.has(id) || !isSameRow(before, row, computed)) {
             // Another person removed a row with a change of the user
             rows.set(id, row)
             nextOrigin.set(id, before)

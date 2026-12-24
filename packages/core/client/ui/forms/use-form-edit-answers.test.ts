@@ -171,6 +171,76 @@ describe('a line that another person removes', () => {
         expect(planOf(await patch(h)).remove).toEqual([])
     })
 
+    it('stays when a second save on its way adds it again', async () => {
+        const h = start({ lines: [a, b] })
+        set(h, 'lines.1.qty', 7)
+        const first = await patch(h)
+        h.rerender({ lines: [a] })
+        expect(planOf(await patch(h)).insert).toEqual([['b', 1]])
+        act(() => h.result.current.markSaved(first.written))
+        expect(idsOf(h)).toEqual(['a', 'b'])
+        set(h, 'name', 'Mine')
+        expect(planOf(await patch(h)).remove).toEqual([])
+    })
+
+    it('takes the cells of the person who adds it again before the save of the user does', async () => {
+        const h = start({ lines: [a, b] })
+        set(h, 'lines.1.qty', 7)
+        h.rerender({ lines: [a] })
+        const { written } = await patch(h)
+        // The row is there again, so the database refuses the insert
+        h.rerender({ lines: [a, { ...b, item: 'theirs' }] })
+        act(() => h.result.current.markFailed(written))
+        const { update } = planOf(await patch(h))
+        expect(update).toEqual([['b', { qty: 7, amount: 7 }, undefined]])
+    })
+
+    it('has no message while a save adds it again, and has it again when the save is refused', async () => {
+        const h = start({ lines: [a, b] })
+        set(h, 'lines.1.qty', 7)
+        h.rerender({ lines: [a] })
+        const notes = () => fieldNotesOf(h.result.current.form.control, 'lines')
+        expect(notes()).toBeDefined()
+        const { written } = await patch(h)
+        h.rerender({ lines: [a], name: 'Theirs' })
+        expect(notes()).toBeUndefined()
+        act(() => h.result.current.markFailed(written))
+        expect(notes()).toBeDefined()
+    })
+
+    it('stays when the save that adds it is refused and the store still shows a later edit of it', async () => {
+        const h = start({ lines: [a, b] })
+        set(h, 'lines.1.qty', 7)
+        h.rerender({ lines: [a] })
+        const { written } = await patch(h)
+        h.rerender({ lines: [a, line('b', 7)] })
+        set(h, 'lines.1.qty', 8)
+        await patch(h)
+        h.rerender({ lines: [a, line('b', 8)] })
+        act(() => h.result.current.markFailed(written))
+        h.rerender({ lines: [a] })
+        // The patch fills the computed cells, so the amount is not a part of this
+        expect(linesOf(h).map(({ id, qty }) => [id, qty])).toEqual([
+            ['a', 1],
+            ['b', 8],
+        ])
+        expect(planOf(await patch(h)).insert).toEqual([['b', 1]])
+    })
+
+    it('comes back with no edit of the user, who had changed it, saved it and removed it', async () => {
+        const h = start({ lines: [a, b] })
+        set(h, 'lines.1.qty', 7)
+        const { written } = await patch(h)
+        set(h, 'lines', [a])
+        h.rerender({ lines: [a] })
+        // Another person adds it again, and then the database takes the first save
+        h.rerender({ lines: [a, b] })
+        act(() => h.result.current.markSaved(written))
+        expect(planOf(await patch(h))).toEqual(NOTHING)
+        h.rerender({ lines: [a, line('b', 7)] })
+        expect(linesOf(h)).toEqual([a, line('b', 7)])
+    })
+
     it('stays when the user changed it again after the save', async () => {
         const h = start({ lines: [a, b] })
         set(h, 'lines.1.qty', 7)

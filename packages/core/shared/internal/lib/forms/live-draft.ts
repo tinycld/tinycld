@@ -140,6 +140,40 @@ function isOfUnansweredRow(change: SentChange, saves: readonly Save[]): boolean 
     )
 }
 
+/**
+ * The saves without the refused inserts whose row another person put back: the live row is that person's row, not the
+ * one that the store still shows for the save. Only a row that was there before can be put back.
+ */
+function withoutRefusedRows(
+    { origin, saves }: LiveDraft,
+    live: FormValues,
+    computedOf: ComputedCells
+): Save[] {
+    const rowIn = (values: FormValues, field: string, id: string) =>
+        rowsOf(values[field])?.find(row => row.id === id)
+    return saves.map(save => {
+        if (save.state !== 'failed') return save
+        const theirs = new Set<string>()
+        for (const change of save.changes) {
+            if (change.kind !== 'insert' || !rowIn(origin, change.field, change.row.id)) continue
+            const row = rowIn(live, change.field, change.row.id)
+            if (!row) continue
+            const key = rowKeyOf(change)
+            const cells = changedCells(change.row, row, computedOf(change.field))
+            const isMine = (cell: string, value: unknown) =>
+                save.changes.some(
+                    c =>
+                        c.kind === 'cell' &&
+                        rowKeyOf(c) === key &&
+                        c.cell === cell &&
+                        sameValue(c.to, value)
+                )
+            if (Object.entries(cells).some(([cell, value]) => !isMine(cell, value))) theirs.add(key)
+        }
+        return { ...save, changes: save.changes.filter(c => !theirs.has(rowKeyOf(c))) }
+    })
+}
+
 /** Drops each save, and each change of one, that says nothing more about the live values. */
 function openSaves(saves: readonly Save[], live: FormValues, now: number): Save[] {
     // A save starts from the result of the one before it, so each one is laid over the live values before the next
@@ -191,7 +225,8 @@ function mergeField(
     origin: unknown,
     draft: unknown,
     live: unknown,
-    computed: ReadonlySet<string>
+    computed: ReadonlySet<string>,
+    adding: ReadonlySet<string>
 ): { value: unknown; origin: unknown } {
     if (sameValue(draft, live)) return { value: draft, origin: live }
     if (sameValue(draft, base)) return { value: live, origin: live }
@@ -209,6 +244,7 @@ function mergeField(
             draft: rows.draft,
             live: rows.live,
             computed,
+            adding,
         })
         // No value and a list with no rows are the same rows, and the user did not change one into the other
         const isLive = sameValue(merged.rows, rows.live)
@@ -216,6 +252,17 @@ function mergeField(
     }
     return { value: draft, origin }
 }
+
+const sentChanges = (saves: readonly Save[]) =>
+    saves.filter(({ state }) => state === 'sent').flatMap(({ changes }) => changes)
+
+/** The rows of `field` that a save on its way inserts. */
+const addedRows = (saves: readonly Save[], field: string) =>
+    new Set(
+        sentChanges(saves).flatMap(change =>
+            change.kind === 'insert' && change.field === field ? [change.row.id] : []
+        )
+    )
 
 /** Takes new live values into the form. */
 export function receive(
@@ -226,7 +273,7 @@ export function receive(
     now: number
 ): Merged {
     const live = { ...state.live, ...given }
-    const saves = openSaves(state.saves, live, now)
+    const saves = openSaves(withoutRefusedRows(state, live, computedOf), live, now)
     const next = { ...state, live, saves }
     const base = withoutUnanswered(saves, knownValues(next))
     const origin: FormValues = {}
@@ -237,12 +284,29 @@ export function receive(
             state.origin[field],
             draft[field],
             base[field],
-            computedOf(field)
+            computedOf(field),
+            addedRows(saves, field)
         )
         values[field] = merged.value
         origin[field] = merged.origin
     }
-    return { state: { ...next, base, origin }, draft: values }
+    const merged = { ...next, base, origin, saves: withoutOldCells(saves, draft, values) }
+    return { state: merged, draft: values }
+}
+
+/**
+ * The saves without the cells of each row that came into the form now. The user changed the cell, saved it and removed
+ * the row, so the row that another person added again has no edit of the user, and the answer must not make one.
+ */
+function withoutOldCells(saves: readonly Save[], before: FormValues, after: FormValues): Save[] {
+    const isIn = (values: FormValues, field: string, id: string) =>
+        rowsOf(values[field])?.some(row => row.id === id) ?? false
+    const isOld = (c: SentChange) =>
+        c.kind === 'cell' && isIn(after, c.field, c.row) && !isIn(before, c.field, c.row)
+    return saves.map(save => {
+        if (save.state === 'saved') return save
+        return { ...save, changes: save.changes.filter(change => !isOld(change)) }
+    })
 }
 
 /** Notes that the host got a save, which starts from `from`. */
@@ -322,15 +386,25 @@ export function noteFailed(
     now: number
 ): Merged {
     if (written && !state.saves.some(save => save.written === written)) return { state, draft }
-    // The server has no row of a failed insert, so no later change of such a row can be shown or taken back
-    const missing = new Set<string>()
-    const saves = state.saves.map(save => {
-        const changes = save.changes.filter(change => !missing.has(rowKeyOf(change)))
+    // The server has no row of a failed insert, so each later change of such a row fails with it. The store can still
+    // show the change, so the failed save has it from now on.
+    const missing = new Map<string, SentChange[]>()
+    const answered = state.saves.map(save => {
+        const changes = save.changes.filter(change => {
+            const lost = missing.get(rowKeyOf(change))
+            if (change.kind === 'cell') lost?.push(change)
+            return !lost
+        })
         const isFailed = save.state === 'sent' && (!written || save.written === written)
         if (!isFailed) return { ...save, changes }
-        for (const change of changes) if (change.kind === 'insert') missing.add(rowKeyOf(change))
+        for (const c of changes) if (c.kind === 'insert') missing.set(rowKeyOf(c), [])
         return { ...save, changes, state: 'failed' as const, at: now }
     })
+    const withLost = (change: SentChange) =>
+        change.kind === 'insert' ? [change, ...(missing.get(rowKeyOf(change)) ?? [])] : [change]
+    const saves = answered.map(save =>
+        save.state === 'failed' ? { ...save, changes: save.changes.flatMap(withLost) } : save
+    )
     return receive({ ...state, saves }, draft, state.live, computedOf, now)
 }
 
@@ -359,6 +433,9 @@ function rowNotes(origin: TableRow[], base: TableRow[], computed: ReadonlySet<st
     return notes
 }
 
+/** The changes that end a note: a new value over the other one, and a row that another person removed added again. */
+const NOTED: ReadonlySet<SentChange['kind']> = new Set(['value', 'cell', 'insert'])
+
 /**
  * The notes of each field that has one. A value that a save on its way overwrites has none until the answer: the server
  * can store another form of what the user typed, and that is not a change of another person.
@@ -367,14 +444,12 @@ export function notesOf(
     { base, origin, saves }: LiveDraft,
     computedOf: ComputedCells
 ): Record<string, FieldNotes> {
-    const sent = saves.filter(save => save.state === 'sent').flatMap(save => save.changes)
+    const sent = sentChanges(saves)
     const out: Record<string, FieldNotes> = {}
     for (const field of Object.keys(base)) {
         if (sameValue(base[field], origin[field])) continue
         const values = { [field]: origin[field] }
-        const mine = sent.filter(
-            c => c.field === field && (c.kind === 'value' || c.kind === 'cell')
-        )
+        const mine = sent.filter(c => c.field === field && NOTED.has(c.kind))
         const before = withChanges(mine, values)[field]
         const now = withChanges(mine, { [field]: base[field] })[field]
         if (sameValue(before, now)) continue
