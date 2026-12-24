@@ -1,4 +1,5 @@
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
@@ -8,6 +9,7 @@ import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import {
     newTableColumn,
     type TableColumnKind,
+    withEmptyColumnProps,
 } from '@tinycld/core/shared/internal/lib/forms/builder'
 import { TABLE_COLUMN_KINDS } from '@tinycld/core/shared/lib/forms/definition'
 import { ChevronDown, ChevronRight, ChevronUp, X } from 'lucide-react-native'
@@ -68,7 +70,7 @@ function useColumns(editor: Editor, fieldIndex: number) {
     const add = (label: string) => {
         if (!pendingKind) return
         const column = newTableColumn(pendingKind, label, new Set(columns.map(c => c.key)))
-        array.append(column)
+        array.append(withEmptyColumnProps(column))
         setOpenKey(column.key)
         setPendingKind(null)
     }
@@ -147,8 +149,14 @@ function ColumnRow({ row, children }: { row: ColumnRowModel; children: ReactNode
 }
 
 function AddColumn({ onPick }: { onPick: (kind: TableColumnKind) => void }) {
+    const finger = useFingerTarget()
     const trigger = (
-        <Button variant="outline" size="sm" className="self-start mt-1" testID="form-column-add">
+        <Button
+            variant="outline"
+            size="sm"
+            className={`self-start mt-1 ${finger}`}
+            testID="form-column-add"
+        >
             <ButtonText>Add column</ButtonText>
         </Button>
     )

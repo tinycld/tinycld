@@ -456,7 +456,7 @@ describe('a submit', () => {
         const visit = await opened()
         const wrong = await submit(visit, fresh(visit, { stamp: 'x' }))
         expect(await answerOf(wrong)).toMatchObject(refused(400, 'invalid_stamp'))
-        const { stamp } = await (await server.fetch(visit.form.path)).json()
+        const stamp = await forms.youngStamp(visit.form)
         const soon = await submit(visit, fresh(visit, { stamp }))
         expect(await answerOf(soon)).toMatchObject(refused(400, 'too_fast'))
         expect(stored(visit)).toEqual([])

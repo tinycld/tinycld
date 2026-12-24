@@ -103,7 +103,7 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
             disabled={disabled}
             aria-disabled={disabled}
             accessibilityState={{ disabled }}
-            {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
+            {...invalidA11y(hasError, hasError && !hideError ? ownErrorId : errorId)}
             testID={testID}
         >
             <Text className="shrink min-w-0 text-foreground text-sm">{shown}</Text>

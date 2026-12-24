@@ -100,6 +100,49 @@ test('a type of a package shows the document that its route makes', async ({ pag
     await expect(viewer(page).getByText('The next file')).toBeVisible()
 })
 
+test('the image that a route puts in its document is in the frame and in the print', async ({
+    page,
+}) => {
+    await page.addInitScript(() => {
+        const prints: object[] = []
+        Object.assign(window, { prints })
+        const watch = (frame: HTMLIFrameElement) =>
+            frame.addEventListener('load', () => {
+                const view = frame.contentWindow
+                view?.addEventListener('beforeprint', () => {
+                    const images = [...view.document.images]
+                    prints.push(
+                        images.map(({ src, naturalWidth }) => [src.split(',')[0], naturalWidth])
+                    )
+                })
+            })
+        new MutationObserver(changes => {
+            for (const node of changes.flatMap(({ addedNodes }) => [...addedNodes])) {
+                if (node instanceof HTMLIFrameElement && node.sandbox.contains('allow-modals')) {
+                    watch(node)
+                }
+            }
+        }).observe(document, { childList: true, subtree: true })
+    })
+    const asked: string[] = []
+    page.on('request', request => {
+        if (FILE.test(request.url())) asked.push(request.url())
+    })
+    await page.goto('/')
+    const { buffer } = await drawPicture(page, { width: 300, height: 200 })
+    await openFiles(page, [{ name: 'order.cog', mimeType: 'application/x-order', buffer }])
+    const image = viewer(page).frameLocator('iframe[title="order.cog"]').getByAltText('The order')
+    await expect.poll(() => naturalWidth(image)).toBe(300)
+    await expect(image).toHaveAttribute('src', /^data:image\/png;base64,/)
+
+    await button(page, 'Print the order').click()
+    await expect(viewer(page).getByTestId('print-status')).toHaveText('success')
+    const prints = await page.evaluate(() => Reflect.get(window, 'prints'))
+    expect(prints).toEqual([[['data:image/png;base64', 300]]])
+    // The image came in the document, with no request of its own
+    expect(asked).toEqual([])
+})
+
 test('the actions of the page get the file, and can close the viewer', async ({ page }) => {
     await openFiles(page, [textFile('notes.txt', 'text/plain', 'A line')])
     await button(page, 'Star').click()
