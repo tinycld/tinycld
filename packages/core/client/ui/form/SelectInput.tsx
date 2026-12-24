@@ -67,6 +67,7 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
 
     const { note, noteId } = useInputNote({
         name,
+        label,
         control,
         value: field.value,
         kind: 'select',

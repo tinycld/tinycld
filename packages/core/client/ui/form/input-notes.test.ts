@@ -61,25 +61,30 @@ it.each(CASES)('the input of %s shows one note, and is tied to it', (field, thei
     expect(document.querySelector('[aria-describedby]')).toBeNull()
 })
 
-const TEXTS = ['title', 'about'] as const
+const TEXTS = [
+    ['title', 'Title'],
+    ['about', 'About'],
+] as const
 
-it.each(TEXTS)('the note of %s shows all of a long text on a press', field => {
+it.each(TEXTS)('the note of %s shows all of a long text on a press', (field, label) => {
     const { note } = open(SettingsInputs)
     const long = 'Thank you.\n'.repeat(20)
     note(field, long)
     const alert = () => screen.getByRole('alert')
     expect(alert().textContent).toHaveLength('Another person changed this to '.length + 61)
-    const all = screen.getByRole('button', { name: 'Show all' })
-    expect(all.getAttribute('aria-expanded')).toBe('false')
+    // Two fields can have a long note at the same time
+    const all = screen.getByRole('button', { name: `Show all of ${label}` })
+    // The name has the state already
+    expect(all.getAttribute('aria-expanded')).toBeNull()
     // The alert is read aloud at once, and the button is no part of that
     expect(alert().contains(all)).toBe(false)
     fireEvent.click(all)
     expect(alert().textContent).toBe(`Another person changed this to ${long}`)
     expect(document.querySelectorAll(`[aria-describedby="${alert().id}"]`)).toHaveLength(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
+    fireEvent.click(screen.getByRole('button', { name: `Show less of ${label}` }))
     expect(alert().textContent).toHaveLength('Another person changed this to '.length + 61)
     note(field, 'Short')
-    expect(screen.queryByRole('button', { name: /^Show (all|less)$/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Show (all|less) of/ })).toBeNull()
 })
 
 it('a control that is not of the kit shows its note with the part', () => {

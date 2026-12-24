@@ -95,6 +95,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
     const value = clearValue === undefined ? field.value : (watched ?? clearValue)
     const { note, noteId } = useInputNote({
         name,
+        label,
         control,
         value,
         kind: 'select',

@@ -177,16 +177,26 @@ function noteTextOf({ base, row, column }: CellPlace) {
 
 const noteIdOf = ({ base, row, column }: CellPlace) => `${base.noteIds}-${row.id}-${column.key}`
 
+const cellLabel = (column: HostTableColumn, index: number) => `${column.label}, row ${index + 1}`
+
 /** Under a cell that the user and another person changed: the other value. */
-function CellNote(props: CellPlace) {
-    const testID = `${props.base.ids}-note-${props.row.id}-${props.column.key}`
-    return <LiveNoteText message={noteTextOf(props)} id={noteIdOf(props)} testID={testID} />
+function CellNote(props: CellPlace & { index: number }) {
+    const { base, row, column, index } = props
+    return (
+        <LiveNoteText
+            message={noteTextOf(props)}
+            label={cellLabel(column, index)}
+            id={noteIdOf(props)}
+            testID={`${base.ids}-note-${row.id}-${column.key}`}
+        />
+    )
 }
 
 /** Under a row: another person removed it, or changed a cell that the row does not draw. */
-function RowNote({ base, row }: Pick<RowProps, 'base' | 'row'>) {
+function RowNote({ base, row, index }: Pick<RowProps, 'base' | 'row' | 'index'>) {
     const message = rowNoteText(base.notes, row, rowColumns(base, row))
-    return <LiveNoteText message={message} testID={`${base.ids}-note-${row.id}`} />
+    const testID = `${base.ids}-note-${row.id}`
+    return <LiveNoteText message={message} label={`row ${index + 1}`} testID={testID} />
 }
 
 /** A cell under no header column:its own column's key and size. */
@@ -330,7 +340,7 @@ function CellInput(props: CellProps) {
     const { base, table, column, row, index } = props
     const name = `${base.name}.${index}.${column.key}`
     const testID = `${base.ids}-${row.id}-${column.key}`
-    const label = `${column.label}, row ${index + 1}`
+    const label = cellLabel(column, index)
     const disabled = !base.isEditable
     const onSubmitEditing = column.addOnSubmit
         ? () => table.submitEditing(row.id, column.key)
@@ -688,7 +698,7 @@ function GridSlotCell({ base, table, row, index, slot }: RowProps & { slot: Grid
     return (
         <CellSlot table={table} row={row} column={slot.column} style={style} testID={testID}>
             <CellInput base={base} table={table} column={slot.column} row={row} index={index} />
-            <CellNote base={base} row={row} column={slot.column} />
+            <CellNote base={base} row={row} column={slot.column} index={index} />
         </CellSlot>
     )
 }
@@ -719,7 +729,7 @@ function GridRow(props: RowProps) {
                 {cells}
                 <GridRowMenu {...props} />
             </View>
-            <RowNote base={base} row={row} />
+            <RowNote {...props} />
         </View>
     )
 }
@@ -738,7 +748,7 @@ function CardCell(props: CellProps) {
         <CellSlot table={props.table} row={props.row} column={props.column} className="mb-2">
             <CardLabel text={label} />
             <CellInput {...props} />
-            <CellNote base={props.base} row={props.row} column={props.column} />
+            <CellNote {...props} />
         </CellSlot>
     )
 }
@@ -777,7 +787,7 @@ function CardRow(props: RowProps) {
                 <RowMenu {...props} />
             </View>
             {cells}
-            <RowNote base={base} row={row} />
+            <RowNote {...props} />
         </View>
     )
 }

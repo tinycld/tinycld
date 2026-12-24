@@ -60,7 +60,7 @@ test('a typed text stays when another admin saves, and a note has the text of th
     await savePublication(other)
     await expect(note).toContainText('Thank you')
     await expect(note).not.toContainText('Bring this number.')
-    await page.getByRole('button', { name: 'Show all', exact: true }).click()
+    await page.getByRole('button', { name: /^Show all of / }).click()
     await expect(note).toHaveText(`Another person changed this to ${long}`)
 
     await savePublication(page)

@@ -85,6 +85,7 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
 
     const { note, noteId } = useInputNote({
         name,
+        label: accessibilityLabel ?? label,
         control,
         value: field.value,
         kind: 'text',

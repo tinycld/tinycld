@@ -1,3 +1,4 @@
+import { fieldLabel } from '@tinycld/core/client/internal/lib/field-label'
 import { useFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { describedBy } from '@tinycld/core/client/lib/a11y-state'
 import { createContext, useContext, useId } from 'react'
@@ -11,6 +12,8 @@ export const NoteInCell = createContext(false)
 interface InputNote<T extends FieldValues> {
     name: Path<T>
     control: Control<T>
+    /** The name of the input for a screen reader. */
+    label: string | undefined
     /** The value that the input shows. */
     value: unknown
     kind: 'text' | 'number' | 'toggle' | 'select' | 'custom'
@@ -30,10 +33,11 @@ interface InputNote<T extends FieldValues> {
 export function useInputNote<T extends FieldValues>(input: InputNote<T>) {
     const { name, control, value, kind, options, clearValue, hideError, noteId } = input
     const id = useId()
+    const label = input.label ?? fieldLabel(name)
     const isInCell = useContext(NoteInCell)
     const notes = useFieldNotes(control, name)
-    if (!notes || hideError || isInCell) return { note: { id, message: undefined }, noteId }
+    if (!notes || hideError || isInCell) return { note: { id, label, message: undefined }, noteId }
     const theirs = notes.theirs && { value: notes.theirs.value ?? clearValue }
     const message = fieldNoteText(kind, { ...notes, theirs }, value, options)
-    return { note: { id, message }, noteId: describedBy(message ? id : undefined, noteId) }
+    return { note: { id, label, message }, noteId: describedBy(message ? id : undefined, noteId) }
 }

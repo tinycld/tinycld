@@ -98,6 +98,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
     const reveal = usePasswordReveal(isSecret)
     const { note, noteId: shownNoteId } = useInputNote({
         name,
+        label: accessibilityLabel ?? label,
         control,
         value: field.value,
         // The note must not show a secret that the input hides

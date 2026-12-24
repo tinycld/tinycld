@@ -206,6 +206,7 @@ function FieldNumberInput<T extends FieldValues>(
     const inputTestID = props.testID ?? name
     const { note, noteId } = useInputNote({
         name,
+        label: props.accessibilityLabel ?? props.label,
         control,
         value: field.value,
         kind: 'number',
@@ -405,7 +406,7 @@ function NumberInputView({
                 </Stepper>
             </View>
             <HintText isVisible={showHint} text={hint} />
-            <LiveNoteText {...note} testID={`${inputTestID}-note`} className="" />
+            <LiveNoteText {...note} label={stepName} testID={`${inputTestID}-note`} className="" />
             <FieldError message={shownError} id={ownErrorId} />
         </View>
     )

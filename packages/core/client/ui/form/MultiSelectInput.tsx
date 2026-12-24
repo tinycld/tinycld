@@ -44,6 +44,7 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
     } = useController({ name, control })
     const { note, noteId } = useInputNote({
         name,
+        label,
         control,
         value: field.value,
         kind: 'select',

@@ -204,6 +204,7 @@ function Cell(props: CellProps) {
         <FieldNote
             control={form.control}
             name={field.key}
+            label={field.label}
             kind={drawnKind(host, field, ui)}
             options={fieldState?.options ?? (field.kind === 'select' ? field.options : undefined)}
             id={noteId}

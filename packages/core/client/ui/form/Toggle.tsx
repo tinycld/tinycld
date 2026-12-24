@@ -56,6 +56,7 @@ export function Toggle<T extends FieldValues = Record<string, unknown>>({
 
     const { note, noteId: shownNoteId } = useInputNote({
         name,
+        label,
         control,
         value: field.value,
         kind: 'toggle',
