@@ -730,7 +730,7 @@ In that last plain edit, the page got its focus a second time 2 ms after it said
 
 **A correction for the keys that go into another input.** The key is still lost. `EditorFocusInput` (`EditorPages.native.tsx`) is the hidden input of Android, now before all other views of the app. When the web view leaves its place, Android looks for the first view that can take the focus, and finds this input.
 
-- **When it can take the focus** (`focus-input.ts`, `page-focus.ts`). From the request for the focus until 0.5 s after the page lost it, or 0.5 s after the page was given it and did not say that it has it. An open edit with no focus is not in this time: a page pushed over the edit, a dialog over it, or a reply box that waits. At the end of an edit, the time ends at once.
+- **When it can take the focus** (`focus-input.ts`, `page-focus.ts`). From the request for the focus until the page says that it lost it. During a move and after a press on another text, it stays until the page says that it has the focus at its new place. Only events end this time, and no timer: the end of the edit, the loss of the page, the app in the background, or a press on another input while the hidden input has the focus. An open edit with no focus is not in this time: a page pushed over the edit, a dialog over it, or a reply box that waits. The code of the runs below had a limit of 0.5 s in place of the events, and that was too short for a slow phone. The form with events has unit tests, and did not run on a device.
 - **`editable` does it.** An input that is not `editable` is not enabled, and Android gives it no focus. When it has the focus at the change, Android takes the focus away and closes the keyboard. `focusable` has no effect on an input of React Native on Android.
 - **The page gets the focus only when the input is enabled on the device.** React Native runs a command such as `focus()` before the changes of the same frame. So the app waits for the second frame after the change.
 - **Its text is always empty**, Enter does not take the focus away, and a screen reader must not see it.
@@ -744,12 +744,12 @@ The runs on the emulator, 2026-12-24, at a machine load of 80 to 145. "Old" is `
 | The same, with the field in the `ScrollView` | not run | 0 of 3 |
 | The same, with a button first, and Space and Enter: runs in which the button was pressed | not run | 0 of 1. A second run was stopped, and showed no press until then |
 | Settings, "New group", by touch, after an edit in the same start: the keyboard is closed after "Save" | 0 of 2 | 4 of 4, and 1 of 1 before an edit |
-| A dialog with a field closes: before any editor, after an edit, with an editor that waits, on a page pushed over an edit, with an open reply box, and the link dialog cancelled. The keyboard is closed, and the hidden input does not have the focus | not run | yes, 1 time each. The page over an edit 2 times |
+| A dialog with a field closes: before any editor, after an edit, with an editor that waits, on a page pushed over an edit, with an open reply box, and the link dialog cancelled. The keyboard is closed, and the hidden input does not have the focus | not run | yes, 1 time each. The page over an edit 2 times. **This does not prove the correction:** the dialog of the kit takes the focus from its field when it closes, and that alone can give this result |
 | "Apply" of the link dialog: the next keys go into the text | not run | 1 of 1 |
 | Save, cancel, the system back, and another page over an edit: the keyboard is closed | not run | yes, 1 time each |
 | The first edit after a start: the keyboard opens, and all five keys arrive | see above | 3 of 3 |
 | Plain edits, one after the other | see above | 5 of 5 |
-| A start of the app with hardware keys: the hidden input does not get the focus | not run | yes, 1 time |
+| A start of the app with hardware keys: the hidden input does not get the focus | not run | not valid: the keys came before the app had a window |
 
 In the two runs with a correct count, 2 and 3 of 52 keys were lost. The page got the focus back 0.12 to 0.87 s after a move. After the press of a plain edit it was 0.28 to 0.54 s, and 0.75 to 1.9 s in the first edit.
 
@@ -758,9 +758,13 @@ In the two runs with a correct count, 2 and 3 of 52 keys were lost. The page got
 - **A plain input in a dialog: seen, 2 of 2.** The steps: open the dialog, type, press an arrow key, press Enter. The dialog closed, `mInTouchMode` was false, and the first button of the screen had the focus. Space and Enter then pressed it two times.
 - **The editor: not seen in 4 runs, and they prove nothing.** After an arrow key and Escape the edit ended, but Android was still in touch mode, so no button could get the focus.
 
-Not corrected: **a native `Modal`** is another window with its own focus. An editor in it has no hidden input.
+Not corrected:
 
-Owed on a device: a native modal, Tab, TalkBack and the list of a screen reader, and iOS. A screen with no editor ran with an input that goes away or loses the focus. The input was gone before the first look, so only the good end was seen.
+- **A native `Modal`** is another window with its own focus. An editor in it has no hidden input.
+- **"New group" and an editor whose web view can take the focus.** When the field of the form goes away with the focus, Android can give the focus to a web view, and the keyboard stays open. Two cases stay: an open reply box with no focus on the same screen, and an editor that waits and whose page is not ready yet, which is still drawn. Both come from the code; no run was made. It is not known why the blur of the kit does not prevent this. The form of "New group" goes away in the same change as the save, and a `PromptDialog` stays for 300 ms, but that is only a difference and not a proved cause.
+- **The page got the focus, does not say so, and the user then presses another input.** React Native tells the app nothing about the focus of an input of another part. So the hidden input can take the focus until the edit ends, the page is lost, or the app goes to the background. If that other input goes away in this time, the keyboard stays open.
+
+Owed on a device, before the block in "Open items" of `CONVERSION.md` ends: a press on another text while keys come, a press in an open edit, a kept draft that shows while keys come, "New group" with an open reply box, a native modal, Tab, TalkBack and the list of a screen reader, a start with hardware keys, and iOS. A screen with no editor ran with an input that goes away or loses the focus. The input was gone before the first look, so only the good end was seen.
 
 No screen of core uses `LazyEditor` now. The time before the first focus is a known limit, with no correction planned. The hidden input could take these keys and give them to the page, but it would cut a word in work of the keyboard, and Backspace and Enter are no text.
 
@@ -826,7 +830,7 @@ Also look for two faults that a test cannot show:
 
 ## Keyboard and overlays
 
-**Not done on a device since the correction.** On the Android emulator, the keyboard stayed open after "New group", then "Cancel". An overlay now takes the focus from its own field when it starts to close. The unit test `blur-on-close.test.ts` proves which field gets the blur, not that the keyboard closes. Do each step with the soft keyboard open.
+**Only "Save" of "New group" ran on a device since the correction, on Android. "Cancel" did not.** On the Android emulator, the keyboard stayed open after "New group", then "Cancel". An overlay now takes the focus from its own field when it starts to close. The unit test `blur-on-close.test.ts` proves which field gets the blur, not that the keyboard closes. Do each step with the soft keyboard open.
 
 | Step | Correct result | iOS | Android |
 |---|---|---|---|
@@ -834,7 +838,7 @@ Also look for two faults that a test cannot show:
 | The same, with a press on the backdrop | the keyboard closes with the sheet | not done | not done |
 | The same, with a swipe down | the keyboard closes with the sheet | not done | not done |
 | The same, with the back button two times. The first one closes only the keyboard | the sheet closes, and the keyboard does not come back | no button | not done |
-| "New group", a name, then Save | the keyboard closes with the sheet | not done | not done |
+| "New group", a name, then Save | the keyboard closes with the sheet | not done | 2026-12-24: 5 of 5, 4 of them after an edit in the rich text editor. Before the editor that waits was hidden, 0 of 2 after an edit ("The web view that moves") |
 | "New group" on a tablet (a dialog in the center), then Cancel | the keyboard closes with the dialog | not done | not done |
 | A drawer with a field that has the focus, then its close button | the keyboard closes with the drawer | not done | not done |
 | A drawer with a field that has the focus, closed by a swipe | the keyboard closes when the finger goes up, and not at the end of the slide | not done | not done |
