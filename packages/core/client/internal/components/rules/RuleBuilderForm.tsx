@@ -162,7 +162,8 @@ function NoticeText({ text }: { text: string | null }) {
 function ScopeField({ isVisible, form }: { isVisible: boolean; form: RuleForm }) {
     const { isAdmin } = useCurrentRole()
     if (!isVisible || !isAdmin) return null
-    return <ScopeChoice control={form.control} />
+    // A trigger can be only for the organization
+    return <ScopeChoice control={form.control} onValueChange={form.check} />
 }
 
 /** Above the buttons, so that they stay in view. Each error is also at its field. */

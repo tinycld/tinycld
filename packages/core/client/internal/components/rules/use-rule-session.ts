@@ -68,7 +68,8 @@ export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleB
     })
     const isSaving = save.isPending
     const isDirty = useIsDraftDirty(start)
-    const leave = useLeaveGuard(isOpen && isDirty && !isSaving)
+    // Also during a save: the server can refuse it, and then the draft is all that the person has
+    const leave = useLeaveGuard(isOpen && isDirty)
     const [isAsking, setIsAsking] = useState(false)
 
     return {
@@ -98,7 +99,8 @@ export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleB
             else onClose()
         },
         discard: {
-            isAsking: isAsking || leave.isConfirming,
+            // A save can end while the question is open, and closes the builder
+            isAsking: isOpen && (isAsking || leave.isConfirming),
             isMoveWaiting: leave.isConfirming,
             keep: () => {
                 setIsAsking(false)

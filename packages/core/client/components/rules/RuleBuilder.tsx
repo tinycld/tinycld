@@ -28,10 +28,11 @@ export interface RuleBuilderProps {
 /** The dialog that makes or changes a rule. Each open starts a new form. */
 export function RuleBuilder(props: RuleBuilderProps) {
     // The content is still there while the dialog goes away, and an open in that time must not show its draft
-    const { isOpen } = props
-    const [session, setSession] = useState({ isOpen, count: isOpen ? 1 : 0 })
-    if (session.isOpen !== isOpen) {
-        setSession({ isOpen, count: isOpen ? session.count + 1 : session.count })
+    const { isOpen, ruleId } = props
+    const [session, setSession] = useState({ isOpen, ruleId, count: isOpen ? 1 : 0 })
+    // Another rule also starts a new form, or its save would write the draft of the first rule
+    if (session.isOpen !== isOpen || (isOpen && session.ruleId !== ruleId)) {
+        setSession({ isOpen, ruleId, count: isOpen ? session.count + 1 : session.count })
     }
     if (session.count === 0) return null
     return <BuilderDialog key={session.count} {...props} />

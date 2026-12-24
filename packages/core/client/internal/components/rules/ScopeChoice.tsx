@@ -14,16 +14,25 @@ const HINTS: Record<RuleScope, string> = {
     org: 'It works for everyone, with the access of the admin who last changed what it does.',
 }
 
+interface ScopeChoiceProps {
+    control: Control<RuleDraft>
+    onValueChange: () => void
+}
+
 /** Whose rule a new rule is. It cannot change after the first save. */
-export function ScopeChoice({ control }: { control: Control<RuleDraft> }) {
+export function ScopeChoice({ control, onValueChange }: ScopeChoiceProps) {
     const { field } = useController({ control, name: 'scope' })
     const touchTarget = useTouchTarget()
+    const choose = (scope: RuleScope) => {
+        field.onChange(scope)
+        onValueChange()
+    }
     const options = SCOPES.map(({ value, label }) => {
         const isSelected = value === field.value
         return (
             <Pressable
                 key={value}
-                onPress={() => field.onChange(value)}
+                onPress={() => choose(value)}
                 {...choiceA11y('radio', isSelected)}
                 className={`items-center justify-center rounded-md border px-3 py-1.5 ${touchTarget} ${isSelected ? 'border-primary bg-primary' : 'border-border'} web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring`}
                 testID={`rule-scope-${value}`}

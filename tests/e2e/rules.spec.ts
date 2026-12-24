@@ -334,6 +334,39 @@ test.describe('Rules', () => {
         await expect(param(page, 'title')).toHaveValue('Hello')
     })
 
+    test('a move during a save asks, and a refusal finds the text', async ({ page }) => {
+        const writes = await holdWrites(page)
+        await openRulesAsOwner(page)
+        await newRule(page)
+        await nameInput(page).fill('Held')
+        await pickTrigger(page, 'core:manual')
+        await addAction(page, 'core:notify')
+        await param(page, 'title').fill('Hello')
+        writes.start()
+        await save(page).click()
+        await writes.arrived()
+
+        await page.goBack()
+        const ask = page.getByRole('dialog', { name: 'Discard changes?' })
+        await button(ask, 'Keep editing').click()
+        await writes.refuse({ code: 'rejected', reason: 'other', message: 'Not now.' })
+        await expect(builder(page)).toContainText('Not now.')
+        await expect(nameInput(page)).toHaveValue('Held')
+
+        // The save ends while the question is open: there is nothing to lose any more
+        await save(page).click()
+        await writes.arrived()
+        await page.goBack()
+        await expect(ask).toBeVisible()
+        await writes.accept()
+        await expect(ask).toHaveCount(0)
+        await expect(builder(page)).toHaveCount(0)
+        await expect(row(page, 'Held')).toBeVisible()
+        // The guard is off
+        await page.goBack()
+        await expect(page.getByTestId('settings-index')).toBeVisible()
+    })
+
     test('the rules and their runs say when they did not load, and load after another try', async ({
         page,
     }) => {
@@ -460,11 +493,14 @@ test.describe('Rules', () => {
         await addAction(page, 'core:notify')
         await param(page, 'title').fill('Welcome')
 
-        // The server refuses a personal rule with it, and says so at the trigger
+        // The builder refuses a personal rule with it, and sends nothing. `rules-guard.test.ts` has the same for the
+        // server.
         await save(page).click()
         const refusal = 'Only a rule of the organization can use this trigger.'
         await expect(builder(page)).toContainText(refusal)
         await page.getByTestId('rule-scope-org').click()
+        // Before the next save: the person did what the error says
+        await expect(builder(page)).not.toContainText(refusal)
         await saveRule(page)
         // The list on the screen has the other rules
         await expect(page.getByText('You find it in the rules of the organization.')).toBeVisible()
