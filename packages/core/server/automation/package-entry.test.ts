@@ -518,7 +518,8 @@ describe('a rule sees what its owner sees', () => {
         await expect(call(reader, 'automationstub.giveGizmo', gift)).rejects.toMatchObject({
             reason: 'package_read_only',
         })
-        expect(await gizmosOf(reader)).toMatchObject([{ id, title: 'kept' }])
+        const kept = (await gizmosOf(reader)).filter(row => row.id === id)
+        expect(kept).toMatchObject([{ title: 'kept', owner: reader.id }])
     })
 
     test('a deleted gizmo is an event of its last owner only, with no private field', async () => {
