@@ -51,6 +51,8 @@ function sharedStart(first: string, last: string): string {
  *
  * The collection needs an index with the fields that `ask` compares with `_eq`, and then `id`. Without the `id` in it,
  * SQLite can take the index of the ids for the range, and then it reads all rows of the table (`read-cost.test.ts`).
+ * The one exception is `activeUsers` (`people.ts`): `users` has no index with the role, and the app cannot add one (G124
+ * in `FERROBASE-GAPS.md`). So its search for a role reads all users.
  */
 export async function* idParts(ask: AskIds, most = MOST_IDS, start = ''): AsyncGenerator<string[]> {
     const range = rangeOf(start, start)
