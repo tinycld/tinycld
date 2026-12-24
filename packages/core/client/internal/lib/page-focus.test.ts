@@ -1,0 +1,183 @@
+// @vitest-environment happy-dom
+// The orders of events that a spec cannot make at will. `page-focus.spec.ts` has the behavior of the pages.
+import { cleanup, render } from '@testing-library/react'
+import { PageHeading } from '@tinycld/core/client/components/PageHeading'
+import {
+    expectBack,
+    keepPressesOf,
+    pageChanged,
+    setPageReader,
+    setPageRegion,
+} from '@tinycld/core/client/internal/lib/page-focus'
+import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
+import type { ReactNode } from 'react'
+import type { HostInstance } from 'react-native'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { h } from '../../../../../tests/element'
+
+const state = { path: '/a', isKnown: true }
+const focused = () => document.activeElement
+const byId = (id: string) => document.getElementById(id) as HTMLElement
+const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+const heading = (text = 'Title') => h(PageHeading, { key: text }, text)
+const link = (id: string) => h('a', { key: id, id, href: `/${id}` }, id)
+const setRegion = (node: HTMLElement | null) => setPageRegion(node as unknown as HostInstance)
+
+function Layer({ container }: { container: HTMLElement }) {
+    useLayerFocus({ isActive: true, container })
+    return null
+}
+
+/** A rail with one button, and the page in its region. */
+function showApp(...first: ReactNode[]) {
+    const app = (content: ReactNode[], layer?: HTMLElement) =>
+        h(
+            'div',
+            null,
+            h('button', { id: 'rail' }),
+            h('div', { id: 'region', ref: setRegion }, ...content),
+            layer && h(Layer, { container: layer })
+        )
+    const { rerender } = render(app(first))
+    let shown = first
+    return {
+        /** Another page, before the shell tells about it. */
+        draw: (...content: ReactNode[]) => {
+            shown = content
+            rerender(app(content))
+        },
+        openLayer: () => {
+            const surface = document.createElement('div')
+            surface.innerHTML = '<button id="row">Row</button>'
+            document.body.append(surface)
+            rerender(app(shown, surface))
+            return (...content: ReactNode[]) => {
+                surface.remove()
+                rerender(app(content))
+            }
+        },
+    }
+}
+
+function goTo(path: string, app: ReturnType<typeof showApp>, ...content: ReactNode[]) {
+    state.path = path
+    state.isKnown = false
+    app.draw(...content)
+    state.isKnown = true
+    pageChanged()
+}
+
+let user = 0
+
+beforeEach(() => {
+    state.path = '/a'
+    state.isKnown = true
+    setPageReader({ isKnown: () => state.isKnown, readPath: () => state.path })
+    keepPressesOf(`user-${user++}`)
+})
+
+afterEach(() => {
+    cleanup()
+    document.body.innerHTML = ''
+})
+
+// First, because the module notes for good that the first load is over
+it('moves nothing for a heading of the first load', () => {
+    const app = showApp()
+    app.draw(heading())
+    expect(focused()).toBe(document.body)
+})
+
+it('goes from the region to a heading that comes later', () => {
+    const app = showApp()
+    byId('rail').focus()
+    goTo('/b', app)
+    expect(focused()).toBe(byId('region'))
+    app.draw(heading('Late'))
+    expect(focused()?.textContent).toBe('Late')
+    // Without it, a press on a plain text of the page would put the focus on the region
+    expect(byId('region').hasAttribute('tabindex')).toBe(false)
+})
+
+it('leaves the focus where the user moved it before the heading came', () => {
+    const app = showApp()
+    goTo('/b', app, link('one'))
+    byId('one').focus()
+    app.draw(link('one'), heading('Late'))
+    expect(focused()).toBe(byId('one'))
+
+    goTo('/c', app)
+    byId('rail').focus()
+    app.draw(heading('Later'))
+    expect(focused()).toBe(byId('rail'))
+})
+
+it('goes on from a link that stays when it opens another main heading', () => {
+    const app = showApp(link('side'), heading('One'))
+    byId('side').focus()
+    byId('side').click()
+    goTo('/b', app, link('side'), heading('Two'))
+    expect(focused()?.textContent).toBe('Two')
+})
+
+it('stays on a link that stays when the main heading stays too', () => {
+    const app = showApp(heading('List'), link('row'))
+    goTo('/list', app, heading('List'), link('row'))
+    byId('row').focus()
+    byId('row').click()
+    goTo('/list/1', app, heading('List'), link('row'), h('p', { key: 'detail' }, 'Detail'))
+    expect(focused()).toBe(byId('row'))
+})
+
+it('gives a way back the pressed link only while it is there', () => {
+    const app = showApp(link('one'), link('two'))
+    byId('two').click()
+    goTo('/b', app, heading('B'))
+    expectBack()
+    goTo('/a', app, heading('A'), link('one'), link('two'))
+    expect(focused()).toBe(byId('two'))
+
+    byId('two').click()
+    goTo('/b', app, heading('B'))
+    expectBack()
+    goTo('/a', app, heading('A'), link('one'))
+    expect(focused()?.textContent).toBe('A')
+})
+
+it('gives another user no pressed link', () => {
+    const app = showApp(link('one'))
+    byId('one').click()
+    goTo('/b', app, heading('B'))
+    keepPressesOf('another')
+    expectBack()
+    goTo('/a', app, heading('A'), link('one'))
+    expect(focused()?.textContent).toBe('A')
+})
+
+it('waits for the end of a layer, and then moves the focus one time', async () => {
+    const app = showApp()
+    byId('rail').focus()
+    const close = app.openLayer()
+    expect(focused()).toBe(byId('row'))
+    state.path = '/b'
+    pageChanged()
+    expect(focused()).toBe(byId('row'))
+
+    const moves: (string | null)[] = []
+    const note = ({ target }: Event) => moves.push((target as Element).textContent)
+    document.addEventListener('focusin', note)
+    close(heading('B'))
+    await nextFrame()
+    await nextFrame()
+    document.removeEventListener('focusin', note)
+    expect(moves).toEqual(['B'])
+})
+
+it('gives the opener its focus when no page changed', async () => {
+    const app = showApp(heading('A'))
+    byId('rail').focus()
+    app.openLayer()(heading('A'))
+    await nextFrame()
+    await nextFrame()
+    expect(focused()).toBe(byId('rail'))
+})

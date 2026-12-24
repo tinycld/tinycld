@@ -5,6 +5,7 @@ import { CoreShortcuts } from '@tinycld/core/client/internal/components/CoreShor
 import { LateLink } from '@tinycld/core/client/internal/components/connect/LateLink'
 import { FrameErrorBoundary } from '@tinycld/core/client/internal/components/FrameErrorBoundary'
 import { OverlayErrorNotice } from '@tinycld/core/client/internal/components/OverlayErrorNotice'
+import { PageFocus } from '@tinycld/core/client/internal/components/PageFocus'
 import { Providers } from '@tinycld/core/client/internal/components/Providers'
 import { RootErrorBoundary } from '@tinycld/core/client/internal/components/RootErrorBoundary'
 import { ThemeSync } from '@tinycld/core/client/internal/components/ThemeSync'
@@ -60,6 +61,7 @@ function App() {
             </FrameLayer>
             {/* In no boundary: when it unmounts, the app takes that as the end of the root and reads its links again */}
             <LateLink />
+            <PageFocus />
             <RootErrorBoundary view={OverlayErrorNotice}>
                 <ToastRenderer />
                 <FilePickerSheetHost />

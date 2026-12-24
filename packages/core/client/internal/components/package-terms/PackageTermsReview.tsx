@@ -1,3 +1,4 @@
+import { PageHeading } from '@tinycld/core/client/components/PageHeading'
 import { TermsDocument } from '@tinycld/core/client/internal/components/package-terms/TermsDocument'
 import { usePackageTermsPromptStore } from '@tinycld/core/client/internal/lib/stores/package-terms-prompt-store'
 import {
@@ -41,9 +42,9 @@ export function PackageTermsReview({ entry }: { entry: PackageTermsEntry }) {
                 className="flex-1"
                 contentContainerClassName="w-full max-w-[640px] self-center gap-3 p-5"
             >
-                <Text accessibilityRole="header" className="text-xl font-bold text-foreground">
+                <PageHeading className="text-xl font-bold text-foreground">
                     {`Terms of ${entry.name}`}
-                </Text>
+                </PageHeading>
                 <Text className="text-sm text-muted-foreground">
                     {`Nobody can use ${entry.name} here until you agree to these terms.`}
                 </Text>

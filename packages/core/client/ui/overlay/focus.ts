@@ -155,6 +155,8 @@ export function useLayerFocus({
     restoreRef.current = restore
     const containerRef = useRef(container)
     containerRef.current = container
+    const leavesFocusRef = useRef(leavesFocus)
+    leavesFocusRef.current = leavesFocus
 
     // On web, `restoreOnClose` does it. In development, StrictMode runs the
     // cleanup of a layer that opens, and the effect again at once: the layer is
@@ -192,6 +194,7 @@ export function useLayerFocus({
             opener,
             below,
             onRestoreFocusRef,
+            holdsFocus: !leavesFocusRef.current,
             isClosed: false,
             isAnswered: false,
         }
@@ -200,6 +203,7 @@ export function useLayerFocus({
             open = open.filter(other => other !== layer)
             layer.isClosed = true
             if (restoreRef.current) restoreOnClose(layer, containerRef.current)
+            nextFrame(() => pageFocus?.layerClosed())
         }
     }, [isActive])
 
@@ -251,6 +255,8 @@ interface Layer {
      */
     below: Layer | undefined
     onRestoreFocusRef: RefObject<(() => void) | undefined>
+    /** False for a tooltip. */
+    holdsFocus: boolean
     isClosed: boolean
     /** Its owner moved the focus, for this layer or for a question above it. */
     isAnswered: boolean
@@ -280,6 +286,24 @@ interface ClosingLayer {
 
 /** The layers that closed in this frame. */
 let closing: readonly ClosingLayer[] = []
+
+/** True until the frame after the close of the last layer: until then, the layer can give the focus back. */
+export const hasOpenLayer = (): boolean =>
+    closing.length > 0 || open.some(layer => layer.holdsFocus)
+
+/** What the focus after a change of page needs from the layers (`page-focus.ts`), so that only one of the two moves it. */
+interface PageFocus {
+    /** True when the page takes the focus in place of the opener of a layer. */
+    takes: (opener: HTMLElement | null) => boolean
+    /** Called one frame after each close, also when the layer gave no focus back. */
+    layerClosed: () => void
+}
+
+let pageFocus: PageFocus | undefined
+
+export function setPageFocus(of: PageFocus): void {
+    pageFocus = of
+}
 
 /** The open or closing layer that `element` is in. */
 function layerAround(element: HTMLElement | null): Layer | undefined {
@@ -376,7 +400,8 @@ function restoreOnClose(layer: Layer, container: HTMLElement | null) {
         if (askOwner(layer)) return
         const { opener, outermost } = origin()
         if (outermost && askOwner(outermost)) return
-        if (!isGone(opener)) opener?.focus()
+        const target = isGone(opener) ? null : opener
+        if (!pageFocus?.takes(target)) target?.focus()
     })
 }
 

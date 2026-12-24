@@ -848,6 +848,29 @@ Also look for two faults that a test cannot show:
 - An editor in the page keeps its text and its caret when a dialog opens and closes above it.
 - After an overlay closes, the focus of the screen reader is not lost at the top of the screen.
 
+## Screen reader and a change of page
+
+**Not run on a device.** The unit test `page-focus.native.test.ts` proves when the app asks for a move of the cursor. It does not prove that VoiceOver and TalkBack do it. The source of the navigator says:
+
+- **iOS.** The settings, the help and the pages of a package are in a stack. A push and a pop of `UINavigationController` tell VoiceOver about the new screen, so the app does nothing there. Between two apps, and between an app and the settings, no stack moves: only the views change. There the app moves the cursor to the main heading.
+- **Android.** `react-native-screens` hides the page below from TalkBack, and moves no cursor. So the app moves it to the main heading for each change of page, and one more time at the end of the animation of a stack.
+
+Do each step with VoiceOver on iOS and TalkBack on Android, in the layout of a phone. Write down what the screen reader says, and where the cursor is.
+
+| Step | The cursor must be on | iOS | Android |
+|---|---|---|---|
+| The start of the app, signed in | the place that the system chooses. The app does not move it | not run | not run |
+| From an app, a press on another app in the tab bar | the main heading of the other app, one time | not run | not run |
+| "More", then "Settings" | the heading "Settings", after the sheet is gone. Not "More" | not run | not run |
+| "Profile" in the settings | iOS: the first element of the page, which can be the back control. Android: the heading "Profile". Android must say it one time: the app asks two times | not run | not run |
+| Back, with the control and with the gesture | iOS: the place that the system chooses. Android: the heading "Settings" | not run | not run |
+| A form in the list of the forms, on a slow network | the name of the form, when it comes | not run | not run |
+| A page whose first field opens the keyboard | the field, and not the heading | not run | not run |
+| "Agree" in the terms of an app | the main heading of the app, when it has one | not run | not run |
+| Sign out | the heading of the sign-in form | not run | not run |
+
+A way back does not put the cursor on the row that the user pressed, as the web does.
+
 ## Order of overlays on a phone
 
 A sheet that opened from a centered dialog was below it before the correction. The unit test `layer-order.test.ts` proves the host of each surface on native, not what the screen shows. For the columns, see "The run on iOS of 2026-12-24" and "The run on Android of 2026-12-24".

@@ -1,0 +1,114 @@
+// The cursor of the screen reader after a change of page, on native. iOS moves it itself in a stack: a push and a pop of
+// `UINavigationController` tell VoiceOver about the new screen. Nothing does it for a `Slot`, which only changes the views,
+// and nothing on Android: `react-native-screens` only hides the page below.
+import { IsFocusedContext, NavigationContext } from '@react-navigation/native'
+import type { PageReader } from '@tinycld/core/client/internal/lib/page-reader'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
+import { isPageCovered, onPageUncovered } from '@tinycld/core/client/ui/overlay/front-layer'
+import { use, useEffect, useRef } from 'react'
+import { type HostInstance, Platform, type TextInstance } from 'react-native'
+
+type Heading = HostInstance
+
+/** Each main heading, also of the pages below in a stack. */
+let mounted: readonly Heading[] = []
+/** The main headings of the page that shows, the newest one last. */
+let headings: readonly Heading[] = []
+/** The heading at the end of the last change of page, and all that were there then. */
+let last: { heading: Heading | undefined; mounted: readonly Heading[] } = {
+    heading: undefined,
+    mounted: [],
+}
+/** The page changed, and its heading did not come yet, or a layer covers it. */
+let isWanted = false
+/** The heading that got the cursor, until its screen is at its place. */
+let moved: Heading | null = null
+let isPageKnown = () => true
+
+const without = (list: readonly Heading[], heading: Heading) =>
+    list.filter(other => other !== heading)
+
+/** True for a push, which keeps the page before, and for a pop, which shows a page that was there. */
+function isMoveOfStack(heading: Heading): boolean {
+    return (
+        last.mounted.includes(heading) ||
+        (last.heading !== undefined && mounted.includes(last.heading))
+    )
+}
+
+function moveCursor(): void {
+    const heading = headings.at(-1)
+    if (!isWanted || heading === undefined || isPageCovered()) return
+    isWanted = false
+    // Only a parameter of the page changed, and the cursor stays where it is
+    if (heading === last.heading) return
+    const isDoneByIOS = Platform.OS === 'ios' && isMoveOfStack(heading)
+    last = { heading, mounted }
+    if (isDoneByIOS) return
+    moved = heading
+    moveFocus(heading)
+}
+
+function showHeading(heading: Heading): () => void {
+    headings = [...headings, heading]
+    if (isWanted) moveCursor()
+    else if (isPageKnown()) last = { heading, mounted }
+    return () => {
+        headings = without(headings, heading)
+    }
+}
+
+function mountHeading(heading: Heading): () => void {
+    mounted = [...mounted, heading]
+    return () => {
+        mounted = without(mounted, heading)
+    }
+}
+
+/** Android gives the cursor to no view of a screen that is not attached yet, so the first try can have no effect. */
+function screenShown(heading: Heading): void {
+    if (Platform.OS !== 'android' || moved !== heading) return
+    moved = null
+    moveFocus(heading)
+}
+
+/** The ref of the main heading of a page. */
+export function usePageHeading() {
+    const ref = useRef<TextInstance>(null)
+    // Undefined outside of all pages, as on the sign-in screen
+    const isShown = use(IsFocusedContext) !== false
+    const navigation = use(NavigationContext)
+    useEffect(() => (ref.current ? mountHeading(ref.current) : undefined), [])
+    useEffect(() => (isShown && ref.current ? showHeading(ref.current) : undefined), [isShown])
+    useEffect(
+        () =>
+            // Of the stack that holds the page. Another navigator does not send it.
+            navigation?.addListener('transitionEnd' as never, () => {
+                if (ref.current) screenShown(ref.current)
+            }),
+        [navigation]
+    )
+    return ref
+}
+
+/** Another path is on the screen. */
+export function pageChanged(): void {
+    isWanted = true
+    moved = null
+    moveCursor()
+}
+
+export function setPageReader({ isKnown }: PageReader): void {
+    isPageKnown = isKnown
+}
+
+/** Web only: a stack of native keeps its pages. */
+export const expectBack = () => {}
+
+/** Web only: a page of native has no region that can get the cursor. */
+export const setPageRegion = (_node: HostInstance | null) => {}
+
+/** Web only: a stack of native keeps its pages. */
+export const keepPressesOf = (_userId: string | null) => {}
+
+onPageUncovered(moveCursor)

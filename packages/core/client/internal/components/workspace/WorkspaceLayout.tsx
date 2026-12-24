@@ -1,3 +1,4 @@
+import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { HelpDrawer } from '@tinycld/core/client/internal/components/help/HelpDrawer'
 import { HelpSearchPalette } from '@tinycld/core/client/internal/components/help/HelpSearchPalette'
@@ -5,8 +6,10 @@ import { MobileTabBar } from '@tinycld/core/client/internal/components/workspace
 import { MoreDrawer } from '@tinycld/core/client/internal/components/workspace/MoreDrawer'
 import { PageGate } from '@tinycld/core/client/internal/components/workspace/PackageGate'
 import { PackageRail } from '@tinycld/core/client/internal/components/workspace/PackageRail'
+import { setPageRegion } from '@tinycld/core/client/internal/lib/page-focus'
 import { useStartWaitClock } from '@tinycld/core/client/internal/lib/start-wait'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
+import { useSortedPackages } from '@tinycld/core/client/lib/packages'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useUrl } from '@tinycld/core/client/lib/use-url'
@@ -37,6 +40,7 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
     const contentStyle = isMobile
         ? { paddingLeft: left, paddingRight: right }
         : { paddingRight: right, paddingBottom: bottom }
+    const activeLabel = useSortedPackages().find(entry => entry.package === activePackage)?.label
     const pageId = activePackage === null ? undefined : `pkg-active-${activePackage}`
 
     return (
@@ -51,7 +55,15 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
                     className="min-h-0 min-w-0 flex-1 overflow-hidden web:overflow-clip"
                     style={contentStyle}
                 >
-                    <View testID={pageId} className="min-h-0 flex-1" {...behindLayer}>
+                    {/* Before the page, whose own title then takes the place of this one */}
+                    <DocumentTitle pkg={activeLabel} />
+                    <View
+                        ref={setPageRegion}
+                        testID={pageId}
+                        role="main"
+                        className="min-h-0 flex-1"
+                        {...behindLayer}
+                    >
                         <PageGate>{children}</PageGate>
                     </View>
                     <SheetHost isMobile={isMobile} />
