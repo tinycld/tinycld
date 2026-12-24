@@ -185,8 +185,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   only when the focus is then on the body, on nothing, on a backdrop, or still
   inside the closing dialog (a Sheet sliding out), and also when the opener is gone.
   When one answer closes a question and the layer below it, the `onRestoreFocus`
-  of the lower layer runs, one time, unless the question has its own; without one,
-  the opener of the lower layer gets the focus.
+  of the lower layer runs, one time; without one, the opener of the lower layer
+  gets the focus. When both have one, do not rely on which of the two runs: let
+  both go to the same place.
   Native has no default restore, and there it always runs. A change of
   `initialFocusRef` while the dialog stays open does not call it. It also runs
   when the owner unmounts with the dialog still open (browser Back), when the
