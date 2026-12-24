@@ -461,8 +461,8 @@ function RequiredToggle({ editor, index, isHostRequired, isVisible }: RequiredTo
 }
 
 /**
- * With new inputs for each field: a mounted input of react-hook-form remembers its first value, and would put a text of
- * the field before into one that has none.
+ * With new inputs for each field: a number input keeps the text that the user typed ("05"), and would show it for the
+ * next field with the same number.
  */
 export function FieldProperties(props: FieldPropertiesProps) {
     return <Properties key={props.fieldKey} {...props} />

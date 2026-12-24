@@ -1,5 +1,6 @@
 // For `editor-inputs.test.ts`. The name of the file makes Vitest run the React Compiler on it, as the build of the app
 // does on each file.
+import { OverlayProvider } from '@tinycld/core/client/ui/overlay/host'
 import { FieldProperties } from './FieldProperties'
 import { useEditorWithSave } from './use-editor-form'
 
@@ -17,5 +18,9 @@ interface EditorInputsProps {
 export function EditorInputs({ row, host, save, fieldKey, onRender }: EditorInputsProps) {
     const editor = useEditorWithSave(row, host, save)
     onRender(editor)
-    return <FieldProperties editor={editor} fieldKey={fieldKey} />
+    return (
+        <OverlayProvider>
+            <FieldProperties editor={editor} fieldKey={fieldKey} />
+        </OverlayProvider>
+    )
 }

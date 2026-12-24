@@ -1,5 +1,7 @@
+import { fieldSchema } from '@tinycld/core/shared/internal/lib/forms/definition-schema'
 import { bugDefinition } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
 import { describe, expect, it } from 'vitest'
+import type { z } from 'zod'
 import { columnSchema, definitionSchema, TABLE_COLUMN_KINDS } from '../definition'
 import {
     addField,
@@ -16,6 +18,8 @@ import {
     removePage,
     removeRule,
     renamePage,
+    withEmptyProps,
+    withoutEmptyProps,
 } from './draft'
 
 const def = definitionSchema.parse({
@@ -182,17 +186,42 @@ describe('normalizeDraft', () => {
         expect(normalized.submit).toEqual({ required: [] })
     })
 
-    it('reads a null prop as missing', () => {
+    it('reads a prop with no value as missing', () => {
         const at = { page: 'details', label: 'A field' }
         const column = { key: 'cost', kind: 'number' as const, label: 'Cost' }
-        const fieldsOf = (empty: object) => [
-            { ...at, key: 'note', kind: 'text' as const, ...empty },
-            { ...at, key: 'parts', kind: 'table' as const, columns: [{ ...column, ...empty }] },
+        const fields = [
+            { ...at, key: 'note', kind: 'text' as const },
+            { ...at, key: 'parts', kind: 'table' as const, columns: [column] },
         ]
-        const nulls = { placeholder: null, min: null }
-        expect(normalizeDraft({ ...def, fields: fieldsOf(nulls) })).toEqual(
-            normalizeDraft({ ...def, fields: fieldsOf({}) })
+        expect(normalizeDraft({ ...def, fields: withEmptyProps(fields) })).toEqual(
+            normalizeDraft({ ...def, fields })
         )
+    })
+})
+
+describe('withEmptyProps', () => {
+    /** The props that a value of one of `kinds` can lack, with no default for them. */
+    const missable = (kinds: readonly { shape: Record<string, z.ZodType> }[]) =>
+        kinds
+            .flatMap(({ shape }) => Object.entries(shape))
+            .filter(([, type]) => {
+                const read = type.safeParse(undefined)
+                return read.success && read.data === undefined
+            })
+            .map(([name]) => name)
+
+    // A prop that is not there goes from one field to another when a field moves in the builder
+    it('gives each prop that a field or a column can lack', () => {
+        const table = newCustomField('table', 'Parts', 'details', new Set())
+        const [field] = withEmptyProps([table])
+        const names = missable(fieldSchema.options)
+        expect(names).toContain('narrowWidth')
+        expect(Object.keys(field)).toEqual(expect.arrayContaining(names))
+        if (field.kind !== 'table') throw new Error('no table')
+        const inColumn = missable(columnSchema.options)
+        expect(inColumn).toContain('maxLength')
+        expect(Object.keys(field.columns[0])).toEqual(expect.arrayContaining(inColumn))
+        expect(withoutEmptyProps([field])).toEqual([table])
     })
 })
 

@@ -1,5 +1,4 @@
 import { toNestErrors } from '@hookform/resolvers'
-import { fillMissing } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import {
     mapDefinitionErrors,
     useFormAdmin,
@@ -18,7 +17,8 @@ import {
     kindOf,
     NO_VALUE_OPS,
     type Removed,
-    withoutNulls,
+    withEmptyProps,
+    withoutEmptyProps,
 } from '@tinycld/core/shared/internal/lib/forms/builder'
 import { definitionProblems } from '@tinycld/core/shared/internal/lib/forms/check-definition'
 import {
@@ -43,30 +43,12 @@ import { errorLeaves } from './editor-errors'
 export function toDraft(definition: FormDefinition): DraftDefinition {
     return {
         ...definition,
-        fields: definition.fields.map(f =>
-            f.kind === 'file' ? { ...f, acceptText: f.accept.join(', ') } : f
+        fields: withEmptyProps(
+            definition.fields.map(f =>
+                f.kind === 'file' ? { ...f, acceptText: f.accept.join(', ') } : f
+            )
         ),
     }
-}
-
-// A cleared optional input holds '' rather than nothing; the schema wants the prop absent.
-const CLEARABLE = new Set([
-    'description',
-    'placeholder',
-    'min',
-    'max',
-    'step',
-    'maxLength',
-    'rows',
-    'decimals',
-])
-
-function withoutCleared<F extends object>(field: F): F {
-    const kept = Object.entries(field).filter(
-        ([key, value]) => !(CLEARABLE.has(key) && value === '')
-    )
-    // Every CLEARABLE prop is optional on every kind, so dropping one keeps the field's type.
-    return Object.fromEntries(kept) as F
 }
 
 /** `accept` is edited as one `acceptText` input, so its errors are shown there. */
@@ -96,11 +78,7 @@ export function fromDraft(draft: DraftDefinition, host: FormHostDef): DraftDefin
     return {
         ...draft,
         defaults: typedDefaults(draft, host),
-        fields: withoutNulls(draft.fields).map(draftField => {
-            const field = withoutCleared(draftField)
-            // A cleared column Minimum or Maximum is '' too.
-            if (field.kind === 'table')
-                return { ...field, columns: field.columns.map(withoutCleared) }
+        fields: withoutEmptyProps(draft.fields).map(field => {
             if (field.kind !== 'file') return field
             const { acceptText, ...rest } = field
             if (acceptText === undefined) return rest
@@ -275,10 +253,6 @@ const DEFINITION_PATH = /^(pages|fields|rules|defaults|submit|version)(\.|$)/
 type EditorForm = UseFormReturn<DraftDefinition, unknown, FormDefinition>
 type DraftField = DraftDefinition['fields'][number]
 
-/** A definition has no key for an empty prop, and the inputs on the screen need one. */
-const draftForInputs = (form: EditorForm, definition: FormDefinition) =>
-    fillMissing(toDraft(definition), form.control._names.mount)
-
 function sameKeys(a: DraftField[], b: DraftField[]) {
     return a.length === b.length && a.every((f, i) => f.key === b[i]?.key)
 }
@@ -365,7 +339,7 @@ export function useEditorWithSave(row: EditorRow, host: FormHost, saveDefinition
         const prev = form.getValues()
         const next = op(prev)
         form.setValue('pages', next.pages, { shouldDirty: true })
-        form.setValue('fields', next.fields, { shouldDirty: true })
+        form.setValue('fields', withEmptyProps(next.fields), { shouldDirty: true })
         form.setValue('rules', next.rules ?? [], { shouldDirty: true })
         form.setValue('defaults', next.defaults ?? {}, { shouldDirty: true })
         form.setValue('submit', next.submit ?? { required: [] }, { shouldDirty: true })
@@ -412,7 +386,7 @@ export function useEditorWithSave(row: EditorRow, host: FormHost, saveDefinition
                 await saveDefinition.mutateAsync({ id: row.id, definition })
                 const isUntouched = canonical(form.getValues()) === submitted
                 // With edits since the submit, only the base moves: they stay in the form with their errors, and it is dirty
-                form.reset(draftForInputs(form, definition), {
+                form.reset(toDraft(definition), {
                     keepValues: !isUntouched,
                     keepErrors: !isUntouched,
                 })
@@ -434,7 +408,7 @@ export function useEditorWithSave(row: EditorRow, host: FormHost, saveDefinition
 
     /** Drops the draft for the definition as it is stored now. */
     const reload = () => {
-        form.reset(draftForInputs(form, row.definition))
+        form.reset(toDraft(row.definition))
         setBase(row.definition)
         setNotice(null)
         if (selectedKey && !row.definition.fields.some(f => f.key === selectedKey)) select(null)
