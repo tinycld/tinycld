@@ -6,7 +6,7 @@ import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-addr
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { ActivityIndicator, View } from 'react-native'
 
-// A host that takes a request and never answers holds the start for the time limit of two requests, 30 s in all
+// A host that takes a request and never answers holds the start for a minute: two tries of 30 s
 const SLOW_START_MS = 3_000
 
 /** While the server tells who the user is. */

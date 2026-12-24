@@ -11,6 +11,7 @@ import { type LatestWrites, latestWrites } from '@tinycld/core/client/internal/l
 import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
 import { progressFetch } from '@tinycld/core/client/internal/lib/progress-fetch'
+import { withSecondRefresh } from '@tinycld/core/client/internal/lib/second-refresh'
 import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -109,24 +110,13 @@ interface OpenAuth {
     retire: () => void
 }
 
-/**
- * The interim of G114, which removes it. After a renewal, the server takes the previous refresh token only for 30 s more,
- * and from a phone only one time. A renewal that gets no answer is sent again at the end of this limit. With the 30 s of
- * Ferrobase that is too late, and the user is signed out for good. Half of the time is for the first answer, and half for
- * the way of the second request. It is the limit of each request of `Auth`, also of a sign-in, but not of `auth.fetch`.
- */
-const REQUEST_LIMIT_MS = 15_000
+// The interim of G114. When the gap closes, `progressFetch` alone is sufficient.
+const sessionFetch = withSecondRefresh(progressFetch)
 
 function authOf(url: string, writes: LatestWrites): OpenAuth {
     const { storage, retire } = writes.open()
-    const auth = createAuth({
-        url,
-        storage,
-        plainStorage: sharedPlainStorage,
-        fetch: progressFetch,
-        requestTimeoutMs: REQUEST_LIMIT_MS,
-    })
-    return { auth, retire }
+    const plainStorage = sharedPlainStorage
+    return { auth: createAuth({ url, storage, plainStorage, fetch: sessionFetch }), retire }
 }
 
 // While a sign-in runs, no new `Auth` takes the place of the one that gets the answer
