@@ -87,7 +87,7 @@ A **web form** is a form that people fill on a website, without an account. A we
 2. Open the **Publish** tab.
 3. Turn on **Accept submissions**.
 4. In **Websites that may show this form**, type the address of each website with its scheme, for example `https://example.com`. Other sites only. Separate them with spaces. When the list is empty, any website can show the form.
-5. Write the **Message after sending**. It can use Markdown, for a heading, bold text or a link. It shows no picture from another website.
+5. Write the **Message after sending**. It can use Markdown, for a heading, bold text or a link. Only a link with an `http`, `https` or `mailto` address works there, and it opens in a new tab. A picture from another website shows as its text.
 6. Select **Save**, then **Copy embed code**.
 7. Paste the code into the HTML of the website, where the form must show.
 

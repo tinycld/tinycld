@@ -12,7 +12,11 @@ const BODY = [
     '## Thank you',
     'A **bold** word, [Our site](https://example.com/after) and [Bad](javascript:alert(1)). Press ⌘.',
     '![A pixel](https://example.com/pixel.png)',
+    // A form has no app around it: none of these is a link there
+    '[App](/a/settings), [Page](pricing), [Topic](help://core:forms) and [Mail](mailto:a@example.com).',
 ].join('\n\n')
+
+const NOT_FOLLOWED = ['Bad', 'App', 'Page', 'Topic']
 
 test('the confirmation of a form is Markdown', async ({ page, browser }) => {
     const url = await buildAndPublish(page, 'Markdown')
@@ -38,20 +42,52 @@ test('the confirmation of a form is Markdown', async ({ page, browser }) => {
     await expect(confirmation).not.toContainText('**')
     // The text of a user keeps its signs
     await expect(confirmation).toContainText('Press ⌘.')
-    // The policy of the page refuses the picture of another host. A visitor sees nothing, a screen reader gets its text
-    await expect(confirmation.getByRole('img', { name: 'A pixel' })).toHaveCount(1)
+    // A picture of another server is not loaded: its text is in its place
+    await expect(confirmation.getByText('A pixel', { exact: true })).toBeVisible()
 
+    for (const name of NOT_FOLLOWED) {
+        await expect(confirmation).toContainText(name)
+        await expect(confirmation.getByRole('link', { name })).toHaveCount(0)
+    }
+    await expect(confirmation.getByRole('link', { name: 'Mail' })).toHaveCount(1)
+
+    // By the keyboard, in a new tab that cannot reach the form
     const before = visitor.url()
-    await confirmation.getByText('Bad', { exact: true }).click()
+    const site = confirmation.getByRole('link', { name: 'Our site' })
+    await site.focus()
+    await expect(site).toBeFocused()
     const popup = visitor.waitForEvent('popup')
-    await confirmation.getByText('Our site', { exact: true }).click()
-    await expect((await popup).getByText('Outside')).toBeVisible()
+    await site.press('Enter')
+    const opened = await popup
+    await expect(opened.getByText('Outside')).toBeVisible()
+    // `opener()` of Playwright names the page that opened it also with `noopener`
+    expect(await opened.evaluate(() => window.opener === null)).toBe(true)
     expect(visitor.url()).toBe(before)
     expect(dialogs).toEqual([])
     expect(outside).toEqual(['/after'])
-    await visitor.screenshot({ path: 'test-results/web-forms-confirmation.png' })
-    // The browser writes that refusal to the console, and nothing else is there
-    const refusal = /pixel\.png.*Content Security Policy directive: "img-src/
-    expect(visitorErrors(visitor).filter(error => !refusal.test(error))).toEqual([])
-    expect(visitorErrors(visitor)).not.toEqual([])
+    expect(visitorErrors(visitor)).toEqual([])
+})
+
+test('a signed-in visitor gets no session from a link of the confirmation', async ({ page }) => {
+    const url = await buildAndPublish(page, 'Session')
+    await page.getByTestId('web-form-confirmation-input').fill('Go to the [App](/a/settings).')
+    await savePublication(page)
+
+    const visitor = await page.context().newPage()
+    const session: string[] = []
+    visitor.on('request', request => {
+        if (request.url().includes('/auth/')) session.push(request.url())
+    })
+    visitor.on('websocket', socket => session.push(socket.url()))
+    // The one legitimate goto: the first load of a new tab
+    await visitor.goto(url)
+    await fillAndSend(visitor, 'Member')
+    const before = visitor.url()
+    const confirmation = visitor.getByTestId('web-form-confirmation')
+    await confirmation.getByText('App').click()
+    // Nothing to wait for when all is right: the address gets the time in which a press changes it
+    await expect(
+        visitor.waitForURL(address => address.href !== before, { timeout: 2000 })
+    ).rejects.toThrow()
+    expect(session).toEqual([])
 })
