@@ -12,6 +12,17 @@ export interface Person {
 const SEES_EMAILS: ReadonlySet<string> = new Set(['owner', 'admin', 'member'])
 
 /**
+ * The rows in memory at one time. A read gives whole rows, and `user-bounds.ts` keeps the texts of one below about 1,200
+ * characters. So a page takes less than 2 MiB of the 64 MiB of the runtime.
+ */
+const PAGE = 500
+
+const byName = (a: Person, b: Person) => {
+    if (a.name === b.name) return 0
+    return a.name < b.name ? -1 : 1
+}
+
+/**
  * The persons that a picker offers: each user who is not disabled. A deleted user is always disabled too.
  *
  * An answer of more than 1 MiB is refused (`result_too_large`). A person takes about 75 bytes, and the bytes of the name
@@ -23,16 +34,26 @@ export const persons = rpc.define(
         const seesEmails = SEES_EMAILS.has(ctx.user.role)
         // Full authority: it skips the read rules of `email`, `role` and `disabled`, which let a member read only their
         // own. It is safe: the caller is signed in, the answer has four named fields, and a guest gets no email.
-        const users = await ctx.admin.db.find('users', {
-            where: { disabled: { _eq: false } },
-            orderBy: [{ field: 'name', direction: 'asc' }],
-        })
-        return users.map(({ id, name, email, role }) => ({
-            id,
-            name,
-            email: seesEmails ? (email ?? null) : null,
-            isGuest: role === 'guest',
-        }))
+        const { db } = ctx.admin
+        const persons: Person[] = []
+        for (let last = ''; ; ) {
+            const page = await db.find('users', {
+                where: { id: { _gt: last }, disabled: { _eq: false } },
+                orderBy: [{ field: 'id', direction: 'asc' }],
+                limit: PAGE,
+            })
+            for (const { id, name, email, role } of page) {
+                persons.push({
+                    id,
+                    name,
+                    email: seesEmails ? (email ?? null) : null,
+                    isGuest: role === 'guest',
+                })
+            }
+            const end = page.at(-1)
+            if (end === undefined || page.length < PAGE) return persons.sort(byName)
+            last = end.id
+        }
     },
     { scope: 'read' }
 )
