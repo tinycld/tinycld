@@ -436,7 +436,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -1204,13 +1204,74 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 - Your package gives the kind (point 1) and calls `bindNotifications`. There is nothing else to do on the server.
 - The function takes `{ package, type, title, body?, path?, record?, details? }`. The limits are those of point 2. A field `user` is refused: the row is for the user who calls. `record.id` must be the id of a row, and `record.collection` an address such as `widgets/orders`.
-- The typed call is `notifySelf(connection, notification)` in `packages/core/client/internal/lib/notify/notify-self.ts`. It is internal: a feature waits for `notify()` of core.
+- A feature calls `notify.emit` (point 6), and not the function itself.
 - The answer `{ queued: true }` does not say that a row comes. The job asks for the access as for each other notification: `canRead` for a kind of `record`, and the role for `administrators`. A type that the user switched off gives no row.
 - No push goes out, because the user is in the app. The old app also made only the row.
 - Each user has 60 calls in an hour.
 - When the delivery fails at each try, the user gets the empty row, and the administrators get no notice.
 - An API token needs the scopes `read` and `write`. With `read` only, the call is `insufficient_scope`.
 - The refusals are `bad_arguments`, `unknown_notification` (no such type in this package, or no `bindNotifications`), `bad_notification` (over a limit, no record, a wrong path) and `too_many_requests`.
+
+**6. An event of the client.** `notify.emit` tells the user what happened: in a message at the edge of the page, and when the event has the channel `bell`, also in the list of notifications. Example: `tests/fixtures/packages/notestub`, with the spec `tests/e2e/notifications.spec.ts`.
+
+```ts
+// manifest.ts
+client: { slots: { 'core.notifyEvents': 'client/notify-events' } },
+```
+
+```ts
+// client/notify-events.ts
+import type { PackageNotifyEvents } from '@tinycld/core/client/lib/notify/registry'
+
+declare module '@tinycld/core/client/lib/notify/events' {
+    interface NotificationEvents {
+        'widgets.copied': { count: number }
+        'widgets.import_done': { file: string }
+    }
+}
+
+export default {
+    'widgets.copied': { channels: ['toast'], variant: 'info' },
+    'widgets.import_done': { channels: ['toast', 'bell'], variant: 'success', type: 'widgets_import' },
+} satisfies PackageNotifyEvents
+```
+
+```ts
+import { notify } from '@tinycld/core/client/lib/notify'
+
+notify.emit({ event: 'widgets.import_done', title: 'Import done', path: '/a/widgets', data: { file: name } })
+```
+
+- The name of an event starts with the name of the package and a dot. Core leaves out a file with another name, with an error in the log.
+- `type` is a kind of point 1, and it is necessary with the channel `bell`. The kind says who can get the row, and the user can switch it off. The message shows also then.
+- `data` has only plain values, because the row keeps it as `details`.
+- `emit` never throws and waits for nothing. A refusal of the server is only in the log (`core.notify`), and with no network no row comes. For something that the user must find later, call `notifyUsers` on the server.
+- `mutation.error` is the one event of core: a message with the variant `error`. Most failures need none, because `useMutation` shows them.
+
+**7. The switches of the user.** Settings → Notifications has one switch for each type that a package names. Give each kind with `isMutable: true`:
+
+```ts
+// manifest.ts
+client: { slots: { 'core.notificationTypes': 'client/notification-types' } },
+```
+
+```ts
+// client/notification-types.ts
+import type { NotificationTypes } from '@tinycld/core/client/lib/notify/notification-types'
+
+const types: NotificationTypes = {
+    label: 'Widgets',
+    types: [
+        { type: 'widgets_import', label: 'Imports that end' },
+        { type: 'widgets_failed', label: 'Imports that fail', isForAdministrators: true },
+    ],
+}
+export default types
+```
+
+- Give `isForAdministrators` to a kind with the access `administrators`. Then a member does not see a switch that does nothing.
+- `comment_mention` is in the group of core. No package gives it.
+- Core leaves out a file with a type that does not start with `<package>_`, with an error in the log.
 
 **The push.** It is not certain, and the row is what counts.
 
@@ -1240,7 +1301,7 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 | `not_delivered` | The notification itself is lost. The row has no title, no text and no record | Yes |
 
 - After the fifth try, the log has one line with the ids. When the fifth run itself stops in the middle, the state is `no_answer` and core writes no line. After an error or the limit of 10 s, Ferrobase writes `job_failed`. After a stop of the server it writes nothing.
-- **Who sees it:** the user has the field in the own row, and an administrator of the server sees it in the database. No screen shows it now. A screen that lists notifications must show a fixed text for `not_delivered`, because its title is empty.
+- **Who sees it:** the user has the field in the own row, and an administrator of the server sees it in the database. The list of notifications shows no state, only a fixed text for `not_delivered`, because its title is empty.
 
 **A delivery that is lost.** The delivery has 5 tries too. They fail when `canRead` throws each time, or when the server is too busy. A group of users that fails goes on as two halves, so one user with an error does not stop the others. After the fifth try, the next run does this. When the database refuses it, up to 4 more runs try it, for more than an hour:
 
@@ -1276,6 +1337,11 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 | `notify.IsMuted` | `isMuted(db, userId, type)`, only for a message that does not go through `notifyUsers`, such as a mail |
 | `URL` | `path` |
 | `Metadata` | `record` for the subject, `details` for the rest |
+| `notifications.events` of the manifest | The slot `core.notifyEvents` |
+| `notificationTypes` of the manifest | The slot `core.notificationTypes`. It has no `settings`: put them on a settings screen of the package |
+| `url` of `notify.emit` | `path` |
+| The channel `os` | Nothing yet |
+| `import.*`, `account.*`, `settings.*` and `files.pick_rejected` of core | An event of the package that emits it, when it needs one |
 
 ## Computed field
 
