@@ -7,10 +7,12 @@ import { cleanup } from '@testing-library/react'
 import {
     useGroupMembers,
     useGroups,
+    useGroupsOfMember,
 } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
 import { useMemberCount } from '@tinycld/core/client/internal/lib/groups/use-member-count'
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
+import { useGroupSummary } from '@tinycld/core/client/lib/groups/use-group-summary'
 import {
     insert,
     remove,
@@ -99,6 +101,33 @@ test('the drawer gets the members of its own group only, with their persons', as
     await until(({ members }) => expect(members).toHaveLength(2))
     await remove(manager, 'group_members', added.id)
     await until(({ members }) => expect(members.map(({ id }) => id)).toEqual([mine.id]))
+})
+
+test('another group or another person in the same screen gives the rows of that one', async () => {
+    const [first, second] = [await makeGroup(), await makeGroup()]
+    const person = await clients.signIn('member')
+    await addMember(first, manager)
+    await addMember(second, person)
+    await addMember(second, manager)
+    const { rerender, until } = renderLiveHook(
+        ({ group, user }: { group: string; user: string }) => ({
+            members: useGroupMembers(group).members.map(({ userId }) => userId),
+            groups: useGroupsOfMember(user).map(({ id }) => id),
+            summary: useGroupSummary(group),
+        }),
+        { db, initialProps: { group: first.id, user: person.id } }
+    )
+    await until(({ members, groups, summary }) => {
+        expect(members).toEqual([manager.id])
+        expect(groups).toEqual([second.id])
+        expect(summary).toMatchObject({ name: first.name, memberCount: 1 })
+    })
+    rerender({ group: second.id, user: manager.id })
+    await until(({ members, groups, summary }) => {
+        expect(members.toSorted()).toEqual([manager.id, person.id].toSorted())
+        expect(groups).toEqual(expect.arrayContaining([first.id, second.id]))
+        expect(summary).toMatchObject({ name: second.name, memberCount: 2 })
+    })
 })
 
 /** Takes the place of the server for the counts. `answer` and `fail` are for the last one that started. */
