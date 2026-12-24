@@ -2,7 +2,10 @@
 // timed out. A freeze can end by itself in some seconds, so the harness looks during the test and not after it.
 import { existsSync } from 'node:fs'
 import { appendFile, writeFile } from 'node:fs/promises'
+import { basename } from 'node:path'
 import type { BrowserContext, CDPSession, Page, TestInfo } from '@playwright/test'
+import { ANSWER_MS, answerOf, pause } from './answer'
+import { traceFrames } from './frame-trace'
 import {
     type BrowserProcess,
     browserProcesses,
@@ -17,7 +20,6 @@ const ASK_EACH_MS = 500
 const LIMIT_TURN_MS = 500
 const LIMIT_TURNS = 3
 const LIMIT_MS = LIMIT_TURNS * LIMIT_TURN_MS
-const ANSWER_MS = 2000
 const CLOSE_MS = 200
 const CPU_SAMPLE_MS = 500
 /** A stack can come before this one is run. The code of its frame then shows this text. */
@@ -29,12 +31,7 @@ const CPU_NOT_KNOWN = 'The CPU use is not known.'
 /** The processes that can hold a page. */
 const SAMPLED = ['renderer', 'browser', 'gpu-process']
 
-const pause = (ms: number) => new Promise<undefined>(resolve => setTimeout(resolve, ms))
 const clock = (time: number) => new Date(time).toISOString()
-
-/** The value, or `undefined` when it does not come in time or the page is gone. */
-const answerOf = <T>(value: Promise<T>, ms = ANSWER_MS): Promise<T | undefined> =>
-    Promise.race([value.catch(() => undefined), pause(ms)])
 
 /** Puts the time of a look before its text, and says so when the freeze ended before the look did. */
 type Timed = (look: () => Promise<string>) => Promise<string>
@@ -53,6 +50,8 @@ interface FreezeRecord {
         timed: Timed,
         ended: Promise<unknown>
     ) => Promise<string | undefined>
+    /** Keeps the events of a trace for a person, and gives the line that says where they are. */
+    addTrace: (events: unknown[]) => Promise<string>
     say: (line: string) => void
 }
 
@@ -106,6 +105,14 @@ export function freezeRecords(
                     )
                     threads.push(Promise.all(writing).then(turn.end))
                     return undefined
+                },
+                addTrace: async events => {
+                    const tracePath = pathOf(`${name}.trace.json`)
+                    files.push(tracePath)
+                    return writeFile(tracePath, JSON.stringify({ traceEvents: events })).then(
+                        () => `The trace: ${basename(tracePath)}`,
+                        error => `The trace has no file: ${error}`
+                    )
                 },
                 say: line => say(`${line} See ${path}`),
             }
@@ -165,7 +172,8 @@ export async function attachFreezes(
     { finish }: Pick<FreezeRecords, 'finish'>
 ): Promise<void> {
     for (const path of await finish()) {
-        await testInfo.attach('frozen-page', { path, contentType: 'text/plain' })
+        const contentType = path.endsWith('.json') ? 'application/json' : 'text/plain'
+        await testInfo.attach('frozen-page', { path, contentType })
     }
 }
 
@@ -451,11 +459,12 @@ async function recordFreeze(
 The last answer was at ${clock(lastAnswer)}, and the question with no answer at ${clock(asked)}.
 The timers of the test process were ${lateMs} ms late in this time.`
     )
+    const hasEnded = () => ended !== undefined
     // All at one time: each fact is of the freeze only while it lasts
     await Promise.all([
         header,
-        writeStacks(opened, backOrEnding, () => ended !== undefined, writeLook),
-        writeLook(() => describeBrowser(context)),
+        writeStacks(opened, backOrEnding, hasEnded, writeLook),
+        writeBrowser(context, hasEnded, writeLook, record.addTrace),
         browserProcesses().then(async processes => {
             const sampled = processes.filter(({ type }) => SAMPLED.includes(type))
             const refusal = await record.addThreads(sampled, timed, backOrEnding)
@@ -520,19 +529,32 @@ async function writeStacks(
     }
 }
 
-/**
- * If the browser process answers, and the CPU time of each process: one that uses the CPU is in a loop, and one that uses
- * none waits for another thread or process. The browser can be what hangs, so each call has a bound.
- */
-async function describeBrowser(context: BrowserContext): Promise<string> {
+/** What the browser process says. It can be what hangs, so each call has a bound. */
+async function writeBrowser(
+    context: BrowserContext,
+    hasEnded: () => boolean,
+    writeLook: WriteLook,
+    addTrace: FreezeRecord['addTrace']
+): Promise<void> {
     const opening = context.browser()?.newBrowserCDPSession()
-    if (opening === undefined) return CPU_NOT_KNOWN
-    const text = await describeProcesses(opening)
+    if (opening === undefined) return writeLook(async () => CPU_NOT_KNOWN)
+    await writeLook(() => describeProcesses(opening))
+    // After the CPU time, so that time has no part of the trace. The session had its time to open.
+    const session = await answerOf(opening, 0)
+    if (session !== undefined && !hasEnded()) {
+        await writeLook(async () => {
+            const { events, text } = await traceFrames(session)
+            return events === undefined ? text : `${text}\n${await addTrace(events)}`
+        })
+    }
     // Also a session that came after the limit
     opening.then(session => session.detach()).catch(() => undefined)
-    return text
 }
 
+/**
+ * If the browser process answers, and the CPU time of each process: one that uses the CPU is in a loop, and one that uses
+ * none waits for another thread or process.
+ */
 async function describeProcesses(opening: Promise<CDPSession>): Promise<string> {
     const start = performance.now()
     const session = await answerOf(opening)
