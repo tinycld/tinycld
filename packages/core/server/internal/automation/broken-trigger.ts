@@ -16,10 +16,11 @@ import {
     failedSubject,
 } from '@tinycld/core/server/internal/automation/failed-event'
 import { PACKAGE_TIME } from '@tinycld/core/server/internal/automation/limits'
-import type {
-    DispatchPayload,
-    EngineServer,
-    EventChange,
+import {
+    type DispatchPayload,
+    type EngineServer,
+    type EventChange,
+    eventsOf,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import { groupsAfter, groupsOf } from '@tinycld/core/server/internal/automation/rule-groups'
 import { JOB_TIME, type Rule } from '@tinycld/core/server/internal/automation/runs'
@@ -32,7 +33,7 @@ const DAY = 24 * HOUR
 const NOT_KNOWN = 'The server could not find out if this event is for this rule.'
 
 export interface BrokenTriggerPayload
-    extends Pick<DispatchPayload, 'triggerRef' | 'changes' | 'sourceRule'> {
+    extends Pick<DispatchPayload, 'triggerRef' | 'changes' | 'facts' | 'sourceRule'> {
     firedAt: number
 }
 
@@ -56,7 +57,7 @@ async function tellAdministrators(
 
 /** It is safe to run again. `attempt` is 1 for the first time that it runs. */
 export async function writeBrokenTrigger(
-    { triggerRef, changes: json, sourceRule, firedAt }: BrokenTriggerPayload,
+    payload: BrokenTriggerPayload,
     attempt: number,
     db: Db,
     server: EngineServer
@@ -64,7 +65,8 @@ export async function writeBrokenTrigger(
     const end = Date.now() + JOB_TIME
     const isLast = attempt >= BROKEN_TRIGGER_ATTEMPTS
     const { kv, log } = server
-    const changes = JSON.parse(json) as EventChange[]
+    const { triggerRef, sourceRule, firedAt } = payload
+    const changes = eventsOf(payload)
     const ids = { trigger: triggerRef, records: changes.map(({ id }) => id) }
     const trigger = findTrigger(triggerRef)
     if (trigger === undefined) {
