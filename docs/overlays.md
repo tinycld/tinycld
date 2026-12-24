@@ -180,8 +180,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   the opener, for a dialog whose opener may be gone by then (an action that
   re-renders the screen). It is called one frame after the dialog closes or
   unmounts. On web it follows the same rules as the default restore: it runs
-  only when the focus is then on the body, on nothing, or still inside the
-  closing dialog (a Sheet sliding out), and also when the opener is gone.
+  only when the focus is then on the body, on nothing, on a backdrop, or still
+  inside the closing dialog (a Sheet sliding out), and also when the opener is gone.
   Native has no default restore, and there it always runs. A change of
   `initialFocusRef` while the dialog stays open does not call it. It also runs
   when the owner unmounts with the dialog still open (browser Back), when the

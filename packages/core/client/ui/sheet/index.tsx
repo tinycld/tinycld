@@ -2,6 +2,7 @@ import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useIsInOverlayDrawer } from '@tinycld/core/client/ui/drawer/overlay-context'
 import {
+    BACKDROP_PROPS,
     LayerScope,
     PlacedPortal,
     useLayerFocus,
@@ -325,6 +326,7 @@ function SheetRoot({
                     >
                         <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
                             <Pressable
+                                {...BACKDROP_PROPS}
                                 style={[StyleSheet.absoluteFill, { backgroundColor: overlayBg }]}
                                 // Both guards, exactly as Dialog's backdrop — on the
                                 // mobile breakpoint a Dialog IS a Sheet, so the

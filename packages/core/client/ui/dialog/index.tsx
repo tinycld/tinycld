@@ -5,6 +5,7 @@ import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import {
+    BACKDROP_PROPS,
     LayerScope,
     OverlayPortal,
     useLayerFocus,
@@ -312,6 +313,7 @@ function DialogLayer({
                             that follows the press which closed it. A genuine second
                             press still closes the dialog. */}
                         <Pressable
+                            {...BACKDROP_PROPS}
                             style={[StyleSheet.absoluteFill, { backgroundColor: backdropColor }]}
                             onPress={event => {
                                 if (!isTopLayer()) return
