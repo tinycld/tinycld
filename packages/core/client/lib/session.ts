@@ -248,21 +248,31 @@ type UserListener = (url: string, userId: string | null) => void
 
 const userListeners = new Set<UserListener>()
 
-/** Each `Auth` whose last sign-in stopped at its second factor: it waits there, it expired, or the person went back. */
+/**
+ * Each `Auth` that had no user when its last sign-in stopped at the second factor: it waits there, it expired, or the
+ * person went back.
+ */
 const unfinished = new WeakSet<Auth>()
 
 /**
  * Undefined while nobody knows it: the server did not answer yet, or a sign-in did not complete its second factor. That
  * sign-in can be of the same user, whose drafts on this device a null would remove. It tells nothing about the last user,
  * and the next complete sign-in tells who it is.
+ *
+ * A renewal of the session, also one that goes out again after a lost answer, changes neither the state nor the user.
  */
 function userOf(auth: Auth): string | null | undefined {
-    if (auth.state === 'signedIn') return auth.user?.id ?? null
-    return auth.state === 'unknown' || unfinished.has(auth) ? undefined : null
+    const { state, user } = auth
+    if (state === 'signedIn') return user?.id ?? null
+    if (state === 'unknown' || unfinished.has(auth)) return undefined
+    // A user who was signed in when the sign-in of another one began: that session lives on until it ends, or until the
+    // other sign-in completes
+    return user !== null && state !== 'signingOut' ? undefined : null
 }
 
 function followSteps(auth: Auth): void {
-    if (auth.state === 'pending') unfinished.add(auth)
+    // With a user, "Back to sign in" ends a real session, so it must count as a sign-out
+    if (auth.state === 'pending' && auth.user === null) unfinished.add(auth)
     else if (auth.state === 'signedIn') unfinished.delete(auth)
 }
 
@@ -379,7 +389,8 @@ function signOutOfDropped(servers: SavedServer[], before: SavedServer[]): void {
     for (const { origin } of before) {
         if (kept.has(origin)) continue
         const { auth } = sharedAuth(origin)
-        if (auth.state !== 'signedOut' || unfinished.has(auth)) void signOutForGood(auth)
+        // Null: nobody is signed in there, and the listeners know it
+        if (userOf(auth) !== null) void signOutForGood(auth)
     }
 }
 

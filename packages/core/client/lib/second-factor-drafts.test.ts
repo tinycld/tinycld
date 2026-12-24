@@ -1,5 +1,5 @@
-// What the device keeps while a sign-in waits for its second factor. The drafts of the editor and a store with saved
-// fields follow the user in two ways, so each test looks at both.
+// What the device keeps while a sign-in waits for its second factor, and when a session is renewed. The drafts of the
+// editor and a store with saved fields follow the user in two ways, so the tests look at both.
 import { type Auth, createAuth, memoryStorage } from '@ferrobase/client/auth'
 import {
     startCoreServer,
@@ -56,6 +56,12 @@ vi.mock('@tinycld/core/client/internal/lib/token-storage', () => ({
         set: async (key: string, value: string | null) => void keyStore.tokens.set(key, value),
     },
 }))
+
+// The phone also has its own way to renew a session
+vi.mock(
+    '@tinycld/core/client/internal/lib/session-fetch',
+    () => import('@tinycld/core/client/internal/lib/session-fetch.native')
+)
 
 beforeEach(() => {
     localStorage.clear()
@@ -149,8 +155,8 @@ async function startApp() {
 const keysWithText = () =>
     Object.keys(localStorage).filter(key => localStorage.getItem(key)?.includes(TEXT))
 
-/** The owner leaves texts, the app closes with no sign-out, and the key store gives no token at the next start. */
-async function startWithLockedKeyStore() {
+/** The owner leaves texts, and the app closes with no sign-out. */
+async function closeWithTexts() {
     const before = await startApp()
     await before.startSignIn(OWNER)
     await before.finishSignIn(OWNER)
@@ -162,7 +168,11 @@ async function startWithLockedKeyStore() {
     localStorage.clear()
     for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value)
     expect(keysWithText()).toHaveLength(2)
+}
 
+/** The key store gives no token at the start after `closeWithTexts`. */
+async function startWithLockedKeyStore() {
+    await closeWithTexts()
     keyStore.isLocked = true
     const app = await startApp()
     // The sign-in form shows now
@@ -268,4 +278,92 @@ test('a server that a full list drops leaves nothing after a second factor that 
     await app.letStepExpire()
     app.fillServerList()
     await untilPasses(() => expect(keysWithText()).toEqual([]))
+})
+
+/** As with an invite of another user: the owner is signed in, has a draft, and does not sign out before it. */
+async function startOtherUserBesideOwner() {
+    const app = await startApp()
+    await app.startSignIn(OWNER)
+    await app.finishSignIn(OWNER)
+    app.leaveTexts()
+    await app.startSignIn(MEMBER)
+    // The session of the owner lives on until the other user is signed in. A store goes back with the data of the user
+    expect(keysWithText()).toHaveLength(1)
+    return app
+}
+
+test('"Back to sign in" ends the session of the user before, and leaves nothing of that user', async () => {
+    const app = await startOtherUserBesideOwner()
+    await app.signOut()
+    expect(app.session().auth.state).toBe('signedOut')
+    expect(keysWithText()).toEqual([])
+})
+
+test('the second factor of another user expires: the user before keeps the draft until the server goes', async () => {
+    const app = await startOtherUserBesideOwner()
+    await app.letStepExpire()
+    expect(keysWithText()).toHaveLength(1)
+    app.fillServerList()
+    await untilPasses(() => expect(keysWithText()).toEqual([]))
+    await untilPasses(() => expect([...keyStore.tokens.values()].filter(Boolean)).toEqual([]))
+})
+
+test('another user who signs in beside the user before gets nothing of that user', async () => {
+    const app = await startOtherUserBesideOwner()
+    await app.finishSignIn(MEMBER)
+    expect(keysWithText()).toEqual([])
+})
+
+/** The server takes the next renewal, and its answer does not come. The value counts all renewals. */
+function loseNextRenewal() {
+    const send = globalThis.fetch
+    const renewals = { sent: 0 }
+    const network = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const response = await send(input, init)
+        if (!String(input).endsWith('/api/auth/refresh')) return response
+        renewals.sent += 1
+        if (renewals.sent > 1) return response
+        expect(response.ok).toBe(true)
+        throw new TypeError('the answer is lost')
+    })
+    onTestFinished(() => network.mockRestore())
+    return renewals
+}
+
+test('a start whose renewal is sent again keeps the texts', async () => {
+    await closeWithTexts()
+    const renewals = loseNextRenewal()
+    const app = await startApp()
+    await untilPasses(() => expect(app.session().auth.state).toBe('signedIn'))
+    expect(renewals.sent).toBeGreaterThan(1)
+    expect(keysWithText()).toHaveLength(2)
+    expect(app.useLastPage.getState().text).toBe(TEXT)
+})
+
+test('a renewal that is sent again in an open app keeps the texts', async () => {
+    const app = await startApp()
+    await app.startSignIn(OWNER)
+    await app.finishSignIn(OWNER)
+    app.leaveTexts()
+    const renewals = loseNextRenewal()
+    // The access token is too old for the client, and the server takes the renewal
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 24 * 60 * 60 * 1_000 })
+    onTestFinished(() => void vi.useRealTimers())
+    expect(await app.session().auth.accessToken()).not.toBeNull()
+    expect(renewals.sent).toBeGreaterThan(1)
+    expect(app.session().auth.state).toBe('signedIn')
+    expect(keysWithText()).toHaveLength(2)
+})
+
+test('a renewal that says the session is over leaves nothing', async () => {
+    await closeWithTexts()
+    const helper = helpers.get(OWNER)
+    if (helper === undefined) throw new Error('the owner has no second factor')
+    const sessions = await helper.auth.listSessions()
+    for (const { id } of sessions) {
+        if (id !== helper.auth.session?.id) await helper.auth.endSession(id)
+    }
+    const app = await startApp()
+    await untilPasses(() => expect(app.session().auth.state).toBe('signedOut'))
+    expect(keysWithText()).toEqual([])
 })
