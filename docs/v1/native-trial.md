@@ -425,7 +425,7 @@ After the keyboard closed, the pages had their height from before, with no empty
 
 Not run: landscape, a tablet, another keyboard than Gboard, and a keyboard that changes its height while it is open. By its source, React Native 0.88 sends `keyboardDidShow` again for a new height.
 
-**On Android, the keyboard stays open after a sheet or a dialog with a field closes (open, lane 1a).** Steps: **Settings**, **Groups**, **New group**, then **Cancel**. After 4 s the keyboard still shows, with no field on the screen. `dumpsys input_method` names the input of the closed sheet as `mServedView`. The same occurs after "Save", and after a press on a topic in the search of the help: the keyboard then covers the end of the help drawer. The back button closes it. `Keyboard.dismiss()` before the close of the search did not repair it. The cause is not known.
+**On Android, the keyboard stays open after a sheet or a dialog with a field closes (a correction is there, not run on Android after it: see "Keyboard and overlays").** Steps: **Settings**, **Groups**, **New group**, then **Cancel**. After 4 s the keyboard still shows, with no field on the screen. `dumpsys input_method` names the input of the closed sheet as `mServedView`. The same occurs after "Save", and after a press on a topic in the search of the help: the keyboard then covers the end of the help drawer. The back button closes it. `Keyboard.dismiss()` before the close of the search did not repair it.
 
 Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
@@ -1261,7 +1261,7 @@ Faults that this run found:
 
 1. **After a turn with the keyboard open, the focused field is cut or out of view** until the user types or scrolls. iOS scrolls to a field when it gets the focus, and nothing in the body of a sheet does it after a change of the size. Open: see "Open items" in `CONVERSION.md`.
 2. **The preview of a web form, turned from landscape to portrait, is below the status bar.** Its title is behind the clock, and a press on its close button does nothing. "Done" closes it. The dialog stays a dialog after the turn, and a `full` dialog filled the window with no safe area. Corrected in the code: the dialog now keeps its content in the safe area. The test found a second fault: with a selected field, the turn opened the sheet of that field above the preview, and its backdrop took the press on the close button. The sheet now waits until the preview closes. `web-form-builder-fields.spec.ts` tests both in Chromium. **The press on a device is owed,** with and without a selected field.
-3. **In landscape, the rail stays in the accessibility tree beside an open sheet.** `PackageRail` does not call `useBehindLayer`, as `MobileTabBar` does. Open: lane 1a corrects it.
+3. **In landscape, the rail stays in the accessibility tree beside an open sheet.** `PackageRail` did not call `useBehindLayer`, as `MobileTabBar` does. Repaired with `FrameBar` around the rail (`WorkspaceLayout.tsx`), not run on a device after that.
 4. **A save that gets no answer in time showed a text for developers** ("the write may or may not be stored"). Each new save of a new rule also made a new id, so a second save after a lost answer made a second rule. Corrected: the draft has one id, and `rules.spec.ts` tests it. **A run on a device is owed.**
 
 - Not run: VoiceOver, a tablet, a real push, a real phone, a release bundle.
