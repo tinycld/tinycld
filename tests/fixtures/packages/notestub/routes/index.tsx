@@ -45,9 +45,10 @@ function ReplyBox() {
 function useMyNotes() {
     const { user } = useAuth()
     const notes = usePackage('notestub').collection(schema.notes)
-    const { data } = useLiveQuery(q =>
-        q.from({ note: notes }).where(({ note }) => eq(note.owner, user.id))
-    )
+    const { data } = useLiveQuery({
+        queryKey: ['my-notes', user.id],
+        query: q => q.from({ note: notes }).where(({ note }) => eq(note.owner, user.id)),
+    })
     const record = useNewRecordId()
     const [draft, setDraft] = useState('')
     const add = useMutation({

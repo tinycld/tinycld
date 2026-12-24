@@ -107,10 +107,11 @@ export function useLastRuns() {
     if (db === null) throw new Error('The last runs need a DataProvider above them')
     // Only at the mount: in each render, one that always fails would start again without end
     const [{ ended, running, failed }] = useState(() => sharedAggregates(db))
+    // The keys can be fixed, because the three collections stay the same until the unmount
     const all = [
-        useLiveQuery(q => q.from({ run: ended })),
-        useLiveQuery(q => q.from({ run: running })),
-        useLiveQuery(q => q.from({ run: failed })),
+        useLiveQuery({ queryKey: ['last-runs', 'ended'], query: q => q.from({ run: ended }) }),
+        useLiveQuery({ queryKey: ['last-runs', 'running'], query: q => q.from({ run: running }) }),
+        useLiveQuery({ queryKey: ['last-runs', 'failed'], query: q => q.from({ run: failed }) }),
     ] as const
     const [{ data: endedRows }, { data: runningRows }, { data: failedRows }] = all
     const lastRuns = useMemo(

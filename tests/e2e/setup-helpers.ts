@@ -7,9 +7,7 @@ import {
     SETUP_CONTINUE_TEST_ID,
     SETUP_DONE_OPEN_TEST_ID,
     SETUP_DONE_TEST_ID,
-    SETUP_INVITE_EMAIL_TEST_ID,
     SETUP_INVITE_SEND_TEST_ID,
-    SETUP_INVITE_USERNAME_TEST_ID,
     SETUP_SKIP_TEST_ID,
     SETUP_WORKSPACE_NAME_TEST_ID,
     setupStepTestId,
@@ -79,13 +77,17 @@ export async function attachSetupLogo(page: Page, file: PictureFile): Promise<vo
     await expect(page.getByTestId('avatar-cropper-save')).toHaveCount(0)
 }
 
-/** Sends one invite from the step `core:team`. */
+/**
+ * Sends one invite from the step `core:team`, and waits until the form is empty for the next one. `shownInvitePath` then
+ * gives the path of the link.
+ */
 export async function inviteFromSetup(
     page: Page,
-    { username, email }: { username: string; email?: string }
+    { email, name = '' }: { email: string; name?: string }
 ): Promise<void> {
     const team = setupStep(page, CORE_STEP_IDS.team)
-    await team.getByTestId(SETUP_INVITE_USERNAME_TEST_ID).fill(username)
-    if (email) await team.getByTestId(SETUP_INVITE_EMAIL_TEST_ID).fill(email)
+    await team.getByTestId('invite-name').fill(name)
+    await team.getByTestId('invite-email').fill(email)
     await team.getByTestId(SETUP_INVITE_SEND_TEST_ID).click()
+    await expect(team.getByTestId('invite-email')).toHaveValue('')
 }

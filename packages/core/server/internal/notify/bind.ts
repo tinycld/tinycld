@@ -13,7 +13,7 @@ import { type MentionInput, sendMentions } from '@tinycld/core/server/internal/n
 import { addOwnSender } from '@tinycld/core/server/internal/notify/own-senders'
 import { activeUsers } from '@tinycld/core/server/internal/notify/people'
 import {
-    PUSH_TRIES,
+    PUSH_RUNS,
     type PushPayload,
     pushJob,
     sendPushes,
@@ -154,7 +154,7 @@ export function bindNotifications(server: NotifyServer, pkg: string): Notificati
     jobs.define<PushPayload>(
         pushJob(pkg),
         ({ payload, job, db }) => sendPushes(payload, job.attempt, db, pkg, server),
-        { attempts: PUSH_TRIES }
+        { attempts: PUSH_RUNS }
     )
     jobs.define<WithdrawPayload>(withdrawJob(pkg), ({ payload, db }) => withdraw(payload, db))
     jobs.define<DeletedComments>(withdrawMentionsJob(pkg), ({ payload, db }) =>

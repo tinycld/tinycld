@@ -7,6 +7,7 @@ import {
     type LiveDraft,
     type Merged,
     nextLimit,
+    noteEarlierFailed,
     noteFailed,
     noteSaved,
     noteSent,
@@ -39,11 +40,13 @@ const filled = (values: FormValues, fields: readonly string[]): FormValues =>
  * The base does not have the value of a save on its way, and a null over that value is of the user. An expired save says
  * nothing more: another person can have taken its value away.
  */
-function valuesIn(form: Form, { base, saves }: LiveDraft) {
+function readFrom(held: FormValues, { base, saves }: LiveDraft) {
     const open = saves.filter(({ state }) => state !== 'expired')
     const changed = open.flatMap(save => save.changes.map(({ field }) => [field, true]))
-    return withoutFilled(form.getValues(), { ...base, ...Object.fromEntries(changed) })
+    return withoutFilled(held, { ...base, ...Object.fromEntries(changed) })
 }
+
+const valuesIn = (form: Form, state: LiveDraft) => readFrom(form.getValues(), state)
 
 interface CellError {
     type?: string
@@ -117,6 +120,7 @@ type Rules = Pick<Input, 'complete' | 'computedOf'>
 
 /** The values of one record that the user edits, and what is known of them. It can outlive its form, for its saves. */
 export interface RecordDraft {
+    recordKey: string
     state: LiveDraft
     /** The form that has the values. None before the first commit, and after the form left the record. */
     place?: { form: Form; rules: () => Rules; onChange: () => void }
@@ -126,7 +130,8 @@ export interface RecordDraft {
     turn: Promise<unknown> | null
 }
 
-export const newRecordDraft = (values: FormValues): RecordDraft => ({
+export const newRecordDraft = (recordKey: string, values: FormValues): RecordDraft => ({
+    recordKey,
     state: startDraft(values),
     turn: null,
 })
@@ -140,7 +145,7 @@ interface Visit {
 
 const startVisit = (recordKey: string, values: FormValues): Visit => ({
     recordKey,
-    draft: newRecordDraft(values),
+    draft: newRecordDraft(recordKey, values),
 })
 
 /** The draft of each save, by the `written` of the save. */
@@ -283,6 +288,8 @@ export function useLiveDraft(input: Input) {
             const { left, place, state } = visit.draft
             return left?.values ?? valuesIn(place?.form ?? form, state)
         },
+        /** `typed` for `held`, which is what the form gives to its resolver. */
+        read: (held: FormValues) => readFrom(held, visit.draft.state),
         /** True when this form does not show the draft: it left the record. */
         hasLeft: () => visit.draft.place?.form !== form,
         /** What the next save starts from. */
@@ -318,8 +325,15 @@ export function useLiveDraft(input: Input) {
         noteFailed: (written?: FormValues) => {
             const sender = written ? senders.get(written) : visit.draft
             if (!sender) return
+            const save = sender.state.saves.find(s => s.written === written && s.state !== 'saved')
             change(sender, (state, draft, computedOf, now) =>
                 noteFailed(state, draft, written, computedOf, now)
+            )
+            const current = shown.current
+            if (!save || !current || current.draft === sender) return
+            if (current.recordKey !== sender.recordKey) return
+            change(current.draft, (state, draft, computedOf, now) =>
+                noteEarlierFailed(state, draft, save, computedOf, now)
             )
         },
         /** True for a save of a record that the form left: its error has no field on the screen. */

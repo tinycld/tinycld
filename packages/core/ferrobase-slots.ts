@@ -6,13 +6,14 @@ import type { PackageNotifyEvents as T2 } from './client/lib/notify/registry.ts'
 import type { PreviewContribution as T3 } from './client/file-viewer/types.ts'
 import type { SearchContribution as T4 } from './shared/lib/search/types.ts'
 import type { SetupStep as T5 } from './client/lib/setup/types.ts'
-import type { SidebarContribution as T6 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { SetupTeamPart as T6 } from './client/lib/setup/types.ts'
 import type { SidebarContribution as T7 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T8 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T9 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T10 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T11 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
-import type { PackageTerms as T12 } from './shared/lib/terms.ts'
+import type { SidebarContribution as T12 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { PackageTerms as T13 } from './shared/lib/terms.ts'
 declare module 'ferrobase:packages' {
     interface SlotTypes {
         'core.issueAddress': T0
@@ -21,12 +22,13 @@ declare module 'ferrobase:packages' {
         'core.previews': T3
         'core.search': T4
         'core.setupSteps': T5
-        'core.sidebarAfterCalendars': T6
-        'core.sidebarAfterLabels': T7
-        'core.sidebarAfterNavigation': T8
-        'core.sidebarAfterNew': T9
-        'core.sidebarAfterReports': T10
-        'core.sidebarAfterTree': T11
-        'core.terms': T12
+        'core.setupTeam': T6
+        'core.sidebarAfterCalendars': T7
+        'core.sidebarAfterLabels': T8
+        'core.sidebarAfterNavigation': T9
+        'core.sidebarAfterNew': T10
+        'core.sidebarAfterReports': T11
+        'core.sidebarAfterTree': T12
+        'core.terms': T13
     }
 }

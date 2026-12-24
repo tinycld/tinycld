@@ -31,6 +31,12 @@ export interface SetupStepModule {
     useIsStepVisible?: () => boolean | undefined
 }
 
+/**
+ * What a package gives to the slot `core.setupTeam`: a part of the Team step, above the form that invites a person. For
+ * example, a way to bring in the people of another service.
+ */
+export type SetupTeamPart = ComponentType
+
 /** What the frame of the steps shows about them. */
 export interface WizardSummary {
     steps: { id: string; label: string; phase: 'done' | 'skipped' | 'todo' }[]

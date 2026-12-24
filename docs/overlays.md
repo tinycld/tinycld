@@ -31,8 +31,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
 
 - **The layer host.** A view at the app root for a Dialog; a Sheet has its own
   above the tab bar of a phone. On native, a Popover and a Menu use an RN
-  `Modal` in place of a host (full-screen, status bar translucent, so
-  `measureInWindow` and the layer share a coordinate space). Layers stack in
+  `Modal` (full-screen, status bar translucent, so `measureInWindow` and the
+  layer share a coordinate space). On iOS it is in no host. On Android it is in the
+  root host, only so that it goes after its blur. Layers stack in
   mount order, so a menu inside a dialog inside a dialog needs no z-index.
   A sheet that opens while a layer above the tab bar is open (a centered Dialog,
   a Drawer, on web also a Popover) goes to the root host, so the last surface to
@@ -56,10 +57,11 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   phone turns below an open sheet is out of reach too, also on web. A panel that
   a package draws over its page by hand does not hide the page: use a surface of
   the kit.
-- **Contexts on native.** A Dialog, a Sheet and a phone Popover render in a host
-  at the app root, so the declaring screen's React contexts do not reach them
-  there. A package whose layer content reads its own context registers it once
-  with `carryIntoOverlays(MyContext)` from `@tinycld/core/client/ui/overlay/carried-contexts`;
+- **Contexts on native.** A Dialog, a Sheet and a phone Popover, and on Android
+  each Popover and Menu, render in a host at the app root, so the declaring
+  screen's React contexts do not reach them there. A package whose layer content
+  reads its own context registers it once with `carryIntoOverlays(MyContext)`
+  from `@tinycld/core/client/ui/overlay/carried-contexts`;
   the portal reads the value where the layer is declared and provides it again
   inside. A provider that sets more contexts from the same value gives its own
   component as the second argument. Web portals keep every context and need nothing. An overlay `Drawer`
@@ -164,9 +166,84 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   A surface that starts to close takes the focus from a text input in it, so that
   the keyboard closes. An input of the page below, or of a surface above, keeps
   the focus. A drawer does this when it accepts a swipe, before it slides away. An
-  inline Drawer does none of this. The iOS simulator (iOS 26.5) shows that the
-  keyboard closes with the surface. The run on Android, and the run of the open on
-  the two, are not done: `docs/v1/native-trial.md`.
+  inline Drawer does none of this. The iOS simulator (iOS 26.5) and the Android
+  emulator (API 37) show that the keyboard closes with the surface. The state of
+  each case is in `docs/v1/native-trial.md`.
+- **A hardware keyboard on Android.** After a blur, Android still gives the keys to
+  the last input. And when the view with the focus goes away, or no view has it at
+  the first key, Android gives the focus to the first view that takes it, which can
+  be a button: Space or Enter would press it. So each surface but a Popover, which
+  is a window of its own, has a hidden input that holds the focus when no field of
+  the surface takes it. And the app starts with a hidden view that takes the focus
+  and does nothing (`overlay/focus-holder.tsx`). The results on a device are in
+  `docs/v1/native-trial.md`. Before API 30 there is no hidden input, because a
+  `ScrollView` there would use the first press only to take the focus from it. The
+  hidden input is a choice: a `View` with `hasTVPreferredFocus` could hold the focus
+  too. The focus does not go back to the button that opened the surface. Known
+  limits, both accepted:
+  - While a surface is open and no field is in use, a key can open the soft keyboard
+    with no field. In `v1`, before the kit, the key went to the page below, and text
+    was saved in a hidden field.
+  - After a surface closed with a touch, a key can open the soft keyboard with no
+    field. The hidden input helps only while a surface is open, so `v1` before the
+    kit did the same.
+
+  With a USB keyboard that `uinput` simulated, only the small button of Gboard
+  showed. No real USB keyboard ran.
+- **A field that opens from a menu on Android.** A Menu and a Popover are a window
+  of their own. A field with `autoFocus` in a Dialog that opens from one asks for
+  the keyboard while that window still has the focus, and Android ignores it. So
+  the kit asks again when the window of the app has the focus
+  (`overlay/keyboard-after-window.ts`). The event of the window can come before the
+  one of the field, so the kit then waits for the next field that takes the focus.
+  A touch or a new loss of the window ends the wait. A package adds nothing for
+  this. A hidden input that opens the keyboard for another view is no field of the
+  user: its owner calls `markAsNoUserField` (`overlay/user-field.ts`). A menu takes
+  the focus from the field of the page when it opens. So a row that gives it back
+  (**Custom…** of a schedule, `TriggerCard.tsx`) opens the keyboard too. The
+  results on a device are in `docs/v1/native-trial.md`. Known limits:
+  - When the field with the focus goes away, Android can choose another field by
+    itself. The kit cannot see the difference, so that field asks too.
+  - A web editor does not ask: React Native knows only the focus of a `TextInput`.
+    Its hidden input for the keyboard does not call `markAsNoUserField` yet, so the
+    kit can take the focus from the editor when a menu closes.
+  - A touch in the moment before the event of the field comes ends the wait. The
+    keyboard then stays closed until a touch on the field.
+- **The wrong order of the focus events on Android.** When a Dialog opens, its
+  hidden input takes the focus first and its field with `autoFocus` second. In some
+  openings JavaScript gets the events of the field before the ones of the hidden
+  input. `TextInput.State` then says that no input has the focus, and the keyboard
+  does not open after a menu. The logs of a device show this. After each such
+  opening, a field of the page had the focus at the next start: probably the kit did
+  not blur the field of the Dialog when it closed. The events of a new view wait
+  until it is mounted, for each view on its own (read in the source of React Native).
+  Why the field sometimes comes first is not known. So at the blur of a hidden
+  input, the kit gives the state back to the field whose own blur did not come
+  (`overlay/keyboard-after-window.ts`). Known limits:
+  - When two fields of the user with `autoFocus` open at the same time, the state can
+    stay wrong.
+  - The kit also asks for the keyboard when it gives the state back. So a Dialog that
+    closes at once after it opens can show the keyboard for a moment.
+- **A removed layer on Android.** React Native sends a blur at the end of the JS
+  task, and the removal of a view in the same task can come before it, also from a
+  microtask or an effect. So the content of each layer that goes away stays until a
+  later task (`afterBlur`). A Sheet that closes (also a Dialog on a phone) shows the
+  children of its last open render until then, so an owner can give `null` when its
+  record is gone. A component in the content that takes its field away by its own
+  state or store has no such help. A form that opens another surface at its save
+  must close (`isOpen`) and not get a new `key`. At a change of the user or the
+  server, the content goes at once (`overlay/kept-content.ts`). Known limits: the
+  main thread can stop for a full JS task between the two queues of React Native
+  (`dispatchMountItems`), and the removal then goes first. A field with `autoFocus`
+  that closes before its focus event comes gets no blur. The sidebar of a phone goes
+  at once when its package goes away, or when a turn makes the screen wide, while it
+  is open.
+- **A small room.** On a phone on its side, the keyboard can leave about 120 of the
+  height. The title row and the footer of a Dialog and a Sheet then get small, and
+  below 160 the title row goes away. The backdrop is then the "Close" of a screen
+  reader. A header of your own does not change by itself.
+- **One "Close".** The backdrop of a Sheet with no title is a button "Close" for a
+  screen reader. When the content has a close button of its own, pass `hasOwnClose`.
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
   which is why dialogs could not grow with their content. An animated style of
@@ -174,7 +251,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   On web, Reanimated plays an `exiting` animation on a copy of the element, and
   only the end event of the browser takes the copy away. So each element of the
   kit with an `exiting` (the Drawer, and the backdrops of the Drawer and the
-  Dialog) has the ref of `useExitLimit` (`overlay/exit-limit.ts`). When the event
+  Dialog) has the ref of `useExitLimit` (`overlay/exit-limit.ts`). It makes the
+  copy `inert`, so a press during the exit goes to what is below. When the event
   does not come, it takes the copy away about 100 ms after the exit. On a slow
   machine it waits for an exit that still moves, up to five times its length.
   A Sheet has a timer of its own, and a Popover and a Menu have no exit.
@@ -203,7 +281,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   Header and footer never move. Anything that must not scroll — a segmented
   control, a search field — goes between them as an ordinary child.
 - On native, a centered dialog stays between the status bar and the soft
-  keyboard: it rises, and its body scrolls. A `full` dialog does not do this.
+  keyboard: it rises, and its body scrolls. A `full` dialog does not rise: it ends
+  above the keyboard.
 - `Dialog.Footer` is the button row. `Dialog.CancelButton` and
   `Dialog.ActionButton` (`isDestructive`, `isDisabled`, `testID`) are the
   buttons; other content is allowed (a left-aligned "Add people"). While a
@@ -378,6 +457,8 @@ A `Drawer` draws below each centered Dialog, and below a Sheet that is in the ro
 host (one that opened above such a dialog or above a drawer). These also make it
 inert. The help drawer can open from a dialog, so `HelpDrawer` has a portal of its
 own in the root host. Another drawer that opens from one of them needs the same.
+On Android each `Drawer` is in the root host, for the rule "A removed layer on
+Android": there, the last layer to open is on top.
 
 Migrating `Drawer` onto the overlay engine is still open; until then it keeps
 its own Escape handling and its own hard unmount on close.

@@ -4,8 +4,14 @@ import { RadioInput, TextInput } from '@tinycld/core/client/ui/form'
 import { useRef } from 'react'
 import type { TextInputInstance } from 'react-native'
 
+interface InviteFormProps {
+    form: ReturnType<typeof useInviteMember>
+    /** Off for a form on a page whose heading takes the focus. */
+    hasAutoFocus?: boolean
+}
+
 /** The fields of `useInviteMember`. The caller has the button that sends them. */
-export function InviteForm({ form }: { form: ReturnType<typeof useInviteMember> }) {
+export function InviteForm({ form, hasAutoFocus = true }: InviteFormProps) {
     const { control, error, roles, send } = form
     const emailInput = useRef<TextInputInstance>(null)
     return (
@@ -16,7 +22,7 @@ export function InviteForm({ form }: { form: ReturnType<typeof useInviteMember> 
                 name="name"
                 testID="invite-name"
                 label="Name (optional)"
-                autoFocus
+                autoFocus={hasAutoFocus}
                 autoCapitalize="words"
                 autoCorrect={false}
                 // The name of another person, and not of the user of this device

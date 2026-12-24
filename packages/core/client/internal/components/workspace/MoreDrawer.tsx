@@ -42,6 +42,7 @@ export function MoreDrawer() {
             isOpen={isOpen}
             onClose={close}
             label="More"
+            hasOwnClose
             surface="rail-background"
             testID="more-drawer"
         >

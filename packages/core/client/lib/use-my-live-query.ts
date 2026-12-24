@@ -8,8 +8,9 @@ import { type LiveQueryKey, useLiveQuery } from '@tanstack/react-db'
  *
  * It works only below `DataProvider`.
  *
- *     const { data: notes } = useMyLiveQuery((q, { userId }) =>
- *         q.from({ note: notesCollection }).where(({ note }) => eq(note.owner, userId))
+ *     const { data: notes } = useMyLiveQuery(
+ *         (q, { userId }) => q.from({ note: notesCollection }).where(({ note }) => eq(note.owner, userId)),
+ *         { queryKey: ['my-notes'] }
  *     )
  */
 export function useMyLiveQuery<TContext extends Context>(
