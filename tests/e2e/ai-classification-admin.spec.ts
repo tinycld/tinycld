@@ -62,25 +62,24 @@ test('a budget of 0 says that no classification runs', async ({ page, startSecon
     await expect(page.getByTestId('classifier-budget-used')).toBeVisible()
 })
 
-test('a comma is the decimal point, and a budget with thousands is refused', async ({
+// The browser of the specs is in the US region. The unit test of the schema has a region with a decimal comma.
+test('a comma is the sign for thousands of the region, and never the decimal point', async ({
     page,
     startSecondServer,
 }) => {
     const server = await startSecondServer()
     await openAsAdmin(page, server)
-    await budget(page).fill('1,234')
-    await fullThreshold(page).fill('0,8')
-    await save(page).click()
-    const refusal = 'Use at most two decimals, and no separator for thousands'
-    await expect(page.getByText(refusal, { exact: true })).toBeVisible()
     await budget(page).fill('12,5')
     await save(page).click()
+    await expect(page.getByText('Enter a number', { exact: true })).toBeVisible()
+    await budget(page).fill('12.505')
+    await expect(page.getByText('Use at most two decimals', { exact: true })).toBeVisible()
+    await budget(page).fill('1,234')
+    await save(page).click()
     await expect(save(page)).toBeDisabled()
-    await expect(page.getByTestId('classifier-month-spend')).toContainText('of $12.50')
-    await expect(budget(page)).toHaveValue('12.5')
-    await expect(fullThreshold(page)).toHaveValue('0.8')
+    await expect(page.getByTestId('classifier-month-spend')).toContainText(/of \$1,?234\.00/)
     // The same number is no change
-    await fullThreshold(page).fill('0,8')
+    await budget(page).fill('1,234')
     await expect(save(page)).toBeDisabled()
 })
 

@@ -1,7 +1,9 @@
 // Settings → Rules: the list, the builder and the history of the runs. No test makes a request to an outside address:
 // the rule with a webhook is off. The rules with a long history come from the seed, because no client can write a run.
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './harness/test'
+import { newMemberOf } from './harness/accounts'
+import { expect, type TestServer, test } from './harness/test'
+import { holdWrites } from './held-writes'
 import { layoutSizeOf, login, loginAs, openSettingsItem, PHONE } from './helpers'
 
 test.use({ seedEnv: 'test-rules' })
@@ -72,6 +74,24 @@ async function chooseInMenu(page: Page, name: string, item: string) {
     await page.getByRole('menuitem', { name: item, exact: true }).click()
 }
 
+async function deleteRule(page: Page, name: string) {
+    await chooseInMenu(page, name, 'Delete')
+    const confirm = page.getByRole('dialog', { name: `Delete "${name}"?` })
+    await button(confirm, 'Delete').click()
+    await expect(row(page, name)).toHaveCount(0)
+}
+
+/** A second admin at the same time, in a browser of their own. */
+async function signInAsSecondAdmin(page: Page, server: TestServer) {
+    const browser = page.context().browser()
+    if (browser === null) throw new Error('the page has no browser that can open a second context')
+    const { email, password } = await newMemberOf(server, 'admin')
+    const context = await browser.newContext()
+    const adminPage = await context.newPage()
+    await loginAs(adminPage, email, password, { startAt: server.url })
+    return { page: adminPage, close: () => context.close() }
+}
+
 test.describe('Rules', () => {
     // The bell that shows the notification is not built, so the history says that the action was done
     test('create a manual rule, run it now, and see the action in its history', async ({
@@ -115,10 +135,7 @@ test.describe('Rules', () => {
         const off = page.getByRole('switch', { name: `Enable ${name}` })
         await expect(off).toHaveAttribute('aria-checked', 'false')
 
-        await chooseInMenu(page, name, 'Delete')
-        const confirm = page.getByRole('dialog', { name: `Delete "${name}"?` })
-        await button(confirm, 'Delete').click()
-        await expect(row(page, name)).toHaveCount(0)
+        await deleteRule(page, name)
         // The row is gone with its button, and the focus must not go to the start of the page
         await expect(page.getByTestId('rule-new')).toBeFocused()
     })
@@ -163,6 +180,7 @@ test.describe('Rules', () => {
 
     test('the history shows each kind of run, and loads more', async ({ page }) => {
         await openRulesAsOwner(page)
+        await page.getByTestId('rules-tab-org').click()
         const seeded = row(page, 'Seeded history')
         await expect(seeded).toContainText('Running, started')
         await expect(seeded).toContainText('Failed 3 times in a row')
@@ -205,8 +223,146 @@ test.describe('Rules', () => {
         // The list below is the one of the rule
         await expect(row(page, 'Seeded organization rule')).toBeVisible()
 
+        // A load again, because no link in the app has the address of a rule that is gone
         await page.goto('/a/settings/rules?rule=no-such-rule')
         await expect(history(page)).toContainText('This rule does not exist any more.')
+    })
+
+    // An admin who becomes a member still has the old notification
+    test('a member reads why the history of an organization rule is not shown', async ({
+        page,
+        newMember,
+    }) => {
+        const { email, password } = await newMember('member')
+        const startAt = `/a/settings/rules?rule=${LINKED_RULE}`
+        await loginAs(page, email, password, { startAt })
+        await expect(history(page)).toContainText('Only an owner or an admin can see the runs')
+        await expect(history(page)).not.toContainText('No runs yet.')
+    })
+
+    test('"Run again" starts the rule that is on', async ({ page, startSecondServer }) => {
+        // The rule goes on, and the other tests need it off
+        const server = await startSecondServer()
+        await login(page, { startAt: server.url })
+        await openRules(page)
+        await page.getByTestId('rules-tab-org').click()
+        await page.getByRole('switch', { name: 'Enable Seeded history' }).click()
+        await chooseInMenu(page, 'Seeded history', 'Run history')
+        const runs = history(page).getByTestId('rule-run')
+        await expect(runs.nth(0)).toContainText('Running')
+        await button(runs.nth(1), 'Run again').click()
+        // The owner has another name than the condition asks for, so the new run at the top sends no email
+        await expect(runs.nth(0)).toContainText("Didn't match")
+        await expect(runs.nth(1)).toContainText('Running')
+    })
+
+    test('a change and a delete by another admin keep the typed text', async ({
+        page,
+        startSecondServer,
+    }) => {
+        const server = await startSecondServer()
+        await login(page, { startAt: `${server.url}/a/settings/rules?rule=${LINKED_RULE}` })
+        await button(history(page), 'Close').click()
+        const name = 'Seeded organization rule'
+        await chooseInMenu(page, name, 'Edit')
+        await nameInput(page).fill('My text')
+
+        const other = await signInAsSecondAdmin(page, server)
+        await openRules(other.page)
+        await other.page.getByTestId('rules-tab-org').click()
+        await chooseInMenu(other.page, name, 'Edit')
+        await nameInput(other.page).fill('Their text')
+        await saveRule(other.page)
+        await expect(builder(page)).toContainText('This rule changed after you opened it.')
+
+        await deleteRule(other.page, 'Their text')
+        await expect(builder(page)).toContainText('This rule was deleted')
+        await expect(nameInput(page)).toHaveValue('My text')
+        await save(page).click()
+        await expect(builder(page)).toContainText('This rule does not exist any more.')
+        await other.close()
+    })
+
+    // The link chose the list below the builder, and the rule of the link goes away
+    test('a new rule keeps its text when the rule of the link is deleted', async ({
+        page,
+        startSecondServer,
+    }) => {
+        const server = await startSecondServer()
+        await login(page, { startAt: `${server.url}/a/settings/rules?rule=${LINKED_RULE}` })
+        await button(history(page), 'Close').click()
+        await newRule(page)
+        await nameInput(page).fill('My new rule')
+
+        const other = await signInAsSecondAdmin(page, server)
+        await openRules(other.page)
+        await other.page.getByTestId('rules-tab-org').click()
+        await deleteRule(other.page, 'Seeded organization rule')
+        await expect(row(page, 'Seeded organization rule')).toHaveCount(0)
+        await expect(nameInput(page)).toHaveValue('My new rule')
+        await other.close()
+    })
+
+    // No user can cause it from the screen: the builder checks each part before it sends
+    test('a refusal of the server shows at its action, also after a move', async ({ page }) => {
+        const writes = await holdWrites(page)
+        await openRulesAsOwner(page)
+        await newRule(page)
+        await nameInput(page).fill('Refused')
+        await pickTrigger(page, 'core:manual')
+        await addAction(page, 'core:notify')
+        await param(page, 'title').fill('Hello')
+        await addAction(page, 'core:post-webhook')
+        await param(page, 'url').fill('https://example.com/hook')
+
+        writes.start()
+        await save(page).click()
+        await writes.arrived()
+        await button(page, 'Move Send me a notification down').click()
+        const actions = page.getByTestId('rule-action')
+        await expect(actions.nth(1)).toContainText('2. Send me a notification')
+        const message = 'The server does not take this title.'
+        await writes.refuse({
+            code: 'rejected',
+            reason: 'bad_param',
+            field: 'actions.0.params.title',
+            message,
+        })
+        await expect(actions.nth(1)).toContainText(message)
+        await expect(actions.nth(0)).not.toContainText(message)
+        await expect(param(page, 'title')).toHaveValue('Hello')
+    })
+
+    test('the rules and their runs say when they did not load, and load after another try', async ({
+        page,
+    }) => {
+        const refused = new Set(['core/rules', 'core/rule_runs'])
+        await page.routeWebSocket('**/ws', socket => {
+            const server = socket.connectToServer()
+            socket.onMessage(message => {
+                const { t, id, collection } = JSON.parse(String(message))
+                if (t !== 'sub' || !refused.has(collection)) {
+                    server.send(message)
+                    return
+                }
+                // In place of the server: no rule of it refuses this read to an owner
+                socket.send(JSON.stringify({ t: 'error', id, code: 'forbidden', message: 'no' }))
+            })
+        })
+        await openRulesAsOwner(page)
+        const failure = page.getByTestId('rules-failure')
+        await expect(failure).toContainText('This page did not load.')
+        refused.delete('core/rules')
+        await button(failure, 'Try again').click()
+        await expect(failure).toHaveCount(0)
+
+        await page.getByTestId('rules-tab-org').click()
+        await chooseInMenu(page, 'Seeded history', 'Run history')
+        const ofRuns = page.getByTestId('run-history-failure')
+        await expect(ofRuns).toContainText('This page did not load.')
+        refused.clear()
+        await button(ofRuns, 'Try again').click()
+        await expect(history(page).getByTestId('rule-run')).toHaveCount(20)
     })
 
     // It reads the groups by their ids, and names no package: the app can have any set of them
@@ -302,7 +458,17 @@ test.describe('Rules', () => {
         await expect(button(page, 'add OR group')).toBeVisible()
         await addAction(page, 'core:notify')
         await param(page, 'title').fill('Welcome')
+
+        // The server refuses a personal rule with it, and says so at the trigger
+        await save(page).click()
+        const refusal = 'Only a rule of the organization can use this trigger.'
+        await expect(builder(page)).toContainText(refusal)
+        await page.getByTestId('rule-scope-org').click()
         await saveRule(page)
+        // The list on the screen has the other rules
+        await expect(page.getByText('You find it in the rules of the organization.')).toBeVisible()
+        await expect(row(page, name)).toHaveCount(0)
+        await page.getByTestId('rules-tab-org').click()
         await expect(row(page, name)).toBeVisible()
     })
 
@@ -323,15 +489,22 @@ test.describe('Rules', () => {
         await page.getByRole('menuitem', { name: 'contains', exact: true }).click()
         await page.getByRole('textbox', { name: 'Condition value' }).fill('Collaborator')
 
-        await button(page, /^Test against recent items/).click()
+        // Each button of the builder has its key, also with the focus in a field
+        await page.keyboard.press('ControlOrMeta+Enter')
         await expect(builder(page)).toContainText(/Matched 1 of the last \d+/)
 
         await addAction(page, 'core:notify')
         await param(page, 'title').fill('Welcome')
-        // A smaller window, such as a tablet that turns, keeps the draft
+        // Another width, such as a tablet that turns, keeps the draft in both directions
+        const wide = page.viewportSize()
+        if (wide === null) throw new Error('the page has no fixed size')
         await page.setViewportSize(PHONE)
         await expect(nameInput(page)).toHaveValue(name)
-        await saveRule(page)
+        await page.setViewportSize(wide)
+        await expect(nameInput(page)).toHaveValue(name)
+        await param(page, 'title').focus()
+        await page.keyboard.press('ControlOrMeta+s')
+        await expect(builder(page)).toHaveCount(0)
         await page.getByTestId('rules-tab-org').click()
         await chooseInMenu(page, name, 'Edit')
         await expect(page.getByRole('textbox', { name: 'Condition value' })).toHaveValue(

@@ -642,15 +642,21 @@ The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with
 
 ## The rule builder
 
-Start `ferrobase dev` with `--seed --env test-rules`, sign in, and open Settings, then Rules.
+The date of the iOS run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary (fingerprint `ab216b98563a30ac7ac5`) used the bundle of `ferrobase dev`. Maestro pressed. **Android was not run.**
+
+To run it: start `ferrobase dev` with `--seed --env test-rules`, sign in, and open Settings, then Rules.
 
 | Step | iOS | Android |
 |---|---|---|
-| Phone: "New rule" and "Edit" open a sheet. No error | owed | owed |
+| Phone: "New rule" and "Edit" open a sheet. No error | works | owed |
 | Tablet: "New rule" opens a dialog in the center. No error | owed | owed |
-| Type a name, and pick the trigger and the value of a condition from their menus | owed | owed |
-| Save with an empty part: the errors show at the parts and above the buttons | owed | owed |
-| Save a full rule: the sheet closes, and the rule is in the list | owed | owed |
-| Turn the device with a typed name: the text stays | owed | owed |
-| With a typed name, open another page with a push or a link: the builder hides with no question. On the way back, it shows with the text | owed | owed |
-| With a typed name, "Cancel", a swipe down, or the back of the page: asks "Discard changes?" | owed | owed |
+| Type a name, and pick the trigger, the field, the test, the value and the action from their menus | works | owed |
+| Save with an empty part: the errors show at the parts and above the buttons | works | owed |
+| Save a full rule: the sheet closes, and the rule is in the list | works | owed |
+| Turn the device with a typed name: the text stays | works. The page changes to its wide form, and the sheet stays a sheet | owed |
+| With a typed name, open another page with a link: the builder hides with no question. On the way back, it shows with the text | works, with `simctl openurl` | owed |
+| The same with a push | owed | owed |
+| With a typed name, "Cancel", a swipe down, or a swipe back: asks "Discard changes?" | works | owed |
+
+- **A menu that hangs from the top edge above the sheet is not in the accessibility tree on iOS.** Seen for the menus of the field, the test and the value. The menu of the trigger, which rests on the bottom edge, is in the tree. So Maestro pressed these rows by their place on the screen. The cause is not known. VoiceOver was not tried.
+- Not run: a real phone, a release bundle.

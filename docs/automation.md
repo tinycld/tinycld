@@ -110,7 +110,8 @@ resolves owners by, in order: a registered resolver, the trigger's declared
 that is a relation to `users`). If none resolves, **personal rules never
 fire for that trigger** (org rules are unaffected). On Ferrobase, the catalog
 marks such a trigger `orgOnly`. The rule builder then hides it from a member,
-and warns an owner or admin who picks it for a personal rule.
+and warns an owner or admin who picks it for a personal rule. The server refuses
+such a personal rule at the save, and when it goes on (`trigger_org_only`).
 
 Collections without a direct user FK (e.g. mail's shared mailboxes) register
 a resolver from `Register(app)`:

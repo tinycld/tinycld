@@ -11,7 +11,7 @@ const SCOPES = [
 
 const HINTS: Record<RuleScope, string> = {
     personal: 'It works on what you can see.',
-    org: 'It works for everyone, with the access of the admin who saved it last.',
+    org: 'It works for everyone, with the access of the admin who last changed what it does.',
 }
 
 /** Whose rule a new rule is. It cannot change after the first save. */

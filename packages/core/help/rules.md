@@ -36,7 +36,7 @@ If you pick another trigger, the conditions and the actions go away, because the
 
 Each app that is installed can add triggers and actions. These are always there:
 
-- **A user joins:** starts when a person joins the organization. Only a rule of the organization can use it, because nobody owns a new user.
+- **A user joins:** starts when a person joins the organization. Only a rule of the organization can use it, because nobody owns a new user. You cannot save a personal rule with it.
 - **A web form is sent:** starts for each answer to one form. See [Forms](help://core:forms).
 - **On a schedule:** starts at the times that you set.
 - **Run manually:** starts only when you choose **Run now**.
@@ -52,7 +52,7 @@ The signing secret of a webhook is not shown again after you save it. To change 
 
 **Organization** has rules that work for everyone. Each member sees them. Only an owner or an admin can make, change or remove them.
 
-A rule of the organization acts with the access of the owner or admin who saved it last. It sees each field of the item. Its run history shows values of the items to each owner and admin, also of items that they cannot open.
+A rule of the organization acts with the access of the owner or admin who last changed what it does. A new name, another place in the list, or the switch does not change that. The rule sees each field of the item. Its run history shows values of the items to each owner and admin, also of items that they cannot open.
 
 A guest cannot use rules.
 
@@ -70,6 +70,8 @@ Open the menu of the rule and choose **Run history**. The newest run is at the t
 - **Didn't match:** the trigger started the rule, but a condition did not match. This is no error.
 - **Failed:** an action failed. The text below it says why.
 - **Running:** the run is not at its end.
+
+Only an owner or an admin sees the runs of a rule of the organization.
 
 Below each run you see its actions. **Skipped** means that an action did not run, with the reason. **Run again** does the same run for the same item, with the rule as it is now.
 
