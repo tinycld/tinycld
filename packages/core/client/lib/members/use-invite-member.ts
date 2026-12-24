@@ -28,8 +28,16 @@ export interface NewInvite {
 
 const REFUSALS = {
     conflict: {
-        text: 'A person in the organization has this email already. If the invite is still open, open the person in the list to make a new link.',
+        text: 'A person in the organization has this email already. If the invite is still open, open the person in Settings → Members to make a new link.',
         field: 'email',
+    },
+}
+
+// The text of the server says that a guest uses no seat
+const REFUSALS_WITH_NO_GUEST = {
+    ...REFUSALS,
+    seat_refused: {
+        text: 'No seat is free. To free a seat, disable or remove a person in Settings → Members.',
     },
 }
 
@@ -56,7 +64,7 @@ export interface InviteMemberOptions {
     onInvited: (invite: NewInvite) => void
     /** The roles that the form offers, of those below the role of the manager. Default: all of them. Keep `member` in it. */
     roles?: readonly InviteRole[]
-    /** The form stays for the next person, and is empty after each invite. */
+    /** The form stays for the next person. An invite empties it, but not a field that the user changed meanwhile. */
     isForMany?: boolean
 }
 
@@ -82,7 +90,7 @@ export function useInviteMember({
 }: InviteMemberOptions) {
     const { role } = useCurrentRole()
     const { available: canSend } = useWritesAvailable()
-    const inviteStep = useInviteStep(REFUSALS)
+    const inviteStep = useInviteStep(offered.includes('guest') ? REFUSALS : REFUSALS_WITH_NO_GUEST)
     const { control, error, isBusy, submit } = useAuthForm<InviteValues, NewInvite>({
         schema: inviteSchema({ isAtLimit, roles: offered }),
         defaultValues: {
