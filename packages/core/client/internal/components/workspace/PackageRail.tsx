@@ -3,10 +3,11 @@ import { PressableLink } from '@tinycld/core/client/components/PressableLink'
 import { railWidth } from '@tinycld/core/client/components/workspace/rail-width'
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
 import { UserMenu } from '@tinycld/core/client/internal/components/workspace/UserMenu'
+import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
 import { usePanelStore } from '@tinycld/core/client/internal/lib/stores/panel-store'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
 import { appHref, packageReturnHref } from '@tinycld/core/client/lib/org-routes'
-import { type NavPackage, useSortedPackages } from '@tinycld/core/client/lib/packages'
+import type { NavPackage } from '@tinycld/core/client/lib/packages'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
@@ -29,10 +30,10 @@ export function PackageRail({ isVisible }: { isVisible: boolean }) {
 }
 
 function Rail() {
-    const packages = useSortedPackages()
+    const apps = useOpenApps()
     const { left, bottom } = useDeviceInsets()
 
-    const items = packages.map(entry => <PackageRailItem key={entry.package} entry={entry} />)
+    const items = apps.map(entry => <PackageRailItem key={entry.package} entry={entry} />)
     return (
         <ScrollView
             // It scrolls only when the window is too low for each item, such as a phone in landscape. The rail takes the
