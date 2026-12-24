@@ -16,6 +16,7 @@ The files are in `packages/core/server/internal/reports/corpus/`. They hold 2,98
 | `nest.json` | 28 | Nested child rows |
 | `drill.json` | 24 | Cells and rows that open another report |
 | `ledger/*.json` | 27 runs | A balance report over many accounts, and three statements |
+| `gate/*.json` | 5 files | SQL statements with their values, for the speed test. See "The saved statements" |
 
 A case is in the file of the last part of the engine that it needs. The order is: flat, groups, formulas, pivot, layout, nest, drill. So a case of `layout.json` can also have groups and formulas. The recorder looks at the whole definition: a formula in a sort key, in the label of a group or in the label of an option also puts the case in `formulas.json`. A test of a filter (`eq`, `in`, `exists`, …) and a total of a link (`sum`, `count`, …) are not formulas.
 
@@ -492,4 +493,326 @@ A case has the result of a run. It does not have the number of reads or the plan
 
 ## Measurements
 
-The next part of this task fills this section.
+These are the times of the Go engine, measured on 2026-12-24. The TypeScript engine is held to the bars. The column `v1` is empty until the speed gate and the later speed tests fill it. The speed gate is the test in which the new engine must meet the bars on this data.
+
+### The bars
+
+| Bar | Limit | Go | Lines read | v1 |
+|---|---|---|---|---|
+| One year or all accounts, 500,000 lines | 2 s | test ledger 1,045; General Ledger 1,244; Transaction Detail 969 | test ledger 166,668 (153,848 posted); the two others 94,512 |  |
+| One month with an account filter, 500,000 lines | 1 s | test ledger 14.2; General Ledger 139; Transaction Detail 64.5 | test ledger 584 (539 posted); the two others 3,038 |  |
+| CSV of about 50,000 rows | 5 s | 1,230 (48,560 rows) | 48,009, all lines |  |
+| The run with the largest statement, 500,000 lines | 2 s | Balance Sheet accrual 838, cash 1,027 | 12,378, and the stored months; cash also 3,054 cash lines |  |
+
+All times on this page are medians in milliseconds, if no unit is written. "Test ledger" is the ledger of the engine tests. Its screen runs have 107 accounts and give one page of 200 rows.
+
+"Lines read" is the number of journal lines that pass the period and the account filter of the run, counted in the saved databases. SQLite can step over more lines than that. For Excel at 3,000 and 6,000 lines the number is calculated: the size and 9 lines of the base data. A table without this column: the lines were not counted. A "stored month" is a row with the total of one account in one month.
+
+**Excel at 48,000 lines has no Go time.** Go refused it after 60 s ("The report took too long to export."). So the bar of the new Excel writer at this size is the bar of the owner, not a comparison with Go.
+
+### How it was measured
+
+- Machine: Apple M4 Pro, 14 cores (10 fast, 4 efficient), 48 GiB, macOS 27.2.1, Go 1.27.5, `modernc.org/sqlite` 1.57.0.
+- Code: core at `f70f5a8d1251`, the books package at `1def4cb2dedf`, with the two patches of "Make the data again". The patches add clocks and saved data. They do not change the engine. The timed runs have no topic check and no SQL log. The tests have both, so older recorded numbers are higher.
+- Each value is the median of 5 runs, after one warm-up run that does not count. The one run of Excel at 48,000 lines is the exception.
+- One process at a time, in a quiet window: a time in which no other work on the machine was allowed to start a heavy run.
+- "Load" is the load average of 1 minute, before and after the runs of the case.
+- The databases of books were made before the window. The timed process compared the number of rows of five tables, the schema with its indexes, the statistics and the SQLite settings with those at the writing. In the warm-up run it compared the number of rows of each statement, result and CSV, or the text of the refusal. It did not compare the values.
+
+**What a time has in it.**
+
+- A screen run is the call of the engine in the process: load the definition, make the SQL, read the rows, assemble the page. It has no HTTP, no check of the session and no JSON. The JSON of the test ledger is in its own column.
+- An export of the test ledger is the call that makes the file in memory. It has the access check of the report, but no HTTP, no session and no audit row.
+- A CSV of books is a request to the export route in the process, with the session and the audit row, but with no network. The time also has the making of the routes, one time for each run.
+- The speed gate measures the whole call at the client. That is more work than these Go times. The bar is the limit. "The whole call at a client" below compares the two for six runs of Go.
+
+| Values | Run directory in `scratch/gate/` | Time of the runs |
+|---|---|---|
+| Layout, ledger, days, CSV, Excel 3,000 and 6,000 | `core-turn-1224-052201-1976` (run 3) | 05:22:02 to 05:23:22 |
+| Screen runs | `core-turn-1224-051907-91408` (run 2) | 05:19:09 to 05:21:51 |
+| Excel 48,000 | `core-turn-1224-051157-71635` (run 1) | from 05:17:44 |
+| Books | `books-turn-1224-063756-15216` | 06:37:57 to 06:42:26 |
+| A/R Aging L with Customer Balance L, and 1099 S | `again-1/` of the books run: the repeat | in the same window |
+
+Run 1 is not used for its other cases, because other work ran tests in the window. In run 2, all cases but the screen runs are dropped, because the load went to 13.7.
+
+### No window was fully quiet
+
+- **A load below 8 is no proof of a quiet machine.** In run 1 it was 5 to 7 while other work ran tests.
+- Core window, runs 2 and 3: an Android emulator (up to 1 core), the file index and the photo analysis of macOS (about 1 core each, at times), and short `node` processes. The machine was not sampled while Excel 48,000 ran.
+- (*) A `node` process used about 1.5 cores from 05:22:53 to 05:23:00, at the start of Excel 6,000. Its first two runs are the slowest: 5,048 and 4,880 ms.
+- Books window: `fseventsd` of macOS used about 1 core in each case. The Android emulator, an iOS simulator (about 2% of a core) and one dev server were on, and idle. `rustfmt` used 1 core during A/R Aging L and 1099 S, so these two ran again. `searchpartyd` had about half a core one time in General Ledger 500,000 and one time in 1099 L.
+- This measurement started no copy and no delete of a clone, `node_modules` or a build directory in the windows. For the other work on the machine this is not known. The sampler saw a short `rsync` of another program at 05:23:18, during Excel 6,000.
+
+### The engine: the statement of a layout
+
+One group statement, without the rows of the page. "Whole" was measured apart from its parts, so the parts do not add up to it exactly.
+
+| Report | Lines | Whole | Go before the statement | Prepare | SQL | Load | v1 |
+|---|---|---|---|---|---|---|---|
+| trialBalance | 300 | 2.4 | 0.5 | 0.4 | 0.6 | 5.3, 5.3 |  |
+| trialBalance | 3,000 | 5.8 | 0.6 | 0.5 | 3.7 | 5.3, 5.3 |  |
+| trialBalance | 30,000 | 37.0 | 0.6 | 0.5 | 34.3 | 5.3, 5.3 |  |
+| balanceSheet | 300 | 20.3 | 4.7 | 8.7 | 2.9 | 5.3, 5.3 |  |
+| balanceSheet | 3,000 | 37.1 | 4.6 | 8.7 | 19.0 | 5.3, 5.3 |  |
+| balanceSheet | 30,000 | 219 | 4.7 | 8.5 | 198 | 5.3, 5.4 |  |
+| balanceSheetLevels | 300 | 14.0 | 3.3 | 5.9 | 2.6 | 5.3, 5.3 |  |
+| balanceSheetLevels | 3,000 | 25.2 | 2.8 | 6.3 | 13.9 | 5.3, 5.3 |  |
+| balanceSheetLevels | 30,000 | 145 | 2.6 | 5.9 | 134 | 5.3, 5.3 |  |
+
+At 300 lines most of the time is Go and the prepare. At 30,000 lines it is the SQL.
+
+### The engine: a balance report over many accounts
+
+| Accounts | Whole | Load | v1 |
+|---|---|---|---|
+| 60 | 22.0 | 5.2, 5.2 |  |
+| 200 | 40.4 | 5.2, 5.2 |  |
+
+### The engine: the comparison of a day
+
+The SQL time of the same statement with the bare column / with `substr(date, 1, 10)`. Load 4.9 to 5.2.
+
+| Lines | Filter | No index | Index `date` | Index `posted, date` |
+|---|---|---|---|---|
+| 300 | between | 0.2 / 0.2 | 0.4 / 0.4 | 0.5 / 0.4 |
+| 300 | lte | 0.5 / 0.5 | 0.8 / 0.6 | 0.8 / 0.8 |
+| 300 | gte | 0.4 / 0.4 | 0.6 / 0.6 | 0.6 / 0.6 |
+| 3,000 | between | 0.6 / 0.7 | 0.7 / 0.8 | 0.8 / 0.8 |
+| 3,000 | lte | 3.3 / 3.4 | 3.9 / 3.7 | 3.9 / 3.9 |
+| 3,000 | gte | 1.2 / 1.2 | 1.4 / 1.4 | 1.4 / 1.5 |
+| 30,000 | between | 5.6 / 6.0 | 4.5 / 4.8 | 4.7 / 4.7 |
+| 30,000 | lte | 33.0 / 33.8 | 38.9 / 39.1 | 38.1 / 39.3 |
+| 30,000 | gte | 12.1 / 12.2 | 12.8 / 12.7 | 12.5 / 13.1 |
+
+### The engine: an export
+
+One group (the account), all groups open, 10 columns, no filter: it reads all three years, and also the lines that are not posted. The time is from the call to the last byte of the file. The number of accounts made for the test is 30 + lines / 200: 270 at 48,000 lines. 48,000 lines give 48,560 rows in the CSV (3.1 MB).
+
+| File | Lines read | Whole | Group statement | Detail statement | Rest: rows to cells to file | Load | Run | v1 |
+|---|---|---|---|---|---|---|---|---|
+| CSV, 48,000 lines | 48,009 | 1,230 | 137 | 832 | 251 | 5.0, 4.8 | 3 |  |
+| Excel, 3,000 lines | 3,009 | 1,323 | 8.4 | 50.1 | 1,260 | 4.8, 4.8 | 3 |  |
+| Excel, 6,000 lines (*) | 6,009 | 4,837 | 16.7 | 101 | 4,720 | 4.8, 4.2 | 3 |  |
+| Excel, 48,000 lines | 48,009 | refused after 60 s | 141 | 850 | 59,012 | 5.5, 6.8 | 1 |  |
+
+Excel needs 3.7 times the time for two times the lines: the writer is the cost, not the SQL. The CSV had a memory peak of 888 MiB in the whole process, with the making of its data.
+
+### The engine: a screen run
+
+One page of 200 rows, all groups open, 107 accounts, no stored months.
+
+The lines are spread over 2024 to 2026, in four months of each year. The year 2025 has 166,668 of the 500,000 lines, and 153,848 of them are posted. March 2025 with the one account has 539 posted lines.
+
+| Run | Lines | Lines read | Whole | Group statement | Detail statement | Rest | JSON of the answer | Load | v1 |
+|---|---|---|---|---|---|---|---|---|---|
+| One year, all accounts | 50,000 | 16,668, posted 15,386 | 115 | 53.6 | 56.0 | 3.1 | 0.5 | 6.5, 6.5 |  |
+| One year, all accounts | 500,000 | 166,668, posted 153,848 | 1,045 | 520 | 519 | 3.4 | 0.5 | 6.2, 5.9 |  |
+| One month, one account | 50,000 | 57, posted 54 | 5.8 | 0.8 | 1.3 | 1.0 | 0.2 | 6.5, 6.5 |  |
+| One month, one account | 500,000 | 584, posted 539 | 14.2 | 3.2 | 6.6 | 1.5 | 0.6 | 5.9, 5.9 |  |
+
+Almost all of the time of the year is the SQL, about half in each statement. "Rest" also has the assembly of the page. The whole also has 2 to 3 ms in which Go finds the collections that a statement reads; the export has this too. The JSON column was measured with `json.Marshal`. The server writes its answers with a different encoder of Go.
+
+### Books: General Ledger (GL), Trial Balance (TB), Balance Sheet (BS), Transaction Detail (TD)
+
+The sizes are journal lines. 500,000 lines are 250,000 entries, with 2,000 customers and about 100,000 invoices. The load in all books runs was 3.0 to 4.0. All lines are posted.
+
+The last day is 2026-11-18. "Month" is 1 to 18 November (7,452 lines). "Year" is 1 January to 18 November (94,512 lines). GL, TB and BS read the stored months for the time before that. GL and TB read the lines of the last month only (GL: of its period). BS reads the lines of 1 to 18 November of 2026 and of 2025, for its column of the prior year.
+
+These databases have 6,405 stored months. The test ledger has none, so do not compare the times of the two directly.
+
+| Run | Lines read at 500,000 | 10,000 | 100,000 | 500,000 | Bar at 500,000 | Load at 500,000 | v1 |
+|---|---|---|---|---|---|---|---|
+| GL 1 all accounts, month | 7,452 | 92.4 | 182 | 342 | 2 s | 3.5, 3.5 |  |
+| GL 2 all accounts, year | 94,512 | 103 | 345 | 1,244 | 2 s | 3.5, 3.4 |  |
+| GL 3 busy account, month | 3,038 | 59.3 | 94.0 | 139 | 1 s | 3.4, 3.4 |  |
+| GL 4 small account, month | 9 | 50.0 | 78.5 | 76.6 | 1 s | 3.4, 3.4 |  |
+| GL 5 three accounts, year | 47,426 | 79.7 | 203 | 755 | 2 s | 3.4, 3.4 |  |
+| TB 1 all accounts, as of | 7,452 | 51.7 | 183 | 654 | 2 s | 3.2, 3.2 |  |
+| TB 2 busy account, as of | 3,038 | 31.5 | 75.9 | 252 | 1 s | 3.4, 3.4 |  |
+| TB 3 three accounts, as of | 3,728 | 32.9 | 92.8 | 325 | 1 s | 3.4, 3.4 |  |
+| BS 1 accrual, as of | 12,378 | 161 | 278 | 838 | 2 s | 3.4, 3.6 |  |
+| BS 2 cash, as of | 12,378, and 3,054 cash lines | 165 | 322 | 1,027 | 2 s | 3.5, 3.4 |  |
+| TD 1 all accounts, month | 7,452 | 30.5 | 56.9 | 154 | 2 s | 3.4, 3.4 |  |
+| TD 2 all accounts, year | 94,512 | 44.9 | 199 | 969 | 2 s | 3.3, 3.2 |  |
+| TD 3 busy account, month | 3,038 | 26.2 | 35.9 | 64.5 | 1 s | 3.2, 3.2 |  |
+| TD 4 small account, month | 2 | 25.8 | 25.3 | 25.8 | 1 s | 3.2, 3.2 |  |
+| TD 5 three accounts, year | 47,432 | 37.9 | 113 | 520 | 2 s | 3.2, 3.9 |  |
+| TD 6 busy account, month, cash | 3,038 and 791 cash lines, at most | 27.1 | 40.5 | 72.6 | 1 s | 3.9, 3.9 |  |
+
+### Books: where the time of the Balance Sheet goes
+
+The largest statement has 251,730 characters and 1,219 values, and gives 14 rows. It was timed alone.
+
+| Method | Lines | Whole run | Prepare | SQL | Load |
+|---|---|---|---|---|---|
+| accrual | 10,000 | 161 | 100 | 20.5 | 3.3, 3.3 |
+| accrual | 100,000 | 278 | 101 | 140 | 3.7, 3.7 |
+| accrual | 500,000 | 838 | 102 | 698 | 3.9, 3.8 |
+| cash | 10,000 | 165 | 101 | 27.0 | 3.3, 3.2 |
+| cash | 100,000 | 322 | 101 | 181 | 3.7, 3.7 |
+| cash | 500,000 | 1,027 | 102 | 890 | 3.8, 3.6 |
+
+The prepare is about 100 ms at each size. At 500,000 lines the SQL is more than 80% of the run. For the other books runs only the whole time was measured.
+
+### Books: S and L
+
+S has 50,000 journal lines, and L has 500,000. The other counts are ten times larger in L. The lines that each of these runs reads were not counted.
+
+| Data | S | L |
+|---|---|---|
+| Customers (A/R) or vendors (A/P) | 200 | 2,000 |
+| Invoices or bills | about 10,000 | about 100,000 |
+| Payments | about 8,000 | about 80,000 |
+| Open items on the last day | about 800 | about 8,000 |
+
+| Run | S | L | Bar at L | Load at S | Load at L | v1 |
+|---|---|---|---|---|---|---|
+| A/R Aging: 1 default | 51.1 | 311 | 1 s | 3.4, 3.4 | 3.1, 3.1 |  |
+| A/R Aging: 2 past day | 60.2 | 393 | 1 s | 3.4, 3.4 | 3.1, 3.2 |  |
+| A/R Aging: 3 largest balance | 53.2 | 312 | 1 s | 3.4, 3.7 | 3.2, 3.2 |  |
+| A/R Aging: 4 one family | 22.0 | 24.4 | 1 s | 3.7, 3.7 | 3.2, 3.2 |  |
+| A/R Aging: 5 customer opened | 53.1 | 329 | 1 s | 3.7, 3.7 | 3.2, 3.2 |  |
+| A/R Aging: 6 item opened | 71.4 | 431 | 1 s | 3.7, 3.7 | 3.2, 3.1 |  |
+| A/R Aging: 7 CSV export | 182 | 1,100 | 5 s | 3.7, 3.7 | 3.1, 3.2 |  |
+| Customer Balance: same day | 93.5 | 970 | none | 3.7, 3.7 | 3.2, 3.2 |  |
+| A/P Aging: 1 default | 32.4 | 195 | 1 s | 3.7, 3.7 | 3.8, 3.8 |  |
+| A/P Aging: 2 past day | 36.6 | 237 | 1 s | 3.7, 3.7 | 3.8, 3.8 |  |
+| A/P Aging: 3 largest balance | 31.7 | 195 | 1 s | 3.7, 3.7 | 3.8, 3.7 |  |
+| A/P Aging: 4 five vendors | 13.0 | 15.2 | 1 s | 3.7, 3.7 | 3.7, 3.7 |  |
+| A/P Aging: 5 vendor opened | 33.0 | 208 | 1 s | 3.7, 3.7 | 3.7, 3.7 |  |
+| A/P Aging: 6 item opened | 41.9 | 221 | 1 s | 3.7, 3.7 | 3.7, 3.7 |  |
+| A/P Aging: 7 CSV export | 148 | 857 | 5 s | 3.7, 3.7 | 3.7, 3.5 |  |
+| Expenses by Vendor: 1 default | 46.2 | 323 | 1 s | 3.7, 3.7 | 3.4, 3.4 |  |
+| Expenses by Vendor: 2 middle months | 17.4 | 47.9 | 1 s | 3.7, 3.7 | 3.4, 3.4 |  |
+| Expenses by Vendor: 3 cash | 81.7 | 690 | 1 s | 3.7, 3.7 | 3.4, 3.3 |  |
+| Expenses by Vendor: 4 largest expenses | 46.1 | 322 | 1 s | 3.7, 3.7 | 3.3, 3.3 |  |
+| Expenses by Vendor: 5 with activity | 47.1 | 324 | 1 s | 3.7, 3.7 | 3.3, 3.2 |  |
+| Expenses by Vendor: 6 five vendors | 17.9 | 49.6 | 1 s | 3.7, 3.7 | 3.2, 3.2 |  |
+| Expenses by Vendor: 7 vendor opened | 60.0 | 338 | 1 s | 3.7, 3.7 | 3.2, 3.2 |  |
+| Expenses by Vendor: 8 CSV export | 444 | 389 (a refusal) | 5 s | 3.7, 4.0 | 3.2, 3.4 |  |
+| Vendor Balance: 1 default | 45.8 | 336 | 1 s | 4.0, 4.0 | 3.4, 3.4 |  |
+| Vendor Balance: 2 past day | 28.5 | 175 | 1 s | 4.0, 4.0 | 3.4, 3.3 |  |
+| Vendor Balance: 3 largest balance | 45.1 | 335 | 1 s | 4.0, 4.0 | 3.3, 3.3 |  |
+| Vendor Balance: 4 with activity | 45.7 | 336 | 1 s | 4.0, 4.0 | 3.3, 3.6 |  |
+| Vendor Balance: 5 five vendors | 16.4 | 50.5 | 1 s | 4.0, 4.0 | 3.6, 3.6 |  |
+| Vendor Balance: 6 vendor opened | 57.6 | 353 | 1 s | 4.0, 4.0 | 3.6, 3.6 |  |
+| Vendor Balance: 7 CSV export | 460 | 400 (a refusal) | 5 s | 4.0, 3.9 | 3.6, 3.6 |  |
+| 1099: 1 default | 52.1 | 350 | 1 s | 3.0, 3.0 | 3.4, 3.4 |  |
+| 1099: 2 all 1099 vendors | 53.1 | 351 | 1 s | 3.0, 3.0 | 3.4, 3.4 |  |
+| 1099: 3 not tracked | 80.4 | 610 | 1 s | 3.0, 3.0 | 3.4, 3.2 |  |
+| 1099: 4 1099-NEC | 25.5 | 55.5 | 1 s | 3.0, 3.0 | 3.2, 3.2 |  |
+| 1099: 5 largest reportable | 52.4 | 350 | 1 s | 3.0, 3.0 | 3.2, 3.1 |  |
+| 1099: 6 five vendors | 31.4 | 111 | 1 s | 3.0, 3.0 | 3.1, 3.1 |  |
+| 1099: 7 box opened | 68.2 | 366 | 1 s | 3.0, 3.0 | 3.1, 3.1 |  |
+| 1099: 8 CSV export | 139 | 563 | 5 s | 3.0, 3.1 | 3.1, 3.1 |  |
+
+- **Two results at L are refusals, not files:** the CSV of Expenses by Vendor and of Vendor Balance has more than 50,000 rows, and Go refuses it with status 422. Do not compare the time of a written file with them.
+- The bar of 5 s also holds for these CSV files at S, and all are below it.
+- The other bar is L at most 15 times S. The largest is 8.4 (Expenses by Vendor, cash), and 10.4 for Customer Balance, which has no bar.
+
+### Books: the other runs
+
+20,000 audit rows; 20,000 stock moves of 200 items; 20,000 bank lines.
+
+| Run | Median | Bar | Load | v1 |
+|---|---|---|---|---|
+| Audit Log: bookkeeper | 154 | 300 ms | 3.1, 3.1 |  |
+| Audit Log: admin | 187 | 300 ms | 3.1, 3.1 |  |
+| Inventory Valuation: Summary default | 85.8 | 2 s | 3.1, 3.1 |  |
+| Inventory Valuation: Summary every item open | 175 | 2 s | 3.1, 3.1 |  |
+| Inventory Valuation: Detail default | 254 | 2 s | 3.1, 3.1 |  |
+| Inventory Valuation: Detail all dates | 167 | 2 s | 3.1, 3.0 |  |
+| Reconcile lines: the lines query | 112 | 2 s | 3.0, 3.0 |  |
+
+### The whole call at a client
+
+The same engine through the real routes of the old server, on copies of the saved databases. The client was in the same process, on a local TCP connection that stayed open. It sent the token of a signed-in user and read to the last byte. The old app calls the same two routes: `POST /api/reports/run` for a screen, with the id of a saved report, and `POST /api/reports/export` for a file.
+
+| Run | Lines read | Engine alone | Whole call | Difference | Smallest and largest difference | Bytes of the answer | Load |
+|---|---|---|---|---|---|---|---|
+| Test ledger, one year, 500,000 lines | 166,668, posted 153,848 | 1,395 | 1,360 | -226 | -873 to 134 | 104,735 | 32.6, 29.1 |
+| Test ledger, one month, one account, 500,000 lines | 584, posted 539 | 19.3 | 19.9 | 0.6 | -2.1 to 4.7 | 105,063 | 29.1, 29.1 |
+| Test ledger, CSV of 48,000 lines | 48,009 | 1,416 | 1,464 | 29.2 | -168 to 471 | 3,131,154 | 29.1, 29.9 |
+| General Ledger, year, 500,000 lines | 94,512 | 1,499 | 1,601 | 13.9 | -258 to 102 | 110,139 | 28.9, 22.6 |
+| General Ledger, month, busy account, 500,000 lines | 3,038 | 168 | 177 | 8.6 | -8.4 to 33.3 | 111,983 | 22.6, 22.6 |
+| Balance Sheet, cash, 500,000 lines | 12,378, and 3,054 cash lines | 1,456 | 1,308 | -5.7 | -277 to 430 | 10,240 | 21.8, 35.4 |
+
+- "Difference" is the median of the five differences between a whole call and the engine run beside it. The order of the two changed each time.
+- **This was not a quiet window.** The load was 22 to 35. So these times are higher than those of the other tables. Compare only the columns of this table with each other.
+- **The difference is not exact.** In each of the six runs it is less than zero at least one time, and that is not possible as a cost. So the noise is larger than the cost of the route. The two month runs have the least noise: 0.6 and 8.6 ms. A quiet window is necessary for an exact cost.
+- The whole call has the session, the access rule of the report, the JSON or the file, and for the CSV the audit row. It does not have the added middleware of the complete server (error reports, OAuth, quota, read-only mode, backup), TLS or a browser.
+- In the warm-up run, each value of the rows of the answer was equal to that of the engine, and the CSV was equal byte for byte. The server did not compress an answer.
+
+### The saved statements
+
+`packages/core/server/internal/reports/corpus/gate/` has the statements of the export and of the screen runs, with their bound values in order: 5 files, 53 KB. In each file, `statements[0]` is the group statement and `statements[1]` the detail statement. `rows` and `ms` are of the one run that saved them, not medians. In the two files of the Balance Sheet, which are not in the repo, both are 0: they were not recorded.
+
+- Each file belongs to ONE database, because some row ids are random. Each statement was run again on its database with a plain SQLite, and gave the recorded number of rows.
+- They have no private data. All values are ids of the test data, days, numbers, `USD` and "(no name)". The databases have only made data.
+- They have no rule of a reader: the reader sees all rows.
+- The statements of the Balance Sheet name the tables of a feature package, so they are not in core. They stay in the scratch directory.
+
+### What the speed gate compares with
+
+The databases and the statements of the Balance Sheet are in `scratch/gate/`, on the machine of the measurement only.
+
+| Case | Statements | Database | SQL in Go | Whole in Go, no HTTP |
+|---|---|---|---|---|
+| Export of 48,000 lines | `gate/export-48000.json` | `core-turn-1224-052201-1976/db/export-48000.db` (11 MB) | 137 + 832 | 1,230 |
+| One year, 500,000 lines | `gate/screen-500000-107-year.json` | `core-turn-1224-051907-91408/db/screen-500000-107.db` (102 MB) | 520 + 519 | 1,045 |
+| One month, one account, 500,000 lines | `gate/screen-500000-107-month-account.json` | `core-turn-1224-051907-91408/db/screen-500000-107.db` (102 MB) | 3.2 + 6.6 | 14.2 |
+| One year, 50,000 lines | `gate/screen-50000-107-year.json` | `core-turn-1224-051907-91408/db/screen-50000-107.db` (11 MB) | 53.6 + 56.0 | 115 |
+| One month, one account, 50,000 lines | `gate/screen-50000-107-month-account.json` | `core-turn-1224-051907-91408/db/screen-50000-107.db` (11 MB) | 0.8 + 1.3 | 5.8 |
+| Largest statement, accrual | not in the repo: `books-data-turn-1224-053028-91143/statements/books-statements-500k-balance-sheet-accrual.json` | `books-data-turn-1224-053028-91143/db/books-statements-500k.db` (661 MB) | 698, and prepare 102 | 838 |
+| Largest statement, cash | not in the repo: `books-data-turn-1224-053028-91143/statements/books-statements-500k-balance-sheet-cash.json` | `books-data-turn-1224-053028-91143/db/books-statements-500k.db` (661 MB) | 890, and prepare 102 | 1,027 |
+
+- `zoo_ledger_lines` has the indexes `(account, date)` and `(entry, position)`. It has no index that starts with `date`, and no covering index.
+- For the first five rows the SQL time also has the prepare and the read of all rows into Go. For the Balance Sheet the statement was stepped to its last row, and no value was read.
+- The first five need only standard SQLite functions. The Balance Sheet also needs `tc_add_months`, `tc_div`, `tc_fiscal_year` and `tc_round` of the Go engine.
+- The Balance Sheet makes two statements in a run: a short one of 94 characters, and the large one, which gives 14 rows.
+
+### Make the data again
+
+`docs/v1/reports-baseline/` has all that is necessary (121 KB):
+
+| File | What it is |
+|---|---|
+| `speed-core.patch` | for the tinycld repo at `f70f5a8d1251` |
+| `speed-books.patch` | for the books repo at `1def4cb2dedf`; it also adds the `go.work` that joins the two server modules |
+| `measure.sh`, `table.py` | the windows, the databases of books, and the table of a run |
+| `whole.sh` | the whole call at a client |
+
+The clones must have these names in one directory, because `go.work` and the tests use relative paths:
+
+| Path | What it is |
+|---|---|
+| `go-bench/` | the tinycld repo with its patch |
+| `books/` | the books repo with its patch |
+| `tinycld/server/form_hosts.json` | the generated file of the form hosts. `pnpm run packages:generate` writes it in `server/` of a tinycld workspace that has the books package |
+| `gate/` | an empty directory for the results |
+
+The two core databases of the speed gate, with no window. `OUT` is the absolute path of a new directory:
+
+```sh
+mkdir -p "$OUT"/{gate,db,statements}
+touch "$OUT"/gate/{export,screen}.{go,end}
+cd go-bench/core/server && GOWORK=off go test -p 2 -c -o "$OUT/core.test" ./reports
+cd reports
+BASELINE_DIR=$OUT BASELINE_ID=export BASELINE_RUNS=1 BASELINE_LINES=48000 BASELINE_FORMATS=csv "$OUT/core.test" -test.run 'TestBaselineExport$'
+BASELINE_DIR=$OUT BASELINE_ID=screen BASELINE_RUNS=1 BASELINE_LINES=500000 BASELINE_ACCOUNTS=107 "$OUT/core.test" -test.run 'TestBaselineScreen$'
+```
+
+All else is done by `measure.sh`. It needs `TREES` (the directory with the clones) and `HEAVY_LOCKS` (the directory in which the work on one machine takes its turns; an empty directory is sufficient on a machine with no other work). It works on macOS only.
+
+| Command | Makes | Size | Time |
+|---|---|---|---|
+| `measure.sh core` | the times of the engine, and the databases and statements of the export and the screen runs, in `gate/<run>/db` and `statements` | 124 MB | 3 to 4 minutes |
+| `measure.sh books-data` | the 19 databases of books, in `gate/books-data`, and the statements of the Balance Sheet, in `gate/<run>` | 5.1 GB | 26 minutes |
+| `measure.sh books` | the times of books | none | 4 to 5 minutes |
+| `measure.sh clean` | deletes `gate/books-data` | none | not run yet |
+| `whole.sh` | the times of the whole call, from copies of the databases | none | 2 minutes |
+
+`whole.sh` needs `OUT` (the absolute path of a new directory), `CORE_RUNS` (`gate/<run>/db` of `measure.sh core`), `BOOKS_DATA` (`gate/books-data`) and `TREES`. It does not wait for a quiet window.
+
+New data has other random ids. So a new database needs the statements that were saved with it.
