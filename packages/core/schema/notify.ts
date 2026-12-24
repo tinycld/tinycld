@@ -38,6 +38,7 @@ const notificationFields = {
         'sent',
         'no_device',
         'refused',
+        'invalid',
         'no_answer',
         'expired',
         // Not even the notification: the row has no text

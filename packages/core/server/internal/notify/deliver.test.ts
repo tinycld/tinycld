@@ -116,10 +116,21 @@ provideNotificationKinds('widgets', [
         // The record names the user for whom the answer is an error
         canRead: async (reader, { id }) => {
             if (reader.id === id) throw new Error('no answer')
+            const [name, only] = ((await kv.get('mode')) ?? '').split(':')
+            if (name === 'slow-access' && only !== reader.id) await slowAccess()
             return true
         },
     },
 ])
+
+/** An answer about the access that comes after the limit of core, when the run makes its next job. */
+let startSlow
+const slowStarted = new Promise(resolve => { startSlow = resolve })
+let endSlow
+const slowAccess = () => {
+    startSlow()
+    return new Promise(resolve => { endSlow = resolve })
+}
 
 // The capture of the test server takes each push, so the failures of a service are here
 const refusal = (code, message) => Object.assign(new Error(message), { code })
@@ -140,10 +151,17 @@ const answers = {
         endLimits()
         return new Promise(() => {})
     },
-    // Until the test says so
-    wait: async options => {
-        while ((await kv.get('mode')) === 'wait');
-        return push.send(options)
+    // The same, but the limit ends only when the test says so
+    silent: async options => {
+        await push.send(options)
+        while (!(await kv.get('no-more-time')));
+        endLimits()
+        return new Promise(() => {})
+    },
+    'slow-access': async () => {
+        await slowStarted
+        setTimeout(endLimits, 0)
+        throw refusal('rate_limited', 'too many')
     },
     // The run ends before the service has it
     stop: () => endRun(),
@@ -161,9 +179,10 @@ const service = {
         const mode = await kv.get('mode')
         // Not \`newId\`: in a later run of a job it gives the ids of the first run again
         await kv.set('sends:' + options.data.notification_id + ':' + crypto.randomUUID(), true)
-        // The mode is of each user, or of one: 'down:<id>'
-        const [name, only = options.users[0]] = (mode ?? '').split(':')
-        if (name !== '' && only === options.users[0]) return answers[name](options)
+        // The mode is of each user, or of some: 'down:<id>,<id>;limited:<id>'
+        const modes = (mode ?? '').split(';').map(one => one.split(':'))
+        const [name = ''] = modes.find(([, only]) => !only || only.split(',').includes(options.users[0])) ?? []
+        if (name !== '') return answers[name](options)
         const answer = await push.send(options)
         await kv.set('answered', true)
         return answer
@@ -178,6 +197,11 @@ const countedJobs = {
         // As when the writer is busy for too long
         const refused = await kv.get('refused-jobs')
         if (refused === args[0] || (refused === 'later' && args[2]?.delay > 0)) throw new Error('no job now')
+        if (endSlow) {
+            endSlow()
+            // The time in which core could still send
+            for (let turn = 0; turn < 20; turn += 1) await kv.get('mode')
+        }
         return jobs.enqueue(...args)
     },
 }
@@ -242,6 +266,7 @@ post('/rows', ({ where }, db) => db.find('core/notifications', { where }))
 post('/find', ({ address, where }, db) => db.find(address, { where }))
 post('/muted', async ({ user, type }, db) => ({ isMuted: await isMuted(db, user, type) }))
 post('/mode', async ({ mode }) => void (mode === null ? await kv.delete('mode') : await kv.set('mode', mode)))
+post('/no-more-time', async ({ isOver }) => void (await kv.set('no-more-time', isOver)))
 post('/refused-jobs', async ({ jobs }) => void (await kv.set('refused-jobs', jobs)))
 post('/sends', async ({ id }) => (await kv.list({ prefix: 'sends:' + id + ':' })).length)
 post('/note-that-fails', (record, db) => db.transaction(async tx => {
@@ -488,6 +513,8 @@ const enqueue = (name: string, payload: object) => post('widgets/enqueue', { nam
 const setMode = (mode: string | null) => post('widgets/mode', { mode })
 /** `enqueue` fails for these jobs: those with a delay for `later`, or those with this name. */
 const refuseJobs = (jobs: string | null) => post('widgets/refused-jobs', { jobs })
+/** For the mode `silent`. */
+const setNoMoreTime = (isOver: boolean) => post('widgets/no-more-time', { isOver })
 const setNotification = (id: string, set: object) =>
     post('widgets/update', { address: 'core/notifications', id, set })
 
@@ -544,6 +571,7 @@ beforeEach(async () => {
     await Promise.allSettled(openRequests)
     await setMode(null)
     await refuseJobs(null)
+    await setNoMoreTime(true)
     let removed: number | bigint
     do {
         await idle()
@@ -1038,30 +1066,89 @@ describe('a push that fails', () => {
         expect(await stateOf(row)).toBeNull()
     })
 
-    test('a run with no more time gives the rest to a new job', async () => {
-        // One run has at most 8 sends open
-        const crowd = copyUsers('member', 10)
+    test('users with no answer do not stop the others, and each one has five tries', async () => {
+        const crowd = copyUsers('member', 12)
         copyDevices(crowd, 1)
-        await setMode('wait')
-        const ids = crowd.map(({ id }) => id)
-        await send(ids, ready('More than one run'))
-        const rows = await vi.waitUntil(
-            async () => {
-                const found = await Promise.all(
-                    crowd.map(user => titled('More than one run', user))
-                )
-                const sends = await Promise.all(found.flat().map(sendsOf))
-                return sends.filter(count => count === 1).length === 8 && found.flat()
-            },
-            { timeout: MINUTE }
+        const key = newId()
+        const withId = await Promise.all(
+            crowd.map(async ({ id: user }) => ({
+                user,
+                id: await notificationId('widgets', key, 'widgets_ready', user),
+            }))
         )
-        // More than the time in which a run starts a send
-        await advance(2000)
+        // The database gives the rows in the order of their ids, so these come first
+        withId.sort((a, b) => (a.id < b.id ? -1 : 1))
+        const [silent, good] = [withId.slice(0, 8), withId.slice(8)]
+        await setNoMoreTime(false)
+        await setMode(`silent:${silent.map(({ user }) => user).join(',')}`)
+        await send(
+            crowd.map(({ id }) => id),
+            ready('Many with no answer'),
+            { key }
+        )
+        const pushed = (rows: { id: string }[]) => rows.map(row => pushesOf(row).length)
+        await vi.waitUntil(() => pushed(good).every(count => count === 1), { timeout: MINUTE })
+        const isKnown = async () =>
+            (await Promise.all(good.map(stateOf))).every(state => state === 'sent')
+        await vi.waitUntil(isKnown, { timeout: MINUTE })
+
+        await setNoMoreTime(true)
+        for (const count of [1, 2, 3, 4, 5]) {
+            await idle()
+            expect(pushed(silent)).toEqual(Array(8).fill(count))
+            // The next try waits
+            const next = Math.max(0, ...waitingJobs().map(({ run_at }) => run_at))
+            expect(next > (await advance(0))).toBe(count < 5)
+            if (count < 5) await advance(next - (await advance(0)))
+        }
+        await settle(NO_ANSWER)
+        for (const row of silent) {
+            expect(await stateOf(row)).toBe('no_answer')
+            expect(linesOf(directory, row.id, 'core does not try again')).toHaveLength(1)
+        }
+        expect(pushed(good)).toEqual([1, 1, 1, 1])
+        expect(await Promise.all(good.map(sendsOf))).toEqual([1, 1, 1, 1])
+    })
+
+    test('a push that fails keeps its tries when another one waits for its turn', async () => {
+        await setMode(`down:${stranger.id};limited:${reader.id}`)
+        await send([reader.id, stranger.id], ready('Down and limited'))
+        for (let turn = 0; turn < 7; turn += 1) {
+            await idle()
+            await advance((nextRun() ?? 0) - (await advance(0)))
+        }
+        await idle()
+        const [limited] = await titled('Down and limited', reader)
+        const [down] = await titled('Down and limited', stranger)
+        expect(await sendsOf(down)).toBe(5)
+        expect(await stateOf(down)).toBe('refused')
+        expect(linesOf(directory, down.id, 'core does not try again')).toHaveLength(1)
+        expect(await stateOf(limited)).toBe('waiting')
         await setMode(null)
         await jobsDone()
-        expect(rows.map(row => pushesOf(row).length)).toEqual(Array(10).fill(1))
-        expect(await Promise.all(rows.map(sendsOf))).toEqual(Array(10).fill(1))
-        expect(failedRuns()).toEqual([])
+        expect([pushesOf(limited).length, pushesOf(down).length]).toEqual([1, 0])
+        expect(await stateOf(limited)).toBe('sent')
+    })
+
+    // The next job has it too, so this run must not send it any more
+    test('an answer about the access that comes too late', async () => {
+        const record = { collection: 'widgets/notes', id: 'of-nobody' }
+        const title = 'Late access'
+        await send([reader.id, stranger.id], { type: 'widgets_breaks', title, record })
+        await jobsDone()
+        const [slow] = await titled(title, reader)
+        const [limited] = await titled(title, stranger)
+        const ids = [slow.id, limited.id]
+        for (const id of ids) await setNotification(id, { push_state: 'waiting' })
+        await setMode(`slow-access:${stranger.id}`)
+        await enqueue(PUSH, { ids, until: (await advance(0)) + 60 * MINUTE })
+        await idle()
+        // The one of the first job
+        expect(await sendsOf(slow)).toBe(1)
+        await setMode(null)
+        await jobsDone()
+        expect(await sendsOf(slow)).toBe(2)
+        expect(await stateOf(slow)).toBe('sent')
     })
 
     test('a user with no device', async () => {
@@ -1100,7 +1187,7 @@ describe('a push that fails', () => {
         await enqueue(PUSH, { ids: [row.id], until: (await advance(0)) + 60 * MINUTE })
         await jobsDone()
         expect(await sendsOf(row)).toBe(1)
-        expect(await stateOf(row)).toBe('waiting')
+        expect(await stateOf(row)).toBe('invalid')
         expect(linesOf(directory, row.id, 'no package gives this type now')).toHaveLength(1)
     })
 
@@ -1165,18 +1252,19 @@ describe('a push that fails', () => {
         expect(await titled('Breaks', stranger)).toEqual([])
     })
 
+    // Also when the push of another user of the job fails, and the job runs again
     test.each([
         ['half', 'sent'],
-        ['invalid', 'refused'],
+        ['invalid', 'invalid'],
     ])('does not try again after: %s', async (mode, state) => {
-        await setMode(mode)
-        await send([reader.id], ready(`Service ${mode}`))
-        await settle()
-        const rows = await titled(`Service ${mode}`, reader)
-        expect(rows).toHaveLength(1)
-        expect(waitingPushes(rows)).toEqual([])
-        expect(await sendsOf(rows[0])).toBe(1)
-        expect(await stateOf(rows[0])).toBe(state)
+        const title = `Service ${mode}`
+        await setMode(`${mode}:${reader.id};down:${stranger.id}`)
+        await send([reader.id, stranger.id], ready(title))
+        await jobsDone(NO_DEVICE)
+        const [row] = await titled(title, reader)
+        const [other] = await titled(title, stranger)
+        expect([await sendsOf(row), await sendsOf(other)]).toEqual([1, 5])
+        expect(await stateOf(row)).toBe(state)
     })
 
     // The server sends to at most 600 devices in a minute, and this user has 20
@@ -1276,6 +1364,8 @@ describe('a delivery that fails at each try', () => {
         const noticesOf = async (user: User) =>
             (await rowsOf(user)).filter(({ type }) => type === LOST)
         const before = (await noticesOf(admin)).length
+        // The notice is one for each hour of the clock. The five tries need 31 minutes here
+        await advance(60 * MINUTE - ((await advance(0)) % (60 * MINUTE)))
         for (const user of [first, second, quiet]) {
             await send([reader.id, user.id], breaks('Lost', user))
         }
@@ -1320,6 +1410,29 @@ describe('a delivery that fails at each try', () => {
         } finally {
             client.connection.close()
         }
+    })
+
+    test('the database refuses also the row that says so, two times', async () => {
+        const [loser] = copyUsers('member', 1)
+        const run = (sql: string) => withDatabase(database => database.exec(sql))
+        run(`CREATE TRIGGER no_loss BEFORE INSERT ON core_notifications WHEN NEW.title = ''
+            BEGIN SELECT RAISE(ABORT, 'no loss now'); END`)
+        try {
+            await send([loser.id], breaks('Lost on a busy server', loser))
+            // Five tries to deliver, and two to write the loss
+            for (let count = 1; count < 7; count += 1) {
+                await idle()
+                await advance((nextRun() ?? 0) - (await advance(0)))
+            }
+            await idle()
+            expect(failedRuns()).toHaveLength(7)
+            expect(await rowsOf(loser)).toEqual([])
+        } finally {
+            run('DROP TRIGGER no_loss')
+        }
+        await jobsDone(error => error.includes('no answer') || error.includes('no loss now'))
+        expect(await lostOf(loser)).toHaveLength(1)
+        expect(linesOf(directory, loser.id, 'core does not try again')).toHaveLength(1)
     })
 
     test('a user who is disabled in the meantime gets no row', async () => {

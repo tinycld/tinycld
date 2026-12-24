@@ -1,6 +1,6 @@
 -- ferrobase migration, format 1
 -- up
-ALTER TABLE "core_notifications" ADD COLUMN "push_state" TEXT CONSTRAINT "ck_core_notifications_push_state" CHECK ("push_state" IN ('waiting', 'sent', 'no_device', 'refused', 'no_answer', 'expired', 'not_delivered'));
+ALTER TABLE "core_notifications" ADD COLUMN "push_state" TEXT CONSTRAINT "ck_core_notifications_push_state" CHECK ("push_state" IN ('waiting', 'sent', 'no_device', 'refused', 'invalid', 'no_answer', 'expired', 'not_delivered'));
 -- down
 -- This step loses the data of: core_notifications.push_state
 CREATE TABLE "_new_core_notifications" (

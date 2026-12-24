@@ -3,7 +3,12 @@
 import type { Db, Tx } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
 import { LOST_TYPE } from '@tinycld/core/server/internal/notify/kinds'
-import { PUSH_WAIT_MS, type PushPayload, pushJob } from '@tinycld/core/server/internal/notify/push'
+import {
+    MAX_PUSHES,
+    PUSH_WAIT_MS,
+    type PushPayload,
+    pushJob,
+} from '@tinycld/core/server/internal/notify/push'
 import { decideFor } from '@tinycld/core/server/internal/notify/recipient'
 import {
     type NotificationRequest,
@@ -38,8 +43,11 @@ const MAX_USERS = 40
 /** The runs that try to deliver. Ferrobase waits 10, 20, 40 and 80 s between them. */
 const TRIES = 5
 
-/** The last run does not try again: it says what is lost. An error of `canRead` or a run that ends early cannot stop it. */
-export const DELIVER_RUNS = TRIES + 1
+/**
+ * The runs after the tries only say what is lost, and the first one that can write it is the last. They ask no `canRead`,
+ * so only a server that takes no write makes them fail. They go on for more than an hour.
+ */
+export const DELIVER_RUNS = TRIES + 5
 
 /** The administrators get one notification for all losses of this time. */
 const LOST_WINDOW_MS = 60 * 60 * 1000
@@ -151,9 +159,11 @@ export async function deliver(
     await db.transaction(
         async tx => {
             const ids = await writeRows(tx, people, payload, log)
-            if (ids.length === 0) return
-            const push: PushPayload = { ids, until: Date.now() + PUSH_WAIT_MS }
-            await jobs.enqueue(pushJob(pkg), push)
+            const until = Date.now() + PUSH_WAIT_MS
+            for (const group of groupsOf(ids, MAX_PUSHES)) {
+                const push: PushPayload = { ids: group, until }
+                await jobs.enqueue(pushJob(pkg), push)
+            }
         },
         { key: 'notify-deliver-rows' }
     )
