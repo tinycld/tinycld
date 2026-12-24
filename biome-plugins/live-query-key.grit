@@ -1,0 +1,20 @@
+// Flags a live query with no `queryKey`.
+//
+// Without a key, the library builds the query again in each render to find out
+// if it changed. The subscription stays, but the time of the render is lost,
+// and in development a slow or frequent render gives a warning.
+//
+// A key in a variable or in a spread passes only when the call names it.
+// `scripts/live-query-key-rule.test.mjs` has the calls that it must know.
+or { `$hook($arguments)`, `$hook<$_>($arguments)` } where {
+    $hook <: r"use(?:My)?Live(?:Suspense|Infinite)?Query",
+    $arguments <: not contains or {
+        `queryKey: $key` where { $key <: not `[]` },
+        JsShorthandPropertyObjectMember(name = `queryKey`)
+    },
+    register_diagnostic(
+        span = $hook,
+        message = "Give this live query a queryKey: without it, each render builds the query again. The key names the query and each value that it uses, and no secret. An empty key [] is no key. Example: useLiveQuery({ queryKey: ['parts-of-order', orderId], query: q => … }). useMyLiveQuery and useLiveInfiniteQuery take it in their second argument. See the part on the Ferrobase adapter in CONVERSION.md.",
+        severity = "error"
+    )
+}

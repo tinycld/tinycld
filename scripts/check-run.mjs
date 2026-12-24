@@ -74,6 +74,21 @@ export function typesWithLinks({ types, migrate, compile }) {
 }
 
 /**
+ * A step that starts Vitest loads the source of the fixture packages, and stops at one whose `tsconfig.json` extends a
+ * file that is not there. The CI runs such a step alone, in a new clone, so it writes the type files itself. The step also
+ * runs when that failed, so one run shows both problems.
+ */
+export function withTypes(types, step) {
+    const written = types()
+    const outcome = step()
+    if (written.status !== 'failed') return outcome
+    return {
+        status: 'failed',
+        output: [written.output, outcome.output].filter(Boolean).join('\n'),
+    }
+}
+
+/**
  * Runs each `[name, step]`, and gives true when a step failed. It throws, before the first step, when another run holds
  * the clone or a dev server runs on it. It starts with no link of a fixture: those of a killed run go.
  */
