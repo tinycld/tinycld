@@ -90,16 +90,6 @@ function typedDefaults(draft: DraftDefinition, host: FormHostDef): DraftDefiniti
     return out
 }
 
-/** Defaults the schema cannot judge, because it does not know a builtin's kind. */
-export function defaultIssues(draft: DraftDefinition, host: FormHostDef): DefinitionIssue[] {
-    return Object.entries(draft.defaults ?? {}).flatMap(([key, expr]) => {
-        if (kindOf(draft, host, key) !== 'number') return []
-        if (typeof expr === 'number' && Number.isFinite(expr)) return []
-        const label = draft.fields.find(f => f.key === key)?.label ?? key
-        return [{ path: ['defaults', key], message: `${label} default must be a number` }]
-    })
-}
-
 export function fromDraft(draft: DraftDefinition, host: FormHostDef): DraftDefinition {
     return {
         ...draft,
@@ -237,7 +227,6 @@ function editorSchema(host: FormHostDef) {
     })
     return typed.pipe(definitionSchema).superRefine((def, ctx) => {
         const issues = [
-            ...defaultIssues(def, host),
             ...dateIssues(def, host),
             ...numberIssues(def, host),
             ...validateDefinitionForHost(def, host),
