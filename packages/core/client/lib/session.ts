@@ -248,13 +248,22 @@ type UserListener = (url: string, userId: string | null) => void
 
 const userListeners = new Set<UserListener>()
 
+/** Each `Auth` whose last sign-in stopped at its second factor: it waits there, it expired, or the person went back. */
+const unfinished = new WeakSet<Auth>()
+
 /**
- * Undefined while nobody knows it: the server did not answer yet, or a sign-in waits for its second factor. That sign-in
- * can be of the same user, whose drafts on this device a null would remove. The state after it tells who it is.
+ * Undefined while nobody knows it: the server did not answer yet, or a sign-in did not complete its second factor. That
+ * sign-in can be of the same user, whose drafts on this device a null would remove. It tells nothing about the last user,
+ * and the next complete sign-in tells who it is.
  */
-function userOf({ state, user }: Auth): string | null | undefined {
-    if (state === 'unknown' || state === 'pending') return undefined
-    return state === 'signedIn' ? (user?.id ?? null) : null
+function userOf(auth: Auth): string | null | undefined {
+    if (auth.state === 'signedIn') return auth.user?.id ?? null
+    return auth.state === 'unknown' || unfinished.has(auth) ? undefined : null
+}
+
+function followSteps(auth: Auth): void {
+    if (auth.state === 'pending') unfinished.add(auth)
+    else if (auth.state === 'signedIn') unfinished.delete(auth)
 }
 
 function tellUser(url: string, auth: Auth, to: Iterable<UserListener>): void {
@@ -274,7 +283,7 @@ function tellUser(url: string, auth: Auth, to: Iterable<UserListener>): void {
  * Calls `listener` with the user of each server of this device: now, and when it changes. Null means that nobody is
  * signed in: after a sign-out here or in another tab, a session that the server ended, and a server that left the list.
  * A server that has a user and is not on the screen keeps the user, so `subscribeDb` cannot tell this. A sign-in that
- * waits for its second factor calls nothing.
+ * does not complete its second factor calls nothing.
  */
 export function subscribeUsers(listener: UserListener): () => void {
     userListeners.add(listener)
@@ -286,7 +295,10 @@ export function subscribeUsers(listener: UserListener): () => void {
 
 function share(url: string, opened: OpenAuth): OpenAuth {
     auths.set(url, opened)
-    const tell = () => tellUser(url, opened.auth, [...userListeners])
+    const tell = () => {
+        followSteps(opened.auth)
+        tellUser(url, opened.auth, [...userListeners])
+    }
     opened.auth.subscribe(tell)
     tell()
     return opened
@@ -342,6 +354,12 @@ export async function signOutOf(auth: Auth): Promise<void> {
     if (error) log.error('core.session.sign-out', error)
 }
 
+/** `signOutOf` for a server that leaves the list. Nothing of its last user stays, also after an unfinished sign-in. */
+function signOutForGood(auth: Auth): Promise<void> {
+    unfinished.delete(auth)
+    return signOutOf(auth)
+}
+
 /**
  * Signs the user out of a saved server and takes the server from the list. When it was the active server of the native
  * app, the app has no server until the user chooses one. A web page can sign out only of its own server.
@@ -349,7 +367,7 @@ export async function signOutOf(auth: Auth): Promise<void> {
 export async function forgetServer(address: string): Promise<void> {
     const url = normalizeAddress(address)
     if (url === null) return
-    if (pageOrigin() === null || current?.url === url) await signOutOf(sharedAuth(url).auth)
+    if (pageOrigin() === null || current?.url === url) await signOutForGood(sharedAuth(url).auth)
     removeServer(url)
 }
 
@@ -361,7 +379,7 @@ function signOutOfDropped(servers: SavedServer[], before: SavedServer[]): void {
     for (const { origin } of before) {
         if (kept.has(origin)) continue
         const { auth } = sharedAuth(origin)
-        if (auth.state !== 'signedOut') void signOutOf(auth)
+        if (auth.state !== 'signedOut' || unfinished.has(auth)) void signOutForGood(auth)
     }
 }
 
