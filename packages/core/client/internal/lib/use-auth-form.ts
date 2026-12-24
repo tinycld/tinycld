@@ -3,7 +3,7 @@ import { isFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useForm } from '@tinycld/core/client/ui/form/use-form'
-import { type DefaultValues, type FieldValues, useFormState } from 'react-hook-form'
+import { type DefaultValues, type FieldValues, type Path, useFormState } from 'react-hook-form'
 import type { z } from 'zod'
 
 interface AuthFormOptions<TValues extends FieldValues, TResult> {
@@ -18,7 +18,7 @@ interface AuthFormOptions<TValues extends FieldValues, TResult> {
      * busy until the next screen comes.
      */
     isReusable?: boolean
-    /** For a form that stays on the screen for the next value: a success empties it. */
+    /** For a form that stays for the next value: a success empties it, but not a field that the user changed meanwhile. */
     isEmptyAfterSave?: boolean
 }
 
@@ -63,14 +63,22 @@ export function useAuthForm<TValues extends FieldValues, TResult = unknown>({
             send.reset()
         }
     }
+    const emptySent = (sent: TValues) => {
+        const present = getValues()
+        form.reset()
+        for (const [name, value] of Object.entries(present)) {
+            if (value !== sent[name]) setValue(name as Path<TValues>, value)
+        }
+    }
     const sendValues = async () => {
+        const sent = getValues()
         let isSaved = false
         await form.handleSubmit(async values => {
             isSaved = await trySave(values)
         })()
         // Not in `onSaved`: the end of the submit marks the form as sent, and the first letter of the next value would then
         // show an error
-        if (isSaved && isEmptyAfterSave) form.reset()
+        if (isSaved && isEmptyAfterSave) emptySent(sent)
     }
 
     return {
