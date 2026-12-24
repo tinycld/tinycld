@@ -2,7 +2,7 @@ import { surfaceDocument } from '@tinycld/core/client/internal/file-viewer/surfa
 import { expect, it } from 'vitest'
 
 const origin = 'https://app.test'
-const pageOf = (html: string, css = '') => surfaceDocument({ html, css, origin })
+const pageOf = (html: string, css = '') => surfaceDocument({ html, css, origin }).page
 const nonceOf = (page: string) => /<script nonce="([^"]*)"/.exec(page)?.[1]
 
 it('has the fragment and the CSS of the package', () => {
@@ -21,9 +21,20 @@ it('has a new nonce for each document, which its policy names', () => {
     }
 })
 
+it('gives the nonce as the key of the messages', () => {
+    const { page, key } = surfaceDocument({ html: '', css: '', origin })
+    expect(key).toBe(nonceOf(page))
+})
+
 it('has its policy, its base and its script before the fragment, which can swallow all after it', () => {
     const page = pageOf('<!-- <textarea>')
-    const places = ['Content-Security-Policy', '<base ', '<script ', '<!-- <textarea>']
+    const places = [
+        'Content-Security-Policy',
+        '<meta http-equiv="x-dns-prefetch-control" content="off">',
+        '<base ',
+        '<script ',
+        '<!-- <textarea>',
+    ]
     const found = places.map(text => page.indexOf(text))
     expect(found).not.toContain(-1)
     expect(found).toEqual(found.toSorted((a, b) => a - b))

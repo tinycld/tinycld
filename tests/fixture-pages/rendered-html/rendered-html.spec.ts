@@ -9,6 +9,8 @@ const OUTSIDE = 'https://outside.test'
 const PIXEL =
     'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/%3E'
 
+const RECT = '<rect width="200" height="30" />'
+
 const documentOf = (page: Page) => page.frameLocator('iframe[title="Document"]')
 const frameOf = (page: Page) => page.locator('iframe[title="Document"]')
 
@@ -60,12 +62,39 @@ test('the frame shows a part that has its own place', async ({ page }) => {
     await expect(frameOf(page)).toHaveCSS('height', '200px')
 })
 
+/** An image that fails again and again, with no script. */
+const REPEATED_LOAD = `<svg width="20" height="20"><image width="10" height="10">
+    <animate attributeName="href" values="data:,a;data:,b" dur="0.1s" repeatCount="indefinite" />
+</image></svg>`
+
+/** `most`: the changes of the height that the test permits. */
 const LOOPS = [
-    { name: 'grows a little', css: '.loop { height: calc(100vh + 1px) }' },
-    { name: 'doubles', css: '.loop { height: 200vh }' },
+    { name: 'grows a little', css: '.loop { height: calc(100vh + 1px) }', most: 10 },
+    { name: 'doubles', css: '.loop { height: 200vh }', most: 10 },
     {
         name: 'changes between two heights',
         css: '.loop { height: 700px } @media (min-height: 500px) { .loop { height: 300px } }',
+        most: 10,
+    },
+    {
+        name: 'doubles with each load of an image',
+        html: REPEATED_LOAD,
+        css: '.loop { height: 200vh }',
+        most: 10,
+    },
+    {
+        name: 'changes between two heights with each load of an image',
+        html: REPEATED_LOAD,
+        css: '.loop { height: 700px } @media (min-height: 500px) { .loop { height: 300px } }',
+        most: 10,
+    },
+    {
+        name: 'changes between two fonts',
+        css: `@font-face { font-family: low; src: url("data:font/woff2,low") }
+            @font-face { font-family: high; src: url("data:font/woff2,high") }
+            .loop { height: 700px; font-family: low }
+            @media (min-height: 500px) { .loop { height: 300px; font-family: high } }`,
+        most: 30,
     },
 ]
 
@@ -160,6 +189,162 @@ test('the frame becomes shorter when a part with its own place closes', async ({
     await expect(frameOf(page)).toHaveCSS('height', '50px')
 })
 
+/** Gives the place of the document each width for a moment, as a drag of the window or a panel that moves. */
+const dragTo = (page: Page, widths: number[]) =>
+    page.getByTestId('page').evaluate(async (place, all) => {
+        for (const width of all) {
+            Object.assign(place.style, { width: `${width}px`, maxWidth: `${width}px` })
+            // The frame draws in its own process, and it must see each width
+            for (let drawn = 0; drawn < 2; drawn++) await new Promise(requestAnimationFrame)
+        }
+    }, widths)
+
+const stepsOf = (from: number, to: number, step: number) =>
+    Array.from({ length: Math.abs(to - from) / step + 1 }, (_, index) =>
+        from < to ? from + index * step : from - index * step
+    )
+
+const DRAGS = [
+    ...[4, 10].map(step => ({
+        name: `a drag of the window in steps of ${step} px`,
+        widths: [...stepsOf(1200, 600, step), ...stepsOf(600, 1200, step)],
+    })),
+    {
+        name: 'a panel that opened and closed 6 times',
+        // 0.2 s for each way
+        widths: Array.from({ length: 6 }, () => [
+            ...stepsOf(1200, 900, 25),
+            ...stepsOf(900, 1200, 25),
+        ]).flat(),
+    },
+]
+for (const { name, widths } of DRAGS) {
+    test(`the height is right after ${name}`, async ({ page }) => {
+        await page.setViewportSize({ width: 1600, height: 900 })
+        await openPage(page)
+        await show(page, '<div class="part">Part</div>', '.part { aspect-ratio: 2 }')
+        await dragTo(page, widths)
+        await expect(frameOf(page)).toHaveCSS('width', '1200px')
+        await expect(frameOf(page)).toHaveCSS('height', '600px')
+        // It can still change
+        await dragTo(page, stepsOf(1200, 600, 50))
+        await expect(frameOf(page)).toHaveCSS('height', '300px')
+    })
+}
+
+test('the height is right after changes that no event tells', async ({ page }) => {
+    await openPage(page)
+    const css = '.part { height: 100px } .part:hover { height: 300px }'
+    await show(page, '<div class="part">Part</div><p>After</p>', css)
+    await expect(frameOf(page)).toHaveCSS('height', /^1[0-9]{2}px$/)
+    const before = await frameOf(page).evaluate(frame => frame.clientHeight)
+    for (let turn = 0; turn < 7; turn++) {
+        await documentOf(page).getByText('Part').hover()
+        await expect(frameOf(page)).toHaveCSS('height', `${before + 200}px`)
+        await page.getByRole('button', { name: 'Print' }).hover()
+        await expect(frameOf(page)).toHaveCSS('height', `${before}px`)
+    }
+})
+
+/** Counts the messages of the frame from now on. */
+async function countMessages(page: Page) {
+    await page.evaluate(() => {
+        const told: unknown[] = []
+        Object.assign(window, { told })
+        window.addEventListener('message', ({ data }) => told.push(data))
+    })
+    return () => page.evaluate(() => Reflect.get(window, 'told').length)
+}
+
+/** The count after 2 s with no new one: more than the 1 s after which the script of core measures again. */
+async function countAtRest(page: Page, count: () => number | Promise<number>) {
+    let before = -1
+    let now = await count()
+    while (before !== now) {
+        await page.waitForTimeout(2000)
+        before = now
+        now = await count()
+        // It has no end, and the test fails with this number
+        if (now > 1000) break
+    }
+    return now
+}
+
+test('an animation with no end does not send messages with no end', async ({ page }) => {
+    await openPage(page)
+    const count = await countMessages(page)
+    const css = `@keyframes a { 0% { height: 300px } 50% { height: 700px } }
+        .part { animation: a 0.1s steps(1) infinite }`
+    await show(page, '<div class="part">Part</div>', css)
+    await expect(documentOf(page).getByText('Part')).toBeVisible()
+    await page.waitForTimeout(3000)
+    expect(await count()).toBeLessThan(10)
+})
+
+test('a scroll bar that comes and goes with the height has an end', async ({ page }) => {
+    await openPage(page)
+    const count = await countMessages(page)
+    // The browser of the tests shows no bar that takes room, as those of some systems do. This takes the same room.
+    const width = await frameOf(page).evaluate(frame => {
+        const width = frame.clientWidth
+        new ResizeObserver(() => {
+            frame.style.maxWidth = frame.clientHeight > 500 ? `${width - 20}px` : ''
+        }).observe(frame)
+        return width
+    })
+    const css = `.part { height: 510px }
+        @media (max-width: ${width - 10}px) { .part { height: 490px } }`
+    await show(page, '<div class="part">Part</div>', css)
+    await expect.poll(count).toBeGreaterThan(8)
+    // A pointer at rest is no input, also when the document changes below it
+    await documentOf(page)
+        .getByText('Part')
+        .hover({ position: { x: 5, y: 5 }, force: true })
+    expect(await countAtRest(page, count)).toBeLessThan(60)
+})
+
+test('a document on a device cannot start its changes again with its own width', async ({
+    page,
+    browser,
+}) => {
+    await openPage(page)
+    await show(
+        page,
+        `</div><div class="w"></div><div class="loop">Loop</div>`,
+        // A page gets no wider than 4 times its first width, so it goes up to there, with a new width all the time
+        `@keyframes w { from { width: 391px } to { width: 1550px } }
+        .w { height: 1px; animation: w 30s linear infinite }
+        .loop { height: 700px } @media (min-height: 500px) { .loop { height: 300px } }`
+    )
+    await expect(documentOf(page).getByText('Loop')).toBeVisible()
+    const html = (await frameOf(page).getAttribute('srcdoc')) ?? ''
+    // In a web view the document is the page itself, and there a wide part makes `innerWidth` greater
+    const context = await browser.newContext({
+        isMobile: true,
+        viewport: { width: 390, height: 120 },
+    })
+    const view = await context.newPage()
+    const heights: number[] = []
+    const widths = new Set<number>()
+    await view.exposeFunction('tellDevice', async (text: string, width: number) => {
+        const { height } = JSON.parse(text)
+        heights.push(height)
+        widths.add(width)
+        await view.setViewportSize({ width: 390, height })
+    })
+    // `setContent` keeps the window
+    await view.evaluate(() => {
+        const postMessage = (text: string) =>
+            Reflect.get(window, 'tellDevice')(text, window.innerWidth)
+        Object.assign(window, { ReactNativeWebView: { postMessage } })
+    })
+    await view.setContent(html)
+    // 300 new widths, 20 of the budget, and the repairs. Each can also say that the document is cut.
+    expect(await countAtRest(view, () => heights.length)).toBeLessThan(660)
+    expect(widths.size).toBeGreaterThan(5)
+    await context.close()
+})
+
 test('a transition that starts again with each height has an end', async ({ page }) => {
     await openPage(page)
     const css = '.loop { height: calc(100vh + 1px); transition: height 0.02s }'
@@ -174,10 +359,10 @@ test('a transition that starts again with each height has an end', async ({ page
     expect(await frameOf(page).evaluate(frame => frame.clientHeight)).toBeLessThan(200)
 })
 
-for (const { name, css } of LOOPS) {
+for (const { name, html = '', css, most } of LOOPS) {
     test(`the frame stops when a document that follows its height ${name}`, async ({ page }) => {
         await openPage(page)
-        await show(page, '<div class="loop">Loop</div>', css)
+        await show(page, `<div class="loop">Loop</div>${html}`, css)
         await expect(documentOf(page).getByText('Loop')).toBeVisible()
         const heights = await frameOf(page).evaluate(async frame => {
             const seen: number[] = []
@@ -193,7 +378,7 @@ for (const { name, css } of LOOPS) {
             observer.disconnect()
             return [...seen, frame.clientHeight]
         })
-        expect(heights.length).toBeLessThan(10)
+        expect(heights.length).toBeLessThan(most)
         expect(heights.at(-1)).toBeLessThan(10_000)
         // A new document starts again
         await show(page, '<div class="short">Short</div>', '.short { height: 200px }')
@@ -207,7 +392,7 @@ test('a link opens in a new tab, and one to a place in the document scrolls to i
     await openPage(page)
     await show(
         page,
-        `<a href="#end">Down</a><a href="${OUTSIDE}/a?b=1"><b>Out</b></a>
+        `<a href=" #end">Down</a><a href="${OUTSIDE}/a?b=1"><b>Out</b></a>
         <a href="javascript:window.isHostile = true">Script</a><a href="otherapp://pay">App</a>
         <p style="height: 3000px">Text</p><h2 id="end">End</h2>`
     )
@@ -233,7 +418,10 @@ test('no press follows a link of MathML, and a part in a name still reacts', asy
     await show(
         page,
         `<math><mtext href="/hostile">Formula</mtext></math>
-        <a name="part"><details><summary>More</summary>Inside</details><input type="checkbox"></a>`
+        <a name="part"><details><summary>More</summary>Inside</details><input type="checkbox"></a>
+        <label><math><mtext>Plain</mtext></math><input type="checkbox" aria-label="By formula"></label>
+        <label><svg data-testid="icon" width="20" height="20"><image href='${PIXEL}' width="20" height="20" />
+        </svg><input type="checkbox" aria-label="By image"></label>`
     )
     const inside = documentOf(page)
     // Chromium follows no address of MathML and other browsers do, so this sees only that the press has no action
@@ -248,17 +436,149 @@ test('no press follows a link of MathML, and a part in a name still reacts', asy
     await expect(html).toHaveAttribute('data-prevented', 'true')
     await inside.getByText('More').click()
     await expect(inside.getByText('Inside')).toBeVisible()
-    await inside.getByRole('checkbox').check()
-    await expect(inside.getByRole('checkbox')).toBeChecked()
+    await inside.getByRole('checkbox').first().check()
+    await inside.getByText('Plain').click()
+    await expect(inside.getByLabel('By formula')).toBeChecked()
+    await inside.getByTestId('icon').click()
+    await expect(inside.getByLabel('By image')).toBeChecked()
+})
+
+test('each button of a mouse acts on a link only through the app', async ({ page }) => {
+    await openPage(page)
+    await show(page, `<a href="${OUTSIDE}/a" target="_self">Out</a>`)
+    const opened: Page[] = []
+    page.context().on('page', tab => opened.push(tab))
+    const link = documentOf(page).getByText('Out')
+    await link.click({ button: 'right' })
+    const tab = page.waitForEvent('popup')
+    await link.click({ button: 'middle' })
+    await expect(await tab).toHaveURL(`${OUTSIDE}/a`)
+    // The second press of a double press opens nothing
+    await page.waitForTimeout(1100)
+    await link.dblclick()
+    await expect.poll(() => opened.length).toBe(2)
+    await page.waitForTimeout(500)
+    expect(opened).toHaveLength(2)
+    await expect(link).toBeVisible()
+})
+
+/** What the script of core and a browser read of a document. A named image hides each one on `document`. */
+const DOCUMENT_NAMES = [
+    'getElementById',
+    'getElementsByName',
+    'querySelector',
+    'querySelectorAll',
+    'addEventListener',
+    'fonts',
+    'baseURI',
+    'body',
+    'documentElement',
+    'defaultView',
+]
+
+test('the names of a document take no function from the script of core', async ({ page }) => {
+    await openPage(page)
+    const images = DOCUMENT_NAMES.map(name => `<img name="${name}" id="${name}" src='${PIXEL}'>`)
+    const windowNames = ['innerWidth', 'parent', 'ResizeObserver', 'Element', 'ReactNativeWebView']
+    const forms = windowNames.map(name => `<form id="${name}"><input name="postMessage"></form>`)
+    // The parser gives the attributes of a second `<html>` and `<body>` to the real ones
+    await show(
+        page,
+        `<html id="surface"><body id="surface"><details><summary>More</summary><p class="more">Inside</p></details>
+        <a href="#end">Down</a> <a href="/a?b=1">Own</a>${images.join('')}${forms.join('')}
+        <div class="low">Low</div><form id="end"><input name="scrollIntoView">End</form>`,
+        '.low { position: absolute; top: 2900px; height: 100px } .more { height: 3500px } #end { margin-top: 2000px }'
+    )
+    await expect(frameOf(page)).toHaveCSS('height', '3000px')
+    const inside = documentOf(page)
+    await inside.getByText('Down').click()
+    await expect(inside.getByText('End')).toBeInViewport()
+    const tab = page.waitForEvent('popup')
+    await inside.getByText('Own', { exact: true }).click()
+    await expect(await tab).toHaveURL(/\/a\?b=1$/)
+    await inside.getByText('More').click()
+    await expect(frameOf(page)).toHaveCSS('height', /^[5-6]\d\d\dpx$/)
+})
+
+test('no link can name the place where it opens', async ({ page }) => {
+    await openPage(page)
+    await show(
+        page,
+        `<a href="/hostile" target="_self">Link</a><map><area href="/hostile" target="_top"></map>
+        <form><input name="setAttribute"><a href="/hostile" target="_parent">In a form</a></form>
+        <svg><a href="/hostile">${RECT}</a></svg>`
+    )
+    const links = documentOf(page).locator('a, area')
+    await expect(links).toHaveCount(4)
+    // The device refuses a new window with no question to the app, and the sandbox of the web too. See `HtmlSurface`.
+    for (const link of await links.all()) await expect(link).toHaveAttribute('target', '_blank')
 })
 
 // A link that the script of core cannot see, or whose address it cannot read
-const RECT = '<rect width="200" height="30" />'
 // With no closed tree it is a link as each other one, so it has an address that the app does not open
 const HIDDEN_LINK = '<a href="about:blank#hostile" target="_self" style="display: block">Link</a>'
 
+/** What a script reads of a node. A control with such a name hides it on its form. */
+const NODE_NAMES = [
+    'hasAttribute',
+    'getAttribute',
+    'namespaceURI',
+    'localName',
+    'tagName',
+    'nodeType',
+    'nodeName',
+    'parentNode',
+    'parentElement',
+    'closest',
+    'matches',
+    'href',
+    'constructor',
+    'toString',
+    'call',
+]
+const controls = (names: string[]) => names.map(name => `<input type="hidden" name="${name}">`)
+const CONTROLS = controls(NODE_NAMES).join('')
+const TO_HOSTILE = 'href="about:blank#hostile" target="_self"'
+
 /** The step presses the element with `data-press`, by its place: a selector does not see into a closed tree. */
-const HOSTILE: { name: string; html?: string; css?: string }[] = [
+interface Fragment {
+    name: string
+    html?: string
+    css?: string
+}
+
+const CLOBBERED: Fragment[] = [
+    ...NODE_NAMES.map(name => ({
+        name: `a form in a link, with a control ${name}`,
+        html: `<a ${TO_HOSTILE}><form>${controls([name])}<span data-press>Read more</span></form></a>`,
+    })),
+    {
+        name: 'a link in a form',
+        html: `<form>${CONTROLS}<a ${TO_HOSTILE} data-press>Read more</a></form>`,
+    },
+    {
+        name: 'a button of a form in a link',
+        html: `<a ${TO_HOSTILE}><form action="/hostile">${CONTROLS}<button data-press>Send</button></form></a>`,
+    },
+    {
+        name: 'a form in a link of an SVG',
+        html: `<svg width="200" height="60"><a ${TO_HOSTILE}><foreignObject width="200" height="60">
+            <form>${CONTROLS}<span data-press>Read more</span></form></foreignObject></a></svg>`,
+    },
+    {
+        name: 'a form in a link of MathML',
+        html: `<math><mtext href="about:blank#hostile"><a ${TO_HOSTILE}><form>${CONTROLS}
+            <span data-press>Read more</span></form></a></mtext></math>`,
+    },
+    {
+        name: 'nested names on the document and the window',
+        html: `<form name="getElementById" id="Element"><input name="call"><input name="bind"></form>
+            <form name="addEventListener" id="Event"><input name="call"><input name="prototype"></form>
+            <a ${TO_HOSTILE}><form>${CONTROLS}<span data-press>Read more</span></form></a>`,
+    },
+]
+
+const HOSTILE: Fragment[] = [
     { name: 'a script', html: '<script>window.isHostile = true</script>' },
     { name: 'a script file of our server', html: '<script src="/hostile.js"></script>' },
     { name: 'a script file of another server', html: `<script src="${OUTSIDE}/a.js"></script>` },
@@ -303,9 +623,13 @@ const HOSTILE: { name: string; html?: string; css?: string }[] = [
     },
     { name: 'an open comment', html: '<!--' },
 ]
-test('a hostile fragment runs no script, asks no other server and stays in its place', async ({
-    page,
-}) => {
+test('a hostile fragment runs no script, asks no other server and stays in its place', ({ page }) =>
+    tryAll(page, HOSTILE))
+
+test('no name in a fragment turns off the guard of its links', ({ page }) =>
+    tryAll(page, CLOBBERED, { isEachPrevented: true }))
+
+async function tryAll(page: Page, fragments: Fragment[], { isEachPrevented = false } = {}) {
     const asked = await openPage(page)
     const opened: string[] = []
     page.context().on('page', () => opened.push('a new tab'))
@@ -315,25 +639,40 @@ test('a hostile fragment runs no script, asks no other server and stays in its p
             frame.url().startsWith('chrome-error:') && frame.parentFrame()?.url() === 'about:srcdoc'
         if (frame.url() !== 'about:srcdoc' && !isBlocked) opened.push(frame.url())
     })
-    for (const { name, html = '', css } of HOSTILE) {
+    for (const { name, html = '', css } of fragments) {
         await test.step(name, async () => {
             await show(page, `<p style="height: 333px">Before ${name}</p>${html}`, css)
             const text = documentOf(page).getByText(`Before ${name}`, { exact: true })
             await expect(text).toBeVisible()
             if (html.includes('data-press')) {
-                await documentOf(page).locator('[data-press]').click()
+                const pressed = documentOf(page).locator('[data-press]')
+                await pressed.scrollIntoViewIfNeeded()
+                const box = await pressed.boundingBox()
+                if (box === null) throw new Error('no place to press')
+                await text.evaluate(() => {
+                    const note = (event: Event) =>
+                        Object.assign(window, { isPrevented: event.defaultPrevented })
+                    // The fragment can hide the function of the window or the document
+                    EventTarget.prototype.addEventListener.call(window, 'click', note)
+                })
+                // Not `click()`: it goes up by `parentElement`, and with a control of that name it never gets to the end
+                await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
             }
             // A refresh starts after the load
             const isHostile = await text.evaluate(
                 () => new Promise(resolve => setTimeout(() => resolve('isHostile' in window), 250))
             )
             expect(isHostile).toBe(false)
+            // The new window of a link does not count: this is the first protection
+            if (isEachPrevented) {
+                expect(await text.evaluate(() => Reflect.get(window, 'isPrevented'))).toBe(true)
+            }
             expect({ asked, opened }).toEqual({ asked: [], opened: [] })
             // The script of core still works
             await expect(frameOf(page)).toHaveCSS('height', /^3[3-9]\dpx$|^[45]\d\dpx$/)
         })
     }
-})
+}
 
 test('the fragment cannot reach the app', async ({ page }) => {
     await openPage(page)

@@ -939,6 +939,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | Of a `before` or `beforeCommit` hook, in the write of a user | The user | `full` | `hook` |
 | That a job or an `after` hook makes itself | `null` | `full` | `server` |
 | The same, through `db.as(user)` | `null` | `user` | `server` |
+| Of `hooks.offboard`, also when a user made the call | `null` | `full` | `hook` |
 | Of a seed | `null` | `full` | `server` |
 | Of a migration | No hook runs: a migration writes by SQL | | |
 | Of `/api/auth`, such as an admin who changes the role of a user | Only `after` on `users` runs. For a delete of a user, see "Offboard" | | |
@@ -2223,6 +2224,7 @@ export default defineSeed(async ctx => {
 - **Never run `ferrobase seed` or `ferrobase dev --seed` on the data directory of a server: the passwords of the seed users are public.** Core refuses a database that has users and no seeded account. It cannot refuse a server that has no user yet, or a database that a seed filled before: a new run sets the public passwords again.
 - Await each `ctx.put`. Puts in a `Promise.all` are refused.
 - **A form** (`core/forms`): put the parsed definition, `definition: definitionSchema.parse({ … })`, with `definitionSchema` of `@tinycld/core/shared/lib/forms/definition`. The server stores the parsed one, so with another text each run of the seed writes the row again. Example: `packages/core/server/internal/forms/seed-rows.ts`.
+- **A rule** (`core/rules`): an admin who changes an organization rule becomes its owner, and a `ctx.put` that gives it another owner stops the seed with `rule_owner_fixed`. So before the `ctx.put`, read the rule with `ctx.db.get`, and delete it with `ctx.db.delete` when its `owner` is not the one of the seed. Its runs and secrets go with it, so put your own ones after the rule. Do this only for an id that comes from `ctx.id`, or for a fixed id in an environment that has only test data (`test-<word>`). With another id, the delete can remove a rule that a person made, before `ctx.put` can refuse it. Example: `packages/core/server/internal/automation/seed-rule.ts`.
 - Do not read a setting or a variable of the process in a seed. It is not in the key of the snapshot, so a server can start with old rows.
 - A write through `ctx.db` is not recorded. A second run does not set it back or delete it.
 - To seed a new directory by hand: `FERROBASE_HTTP_PUBLIC_URL=http://127.0.0.1:7100 ../ferrobase/ferrobase seed --app . --data ../seed-check --env test`. Without the variable, the command stops.
@@ -2903,8 +2905,8 @@ const print = useMutation({
 - **The fragment has the text of other users.** The route must still escape it. As a second protection, no script and no event handler of the fragment runs, a form sends nothing, and a `<meta>`, a `<link>`, an `<iframe>` or a `<template>` has no effect.
 - Images come from our server, or as `data:` or `blob:`. An image of another server is blocked, also in the print, because that server would see who reads the document. Above the document, the user reads "Some images are not shown." The frame sends no token and no cookie that you can rely on, so an image of a file needs a signed address, or comes as `data:`.
 - **An image that can come from a bucket.** With `files.s3.redirect`, the signed address of a file sends the browser to the bucket, and the document and the print block that image. No setting changes this: `http.csp` is for the page of the app, and the policy of a document is fixed. So the route gives such an image as `data:` (`images: 'embed'` is the option of the caller for it, and your route must read it), or the package answers it from its own route with no redirect.
-- A pressed link opens in a new tab, or in the browser of the device. Only `http`, `https` and `mailto` open.
-- `HtmlSurface` is as high as its document, so put it in a `ScrollView`. Do not use `vh` in its CSS: the height of the frame follows the document. When the height changes more than five times with no new image, font, width, theme of the device or press of the user, the frame keeps its last height, and the rest scrolls in the frame. The end of a CSS transition or animation gives the right height again, at most 20 times. The rest also scrolls over 100,000 points.
+- A pressed link opens in a new tab, or in the browser of the device. Only `http`, `https` and `mailto` open, and at most one link in a second.
+- `HtmlSurface` is as high as its document, so put it in a `ScrollView`. Do not use `vh` in its CSS: the height of the frame follows the document. When the height goes on changing by itself, or is over 100,000 points, the frame keeps a height, and the rest scrolls in the frame. A change that no event tells, as one of `:hover`, comes after a second.
 - With no `color-scheme` in your CSS, the document is light, also when the app is dark. The old CSS of the previews has `color-scheme: light dark` and rules for `prefers-color-scheme: dark`. With these, the document can be dark, and it does not follow the theme that the user chose in the app. Remove both to keep it light.
 - The route gives an `ETag`. The hook sends it at the next request, and a 304 keeps the document. The user is in the key of the cache.
 - **A print that has only the id of an item** makes its own `source`: `{ fileId: '', record: { collection, id }, mimeType, displayName, size: 0 }`. `record` is the record that your `renderedHtml` function reads, so the collection of the item and its id, which were `collectionId` and `recordId`. `mimeType` is the type that you registered. `fetchRenderedHtml` does not read `fileId`, so an empty text is right, but only when your function does not read it. `displayName` is the name of the PDF, so read the real one. `useRenderedHtml` has `fileId` in its cache key: give it the real one.
@@ -3134,6 +3136,43 @@ hooks.offboard(async ({ user, to, db }) => {
 - **The `after` hooks run after the commit, and their `user` is null** for all three rows of the table, also when a manager made the call (G82, the same test). The `before` hook of a write of `hooks.offboard` gets null too. Ferrobase says that from its #152, which is not in the pin, `user` of the `after` hooks is the signed-in caller of the delete route. No test of ours proves that yet. Until then, only `actor` of `hooks.offboard` says who deletes.
 - **So an `after` hook that sends a mail or a notification also does it here,** for each row that goes to the new owner. Look at each `after` hook of a marked collection. The hook cannot know that the write is a part of an offboard. A mark for that is planned in Ferrobase.
 - **What a `beforeCommit` hook keeps does not follow,** because no such hook sees these rows. Do that work in `hooks.offboard`, which is in the transaction. It runs after the marked fields change: a query there for the rows of the leaver finds none, and a query by the new owner also gets the rows that the new owner had before. So work for each record must read the rows in `hooks.offboard.before`. An `after` hook can lose its work when the server stops, and a `notifyUsers` in it needs a `key`: see "`after` is wrong for it" in the recipe of `notifyUsers`. This is so for a row that goes to the new owner and for a write of `hooks.offboard`. **No `notifyUsers` in a `beforeCommit` hook runs, so no such notification goes out, and no automation rule starts.** The audit log gets no entry for these rows. The storage counter of `registerStorageSources` stays with the leaver until the recount of the night: when a marked field is its `ownerField`, enqueue `storage-recount` in `hooks.offboard`.
+
+**A part of core.** Core has one `hooks.offboard` too. So each part of core with rows of a user gives a function, and the hook of core calls it. The example is `offboardRules` in `packages/core/server/internal/automation/offboard.ts`, with its test `offboard.test.ts`:
+
+```ts
+import { hooks } from 'ferrobase:server'
+import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
+
+hooks.offboard(async ({ user, to, db }) => ({
+    ...(await offboardRules({ user, to, db })),
+}))
+```
+
+- The function takes only what it needs of the context, and gives counts. All the counts of core are in one object, so each name says its part: `orgRulesMoved`, not `moved`.
+- The function decides if `to` can own its rows. A member cannot own a rule of the organization, so `offboardRules` then does the same as with no new owner, and counts it in `orgRulesNotMoved`.
+- Use one `db.batch` for many rows. `_in` takes at most 100 values. 100 personal rules with a secret and 50 rules of the organization took about 0.1 s.
+- **A `before` hook that keeps the owner of a row** sees the write of an offboard with `user` null, `authority` `full` and `origin` `hook`. The own write of a job has the origin `server`. A write of a `before` or `beforeCommit` hook looks the same as an offboard when no user made the first write. So also check the new owner, as `checkNewOwner` in `rules-guard.ts` does.
+- **Work that acts as a user can be at work during the delete.** `db.as(user)` does not look if the user is deleted. Read the user again in the transaction of the write, as `markedTransaction` in `marked-tx.ts` does.
+
+**The unread notifications of the leaver** (lane 1a). The hook of core also calls the function of lane 1e. It makes a job in the transaction of the delete: a stop of the server does not lose it, and a refusal or a dry run drops it. It gives no counts:
+
+```ts
+import { hooks } from 'ferrobase:server'
+import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
+
+hooks.offboard(async ({ user }) => {
+    await offboardNotifications({ user })
+})
+```
+
+Put the hook in `packages/core/server/internal/<area>/`, and import that area in `packages/core/server/index.ts`: a hook that this file does not reach never runs.
+
+In the same PR:
+
+- In `deleted-user.ts`, remove the `after` hook on `users` at the end, with its comment and the import of `hooks`.
+- In `deleted-user.test.ts`, remove `removeAfterHook`, the probe, and the call of `offboardNotifications` in `widgets`. If the call stays, the test is green when the hook of core forgets it. Keep the `hooks.offboard` of `widgets` with only its `reject`: core runs before `widgets`, by name, so the refusal still comes after the call. Correct the comment at the start of the test.
+
+With both hooks nothing breaks: the job has one key for each user, and a second run finds nothing. A feature package has nothing to do here.
 
 **The calls**
 
@@ -3548,6 +3587,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
+| `HtmlSurface` on an Android device. (1) With the JavaScript of the app busy for more than 250 ms, a pressed link must not load in the web view: `react-native-webview` permits the load then. A full block needs the document in a sandboxed `srcdoc` frame inside the web view. (2) A cut document scrolls to its end in a `ScrollView`, and then the page scrolls. (3) A pressed link opens the browser, and the document stays. (4) The height is right: the script gives its messages with the address `null` there | Before a package shows a document on Android |
+| `HtmlSurface` in Safari and Firefox: the policy of a `srcdoc` frame, and a link in MathML. Only Chromium ran | Before the switch |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |

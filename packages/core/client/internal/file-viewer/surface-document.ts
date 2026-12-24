@@ -1,4 +1,8 @@
-import { styleText, withoutPageTags } from '@tinycld/core/shared/internal/lib/html-document'
+import {
+    NO_DNS_PREFETCH,
+    styleText,
+    withoutPageTags,
+} from '@tinycld/core/shared/internal/lib/html-document'
 
 /** `public/html-surface.js`: it tells the height, a pressed link and a blocked image to the app. */
 const SCRIPT = '/html-surface.js'
@@ -29,8 +33,10 @@ interface SurfaceDocument {
  * our server and from the document itself: another server would see who reads the document, and when.
  *
  * Our own parts are all before the fragment, because an open comment or an open `<textarea>` swallows what comes after it.
+ *
+ * `key` is the nonce. The script puts it in each message, so a message with it is not from another page.
  */
-export function surfaceDocument({ html, css, origin, lang = '' }: SurfaceDocument): string {
+export function surfaceDocument({ html, css, origin, lang = '' }: SurfaceDocument) {
     const nonce = newNonce()
     const policy = [
         "default-src 'none'",
@@ -42,9 +48,10 @@ export function surfaceDocument({ html, css, origin, lang = '' }: SurfaceDocumen
         `base-uri ${origin}`,
         "form-action 'none'",
     ].join('; ')
-    return [
+    const page = [
         `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">`,
         `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
+        NO_DNS_PREFETCH,
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         // Only the first `<base>` counts. The target: the sandbox opens no window, so a link that the script does not see
         // does nothing, and does not take the place of the document.
@@ -53,6 +60,7 @@ export function surfaceDocument({ html, css, origin, lang = '' }: SurfaceDocumen
         `<script nonce="${nonce}" src="${origin}${SCRIPT}"></script>`,
         `</head><body><div id="surface">${withoutPageTags(html)}</div></body></html>`,
     ].join('\n')
+    return { page, key: nonce }
 }
 
 function newNonce(): string {

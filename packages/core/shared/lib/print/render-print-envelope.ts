@@ -1,5 +1,6 @@
 import {
     escapeHtml,
+    NO_DNS_PREFETCH,
     styleText,
     withoutPageTags,
 } from '@tinycld/core/shared/internal/lib/html-document'
@@ -26,6 +27,7 @@ export function renderPrintEnvelope(fragment: string, css: string, title: string
         '<head>',
         '<meta charset="utf-8">',
         `<meta http-equiv="Content-Security-Policy" content="${POLICY}">`,
+        NO_DNS_PREFETCH,
         `<title>${escapeHtml(title)}</title>`,
         '<style>',
         styleText(css),

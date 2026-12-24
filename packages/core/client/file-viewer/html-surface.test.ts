@@ -26,12 +26,17 @@ function show(html = '<p>x</p>') {
     const view = render(h(HtmlSurface, { html, css: '', ariaLabel: 'Preview of a.stub' }))
     const frame = view.container.querySelector('iframe')
     if (frame === null) throw new Error('no frame')
-    const send = (message: unknown, from: Window | null = frame.contentWindow) =>
+    const post = (data: unknown, from: Window | null = frame.contentWindow) =>
         act(() => {
-            const init = { data: message, source: from } as MessageEventInit
+            const init = { data, source: from } as MessageEventInit
             window.dispatchEvent(new MessageEvent('message', init))
         })
-    return { ...view, frame, send }
+    /** As the script of the frame, which knows the nonce of its document. */
+    const send = (message: object, from?: Window | null) => {
+        const key = /<script nonce="([^"]*)"/.exec(frame.srcdoc)?.[1]
+        post({ key, ...message }, from)
+    }
+    return { ...view, frame, post, send }
 }
 
 const SURFACE = 'tinycld-html-surface'
@@ -56,11 +61,13 @@ it('takes the height of its own frame only', () => {
 })
 
 it('takes no message with a wrong shape, and limits the height', () => {
-    const { frame, send } = show()
+    const { frame, post, send } = show()
     send(height(420))
-    const wrong = [null, 'height', 900, [], {}, { type: 'height', height: 900 }]
+    // Also one with the right shape and no key: another page can be in the frame
+    for (const wrong of [null, 'height', 900, [], {}, height(900)]) post(wrong)
     const wrongHeights = [Number.NaN, Number.POSITIVE_INFINITY, -1, '900', null, undefined]
-    for (const message of [...wrong, ...wrongHeights.map(height)]) send(message)
+    for (const wrong of [{ type: 'height', height: 900 }, ...wrongHeights.map(height)]) send(wrong)
+    send({ ...height(900), key: 'wrong' })
     expect(frame.style.height).toBe('420px')
     send(height(1e12))
     expect(frame.style.height).toBe('100000px')
@@ -101,6 +108,21 @@ it.each([
     const { send } = show()
     send(link(href))
     expect(opened).not.toHaveBeenCalled()
+})
+
+it('opens one link in a second, also when another one could not open', () => {
+    vi.useFakeTimers()
+    const { send } = show()
+    send(link('otherapp://pay'))
+    for (let press = 0; press < 5; press++) send(link('https://x.test/a'))
+    expect(opened).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(999)
+    send(link('https://x.test/b'))
+    expect(opened).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1)
+    send(link('https://x.test/c'))
+    expect(opened).toHaveBeenCalledTimes(2)
+    vi.useRealTimers()
 })
 
 it('does not open a link of another window', () => {
