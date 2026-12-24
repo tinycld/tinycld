@@ -9,9 +9,9 @@ const LOG_END = 8192
 const directories = new Map<string, string>()
 
 /**
- * Runs a call to a server of `startWithLog`. An answer with the status 500 never says why. So when `run` fails, its error
- * also gets the end of what the server wrote in its log since the start of the call. Jobs that ran at that time can have
- * lines there too.
+ * Runs a call to a server of `startWithLog`. An answer with the status 500 never says why. So when `run` fails, it throws
+ * an error with the text of that error and the end of what the server wrote in its log since the start of the call. Jobs
+ * that ran at that time can have lines there too. The first error, with its code and its class, is the `cause`.
  *
  *     await withLog(server, async () => {
  *         const response = await fetch(`${server.url}/api/widgets/make`, { method: 'POST' })
@@ -30,15 +30,16 @@ export async function withLog<T>(
     try {
         return await run()
     } catch (error) {
-        // The same error, so that a test still finds its code and its class
-        if (error instanceof Error) {
-            // The log says that a call ran out of time, but not which limit it passed: the time of the call helps there
-            const time = Math.round(performance.now() - startTime)
-            const added = readFileSync(logFile(directory)).subarray(start).toString().trim()
-            const lines = added.slice(-LOG_END) || '(no line)'
-            error.message += `\nThe call took ${time} ms. The end of the log of the server since its start:\n${lines}`
-        }
-        throw error
+        // The log says that a call ran out of time, but not which limit it passed: the time of the call helps there
+        const time = Math.round(performance.now() - startTime)
+        const added = readFileSync(logFile(directory)).subarray(start).toString().trim()
+        const lines = added.slice(-LOG_END) || '(no line)'
+        const message = error instanceof Error ? error.message : String(error)
+        // A new error: more than one call can fail with the same one, and the message of a `DOMException` cannot change
+        throw new Error(
+            `${message}\nThe call took ${time} ms. The end of the log of the server since its start:\n${lines}`,
+            { cause: error }
+        )
     }
 }
 

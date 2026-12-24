@@ -11,6 +11,7 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
@@ -91,7 +92,7 @@ beforeAll(async () => {
     vi.stubEnv('TMPDIR', directory)
     try {
         server = await startWithJobs(() =>
-            startServer({ app: app.dir, binary: app.binary, env: 'test' })
+            startWithLog(directory, binary => startServer({ app: app.dir, binary, env: 'test' }))
         )
     } finally {
         vi.unstubAllEnvs()
@@ -107,15 +108,16 @@ afterAll(async () => {
     if (directory) rmSync(directory, { recursive: true, force: true })
 })
 
-async function post<Answer>(path: string, body: object): Promise<Answer> {
-    const answer = await server.fetch(`/api/widgets/${path}`, {
-        method: 'POST',
-        body: JSON.stringify(body),
+const post = <Answer>(path: string, body: object): Promise<Answer> =>
+    withLog(server, async () => {
+        const answer = await server.fetch(`/api/widgets/${path}`, {
+            method: 'POST',
+            body: JSON.stringify(body),
+        })
+        const text = await answer.text()
+        expect(answer.status, text).toBe(200)
+        return JSON.parse(text)
     })
-    const text = await answer.text()
-    expect(answer.status, text).toBe(200)
-    return JSON.parse(text)
-}
 
 const find = (collection: string, where: object) => post<Row[]>('find', { collection, where })
 

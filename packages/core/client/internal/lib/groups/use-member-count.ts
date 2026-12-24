@@ -58,12 +58,15 @@ export function useMemberCounts() {
  */
 export function useMemberCount(groupId: string): number | undefined {
     const { counts, hasFailed } = useMemberCounts()
-    const { data, isReady } = useLiveQuery(q =>
-        q
-            .from({ count: counts })
-            .where(({ count }) => eq(count.group_id, groupId))
-            .findOne()
-    )
+    const { data, isReady } = useLiveQuery({
+        // Not the collection: `counts` stays the same until the unmount
+        queryKey: ['member-count', groupId],
+        query: q =>
+            q
+                .from({ count: counts })
+                .where(({ count }) => eq(count.group_id, groupId))
+                .findOne(),
+    })
     if (hasFailed || !isReady) return undefined
     return data?.members ?? 0
 }

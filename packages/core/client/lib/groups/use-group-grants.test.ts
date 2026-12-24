@@ -88,6 +88,7 @@ function usePartGrants(part: string) {
     return useGroupGrants({
         collection,
         roles: ROLES,
+        queryKey: [part],
         isForResource: grant => eq(grant.part, part),
         buildRow: grant => ({ ...grant, part }),
     })
@@ -255,6 +256,7 @@ test('a table without a role does not compile', () => {
             // @ts-expect-error the rows have no `role`
             collection: useFerrobaseCollection({ package: 'widgets', collection: schema.tags }),
             roles: ROLES,
+            queryKey: [],
             isForResource: () => true,
             buildRow: ({ id }) => ({ id }),
         })

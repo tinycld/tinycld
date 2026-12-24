@@ -198,6 +198,10 @@
             "plugins": ["./biome-plugins/animated-hook-dependencies.grit"]
         },
         {
+            "includes": ["**/*.ts", "**/*.tsx", "!**/*.test.ts", "!**/*.test.tsx"],
+            "plugins": ["./biome-plugins/live-query-key.grit"]
+        },
+        {
             "includes": [
                 "**/*.ts",
                 "**/*.tsx",

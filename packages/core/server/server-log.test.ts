@@ -43,6 +43,15 @@ test('the error of a call that failed has the lines of the log of that call, and
         })
     await expect(call('call one')).rejects.toThrow(/500.* took \d+ ms.*the reason of call one/s)
     await expect(call('call two')).rejects.toThrow(/since its start(?!.*call one).*of call two/s)
+
+    // The error of an abort: calls share it, and its message cannot change
+    const signal = AbortSignal.abort()
+    const stopped = () => withLog(server, async () => signal.throwIfAborted())
+    const errors = await Promise.all([stopped(), stopped()].map(each => each.catch(error => error)))
+    for (const error of errors) {
+        expect(error.message.match(/The call took/g)).toHaveLength(1)
+        expect(error.cause).toBe(signal.reason)
+    }
 })
 
 test('a line of the settings is no failed hook', () => {

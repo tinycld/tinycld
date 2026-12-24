@@ -6,7 +6,7 @@ import {
     type StandardSchema,
     type UtilsRecord,
 } from '@tanstack/db'
-import { useLiveQuery } from '@tanstack/react-db'
+import { type LiveQueryKey, useLiveQuery } from '@tanstack/react-db'
 import { isGone, saved, showRefusal } from '@tinycld/core/client/internal/lib/refusals'
 import type {
     GroupGrant,
@@ -37,6 +37,11 @@ export interface UseGroupGrantsOptions<
     /** The access table of the package. */
     collection: Collection<Row, string, UtilsRecord, Schema, Insert>
     roles: readonly GroupRoleOption<Role>[]
+    /**
+     * Each value that `isForResource` uses, such as the id of the record. With a value that is absent here, the hook
+     * keeps the grants of the record before.
+     */
+    queryKey: LiveQueryKey
     /** The condition that picks the grants of one record. It goes to the server, so write it with `eq` and `and`. */
     isForResource: (grant: Ref<Row>) => unknown
     /** Adds the fields of the package to a new grant. */
@@ -50,6 +55,7 @@ export interface UseGroupGrantsOptions<
  *     const grants = useGroupGrants({
  *         collection: access,
  *         roles: ROLES,
+ *         queryKey: [partId],
  *         isForResource: grant => eq(grant.part, partId),
  *         buildRow: grant => ({ ...grant, part: partId }),
  *     })
@@ -62,15 +68,22 @@ export function useGroupGrants<
     Row extends GroupGrantRow<Role>,
     Schema extends StandardSchema<unknown>,
     Insert extends object,
->({ collection, isForResource, buildRow }: UseGroupGrantsOptions<Role, Row, Schema, Insert>) {
+>({
+    collection,
+    queryKey,
+    isForResource,
+    buildRow,
+}: UseGroupGrantsOptions<Role, Row, Schema, Insert>) {
     // TypeScript cannot see the fields of a row of the generic `Row` in a query
     const rows = collection as unknown as Collection<GroupGrantRow<Role>, string>
-    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery(q =>
-        q
-            .from({ grant: rows })
-            .where(({ grant }) => isNull(grant.user))
-            .where(({ grant }) => isForResource(grant as unknown as Ref<Row>))
-    )
+    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
+        queryKey: ['group-grants', collection.id, ...queryKey],
+        query: q =>
+            q
+                .from({ grant: rows })
+                .where(({ grant }) => isNull(grant.user))
+                .where(({ grant }) => isForResource(grant as unknown as Ref<Row>)),
+    })
     const grants: GroupGrant<Role>[] = (data ?? []).flatMap(({ id, group_id, role }) =>
         group_id === null ? [] : [{ grantId: id, groupId: group_id, role }]
     )
