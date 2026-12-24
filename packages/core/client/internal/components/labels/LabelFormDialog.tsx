@@ -30,10 +30,13 @@ interface LabelFormDialogProps {
     onClose: () => void
     /** The label to change. Without it, the dialog makes a new one. */
     label?: Label
+    /** See `onRestoreFocus` of `Dialog`. */
+    onRestoreFocus?: () => void
 }
 
 /** Give it a new `key` for each open: the form then starts from the saved label. */
-export function LabelFormDialog({ title, isOpen, onClose, label }: LabelFormDialogProps) {
+export function LabelFormDialog(props: LabelFormDialogProps) {
+    const { title, isOpen, onClose, label, onRestoreFocus } = props
     const { isAdmin } = useCurrentRole()
     const { control, refusal, isSaving, isMaybeSaved, save } = useLabelForm({ onClose, label })
     // A refusal shows in the form, so the form stays until the answer
@@ -41,7 +44,7 @@ export function LabelFormDialog({ title, isOpen, onClose, label }: LabelFormDial
         if (!isSaving) onClose()
     }
     return (
-        <Dialog isOpen={isOpen} onClose={close} title={title}>
+        <Dialog isOpen={isOpen} onClose={close} title={title} onRestoreFocus={onRestoreFocus}>
             <Dialog.Body>
                 <Refusal message={refusal} />
                 <TextInput

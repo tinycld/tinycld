@@ -49,7 +49,9 @@ export const notify = {
         fields: notificationFields,
         indexes: [
             { fields: ['user', 'is_dismissed', 'created_at'] },
-            { fields: ['record_collection', 'record_id'] },
+            // `id` is last for the reads of `idParts` (`bounded-ids.ts`): the withdraw, and the delete of a user
+            { fields: ['record_collection', 'record_id', 'id'] },
+            { fields: ['user', 'is_read', 'id'] },
         ],
         // All fields but `is_read` and `is_dismissed`. A job reads rows of many users, so a large text of one user would
         // stop the work for the others. A client asks for a row with `core.notifySelf`, which has limits

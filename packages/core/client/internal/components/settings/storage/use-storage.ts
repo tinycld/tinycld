@@ -3,13 +3,16 @@ import { usePackage } from '@ferrobase/client/react'
 import { and, eq, isNull } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { explained } from '@tinycld/core/client/internal/lib/refusals'
-import {
-    type FormErrorHandler,
-    handleMutationErrorsWithForm,
-} from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
+import { useLiveForm } from '@tinycld/core/client/ui/forms'
 import schema from '@tinycld/core/schema'
-import type { StorageLimitValues } from '@tinycld/core/shared/internal/lib/quota/storage-form'
+import {
+    limitToValues,
+    type StorageLimitValues,
+    storageLimitSchema,
+    valuesToLimit,
+} from '@tinycld/core/shared/internal/lib/quota/storage-form'
 import {
     isStorageLimit,
     STORAGE_LIMIT,
@@ -71,25 +74,55 @@ const TEXTS = {
     conflict: 'Another person set the limit at the same time. Try again.',
 }
 
-/** Saves the limit, in bytes. `form` gets the errors. */
-export function useSaveStorageLimit(
-    rowId: string | undefined,
-    form: FormErrorHandler<StorageLimitValues>
-) {
+export interface LimitRow {
+    /** The limit in bytes, 0 is "no limit". */
+    limit: number
+    /** The row that holds the limit, when there is one. */
+    rowId: string | undefined
+    /** The row holds something that is not a limit. A save repairs it. */
+    isInvalid: boolean
+}
+
+/** The form of the limit, and its save. */
+export function useLimitForm({ limit, rowId, isInvalid }: LimitRow) {
     const settings = useSettings()
-    return useMutation({
-        mutationFn: function* (value: number) {
+    const live = useLiveForm<StorageLimitValues>({
+        schema: storageLimitSchema,
+        name: 'core.storage-limit',
+        values: limitToValues(limit),
+        operation: 'storage.limit',
+        rootMessage: true,
+    })
+    const save = useMutation({
+        mutationFn: function* (changes: Partial<StorageLimitValues>) {
+            // Two decimals do not hold each number of bytes, so a limit that the user did not change is not written.
+            // An invalid one shows as an empty field, and to save that is a repair.
+            if (changes.value === undefined && !isInvalid) return
+            const value = valuesToLimit({ value: changes.value ?? '' })
             yield rowId === undefined
                 ? settings.insert({ id: newId(), ...STORAGE_LIMIT, value })
                 : settings.update(rowId, draft => {
                       draft.value = value
                   })
         },
-        onError: error =>
-            handleMutationErrorsWithForm({
-                ...form,
-                operation: 'storage.limit',
-                rootMessage: true,
-            })(explained(error, TEXTS)),
+        onSuccess: (_saved, changes) => live.markSaved(changes),
+        onError: (error, changes) => live.onError(explained(error, TEXTS), changes),
     })
+    const isSaving = save.isPending
+    const { available } = useWritesAvailable()
+    const canSave = (live.isDirty || isInvalid) && !isSaving && available
+    const saveChanges = async () => {
+        const changes = await live.changes()
+        if (changes) save.mutate(changes)
+    }
+    return {
+        control: live.form.control,
+        refusal: live.form.formState.errors.root?.message,
+        isSaving,
+        canSave,
+        // The button disables itself. This also stops the Enter key.
+        save: () => {
+            if (canSave) void saveChanges()
+        },
+    }
 }

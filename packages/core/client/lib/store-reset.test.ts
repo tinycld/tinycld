@@ -1,4 +1,9 @@
-import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import { createAuth, memoryStorage } from '@ferrobase/client/auth'
+import {
+    startCoreServer,
+    type TestServer,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
 const OWNER = 'user@tinycld.org'
@@ -13,9 +18,22 @@ beforeAll(async () => {
 
 afterAll(() => server?.stop())
 
-beforeEach(() => localStorage.clear())
+// The tokens of the device. As the key store of a phone, they stay when the modules begin again.
+const tokens = vi.hoisted(() => new Map<string, string | null>())
 
-/** A new start of the app: each module begins again, nobody is signed in, and the storage of the device stays. */
+vi.mock('@tinycld/core/client/internal/lib/token-storage', () => ({
+    tokenStorage: {
+        get: async (key: string) => tokens.get(key) ?? null,
+        set: async (key: string, value: string | null) => void tokens.set(key, value),
+    },
+}))
+
+beforeEach(() => {
+    localStorage.clear()
+    tokens.clear()
+})
+
+/** A new start of the app: each module begins again, and the storage of the device stays, with the session. */
 async function startApp() {
     vi.resetModules()
     const { setActiveServer } = await import('@tinycld/core/client/lib/servers')
@@ -25,6 +43,8 @@ async function startApp() {
     setActiveServer(server.url)
     onTestFinished(() => setActiveServer(null))
     return {
+        session: currentSession,
+        close: () => setActiveServer(null),
         signIn: (email: string) => currentSession()?.signIn(email, PASSWORD),
         signOut: () => currentSession()?.auth.signOut(),
         /** What the module of a store does at its import. */
@@ -43,6 +63,12 @@ async function leaveDraft() {
     const app = await startApp()
     await app.signIn(OWNER)
     app.loadDraftStore().setState({ text: 'of the owner' })
+    // Its modules live on in the test, and must not follow the session any more. That is a change of the user for them,
+    // so what they saved goes back after it.
+    const saved = { ...localStorage }
+    app.close()
+    localStorage.clear()
+    for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value)
 }
 
 test('the next user does not get a saved draft, with a store that loads before the sign-in', async () => {
@@ -86,13 +112,62 @@ test('a sign-out leaves nothing of the user on the device, and the next sign-in 
     expect(savedOwner()).toContain(server.url)
 })
 
-// Such as a start with no answer from the server yet
-test('a start with nobody signed in keeps the draft and its owner', async () => {
+test('a start with no answer from the server keeps the draft and its owner', async () => {
     await leaveDraft()
     const owner = savedOwner()
+    const network = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('no network'))
+    onTestFinished(() => network.mockRestore())
     const app = await startApp()
-    expect(app.loadDraftStore().getState().text).toBe('of the owner')
-    expect(owner).not.toBeNull()
+    const useDraft = app.loadDraftStore()
+    await untilPasses(() => expect(app.session()?.problem).toBe('unreachable'))
+    expect(useDraft.getState().text).toBe('of the owner')
+    expect(owner).toContain(server.url)
+    expect(savedOwner()).toBe(owner)
+})
+
+/** The server ends each session of the owner, while the app is closed. */
+async function endSessions() {
+    const other = createAuth({
+        url: server.url,
+        storage: memoryStorage(),
+        plainStorage: memoryStorage(),
+    })
+    await other.signIn(OWNER, PASSWORD)
+    expect(await (await other.signOutAll()).server).toEqual({ serverEnded: true, error: null })
+}
+
+test('a session that the server ended while the app was closed leaves nothing, with a store that loads before the answer', async () => {
+    await leaveDraft()
+    await endSessions()
+    const app = await startApp()
+    const useDraft = app.loadDraftStore()
+    expect(useDraft.getState().text).toBe('of the owner')
+    await untilPasses(() => expect(app.session()?.auth.state).toBe('signedOut'))
+    expect(useDraft.getState()).toEqual({ text: '' })
+    expect(localStorage.getItem('draft_test')).not.toContain('of the owner')
+    expect(savedOwner()).toBeNull()
+})
+
+test('a session that the server ended while the app was closed leaves nothing, with a store that loads after the answer', async () => {
+    await leaveDraft()
+    await endSessions()
+    const app = await startApp()
+    await untilPasses(() => expect(app.session()?.auth.state).toBe('signedOut'))
+    expect(app.loadDraftStore().getState()).toEqual({ text: '' })
+    expect(localStorage.getItem('draft_test')).not.toContain('of the owner')
+    expect(savedOwner()).toBeNull()
+})
+
+test('an ended session takes nothing from the user of another server', async () => {
+    await leaveDraft()
+    await endSessions()
+    // The start of its address is the same
+    const owner = `${server.url}0 the user of the other server`
+    localStorage.setItem('draft_test.owner', owner)
+    const app = await startApp()
+    const useDraft = app.loadDraftStore()
+    await untilPasses(() => expect(app.session()?.auth.state).toBe('signedOut'))
+    expect(useDraft.getState().text).toBe('of the owner')
     expect(savedOwner()).toBe(owner)
 })
 
@@ -100,9 +175,10 @@ test('a sign-out leaves the owner that another tab saved after its sign-in', asy
     const app = await startApp()
     await app.signIn(OWNER)
     app.loadDraftStore()
-    localStorage.setItem('draft_test.owner', 'the user of the other tab')
+    const owner = `${server.url} the user of the other tab`
+    localStorage.setItem('draft_test.owner', owner)
     await app.signOut()
-    expect(savedOwner()).toBe('the user of the other tab')
+    expect(savedOwner()).toBe(owner)
 })
 
 test('a failed write of the owner stops neither the import nor the later resets', async () => {
