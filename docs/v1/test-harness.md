@@ -151,7 +151,8 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | `email-log-helpers.ts` | Lane 1a, after G27 |
 | `shownReport`, `inStatement`, `waitForTableFit`, `report-view-helpers.ts`, `reports-helpers.ts` | Lane 1c |
 | `web-forms-helpers.ts` | `tests/e2e/web-forms-helpers.ts` has the helpers of the builder, `public-form-helpers.ts` those of publishing and of the public page. The old file stays in `legacy/` for the specs that are there |
-| `e2e-setup-helpers.ts` of core (read it with `git show origin/main:core/e2e-setup-helpers.ts`), `package-terms-helpers.ts` | Lane 1g |
+| `e2e-setup-helpers.ts` of core | In `@tinycld/core/e2e-helpers`, from `tests/e2e/setup-helpers.ts`. `attachSetupLogo` takes a file of `drawPicture`, so `ONE_PIXEL_PNG_BASE64` is gone. `inviteFromSetup` works when the Team step is there (Task 19). `test.use({ seedEnv: 'test-setup' })` gives an owner whose setup is open |
+| `package-terms-helpers.ts` | In `tests/e2e/`, for the specs of core |
 | `first-frame-helpers.ts`, `slow-frames.ts` | In `tests/e2e/`, for the specs of core. `readFirstFrame` also reads the animations of the elements in the surface |
 | `realtimeOutage` | With the live documents |
 | `shortcutStubInstalled`, `skipWithoutShortcutStub`, `skipWithoutFormsStub`, `skipWithoutReportsStub`, `LANDED_URL` | Not moved. No spec needs them |
@@ -172,7 +173,7 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1b forms | `forms-table`, `web-forms` (the two cases with a frame), `web-forms-rules` | The screens of the lane, and the fixture package of the forms |
 | 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
-| 1g settings and help | `package-terms-owner`, `package-terms-blocked`, `admin`, `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
+| 1g settings and help | `admin`, `admin-role-access` (the other cases) | The screens of the lane |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 
 No plan of a lane named `sheet-swipe-refuse` and `sheet-in-drawer` before. They are in 1c because both use the screens or the stub of the reports.
@@ -191,8 +192,8 @@ The paragraph "The one exception" of the workspace rules names these specs. On `
 | Makes one broken report | `tests/e2e/reports-share.spec.ts` | 1 test | A report row in the seed of core, only for the environment `test` | - |
 | Makes about 60 rows for each list | `books/tests/e2e/list-paging.spec.ts` | 1 spec | Rows in a named seed environment of `books`, so other specs do not get longer lists. The spec starts its own server with `env` | - |
 | Sets the setup markers of a book back | `books/tests/e2e/books-settings.spec.ts` | 2 tests | A named seed environment with a book that is not set up. A new server for each test, or a reset | G27 |
-| Sets the terms state of a stub package back | `tests/e2e/package-terms-owner.spec.ts` | 1 spec | The seed of the stub package records the state. A new server for each test, or a reset | G27 |
-| Makes the wizard settings row and turns the stub off | `tests/e2e/package-terms-owner.spec.ts` | 1 test | A named seed environment of core with an owner who has not done the wizard | G27 |
+| Sets the terms state of a stub package back | `tests/e2e/package-terms-owner.spec.ts` | 1 spec | Done. The seed of `termsstub` has the decision, or none in the environments `test-terms` and `test-setup`. A test that decides takes its own server (`startSecondServer`) | - |
+| Makes the wizard settings row and turns the stub off | `tests/e2e/package-terms-owner.spec.ts` | 1 test | Done in `tests/e2e/setup-steps.spec.ts`, with the environment `test-setup`. The test turns the stub off in Settings → Apps | - |
 | Makes a comment with an old mark in the document | `text/tests/commentor-comments.spec.ts` | 1 test | None. `v1` starts with empty data, so no old comment exists. Removed on `v1` (owner, 2026-12-21) | - |
 
 These specs also sign in as a superuser, but the paragraph does not name them. The package lane converts each one.
@@ -200,7 +201,7 @@ These specs also sign in as a superuser, but the paragraph does not name them. T
 | Helper or pattern today | File | Uses | v1 replacement | Gap |
 |---|---|---|---|---|
 | Reads the owner of a report, and reads sale rows | `tests/e2e/reports-shipped.spec.ts`, `reports-zone-record-panel.spec.ts` | 2 specs | Assert on the UI, or read as a signed-in user | - |
-| Uses `termsSuperuser` | `tests/e2e/package-terms-blocked.spec.ts` | 1 spec | As `package-terms-owner.spec.ts` | G27 |
+| Uses `termsSuperuser` | `tests/e2e/package-terms-blocked.spec.ts` | 1 spec | Done. The seed of `termsstub` has the declined decision, and the spec writes nothing | - |
 | Reads the secret of the inbound mail webhook | `mail/tests/mail-attachments.spec.ts` | 1 spec | The seed sets a secret that the spec knows | - |
 | Signs in as a superuser through REST | `text/tests/comments.spec.ts`, `suggestion-thread-flow.spec.ts` | 2 specs | Seeded users and rows | - |
 | Install and first-boot specs | `tests/install/`, 3 specs | 3 specs | Package operations of Ferrobase have tests of their own. The `org` lane decides which specs stay | - |
@@ -238,7 +239,7 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 - A lock of a process that is gone, or whose pid another process got, is taken over, so a killed run blocks nothing. If no run is alive and the lock still refuses, delete `.ferrobase/fixtures.pid`.
 - A `ferrobase build` or `build-native` by hand takes no lock.
 - A build that did not link the fixtures itself is refused while a link is there: the build step of `check`, `scripts/native-debug.mjs`, and `scripts/prove-imports.mjs` (web and `build-native`). A `ferrobase build` or `build-native` by hand has no such guard. The release build must do the same (`CONVERSION.md`, "Open items").
-- The specs of `tests/e2e/core-alone/` are of the app with no package: the start page and the screens that list the apps. They are the Playwright project `alone`, and `pnpm run e2e` builds the app for them into `../tinycld-build-alone` (the name of the clone, then `-build-alone`: `workspace.md`, "Two worktrees below one directory"), before it links the fixtures. A lane with a feature in `packages/` leaves them out, with a message.
+- The specs of `tests/e2e/core-alone/` are of the app with no package: the start page, the screens that list the apps, and the setup with no app to choose. They are the Playwright project `alone`, and `pnpm run e2e` builds the app for them into `../tinycld-build-alone` (the name of the clone, then `-build-alone`: `workspace.md`, "Two worktrees below one directory"), before it links the fixtures. A lane with a feature in `packages/` leaves them out, with a message.
 - The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone, and it stops when a clone has the name of a fixture.
 - The command refuses to start while a `dev` server runs on the same app directory. It knows only a server that `pnpm run dev` started: that writes its process id to `.ferrobase/dev.pid`. To do both at one time, use a second lane directory for the e2e run.
 - Only the specs of core need the fixtures. A run that names only specs of features makes no link. Thus `--skip-build` needs a last build of the same kind.
@@ -249,8 +250,10 @@ The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) an
 - `notestub` also has server code and a collection: `notestub/notes` has an owner who can hand the notes over (`offboard: 'reassign'`), and the access to the package guards its writes. A person who has a note with the title "The only key" cannot leave with no new owner. `tests/e2e/note-stub.ts` has the steps for its page.
 - `searchalphastub` and `searchbetastub` give rows to the search. In `searchalphastub`, the word `fail-alpha` makes the search fail, and `flood-alpha` gives too many matches.
 - `filestub` has the pages for the file viewer, a drop of files and a rendered document, with a viewer in the slot `core.previews` and a route that makes a document. It has no `nav`, so the rail stays as it is, and its specs open a page by its address at the sign-in.
-- `automationstub` has a schema, server code, a settings screen and one page, for the automation.
-- `sharestub` has a `schema.ts`, a migration, share links and their public page. After a change of its schema, link the fixtures and run `ferrobase migrate generate --package sharestub`. It is not released, so its first migration can also be made again.
+- `automationstub` has a schema, server code, a settings screen, a help topic, and one page with a sidebar, for the automation. Its sidebar has the slot `core.sidebarAfterNavigation`, and `notestub` and `termsstub` each have an entry for it.
+- `termsstub` has terms, and one of each thing that core hides until the owner accepts them. Its seed has a declined decision, but none in the environments `test-terms` and `test-setup`.
+- `stepstub` has only a step of the setup that can fail: a spec chooses how in `localStorage`, and without that the step does not show.
+- `sharestub` has a `schema.ts`, a migration, share links and their public page. After a change of its schema, link the fixtures and run `ferrobase migrate generate --package sharestub --name <what>`. It is not released, so its first migration can also be made again.
 
 No fixture depends on another one. A package with no page has no card in Settings → Apps, so an owner cannot hide it. A server test gets a copy of the app with one of them from `makeFixtureApp(name)` (`packages/core/server/internal/scratch-app.ts`), and makes no link. A new package with a `nav` goes last in the rail (`order`), because the first one is the start page of the app. A phone has four tabs, so the next package goes in the More drawer. A new fixture is a directory in `tests/fixtures/packages/`, whose name ends with `stub`: `pnpm-workspace.yaml` leaves these out of the workspace, because pnpm would refuse `pnpm run` while the link is there. So pnpm installs no dependency of a fixture, and `lane.mjs` refuses a feature repo with such a name. It has the files of a feature: `package.json`, `manifest.ts` and the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`. Core code never names a fixture: `scripts/fixture-links.test.mjs` checks it.
 
@@ -258,11 +261,8 @@ No fixture depends on another one. A package with no page has no card in Setting
 - **`pnpm run check` compiles each fixture as a feature** (step "tsc of the fixture packages"): it links the fixtures, runs `ferrobase types` and `tsc` for each one and for its `server/`, and removes the links. `notestub/lib/core-types.tsx` proves there that the types of core reach a feature: an `@ts-expect-error` line with no error stops the step. It also runs `ferrobase migrate check`, so a fixture with a `schema.ts`, as `notestub`, must have its migrations. `ferrobase migrate generate` needs the link of the fixture.
 - To check one fixture by hand, while it is linked (in an e2e run it is): `pnpm exec tsc --noEmit -p packages/shortcutstub`.
 
-These cases had to wait for the fixture packages, and no spec has them yet:
+This case had to wait for the fixture packages, and no spec has it yet:
 
-- A spec for `clickSidebarItem`: no fixture has a sidebar.
-- The order of the apps on the Appearance screen, which shows only with two or more apps: a drag, and the steps by keyboard only (the order of the rail, the focus after each step, the order after a reload), at both sizes.
-- A hidden app, in two browsers and at both sizes. The owner clears the app in Settings → Apps. For a member with an open page, `nav-<name>` goes with no reload, and the page shows "This app is turned off." The links of its settings and its help go too. The owner shows the app again, and all of it comes back. Also: all apps hidden (the start page opens the settings), the card with the keyboard, and the order of the apps, which leaves a hidden app out and keeps its place.
 - "Back" from `/a/connect` to a private page that is not the landing target. In `public-page-back.spec.ts` the page before is `/a/settings`, which is also the landing target, so that spec looks at each address.
 
 ## CI jobs

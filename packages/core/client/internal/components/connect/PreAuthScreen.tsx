@@ -1,4 +1,4 @@
-import { useSafeAreaPadding } from '@tinycld/core/client/lib/use-safe-area'
+import { useDeviceInsets, useSafeAreaPadding } from '@tinycld/core/client/lib/use-safe-area'
 import type { ReactNode } from 'react'
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native'
 
@@ -18,9 +18,13 @@ export function PreAuthScreen({
     testID?: string
 }) {
     const padding = useSafeAreaPadding({ horizontal: gutter, top: 16, bottom: 32 })
+    // The frame has the inset, so that the content does not scroll behind the clock. The content has what is left of the
+    // space above it.
+    const { top } = useDeviceInsets()
+    const contentStyle = { flexGrow: 1, ...padding, paddingTop: padding.paddingTop - top }
 
     return (
-        <View className="flex-1 bg-background" testID={testID}>
+        <View className="flex-1 bg-background" style={{ paddingTop: top }} testID={testID}>
             {/* The keyboard covers the button on both systems. `automaticallyAdjustKeyboardInsets` of iOS is not
                 sufficient: it moves only the field with the focus into view. The browser does this itself. */}
             <KeyboardAvoidingView
@@ -29,7 +33,7 @@ export function PreAuthScreen({
                 style={{ flex: 1 }}
             >
                 <ScrollView
-                    contentContainerStyle={{ flexGrow: 1, ...padding }}
+                    contentContainerStyle={contentStyle}
                     showsVerticalScrollIndicator={false}
                     // The first press on a button must not only close the keyboard
                     keyboardShouldPersistTaps="handled"

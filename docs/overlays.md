@@ -67,6 +67,11 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   component as the second argument. Web portals keep every context and need nothing. An overlay `Drawer`
   (gluestack's own portal) carries the same registered contexts, on every
   platform.
+- **A change of the user or the server.** The page and its layers go. A new sheet
+  host does not draw the layers of the tree before it. A layer in the root host can
+  render one time more with the data of the old user. So a query in a layer takes
+  the user id from `useFerrobase()`, which is of the same user as the data, and not
+  from `useAuth()`: with the new id, it would read on the closed connection.
 - **Errors.** An error in the content of a surface goes to the error boundary
   around the place where the surface is declared, on every platform. A native host,
   and the portal of a `Drawer` also on web, is above all boundaries, so the kit
@@ -162,9 +167,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   the keyboard closes. An input of the page below, or of a surface above, keeps
   the focus. A drawer does this when it accepts a swipe, before it slides away. An
   inline Drawer does none of this. The iOS simulator (iOS 26.5) and the Android
-  emulator (API 37) show that the keyboard closes with the surface, but for one
-  case on Android: a dialog that goes away as a drawer opens. The state of each
-  case is in `docs/v1/native-trial.md`.
+  emulator (API 37) show that the keyboard closes with the surface. The state of
+  each case is in `docs/v1/native-trial.md`.
 - **A hardware keyboard on Android.** After a blur, Android still gives the keys to
   the last input. And when the view with the focus goes away, or no view has it at
   the first key, Android gives the focus to the first view that takes it, which can
@@ -458,6 +462,8 @@ its own Escape handling and its own hard unmount on close.
   reaches on native, in the frame of the app.
 - `packages/core/client/ui/overlay/blur-on-close.test.ts` pins which input loses the
   focus on native when a surface closes.
+- `packages/core/client/ui/overlay/change-of-user.test.ts` pins that no layer
+  mounts again after a change of the user or the server, on web and on native.
 - `packages/core/client/ui/overlay/blur-on-open.test.ts` pins which input loses the
   focus on native when a surface opens.
 - `packages/core/client/ui/overlay/notices.test.ts` pins that the messages and the
