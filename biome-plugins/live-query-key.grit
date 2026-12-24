@@ -9,12 +9,12 @@
 or { `$hook($arguments)`, `$hook<$_>($arguments)` } where {
     $hook <: r"use(?:My)?Live(?:Suspense|Infinite)?Query",
     $arguments <: not contains or {
-        `queryKey: $_`,
+        `queryKey: $key` where { $key <: not `[]` },
         JsShorthandPropertyObjectMember(name = `queryKey`)
     },
     register_diagnostic(
         span = $hook,
-        message = "Give this live query a queryKey: without it, each render builds the query again. The key names the query and each value that it uses, and no secret: useLiveQuery({ queryKey: ['parts-of-order', orderId], query: q => … }). useMyLiveQuery and useLiveInfiniteQuery take it in their second argument. See the part on the Ferrobase adapter in CONVERSION.md.",
+        message = "Give this live query a queryKey: without it, each render builds the query again. The key names the query and each value that it uses, and no secret. An empty key [] is no key. Example: useLiveQuery({ queryKey: ['parts-of-order', orderId], query: q => … }). useMyLiveQuery and useLiveInfiniteQuery take it in their second argument. See the part on the Ferrobase adapter in CONVERSION.md.",
         severity = "error"
     )
 }

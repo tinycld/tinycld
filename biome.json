@@ -202,8 +202,7 @@
                 "**/*.tsx",
                 "!**/*.test.ts",
                 "!**/*.test.tsx",
-                "!packages/core/client/internal/lib/automation/use-last-runs.ts",
-                "!tests/fixtures/**"
+                "!packages/core/client/internal/lib/automation/use-last-runs.ts"
             ],
             "plugins": ["./biome-plugins/live-query-key.grit"]
         },

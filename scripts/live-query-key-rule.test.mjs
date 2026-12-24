@@ -17,6 +17,9 @@ const WRONG = [
     'useLiveInfiniteQuery(q => q.from({ part: parts }), { pageSize: 20 })',
     'useMyLiveQuery((q, { userId }) => q.from({ part: parts }))',
     'useLiveQuery<Parts>(q => q.from({ part: parts }))',
+    // An empty key names nothing, and the library takes it as no key
+    'useLiveQuery({ queryKey: [], query: q => q.from({ part: parts }) })',
+    'useMyLiveQuery((q, { userId }) => q.from({ part: parts }), { queryKey: [] })',
     // A field of a row is no key
     'useLiveQuery(q => q.from({ part: parts }).where(({ part }) => eq(part.queryKey, id)))',
 ]
