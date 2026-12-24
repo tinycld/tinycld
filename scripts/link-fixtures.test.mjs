@@ -71,6 +71,12 @@ test('refuses a clone with the name of a fixture, and links nothing', () => {
     assert.deepEqual(packages(), ['core', 'twostub'])
 })
 
+test('refuses a fixture that pnpm would take into the workspace, and links nothing', () => {
+    write('tests/fixtures/packages/three/manifest.ts', 'three')
+    assert.throws(() => linkFixtures(app), /must end in "stub".*: three/)
+    assert.deepEqual(packages(), ['core'])
+})
+
 test('only a run with a spec of core needs the fixtures', () => {
     assert.ok(needsFixtures([]))
     assert.ok(needsFixtures(['--shard=1/2', '-g', 'a title']))

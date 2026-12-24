@@ -48,6 +48,12 @@ export function linkFixtures(appDir) {
     const names = readdirSync(fixtures).filter(name =>
         existsSync(join(fixtures, name, 'manifest.ts'))
     )
+    const inWorkspace = names.filter(name => !name.endsWith('stub'))
+    if (inWorkspace.length > 0) {
+        throw new Error(
+            `The name of a fixture package must end in "stub", so that pnpm-workspace.yaml leaves it out: ${inWorkspace.join(', ')}`
+        )
+    }
     const taken = names.filter(name => existsSync(join(appDir, 'packages', name)))
     if (taken.length > 0) {
         throw new Error(`packages/ has a package with the name of a fixture: ${taken.join(', ')}`)

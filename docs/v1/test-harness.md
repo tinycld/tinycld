@@ -211,6 +211,7 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 - The e2e command makes the links at its start and removes them at its end, also after a failure, an interrupt or a closed terminal. Only `kill -9` or a crash of the machine leaves them. Git does not show such a link.
 - Each e2e run, also one with only specs of a feature, and `pnpm run check` remove the links that a killed run left, before their build. A `ferrobase build` or `ferrobase dev` that you start yourself does not: after a killed run, look in `packages/` first.
 - The two commands stop with a text when a `dev` server uses such a link, or when another e2e run is active on the app. An active run has a file `tmp/e2e-<process id>.lock`. The file of a process that is gone does not block.
+- The name of a fixture package ends in `stub`. `pnpm-workspace.yaml` leaves such a name out: else a link would make `pnpm run` refuse each command, also the one that removes the link.
 - One e2e run at a time in an app directory: two runs share the links, `../build` and `test-results/`.
 - The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone.
 - The command refuses to start while a `dev` server runs on the same app directory. To do both at one time, use a second lane directory for the e2e run.
