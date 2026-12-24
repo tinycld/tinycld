@@ -23,9 +23,13 @@ import { Pressable, ScrollView, View } from 'react-native'
 
 /** The bar at the left of a wide window: the packages, the settings and the user. */
 export function PackageRail({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return <Rail />
+}
+
+function Rail() {
     const packages = useSortedPackages()
     const { left, bottom } = useDeviceInsets()
-    if (!isVisible) return null
 
     const items = packages.map(entry => <PackageRailItem key={entry.package} entry={entry} />)
     return (

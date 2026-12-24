@@ -136,6 +136,25 @@ test('with no answer, a member has no state, and a new try gives it', async () =
     })
 })
 
+// The live row tells most changes of a state. Nothing tells a change of the second factor, so an old answer is no fact.
+test('after a read that failed, the second factor is not known until the next answer', async () => {
+    db.queryClient.setDefaultOptions({ queries: { retry: false } })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { result, until } = renderMembers()
+    await until(({ members }) => expect(members[0]?.mfaEnrolled).toBe(false))
+    const read = vi
+        .spyOn(session.auth.admin, 'users')
+        .mockRejectedValue(new TypeError('Failed to fetch'))
+    act(() => result.current.retry())
+    await until(({ members, statesFailed }) => {
+        expect(statesFailed).toBe(true)
+        expect(members[0]).toMatchObject({ state: 'active', mfaEnrolled: null })
+    })
+    read.mockRestore()
+    act(() => result.current.retry())
+    await until(({ members }) => expect(members[0]?.mfaEnrolled).toBe(false))
+})
+
 test('a state that the server does not know does not start reads with no end', async () => {
     const users = session.auth.admin.users.bind(session.auth.admin)
     const read = vi.spyOn(session.auth.admin, 'users').mockImplementation(async page => {

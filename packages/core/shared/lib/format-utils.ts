@@ -17,7 +17,7 @@ export function formatBytes(bytes: number): string {
     return `${value.toFixed(1)} ${BYTE_UNITS[exponent]}`
 }
 
-// The three functions below take the value of a date field: milliseconds, or null when it is empty. For a day with no
+// The four functions below take the value of a date field: milliseconds, or null when it is empty. For a day with no
 // time (`YYYY-MM-DD`), use `fromDateString` of lib/dates.
 
 /** The day in the language of the device. */
@@ -30,14 +30,18 @@ export function formatDate(at: number | null): string {
     })
 }
 
+/** The time of the day with no day, for something that ends soon. */
+export function formatTime(at: number | null): string {
+    if (at === null) return ''
+    return new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+}
+
 /** The time for today, "Yesterday", and the day for the rest, with the year only when it is another one. */
 export function formatRelativeDate(at: number | null): string {
     if (at === null) return ''
     const date = new Date(at)
     const now = new Date()
-    if (isToday(date)) {
-        return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-    }
+    if (isToday(date)) return formatTime(at)
     if (isSameDay(date, addDays(now, -1))) return 'Yesterday'
     if (date.getFullYear() !== now.getFullYear()) return formatDate(at)
     return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })

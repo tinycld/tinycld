@@ -1,9 +1,6 @@
 import { newId } from '@ferrobase/client'
-import {
-    type InviteLink,
-    linkOf,
-    useInviteStep,
-} from '@tinycld/core/client/internal/lib/members/invite-steps'
+import { useInviteStep } from '@tinycld/core/client/internal/lib/members/invite-steps'
+import { linkOf, type MemberLink } from '@tinycld/core/client/internal/lib/members/member-steps'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import {
     type InviteValues,
@@ -24,7 +21,7 @@ export interface InvitedPerson {
 
 export interface NewInvite {
     person: InvitedPerson
-    link: InviteLink
+    link: MemberLink
 }
 
 const REFUSALS = {
