@@ -68,9 +68,8 @@ export const forms = {
         indexes: [
             { fields: ['publication', 'client_id'], unique: true },
             { fields: ['form', 'created'] },
-            { fields: ['publication', 'created'] },
-            // For the job of the retention days, which goes over the old rows by their ids
-            { fields: ['publication', 'id'] },
+            // With the `id`, the job of the retention days finds the old rows with no read of their answers
+            { fields: ['publication', 'created', 'id'] },
         ],
         rules: { read: isOwnerOrAdmin, delete: isOwnerOrAdmin },
     }),
