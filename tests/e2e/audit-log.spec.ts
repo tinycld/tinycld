@@ -21,6 +21,9 @@ import {
 } from './helpers'
 import { serverSwitch } from './server-switch'
 
+// A server of its own: these tests make more than 1000 shared labels, and each user of the server sees them
+test.use({ seedEnv: 'test-audit' })
+
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const search = (page: Page) => page.getByRole('textbox', { name: 'Search the changes' })
 // The list can draw its rows in another order than the one on the screen, so a test finds a row by its text
@@ -165,7 +168,7 @@ for (const { layout, viewport } of [
         await expect(rows(page)).toHaveCount(1)
         await expect(rows(page)).toContainText(before)
 
-        // With no search, the log of the worker has the entries of the other specs too
+        // With no search, the log of the worker has the entries of the other tests too
         await search(page).fill('')
         await page.getByTestId('audit-type').click()
         await page.getByTestId('audit-type-core/labels').click()
