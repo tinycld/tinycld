@@ -4,17 +4,12 @@ import { AvatarSection } from '@tinycld/core/client/internal/components/settings
 import { EmailSection } from '@tinycld/core/client/internal/components/settings/profile/EmailSection'
 import { NameSection } from '@tinycld/core/client/internal/components/settings/profile/NameSection'
 import { useProfile } from '@tinycld/core/client/internal/components/settings/profile/use-profile'
-import { ScrollView, View } from 'react-native'
 
 /** What other people see of the signed-in user, and the email of the account. */
 export function ProfileScreen() {
     return (
         <CoreSettingsScreen id="account-profile" title="Profile" help="core:profile">
-            <ScrollView contentContainerClassName="p-4" keyboardShouldPersistTaps="handled">
-                <View className="w-full max-w-[640px] gap-6 self-center">
-                    <ProfileSections />
-                </View>
-            </ScrollView>
+            <ProfileSections />
         </CoreSettingsScreen>
     )
 }

@@ -4,8 +4,8 @@ import { Text, View } from 'react-native'
 
 interface LoadFailureProps {
     testID: string
-    /** What the user does not get: one setting or one value of a page that works, or the page. */
-    what?: 'setting' | 'value' | 'page'
+    /** What the user does not get: one setting or one value of a page that works, the page, or the text of a help topic. */
+    what?: 'setting' | 'value' | 'page' | 'topic'
     isVisible: boolean
     /** Reads again, such as `retry` of `useUserPreference`. */
     onRetry: () => void

@@ -1,0 +1,51 @@
+diff --git a/android/src/main/java/com/swmansion/reanimated/view/REASharedTransitionBoundaryView.kt b/android/src/main/java/com/swmansion/reanimated/view/REASharedTransitionBoundaryView.kt
+index 9538ffe8a92d069589f09fc8e4c2e517d0e9ba74..f23b96e54bb2e88843050b55be4f9fe380b19010 100644
+--- a/android/src/main/java/com/swmansion/reanimated/view/REASharedTransitionBoundaryView.kt
++++ b/android/src/main/java/com/swmansion/reanimated/view/REASharedTransitionBoundaryView.kt
+@@ -2,6 +2,7 @@ package com.swmansion.reanimated.view
+ 
+ import android.content.Context
+ import android.graphics.Rect
++import android.os.Build
+ import android.view.View
+ import android.view.ViewGroup
+ import com.facebook.react.uimanager.PointerEvents
+@@ -20,6 +21,14 @@ class REASharedTransitionBoundaryView(
+         // without a re-layout, or laid out at negative coordinates — so they
+         // must not be clipped.
+         clipChildren = false
++
++        // Before API 29 coverParent() can only set the edges one by one, which
++        // does not mark the view as having bounds. A first layout does, and
++        // Android keeps that mark for the life of the view.
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
++            layout(0, 0, 1, 1)
++            layoutFrame.setEmpty()
++        }
+     }
+ 
+     override val pointerEvents: PointerEvents
+@@ -67,10 +76,19 @@ class REASharedTransitionBoundaryView(
+         val parent = parent as? View ?: return
+         val left = minOf(layoutFrame.left, parent.scrollX)
+         val top = minOf(layoutFrame.top, parent.scrollY)
+-        setLeft(left)
+-        setTop(top)
+-        setRight(maxOf(layoutFrame.right, parent.scrollX + parent.width))
+-        setBottom(maxOf(layoutFrame.bottom, parent.scrollY + parent.height))
++        val right = maxOf(layoutFrame.right, parent.scrollX + parent.width)
++        val bottom = maxOf(layoutFrame.bottom, parent.scrollY + parent.height)
++        // Android gives key events only to a view that is marked as having
++        // bounds. The setters of the single edges do not mark it, and a layout
++        // that then finds the same edges does not either.
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
++            setLeftTopRightBottom(left, top, right, bottom)
++        } else {
++            setLeft(left)
++            setTop(top)
++            setRight(right)
++            setBottom(bottom)
++        }
+         scrollTo(left - layoutFrame.left, top - layoutFrame.top)
+     }
+ }
