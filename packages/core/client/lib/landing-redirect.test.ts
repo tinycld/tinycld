@@ -16,6 +16,17 @@ const h = vi.hoisted(() => ({
     /** The addresses whose file is there. */
     loaded: {} as Record<string, null>,
     listeners: new Set<OnState>(),
+    onLoading: new Set<(state: 'loading' | 'loaded') => void>(),
+    onPath: new Set<() => void>(),
+}))
+
+const { subscribeTo } = vi.hoisted(() => ({
+    subscribeTo:
+        <T>(listeners: Set<T>) =>
+        (listener: T) => {
+            listeners.add(listener)
+            return () => listeners.delete(listener)
+        },
 }))
 
 vi.mock('one', () => ({
@@ -25,12 +36,14 @@ vi.mock('one', () => ({
     },
     router: {
         replace: h.replace,
-        subscribe: (listener: OnState) => {
-            h.listeners.add(listener)
-            return () => h.listeners.delete(listener)
-        },
+        subscribe: subscribeTo(h.listeners),
     },
     routerStore: {
+        get routeInfo() {
+            return { pathname: h.pathname }
+        },
+        subscribeToLoadingState: subscribeTo(h.onLoading),
+        subscribeToRootState: subscribeTo(h.onPath),
         preloadRoute: h.load,
         preloadedLoaderData: h.loaded,
         normalizeLoaderPath: (href: string) => href,
@@ -47,9 +60,18 @@ vi.mock('one', () => ({
 
 const openDocument = vi.fn()
 
+const ANSWERS = async () => Response.json({ product: 'tinycld' })
+const IS_DOWN = async () => {
+    throw new TypeError('Failed to fetch')
+}
+/** What a request to the server gives. */
+const server = vi.fn<() => Promise<Response>>()
+
 beforeEach(() => {
     vi.useFakeTimers()
-    vi.stubGlobal('location', { replace: openDocument })
+    vi.stubGlobal('location', { replace: openDocument, origin: 'http://localhost' })
+    vi.stubGlobal('fetch', server)
+    server.mockImplementation(ANSWERS)
     h.pathname = '/gizmos'
     for (const address of Object.keys(h.loaded)) delete h.loaded[address]
     for (const mock of [h.replace, openDocument]) mock.mockClear()
@@ -166,7 +188,14 @@ it('moves a user who pressed Back before the slow page came', async () => {
     expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
 })
 
+/** As in One, the path changes at the move, and the page shows later. */
+const moveThePath = () =>
+    h.replace.mockImplementationOnce((href: string) => {
+        h.pathname = href
+    })
+
 it('moves a user who pressed Back after the file came', async () => {
+    moveThePath()
     const { arrive } = holdFile()
     land(HOME)
     h.pathname = '/widgets'
@@ -175,6 +204,18 @@ it('moves a user who pressed Back after the file came', async () => {
     h.pathname = '/gizmos'
     await pass(LONG)
     expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+})
+
+it('sends a user who pressed Back after the move to the target of that time', async () => {
+    moveThePath()
+    moveThePath()
+    const { rerender } = land(HOME)
+    // The Back comes before a render with the new path
+    h.pathname = '/gizmos'
+    rerender({ target: '/gizmos/other' as Href })
+    expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+    await pass(LONG)
+    expect(h.replace.mock.calls).toEqual([['/gizmos/home'], ['/gizmos/other']])
 })
 
 it('does not move the user after the landing page went away', async () => {
@@ -228,6 +269,78 @@ it('opens no document for a user who went to another page', async () => {
     await pass(LONG)
     expect(openDocument).not.toHaveBeenCalled()
     expect(h.replace).not.toHaveBeenCalled()
+})
+
+it('keeps trying and opens no document while the server does not answer', async () => {
+    h.load.mockImplementation(async () => null)
+    server.mockImplementation(IS_DOWN)
+    moveThePath()
+    land(HOME)
+    await pass(LONG)
+    expect(openDocument).not.toHaveBeenCalled()
+    expect(h.replace).not.toHaveBeenCalled()
+
+    h.loaded['/gizmos/home'] = null
+    await pass(LONG)
+    expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+    expect(openDocument).not.toHaveBeenCalled()
+})
+
+it('opens no document while something else answers for the server', async () => {
+    h.load.mockImplementation(async () => null)
+    server.mockImplementation(async () => new Response('Bad gateway', { status: 502 }))
+    land(HOME)
+    await pass(LONG)
+    server.mockImplementation(async () => new Response('<h1>Sign in to this network</h1>'))
+    await pass(LONG)
+    expect(openDocument).not.toHaveBeenCalled()
+})
+
+it('opens the page as a document when the server answers again and the file is gone', async () => {
+    h.load.mockImplementation(async () => null)
+    server.mockImplementation(IS_DOWN)
+    land(HOME)
+    await pass(LONG)
+    server.mockImplementation(ANSWERS)
+    await pass(LONG)
+    expect(openDocument).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+})
+
+const tellLoading = (state: 'loading' | 'loaded') => {
+    for (const listener of h.onLoading) listener(state)
+}
+
+it('opens no document while the page that the user chose is on its way', async () => {
+    h.load.mockImplementation(async () => null)
+    const { rerender } = land(null)
+    // The path of One stays until the file of that page is there
+    tellLoading('loading')
+    rerender({ target: HOME })
+    await pass(LONG)
+    expect(openDocument).not.toHaveBeenCalled()
+})
+
+it('opens the page as a document when the load of the chosen page ended with no page', async () => {
+    h.load.mockImplementation(async () => null)
+    land(HOME)
+    tellLoading('loading')
+    await pass(LONG)
+    tellLoading('loaded')
+    await pass(LONG)
+    expect(openDocument).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+})
+
+it('opens the page as a document when the user pressed Back after the chosen page came', async () => {
+    h.load.mockImplementation(async () => null)
+    land(HOME)
+    tellLoading('loading')
+    h.pathname = '/widgets'
+    for (const listener of h.onPath) listener()
+    await pass(LONG)
+    expect(openDocument).not.toHaveBeenCalled()
+    h.pathname = '/gizmos'
+    await pass(LONG)
+    expect(openDocument).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
 })
 
 it('says that the move is of the app, only from the move until the next visit', async () => {

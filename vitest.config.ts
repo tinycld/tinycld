@@ -43,6 +43,7 @@ const emptyPackageModules = {
 const UI_LIBRARIES = [
     /node_modules\/(@gluestack-ui|@react-native-aria|@react-navigation)\//,
     /node_modules\/(lucide-react-native|react-native-)/,
+    /node_modules\/one\//,
 ]
 
 // Their packages name source maps of files that they do not have, and Vite prints a warning for each
