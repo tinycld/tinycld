@@ -437,7 +437,29 @@ G22 stays open. The interim of the app: 50 ms after the move, call `requestFocus
 
 On iOS, a restart of the JavaScript (`DevSettings.reload()`) in the middle of typing kept the last text; the same on Android, and a real update of the app with an open edit, did not run.
 
-**`One.Storage` removes a value later from its file.** `removeItem` adds a line to `storage.log`, and the old bytes stay in the file of the app until the storage writes the file again, when it is full. After the sign-out, no function of the app gave the texts back, but their bytes were still in the file. Other apps cannot read it.
+**`One.Storage` removes a value later from its file.** `removeItem` adds a line to `storage.log`, and the old bytes stay in the file of the app until the storage writes the file again, when it is full. So `storage.log` has only the names of the files of the drafts, see below.
+
+### The files of the drafts
+
+G104: the text of a draft is in a file of its own, in the folder `tinycld-drafts`. On iOS the folder is in `Library/Application Support`.
+
+- **Date:** 2026-12-23. An iPhone 17 simulator with iOS 26.5, and the debug binary with `ferrobase dev`. Maestro typed the text.
+- **The proof:** each text has a word that is in no other file. After a step, `grep -r -a` looks for the word in the full data container of the app (`xcrun simctl get_app_container <udid> org.tinycld.app data`), and also in `storage.log`.
+
+| Step | Result on iOS |
+|---|---|
+| Type in a record and in a reply, go to the home screen at once, stop the process | each text is in its own file with the last key, and not in `storage.log` |
+| The same with the timers of the draft set to 10 minutes, so that only the event of the home screen writes | no file 6 s after the last key, and the full text in a file after the home screen |
+| Start the app again | the record has the row "You have text that is not saved.", and the reply has its text |
+| "Discard" | the file is gone, and the word is in no file |
+| "Continue", then a text that is too long for a copy, then stop and start the app | the row says "You have an older version of text that is not saved.", and "Continue" gives the older text back |
+| A save | the file is gone, and the word is in no file |
+| A record that opens for the edit and saves when it goes away, with an older version: show and hide it two times with no press | 0 saves, and the older version stays |
+| A record and a reply that the server refuses | the record has the row, the reply has its text, and both are in files. The reply is there after a stop and a start |
+| Sign out with three drafts, one of them typed some seconds before | the folder is empty, and none of nine words is in a file |
+| The time of a write with ten other drafts of 190,000 characters each | 28 to 31 ms. With one short text, 7 ms |
+
+The files are not encrypted by the app, and the test does not look at the free space of the disk.
 
 **For the code of the editor on Android:**
 

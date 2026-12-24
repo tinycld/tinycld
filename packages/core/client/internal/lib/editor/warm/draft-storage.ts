@@ -1,6 +1,10 @@
 import type { SurfaceId } from './warm-editor-store'
 
-/** The storage of the device: `localStorage` on the web, `One.Storage` on native. */
+/**
+ * What holds the drafts of the device (`draft-device.ts`): `localStorage` on the web, a file for each value on native. A
+ * write that throws must leave the value of before. Each call is synchronous: the app can stop after the event that asks
+ * for the last write.
+ */
 export interface KeyValues {
     keys(): string[]
     getItem(key: string): string | null
