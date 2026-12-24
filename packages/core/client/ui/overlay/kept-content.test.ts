@@ -33,9 +33,13 @@ beforeAll(async () => {
 })
 afterAll(() => server?.stop())
 
-beforeEach(async () => {
+async function signIn() {
     setActiveServer(server.url)
     await currentSession()?.signIn('user@tinycld.org', 'TestUser1234!')
+}
+
+beforeEach(async () => {
+    await signIn()
     setOS('android')
     // No frame comes, as in the background
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
@@ -76,6 +80,20 @@ test.each(ALL)('an open %s goes at once when the user changes', async name => {
     await act(async () => {})
     expect(isThere()).toBe(true)
     await changeUser()
+    expect(isThere()).toBe(false)
+})
+
+test.each(ALL)('a %s of the next user waits for its blur again', async name => {
+    const { rerender } = render(app(LAYERS[name](false)))
+    await changeUser()
+    await act(signIn)
+    rerender(app(LAYERS[name](true)))
+    await act(async () => {})
+    expect(isThere()).toBe(true)
+    rerender(app(LAYERS[name](false)))
+    await act(async () => {})
+    expect(isThere()).toBe(true)
+    await act(async () => void vi.advanceTimersToNextFrame())
     expect(isThere()).toBe(false)
 })
 

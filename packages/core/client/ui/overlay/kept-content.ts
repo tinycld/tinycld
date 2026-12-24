@@ -13,7 +13,11 @@ const kept = new Set<() => void>()
 /** A number for the present user. Content notes it when it renders. */
 export const contentUser = (): number => user
 
-/** Whether content that rendered for `itsUser` stays until its blur. */
+/**
+ * Whether content that rendered for `itsUser` stays until its blur. A layer above `DataProvider` that stays open over a
+ * change of the user, and does not render again, keeps the old number and closes with no wait: only a keyboard can then
+ * stay open.
+ */
 export const staysUntilBlur = (itsUser: number): boolean =>
     Platform.OS === 'android' && itsUser === user
 
