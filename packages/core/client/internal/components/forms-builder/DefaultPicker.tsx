@@ -56,7 +56,7 @@ function startingPick(mode: PickMode, isList: boolean): DefaultPick {
 
 /** A toggle's literal is On or Off, so it is offered as two choices instead of a typed value. */
 function choicesFor(kind: string, isList: boolean): Choice[] {
-    return picksFor(kind).flatMap((mode): Choice[] => {
+    return picksFor(kind, isList).flatMap((mode): Choice[] => {
         if (kind === 'toggle' && mode === 'literal')
             return [
                 { id: 'on', label: 'On', pick: { mode: 'literal', value: true } },
@@ -196,8 +196,7 @@ function useDefaultPicker(editor: Editor, fieldKey: string, kind: string) {
     const error = editor.form.getFieldState(name, formState).error?.message
     const draft = { ...editor.form.getValues(), fields: fields ?? [] }
     const host = editor.host
-    const isMultiple =
-        kind === 'select' && host !== undefined && isMultipleField(draft, host, fieldKey)
+    const isMultiple = host !== undefined && isMultipleField(draft, host, fieldKey)
     const choices = optionsOf(draft, fieldKey).map(o => ({ id: o.value, label: o.label }))
     return {
         current,
@@ -215,7 +214,8 @@ export function DefaultPicker({ editor, fieldKey, kind }: DefaultPickerProps) {
     const p = useDefaultPicker(editor, fieldKey, kind)
     const { current, write, label } = p
     const finger = useFingerTarget()
-    if (p.modes.length <= 1) return null
+    // A default from before "Allow several people" stays on the screen, so the user can take it away
+    if (p.modes.length <= 1 && current.mode === 'none') return null
     const items = p.modes.map(choice => (
         <Menu.Item
             key={choice.id}
