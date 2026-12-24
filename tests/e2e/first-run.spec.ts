@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline'
 import type { Page } from '@playwright/test'
 import { NEW_PASSWORD } from './harness/accounts'
 import { test as base, expect } from './harness/test'
-import { appShell, clearSession, loginAs, signInWith } from './helpers'
+import { appShell, clearSession, expectSignedInAs, loginAs, signInWith } from './helpers'
 
 interface FirstRun {
     url: string
@@ -68,7 +68,7 @@ test('the first owner is made with the setup token', async ({ page, firstRun }) 
     await page.unroute('**/api/auth/setup')
     await page.getByTestId('setup-submit').click()
     await expect(appShell(page)).toBeVisible()
-    await expect(page.getByTestId('shell-user')).toHaveText(OWNER)
+    await expectSignedInAs(page, OWNER)
 
     // The server has an owner now, so nobody can take it. No screen can send this, so it goes directly to the route.
     // The server refuses it and writes nothing.

@@ -116,6 +116,7 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | Old helper | State |
 |---|---|
 | `isPackageLinked`, `appShell`, `packageScreen`, `login`, `signInAsCollaborator`, `clearSession`, `loginAs`, `navigateToPackage`, `openSettingsItem`, `clickSidebarItem`, and the `TEST_…` accounts | In `@tinycld/core/e2e-helpers` |
+| `expectSignedInAs` | New in `@tinycld/core/e2e-helpers`. `login` and `loginAs` now open `/a/settings` (`SETTINGS_PATH`), not `/`: an e2e run has the fixture packages, so `/` opens `shortcutstub` |
 | `createInvitedUser` as a set-up, `createSecondUser`, `freshMember`, `shareMember` | Replaced by `newMember` |
 | `totp-helpers.ts` | Replaced by `totpCode` and `userWithTotp` |
 | `trackRealtimeClients`, `settleRealtimeReleases`, `realtime-release.ts` and its spec, `auth-key-helpers.ts` | Deleted |

@@ -35,7 +35,7 @@ const searchField = (page: Page) => page.getByRole('combobox', { name: 'Search h
 /** The name of a result begins with its title. After it comes the summary, which can have the title of another topic. */
 const option = (page: Page, title: string) =>
     search(page).getByRole('option', { name: new RegExp(`^${title}`) })
-/** With no app, the start page opens the settings. That change of the page closes a search that is open. */
+/** `login` opens the settings page. A spec waits for it: a change of the page closes a search that is open. */
 const startPage = (page: Page) => page.getByTestId('settings-index')
 
 for (const { layout, options, isPhone } of LAYOUTS) {

@@ -2368,10 +2368,12 @@ A spec of a feature is in `packages/<name>/tests/`, and a spec of core in `tests
 import { expect, login, shellUser, test } from '@tinycld/core/e2e-helpers'
 
 test('the settings show the user', async ({ page }) => {
-    await login(page, { startAt: '/a/settings' })
+    await login(page)
     await expect(shellUser(page)).toHaveText('user@tinycld.org')
 })
 ```
+
+`login` and `loginAs` open the settings page, because the start of the app (`/`) opens the first package of the rail. Give `startAt: '/'` to test the start. A page that came to the app in another way, as after an invite, shows the first package: check its user with `expectSignedInAs(page, email)`.
 
 A spec of core imports the same names by a relative path: `./harness/test`, `./harness/accounts` and `./helpers`. For the types `Page` and `Locator`, use `import type` from `@playwright/test`.
 

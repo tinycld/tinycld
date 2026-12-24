@@ -1,7 +1,17 @@
 // The name and the logo of the organization on the screens of the shell. The seed gives the organization a logo.
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { appShell, login, openUserMenu, PHONE, TEST_USER_NAME } from './helpers'
+import {
+    appShell,
+    login,
+    openUserMenu,
+    PHONE,
+    SETTINGS_PATH,
+    signInWith,
+    TEST_USER_EMAIL,
+    TEST_USER_NAME,
+    TEST_USER_PASSWORD,
+} from './helpers'
 import { colorsOf, expectColors } from './pictures'
 
 test.use({ seedEnv: 'test-branding' })
@@ -66,9 +76,10 @@ async function answerWith(page: Page, org: Record<string, string | null>): Promi
 
 test('a logo with no name is the one of "Organization"', async ({ page }) => {
     await answerWith(page, { name: null, logoUrl: '/api/files/none', logoCrop: null })
-    await page.goto('/')
+    await page.goto(SETTINGS_PATH)
     await expect(signInLogo(page)).toHaveAccessibleName('Organization')
-    await login(page)
+    // Not `login`: it loads the page again, and a request that the handler above holds then has no page to answer
+    await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
     await expect(page).toHaveTitle('TinyCld: Settings')
 })
 

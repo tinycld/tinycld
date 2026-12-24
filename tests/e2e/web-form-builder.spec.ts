@@ -563,22 +563,26 @@ for (const viewport of VIEWPORTS) {
     })
 }
 
-// The app of core has no packages, so no package item is in the rail or in the More drawer
+// The ways out of the form that are in the rail and in the More drawer
 const LINKS = [
     {
         name: 'the settings item',
         viewport: VIEWPORTS[0],
         press: (page: Page) => pressSettings(page, false),
+        target: 'settings-index',
     },
     {
         name: 'the home item',
         viewport: VIEWPORTS[0],
         press: (page: Page) => page.getByTestId('nav-home').click(),
+        // The home sends on to the first package: the fixture `shortcutstub`
+        target: 'shortcutstub-landing',
     },
     {
         name: 'Settings in the More drawer',
         viewport: VIEWPORTS[1],
         press: (page: Page) => pressSettings(page, true),
+        target: 'settings-index',
     },
 ]
 
@@ -600,8 +604,7 @@ for (const link of LINKS) {
         await expect(draft).toBeVisible()
         await link.press(page)
         await discard.click()
-        // The home of an app with no packages sends on to the settings
-        await expect(page.getByTestId('settings-index')).toBeVisible()
+        await expect(page.getByTestId(link.target)).toBeVisible()
     })
 }
 
