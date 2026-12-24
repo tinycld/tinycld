@@ -1,0 +1,221 @@
+/**
+ * The send of the public page of a form: what the page does while it sends, after an answer that was lost or a refusal,
+ * and before anything goes out.
+ */
+import type { Page } from '@playwright/test'
+import { expect, test } from './harness/test'
+import {
+    buildAndPublish,
+    CONFIRMATION,
+    pickFile,
+    RESUME,
+    savePublication,
+    sendAndWait,
+    submissionsNamed,
+    visitAnonymously,
+    visitorErrors,
+} from './public-form-helpers'
+
+const unique = (name: string) => `${name} ${Date.now()}`
+
+const nameOf = (visitor: Page) => visitor.getByLabel('Name', { exact: true })
+const sendOf = (visitor: Page) => visitor.getByTestId('form-wizard-next')
+
+function postsOf(visitor: Page): string[] {
+    const posts: string[] = []
+    visitor.on('request', request => {
+        if (request.method() === 'POST') posts.push(new URL(request.url()).pathname)
+    })
+    return posts
+}
+
+test('the page is locked while it sends', async ({ page, browser, server }) => {
+    const visitor = await visitAnonymously(browser, await buildAndPublish(page, 'Locked'))
+    // An upload that waits for the test
+    let release = () => {}
+    const held = new Promise<void>(resolve => {
+        release = resolve
+    })
+    await visitor.route('**/files/*', async route => {
+        await held
+        await route.continue()
+    })
+    const name = unique('Locked')
+    await nameOf(visitor).fill(name)
+    await pickFile(visitor, RESUME)
+    await sendOf(visitor).click()
+
+    await expect(visitor.getByRole('status')).toHaveText('Sending your answers')
+    await nameOf(visitor).click({ force: true })
+    await visitor.keyboard.type(' typed during the send')
+    await visitor.getByTestId('form-input-cv-remove').click({ force: true })
+    await expect(nameOf(visitor)).toHaveValue(name)
+    await expect(visitor.getByText(RESUME.name, { exact: true })).toBeVisible()
+
+    release()
+    await expect(visitor.getByTestId('web-form-confirmation')).toBeVisible()
+    const rows = await submissionsNamed(server, name)
+    expect(rows.map(row => row.files)).toEqual([[RESUME.name]])
+})
+
+test('a change after a lost answer is stored as a new submission, with its file', async ({
+    page,
+    browser,
+    server,
+}) => {
+    const visitor = await visitAnonymously(browser, await buildAndPublish(page, 'Corrected'))
+    const posts = postsOf(visitor)
+    // The submit reaches the server, and the browser does not get the answer
+    await visitor.route(
+        '**/submit',
+        async route => {
+            await route.fetch()
+            await route.abort()
+        },
+        { times: 1 }
+    )
+    const wrong = unique('Wrong')
+    const right = unique('Right')
+    await nameOf(visitor).fill(wrong)
+    await pickFile(visitor, RESUME)
+    await sendOf(visitor).click()
+    await expect(visitor.getByText('The server could not be reached.')).toBeVisible()
+
+    await nameOf(visitor).fill(right)
+    await sendAndWait(visitor)
+    await expect(visitor.getByText(CONFIRMATION)).toBeVisible()
+    for (const name of [wrong, right]) {
+        const rows = await submissionsNamed(server, name)
+        expect(rows.map(row => row.files)).toEqual([[RESUME.name]])
+    }
+    // The file of a submission is its own: it goes up again
+    expect(posts.filter(path => path.includes('/files/'))).toHaveLength(2)
+})
+
+for (const [when, pow] of [
+    ['after its load', false],
+    ['with proof of work', true],
+] as const) {
+    test(`a form turned off ${when} says it is not available`, async ({ page, browser }) => {
+        const url = await buildAndPublish(page, 'Revoked', { pow })
+        const visitor = await visitAnonymously(browser, url)
+        await nameOf(visitor).fill('Too late')
+        await page.getByTestId('web-form-enabled').click()
+        await savePublication(page)
+        await sendOf(visitor).click()
+        await expect(visitor.getByTestId('web-form-gone')).toHaveText('This form is not available.')
+    })
+}
+
+test('a 404 is not tried again', async ({ page, browser }) => {
+    const url = await buildAndPublish(page, 'No challenge', { pow: true })
+    const visitor = await browser.newContext().then(context => context.newPage())
+    let challenges = 0
+    await visitor.route('**/challenge', route => {
+        challenges++
+        const error = { code: 'form_unavailable', message: 'This form is not available' }
+        return route.fulfill({ status: 404, json: { error } })
+    })
+    // The one legitimate goto: the first load of a new, anonymous context.
+    await visitor.goto(url)
+    // At once: the challenge of the load says it, before the visitor types
+    await expect(visitor.getByTestId('web-form-gone')).toBeVisible()
+    expect(challenges).toBe(1)
+})
+
+test('the first field with an error takes the focus', async ({ page, browser }) => {
+    const url = await buildAndPublish(page, 'Focus', {
+        fields: [{ kind: 'text', label: 'Email', required: true }],
+    })
+    const visitor = await visitAnonymously(browser, url)
+    const email = visitor.getByLabel('Email', { exact: true })
+    await sendOf(visitor).click()
+    await expect(nameOf(visitor)).toBeFocused()
+
+    // Enter in a field sends too
+    await email.fill('a@example.com')
+    await email.press('Enter')
+    await expect(nameOf(visitor)).toBeFocused()
+    await nameOf(visitor).fill('Ann')
+    await email.fill('')
+    await email.press('Enter')
+    await expect(email).toBeFocused()
+})
+
+test('a path below the address of a form shows the screen of a wrong address', async ({
+    page,
+    browser,
+}) => {
+    const url = await buildAndPublish(page, 'Paths')
+    const wrong = new URL('/p/forms/wrong', url).href
+    for (const address of [`${url}/more`, `${url}/more/still`, wrong]) {
+        const visitor = await visitAnonymously(browser, address)
+        await expect(visitor.getByTestId('web-form-gone')).toHaveText('This form is not available.')
+        await expect(visitor.getByRole('link')).toHaveCount(0)
+    }
+    // With no token, there is no form either
+    const bare = await visitAnonymously(browser, new URL('/p/forms', url).href)
+    await expect(bare.getByTestId('web-form-gone')).toBeVisible()
+    await expect(bare.getByRole('link')).toHaveCount(0)
+})
+
+test('answers over the limit of a submit send nothing', async ({ page, browser }) => {
+    const url = await buildAndPublish(page, 'Long', {
+        fields: [{ kind: 'textarea', label: 'Story' }],
+    })
+    const visitor = await visitAnonymously(browser, url)
+    const posts = postsOf(visitor)
+    await nameOf(visitor).fill('Long')
+    await visitor.getByLabel('Story', { exact: true }).fill('x'.repeat(900_001))
+    await sendOf(visitor).click()
+    const error = visitor.getByTestId('form-field-story-error')
+    await expect(error).toHaveText('The answers are too long')
+    expect(posts).toEqual([])
+})
+
+test('an empty file is refused before anything is sent', async ({ page, browser }) => {
+    const visitor = await visitAnonymously(browser, await buildAndPublish(page, 'Empty'))
+    const posts = postsOf(visitor)
+    await nameOf(visitor).fill('Empty')
+    await pickFile(visitor, { ...RESUME, name: 'empty.pdf', buffer: Buffer.alloc(0) })
+    await sendOf(visitor).click()
+    await expect(visitor.getByTestId('form-field-cv-error')).toHaveText('This file is empty.')
+    expect(posts).toEqual([])
+})
+
+test('after Regenerate the old address shows no form and the new one does', async ({
+    page,
+    browser,
+}) => {
+    const old = await buildAndPublish(page, 'Again')
+    await page.getByTestId('web-form-regenerate').click()
+    await page.getByRole('button', { name: 'Regenerate', exact: true }).click()
+    const code = page.getByTestId('web-form-embed-code')
+    await expect(code).not.toContainText(new URL(old).pathname)
+    const fresh = /src="([^"]+\/p\/forms\/[^"]+)"/.exec((await code.textContent()) ?? '')?.[1]
+
+    const gone = await visitAnonymously(browser, old)
+    await expect(gone.getByTestId('web-form-gone')).toBeVisible()
+    const there = await visitAnonymously(browser, fresh ?? '')
+    await expect(nameOf(there)).toBeVisible()
+    expect(visitorErrors(there)).toEqual([])
+})
+
+test('the theme of the address wins over that of the browser', async ({ page, browser }) => {
+    const url = await buildAndPublish(page, 'Theme')
+    const brightness = async (theme: string) => {
+        const visitor = await visitAnonymously(browser, `${url}?theme=${theme}`)
+        await expect(nameOf(visitor)).toBeVisible()
+        // The colour of the text of the label, as one number: low is dark text, on a light page
+        return visitor.getByText('Name', { exact: true }).evaluate(el => {
+            const canvas = document.createElement('canvas').getContext('2d')
+            if (!canvas) throw new Error('no canvas')
+            canvas.fillStyle = getComputedStyle(el).color
+            canvas.fillRect(0, 0, 1, 1)
+            const [red, green, blue] = canvas.getImageData(0, 0, 1, 1).data
+            return (red + green + blue) / 3
+        })
+    }
+    expect(await brightness('dark')).toBeGreaterThan(128)
+    expect(await brightness('light')).toBeLessThan(128)
+})

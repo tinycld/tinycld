@@ -7,10 +7,12 @@ import {
     buildAndPublish,
     CONFIRMATION,
     fillAndSend,
+    fillForm,
     pickFile,
     RESUME,
     ROLE,
     savePublication,
+    sendAndWait,
     submissionsNamed,
     visitAnonymously,
     visitorErrors,
@@ -66,11 +68,13 @@ test('Send is off while sending, so a second click sends nothing', async ({
     const name = unique('Double')
     await visitor.getByLabel('Name', { exact: true }).fill(name)
     const send = visitor.getByTestId('form-wizard-next')
+    const answer = visitor.waitForResponse(response => response.url().endsWith('/submit'))
     await send.click()
     // While it sends (at least the minimum fill time of the server), Send is off and says so.
     await expect(send).toBeDisabled()
     await expect(send).toContainText('Sending')
     await send.click({ force: true })
+    await answer
     await expect(visitor.getByTestId('web-form-confirmation')).toBeVisible()
     expect(await submissionsNamed(server, name)).toHaveLength(1)
 })
@@ -115,9 +119,11 @@ test('a lost answer: Send again stores one submission and uploads the file one t
         { times: 1 }
     )
     const name = unique('Ann')
-    await fillAndSend(visitor, name)
-    await expect(visitor.getByText('The server could not be reached.')).toBeVisible()
+    // Not `fillAndSend`: this send gets no answer
+    await fillForm(visitor, name)
     await visitor.getByTestId('form-wizard-next').click()
+    await expect(visitor.getByText('The server could not be reached.')).toBeVisible()
+    await sendAndWait(visitor)
     await expect(visitor.getByText(CONFIRMATION)).toBeVisible()
     expect(uploads).toBe(1)
     expect(await submissionsNamed(server, name)).toHaveLength(1)

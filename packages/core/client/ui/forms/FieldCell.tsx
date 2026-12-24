@@ -1,7 +1,7 @@
 import { FieldError } from '@tinycld/core/client/ui/form/FieldError'
 import type { FieldWidth } from '@tinycld/core/shared/lib/forms/definition'
-import type { ReactNode } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { type ReactNode, type Ref, useImperativeHandle } from 'react'
+import { Pressable, Text, View, type ViewInstance } from 'react-native'
 import { FIELD_CELL_BORDER_WIDTH } from './fields/table-layout'
 import { type LayoutRect, type RegisterMeasure, useMeasuredRect } from './use-measure-rect'
 import { effectiveWidth, widthClass } from './widths'
@@ -48,6 +48,8 @@ export interface FieldCellProps {
      * pressable, so it stays the row's flex item and keeps its width basis.
      */
     onPress?: () => void
+    /** The view of the cell, for a caller that brings the user to it. */
+    cellRef?: Ref<ViewInstance>
 }
 
 // The border's color on both platforms; its width (`BOX_BORDER_STYLE`) is always present so selecting a cell never shifts its layout.
@@ -167,10 +169,12 @@ export function FieldCell({
     onLayoutRect,
     registerMeasure,
     onPress,
+    cellRef,
 }: FieldCellProps) {
     const effective = effectiveWidth(width, containerWidth, narrowWidth)
     const sizing = sizingClassFor(effective)
     const { ref, onLayout } = useMeasuredRect(onLayoutRect, registerMeasure)
+    useImperativeHandle(cellRef, () => ref.current as ViewInstance)
     const cellTestID = testID ?? `form-field-${fieldKey}`
     if (isBare) {
         return (

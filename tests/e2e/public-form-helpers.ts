@@ -155,10 +155,24 @@ export async function pickFile(
     await expect(visitor.getByText(file.name, { exact: true })).toBeVisible()
 }
 
-export async function fillAndSend(visitor: Page, name: string): Promise<void> {
+/**
+ * Sends the form and waits for the answer of the server. The page reads the form, waits its minimum fill time, uploads
+ * and submits: on a busy machine that is more than the time of one assertion.
+ */
+export async function sendAndWait(visitor: Page): Promise<void> {
+    const answer = visitor.waitForResponse(response => response.url().endsWith('/submit'))
+    await visitor.getByTestId('form-wizard-next').click()
+    await answer
+}
+
+export async function fillForm(visitor: Page, name: string): Promise<void> {
     await visitor.getByLabel('Name', { exact: true }).fill(name)
     await pickFile(visitor, RESUME)
-    await visitor.getByTestId('form-wizard-next').click()
+}
+
+export async function fillAndSend(visitor: Page, name: string): Promise<void> {
+    await fillForm(visitor, name)
+    await sendAndWait(visitor)
 }
 
 /** The protocol of the sync socket. The server refuses another one, and names the ones that it takes. */

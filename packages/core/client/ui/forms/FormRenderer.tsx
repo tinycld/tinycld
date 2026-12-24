@@ -1,6 +1,9 @@
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
+import { LockedRegion } from '@tinycld/core/client/internal/components/forms/LockedRegion'
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import { useFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
+import { revealField } from '@tinycld/core/client/internal/lib/forms/reveal-field'
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { describedBy } from '@tinycld/core/client/lib/a11y-state'
 import type { CollabDoc, FieldMode, FormHostUi } from '@tinycld/core/client/lib/forms/host-ui'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
@@ -12,6 +15,8 @@ import {
     type MutableRefObject,
     type ReactElement,
     type ReactNode,
+    type RefObject,
+    useEffect,
     useId,
     useRef,
     useState,
@@ -21,7 +26,13 @@ import {
     type UseFormReturn,
     useFormState as useRhfFormState,
 } from 'react-hook-form'
-import { type LayoutChangeEvent, Text, View } from 'react-native'
+import {
+    type LayoutChangeEvent,
+    type ScrollViewInstance,
+    Text,
+    View,
+    type ViewInstance,
+} from 'react-native'
 import { FieldCell } from './FieldCell'
 import {
     drawnKind,
@@ -119,9 +130,17 @@ export interface FormRendererProps {
      */
     pendingFiles?: boolean
     testID?: string
+    /** Wizard: the scroll view of the page, which a native app scrolls to the first field with an error. */
+    scrollRef?: RefObject<ScrollViewInstance | null>
+}
+
+/** The field to bring the user to. A new object for each time, also for the same field. */
+interface Reveal {
+    key: string
 }
 
 interface BodyProps extends FormRendererProps {
+    reveal?: Reveal | null
     state: FormState
     computed: FormValues
     containerWidth: number
@@ -174,6 +193,13 @@ function Cell(props: CellProps) {
     const errorId = `${cellId}-error`
     const noteId = `${cellId}-note`
     const shownNoteId = useFieldNotes(form.control, field.key) ? noteId : undefined
+    const cellRef = useRef<ViewInstance>(null)
+    const { reveal, scrollRef } = props
+    // In an effect: the cell can be of a page that the wizard shows only now. Not a layout effect: a part that was
+    // locked for a send takes no focus until the layout effects of its parents ran
+    useEffect(() => {
+        if (reveal?.key === field.key && cellRef.current) revealField(cellRef.current, scrollRef)
+    }, [reveal, field.key, scrollRef])
     const note = (
         <FieldNote
             control={form.control}
@@ -185,6 +211,7 @@ function Cell(props: CellProps) {
     )
     return (
         <FieldCell
+            cellRef={cellRef}
             fieldKey={field.key}
             label={field.label}
             description={field.description}
@@ -496,6 +523,19 @@ function useWizard(props: BodyProps) {
     // Enter on the last page reaches `next` without the footer button's
     // isDisabled, so a fast double press would otherwise submit twice.
     const inFlight = useRef(false)
+    const [reveal, setReveal] = useState<Reveal | null>(null)
+    const firstError = () => {
+        for (const [index, p] of pages.entries()) {
+            const field = definition.fields.find(
+                f =>
+                    f.page === p.key &&
+                    state.fields[f.key]?.visible &&
+                    form.getFieldState(f.key).invalid
+            )
+            if (field) return { index, key: field.key }
+        }
+        return null
+    }
     const next = async () => {
         if (inFlight.current || form.formState.isSubmitting) return
         inFlight.current = true
@@ -503,22 +543,46 @@ function useWizard(props: BodyProps) {
             const ok = await form.trigger(pageKeys)
             if (!ok) {
                 setStep({ index: current, attemptedNext: true })
+                const wrong = firstError()
+                if (wrong) setReveal({ key: wrong.key })
                 return
             }
-            if (isLast) await form.handleSubmit(() => onSubmit?.())()
-            else setStep({ index: current + 1, attemptedNext: false })
+            if (!isLast) {
+                setStep({ index: current + 1, attemptedNext: false })
+                return
+            }
+            await form.handleSubmit(() => onSubmit?.())()
+            // Of the whole form, and from the server: the field can be on an earlier page
+            const wrong = firstError()
+            if (!wrong) return
+            setStep({ index: wrong.index, attemptedNext: false })
+            setReveal({ key: wrong.key })
         } finally {
             inFlight.current = false
         }
     }
     const back = () => setStep({ index: Math.max(0, current - 1), attemptedNext: false })
-    return { pages, page, index: current, isLast, next, back, attemptedNext: step.attemptedNext }
+    const { attemptedNext } = step
+    return { pages, page, index: current, isLast, next, back, attemptedNext, reveal }
 }
 
-function BackButton({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
+interface BackButtonProps {
+    isVisible: boolean
+    isDisabled: boolean
+    onPress: () => void
+}
+
+function BackButton({ isVisible, isDisabled, onPress }: BackButtonProps) {
+    const target = useFingerTarget()
     if (!isVisible) return null
     return (
-        <Button variant="outline" onPress={onPress} className="mr-2" testID="form-wizard-back">
+        <Button
+            variant="outline"
+            onPress={onPress}
+            isDisabled={isDisabled}
+            className={`mr-2 ${target}`}
+            testID="form-wizard-back"
+        >
             <ButtonText>Back</ButtonText>
         </Button>
     )
@@ -535,10 +599,16 @@ interface WizardFooterProps {
 
 function WizardFooter(props: WizardFooterProps) {
     const { isFirst, isLast, onBack, onNext, isSubmitting, submitLabel } = props
+    const target = useFingerTarget()
     return (
         <View className="flex-row justify-end mt-2">
-            <BackButton isVisible={!isFirst} onPress={onBack} />
-            <Button onPress={onNext} isDisabled={isSubmitting} testID="form-wizard-next">
+            <BackButton isVisible={!isFirst} isDisabled={isSubmitting} onPress={onBack} />
+            <Button
+                onPress={onNext}
+                isDisabled={isSubmitting}
+                className={target}
+                testID="form-wizard-next"
+            >
                 <ButtonText>{isLast ? submitLabel : 'Next'}</ButtonText>
             </Button>
         </View>
@@ -551,9 +621,12 @@ function Wizard(props: BodyProps) {
     if (!w.page) return null
     return (
         <View>
-            <WizardSteps pages={w.pages} index={w.index} />
-            <SubmitErrors {...props} attempted={w.attemptedNext} />
-            <PageFields {...props} page={w.page} onSubmitEditing={w.next} />
+            {/* What changes during a send would not be sent */}
+            <LockedRegion isLocked={formState.isSubmitting} announcement="Sending your answers">
+                <WizardSteps pages={w.pages} index={w.index} />
+                <SubmitErrors {...props} attempted={w.attemptedNext} />
+                <PageFields {...props} page={w.page} onSubmitEditing={w.next} reveal={w.reveal} />
+            </LockedRegion>
             <WizardFooter
                 isFirst={w.index === 0}
                 isLast={w.isLast}

@@ -14,6 +14,7 @@ import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pen
 import { solveChallenge } from '@tinycld/core/client/internal/lib/web-forms/pow-solver'
 import { sendFile } from '@tinycld/core/client/internal/lib/web-forms/send-file'
 import {
+    FormGoneError,
     fetchPublicForm,
     type PublicForm,
     publicFormKey,
@@ -41,12 +42,45 @@ const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, Ma
 /** A phone on a slow line must not split it between many files: the server ends a file that is too slow. */
 const AT_ONCE = Math.min(2, MAX_PARALLEL_UPLOADS)
 
+/** True when the server says that the link names no form that a visitor can use: an owner took it away. */
+const isGoneError = (error: unknown) =>
+    error instanceof FormGoneError ||
+    (error instanceof FormRefusal && error.code === 'form_unavailable')
+
+/** True when the server can have stored the submission although the page got no answer that says so. */
+const isAnswerLost = (error: unknown) =>
+    !(error instanceof FormRefusal) || error.code === 'server_error'
+
+/**
+ * The id of each submit of one page. After a submit with no answer the server can have it. The same content then keeps
+ * its id, so that it is stored once. Changed content is a new submission, so that the change is not lost: the owner can
+ * then have both.
+ */
+function useSubmissionIds() {
+    const next = useRef(newId())
+    /** The id of each content whose submit got no answer. */
+    const lost = useRef(new Map<string, string>())
+    return {
+        of: (content: string) => {
+            const held = lost.current.get(content)
+            if (held) return held
+            if ([...lost.current.values()].includes(next.current)) next.current = newId()
+            return next.current
+        },
+        markLost: (content: string, id: string) => {
+            lost.current.set(content, id)
+        },
+    }
+}
+
 // Started when the page loads, so the hashing runs while the visitor types.
 function usePowSolution(token: string, enabled: boolean) {
     const query = useQuery({
         queryKey: ['public-form-pow', token],
         enabled,
         staleTime: Number.POSITIVE_INFINITY,
+        // A refusal is an answer, and a second request gets the same one
+        retry: (count, error) => !(error instanceof FormRefusal) && count < 2,
         queryFn: () =>
             withTimeLimit(publicRequestLimit(), async signal => {
                 const route = publicFormRoute(token, '/challenge')
@@ -59,12 +93,14 @@ function usePowSolution(token: string, enabled: boolean) {
     // The server takes a proof for one submit, so after a Send that failed the page takes a new one
     const isSpent = useRef(false)
     return {
+        isGone: isGoneError(query.error),
         spend: () => {
             isSpent.current = true
         },
         /** A proof that the server still takes, or undefined when the form asks for none. */
         fresh: async (): Promise<PowProof | undefined> => {
             if (!enabled) return undefined
+            if (isGoneError(query.error)) throw query.error
             const held = query.data
             const isUsable = held && !isStale(held.solvedAt, Date.now(), POW_MAX_AGE_MS)
             if (isUsable && !isSpent.current) return held.proof
@@ -106,23 +142,24 @@ interface Upload {
 }
 
 /**
- * The uploads of one page. A ticket is kept by the local id of its file, so that a second Send sends only the files that
- * did not arrive.
+ * The uploads of one page. A ticket is kept by its submission and the local id of its file, so that a second Send sends
+ * only the files that did not arrive. The server takes a ticket only for the submission that it was made for.
  */
-function useUploads(token: string, clientId: string) {
+function useUploads(token: string) {
     const tickets = useRef(new Map<string, Ticket>())
     const [percent, setPercent] = useState<number | null>(null)
-    const ticketOf = (id: string) => {
-        const held = tickets.current.get(id)
+    const ticketOf = (clientId: string, id: string) => {
+        const held = tickets.current.get(`${clientId}/${id}`)
         if (!held || isStale(held.at, Date.now(), TICKET_MAX_AGE_MS)) return null
         return held.ticket
     }
     const send = async (
+        clientId: string,
         uploads: Upload[],
         headersOfUpload: () => Promise<Record<string, string>>
     ) => {
         const files = usePendingFiles.getState().files
-        const missing = uploads.filter(u => ticketOf(u.id) === null && files[u.id])
+        const missing = uploads.filter(u => ticketOf(clientId, u.id) === null && files[u.id])
         const total = missing.reduce((sum, u) => sum + files[u.id].size, 0)
         const sent = new Map<string, number>()
         const report = () => {
@@ -140,7 +177,7 @@ function useUploads(token: string, clientId: string) {
                     report()
                 },
             })
-            tickets.current.set(id, { ticket, at: Date.now() })
+            tickets.current.set(`${clientId}/${id}`, { ticket, at: Date.now() })
         }
         // All of them end before a failure shows, so that the ticket of each file that arrived is kept
         const results = await Promise.allSettled(missing.map(u => inTurn(signal, () => one(u))))
@@ -148,7 +185,7 @@ function useUploads(token: string, clientId: string) {
         const failed = results.find(result => result.status === 'rejected')
         if (failed) throw failed.reason
     }
-    return { send, ticketOf, percent, forget: () => tickets.current.clear() }
+    return { send, ticketOf, percent }
 }
 
 // Field errors land on their fields; anything else (a stale stamp, a failed
@@ -180,11 +217,10 @@ export function usePublicSubmit(o: {
     outgoing: (values: FormValues) => FormValues
 }) {
     const queryClient = useQueryClient()
-    // One id for the submission of this page: after a lost answer, the server then knows that it has it already
-    const clientId = useRef(newId()).current
+    const ids = useSubmissionIds()
     const honeypot = useRef('')
     const pow = usePowSolution(o.token, o.form.requirePow)
-    const uploads = useUploads(o.token, clientId)
+    const uploads = useUploads(o.token)
 
     // A tab left open past the stamp's life gets a new one, not an error.
     const freshStamp = async () => {
@@ -215,8 +251,10 @@ export function usePublicSubmit(o: {
         // The server takes no upload and no submit that comes too soon after the read of the form
         await wait(receivedAt + o.form.minDelayMs + MARGIN_MS - Date.now())
         const { picked, answers } = splitValues(o.form, o.outgoing(values))
+        const content = JSON.stringify({ answers, picked })
+        const clientId = ids.of(content)
         const all = picked.flatMap(({ key, ids }) => ids.map(id => ({ field: key, id })))
-        await uploads.send(all, async () => {
+        await uploads.send(clientId, all, async () => {
             const proof = await pow.fresh()
             const stamped = { 'x-form-stamp': stamp }
             return proof ? { ...stamped, 'x-form-proof': JSON.stringify(proof) } : stamped
@@ -224,12 +262,17 @@ export function usePublicSubmit(o: {
         const files = Object.fromEntries(
             picked.map(({ key, ids }) => [
                 key,
-                ids.map(uploads.ticketOf).filter(ticket => ticket !== null),
+                ids.map(id => uploads.ticketOf(clientId, id)).filter(ticket => ticket !== null),
             ])
         )
         // Again: the uploads can take longer than the life of a proof
         const proof = await pow.fresh()
-        await post({ answers, files, clientId, stamp, website: honeypot.current, proof })
+        try {
+            await post({ answers, files, clientId, stamp, website: honeypot.current, proof })
+        } catch (error) {
+            if (isAnswerLost(error)) ids.markLost(content, clientId)
+            throw error
+        }
     }
 
     const onError = (error: unknown) => {
@@ -245,7 +288,6 @@ export function usePublicSubmit(o: {
         mutationFn: send,
         onSuccess: () => {
             usePendingFiles.getState().clear()
-            uploads.forget()
             postToParent({ type: 'tinycld:form-submitted', form: o.form.slug })
         },
         onError,
@@ -256,6 +298,7 @@ export function usePublicSubmit(o: {
         submit: () => mutation.mutateAsync(o.rhf.getValues()).catch(() => undefined),
         isSubmitting: mutation.isPending,
         isDone: mutation.isSuccess,
+        isGone: pow.isGone || isGoneError(mutation.error),
         percent: uploads.percent,
         honeypot: {
             onChangeText: (v: string) => {

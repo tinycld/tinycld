@@ -24,7 +24,7 @@ const publicFormSchema = z.object({
 export type PublicForm = z.infer<typeof publicFormSchema>
 
 /** The link names no form that a visitor can use. A token that the server cannot read is one too. */
-class FormGoneError extends Error {}
+export class FormGoneError extends Error {}
 
 /** For a small request, whose `fetch` has no limit. */
 export const publicRequestLimit = () => ({

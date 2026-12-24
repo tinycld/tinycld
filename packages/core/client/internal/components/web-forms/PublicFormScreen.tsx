@@ -1,6 +1,7 @@
 // The public page of a published form. It can be in a frame of another site (docs/v1/gaps/g11.md): it has no link into
 // the app and no sign-in, it uses no session, and it reads only the public routes of its form.
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
 import { reportHeight } from '@tinycld/core/client/internal/lib/web-forms/parent-messages'
 import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pending-files-store'
 import { browserCanSolvePow } from '@tinycld/core/client/internal/lib/web-forms/pow-capability'
@@ -16,7 +17,7 @@ import { applyComputed } from '@tinycld/core/shared/internal/lib/forms/compute'
 import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
 import { fileLimitIssues } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
 import { sentValues } from '@tinycld/core/shared/internal/lib/web-forms/sent-values'
-import { MAX_FILES } from '@tinycld/core/shared/internal/lib/web-forms/submission'
+import { answersIssue, MAX_FILES } from '@tinycld/core/shared/internal/lib/web-forms/submission'
 import { toDateString } from '@tinycld/core/shared/lib/dates'
 import {
     applyDefaults,
@@ -26,9 +27,15 @@ import {
 } from '@tinycld/core/shared/lib/forms/logic'
 import { buildSchema } from '@tinycld/core/shared/lib/forms/values'
 import { useLocalSearchParams } from 'one'
-import { type ReactNode, useMemo } from 'react'
+import { type ReactNode, type RefObject, useMemo, useRef } from 'react'
 import type { Resolver } from 'react-hook-form'
-import { type LayoutChangeEvent, ScrollView, Text, TextInput, View } from 'react-native'
+import {
+    type LayoutChangeEvent,
+    type ScrollViewInstance,
+    Text,
+    TextInput,
+    View,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ScopedTheme } from 'uniwind'
 import { ConfirmationText } from './Confirmation'
@@ -41,17 +48,23 @@ function themeOf(raw: string | undefined): ThemeParam {
 
 const onContentLayout = (e: LayoutChangeEvent) => reportHeight(e.nativeEvent.layout.height)
 
+interface ThemedProps {
+    theme: ThemeParam
+    scrollRef: RefObject<ScrollViewInstance | null>
+    children: ReactNode
+}
+
 // Scrolls on its own when opened directly; inside an iframe the embedding
 // page sizes the frame to the reported content height.
-function Themed({ theme, children }: { theme: ThemeParam; children: ReactNode }) {
+function Themed({ theme, scrollRef, children }: ThemedProps) {
     const insets = useSafeAreaInsets()
     const body = (
         <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
-            <ScrollView keyboardShouldPersistTaps="handled">
+            <KeyboardScrollView ref={scrollRef}>
                 <View className="p-4" onLayout={onContentLayout}>
                     {children}
                 </View>
-            </ScrollView>
+            </KeyboardScrollView>
         </View>
     )
     if (theme === 'auto') return body
@@ -63,6 +76,19 @@ function Message({ text, testID }: { text: string; testID: string }) {
         <Text className="text-foreground text-base" testID={testID}>
             {text}
         </Text>
+    )
+}
+
+const Gone = () => <Message text="This form is not available." testID="web-form-gone" />
+
+/** For an address below that of the forms which names none: the screen of a wrong token. */
+export function NoFormScreen() {
+    const params = useLocalSearchParams<{ theme?: string }>()
+    const scrollRef = useRef<ScrollViewInstance>(null)
+    return (
+        <Themed theme={themeOf(params.theme)} scrollRef={scrollRef}>
+            <Gone />
+        </Themed>
     )
 }
 
@@ -91,9 +117,15 @@ function useWebFormResolver(
     const resolver: Resolver<FormValues> = (values, context, options) => {
         const schema = schemaRef.current.superRefine((v, ctx) => {
             const files = usePendingFiles.getState().files
+            const fileKeys = new Set(
+                form.definition.fields.filter(f => f.kind === 'file').map(f => f.key as string)
+            )
+            const answers = Object.entries(v).filter(([key]) => !fileKeys.has(key))
+            const tooLong = answersIssue(Object.fromEntries(answers))
             const issues = [
                 ...fileLimitIssues(form.definition, v, files, form.maxUploadMb),
                 ...fileCountIssue(form, v),
+                ...(tooLong ? [tooLong] : []),
             ]
             for (const issue of issues) ctx.addIssue({ code: 'custom', ...issue })
         })
@@ -155,8 +187,16 @@ function Honeypot({ onChangeText }: { onChangeText: (v: string) => void }) {
     )
 }
 
-function PublicFormBody(p: { token: string; form: PublicForm; receivedAt: number }) {
+interface PublicFormBodyProps {
+    token: string
+    form: PublicForm
+    receivedAt: number
+    scrollRef: RefObject<ScrollViewInstance | null>
+}
+
+function PublicFormBody(p: PublicFormBodyProps) {
     const b = usePublicFormBody(p.token, p.form, p.receivedAt)
+    if (b.submit.isGone) return <Gone />
     if (b.submit.isDone) {
         return (
             <View testID="web-form-confirmation">
@@ -176,6 +216,7 @@ function PublicFormBody(p: { token: string; form: PublicForm; receivedAt: number
                 context={b.context}
                 schemaRef={b.schemaRef}
                 pendingFiles
+                scrollRef={p.scrollRef}
                 submitLabel={b.submitLabel}
                 onSubmit={b.submit.submit}
                 testID="web-form"
@@ -186,11 +227,15 @@ function PublicFormBody(p: { token: string; form: PublicForm; receivedAt: number
 
 type FormState = ReturnType<typeof usePublicForm>
 
-function Content({ token, state }: { token: string; state: FormState }) {
+interface ContentProps {
+    token: string
+    state: FormState
+    scrollRef: RefObject<ScrollViewInstance | null>
+}
+
+function Content({ token, state, scrollRef }: ContentProps) {
     if (state.status === 'loading') return null
-    if (state.status === 'gone') {
-        return <Message text="This form is not available." testID="web-form-gone" />
-    }
+    if (state.status === 'gone') return <Gone />
     if (state.status === 'error') {
         return (
             <Message
@@ -210,7 +255,12 @@ function Content({ token, state }: { token: string; state: FormState }) {
     return (
         <>
             <DocumentTitle title={state.form.name} includeOrg={false} />
-            <PublicFormBody token={token} form={state.form} receivedAt={state.receivedAt} />
+            <PublicFormBody
+                token={token}
+                form={state.form}
+                receivedAt={state.receivedAt}
+                scrollRef={scrollRef}
+            />
         </>
     )
 }
@@ -219,9 +269,10 @@ export default function PublicFormScreen() {
     const params = useLocalSearchParams<{ token: string; theme?: string }>()
     const token = params.token ?? ''
     const state = usePublicForm(token)
+    const scrollRef = useRef<ScrollViewInstance>(null)
     return (
-        <Themed theme={themeOf(params.theme)}>
-            <Content key={token} token={token} state={state} />
+        <Themed theme={themeOf(params.theme)} scrollRef={scrollRef}>
+            <Content key={token} token={token} state={state} scrollRef={scrollRef} />
         </Themed>
     )
 }
