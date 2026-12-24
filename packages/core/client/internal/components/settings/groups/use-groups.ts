@@ -88,7 +88,12 @@ export function useGroupsOfMember(userId: string) {
 // The name is the only unique field, and the error names it
 const NAME_IN_USE = 'Another group has this name'
 
-const CREATE_TEXTS = { rule_denied: 'You cannot make a group.', conflict: NAME_IN_USE }
+const CREATE_TEXTS = {
+    rule_denied: 'You cannot make a group.',
+    conflict: NAME_IN_USE,
+    // A save with a lost answer made the group, and another person deleted it
+    not_found: 'Another person deleted this group. Save again to make it.',
+}
 const UPDATE_TEXTS = { rule_denied: 'You cannot change this group.', conflict: NAME_IN_USE }
 const GONE_TEXTS = { not_found: 'This group does not exist now.' }
 
@@ -140,8 +145,11 @@ export function useSaveGroup(
         onSuccess,
         onError: (error, changes) => {
             // The form goes away with the group, so the message must be outside it
-            if (isGone(error)) showRefusal('groups.update', GONE_TEXTS)(error)
-            else onError(explained(error, texts), changes)
+            if (groupId !== undefined && isGone(error)) {
+                showRefusal('groups.update', GONE_TEXTS)(error)
+            } else {
+                onError(explained(error, texts), changes)
+            }
         },
     })
 }
