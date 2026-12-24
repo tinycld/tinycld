@@ -81,7 +81,7 @@ export async function partsOfCallMemory(): Promise<{ part: string; kib: number }
 }
 
 /** The imports of `server/index.ts`. Each one must be `import '<module>'`, or the table would miss a part. */
-export function importsOf(index: string): string[] {
+function importsOf(index: string): string[] {
     const imports = index.match(/^import '.*'$/gm) ?? []
     const count = index.match(/^\s*(import|export)\b/gm)?.length ?? 0
     if (imports.length === 0 || imports.length !== count)

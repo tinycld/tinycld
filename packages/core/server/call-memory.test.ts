@@ -7,9 +7,10 @@ import { expect, test } from 'vitest'
 
 /**
  * The least memory in KiB that the server code of core leaves for the data of a call. A server on Linux leaves less than
- * one on macOS, so the number is for Linux.
+ * one on macOS, so the number is for Linux: 300 KiB below the 9,563 KiB that CI had on 2026-12-24. A Mac had 10,223 KiB, so
+ * a change can pass there and fail in CI.
  */
-const FLOOR = 9216
+const FLOOR = 9263
 
 const tooLittle = (
     free: number

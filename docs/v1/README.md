@@ -18,6 +18,7 @@ Phase 0 documents. Paths are from the root of this repo.
 - `docs/v1/feature-ci.yml`: the CI workflow that a feature repo copies.
 - `docs/v1/automation-speed.md`: the speed of automation: the times of the Go code and of the new code, and the targets.
 - `docs/v1/notify-speed.md`: the speed of notifications: the times of the Go code and of the new code.
+- `docs/v1/call-memory.md`: the memory of a call: what the server code takes, and why a read of many rows goes in pages.
 
 The conversion guide is `CONVERSION.md`. Its section "Open items" lists work that is decided but not done. The section "Next pin raise" of `FERROBASE-GAPS.md` lists the work for the next version of Ferrobase.
 
