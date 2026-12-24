@@ -90,6 +90,7 @@ function makeStub(address, valuesOf) {
                 await kv.set('held', true)
                 while ((await kv.get('released')) === null) signal.throwIfAborted()
                 if (params.text === 'then fail') throw new Error('It failed.')
+                if (params.text === 'then add') await add()
                 return
             }
             case 'wait': {
@@ -305,7 +306,15 @@ globalThis.provideWidgets = server =>
                 },
             },
             files: { 'widgets/parts': async ({ id, pin }, { ownerId }) => [{ field: 'Scan', name: (pin ?? 'hidden') + ' for ' + ownerId, fileId: id }] },
-            recordLabels: { 'widgets/parts': ({ title }) => 'part ' + title },
+            recordLabels: {
+                async 'widgets/parts'({ title }) {
+                    if (title === 'holds') {
+                        await kv.set('held', true)
+                        while ((await kv.get('released')) === null) {}
+                    }
+                    return 'part ' + title
+                },
+            },
             actions: { stub: { run: makeStub('widgets/parts', (ctx, id) => ({ title: 'by ' + ctx.rule.name, owner: ctx.owner.id })) } },
         }
     )
@@ -751,6 +760,63 @@ describe('the owner of a rule', () => {
         expect(await runsOf(boss, id)).toMatchObject([
             { matched: true, results: [OK], error: NOT_ADMIN, run_plan: null },
         ])
+        await remove(boss, 'core/rules', id)
+    })
+
+    const resultsOf = async (id: string) => {
+        const found = await probe({
+            op: 'find',
+            collection: 'core/rule_runs',
+            where: { rule: { _eq: id } },
+        })
+        return (found as Run[]).map(({ results }) => results)
+    }
+
+    // `offboard.test.ts` has the same for one who is deleted
+    test.each<[string, 'member' | 'admin', string, object, string]>([
+        [
+            'is disabled',
+            'member',
+            'personal',
+            { disabled: true },
+            'The author of this rule cannot use rules any more.',
+        ],
+        ['is no admin any more', 'admin', 'org', { role: 'member' }, NOT_ADMIN],
+    ])('who %s during an action writes nothing with it', async (_what, role, scope, set, message) => {
+        const person = await clients.signIn(role)
+        const hold = stub('hold')
+        const id = await makeRule(person, {
+            scope,
+            actions: [{ ...hold, params: { ...hold.params, text: 'then add' } }],
+        })
+        await whileHeld(person, () => changeUser(person.id, set))
+        expect(await resultsOf(id)).toEqual([[{ ref: 'gadgets:stub', status: 'error', message }]])
+        const labels = await probe({
+            op: 'find',
+            collection: 'core/labels',
+            where: { user: { _eq: person.id } },
+        })
+        expect(labels).toMatchObject([{ name: 'a label' }])
+        if (scope === 'org') await remove(boss, 'core/rules', id)
+    })
+
+    test('who loses the role during a record action writes nothing with it', async () => {
+        const admin = await clients.signIn('admin')
+        const ref = 'widgets:make-part'
+        const id = await makeRule(admin, {
+            scope: 'org',
+            trigger_ref: 'widgets:part-linked',
+            // The name of the related part takes time
+            actions: [{ uid: 'a', ref, params: { title: 'made for {{parent}}' } }],
+        })
+        const addHeld = (client: SignedInClient) => {
+            const part = newId()
+            const row = { id: part, title: 'holds', owner: client.id, parent: part }
+            return insert(client, 'widgets/parts', row)
+        }
+        await whileHeld(admin, () => changeUser(admin.id, { role: 'member' }), addHeld)
+        expect(await resultsOf(id)).toEqual([[{ ref, status: 'error', message: NOT_ADMIN }]])
+        expect(await rows(admin, 'widgets/parts')).toMatchObject([{ title: 'holds' }])
         await remove(boss, 'core/rules', id)
     })
 

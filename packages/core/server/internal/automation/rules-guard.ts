@@ -229,7 +229,7 @@ hooks.before('core/rules', 'delete', async ({ record, db }) => {
 /** Whether the write gives a person one more rule that is on for its trigger. */
 function isOneMore(record: Rule, old: Rule | null) {
     if (record.scope !== 'personal' || !record.enabled) return false
-    return !old?.enabled || record.owner !== old.owner || record.trigger_ref !== old.trigger_ref
+    return !old?.enabled || record.trigger_ref !== old.trigger_ref
 }
 
 /**

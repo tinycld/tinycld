@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
+import { RULE_OFF } from '@tinycld/core/server/internal/automation/runs'
 import {
     insert,
     rows,
@@ -78,7 +79,15 @@ jobs.define('probe-update', async ({ payload: { id, set, as }, db }) => {
     await kv.set('answer', answer)
 })
 
-rpc.define('core.probeOffboard', async ({ op, collection, where, id, set, as, key, value, request }, ctx) => {
+// The hook of widgets reads the name
+jobs.define('probe-give', async ({ payload, db }) => {
+    const row = { name: JSON.stringify(payload), color: 'give', scope: 'shared' }
+    const answer = await db.create('core/labels', row).then(() => 'written', error => error.reason ?? String(error))
+    await kv.set('answer', answer)
+})
+
+rpc.define('core.probeOffboard', async ({ op, collection, where, id, set, as, key, value, request, give }, ctx) => {
+    if (op === 'give') return jobs.enqueue('probe-give', give)
     const db = ctx.admin.db
     if (op === 'find') return db.find(collection, { where })
     if (op === 'admin') return void (await db.update('core/rules', id, set))
@@ -96,6 +105,12 @@ import { hooks, reject } from 'ferrobase:server'
 hooks.offboard(async ({ to, options, db }) => {
     if (options.fail) throw reject('no', 'No.')
     if (options.take) await db.update('core/rules', options.take, { owner: to.id })
+})
+
+hooks.before('core/labels', 'create', async ({ record, db }) => {
+    if (record.color !== 'give') return
+    const { id, owner, as } = JSON.parse(record.name)
+    await (as ? db.as(as) : db).update('core/rules', id, { owner })
 })
 `
 
@@ -355,6 +370,22 @@ describe('another write gives no rule away', () => {
         expect(await inJob(id, { failed_runs: 1 })).toBe('written')
     })
 
+    test('of a hook in a write with no user, when it writes as a user', async () => {
+        const admin = await clients.signIn('admin')
+        const id = await make(boss)
+        const given = { id, owner: admin.id }
+        const inHook = async (as: { id: string; role: string } | null) => {
+            await probe({ op: 'give', give: { ...given, as } })
+            await settleJobs(server)
+            return probe({ op: 'get', key: 'answer' })
+        }
+        expect(await inHook({ id: boss.id, role: 'owner' })).toBe('rule_owner_fixed')
+        expect((await ruleOf(id)).owner).toBe(boss.id)
+        // With full authority, the guard cannot tell this write from an offboard
+        expect(await inHook(null)).toBe('written')
+        expect((await ruleOf(id)).owner).toBe(admin.id)
+    })
+
     test('of an offboard, for a personal rule or for a person who may not run the rule', async () => {
         const leaver = await clients.signIn('admin')
         const { personal, org } = await makeEach(leaver)
@@ -404,6 +435,10 @@ test('many rules go in one delete, and the new owner gets no personal rule', asy
 })
 
 describe('what is at work at the delete', () => {
+    const NOT_ADMIN =
+        'The author of this rule is not an admin any more. An admin must save it again.'
+    const OTHER_OWNER =
+        'This rule has another owner now, so this run stopped. The next runs use the rights of the new owner.'
     const ON_LABEL = { trigger_ref: 'gadgets:label-added' }
     const addLabel = (client: SignedInClient) =>
         insert(client, 'core/labels', {
@@ -420,10 +455,10 @@ describe('what is at work at the delete', () => {
     const settle = () => settleJobs(server, { expected: 'not now' })
 
     test.each([
-        ['personal', true],
-        ['org', true],
-        ['org', false],
-    ] as const)('a run of the scope %s stops, with a new owner: %s', async (scope, hasHeir) => {
+        ['personal', true, 'The author of this rule cannot use rules any more.'],
+        ['org', true, OTHER_OWNER],
+        ['org', false, NOT_ADMIN],
+    ] as const)('a run of the scope %s stops, with a new owner: %s', async (scope, hasHeir, text) => {
         const leaver = await clients.signIn('admin')
         const to = hasHeir ? await clients.signIn('admin') : undefined
         const actions = [stub('late'), stub('note', 'b')]
@@ -441,14 +476,52 @@ describe('what is at work at the delete', () => {
         expect(await actedAs(leaver.id)).toEqual([])
         expect(await runsOf(id)).toMatchObject([
             {
-                error: expect.any(String),
-                results: [{ ref: 'gadgets:late', status: 'error' }],
+                // Only a rule that has a new owner is still on
+                error: text === OTHER_OWNER ? OTHER_OWNER : RULE_OFF,
+                results: [{ ref: 'gadgets:late', status: 'error', message: text }],
                 run_plan: null,
                 finished_at: expect.any(Number),
             },
         ])
         // The rule of another test must not run for the next label
         await update(boss, 'core/rules', id, OFF).catch(() => {})
+    })
+
+    test('a run of the leaver that fails is no failure of the rule of the new owner', async () => {
+        const leaver = await clients.signIn('admin')
+        const heir = await clients.signIn('admin')
+        const id = await make(leaver, { ...ON_LABEL, actions: [stub('late')] })
+        // One more failure turns the rule off
+        await probe({ op: 'job', id, set: { failed_runs: 19 }, as: null })
+        await settle()
+        await probe({ op: 'delete', key: 'held' })
+        await probe({ op: 'delete', key: 'released' })
+        await addLabel(leaver)
+        await untilPasses(async () => expect(await probe({ op: 'get', key: 'held' })).toBe(true))
+        expect((await removeUser(leaver, { to: heir })).status).toBe(200)
+        await probe({ op: 'set', key: 'released', value: true })
+        await settle()
+        expect(await runsOf(id)).toMatchObject([
+            { results: [{ status: 'error', message: OTHER_OWNER }], run_plan: null },
+        ])
+        expect(await ruleOf(id)).toMatchObject({
+            owner: heir.id,
+            enabled: true,
+            failed_runs: 19,
+        })
+        await update(boss, 'core/rules', id, OFF)
+    })
+
+    test('a rule that an admin turns on after the delete runs as this admin', async () => {
+        const leaver = await clients.signIn('admin')
+        const id = await make(leaver, { ...ON_LABEL, actions: [stub('note')] })
+        expect((await removeUser(leaver)).status).toBe(200)
+        const admin = await clients.signIn('admin')
+        await update(admin, 'core/rules', id, { enabled: true })
+        await addLabel(admin)
+        await settle()
+        expect(await actedAs(admin.id)).toEqual([`${id} as ${admin.id}`])
+        await update(boss, 'core/rules', id, OFF)
     })
 
     test('an event that waits runs only the rules that go on, as the new owner', async () => {

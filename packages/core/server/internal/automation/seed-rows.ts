@@ -1,4 +1,5 @@
 import type { SeedContext } from '@ferrobase/client/seed'
+import { putRule } from '@tinycld/core/server/internal/automation/seed-rule'
 
 /**
  * Rules and classifier rows for the environment `test-automation`. No client can write a run, a secret, a delivery,
@@ -35,7 +36,7 @@ export async function seedAutomation(ctx: SeedContext) {
     ] as const
     for (const { key, ...rule } of rules) {
         const id = ctx.id(`automation-rule-${key}`)
-        await ctx.put('core/rules', {
+        await putRule(ctx, {
             id,
             ...rule,
             trigger_ref: 'core:manual',
