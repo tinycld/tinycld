@@ -1,8 +1,8 @@
-// The search of the app, over the two fixture packages beside this file. The text of a search has its unit tests in
-// `parse-query.test.ts`, and the order of the rows in `merge-rows.test.ts`.
+// The search of the app, over two fixture packages. The text of a search has its unit tests in `parse-query.test.ts`, and
+// the order of the rows in `merge-rows.test.ts`. `core-alone/search.spec.ts` has the app with no package.
 import type { Page, WebSocket } from '@playwright/test'
-import { readFirstFrame, watchFirstFrame } from '../../e2e/first-frame-helpers'
-import { expect, test } from '../../e2e/harness/test'
+import { readFirstFrame, watchFirstFrame } from './first-frame-helpers'
+import { expect, test } from './harness/test'
 import {
     layoutSizeOf,
     login,
@@ -13,11 +13,11 @@ import {
     signOut,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_PASSWORD,
-} from '../../e2e/helpers'
-import { slowAnimationFrames } from '../../e2e/slow-frames'
+} from './helpers'
+import { slowAnimationFrames } from './slow-frames'
 
-const ALPHA = 'searchalpha'
-const BETA = 'searchbeta'
+const ALPHA = 'searchalphastub'
+const BETA = 'searchbetastub'
 
 const palette = (page: Page) => page.getByRole('dialog', { name: 'Search', exact: true })
 const field = (page: Page) => page.getByRole('combobox', { name: 'Search across packages' })

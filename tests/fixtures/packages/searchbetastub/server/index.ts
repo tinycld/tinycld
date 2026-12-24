@@ -24,7 +24,7 @@ const rows: SourceRow[] = [
     },
 ]
 
-defineSearch({ rpc, log, reject }, 'searchbeta', async ({ include, exclude }) =>
+defineSearch({ rpc, log, reject }, 'searchbetastub', async ({ include, exclude }) =>
     rows.filter(({ title, subtitle = '' }) => {
         const text = `${title} ${subtitle}`.toLowerCase()
         const has = (term: string) => text.includes(term.toLowerCase())

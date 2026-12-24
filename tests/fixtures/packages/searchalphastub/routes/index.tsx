@@ -4,7 +4,7 @@ export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/componen
 
 export default function Landing() {
     return (
-        <Text testID="searchalpha-landing" className="p-4 text-foreground">
+        <Text testID="searchalphastub-landing" className="p-4 text-foreground">
             Search Alpha landing
         </Text>
     )

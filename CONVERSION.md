@@ -1973,7 +1973,7 @@ export const useSearchActions = () => ({ onSelect })
 - The search calls `useSearchActions` of each package while it is open, also of one with no rows. So the hook only takes a navigation function or a store: it never reads, subscribes or writes.
 - A user types the `name` of the package and a colon to search only that package.
 - The search leaves out a hidden app: no name and no call.
-- `tests/fixture-pages/search/packages/` has two full examples.
+- `tests/fixtures/packages/searchalphastub` and `searchbetastub` are two full examples.
 
 ## Share links
 

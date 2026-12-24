@@ -30,7 +30,7 @@ const rows: SourceRow[] = [
 ]
 
 // No collection and no index: the spec is about the search of the app, not about the one of the database
-defineSearch({ rpc, log, reject }, 'searchalpha', async ({ include, exclude }) => {
+defineSearch({ rpc, log, reject }, 'searchalphastub', async ({ include, exclude }) => {
     if (include.includes('fail-alpha')) throw new Error('The spec asked for a failure')
     if (include.includes('flood-alpha')) {
         throw Object.assign(new Error('The spec asked for it'), { code: 'too_many_rows' })

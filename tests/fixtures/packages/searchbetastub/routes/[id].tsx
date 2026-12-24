@@ -7,7 +7,7 @@ export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/componen
 export default function Detail() {
     const { id } = useParams<{ id: string }>()
     return (
-        <Text testID="searchbeta-detail" className="p-4 text-foreground">
+        <Text testID="searchbetastub-detail" className="p-4 text-foreground">
             {id}
         </Text>
     )

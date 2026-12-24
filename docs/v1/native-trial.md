@@ -985,7 +985,7 @@ Faults that this run found:
 
 ## The search
 
-**Nothing of it ran on a device.** The spec in `tests/fixture-pages/search/` covers the web at both sizes. No package of the app gives a search yet, so put the two packages of that directory in `packages/` of a copy of the app.
+**Nothing of it ran on a device.** `tests/e2e/search-palette.spec.ts` covers the web at both sizes. No package of the app gives a search yet, so put `searchalphastub` and `searchbetastub` of `tests/fixtures/packages/` in `packages/` of a copy of the app.
 
 | Step | Correct result | iOS | Android |
 |---|---|---|---|
