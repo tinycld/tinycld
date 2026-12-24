@@ -67,7 +67,17 @@ export default defineSeed(async ctx => {
     if (ctx.env === 'test-avatar') await putAvatars(ctx)
     if (ctx.env === 'test-storage') await seedStorage(ctx)
     if (ctx.env === 'test-many-users') await seedManyUsers(ctx)
+    if (ctx.env === 'test-many-labels') await seedManyLabels(ctx)
 })
+
+/** Shared labels, `Label 001` to `Label 300`: far more than one screen of the list shows. */
+async function seedManyLabels(ctx: SeedContext): Promise<void> {
+    for (let index = 1; index <= 300; index++) {
+        const name = `Label ${String(index).padStart(3, '0')}`
+        const id = ctx.id(name)
+        await ctx.put('core/labels', { id, name, color: '#4A86E8', scope: 'shared', user: null })
+    }
+}
 
 /**
  * Makes the row only when there is none, so a name that a person chose stays. Not with `ctx.put`: it sets a row of the
