@@ -47,7 +47,10 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
     return (
         <View className="gap-1.5 mb-3" {...wrapperProps}>
             <Text className="text-sm font-semibold text-foreground">{label}</Text>
-            <View {...groupA11y(label, error ? errorId : undefined)} className="flex-col gap-1">
+            <View
+                {...groupA11y(label, !!error, error ? errorId : undefined)}
+                className="flex-col gap-1"
+            >
                 {options.map(option => (
                     <MultiSelectRow
                         key={option.value}

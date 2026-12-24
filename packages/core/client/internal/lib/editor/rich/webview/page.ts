@@ -1,3 +1,4 @@
+import { notAddedOf } from '@tinycld/core/client/internal/lib/file-drop/dropped-files'
 import {
     makeMessage,
     type RawEditorMessage,
@@ -33,10 +34,12 @@ import {
 import { commandsOf } from '../editor-commands'
 import { EscapeKey } from '../escape-key'
 import { buildRichEditorExtensions } from '../extensions'
+import { isDragOfText, shareFiles, withoutLocalPictures } from '../extract-image-files'
 import { mentionsAsText } from '../mention-node'
 import {
     APP_CONFIGURE,
     APP_EDITOR_MOUNTED,
+    APP_FILES_LEFT,
     APP_IMAGE_ADDRESS,
     APP_IMAGE_WANTED,
     APP_KEY,
@@ -207,6 +210,16 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
         post(makeMessage('app', APP_LAST_TEXT, message))
     }
 
+    /** The page takes no files, and only the host can tell the user. True when there is nothing for the text. */
+    function leaveFiles(data: DataTransfer | null, slice: Slice): boolean {
+        const share = data && shareFiles(data, slice, false)
+        if (!share) return false
+        const left = notAddedOf(share.rest)
+        const hasNews = left.count > 0 || left.hasFolder || left.hasLostPictures
+        if (hasNews) post(makeMessage('app', APP_FILES_LEFT, left))
+        return !share.keepsContent
+    }
+
     function extensionsFor(init: PageInit, shared: PageSharedDocument | null) {
         const { generation, config } = init
         const postKey = (key: 'submit' | 'link' | 'escape') =>
@@ -274,7 +287,13 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             extensions: extensionsFor(init, shared),
             ...contentOf(init, takeover),
             editable: config.editable,
-            editorProps: { attributes: attributesOf(config) },
+            editorProps: {
+                attributes: attributesOf(config),
+                handlePaste: (_, event, slice) => leaveFiles(event.clipboardData, slice),
+                handleDrop: (view, { dataTransfer }, slice) =>
+                    !isDragOfText(view, dataTransfer) && leaveFiles(dataTransfer, slice),
+                transformPastedHTML: withoutLocalPictures,
+            },
         })
         const memory = takeover.memory ?? { start: null }
         const steps = createDocumentSteps(editor, memory)

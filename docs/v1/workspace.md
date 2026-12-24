@@ -341,9 +341,9 @@ The proof (2026-12-22, Ferrobase `4f345674`) used one probe file for each form: 
 
 ### The list of import texts
 
-The lists in `packages/core/exports/` have the texts of the public modules of core, one file for each area. `base.txt` has the areas `ui`, `shell`, `lib` and `data`. Its texts are what the features import, and the modules that the documents tell them to use. `scripts/prove-imports.mjs` builds a temporary route with them, because the build of the app reads only what a route imports. The app refuses a text of `server/`, so those texts, and those of `shared/`, are built in the server code of core, in a temporary copy of the app. `pnpm run check` runs `tsc`, the web build and the server build, and the CI job `import-proof` also makes the iOS and the Android bundles.
+The lists in `packages/core/exports/` have the texts of the public modules of core, one file for each area. `base.txt` has the areas `ui`, `shell`, `lib` and `data`. Its texts are what the features import, and the modules that the documents tell them to use. `scripts/prove-imports.mjs` builds a temporary route with them, because the build of the app reads only what a route imports. The app refuses a text of `server/`, so those texts, and those of `shared/`, are built in the server code of core, in a temporary copy of the app. `pnpm run check` runs `tsc`, the web build and the server build, and the CI job `import-proof` makes the same builds and also the iOS and the Android bundles.
 
-`scripts/import-texts-testing.txt` has the texts of the area `testing` (`e2e-helpers`, `playwright-config` and `vitest-config`) and `server/lib/load-env`, which a script of `contacts` uses. Only Node loads these files. `pnpm run check` loads each one in its tool, with `prove-imports.mjs --testing`.
+`scripts/import-texts-testing.txt` has the texts of the area `testing` (`e2e-helpers`, `playwright-config` and `vitest-config`) and `server/lib/load-env`, which a script of `contacts` uses. Only Node loads these files. `pnpm run check` loads each one in its tool, with `prove-imports.mjs --testing`. In the CI, this step is the job `import-proof-testing`.
 
 **The proof checks that each path loads. It does not check the names that a feature imports from it.** On 2026-12-22, a script outside the repo compared the names in the feature repos with the files here. These were missing: `serverFetch` and `setResolvedAddress` (replaced, see `CONVERSION.md`), `useSafeAreaInsets` of `lib/use-safe-area` (use `useDeviceInsets` of the same file), `urlFromState` of `lib/use-url` (it is in `lib/url-from-state`), `ORG_INFO_QUERY_KEY` of `lib/use-org-info` (gone: a unit test of `books` uses it, and must answer the request for `/api/core/public-config` in its place), and helpers of e2e specs: `publishForm` and `visitAnonymously` (lane 1b), `downloadReport`, `cellOf` and `hubRow` (lane 1c), and others of the reports and the forms. The type check of a feature in `packages/` finds each one.
 
@@ -361,12 +361,21 @@ The output has one line for each text with no new one: its lane and its note fro
 
 ## The page of the native editor
 
-On iOS and Android, the rich text editor is a page in a web view. The page is one HTML text with its script inside: `packages/core/client/internal/lib/editor/rich/webview/page.generated.ts`. The bundler of the app cannot make it, so `scripts/build-editor-page.mjs` does. Git ignores the file.
+On iOS and Android, the rich text editor is a page in a web view. The page is one HTML text with its script inside. The bundler of the app cannot make it, so `scripts/build-editor-page.mjs` does.
 
-- `pnpm install` writes it (`postinstall` in the root `package.json`), so a new clone and each CI job have it. `check`, `e2e` and `prove-imports.mjs` write it again before they build. After a pull, run `pnpm install`.
-- **`ferrobase dev` does not build the page.** After a change of the code of the page, or of code that it imports, run `node scripts/build-editor-page.mjs`. A running `dev` then builds the bundle again.
-- The script writes the file only when its text changes.
-- A feature with a page of its own calls `buildEditorPage({ entryHtml, entryScript, outFile })` of `scripts/build-editor-page.mjs` from a script, and shows the page with `useWebViewEditor`. Give the file a name that ends with `.generated.ts`: then Biome does not read it.
+A package has a page when it has these two files in `packages/<name>/client/editor-page/`. Core has the same files in `packages/core/client/internal/editor-page/`.
+
+| File | Content |
+|---|---|
+| `index.html` | The page, with a `<head>` and one `<script src="entry.ts"></script>` |
+| `entry.ts` | The script. It imports core and its own package by name |
+
+The script writes `page.generated.ts` beside them, with the page as `editorHtml`. With only one of the two files, it fails and names the other one.
+
+- **You do not run the script by hand.** `pnpm install` (the `postinstall`), `check`, `e2e` and `prove-imports.mjs` build all pages. After a pull, run `pnpm install`. The one exception is a release bundle: its steps in `native-trial.md` ("The bundle of the binary") are commands of Ferrobase, and they start with the script.
+- **`pnpm run dev` builds a page again** after a change of its HTML, its script or a file that the script imports. The app then gets the new bundle. A build error shows in the terminal with its file and line, and the last good page stays. `ferrobase dev` with no `pnpm run` does not do this. After a change of `package.json` or `tsconfig.json`, start `dev` again.
+- The script writes a file only when its text changes.
+- Git ignores the page of core. A feature is a repo of its own, so its `.gitignore` needs the line `/client/editor-page/page.generated.ts*`. The script fails without it, and the error has the line. Biome reads no `*.generated.ts`.
 
 ## The files of the PDF viewer
 

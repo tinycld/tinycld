@@ -1,7 +1,7 @@
 // The drop of files from outside the browser: which zone gets it, when the overlay shows, and what a folder gives. The
 // page is `routes/drop-zone.tsx` of the fixture package `filestub`.
 import { mkdir, writeFile } from 'node:fs/promises'
-import type { Page, TestInfo } from '@playwright/test'
+import type { Locator, Page, TestInfo } from '@playwright/test'
 import { dragFiles } from './file-drag'
 import { expect, test } from './harness/test'
 import { login } from './helpers'
@@ -124,6 +124,84 @@ test('the editor gives the zone each file that it does not take', async ({ page 
     await taken.drop()
     await expect(page.getByTestId('editor-images')).toHaveText('one.png')
     await expect(uploads(page, 'outer')).toHaveText('one.png: donetwo.pdf: done')
+})
+
+const notAdded = (page: Page) => page.getByText('This file cannot be added here')
+const nameInMessage = (page: Page, name: string) => page.getByText(name, { exact: true })
+
+test('a drop of an image and another file on the editor loses neither of them', async ({
+    page,
+}, testInfo) => {
+    await openPage(page)
+    const paths = [await fileOnDisk(testInfo, 'one.png'), await fileOnDisk(testInfo, 'two.pdf')]
+
+    const inZone = await dragFiles(page, paths)
+    await inZone.moveTo(page.getByRole('textbox', { name: 'Image editor' }))
+    await inZone.drop()
+    await expect(page.getByTestId('editor-images')).toHaveText('one.png')
+    await expect(uploads(page, 'outer')).toHaveText('two.pdf: done')
+    await expect(notAdded(page)).toBeHidden()
+
+    const loose = await dragFiles(page, paths)
+    await loose.moveTo(page.getByRole('textbox', { name: 'Loose editor' }))
+    await loose.drop()
+    await expect(page.getByTestId('loose-images')).toHaveText('one.png')
+    await expect(notAdded(page)).toBeVisible()
+    await expect(nameInMessage(page, 'two.pdf')).toBeVisible()
+    await expect(uploads(page, 'outer')).toHaveText('two.pdf: done')
+})
+
+test('an editor in a disabled zone names the file that nobody takes', async ({
+    page,
+}, testInfo) => {
+    await openPage(page)
+    await page.getByRole('button', { name: 'Disable' }).click()
+    await expect(page.getByRole('button', { name: 'Enable' })).toBeVisible()
+    const paths = [await fileOnDisk(testInfo, 'one.png'), await fileOnDisk(testInfo, 'two.pdf')]
+    const drag = await dragFiles(page, paths)
+    await drag.moveTo(page.getByRole('textbox', { name: 'Image editor' }))
+    await drag.drop()
+    await expect(page.getByTestId('editor-images')).toHaveText('one.png')
+    await expect(notAdded(page)).toBeVisible()
+    await expect(nameInMessage(page, 'two.pdf')).toBeVisible()
+    await expect(uploads(page, 'outer')).toHaveText('')
+})
+
+/** A script makes the event, because a page cannot put a PDF on the clipboard. */
+function paste(editor: Locator, names: string[], copied = '') {
+    return editor.evaluate(
+        (element, { names, copied }) => {
+            const clipboardData = new DataTransfer()
+            if (copied) {
+                clipboardData.setData('text/plain', copied)
+                clipboardData.setData('text/html', `<p>${copied}</p>`)
+            }
+            for (const name of names) {
+                const type = name.endsWith('.png') ? 'image/png' : 'application/pdf'
+                clipboardData.items.add(new File(['x'], name, { type }))
+            }
+            const init = { clipboardData, bubbles: true, cancelable: true }
+            element.dispatchEvent(new ClipboardEvent('paste', init))
+        },
+        { names, copied }
+    )
+}
+
+test('a paste keeps its text, and names the file that the editor does not take', async ({
+    page,
+}) => {
+    await openPage(page)
+    const editor = page.getByRole('textbox', { name: 'Image editor' })
+    await paste(editor, ['picture.png'], 'Copied text')
+    await expect(editor).toContainText('Copied text')
+    await expect(page.getByTestId('editor-images')).toHaveText('')
+    await expect(notAdded(page)).toBeHidden()
+
+    await paste(editor, ['one.png', 'two.pdf'])
+    await expect(page.getByTestId('editor-images')).toHaveText('one.png')
+    await expect(notAdded(page)).toBeVisible()
+    await expect(nameInMessage(page, 'two.pdf')).toBeVisible()
+    await expect(uploads(page, 'outer')).toHaveText('')
 })
 
 // A PDF: the browser opens it in the place of the page, or in a new tab
