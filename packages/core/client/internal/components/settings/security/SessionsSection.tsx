@@ -46,20 +46,12 @@ function useSignOutDevice(onEnded: () => void) {
 export function SessionsSection() {
     const { data: devices, isError, refetch } = useSessions()
     const list = useRef<ViewInstance>(null)
-    const signOut = useSignOutDevice(() => {
+    const focusList = () => {
         // The button that had the focus is gone with its row
         if (list.current) moveFocus(list.current)
-    })
+    }
     const rows = (devices ?? []).map((device, index) => (
-        <DeviceRow
-            key={device.id}
-            device={device}
-            isFirst={index === 0}
-            onSignOut={() => {
-                // The button stays enabled, because a browser takes the focus from a disabled one
-                if (!signOut.isPending) signOut.mutate(device.id)
-            }}
-        />
+        <DeviceRow key={device.id} device={device} isFirst={index === 0} onSignedOut={focusList} />
     ))
     return (
         <SettingsGroup title="Signed-in devices">
@@ -84,10 +76,12 @@ export function SessionsSection() {
 interface DeviceRowProps {
     device: SignedInDevice
     isFirst: boolean
-    onSignOut: () => void
+    onSignedOut: () => void
 }
 
-function DeviceRow({ device, isFirst, onSignOut }: DeviceRowProps) {
+function DeviceRow({ device, isFirst, onSignedOut }: DeviceRowProps) {
+    // In the row, so that two devices can sign out at the same time
+    const signOut = useSignOutDevice(onSignedOut)
     const label = labelOf(device)
     const line = isFirst ? '' : 'border-t border-border'
     return (
@@ -103,29 +97,39 @@ function DeviceRow({ device, isFirst, onSignOut }: DeviceRowProps) {
                         : `Last used ${formatTimeAgo(device.lastUsedAt)}`}
                 </Text>
             </View>
-            <SignOutButton isVisible={!device.isCurrent} name={label} onPress={onSignOut} />
+            <SignOutButton
+                isVisible={!device.isCurrent}
+                isBusy={signOut.isPending}
+                name={label}
+                onPress={() => {
+                    // The button stays enabled, because a browser takes the focus from a disabled one
+                    if (!signOut.isPending) signOut.mutate(device.id)
+                }}
+            />
         </View>
     )
 }
 
 interface SignOutButtonProps {
     isVisible: boolean
+    isBusy: boolean
     name: string
     onPress: () => void
 }
 
-function SignOutButton({ isVisible, name, onPress }: SignOutButtonProps) {
+function SignOutButton({ isVisible, isBusy, name, onPress }: SignOutButtonProps) {
     const touchTarget = useTouchTarget()
     if (!isVisible) return null
+    const label = isBusy ? 'Signing out…' : 'Sign out'
     return (
         <ServerActionButton
             variant="outline"
             size="sm"
             className={touchTarget}
-            accessibilityLabel={`Sign out ${name}`}
+            accessibilityLabel={`${label} ${name}`}
             onPress={onPress}
         >
-            <ButtonText>Sign out</ButtonText>
+            <ButtonText>{label}</ButtonText>
         </ServerActionButton>
     )
 }
