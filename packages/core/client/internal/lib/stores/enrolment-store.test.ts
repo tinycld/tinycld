@@ -150,7 +150,12 @@ test('a new secret that does not come keeps the lost answer in mind', async () =
 })
 
 /** Leaves the step, as "Back to sign in" does, while the code is on its way. The answer then is `answer`. */
-async function leaveWhileSending(session: Session, code: string, answer: () => Promise<Response>) {
+async function leaveWhileSending(
+    session: Session,
+    code: string,
+    answer: () => Promise<Response>,
+    beforeAnswer: () => Promise<unknown> = async () => {}
+) {
     const { promise: sent, resolve: onSent } = Promise.withResolvers<void>()
     const { promise: released, resolve: release } = Promise.withResolvers<void>()
     const real = globalThis.fetch
@@ -165,6 +170,7 @@ async function leaveWhileSending(session: Session, code: string, answer: () => P
     leaveEnrolment()
     void session.auth.signOut()
     expect(useSignInNoticeStore.getState().notice).toContain('may be on already')
+    await beforeAnswer()
     release()
     await result
     vi.restoreAllMocks()
@@ -177,6 +183,25 @@ test('a user who leaves while the code is on its way gets the notice, and nothin
     expect(useSignInNoticeStore.getState().notice).toContain('may be on already')
     expect(useEnrolmentStore.getState()).toEqual(START)
     useSignInNoticeStore.getState().clear()
+})
+
+// The next sign-out would show it
+test('a late failure writes no notice while the next sign-in is at work', async () => {
+    const { session, code } = await startEnrolment('user@tinycld.org')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const expired = { error: { code: 'pending_expired', message: 'text of the server' } }
+    await leaveWhileSending(
+        session,
+        code,
+        async () => Response.json(expired, { status: 401 }),
+        async () => {
+            await session.auth.signOut()
+            await session.signIn('user@tinycld.org', PASSWORD)
+        }
+    )
+    expect(session.auth.state).toBe('pending')
+    expect(useSignInNoticeStore.getState().notice).toBeNull()
+    await session.auth.signOut()
 })
 
 test('a refused code leaves nothing behind, and a sign-out during the request keeps the codes', async () => {

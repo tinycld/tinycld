@@ -87,11 +87,15 @@ export function leaveEnrolment(): void {
 const hasCode = (error: unknown, code: string) =>
     error instanceof SignInError && error.code === code
 
-/** The user is at the sign-in form already, and the store can have the next setup. */
+/**
+ * The user left the step, and the store can have the next setup. When the next sign-in is at work or done, nobody reads a
+ * notice now, and the next sign-out would show it.
+ */
 function afterLateFailure(error: unknown): void {
-    if (hasCode(error, 'invalid_code')) clearAnswerLost()
+    const isAtSignIn = currentSession()?.auth.state === 'signedOut'
+    if (!isAtSignIn || hasCode(error, 'invalid_code')) clearAnswerLost()
     // `secondEnrolStep` wrote that the sign-in took too long
-    if (hasCode(error, 'pending_expired')) tellAnswerLost()
+    else if (hasCode(error, 'pending_expired')) tellAnswerLost()
 }
 
 /** The server can have taken the code of a step that failed, and only a refusal of the next code tells. */
