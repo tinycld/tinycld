@@ -1251,11 +1251,11 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 - The withdraw, the delete of a user and the delivery read only ids of `core/notifications`. The test of the withdraw deletes a large row together with the row of another user.
 - The push reads the texts, and not `details`. With texts of more than 1 MiB, or a name of a type or a record of more than 200 characters, the state is `invalid`.
-- With large `details`, the write of the state ends the run of the push, because Ferrobase gives the whole row back (G121). No code can catch that. The next run sees that the one before it was cut, and gives each open row a job of its own. So the others get their push later, and a device can get it two times. The state of the large row can stay `waiting`.
+- With large `details`, the write of the state can end the run of the push, because Ferrobase gives the whole row back (G121). Sometimes it is an error that core catches, and the state is written. When the run ends, no code can catch that. The next run sees that the one before it was cut, and gives each open row a job of its own. So the others get their push later, and a device can get it two times. The state of the large row can stay `waiting`.
 
 **A user with large values.** A user can write up to 1 MiB in the own preferences and in the texts of the own avatar. The delivery and the push read none of them:
 
-- **The switches.** A type is off while the user has the row `{ app: 'notifications', name: 'off:<type>' }` in `core/user_preferences`, and on without it. Core asks only which rows are there. `offName` and `SWITCHES_APP` of `shared/internal/lib/notify/switches.ts` give the names. To switch a type on again, delete the row: a `value` of `true` changes nothing.
+- **The switches.** A type is off while the user has the row `{ app: 'notifications', name: 'off:<type>' }` in `core/user_preferences`, and on without it. Core asks only which rows are there. `offName` and `SWITCHES_APP` of `shared/internal/lib/notify/switches.ts` give the names. To switch a type on again, delete the row: a `value` of `true` changes nothing. A type has one row for each user, and these rows count in the 200 rows of preferences that a user can have.
 - **The people.** Core reads the id and the role of each user, and no other field.
 - **Your `canRead` is not in this.** `db.get` in it gives the whole record. When a user can make a record very large, no notification about it goes out.
 
