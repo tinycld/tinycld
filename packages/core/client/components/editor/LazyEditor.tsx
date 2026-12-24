@@ -1,4 +1,5 @@
 import { DraftRow } from '@tinycld/core/client/internal/components/editor/DraftRow'
+import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
 import {
     clearDraft,
@@ -313,6 +314,9 @@ export function useLazyEditor(props: LazyEditorProps): LazyEditorRenderSlots {
             lease
         )
     })
+
+    const { canEdit } = props
+    useEffect(() => (canEdit ? focusInput.guard() : undefined), [canEdit])
 
     const handle = useMemo<LazyEditorHandle>(
         () => ({

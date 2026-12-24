@@ -393,6 +393,58 @@ describe('a page that stops', () => {
         expect(focusInput.isWanted()).toBe(false)
     })
 
+    test('a press wants the hidden input of Android in its own call, with no gap until the page has the focus', async () => {
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
+        await pass(100)
+        act(() => {
+            note.handle?.edit()
+            // Before a render: the page has no editor for this text yet
+            expect(focusInput.isWanted()).toBe(true)
+        })
+        const heard = vi.fn()
+        const stop = focusInput.subscribe(() => heard(focusInput.isWanted()))
+        await pass(300)
+        expect(textNow()).toBe('one')
+        expect(heard).not.toHaveBeenCalled()
+        stop()
+        act(() => liveEditor()?.commands.blur())
+        await pass(100)
+        expect(focusInput.isWanted()).toBe(false)
+    })
+
+    test('a screen with a text that the user can edit has the guard of the focus', () => {
+        const { rerender } = render(page(surface({ surfaceId: 'note:a', probe: newProbe() })))
+        expect(focusInput.isGuarded()).toBe(true)
+        rerender(page(surface({ surfaceId: 'note:a', probe: newProbe(), canEdit: false })))
+        expect(focusInput.isGuarded()).toBe(false)
+    })
+
+    test('a cancel before the page is ready ends the need for the hidden input', async () => {
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
+        act(() => note.handle?.edit())
+        expect(focusInput.isWanted()).toBe(true)
+        act(() => note.handle?.cancel())
+        expect(focusInput.isWanted()).toBe(false)
+    })
+
+    test('a surface that goes away before the page is ready ends the need for the hidden input', async () => {
+        const note = newProbe()
+        const { rerender } = render(
+            page(surface({ surfaceId: 'note:a', probe: note, value: 'one' }))
+        )
+        act(() => note.handle?.edit())
+        expect(focusInput.isWanted()).toBe(true)
+        act(() => rerender(page()))
+        expect(focusInput.isWanted()).toBe(false)
+    })
+
+    test('a box that opens by itself does not want the hidden input before its page is ready', () => {
+        render(page(h(ReplyBox, { surfaceId: 'reply:a', probe: newProbe() })))
+        expect(focusInput.isWanted()).toBe(false)
+    })
+
     test('a press on another text keeps the hidden input of Android until its page has the focus', async () => {
         const { a, b } = await notes()
         act(() => liveEditor()?.commands.focus())

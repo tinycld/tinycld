@@ -1,6 +1,7 @@
 import { One } from 'one'
 import { createRef, useCallback, useEffect, useSyncExternalStore } from 'react'
 import {
+    AppState,
     Keyboard,
     type LayoutChangeEvent,
     Platform,
@@ -18,9 +19,47 @@ import { hiddenInputProps, isPlaced, PARKED, pageViewOf } from './page-view'
 /** See `hiddenInputProps`. The app has one, and the pages of all editors use it. */
 const hiddenInput = createRef<TextInputInstance>()
 
-/** It must be the first view of the app that can take the focus. */
+/** They must be the first views of the app that can take the focus. */
 export function EditorFocusInput() {
-    return Platform.OS === 'android' ? <HiddenInput /> : null
+    if (Platform.OS !== 'android') return null
+    return (
+        <>
+            <HiddenInput />
+            <FocusGuard />
+        </>
+    )
+}
+
+/**
+ * With no focus in the app, the first key of a hardware keyboard gives the focus to the first view that can take it
+ * (`leaveTouchMode` in ViewRootImpl of Android), and the key goes there. When JS is busy, as after a start of the app, that
+ * is before JS hears of a press on a text. So on a screen with a text that the user can edit, this view takes the focus,
+ * and the key goes away. It is not an input: it opens no keyboard, and it cannot take the focus after a touch.
+ *
+ * It comes and goes, because React Native does not take `focusable` back.
+ */
+function FocusGuard() {
+    const isGuarded = useSyncExternalStore(
+        focusInput.subscribe,
+        focusInput.isGuarded,
+        focusInput.isGuarded
+    )
+    if (!isGuarded) return null
+    return (
+        <View
+            focusable
+            collapsable={false}
+            style={styles.parked}
+            pointerEvents="none"
+            importantForAccessibility="no-hide-descendants"
+        />
+    )
+}
+
+/** The user can press on a text while another input has the focus. The keys must not go on to that input. */
+function takeFocusForPress() {
+    const focused = TextInput.State.currentlyFocusedInput()
+    if (focused != null && focused !== hiddenInput.current) hiddenInput.current?.focus()
 }
 
 function HiddenInput() {
@@ -34,6 +73,13 @@ function HiddenInput() {
         return onDrawn(() => focusInput.note({ isWanted, isReady: true }))
     }, [isWanted])
     useEffect(() => () => focusInput.note(null), [])
+    useEffect(() => focusInput.onPress(takeFocusForPress), [])
+    useEffect(() => {
+        const subscription = AppState.addEventListener('change', state => {
+            if (state === 'background') focusInput.endPresses()
+        })
+        return () => subscription.remove()
+    }, [])
     return (
         <View
             style={styles.parked}

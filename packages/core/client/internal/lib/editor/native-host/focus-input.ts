@@ -18,29 +18,78 @@ export function createFocusInput() {
     const wants = new Set<object>()
     const listeners = new Set<() => void>()
     const blurListeners = new Set<() => void>()
+    const pressListeners = new Set<() => void>()
+    const presses = new Set<() => void>()
+    const guards = new Set<object>()
     let shown: Shown | null = null
     let hasFocus = false
-    let state = { isWanted: false, isReady: true }
+    /** A press that the hidden input did not hear of yet. */
+    let isPressNew = false
+    let state = { isWanted: false, isReady: true, isGuarded: false }
 
     function update() {
         const isWanted = wants.size > 0
         const isReady = shown === null || (shown.isWanted && shown.isReady)
-        if (isWanted === state.isWanted && isReady === state.isReady) return
-        state = { isWanted, isReady }
+        const isGuarded = guards.size > 0
+        const isSame =
+            isWanted === state.isWanted &&
+            isReady === state.isReady &&
+            isGuarded === state.isGuarded
+        if (isSame) return
+        state = { isWanted, isReady, isGuarded }
         for (const listener of [...listeners]) listener()
+        tellPress()
+    }
+
+    function tellPress() {
+        if (!isPressNew || shown === null || !state.isReady) return
+        isPressNew = false
+        for (const listener of [...pressListeners]) listener()
+    }
+
+    function addTo(reasons: Set<object>): () => void {
+        const own = {}
+        reasons.add(own)
+        update()
+        return () => {
+            reasons.delete(own)
+            update()
+        }
+    }
+
+    /** A page has the focus, or will get it. Returns the end of that. */
+    const want = () => addTo(wants)
+
+    function endPresses() {
+        for (const end of [...presses]) end()
     }
 
     return {
-        /** A page has the focus, or will get it. Returns the end of that. */
-        want(): () => void {
-            const own = {}
-            wants.add(own)
-            update()
-            return () => {
-                wants.delete(own)
-                update()
+        want,
+        /**
+         * The user pressed to edit, and the page can ask for the focus only when it has its editor. Until then, the keys
+         * must not go to another input. The caller ends it when the page has the focus, or with the edit. It also ends when
+         * the hidden input loses the focus: to the page, which then has its own need, or to an input that the user pressed.
+         */
+        wantForPress(): () => void {
+            const endWant = want()
+            const end = () => {
+                presses.delete(end)
+                if (presses.size === 0) isPressNew = false
+                endWant()
             }
+            presses.add(end)
+            isPressNew = true
+            tellPress()
+            return end
         },
+        /** After a press, when the hidden input can take the focus from another input. Returns the end of the listener. */
+        onPress: (listener: () => void) => listen(pressListeners, listener),
+        /** The screen has a text that the user can edit. See `FocusGuard`. Returns the end of that. */
+        guard: () => addTo(guards),
+        isGuarded: () => state.isGuarded,
+        /** The app is in the background, and the page may never get the focus. */
+        endPresses,
         isWanted: () => state.isWanted,
         /** False while there is a hidden input and Android does not let it take the focus yet. */
         isReady: () => state.isReady,
@@ -56,6 +105,7 @@ export function createFocusInput() {
             hasFocus = next
             if (!isBlur) return
             for (const listener of [...blurListeners]) listener()
+            endPresses()
         },
         /** The focus went on: to a page, or to another input that the user pressed. Returns the end of the listener. */
         onBlur: (listener: () => void) => listen(blurListeners, listener),

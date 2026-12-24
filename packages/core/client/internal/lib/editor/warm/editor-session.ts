@@ -1,4 +1,5 @@
 import { isNoOpEdit } from '@tinycld/core/client/internal/lib/editor/commit-policy'
+import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import type {
     Replaced,
     RichEditorHandle,
@@ -162,16 +163,28 @@ export function createEditorSession(
     /** The editor, only while this surface has it and can show it. */
     let editor: RichEditorHandle | null = null
     let isFocused = false
+    let endPress = () => {}
     /** For which editor and record a surface with `startOpen` began its edit. */
     let startedWith: WarmEditorLease['acquire'] | null = null
 
     /** The state after the surface lost the editor or gave it back. */
     function forgetEditor(isTold: boolean) {
+        endPress()
         editor = null
         if (!isFocused) return
         isFocused = false
         // The editor goes to another surface before the browser says that it lost the focus
         if (isTold) rules.editorOptions.onBlur?.()
+    }
+
+    /** Not for a surface that opens by itself: the user can be in another input while it waits for its editor. */
+    function press(at?: Point) {
+        if (!editor) {
+            const endLast = endPress
+            endPress = focusInput.wantForPress()
+            endLast()
+        }
+        open(at)
     }
 
     function open(at?: Point) {
@@ -617,10 +630,10 @@ export function createEditorSession(
             }
             if (session && editor && session.saved === null) void begin(session, editor)
         },
-        open,
+        open: press,
         /** "Continue" of a row. A press on the edit button does not answer it. */
         goOn() {
-            open()
+            press()
             answer()
         },
         submit() {
@@ -664,6 +677,7 @@ export function createEditorSession(
         },
         noteFocus(hasFocus: boolean) {
             isFocused = hasFocus
+            if (hasFocus) endPress()
         },
         /** Not only an open session: the surface also has an editor to type in. */
         isEditing: () => editor !== null,
