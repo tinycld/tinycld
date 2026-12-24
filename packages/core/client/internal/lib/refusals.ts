@@ -3,6 +3,7 @@ import { FerrobaseError } from '@ferrobase/client'
 import type { Transaction } from '@tanstack/db'
 import { errorToString, handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { performMutations } from '@tinycld/core/client/lib/mutations'
+import { UserError } from '@tinycld/core/client/lib/user-error'
 
 /** The text for the user, by the code of the error. */
 export type RefusalTexts = Readonly<Record<string, string>>
@@ -12,6 +13,8 @@ export function explained(error: unknown, texts: RefusalTexts): unknown {
     if (!(error instanceof FerrobaseError)) return error
     const { code, field, reason } = error
     const text = texts[code]
+    // With the code, `errorToString` gives its own text for it
+    if (text !== undefined && code === 'unknown_outcome') return new UserError(text)
     return text === undefined ? error : new FerrobaseError(code, text, undefined, { field, reason })
 }
 

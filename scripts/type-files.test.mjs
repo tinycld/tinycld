@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+    globSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -30,6 +38,43 @@ test('a new clone of a feature gets the empty file that its project extends', t 
             ['packages/ready/tsconfig.ferrobase.json', '{ "files": [] }'],
         ]
     )
+})
+
+// The e2e run links each fixture package into packages/
+test('a linked package gets the empty file too', t => {
+    const app = mkdtempSync(join(tmpdir(), 'tinycld-type-files-'))
+    t.after(() => rmSync(app, { recursive: true, force: true }))
+    const real = join(app, 'tests/fixtures/packages/fruit')
+    mkdirSync(real, { recursive: true })
+    mkdirSync(join(app, 'packages'))
+    writeFileSync(join(real, 'tsconfig.json'), '{ "extends": "./tsconfig.ferrobase.json" }')
+    symlinkSync('../tests/fixtures/packages/fruit', join(app, 'packages/fruit'))
+    startProjects(app)
+    assert.equal(readFileSync(join(real, 'tsconfig.ferrobase.json'), 'utf8'), '{}\n')
+})
+
+// A test can import the source of a fixture while it is not linked
+test('a fixture package gets the empty file in its own directory', t => {
+    const app = mkdtempSync(join(tmpdir(), 'tinycld-type-files-'))
+    t.after(() => rmSync(app, { recursive: true, force: true }))
+    const fixture = join(app, 'tests/fixtures/packages/fruit')
+    mkdirSync(fixture, { recursive: true })
+    writeFileSync(join(fixture, 'tsconfig.json'), '{ "extends": "./tsconfig.ferrobase.json" }')
+    startProjects(app)
+    assert.equal(readFileSync(join(fixture, 'tsconfig.ferrobase.json'), 'utf8'), '{}\n')
+})
+
+// The fixture step of `check` reads the files of a fixture through its link
+test('a file of a linked package that git keeps must be current', t => {
+    const app = mkdtempSync(join(tmpdir(), 'tinycld-type-files-'))
+    t.after(() => rmSync(app, { recursive: true, force: true }))
+    execFileSync('git', ['init', '-q', app])
+    writeFileSync(join(app, '.gitignore'), 'env.d.ts\n')
+    mkdirSync(join(app, 'tests/fixtures/packages/fruit'), { recursive: true })
+    mkdirSync(join(app, 'packages'))
+    symlinkSync('../tests/fixtures/packages/fruit', join(app, 'packages/fruit'))
+    const printed = ['packages/fruit/ferrobase-rpc.ts', 'packages/fruit/env.d.ts'].join('\n')
+    assert.deepEqual(writtenAgain(app, printed), ['packages/fruit/ferrobase-rpc.ts'])
 })
 
 // `ferrobase types` prints the path of each file that it wrote

@@ -85,13 +85,14 @@ const photos = collection({
         title: text({ required: true }),
         image: file({ required: true, types: ['image/*'], maxBytes: 5_000_000 }),
     },
-    rules: { read: notGuest, create: notGuest },
+    // The create form needs `update` too: see "Mutation"
+    rules: { read: notGuest, create: notGuest, update: notGuest },
 })
 
 export default defineSchema({ orders, order_lines, photos })
 ```
 
-- An order line and a photo have no `update` and no `delete` rule, so no client changes or deletes one. Add the rules that your screen needs. The delete of an order also deletes its lines.
+- An order line has no `update` and no `delete` rule, and a photo has no `delete` rule. No client can do what has no rule. Add the rules that your screen needs. The delete of an order also deletes its lines.
 - `due` is a day with no time, so it is a `text` field. `sent_at` is a moment, so it is a `date` field.
 - Then generate the migration and the types: see "Schema and rules" in `CLAUDE.md`.
 
@@ -278,7 +279,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 }
 ```
 
-- This example compiles. It did not run in a feature yet: the fixture packages (Task 21 of the base lane) are the first ones.
+- This example compiles. It did not run in a feature yet.
 - The update rule lets only the author close an order. A real screen shows a button only to a user whom the rule permits.
 ## Route and link
 
@@ -687,7 +688,8 @@ import { newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
-import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { atomic, useMutation } from '@tinycld/core/client/lib/mutations'
+import { saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useForm, z, zodResolver } from '@tinycld/core/client/ui/form'
 import schema from '../schema'
 
@@ -705,12 +707,21 @@ export function useCreateOrder(close: () => void) {
         resolver: zodResolver(orderSchema),
         defaultValues: { title: '', due: '' },
     })
+    const record = useNewRecordId()
     const create = useMutation({
-        mutationFn: function* ({ title, due }: OrderValues) {
-            const id = newId()
-            yield orders.insert({ id, title, due, status: 'open', author: user.id })
-            yield lines.insert({ id: newId(), order_id: id })
-        },
+        mutationFn: ({ title, due }: OrderValues) =>
+            saveNewRecord(orders, record, {
+                insert: id =>
+                    atomic(() => {
+                        orders.insert({ id, title, due, status: 'open', author: user.id })
+                        lines.insert({ id: newId(), order_id: id })
+                    }),
+                change: id =>
+                    orders.update(id, draft => {
+                        draft.title = title
+                        draft.due = due
+                    }),
+            }),
         onSuccess: close,
         onError: handleMutationErrorsWithForm({
             setError,
@@ -718,17 +729,28 @@ export function useCreateOrder(close: () => void) {
             collection: 'widgets/orders',
         }),
     })
-    return { control, isBusy: create.isPending, submit: handleSubmit(v => create.mutate(v)) }
+    const submit = handleSubmit(values => {
+        // A second press after the first save ended would make a second record
+        if (!create.isPending) create.mutate(values)
+    })
+    // Disable the button while `isBusy`
+    return { control, isBusy: create.isPending, submit }
 }
 ```
 
 - "File field" has a full form with its inputs.
 - Import `useForm` from `@tinycld/core/client/ui/form`, and give `handleMutationErrorsWithForm` its own `setError`, not a wrapper of it. Then a refusal that comes after the form left the screen shows as a message. Put this handler in the options of `useMutation`: an `onError` of `mutate(values, { onError })` does not run after the form is gone.
-- When the second `yield` fails, the order stays saved. When that is a defect, use `atomic`.
+- **A create form uses one id for its record at each try.** The answer of a save can get lost (`unknown_outcome`): the server can have the record, and the form stays open. With a new id for each try, the second save makes a second record.
+    - `useNewRecordId()` gives the record of the form, and `saveNewRecord(collection, record, { insert, change })` does the save. After a lost answer, the next save first looks if the server has the record. If the record is there, it runs `change`, so the newest text wins. If not, it runs `insert`. With no lost answer before it, a save shows a clash of a unique index at once. Both are in `@tinycld/core/client/lib/new-record`. `packages/core/client/internal/components/labels/LabelFormDialog.tsx` with `createLabel` of `client/lib/labels/use-label-mutations.ts` is a full example.
+    - **The collection needs a `read` rule and an `update` rule for the person who creates.** Without `read`, the look never finds the record, and the save ends with a `conflict`. Without `update`, the server refuses each save after a lost answer that stored the record.
+    - `change` writes each field that the form can change. It replaces a change that another person made after the lost save. When `record.isMaybeSaved` is true, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
+    - After a save that succeeds, the record gets a new id. So a form that stays open makes a second record with the next save. Give a form that the user can cancel a new `key` at each open: after a lost answer and a cancel, the next draft would else change the first record.
+    - Put the rows that belong together in one `atomic` in `insert`. With one `yield` for each row, a lost answer can leave the first row with no second one, and the next save then only changes the first row.
+    - The form shows its own text for `unknown_outcome` through `handleMutationErrorsWithForm`. Do not write one.
 
 | Old | New |
 |---|---|
-| `newRecordId()` | `newId()` from `@ferrobase/client` |
+| `newRecordId()` | `newId()` from `@ferrobase/client`. In a create form: `useNewRecordId()`, see above |
 | `yield <Promise>` in a generator | Not possible. A generator yields a transaction or an array of them. For other work, use an `async` `mutationFn` |
 | `await atomic(fn)` | `await atomic(fn).when('settled')`, or give `atomic(fn)` back from `mutationFn`. A plain `await` does not wait |
 | `collection: 'orders'` in `handleMutationErrorsWithForm` | `collection: 'widgets/orders'` |
@@ -1894,6 +1916,8 @@ provideTerms('widgets', terms)
 - **A decision:** the owner makes it, and nobody changes or deletes it. A hook of core gives `decided_at` and refuses with a reason: `unknown_package`, `not_current` (the client and the server have different versions, so the user must load the app again) or `already_accepted`.
 - **The seed of the package** can write a decision with `ctx.put('core/terms_decisions', { id, package, terms_version, decision, user })`. The hook checks it too. Give no `decided_at`.
 - **The owner decides in Settings → App terms,** or at the address of the package. The start page opens that list one time for each load of the app while a package has no decision. A package has no code for it.
+- **An app that is open stays open.** When this app knew an acceptance one time, a new version of the terms, or a loss of the decisions, does not close the package: the user keeps the page and the text that is not saved. Settings → App terms still shows the terms as accepted. Only a native app with an old build gets to this state, because a web page loads again with a new build.
+- **It closes** when the app loads again with terms that nobody accepted, or with decisions that it cannot read. The same is true after a change of the user or the server, and after the app opens its connection again for the same user. It closes at once when the owner hides the package. When a native app with an old build starts again after the acceptance of a newer version, it shows its old terms, and `Agree` gives `not_current` until the app gets its update.
 - **A link in the terms opens outside the app,** also one to a page of this server. A `help://` link does nothing.
 - **The server does not enforce the terms.** Only the client closes the app (owner decision, 2026-11-23: `docs/plans/2026-11-23-package-terms-part1.md`, line 5, on `main`). The server refuses no record, file, route, search or report because of terms, and the rules, jobs and webhooks of the package run. So the terms are no access control. Core hides in the client what belongs to a closed package, with `usePackageGate` or `useOpenPackages`: a report, for example. One question to the owner is in "Open items".
 
@@ -2480,10 +2504,12 @@ A spec of a feature is in `packages/<name>/tests/`, and a spec of core in `tests
 import { expect, login, shellUser, test } from '@tinycld/core/e2e-helpers'
 
 test('the settings show the user', async ({ page }) => {
-    await login(page, { startAt: '/a/settings' })
+    await login(page)
     await expect(shellUser(page)).toHaveText('user@tinycld.org')
 })
 ```
+
+`login` and `loginAs` open the settings page, because the start of the app (`/`) opens the first package of the rail. Give `startAt: '/'` to test the start. A page that came to the app in another way, as after an invite, shows the first package: check its user with `expectSignedInAs(page, email)`.
 
 A spec of core imports the same names by a relative path: `./harness/test`, `./harness/accounts` and `./helpers`. For the types `Page` and `Locator`, use `import type` from `@playwright/test`.
 
@@ -2704,11 +2730,11 @@ export type PhotoValues = z.infer<typeof photoSchema>
 **4. The form,** `components/PhotoForm.tsx`:
 
 ```tsx
-import { newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
 import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { throttleProgress, type UploadFile } from '@tinycld/core/client/lib/upload-file'
 import { useFiles } from '@tinycld/core/client/lib/use-files'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
@@ -2750,12 +2776,20 @@ function usePhotoForm(onSaved: () => void) {
         return id
     }
 
+    const record = useNewRecordId()
     const save = useMutation({
         mutationFn: async ({ title, image }: PhotoValues) => {
             setSent(0)
             running.current = new AbortController()
             const fileId = await idOf(image, running.current.signal)
-            return photos.insert({ id: newId(), title, image: fileId })
+            await saveNewRecord(photos, record, {
+                insert: id => photos.insert({ id, title, image: fileId }),
+                change: id =>
+                    photos.update(id, draft => {
+                        draft.title = title
+                        draft.image = fileId
+                    }),
+            })
         },
         onSuccess: () => {
             // A second record needs an upload of its own
@@ -2776,7 +2810,10 @@ function usePhotoForm(onSaved: () => void) {
         sent,
         isBusy: save.isPending,
         choose: () => pick.mutate(),
-        submit: handleSubmit(values => save.mutate(values)),
+        submit: handleSubmit(values => {
+            // A second press during a slow upload would make a second record
+            if (!save.isPending) save.mutate(values)
+        }),
         cancel: () => running.current?.abort(),
     }
 }
@@ -3666,6 +3703,7 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 | `newRecordId()` of `pbtsdb/core` | `newId()` of `@ferrobase/client` |
 
 - An id is a ULID: 26 characters in upper case. The server refuses another text with `invalid_row`, also an old id of 15 characters. An insert with no id is refused.
+- A create form uses one id for all its tries: `useNewRecordId()`, see "Mutation".
 - Ids sort by the time of creation, and an id shows that time to each user who sees it.
 
 ## Open items
@@ -3677,6 +3715,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | Move the focus at a change of page. After a press on a settings row, or after `Agree` in the terms of an app, the focus is on `body`, so a user of the keyboard or of a screen reader starts at the top of the page again | The lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
+| Two admins can lose a change in Settings: the name of the organization, the brand color and the storage limit. The field keeps a typed text when the server gets a new value, and nothing tells the user. (1) A types and does not save, and B saves: `Save` of A writes over the value of B. (2) A types a text, B saves the same text, and C then saves another one: the field of A still shows the old text, and `Save` of A writes it over the value of C. A field that A did not change, or that A saved, follows the server | Lane 1g, after the shared pattern of lane 1b |
+| The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
@@ -3688,9 +3728,11 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clean-up of the push registration at a sign-out | Lane 1e |
 | A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | An invite of a demo user sends no mail. Today it does. The places are the two calls with `sendMail: true`, in `packages/core/client/lib/members/use-invite-member.ts` and `packages/core/client/internal/components/members/use-invite-link.ts` | Lane 1a, after `isDemoUser` |
+| The release build must refuse a linked fixture package, as the builds of `scripts/` do (`linksProblem` of `scripts/fixture-links.mjs`). A run that was killed leaves the links, and a release built then has the stubs in it. There is no production build script for v1 yet; the old `Dockerfile` builds the old stack | The switch |
 | The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
 | A `tinycld://` link that comes while the app starts is lost (G49). The user gets the start page, and a second tap on the link works. A link that starts a stopped app works. The measurements are in "A link that does nothing on Android" in `docs/v1/native-trial.md` | Nobody: owner decision of 2026-12-23. A test or a hand step sends a link only to a stopped app, or to one whose first page shows |
 | Settings → Members: on a phone, the keyboard can cover the end of the list during a search. The list is a virtual list, so it does not have `KeyboardScrollView`. From the code, not tested on a device | Lane 1g, with its next native run |
+| After a turn of a phone with the keyboard open, the focused field can be cut or out of view until the user types or scrolls. Seen on iOS in the body of a sheet. To see it: open Settings → Rules → New rule in portrait, put the focus in a low field, such as the title of a notification, and turn the phone. `Sheet.Body` and `Dialog.Body` do nothing when their height changes. They need one shared part: when the height of the scroll view changes, measure the focused input against the content, and scroll only when a part of the input is out of view. The part must do nothing for an input of another layer, and it must not work against the scroll of iOS at the focus. `KeyboardScrollView` was not tested for this | The next native run, because only a device proves the measurement |
 | The menu "More actions" of the file viewer is always a popover (`presentation="popover"` in `packages/core/client/internal/file-viewer/PreviewActions.tsx`). The overlay kit has a fault: on a phone, a sheet that opens from a Dialog with `presentation="dialog"` draws below that Dialog. The pin goes away when the kit is corrected | Lane 1f, after the correction of the overlay kit |
 | The report of G96 to the Reanimated project. The text is in "The text of the report" in `docs/v1/native-trial.md` | The owner files it |
 | **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Only a text of the text editor comes back (see "Text editor"). Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once. Decided by the owner: an update must never delete the local draft of the text editor, in each of the two ways | Open: the owner decides |

@@ -3,9 +3,10 @@
 import { type FerrobaseRow, newId } from '@ferrobase/client'
 import type { DraftConditions } from '@tinycld/core/client/internal/lib/automation/condition-helpers'
 import type schema from '@tinycld/core/schema'
-import type {
-    ConditionsAst,
-    RuleActionItem,
+import {
+    type ConditionsAst,
+    type RuleActionItem,
+    SAVED_SECRET,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { NO_VALUE_OPS } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import {
@@ -91,11 +92,12 @@ export const draftOfRule = (rule: Rule): RuleDraft => ({
 
 /**
  * The conditions as the server takes them, without the ids of the draft. A key with the value `undefined` is no JSON, so
- * none is left. An `equals` with nothing typed asks for an empty field.
+ * none is left. An `equals` with nothing typed asks for an empty field. With no group, `match` says nothing, and the
+ * server always stores `all`.
  */
 export function plainConditions({ match, groups }: DraftConditions): ConditionsAst {
     return {
-        match,
+        match: groups.length === 0 ? 'all' : match,
         groups: groups.map(group => ({
             match: group.match,
             conditions: group.conditions.map(({ field, op, value }) => {
@@ -125,6 +127,19 @@ export const rowOfDraft = (draft: RuleDraft) => ({
 /** Whether the two do the same. The ids of the conditions do not count: each load of a rule gives new ones. */
 export const isSameDraft = (a: RuleDraft, b: RuleDraft): boolean =>
     a.scope === b.scope && textOf(rowOfDraft(a)) === textOf(rowOfDraft(b))
+
+/** `now` is what the server has after a save of `sent`. The server gives a mark in place of a secret, and not its text. */
+export function isResultOfSave(now: RuleDraft, sent: RuleDraft): boolean {
+    const actions = sent.actions.map(action => {
+        const stored = now.actions.find(({ uid }) => uid === action.uid)?.params ?? {}
+        const params = Object.entries(action.params).map(([key, value]) => {
+            const isSecret = stored[key] === SAVED_SECRET && value !== ''
+            return [key, isSecret ? SAVED_SECRET : value] as const
+        })
+        return { ...action, params: Object.fromEntries(params) }
+    })
+    return isSameDraft(now, { ...sent, actions })
+}
 
 /** With the keys in one order: the server can give the keys of a JSON value in another order. */
 export const textOf = (value: unknown): string =>
