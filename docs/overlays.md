@@ -154,7 +154,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
 - `title` is required; `description` is one sentence under it. Pass `header`
   to replace the whole title row with your own (the file preview's toolbar).
 - `size`: `sm` 360 · `md` 420 · `lg` 480 · `xl` 640 · `full`. Widths are the
-  only widths; a dialog is never wider than 90% of the viewport.
+  only widths; a dialog is never wider than 90% of the viewport. A `full` dialog
+  is wider: 95%, and on the mobile breakpoint the whole window. It keeps its
+  content clear of the notch and the system bars itself, so add no inset.
 - `Dialog.Body` scrolls once the dialog reaches 90% of the viewport height.
   Header and footer never move. Anything that must not scroll — a segmented
   control, a search field — goes between them as an ordinary child.

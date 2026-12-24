@@ -276,6 +276,7 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                     <EditorPanel
                         isOpen={s.tab === 'fields' && editor.selectedKey !== null}
                         onClose={() => editor.select(null)}
+                        isBehindDialog={s.isPreviewing}
                         title="Field"
                     >
                         <SelectedProperties editor={editor} />

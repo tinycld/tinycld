@@ -138,6 +138,19 @@ function sizeClass(size: DialogSize, placement: DialogPlacement, isMobile: boole
     return `${WIDTH_CLASS[size]} ${placement === 'top' ? 'max-h-[55%]' : 'max-h-[90%]'}`
 }
 
+/**
+ * What keeps clear of the notch and the system bars in a `full` dialog: the
+ * content of a surface that is the whole screen, and else the surface, which
+ * is so near the edges that a notch covers a part of it. The other sizes keep
+ * clear by themselves.
+ */
+type SafeAreaPart = 'content' | 'surface' | null
+
+function safeAreaPart(size: DialogSize, isMobile: boolean): SafeAreaPart {
+    if (size !== 'full') return null
+    return isMobile ? 'content' : 'surface'
+}
+
 /** The free part of the window above a dialog at the top. */
 const TOP_SPACE = 0.06
 
@@ -207,6 +220,7 @@ function DialogRoot({
                 isAbandoned={isAbandoned}
                 label={title}
                 sizeClass={sizeClass(size, placement, isMobile)}
+                inSafeArea={safeAreaPart(size, isMobile)}
                 isAtTop={placement === 'top'}
                 testID={testID}
                 initialFocusRef={initialFocusRef}
@@ -235,6 +249,7 @@ function DialogLayer({
     isAbandoned,
     label,
     sizeClass,
+    inSafeArea,
     isAtTop,
     testID,
     initialFocusRef,
@@ -247,6 +262,7 @@ function DialogLayer({
     /** The dialog's accessible name: its title, also when a custom header replaces the title row. */
     label: string
     sizeClass: string
+    inSafeArea: SafeAreaPart
     isAtTop: boolean
     testID?: string
     initialFocusRef?: DialogProps['initialFocusRef']
@@ -255,7 +271,13 @@ function DialogLayer({
     children: ReactNode
 }) {
     const backdropColor = useThemeColor('overlay-backdrop')
-    const { top } = useDeviceInsets()
+    const { top, right, bottom, left } = useDeviceInsets()
+    const safeArea = {
+        paddingTop: top,
+        paddingRight: right,
+        paddingBottom: bottom,
+        paddingLeft: left,
+    }
     const { height } = useWindowDimensions()
     const entering = isAtTop ? undefined : FadeIn.duration(150)
     const place = isAtTop
@@ -288,7 +310,12 @@ function DialogLayer({
         <OverlayPortal>
             <LayerScope onEscape={onClose} isActive={!isAbandoned} isHidden={isAbandoned}>
                 <View
-                    style={[StyleSheet.absoluteFill, place.style, isAbandoned && HIDDEN]}
+                    style={[
+                        StyleSheet.absoluteFill,
+                        inSafeArea === 'surface' && safeArea,
+                        place.style,
+                        isAbandoned && HIDDEN,
+                    ]}
                     className={`items-center ${place.className}`}
                     {...frontLayer}
                 >
@@ -339,6 +366,7 @@ function DialogLayer({
                         accessibilityViewIsModal
                         tabIndex={-1}
                         pointerEvents="auto"
+                        style={inSafeArea === 'content' && safeArea}
                         className={`bg-background rounded-md overflow-hidden border border-border/80 shadow-hard-2 ${sizeClass}`}
                     >
                         <AbandonedScope isAbandoned={isAbandoned}>
