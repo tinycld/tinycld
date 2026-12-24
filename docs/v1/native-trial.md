@@ -974,11 +974,11 @@ To turn the simulator of Xcode 27.2: `xcrun devicectl device orientation set --d
 
 A server between the app and `ferrobase dev` held or refused the writes. It also gave the name of a user to the app as a number, because no installed trigger has a number field and `core:form-submitted` is not offered yet. The real server has a text there, so it refused the save of that condition. A rule with a text condition was saved.
 
-Faults. None is corrected yet:
+Faults that this run found:
 
-1. **After a turn with the keyboard open, the focused field is cut or out of view** until the user types or scrolls. iOS scrolls to a field when it gets the focus, and nothing in the body of a sheet does it after a change of the size.
-2. **The preview of a web form, turned from landscape to portrait, is below the status bar.** Its title is behind the clock, and a press on its close button does nothing. "Done" closes it. The dialog stays a dialog after the turn, and `FULL_MOBILE_CLASS` in `ui/dialog/index.tsx` fills the window with no safe area.
-3. **In landscape, the rail stays in the accessibility tree beside an open sheet.** `PackageRail` does not call `useBehindLayer`, as `MobileTabBar` does.
-4. **A save that gets no answer in time shows a text for developers** ("the write may or may not be stored"). Each new save of a new rule also makes a new id (`use-rule-mutations.ts`). So a second save after a lost answer can make a second rule. This was read in the code, and not seen.
+1. **After a turn with the keyboard open, the focused field is cut or out of view** until the user types or scrolls. iOS scrolls to a field when it gets the focus, and nothing in the body of a sheet does it after a change of the size. Open: see "Open items" in `CONVERSION.md`.
+2. **The preview of a web form, turned from landscape to portrait, is below the status bar.** Its title is behind the clock, and a press on its close button does nothing. "Done" closes it. The dialog stays a dialog after the turn, and a `full` dialog filled the window with no safe area. Corrected in the code: the dialog now keeps its content in the safe area. The test found a second fault: with a selected field, the turn opened the sheet of that field above the preview, and its backdrop took the press on the close button. The sheet now waits until the preview closes. `web-form-builder-fields.spec.ts` tests both in Chromium. **The press on a device is owed,** with and without a selected field.
+3. **In landscape, the rail stays in the accessibility tree beside an open sheet.** `PackageRail` does not call `useBehindLayer`, as `MobileTabBar` does. Open: lane 1a corrects it.
+4. **A save that gets no answer in time showed a text for developers** ("the write may or may not be stored"). Each new save of a new rule also made a new id, so a second save after a lost answer made a second rule. Corrected: the draft has one id, and `rules.spec.ts` tests it. **A run on a device is owed.**
 
 - Not run: VoiceOver, a tablet, a real push, a real phone, a release bundle.
