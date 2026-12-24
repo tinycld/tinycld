@@ -1,3 +1,4 @@
+import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { describedBy, groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Check } from 'lucide-react-native'
@@ -97,6 +98,7 @@ function MultiSelectRow({
             accessibilityState={{ checked: isChecked }}
             aria-checked={isChecked}
             onPress={onPress}
+            onKeyDown={event => pressOnSpace(event, onPress)}
             className="flex-row items-center gap-2 py-1.5"
         >
             <View className={`w-4 h-4 rounded border items-center justify-center ${boxClass}`}>
