@@ -465,9 +465,11 @@ test.describe('Rules', () => {
         await openRules(other.page)
         await other.page.getByTestId('rules-tab-org').click()
         const notice = 'This rule changed after you opened it.'
-        const saveWithNoAnswer = async () => {
+        const saveWithNoAnswer = async (duringSave = async () => {}) => {
             writes.start()
             await save(page).click()
+            await writes.arrived()
+            await duringSave()
             await writes.loseAnswer()
             await expect(builder(page)).toContainText('The server did not answer.')
             writes.stop()
@@ -478,7 +480,10 @@ test.describe('Rules', () => {
         await pickTrigger(page, 'core:manual')
         await addAction(page, 'core:notify')
         await param(page, 'title').fill('Hello')
-        await saveWithNoAnswer()
+        await saveWithNoAnswer(() => nameInput(page).fill(''))
+        // Beside the lost answer, there is a field to correct
+        await expect(builder(page)).toContainText('Please fix the following errors:')
+        await expect(builder(page)).toContainText('Name is required')
         await nameInput(page).fill('Made, and more')
         await expect(row(page, 'Made')).toHaveCount(1)
         await expect(builder(page)).not.toContainText(notice)

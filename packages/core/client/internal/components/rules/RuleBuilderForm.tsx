@@ -204,8 +204,8 @@ function PinnedErrors({ isVisible, form }: ErrorsProps) {
 
 function ErrorList({ isVisible, form }: ErrorsProps) {
     if (!isVisible) return null
-    // The default title asks for a correction, and an error of the whole rule, such as a lost answer, has none
-    const title = form.errors.root ? null : undefined
+    // The default title asks for a correction
+    const title = isOfRule(form.errors) ? null : undefined
     return (
         <FormErrorSummary
             title={title}
@@ -228,11 +228,12 @@ function ErrorNote({ isVisible, form, isMaybeSaved }: ErrorsProps & { isMaybeSav
     )
 }
 
+/** An error of the whole rule, such as a lost answer, has no field to correct. */
+const isOfRule = (errors: RuleForm['errors']) =>
+    Object.keys(errors).every(place => place === 'root')
+
 function errorNoteOf(errors: RuleForm['errors'], isMaybeSaved: boolean): string {
-    const places = Object.keys(errors)
-    if (places.length === 0) return ''
-    // A refusal of the whole rule has no field to correct
-    const isOfRule = places.every(place => place === 'root')
-    const advice = isOfRule ? 'See the message above.' : 'Correct the errors above.'
+    if (Object.keys(errors).length === 0) return ''
+    const advice = isOfRule(errors) ? 'See the message above.' : 'Correct the errors above.'
     return isMaybeSaved ? advice : `Not saved. ${advice}`
 }

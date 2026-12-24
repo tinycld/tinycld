@@ -1397,7 +1397,7 @@ Two known faults of kit 6, from lane 1a. This run did not test them:
 To do it again, from the app directory. `S` is the serial of the emulator:
 
 ```sh
-../ferrobase/ferrobase dev --app . --data <new directory> --port 8081 --native android --seed --env test-rules
+ferrobase dev --app . --data <new directory> --port 8081 --native android --seed --env test-rules
 adb -s $S reverse tcp:8081 tcp:8081
 adb -s $S shell am start -n org.tinycld.app/.MainActivity
 adb -s $S shell am start -W -a android.intent.action.VIEW -d tinycld://a/settings/rules org.tinycld.app
