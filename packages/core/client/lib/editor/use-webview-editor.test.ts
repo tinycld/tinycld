@@ -1,28 +1,40 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { CaretScrollContext } from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
+import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
 import {
     isEditorFocused,
     resetEditorFocusState,
 } from '@tinycld/core/client/internal/lib/shortcuts/editor-focus-state'
-import { createElement } from 'react'
+import { createElement, useLayoutEffect } from 'react'
+import { AppState, type AppStateStatus, Platform, TextInput } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { setOS } from '../../../../../tests/native-os'
 import type { EditorMessage } from './message-bus/types'
 import { useWebViewEditor } from './use-webview-editor'
 
 vi.mock('one', () => ({ One: { UI: { PortalHost: () => null } } }))
 
 const view = { postMessage: vi.fn<(data: string) => void>(), requestFocus: vi.fn() }
+let tellAppState: (state: AppStateStatus) => void = () => {}
+const OS = Platform.OS
 
 beforeEach(() => {
+    setOS('android')
     vi.useFakeTimers()
+    vi.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+        tellAppState = listener
+        return { remove: () => {} }
+    })
     view.postMessage.mockReset()
     view.requestFocus.mockReset()
     resetEditorFocusState()
 })
 afterEach(() => {
     cleanup()
+    vi.restoreAllMocks()
+    setOS(OS)
     vi.useRealTimers()
 })
 
@@ -209,6 +221,22 @@ test('a value from a dialog gives the focus back to the text', () => {
     ])
 })
 
+test('a value from a dialog opens the keyboard again when an input had the focus', () => {
+    const focused = vi.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(undefined)
+    const { hook, start, show, says } = mount()
+    start()
+    show()
+    vi.advanceTimersByTime(1000)
+    act(() => hook.result.current.editor.focus())
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    const { commands } = hook.result.current
+    act(() => commands.setLink('https://example.com'))
+    const field: ReturnType<typeof TextInput.State.currentlyFocusedInput> = Object.create(null)
+    focused.mockReturnValue(field)
+    act(() => commands.removeLink())
+    expect(view.requestFocus.mock.calls).toEqual([[true], [false], [true]])
+})
+
 test('the view around a growing editor scrolls to the caret, until the page loses the focus', () => {
     const reveal = vi.fn(async () => {})
     const { hook, says, start } = mount({ scrollEnabled: false })
@@ -240,6 +268,68 @@ test('the page ends with the hook, and not with its place on the screen', () => 
     expect(inits()).toHaveLength(1)
     hook.unmount()
     expect(editorPages.get()).toEqual([])
+})
+
+test('the hidden input is wanted for the focus of an edit, and not for an open edit with no focus', () => {
+    const { hook, start, show, says } = mount()
+    start()
+    show()
+    vi.advanceTimersByTime(1000)
+    expect(focusInput.isWanted()).toBe(false)
+    act(() => hook.result.current.editor.focus())
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    expect(focusInput.isWanted()).toBe(true)
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: false } })
+    vi.advanceTimersByTime(1000)
+    expect(focusInput.isWanted()).toBe(false)
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    hook.rerender({ generation: 2, editable: false })
+    expect(focusInput.isWanted()).toBe(false)
+    hook.rerender({ generation: 3 })
+    says({ type: 'stateUpdate', payload: { generation: 3, isFocused: true } })
+    expect(focusInput.isWanted()).toBe(true)
+    hook.unmount()
+    expect(focusInput.isWanted()).toBe(false)
+})
+
+test.each([
+    ['the page is lost', (key: string) => editorPages.lose(key, pageOf(key).boot)],
+    ['the app goes to the background', () => tellAppState('background')],
+])('the hidden input does not wait for the next edit when %s', (_name, end) => {
+    const { hook, start, show, says, key } = mount()
+    start()
+    show()
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    hook.rerender({ generation: 2 })
+    vi.advanceTimersByTime(60_000)
+    expect(focusInput.isWanted()).toBe(true)
+    act(() => end(key))
+    expect(focusInput.isWanted()).toBe(false)
+})
+
+// The page can say that it lost the focus as soon as React moved its web view
+test('the new place of a page counts before the page says that it lost the focus', () => {
+    const { hook, start, says, key } = mount()
+    start()
+    const lost = JSON.stringify({
+        type: 'stateUpdate',
+        payload: { generation: 1, isFocused: false },
+    })
+    function Screen({ place }: { place: string }) {
+        useLayoutEffect(() => {
+            if (place === 'b') editorPages.receive(key, pageOf(key).boot, 'about:blank', lost)
+        }, [place])
+        return createElement(hook.result.current.EditorComponent, { key: place })
+    }
+    const screen = render(createElement(Screen, { place: 'a' }))
+    vi.advanceTimersByTime(1000)
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    const heard = vi.fn()
+    const stop = focusInput.subscribe(() => heard(focusInput.isWanted()))
+    screen.rerender(createElement(Screen, { place: 'b' }))
+    stop()
+    expect(heard).not.toHaveBeenCalled()
+    expect(focusInput.isWanted()).toBe(true)
 })
 
 test('the right to write goes to the page', () => {

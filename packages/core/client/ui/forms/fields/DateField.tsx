@@ -16,7 +16,7 @@ export interface DateFieldProps {
     testID?: string
     accessibilityLabel?: string
     isInvalid?: boolean
-    /** The id of the element with the error, for a screen reader. */
+    /** The ids of the error and the note that show now, for a screen reader. */
     errorId?: string
     /** Focuses the text input when it mounts, so a data-entry form can start on it. */
     autoFocus?: boolean

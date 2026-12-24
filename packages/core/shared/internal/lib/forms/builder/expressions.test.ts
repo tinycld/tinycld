@@ -32,6 +32,10 @@ describe('expressions', () => {
         expect(picksFor('text')).toEqual(['none', 'literal'])
         expect(picksFor('file')).toEqual(['none'])
     })
+    it('does not offer me to a field for several users, whose default is a list', () => {
+        expect(picksFor('user', true)).toEqual(['none'])
+        expect(picksFor('select', true)).toEqual(['none', 'literal'])
+    })
     it('coerces a literal string to the kind of its field', () => {
         expect(coerceLiteral('number', '3')).toBe(3)
         expect(coerceLiteral('number', 'abc')).toBe('abc')

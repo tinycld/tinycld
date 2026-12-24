@@ -1,10 +1,10 @@
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import type { FormPage } from '@tinycld/core/shared/lib/forms/definition'
 import { Trash2 } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import { useFingerTarget } from './use-finger-target'
 
 export interface PageHeaderProps {
     page: FormPage
