@@ -178,8 +178,52 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   and does nothing (`overlay/focus-holder.tsx`). The results on a device are in
   `docs/v1/native-trial.md`. Before API 30 there is no hidden input, because a
   `ScrollView` there would use the first press only to take the focus from it. The
-  focus does not go back to the button that opened the surface: React Native 0.88
-  can focus only a text input there.
+  hidden input is a choice: a `View` with `hasTVPreferredFocus` could hold the focus
+  too. The focus does not go back to the button that opened the surface. Known
+  limits, both accepted:
+  - While a surface is open and no field is in use, a key can open the soft keyboard
+    with no field. In `v1`, before the kit, the key went to the page below, and text
+    was saved in a hidden field.
+  - After a surface closed with a touch, a key can open the soft keyboard with no
+    field. The hidden input helps only while a surface is open, so `v1` before the
+    kit did the same.
+
+  With a USB keyboard that `uinput` simulated, only the small button of Gboard
+  showed. No real USB keyboard ran.
+- **A field that opens from a menu on Android.** A Menu and a Popover are a window
+  of their own. A field with `autoFocus` in a Dialog that opens from one asks for
+  the keyboard while that window still has the focus, and Android ignores it. So
+  the kit asks again when the window of the app has the focus
+  (`overlay/keyboard-after-window.ts`). The event of the window can come before the
+  one of the field, so the kit then waits for the next field that takes the focus.
+  A touch or a new loss of the window ends the wait. A package adds nothing for
+  this. A hidden input that opens the keyboard for another view is no field of the
+  user: its owner calls `markAsNoUserField` (`overlay/user-field.ts`). A menu takes
+  the focus from the field of the page when it opens. So a row that gives it back
+  (**Custom…** of a schedule, `TriggerCard.tsx`) opens the keyboard too. The
+  results on a device are in `docs/v1/native-trial.md`. Known limits:
+  - When the field with the focus goes away, Android can choose another field by
+    itself. The kit cannot see the difference, so that field asks too.
+  - A web editor does not ask: React Native knows only the focus of a `TextInput`.
+    Its hidden input for the keyboard does not call `markAsNoUserField` yet, so the
+    kit can take the focus from the editor when a menu closes.
+  - A touch in the moment before the event of the field comes ends the wait. The
+    keyboard then stays closed until a touch on the field.
+- **The wrong order of the focus events on Android.** When a Dialog opens, its
+  hidden input takes the focus first and its field with `autoFocus` second. In some
+  openings JavaScript gets the events of the field before the ones of the hidden
+  input. `TextInput.State` then says that no input has the focus, and the keyboard
+  does not open after a menu. The logs of a device show this. After each such
+  opening, a field of the page had the focus at the next start: probably the kit did
+  not blur the field of the Dialog when it closed. The events of a new view wait
+  until it is mounted, for each view on its own (read in the source of React Native).
+  Why the field sometimes comes first is not known. So at the blur of a hidden
+  input, the kit gives the state back to the field whose own blur did not come
+  (`overlay/keyboard-after-window.ts`). Known limits:
+  - When two fields of the user with `autoFocus` open at the same time, the state can
+    stay wrong.
+  - The kit also asks for the keyboard when it gives the state back. So a Dialog that
+    closes at once after it opens can show the keyboard for a moment.
 - **A removed layer on Android.** React Native sends a blur at the end of the JS
   task, and the removal of a view in the same task can come before it, also from a
   microtask or an effect. So the content of each layer that goes away stays until a

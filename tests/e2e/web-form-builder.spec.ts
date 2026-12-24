@@ -830,6 +830,9 @@ test('a member has no Forms item in Settings', async ({ page }) => {
     await expect(settingsLink(page, 'Forms')).toBeVisible()
     const member = await signInAsCollaborator(page)
     await openSettings(member.page)
+    // Until the role is known, the page has no Forms item for anybody
+    await expect(settingsLink(member.page, 'Labels')).toBeVisible()
+    await expect(member.page.getByTestId('settings-role-loading')).toHaveCount(0)
     await expect(settingsLink(member.page, 'Forms')).toHaveCount(0)
     await member.close()
 

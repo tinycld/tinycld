@@ -1,10 +1,12 @@
 import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
-import { choiceA11y, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import { choiceA11y, describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useId } from 'react'
 import { type Control, type FieldValues, type Path, useWatch } from 'react-hook-form'
 import { Pressable, type PressableProps, Text, View, type ViewProps } from 'react-native'
 import { FieldError } from './FieldError'
+import { LiveNoteText } from './LiveNote'
 import { useController } from './use-form'
+import { useInputNote } from './use-input-note'
 
 export type RadioOption = {
     label: string
@@ -93,6 +95,16 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
     // missing, so a field that can be cleared is read through useWatch.
     const watched = useWatch({ control, name })
     const value = clearValue === undefined ? field.value : (watched ?? clearValue)
+    const { note, noteId } = useInputNote({
+        name,
+        label,
+        control,
+        value,
+        kind: 'select',
+        options,
+        clearValue,
+        hideError,
+    })
     const ownErrorId = useId()
     const hasError = !!error
     const isSegmented = layout === 'segmented'
@@ -154,7 +166,10 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
             <View
                 accessibilityRole="radiogroup"
                 accessibilityLabel={label}
-                {...invalidA11y(hasError, hasError && !hideError ? ownErrorId : errorId)}
+                {...invalidA11y(
+                    hasError,
+                    describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
+                )}
                 className={isSegmented ? 'flex-row flex-wrap gap-1.5' : ''}
             >
                 {rows}
@@ -162,6 +177,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
+            <LiveNoteText {...note} testID={`${name}-note`} className="" />
             <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )

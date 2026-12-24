@@ -1,6 +1,7 @@
 // The one check of this app: each step runs, also after a failure, so one run shows each problem.
 //   pnpm run check [--package <name>]
 // The CI divides the steps between jobs, and gives `--ci-job <name>` for the steps of one job (scripts/check-run.mjs).
+// The job of Vitest also has `--shard <n>/<total>`.
 import './node-version.mjs'
 import { spawnSync } from 'node:child_process'
 import {
@@ -20,7 +21,14 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { buildEditorPages } from './build-editor-page.mjs'
 import { buildApp } from './build-warnings.mjs'
-import { runSteps, stepsOfJob, typesWithLinks } from './check-run.mjs'
+import {
+    runSteps,
+    shardArgs,
+    shardOutcome,
+    stepsOfJob,
+    typesWithLinks,
+    withTypes,
+} from './check-run.mjs'
 import { holdOf } from './clone-lock.mjs'
 import { copyPdfAssets } from './copy-pdf-assets.mjs'
 import { featureNames } from './core-isolation.mjs'
@@ -41,9 +49,17 @@ const UPDATE_LOCKFILE =
 
 // pnpm can hand the `--` of `pnpm run check -- --package x` to the script
 const args = process.argv.slice(2).filter(arg => arg !== '--')
-const { package: only, 'ci-job': ciJob } = parseArgs({
+const {
+    package: only,
+    'ci-job': ciJob,
+    shard,
+} = parseArgs({
     args,
-    options: { package: { type: 'string' }, 'ci-job': { type: 'string' } },
+    options: {
+        package: { type: 'string' },
+        'ci-job': { type: 'string' },
+        shard: { type: 'string' },
+    },
 }).values
 // A name with no directory would run nothing and pass
 if (only !== undefined && !existsSync(join(APP_DIR, 'packages', only, 'manifest.ts'))) {
@@ -70,7 +86,8 @@ function outcomeOf(result) {
         .join('\n')
     if (result.status !== 0) return { status: 'failed', output }
     // A warning goes to stderr, and a passing step must not hide it
-    return { status: 'ok', output: result.stderr.trim() ? output : undefined }
+    const shown = result.stderr.trim() ? output : undefined
+    return { status: 'ok', output: shown, stdout: result.stdout }
 }
 
 const skipped = reason => ({ status: 'skipped', reason })
@@ -186,12 +203,12 @@ function proveImports(mode, file) {
     return run(process.execPath, ['scripts/prove-imports.mjs', mode, file], { env })
 }
 
-// Vitest loads the source of the fixture packages here, and stops at one whose `tsconfig.json` extends a file that is not
-// there. The CI runs this step alone, in a new clone, so it writes the type files itself.
-function proveTestingImports() {
-    const written = types()
-    if (written.status === 'failed') return written
-    return proveImports('--testing', 'scripts/import-texts-testing.txt')
+const proveTestingImports = () => proveImports('--testing', 'scripts/import-texts-testing.txt')
+
+function unitTests() {
+    const vitestArgs = ['run', ...shardArgs(shard, ciJob), ...scope]
+    const outcome = bin('vitest', vitestArgs, { env: { FERROBASE_BIN: FERROBASE } })
+    return shard === undefined ? outcome : shardOutcome(outcome)
 }
 
 function isolation() {
@@ -259,14 +276,14 @@ export const steps = [
     ['tsc of the features', featureTypes],
     ['biome check', biome],
     ['node --test', () => run(process.execPath, ['--test', 'scripts/**/*.test.mjs'])],
-    ['vitest run', () => bin('vitest', ['run', ...scope], { env: { FERROBASE_BIN: FERROBASE } })],
+    ['vitest run', () => withTypes(types, unitTests)],
     ['unit tests outside the Vitest directories', strays],
     ['ferrobase build', build],
     ['guards of the package access', () => withFeatures(guards)],
     ['terms of the packages', () => withFeatures(terms)],
     ['one copy of core', () => coreOutcome(sourcesOf(resolve(APP_DIR, outDirsOf(APP_DIR).maps)))],
     ['imports of the features', () => proveImports('--web', 'packages/core/exports')],
-    ['imports of configs and specs', proveTestingImports],
+    ['imports of configs and specs', () => withTypes(types, proveTestingImports)],
     ['playwright test --list', listSpecs],
     ['layout of core', () => run(process.execPath, ['scripts/core-layout.mjs'])],
     ['core isolation', isolation],
@@ -278,6 +295,8 @@ async function main() {
     // `ferrobase types` writes the wrong files
     const problem = pinProblem(APP_DIR)
     if (problem) throw new Error(problem)
+    // Before the first step: a wrong `--shard` runs nothing
+    shardArgs(shard, ciJob)
     if (await runSteps(APP_DIR, stepsOfJob(steps, ciJob))) process.exitCode = 1
 }
 

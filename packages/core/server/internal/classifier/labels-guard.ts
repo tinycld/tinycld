@@ -1,6 +1,8 @@
 import { hooks, reject, type Tx } from 'ferrobase:server'
 import {
+    CLASSIFIER_APP_MAX,
     CLASSIFIER_ASSIGN_WHEN_MAX,
+    CLASSIFIER_LABELS_MAX,
     CLASSIFIER_NAME_MAX,
 } from '@tinycld/core/shared/internal/lib/classifier-limits'
 
@@ -14,18 +16,18 @@ interface Option {
 }
 
 // A text field of the schema has no maximum
-function refuseTooLong({ name, assign_when }: Option) {
-    if (name.length > CLASSIFIER_NAME_MAX) {
-        throw reject('name_too_long', `A name has at most ${CLASSIFIER_NAME_MAX} characters.`, {
-            field: 'name',
-        })
-    }
-    if (assign_when.length > CLASSIFIER_ASSIGN_WHEN_MAX) {
-        throw reject(
-            'assign_when_too_long',
-            `A condition has at most ${CLASSIFIER_ASSIGN_WHEN_MAX} characters.`,
-            { field: 'assign_when' }
-        )
+const TEXTS = [
+    { field: 'app', max: CLASSIFIER_APP_MAX, text: 'The name of an app' },
+    { field: 'name', max: CLASSIFIER_NAME_MAX, text: 'A name' },
+    { field: 'assign_when', max: CLASSIFIER_ASSIGN_WHEN_MAX, text: 'A condition' },
+] as const
+
+/** Refuses a text above its limit. With `old`, only a text that changed. */
+function refuseTooLong(record: Option, old?: Option) {
+    for (const { field, max, text } of TEXTS) {
+        if (record[field].length > max && record[field] !== old?.[field]) {
+            throw reject(`${field}_too_long`, `${text} has at most ${max} characters.`, { field })
+        }
     }
 }
 
@@ -53,10 +55,24 @@ async function refuseDuplicate(db: Tx, record: Option) {
     }
 }
 
+/** For a row that comes into a list. The list has its other rows, also those of the same write. */
+async function refuseTooMany(db: Tx, record: Option) {
+    const [found] = await db.aggregate('core/classifier_labels', {
+        where: { app: { _eq: record.app }, scope: { _eq: scopeOf(record) } },
+        measures: [{ fn: 'count', as: 'count' }],
+    })
+    if (Number(found?.values.count ?? 0) >= CLASSIFIER_LABELS_MAX) {
+        throw reject('too_many_labels', `Use at most ${CLASSIFIER_LABELS_MAX} labels.`, {
+            field: 'name',
+        })
+    }
+}
+
 hooks.before('core/classifier_labels', 'create', async ({ record, db }) => {
     refuseTooLong(record)
     record.scope = scopeOf(record)
     await refuseDuplicate(db, record)
+    await refuseTooMany(db, record)
 })
 
 // The rules let a manager write both kinds, and they cannot compare the old row with the new one
@@ -68,7 +84,8 @@ hooks.before('core/classifier_labels', 'update', async ({ record, old, db }) => 
             { field: 'user' }
         )
     }
-    refuseTooLong(record)
+    refuseTooLong(record, old)
     record.scope = scopeOf(record)
     await refuseDuplicate(db, record)
+    if (record.app !== old.app) await refuseTooMany(db, record)
 })

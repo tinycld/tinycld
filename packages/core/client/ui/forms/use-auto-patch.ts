@@ -47,7 +47,7 @@ function watchRecord(
         try {
             // Before `patch`: a change during it sets this again
             hasUnsent = false
-            const result = await edit.patch()
+            const result = await edit.patch('form')
             if (!result) {
                 hasUnsent = true
                 return
