@@ -1,10 +1,12 @@
 import { NavigationThemeProvider } from '@tinycld/core/client/internal/components/NavigationThemeProvider'
 import { ThemedStatusBar } from '@tinycld/core/client/internal/components/ThemedStatusBar'
+import { DEFAULT_COLOR_THEME } from '@tinycld/core/client/internal/lib/color-themes'
 import {
     EditorFocusInput,
     EditorPages,
 } from '@tinycld/core/client/internal/lib/editor/native-host/EditorPages'
 import { EditorSingletonProvider } from '@tinycld/core/client/internal/lib/editor/warm/editor-singleton'
+import { usePageThemeStore } from '@tinycld/core/client/internal/lib/stores/page-theme-store'
 import { useThemeStore } from '@tinycld/core/client/internal/lib/stores/theme-store'
 import { useResolvedTheme } from '@tinycld/core/client/internal/lib/use-theme-preference'
 import { PublicDataProvider } from '@tinycld/core/client/lib/data-context'
@@ -20,8 +22,11 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler'
  * come from `DataProvider`, below the sign-in.
  */
 export function Providers({ children }: { children: ReactNode }) {
-    const preference = useThemeStore(s => s.preference)
-    const colorTheme = useThemeStore(s => s.colorTheme)
+    const pageTheme = usePageThemeStore(s => s.theme)
+    const userTheme = useThemeStore(s => s.preference)
+    const userColors = useThemeStore(s => s.colorTheme)
+    const preference = pageTheme ?? userTheme
+    const colorTheme = pageTheme ? DEFAULT_COLOR_THEME : userColors
     const resolved = useResolvedTheme(preference)
     return (
         <GestureHandlerRootView style={styles.fill}>
