@@ -133,6 +133,9 @@ test('the search has no filter and no row of the package', async ({ page }) => {
     await field.fill('onboarding')
     await expect(searchRows(page).filter({ hasText: 'Alpha onboarding subtitle' })).toBeVisible()
     await expect(searchRows(page).filter({ hasText: 'Beta onboarding subtitle' })).toBeVisible()
+    // The count shows only when each package gave its answer
+    const palette = page.getByRole('dialog', { name: 'Search', exact: true })
+    await expect(palette.getByText('2 results', { exact: true })).toBeAttached()
     await expect(searchRows(page).filter({ hasText: 'Terms stub row' })).toHaveCount(0)
 })
 

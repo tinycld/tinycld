@@ -287,7 +287,7 @@ test('a server that a seed made has no setup, also at its address', async ({
     const server = await startSecondServer('test')
     const saves = watchSaves(page)
     await login(page, { startAt: `${server.url}/a/setup/next` })
-    for (const step of ['core.workspace', 'core.apps', 'done']) {
+    for (const step of ['core~workspace', 'core~apps', 'done']) {
         await page.goto(`${server.url}/a/setup/${step}`)
         await expect(appShell(page)).toBeVisible()
         await expect(page).not.toHaveURL(/\/setup\//)
