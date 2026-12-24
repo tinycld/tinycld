@@ -63,6 +63,26 @@ test('a page keeps its state when the window crosses a breakpoint', async ({ pag
     expect(await page.evaluate(() => window.__mounts)).toBe(0)
 })
 
+test('the rail takes the height of the window, and scrolls when the window is too low', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: PHONE.height, height: PHONE.width })
+    await login(page)
+    const userMenu = page.getByRole('button', { name: 'User menu', exact: true })
+    // 12 px below it, at the end of the window
+    await expect
+        .poll(async () => {
+            const box = await userMenu.boundingBox()
+            return box === null ? undefined : box.y + box.height
+        })
+        .toBe(PHONE.width - 12)
+
+    await page.setViewportSize({ width: PHONE.height, height: 160 })
+    await expect(userMenu).not.toBeInViewport()
+    await userMenu.scrollIntoViewIfNeeded()
+    await expect(userMenu).toBeInViewport({ ratio: 1 })
+})
+
 test('the More drawer of a phone closes with Escape and with a press beside it', async ({
     page,
 }) => {

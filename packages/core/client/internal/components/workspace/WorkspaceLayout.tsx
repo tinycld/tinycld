@@ -41,7 +41,9 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
     return (
         <View testID="app-frame" className="flex-1 bg-background" style={{ paddingTop: top }}>
             <View className={isMobile ? 'min-h-0 flex-1' : 'min-h-0 flex-1 flex-row'}>
-                <PackageRail isVisible={!isMobile} />
+                <FrameBar>
+                    <PackageRail isVisible={!isMobile} />
+                </FrameBar>
                 {/* `clip` on web: a browser scrolls a `hidden` box to show a field that takes the focus, and a sheet with
                     such a field would be at its last place before it slides in */}
                 <View
@@ -54,10 +56,31 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
                     <SheetHost isMobile={isMobile} />
                     <PhoneDrawer isVisible={isMobile} />
                 </View>
-                <MobileTabBar isVisible={isMobile} />
+                <FrameBar className="z-10">
+                    <MobileTabBar isVisible={isMobile} />
+                </FrameBar>
             </View>
             <HelpDrawer />
             <HelpSearchPalette />
+        </View>
+    )
+}
+
+interface FrameBarProps {
+    className?: string
+    children: ReactNode
+}
+
+/**
+ * The place of a bar beside the page. Each bar of the frame goes in one: it is out of reach of a screen reader while a
+ * layer is open. The place is there also while the bar is not. On web, a sheet makes what is beside it `inert` when it
+ * opens, so a bar that comes later, when the phone turns, must come into a place that is `inert` already.
+ */
+function FrameBar({ className, children }: FrameBarProps) {
+    const behindLayer = useBehindLayer()
+    return (
+        <View className={className} {...behindLayer}>
+            {children}
         </View>
     )
 }
