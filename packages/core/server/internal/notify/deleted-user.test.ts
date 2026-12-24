@@ -1,4 +1,4 @@
-import { appendFileSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -8,30 +8,19 @@ import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/i
 import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
-// `offboardNotifications` in the delete of a user. The package `widgets` calls it from its `hooks.offboard`: a package can
-// have only one, and the one of core does more than this.
+// `offboardNotifications`, which the `hooks.offboard` of core calls in the delete of a user.
 
 const SCHEMA = `
 import { collection, defineSchema, text } from '@ferrobase/client/schema'
 export default defineSchema({ notes: collection({ fields: { title: text() } }) })
 `
 
-// The build refuses an internal module of core in a feature. The packages of an app share the globals
-const PROBE = `
-import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
-
-globalThis.offboardNotifications = offboardNotifications
-`
-
 const SERVER = `
 import { hooks, reject, routes } from 'ferrobase:server'
 
-const { offboardNotifications } = globalThis
-
-hooks.offboard(async context => {
-    await offboardNotifications(context)
-    // After the call, so the refusal must take its work back
-    if (context.options.isRefused) throw reject('not_now', 'Not now.')
+// It runs after the hook of core, so the refusal must take the job back
+hooks.offboard(({ options }) => {
+    if (options.isRefused) throw reject('not_now', 'Not now.')
 })
 
 const open = { public: true }
@@ -90,22 +79,9 @@ const jobsFor = ({ id }: SignedIn) =>
             .filter(({ payload }) => String(payload).includes(id))
     )
 
-/** Without the `after` hook of core, which makes the same job: a test must fail when the function does nothing. */
-function removeAfterHook({ dir }: ScratchApp) {
-    const file = join(dir, 'packages/core/server/internal/notify/deleted-user.ts')
-    const text = readFileSync(file, 'utf8')
-    const start = text.indexOf('\nhooks.after(')
-    if (start === -1) throw new Error(`${file} has no after hook`)
-    writeFileSync(file, text.slice(0, start))
-}
-
 beforeAll(async () => {
     app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
     addPage(app)
-    removeAfterHook(app)
-    const core = join(app.dir, 'packages/core/server')
-    writeFileSync(join(core, 'internal/notify/probe.ts'), PROBE)
-    appendFileSync(join(core, 'index.ts'), "import './internal/notify/probe'\n")
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
     directory = mkdtempSync(join(tmpdir(), 'tinycld-offboard-'))
     vi.stubEnv('TMPDIR', directory)
