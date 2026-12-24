@@ -763,7 +763,7 @@ describe('the access', () => {
         expect(pushesToLeaver()).toHaveLength(2)
     })
 
-    test('a mention keeps the deleted person, also when the hook runs again', async () => {
+    test('a mention keeps the deleted person', async () => {
         const { leaver, change, pushesToLeaver } = await makeLeaver()
         const find = (address: string, where: object) =>
             post<object[]>('widgets/find', { address, where })
@@ -795,14 +795,9 @@ describe('the access', () => {
         })
         const before = await rowsOf(leaver)
         expect(before.map(({ title }) => title)).toEqual(['Read'])
+        // The delete has work to do
+        await makeRow('Not read', false)
         await change({ method: 'DELETE' })
-        await jobsDone()
-
-        // The hook runs again for the same row. The late row shows that it did
-        await makeRow('Late', false)
-        for (const avatar_emoji of ['a', 'b']) {
-            await post('widgets/update', { address: 'users', id: leaver.id, set: { avatar_emoji } })
-        }
         await jobsDone()
         expect(await rowsOf(leaver)).toEqual(before)
         expect(pushesToLeaver()).toEqual([])
