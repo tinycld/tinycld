@@ -1153,7 +1153,7 @@ The phone upright, the same device and bundle. A second client had a session of 
 | After that | the session on the second client ended, and the user cannot sign in |
 | The files of the app | the file of the drafts is gone, also with a text that was not saved. No file has the name or the email. The server stays in the list of servers. The keychain was not read: after a new start, the app is signed out |
 
-One thing stayed on the device in this run: `tinycld_theme.owner` and `tinycld_workspace.owner` kept the address of the server and the id of the deleted user, until the next user signed in. An ordinary sign-out also kept them. `lib/store-reset.ts` now removes them at a sign-out. No device ran this yet: delete an account, and look for its id in the files of the app.
+One thing stayed on the device in this run: `tinycld_theme.owner` and `tinycld_workspace.owner` kept the address of the server and the id of the deleted user, until the next user signed in. An ordinary sign-out also kept them. `lib/store-reset.ts` now removes them at a sign-out, and at the next start when the server ended the session while the app was closed. No device ran this yet: delete an account, and look for its id in these files. The id can stay in `ferrobase.user.<hash>`: Ferrobase keeps it after a session that the server ended.
 
 ## Gestures
 
