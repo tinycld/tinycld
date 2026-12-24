@@ -3,6 +3,7 @@
 
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
+import { MAX_STEP_TEXT } from '@tinycld/core/server/internal/automation/field-values'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
 import {
     insert,
@@ -16,7 +17,7 @@ import {
     startWithJobs,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 const SCHEMA = `
 import { and, bool, collection, defineSchema, eq, relation, text, user } from '@ferrobase/client/schema'
@@ -26,6 +27,7 @@ export default defineSchema({
         rules: { read: row => eq(row.owner, user.id) },
         fieldRules: { secret: { read: row => eq(row.is_open, true) } },
     }),
+    entries: collection({ fields: { title: text(), answer: text() } }),
 })
 `
 
@@ -51,7 +53,11 @@ const changes = {
 provideAutomation(
     'widgets',
     {
-        triggers: [{ id: 'note-added', label: 'Added', collection: 'widgets/notes', on: 'create', fields: ['title', 'body', 'secret'] }],
+        triggers: [
+            { id: 'note-added', label: 'Added', collection: 'widgets/notes', on: 'create', fields: ['title', 'body', 'secret'] },
+            // As a form: the answers are no fields of the row, and the function of the trigger gives them
+            { id: 'entry-sent', label: 'Sent', collection: 'widgets/entries', on: 'create', fields: ['title'] },
+        ],
         actions: [
             { id: 'change', label: 'Change', kind: 'native', params: [{ key: 'how', type: 'text' }] },
             { id: 'keep', label: 'Keep', kind: 'native', params: [{ key: 'text', type: 'text' }] },
@@ -69,8 +75,12 @@ provideAutomation(
                     is_open: { type: 'boolean' },
                 },
             },
+            'widgets/entries': { fields: { title: { type: 'text' }, answer: { type: 'text' } } },
         },
         triggers: {
+            'entry-sent': {
+                fields: ({ record }) => [{ key: 'answer', label: 'Answer', type: 'text', value: record.answer }],
+            },
             'note-added': {
                 onRun: ({ rule, record, cutFields }) =>
                     kv.set('ended:' + rule.id, { cutFields, body: shapeOf(record?.body) }),
@@ -89,9 +99,10 @@ provideAutomation(
     }
 )
 
-rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field }, ctx) => {
+rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tail = '' }, ctx) => {
     if (op === 'get') return kv.get(key)
-    await ctx.admin.db.create('widgets/notes', { id, owner, title: 'a note', is_open: true, [field]: char.repeat(count) + ' the end.' })
+    if (op === 'send') return void (await ctx.admin.db.create('widgets/entries', { answer: char.repeat(count) }))
+    await ctx.admin.db.create('widgets/notes', { id, owner, title: 'a note', is_open: true, [field]: char.repeat(count) + tail + ' the end.' })
 })
 `
 
@@ -147,7 +158,7 @@ async function addRule(client: SignedInClient, values: Row) {
 
 async function addNote(
     client: SignedInClient,
-    text: { char: string; count: number },
+    text: { char: string; count: number; tail?: string },
     field = 'body'
 ) {
     await probe(client, { op: 'add', id: newId(), owner: client.id, field, ...text })
@@ -170,15 +181,15 @@ const MIB = 1024 * 1024
 const KEPT_BYTES = 64 * 1024
 
 test.each([
-    { what: 'Latin', char: 'x', bytes: 1 },
-    { what: 'not Latin', char: '漢', bytes: 3 },
-])('a text of 2 MiB, $what, starts its rule, and the action gets all of it', async given => {
-    const { char, bytes } = given
+    { what: 'Latin', char: 'x', bytes: 1, most: MAX_STEP_TEXT },
+    { what: 'not Latin', char: '漢', bytes: 3, most: MAX_STEP_TEXT / 2 },
+])('the largest text for an action, $what, starts its rule, and the action gets all of it', async given => {
+    const { char, bytes, most } = given
     const member = await clients.signIn('member')
     const actions = [change('nothing'), keep('body')]
     const rule = await addRule(member, { conditions: endsWith('body', 'the end'), actions })
     const other = await addRule(member, { conditions: endsWith('body', 'not there'), actions })
-    const count = Math.floor((2 * MIB) / bytes)
+    const count = most - ' the end.'.length
     await addNote(member, { char, count })
 
     expect(await runOf(member, rule)).toMatchObject({
@@ -202,6 +213,70 @@ test.each([
     expect(await probe(member, { op: 'get', key: `ended:${rule}` })).toEqual({
         cutFields: [],
         body: full,
+    })
+})
+
+// The conditions still see the end of the text. Before the bound, the memory of a job was too small for the last one.
+test.each([
+    { what: 'Latin', char: 'x', count: 2 * MIB },
+    { what: 'mixed', char: 'x', count: MAX_STEP_TEXT / 2, tail: '漢' },
+    { what: 'not Latin', char: '漢', count: 1_000_000 },
+])('a text over the bound, $what, starts its rule, and each action gets the start', async given => {
+    const { char, count, tail = '' } = given
+    const member = await clients.signIn('member')
+    const message = { title: 'Long', body: '{{body}}' }
+    const rule = await addRule(member, {
+        conditions: endsWith('body', 'the end'),
+        actions: [keep('body'), { uid: 'c', ref: 'core:notify', params: message }],
+    })
+    await addNote(member, { char, count, tail })
+    expect(await runOf(member, rule)).toMatchObject({
+        matched: true,
+        error: null,
+        results: [{ status: 'ok' }, { status: 'ok' }],
+    })
+    const kept = Math.floor(KEPT_BYTES / (char === 'x' ? 1 : 3))
+    const start = { length: kept + 1, start: char.repeat(3), end: `${char.repeat(8)}…` }
+    expect(await keptOf(member, rule)).toMatchObject({
+        text: start,
+        cutFields: ['body'],
+        record: { body: start },
+        row: { Body: start },
+    })
+})
+
+describe('a rule of another person', () => {
+    // More than the 327,000 characters of a plan
+    const LARGE = 330_000
+    const TOO_LARGE =
+        'The values of this record and the actions of this rule are too large together. No action was done.'
+
+    async function sendTwenty(actions: Row[], count: number) {
+        const [boss, member] = [await clients.signIn('owner'), await clients.signIn('member')]
+        const values = { scope: 'org', trigger_ref: 'widgets:entry-sent', actions }
+        const rule = await addRule(boss, values)
+        for (let event = 0; event < 20; event += 1) {
+            await probe(member, { op: 'send', char: 'x', count })
+        }
+        await settleJobs(server)
+        const runs = ((await rows(boss, 'core/rule_runs')) as Run[]).filter(
+            run => run.rule === rule
+        )
+        expect(runs.map(({ error }) => error)).toEqual(Array(20).fill(TOO_LARGE))
+        const stored = (await rows(boss, 'core/rules')).find(({ id }) => id === rule)
+        await boss.connection.write([{ op: 'delete', collection: 'core/rules', id: rule }])
+        return stored
+    }
+
+    test('stays on after 20 events with answers that are too large', async () => {
+        const stored = await sendTwenty([keep('fields.answer')], LARGE)
+        expect(stored).toMatchObject({ enabled: true, failed_runs: 0 })
+    })
+
+    test('goes off after 20 events when its own actions are too large', async () => {
+        const text = 'x'.repeat(LARGE)
+        const stored = await sendTwenty([{ ...keep('body'), params: { text } }], 10)
+        expect(stored).toMatchObject({ enabled: false, failed_runs: 20 })
     })
 })
 

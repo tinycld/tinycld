@@ -6,6 +6,7 @@
 import type { Db } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
+import { NO_END_TYPE } from '@tinycld/core/server/internal/notify/kinds'
 
 /** One bad day is no reason for a notice: the next day does the work. */
 const MOST_DAYS = 3
@@ -49,7 +50,7 @@ export async function noteStart(
             async () => {
                 await kv.set(key, { starts: starts + 1, isTold: true }, options)
                 await notify.notifyAdministrators({
-                    type: 'automation_disabled',
+                    type: NO_END_TYPE,
                     title: work.title,
                     body: work.body,
                 })

@@ -241,11 +241,14 @@ describe('a run that no attempt can go on with', () => {
         expect(rows('core/rules')[0]?.failed_runs).toBeUndefined()
     })
 
-    // The attempts before it had no memory, which leaves nothing
-    test('counts as a failure of the rule when no attempt gave an error', async () => {
+    // The end of a job with no memory runs no code, so only this stays of attempt 5
+    const STARTED = 'step-started:run:0'
+
+    test('counts as a failure of the rule when attempt 5 started and gave no error', async () => {
         const { step, attempts, put, rows, server } = await prepareRun([NOTIFY])
         const [rule] = rows('core/rules')
         put('core/rules', { ...rule, id: 'rule', failed_runs: 19 })
+        await server.kv.set(STARTED, true)
         await step(attempts)
         await step(attempts)
         expect(rows('core/rules')).toMatchObject([{ enabled: false, failed_runs: 20 }])
@@ -253,8 +256,35 @@ describe('a run that no attempt can go on with', () => {
         expect(server.log.error).toHaveBeenCalledTimes(1)
     })
 
+    test('does not count when a full disk refused each write of attempt 5', async () => {
+        const { step, attempts, rows, server, refuseUpdates } = await prepareRun([NOTIFY])
+        const isFull = vi.spyOn(server.kv, 'set').mockRejectedValue(new Error('the disk is full'))
+        refuseUpdates(() => true)
+        // The error of the job is the first one, and not the one of a mark
+        await expect(step(attempts - 1)).rejects.toThrow('out of memory')
+        isFull.mockRestore()
+        refuseUpdates(() => false)
+        await step(attempts)
+        expect(rows('core/rule_runs')).toMatchObject([{ error: NOT_FINISHED, run_plan: null }])
+        expect(rows('core/rules')[0]?.failed_runs).toBeUndefined()
+    })
+
+    test('attempt 5 says that it started before it reads the run', async () => {
+        const { step, attempts, server, db, lives } = await prepareRun([NOTIFY])
+        const seen: unknown[] = []
+        vi.spyOn(db, 'get').mockImplementation(async () => {
+            seen.push(await server.kv.get(STARTED))
+            return null as never
+        })
+        await step(attempts - 2)
+        await step(attempts - 1)
+        expect(seen).toEqual([null, true])
+        expect(lives.get(STARTED)).toBe(30 * 24 * 60 * 60 * 1000)
+    })
+
     test('ends also when its rule cannot be counted', async () => {
-        const { step, attempts, rows, refuseUpdates, enqueue } = await prepareRun([NOTIFY])
+        const { step, attempts, rows, refuseUpdates, enqueue, server } = await prepareRun([NOTIFY])
+        await server.kv.set(STARTED, true)
         refuseUpdates(name => name === 'core/rules')
         await expect(step(attempts, ['run', 'next'])).rejects.toThrow('out of memory')
         expect(rows('core/rule_runs')).toMatchObject([{ error: NOT_FINISHED, run_plan: null }])

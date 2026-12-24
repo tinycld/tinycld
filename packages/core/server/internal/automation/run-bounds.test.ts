@@ -209,16 +209,22 @@ describe('the plan of a run', () => {
 
     const text = 'x'.repeat(MAX_PLAN_COST)
 
-    test.each<[string, Given]>([
-        ['its actions', { actions: [{ ...HELLO, params: { title: text } }] }],
-        // No row has it, so an action could not get the rest
-        ['a value of the package', { answer: text }],
-    ])('ends the run with an error that says why when %s are too large', async (_what, given) => {
+    const actionsWith = (title: string) => [{ ...HELLO, params: { title } }]
+    /** They fit alone, and not with the other values of a plan. */
+    const ofPlanCost = 'x'.repeat((MAX_PLAN_COST - memoryCost(actionsWith(''))) / 2)
+
+    test.each<[string, true | undefined, Given]>([
+        ['its actions', true, { actions: actionsWith(text) }],
+        ['its actions in a plan', true, { actions: actionsWith(ofPlanCost) }],
+        // No row has it, so an action could not get the rest. The person who fills in a form chooses its size, and must
+        // not turn off the rule of another person.
+        ['the values of the package', undefined, { answer: text }],
+    ])('ends the run with an error that says why when %s are too large', async (_what, isFailure, given) => {
         const run = await evaluated({ body: text }, given)
+        expect(run?.isFailure).toBe(isFailure)
         expect(run).toMatchObject({
             matched: true,
             plan: null,
-            isFailure: true,
             error: 'The values of this record and the actions of this rule are too large together. No action was done.',
             summary: { body: `${'x'.repeat(499)}…` },
         })

@@ -79,11 +79,13 @@ Only an owner or an admin sees the runs of a rule of the organization.
 
 Below each run you see its actions. **Skipped** means that an action did not run, with the reason. **Run again** does the same run for the same item, with the rule as it is now.
 
-The history keeps the last 200 runs of a rule. It shows only the start of a long text, with **…** at the end. The actions use the full text.
+The history keeps the last 200 runs of a rule. It shows only the start of a long text, with **…** at the end. The actions use more than the history shows.
 
 When a text of an item is very long, an action reads it from the item when it runs. If the item was changed or deleted before that, or you may not see it now, the action uses only the start of the text, with **…** at the end.
 
-When the actions of a rule or the answers of a form are very large, about 300,000 characters together, the rule cannot run. The run history then says that the values are too large, and no action was done. This counts as a failure of the rule.
+One action can use about 1,250,000 characters of long texts together. For a text with letters that are not Latin, such as Greek or Chinese, or with emoji, it is about 625,000. The action uses only the start of a longer text, and a web address has only the start of each long text. The conditions always use the full text.
+
+When the actions of a rule and the answers of a form are very large, about 300,000 characters together, the rule cannot run. The run history then says that the values are too large, and no action was done. This counts as a failure only when the actions of the rule are too large without the answers.
 
 ## A rule that goes off by itself
 

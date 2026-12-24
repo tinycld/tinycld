@@ -38,8 +38,12 @@ export const SHARED_TYPE = 'comment_mention'
 /** Tells the administrators that users did not get a notification. */
 export const LOST_TYPE = 'core.notification.delivery_failed'
 
+/** Tells the administrators that a job of each day does not come to its end. */
+export const NO_END_TYPE = 'core.daily_work.no_end'
+
 export const CORE_KINDS: readonly NotificationKind[] = [
     { type: LOST_TYPE, package: 'core', access: 'administrators', isMutable: false },
+    { type: NO_END_TYPE, package: 'core', access: 'administrators', isMutable: false },
     { type: 'automation', package: 'core', access: 'self', isMutable: true },
     { type: 'automation_disabled', package: 'core', access: 'self', isMutable: true },
     {

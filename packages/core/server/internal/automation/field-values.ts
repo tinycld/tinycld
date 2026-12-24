@@ -13,6 +13,31 @@ import type { Actor } from '@tinycld/core/server/internal/automation/owner'
 import type { ActionContext, Row } from '@tinycld/core/server/internal/automation/parts'
 import { type PlannedField, startOf } from '@tinycld/core/server/internal/automation/runs'
 
+/**
+ * The bytes in memory of all the long texts that one step gets in full, as JSON. An action makes copies of them, such as
+ * the body of a webhook, and a job has 16 MiB. The step ended with `out_of_memory` with these texts, at `6fcd7676`:
+ * - Latin: 3.4 million characters in a webhook, and 2.6 million in a notification;
+ * - not Latin, or Latin with one other character: 1 million, and 840,000 to 890,000;
+ * - Latin, when another field of the webhook is not Latin: 1.5 million. This is the smallest distance from the bound.
+ *
+ * It can rise when Ferrobase has G118 and G123.
+ */
+export const MAX_STEP_TEXT = 1_250_000
+
+const SLICE = 64 * 1024
+
+/**
+ * The engine keeps a text with one byte for each character only while all of them are Latin-1. A control character has six
+ * characters in JSON. It counts in slices, because the JSON of the full text could fill the memory.
+ */
+function bytesAsJson(text: string) {
+    let characters = 0
+    for (let from = 0; from < text.length; from += SLICE) {
+        characters += JSON.stringify(text.slice(from, from + SLICE)).length - 2
+    }
+    return (/[\u0100-\uffff]/.test(text) ? 2 : 1) * characters
+}
+
 type Cell = Awaited<ReturnType<ActionContext['row']>>[number]['value']
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
@@ -44,14 +69,30 @@ export function fieldValues(
     const names = new Map<string, Promise<string | null>>()
     let current: Promise<Row | null> | undefined
 
-    /** For a cut text, all of it when the row still has the text of the event, and else its start. */
-    async function fullValue(field: PlannedField): Promise<unknown> {
+    let room = MAX_STEP_TEXT
+    const given = new Set<string>()
+    /** Each placeholder makes a copy. The row and the body of a webhook share the text that the step has already. */
+    const usesOf = (key: string, copies: number) => copies || (given.has(key) ? 0 : 1)
+
+    /**
+     * For a cut text, all of it when the row still has the text of the event and the step has room for it, and else its
+     * start.
+     */
+    async function fullValue(field: PlannedField, copies = 0): Promise<unknown> {
         if (!field.cut) return field.value
+        const { key, length } = field
+        // Before the read: a text that is too large in any case needs no memory
+        if (usesOf(key, copies) * length > room) return startOf(field)
         current ??= readRecord()
-        const now = (await current)?.[field.key]
+        const now = (await current)?.[key]
         const isOfEvent =
-            typeof now === 'string' && now.length === field.length && now.startsWith(field.value)
-        return isOfEvent ? now : startOf(field)
+            typeof now === 'string' && now.length === length && now.startsWith(field.value)
+        if (!isOfEvent) return startOf(field)
+        const cost = usesOf(key, copies) * bytesAsJson(now)
+        if (cost > room) return startOf(field)
+        room -= cost
+        given.add(key)
+        return now
     }
 
     /** Null for a record that is gone, or that the owner of the rule may not see. */
@@ -73,9 +114,9 @@ export function fieldValues(
         return record && (await nameOf(shape.target, record, owner))
     }
 
-    async function cellOf(field: PlannedField): Promise<Cell> {
+    async function cellOf(field: PlannedField, copies?: number): Promise<Cell> {
         const { key, type } = field
-        const value = await fullValue(field)
+        const value = await fullValue(field, copies)
         if (value === null || value === undefined || value === '') return null
         if (type === 'relation') return (await relatedName(key, String(value))) || null
         if (typeof value === 'number' || typeof value === 'boolean') return value
@@ -96,10 +137,13 @@ export function fieldValues(
             }
             return cells
         },
-        /** The text for a placeholder. It is empty for a field that the rule does not see. */
-        async text(key: string): Promise<string> {
+        /**
+         * The text for `copies` placeholders. It is empty for a field that the rule does not see. `Infinity` gives only
+         * the start of a long text.
+         */
+        async text(key: string, copies = 1): Promise<string> {
             const field = fields?.find(candidate => candidate.key === key)
-            const value = field === undefined ? null : await cellOf(field)
+            const value = field === undefined ? null : await cellOf(field, copies)
             if (field?.type === 'date' && typeof value === 'number') return dateText(value)
             return value === null ? '' : String(value)
         },

@@ -28,6 +28,7 @@ import {
     type CutTexts,
     fittedPlan,
     hasTooLargeActions,
+    isTooLarge,
     shortSummary,
 } from '@tinycld/core/server/internal/automation/run-bounds'
 import {
@@ -74,7 +75,7 @@ export interface Evaluated {
     summary: Record<string, unknown>
     /** Null for a run that ends here. */
     plan: RunPlan | null
-    /** The rule took too long or is too large. It is a failure of the rule: `countFailedEvaluation`. */
+    /** The conditions took too long, or the actions are too large. A failure of the rule: `countFailedEvaluation`. */
     isFailure?: true
 }
 
@@ -260,9 +261,9 @@ export async function evaluate(
         return ended({ error: TOO_LONG, summary, isFailure: true })
     }
 
+    const tooLarge = { matched: true, error: TOO_LARGE, summary }
     // It counts: else a rule that never runs stays on, and tells its owner nothing
-    const tooLarge = () => ended({ matched: true, error: TOO_LARGE, summary, isFailure: true })
-    if (hasTooLargeActions(rule)) return tooLarge()
+    if (hasTooLargeActions(rule)) return ended({ ...tooLarge, isFailure: true })
     const actions = ruleActionsSchema.safeParse(rule.actions)
     if (!actions.success) return ended({ matched: true, error: BAD_ACTIONS, summary })
     const plan: RunPlan = {
@@ -274,7 +275,11 @@ export async function evaluate(
         fields: record && fields,
     }
     const fitted = fittedPlan(plan, subject.cuts ?? new Map())
-    if (fitted === null) return tooLarge()
+    if (fitted === null) {
+        // Another person chooses the size of the values, such as the answers of a form, and must not turn off the rule
+        const isOfRule = isTooLarge({ ...plan, fields: null })
+        return ended(isOfRule ? { ...tooLarge, isFailure: true } : tooLarge)
+    }
     return ended({ matched: true, summary, plan: fitted })
 }
 

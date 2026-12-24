@@ -26,16 +26,20 @@ async function rendered(
     param: ParamDef,
     values: FieldValues,
     isMarkdownField: (key: string) => boolean,
-    escapeValue: (value: string) => string = value => value
+    escapeValue?: (value: string) => string
 ) {
     // A name is a read of the database, and `renderTemplate` cannot wait
-    const keys = new Set<string>()
+    const uses = new Map<string, number>()
     renderTemplate(text, key => {
-        keys.add(key)
+        uses.set(key, (uses.get(key) ?? 0) + 1)
         return ''
     })
     const texts = new Map<string, string>()
-    for (const key of keys) texts.set(key, escapeValue(await values.text(key)))
+    for (const [key, copies] of uses) {
+        // No server takes an address with a long text, and an escaped text can be nine times as long
+        const text = await values.text(key, escapeValue ? Number.POSITIVE_INFINITY : copies)
+        texts.set(key, escapeValue ? escapeValue(text) : text)
+    }
     const markdown = 'markdown' in param && param.markdown === true
     return renderTemplate(text, key => texts.get(key) ?? '', { markdown, isMarkdownField })
 }

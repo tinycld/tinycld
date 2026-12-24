@@ -58,7 +58,10 @@ async function startNextRun([runId, ...runIds]: readonly string[], { jobs, kv }:
 /** Says that a step has its result, for `endUnread`: the results themselves can be too large to read. */
 const doneKey = (runId: string, action: number) => `step-done:${runId}:${action}`
 
-/** Says that attempt 5 ended with an error. One that has not enough memory leaves nothing. */
+/** Says that attempt 5 started. A server that cannot write, as with a full disk, leaves no mark. */
+const startedKey = (runId: string, action: number) => `step-started:${runId}:${action}`
+
+/** Says that attempt 5 ended with an error. One that has not enough memory has only the mark of its start. */
 const errorKey = (runId: string, action: number) => `step-error:${runId}:${action}`
 
 interface End {
@@ -148,8 +151,9 @@ async function refuseStep(
  * no error that code can catch, and a large run or rule gives each attempt this end. So it reads neither of them before
  * the run has its end.
  *
- * Without an error of attempt 5, the end counts as a failure of the rule: else a rule that is too large would take all
- * the attempts at each event, for ever. A stop of the server in attempt 5 looks the same, and counts one time.
+ * When attempt 5 started and left no error, the end counts as a failure of the rule: else a rule that is too large would
+ * take all the attempts at each event, for ever. A server that stops in attempt 5, or whose disk gets full in it, looks
+ * the same, and counts one time. A disk that was full before it leaves no mark of the start, and does not count.
  */
 async function endUnread(
     { runIds, action }: StepPayload,
@@ -187,8 +191,9 @@ async function endUnread(
         })
         await dropClaim(server.kv, { runId, index: action })
         await startNextRun(runIds, server)
+        const isStarted = (await server.kv.get(startedKey(runId, action))) !== null
         const hasError = (await server.kv.get(errorKey(runId, action))) !== null
-        return { failedRule: hasError ? null : String(rule) }
+        return { failedRule: isStarted && !hasError ? String(rule) : null }
     }
     try {
         const { failedRule } = await db.transaction(end, { key: `step-end-${runId}-${action}` })
@@ -265,14 +270,15 @@ export async function runStep(
     const [runId] = payload.runIds
     if (runId === undefined) return
     if (attempt >= STEP_ATTEMPTS) return endUnread(payload, runId, db, server)
+    if (attempt < LAST_OF_ACTION) return tryStep(payload, runId, attempt, db, server)
+    // A server that cannot write a mark still does the attempt, and still gives the job the error of the attempt
+    const mark = (key: string) =>
+        server.kv.set(key, true, { ttl: CLAIM_TTL_MS }).catch(() => undefined)
+    await mark(startedKey(runId, payload.action))
     try {
         await tryStep(payload, runId, attempt, db, server)
     } catch (error) {
-        if (attempt === LAST_OF_ACTION) {
-            const key = errorKey(runId, payload.action)
-            // A server that cannot write this either still gives the job the first error
-            await server.kv.set(key, true, { ttl: CLAIM_TTL_MS }).catch(() => {})
-        }
+        await mark(errorKey(runId, payload.action))
         throw error
     }
 }

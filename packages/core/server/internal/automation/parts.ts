@@ -82,7 +82,8 @@ export interface ActionContext {
     readonly record: Row | null
     /**
      * The fields of `record` that have only the start of a long text, with `…` at the end. `row` and the params have the
-     * full text, as long as the row still has it and the rule may see it.
+     * full text, as long as the row still has it, the rule may see it, and the texts of the step are not larger than
+     * `MAX_STEP_TEXT` together.
      */
     readonly cutFields: readonly string[]
     /** It has the rules of the owner. It only reads: `write` gives the one that writes. */
@@ -113,7 +114,7 @@ export interface ActionContext {
      * its record, when the owner of the rule may see it.
      *
      * The values are of the event. For a field of `cutFields`, this reads the row as it is now: when its text changed, is
-     * gone or is hidden from the owner of a personal rule, the value is the start with `…`.
+     * gone, is hidden from the owner of a personal rule or is too large, the value is the start with `…`.
      */
     row(): Promise<{ label: string; type: FieldType; value: string | number | boolean | null }[]>
     /** Ends the action. The run shows the reason, and it is no failure. */
