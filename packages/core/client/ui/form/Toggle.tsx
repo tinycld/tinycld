@@ -1,4 +1,4 @@
-import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { Switch } from '@tinycld/core/client/ui/switch'
 import { useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
@@ -17,6 +17,8 @@ export type ToggleProps<T extends FieldValues = Record<string, unknown>> = {
     hideError?: boolean
     /** With `hideError`: the id of the element with the error, for a screen reader. */
     errorId?: string
+    /** The id of a note that the caller shows beside the error, for a screen reader. */
+    noteId?: string
     disabled?: boolean
     /** Called after the form value changes, so a caller can clear dependent fields in the change event itself. */
     onValueChange?: (value: boolean) => void
@@ -37,6 +39,7 @@ export function Toggle<T extends FieldValues = Record<string, unknown>>({
     hint,
     hideError = false,
     errorId,
+    noteId,
     disabled = false,
     onValueChange,
     testID,
@@ -71,7 +74,10 @@ export function Toggle<T extends FieldValues = Record<string, unknown>>({
                     onBlur={onBlur}
                     accessibilityLabel={label}
                     isInvalid={hasError}
-                    {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
+                    {...invalidA11y(
+                        hasError,
+                        describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
+                    )}
                     testID={testID ?? name}
                 />
             </View>

@@ -34,6 +34,7 @@ interface TokenRendererOptions {
     translatesKeys: boolean
     findsShortcutTables: boolean
     onLinkPress?: LinkPressHandler
+    followsLink?: (href: string) => boolean
     transformImageUri?: ImageUriTransform
     imageMaxHeight?: number
     /** For the words in the place of a picture that does not load. The library gives no style with a picture. */
@@ -106,6 +107,10 @@ export class TokenRenderer extends Renderer {
     override link(text: Content, href: string, styles?: TextStyle, title?: string): ReactNode {
         // Its one part was a picture that shows nothing
         if (text.length === 0) return null
+        if (!this.isLink(href)) {
+            const words = withWordsIn(this.prose(text), this.options.textStyle)
+            return <Text key={this.getKey()}>{words}</Text>
+        }
         return (
             <MarkdownLink
                 key={this.getKey()}
@@ -116,6 +121,10 @@ export class TokenRenderer extends Renderer {
                 {withWordsIn(this.prose(text), styles)}
             </MarkdownLink>
         )
+    }
+
+    private isLink(href: string): boolean {
+        return this.options.followsLink?.(href) ?? true
     }
 
     private addressOf(uri: string): string | null {
@@ -130,6 +139,7 @@ export class TokenRenderer extends Renderer {
         style?: ImageStyle,
         title?: string
     ): ReactNode {
+        if (!this.isLink(href)) return this.image(uri, alt, style, title)
         if (this.addressOf(uri) === null) {
             const words = alt || title
             if (!words) return null

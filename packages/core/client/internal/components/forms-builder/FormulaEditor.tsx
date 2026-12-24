@@ -1,3 +1,4 @@
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import {
     addOperand,
@@ -28,7 +29,7 @@ import {
 import type { ComputeExpr } from '@tinycld/core/shared/internal/lib/forms/expression'
 import { Fragment, type ReactNode } from 'react'
 import { Text, View } from 'react-native'
-import { NumberText, type PickItem, PickMenu, RemoveButton } from './rule-parts'
+import { type PickItem, PickMenu, PlainNumberText, RemoveButton } from './rule-parts'
 
 const PLACES = [0, 1, 2, 3, 4, 5, 6]
 
@@ -100,7 +101,10 @@ export type FormulaEditorProps<E = ComputeExpr> =
 // The leaf views both operator sets draw (F15): a typed number, a value
 // picked from a list, and decimal places.
 
-/** A number typed into a formula part. A cleared number is 0, the value the engines read for nothing. */
+/**
+ * A number typed into a formula part. A cleared number is 0, the value the engines read for nothing. A text that is no
+ * number is NaN: the operator set must keep it in `parse`, and the schema must refuse it.
+ */
 export function FormulaNumberInput({
     value,
     onChange,
@@ -113,12 +117,11 @@ export function FormulaNumberInput({
     testID: string
 }) {
     return (
-        <NumberText
+        <PlainNumberText
             value={value}
-            onChange={n => onChange(n ?? 0)}
+            onChange={onChange}
             label={label}
             placeholder="0"
-            emptyAs={0}
             testID={testID}
         />
     )
@@ -354,13 +357,14 @@ function AddPart({
     label: string
     testID: string
 }) {
+    const finger = useFingerTarget()
     if (!isVisible) return null
     return (
         <Button
             variant="outline"
             size="sm"
             onPress={onPress}
-            className="self-start"
+            className={`self-start ${finger}`}
             accessibilityLabel={label}
             testID={testID}
         >

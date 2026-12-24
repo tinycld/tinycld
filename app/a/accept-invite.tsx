@@ -12,6 +12,7 @@ import {
     TokenLinkPage,
     type TokenLinkProps,
 } from '@tinycld/core/client/internal/components/connect/TokenLinkPage'
+import { WithSession } from '@tinycld/core/client/internal/components/WithSession'
 import { StartingScreen } from '@tinycld/core/client/internal/components/workspace/sign-in/StartScreens'
 import { finishLink } from '@tinycld/core/client/internal/lib/link-token'
 import { singleLine } from '@tinycld/core/client/internal/lib/server-text'
@@ -47,10 +48,10 @@ function useInvite({ token, linkNumber }: TokenLinkProps) {
 
 export default function AcceptInvite() {
     return (
-        <>
+        <WithSession>
             <DocumentTitle title="Accept invite" includeOrg={false} />
             <TokenLinkPage page="/a/accept-invite" Content={AcceptInviteBody} />
-        </>
+        </WithSession>
     )
 }
 

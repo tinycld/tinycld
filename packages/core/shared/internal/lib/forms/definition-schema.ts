@@ -2,11 +2,17 @@ import {
     type ComputeField,
     computedIssues,
 } from '@tinycld/core/shared/internal/lib/forms/computed-validation'
+import { DATE_RE } from '@tinycld/core/shared/internal/lib/forms/date-value'
 import { computeExprSchema } from '@tinycld/core/shared/internal/lib/forms/expression'
 import { keySchema } from '@tinycld/core/shared/internal/lib/forms/key'
 import { listNames } from '@tinycld/core/shared/internal/lib/forms/messages'
+import {
+    PROBLEM_BY_KIND,
+    type ValueSpec,
+} from '@tinycld/core/shared/internal/lib/forms/value-problem'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import type { FormHostBuiltin, FormHostDef } from '@tinycld/core/shared/lib/forms/host'
+import { evaluateExpression } from '@tinycld/core/shared/lib/forms/logic'
 
 /** `auto` sizes a field by its content (never wider than the row). */
 export const FIELD_WIDTHS = ['full', 'half', 'third', 'quarter', 'auto'] as const
@@ -255,8 +261,7 @@ export const pageSchema = z.object({
 })
 export type FormPage = z.infer<typeof pageSchema>
 
-/** The stored shape of a date value: a day, or a day and a time of day. */
-export const DATE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/
+export { DATE_RE }
 export const dateValueSchema = z.string().regex(DATE_RE, 'Use YYYY-MM-DD')
 
 const todaySchema = z.strictObject({ today: z.tuple([]) })
@@ -564,6 +569,66 @@ export function validateDefinitionForHost(
     })
     const computeFields = def.fields.map(f => computeFieldOf(f, builtins))
     for (const issue of computedIssues(computeFields, ['fields'])) issues.push(issue)
+    for (const issue of ownerValueIssues(def, builtins)) issues.push(issue)
+    return issues
+}
+
+/** Any day and any user: a check reads only the shape and the length of the value. */
+const SAMPLE_CONTEXT = { today: '2000-01-01', userId: 'user' }
+
+/** What a value of the field must be. Of the built-ins, a record checks only a text and a number. */
+function specOf(
+    f: FormField | UnreadField,
+    def: CheckedDefinition,
+    builtins: Map<string, FormHostBuiltin>
+): ValueSpec | null {
+    if (f.kind === 'unread') return null
+    if (f.kind === 'builtin') {
+        const b = builtins.get(f.key)
+        if (b?.kind !== 'text' && b?.kind !== 'number') return null
+        return { kind: b.kind, label: f.label, maxLength: b.maxLength }
+    }
+    if (f.kind !== 'select') return f
+    // A rule can give the field other options at the time that the value is in it
+    const given = def.rules.flatMap(r =>
+        r.actions.flatMap(a => (a?.action === 'set_options' && a.field === f.key ? a.options : []))
+    )
+    return { ...f, options: [...f.options, ...given] }
+}
+
+/**
+ * The defaults and the `set_value` values that the field itself refuses. The user cannot correct one in a hidden field,
+ * so the server would refuse each record of the form.
+ */
+function ownerValueIssues(
+    def: CheckedDefinition,
+    builtins: Map<string, FormHostBuiltin>
+): DefinitionIssue[] {
+    const issues: DefinitionIssue[] = []
+    const specs = new Map(def.fields.map(f => [f.key, specOf(f, def, builtins)]))
+    const check = (key: string, raw: unknown, path: (string | number)[], suffix = '') => {
+        const spec = specs.get(key)
+        // An expression that cannot be read has its own problem
+        if (!spec || !expressionSchema.safeParse(raw).success) return
+        const value = evaluateExpression(raw, SAMPLE_CONTEXT)
+        // A form sends a cleared number as no value
+        if (value === null || value === undefined || (value === '' && spec.kind === 'number'))
+            return
+        const label = `${spec.label}${suffix}`
+        const problem =
+            spec.kind === 'table'
+                ? `${label} must be a list of rows`
+                : PROBLEM_BY_KIND[spec.kind]({ ...spec, label }, value)
+        if (problem) issues.push({ path, message: problem })
+    }
+    for (const [key, value] of Object.entries(def.defaults))
+        check(key, value, ['defaults', key], ' default')
+    def.rules.forEach((r, ri) => {
+        r.actions.forEach((a, ai) => {
+            if (a?.action === 'set_value')
+                check(a.field, a.value, ['rules', ri, 'actions', ai, 'value'])
+        })
+    })
     return issues
 }
 
