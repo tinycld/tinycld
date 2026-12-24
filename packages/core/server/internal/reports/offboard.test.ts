@@ -232,7 +232,8 @@ describe('the reports of a user who is deleted', () => {
             const published = await org.report(boss, { published: true })
             const args = { user: { id: boss.id }, to: null, actor: null, self: false }
             await org.probe({ op: 'offboard', args })
-            // `disabledAdmin` and `deletedAdmin` are older
+            // `disabledAdmin` and `deletedAdmin` are older. A deleted user also has no role, so the filter `deleted` is a
+            // second guard
             expect(await org.ownerOf(published)).toBe(olderAdmin.id)
         })
 
@@ -590,5 +591,61 @@ describe('more rows than one query gives', () => {
 
     test('each report of a leaver is read', async () => {
         expect(await org.remove(author, boss)).toMatchObject(counted(0, 0, MANY))
+    })
+})
+
+// The hooks of a delete have little memory and time, and the spec of a report can be large
+describe('a user with large report drafts', () => {
+    // 200 KB of one text, and about 1 MB of small objects, which take the most memory for each byte
+    const TEXT = { text: 'x'.repeat(200_000) }
+    const OBJECTS = { rows: Array.from({ length: 340_000 }, () => ({})) }
+    let org: Awaited<ReturnType<typeof start>>
+    let boss: SignedInClient
+
+    beforeAll(async () => {
+        org = await start()
+        boss = await org.signIn('owner')
+        org.probeAs(boss)
+    })
+
+    afterAll(async () => {
+        await org?.stop()
+    })
+
+    /**
+     * `count` reports of `owner`, as the owner writes them: a function has too little memory for such a row. `step` is the
+     * rows of one write.
+     */
+    async function large(
+        owner: SignedInClient,
+        count: number,
+        spec: typeof TEXT | typeof OBJECTS,
+        { published = false, step = 1 } = {}
+    ) {
+        const ids = Array.from({ length: count }, () => newId())
+        for (let first = 0; first < count; first += step) {
+            const writes = ids.slice(first, first + step).map(id => ({
+                op: 'insert' as const,
+                collection: REPORTS,
+                row: { id, owner: owner.id, title: 'r', spec, published, updated: 1 },
+            }))
+            await owner.connection.write(writes, { jsonFields: new Set(['spec']) })
+        }
+        return ids
+    }
+
+    test('the delete keeps 500 drafts and moves the published reports', async () => {
+        // Only an owner or an admin writes a published report
+        const leaver = await org.signIn('admin')
+        await large(leaver, 500, TEXT, { step: 4 })
+        await large(leaver, 5, OBJECTS, { published: true })
+        expect(await org.remove(leaver, boss)).toMatchObject(counted(5, 0, 500))
+    })
+
+    test('the new owner has shares on large reports of the leaver', async () => {
+        const leaver = await org.signIn('member')
+        const heir = await org.signIn('member')
+        for (const id of await large(leaver, 12, OBJECTS)) await org.share(id, { user: heir.id })
+        expect(await org.remove(leaver, boss, heir)).toMatchObject(counted(0, 12, 0))
     })
 })

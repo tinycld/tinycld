@@ -3325,7 +3325,9 @@ With both hooks nothing breaks: the job has one key for each user, and a second 
 - `options` is an object of at most 4,096 bytes, only for the hooks and the log.
 - Server code has `auth.admin.remove` and `auth.removeSelf`, in a route, a function or a listener with a signed-in user. `auth.admin.remove` asks for no proof there: your route must ask.
 - `ferrobase auth delete-user` needs a running server. `ctx.users.delete` of a seed runs the hooks with no new owner, and then removes the row.
-- A seed that deletes a user deletes the drafts of that user's reports first: a draft keeps its owner, so the row cannot go, the seed fails, and the user stays marked deleted.
+- A seed that deletes a user deletes that user's report drafts first. A draft keeps its owner, so the user row cannot go. The seed then fails, and the user stays marked deleted.
+- The same failure comes when a person deletes a seeded user who has a draft, and the seed then runs again. The seed purges the deleted user before it makes the user again.
+- To repair it, delete each draft whose owner has `deleted` true. Then run the seed again.
 
 | Code | Cause |
 |---|---|

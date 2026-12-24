@@ -8,6 +8,12 @@ import { isManager } from '@tinycld/core/server/internal/automation/owner'
 const MOST_VALUES = 100
 /** The most rows that `find` gives. With no limit, it fails above this number. */
 const PAGE = 10_000
+/**
+ * The most reports that a function holds at one time: a row has its spec, which can be 1 MiB, and the hooks of a delete
+ * have 128 MiB. A spec of small objects takes the most memory. With a 1 MiB spec of that form, a page or a batch of 2
+ * rows does not fit (measured: the delete fails), so it is 1 row.
+ */
+const REPORT_PAGE = 1
 const BY_ID = [{ field: 'id', direction: 'asc' }] as const
 
 const OWN_ACCOUNT =
@@ -20,7 +26,7 @@ type Context = Pick<OffboardContext, 'user' | 'to' | 'actor' | 'self' | 'db'>
  * Who takes the published and the shipped reports when there is no new owner: the actor, when that is another person who
  * is a live owner or admin. Else the first live owner or admin who is not the leaver: an owner before an admin, then the
  * oldest account, then the id. A user has no date of creation, and an id starts with the time at which it was made, so
- * the order of the ids gives both.
+ * the order of the ids gives both. The id of a seeded user has a fixed time.
  *
  * An invited owner or admin is live: server code cannot read the invite state, and Ferrobase counts such a user as live.
  */
@@ -47,26 +53,36 @@ async function heirOf({ user, actor, self, db }: Context): Promise<string | null
     return null
 }
 
-/** Each row of a query, in pages by id. `page` gives the rows with an id above `after`, the lowest first. */
-async function everyRow<T extends { id: string }>(page: (after: string) => Promise<T[]>) {
-    const rows: T[] = []
+/**
+ * What `keep` takes of each row of a query, in pages of `size` rows by id. `page` gives the rows with an id above
+ * `after`, the lowest first. Only one page of rows is in memory at a time.
+ */
+async function everyRow<T extends { id: string }, K>(
+    size: number,
+    page: (after: string) => Promise<T[]>,
+    keep: (row: T) => K
+) {
+    const kept: K[] = []
     let after = ''
     for (;;) {
         const found = await page(after)
-        rows.push(...found)
+        for (const row of found) kept.push(keep(row))
         const last = found.at(-1)
-        if (found.length < PAGE || last === undefined) return rows
+        if (found.length < size || last === undefined) return kept
         after = last.id
     }
 }
 
 function sharesOfUser(userId: string, db: Tx) {
-    return everyRow(after =>
-        db.find('core/report_shares', {
-            where: { user: { _eq: userId }, id: { _gt: after } },
-            orderBy: BY_ID,
-            limit: PAGE,
-        })
+    return everyRow(
+        PAGE,
+        after =>
+            db.find('core/report_shares', {
+                where: { user: { _eq: userId }, id: { _gt: after } },
+                orderBy: BY_ID,
+                limit: PAGE,
+            }),
+        ({ id, report }) => ({ id, report })
     )
 }
 
@@ -83,12 +99,42 @@ async function ownedOfShared(userId: string, db: Tx): Promise<ReadonlySet<string
     const ids = shares.flatMap(({ report }) => report ?? [])
     const owned = new Set<string>()
     for (let start = 0; start < ids.length; start += MOST_VALUES) {
-        const found = await db.find('core/reports', {
+        // Groups by id, not rows: a row has its spec
+        const groups = await db.aggregate('core/reports', {
             where: { id: { _in: ids.slice(start, start + MOST_VALUES) }, owner: { _eq: userId } },
+            groupBy: ['id'],
+            measures: [{ fn: 'count', as: 'reports' }],
         })
-        for (const { id } of found) owned.add(id)
+        for (const { group } of groups) owned.add(String(group[0]))
     }
     return owned
+}
+
+/** The count of the reports of `userId`, with no row in memory. */
+async function countOwned(userId: string, db: Tx) {
+    const [all] = await db.aggregate('core/reports', {
+        where: { owner: { _eq: userId } },
+        measures: [{ fn: 'count', as: 'reports' }],
+    })
+    return Number(all?.values.reports ?? 0)
+}
+
+/** The ids of the published and the shipped reports of `userId`. A shipped key that is null or empty is none. */
+function openReports(userId: string, db: Tx) {
+    return everyRow(
+        REPORT_PAGE,
+        after =>
+            db.find('core/reports', {
+                where: {
+                    owner: { _eq: userId },
+                    id: { _gt: after },
+                    _or: [{ published: { _eq: true } }, { shipped_key: { _neq: '' } }],
+                },
+                orderBy: BY_ID,
+                limit: REPORT_PAGE,
+            }),
+        ({ id }) => id
+    )
 }
 
 /**
@@ -96,23 +142,22 @@ async function ownedOfShared(userId: string, db: Tx): Promise<ReadonlySet<string
  */
 async function handOver(context: Context) {
     const { user, self, db } = context
-    const reports = await everyRow(after =>
-        db.find('core/reports', {
-            where: { owner: { _eq: user.id }, id: { _gt: after } },
-            orderBy: BY_ID,
-            limit: PAGE,
-        })
-    )
+    const owned = await countOwned(user.id, db)
     // A shipped report is never removed: the next start would make it again, published
-    const open = reports.filter(report => report.published || Boolean(report.shipped_key))
-    const draftsKept = reports.length - open.length
+    const open = await openReports(user.id, db)
+    const draftsKept = owned - open.length
     if (open.length === 0) return { heir: null, moved: new Set<string>(), draftsKept }
     const heir = await heirOf(context)
     if (heir === null) throw reject('reports_need_owner', self ? OWN_ACCOUNT : OTHER_PERSON)
-    await db.batch(
-        open.map(({ id }): BatchOperation => ({ update: 'core/reports', id, set: { owner: heir } }))
-    )
-    return { heir, moved: new Set(open.map(({ id }) => id)), draftsKept }
+    // A batch holds each row that it changes in memory, so it is as small as a page
+    for (let start = 0; start < open.length; start += REPORT_PAGE) {
+        await db.batch(
+            open
+                .slice(start, start + REPORT_PAGE)
+                .map((id): BatchOperation => ({ update: 'core/reports', id, set: { owner: heir } }))
+        )
+    }
+    return { heir, moved: new Set(open), draftsKept }
 }
 
 /**
