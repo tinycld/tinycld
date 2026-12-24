@@ -63,3 +63,11 @@ export interface SearchAdapterModule {
      */
     useSearchActions: () => { onSelect: (row: SearchRow) => void }
 }
+
+/** The default export of the entry in the slot `core.search`. Keep the module small, and load the actions from it. */
+export interface SearchContribution {
+    /** The name of the package in the search. Without it, the label of the navigation. */
+    label?: string
+    /** Loads the actions, when the search opens. */
+    load: () => Promise<SearchAdapterModule>
+}

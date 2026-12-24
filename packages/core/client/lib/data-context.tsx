@@ -22,7 +22,7 @@ export const useDb = (): Db | null => useContext(DbContext)
  * `other_user`, also for a mutation that began before the change. It works only below `DataProvider`.
  *
  *     const serverFetch = useServerFetch()
- *     const response = await serverFetch('/api/pkg/notes/export', { method: 'POST' })
+ *     const response = await serverFetch('/api/notes/export', { method: 'POST' })
  */
 export function useServerFetch(): ServerFetch {
     const db = useDb()

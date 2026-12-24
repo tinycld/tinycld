@@ -1,6 +1,7 @@
 import {
     chipsToText,
     createPickQueue,
+    rawTextAfter,
     runHandlerFor,
 } from '@tinycld/core/shared/internal/lib/search/chip-text'
 import type { SearchRow } from '@tinycld/core/shared/lib/search/types'
@@ -17,6 +18,28 @@ describe('chipsToText', () => {
 
     it('renders no chips as an empty string', () => {
         expect(chipsToText([])).toBe('')
+    })
+})
+
+describe('rawTextAfter', () => {
+    const NAMES = ['gizmos', 'cogs']
+    const after = (last: string, next: string) => rawTextAfter({ last, next, names: NAMES })
+
+    it('takes the last name away with one backspace', () => {
+        expect(after('gizmos: ', 'gizmos:')).toBe('')
+        expect(after('gizmos: cogs: ', 'gizmos: cogs:')).toBe('gizmos: ')
+        expect(after('gizmos:', 'gizmos')).toBe('')
+    })
+
+    it('keeps each other change', () => {
+        expect(after('gizmos: b', 'gizmos: ')).toBe('gizmos: ')
+        expect(after('gizmos: ', 'gizmos: b')).toBe('gizmos: b')
+        // The cursor was not at the end
+        expect(after('gizmos: ', 'gizos: ')).toBe('gizos: ')
+        expect(after('gizmos: ', '')).toBe('')
+        // Not the name of a package
+        expect(after('other: ', 'other:')).toBe('other:')
+        expect(after('', '')).toBe('')
     })
 })
 
@@ -79,5 +102,14 @@ describe('createPickQueue', () => {
         queue.register('gizmos', onSelect)
         expect(onSelect).toHaveBeenCalledTimes(1)
         expect(onSelect).toHaveBeenCalledWith(later)
+    })
+
+    it('does not open a row that the user left', () => {
+        const queue = createPickQueue()
+        const onSelect = vi.fn()
+        queue.pick(row)
+        queue.forget()
+        expect(queue.register('gizmos', onSelect)).toBe(false)
+        expect(onSelect).not.toHaveBeenCalled()
     })
 })
