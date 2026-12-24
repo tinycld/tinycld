@@ -308,13 +308,13 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 
 **The focus of a new page.** After a change of the path, the shell moves the focus to the main heading of the new page. A user of the keyboard then goes on in the page, and a screen reader says the heading. So each page needs these:
 
-- One `PageHeading` with the name of the page. The other titles are a `Text` with `accessibilityRole="header"`. A page that loads its data later can show its heading later: the focus goes to it when it comes, if the user did not move the focus. A page with no `PageHeading` gets the focus on its main region, with the title of the document as its name, and on native the cursor of the screen reader does not move.
+- One `PageHeading` with the name of the page. The other titles are a `Text` with `accessibilityRole="header"`. A page that loads its data later can show its heading later: the focus goes to it when it comes, if the user did not move the focus. A page with no `PageHeading` gets the focus on its main region, with the title of the document as its name, and on native the cursor of the screen reader does not move. The frame of the app gives the region. A public page (`/p/...`) has no frame: it has a region only when it uses `PreAuthScreen`, and without one it needs a `PageHeading`.
 - `DocumentTitle`. Without it, the document has the name of the package as its title.
 - A page with a field to type in at once gives this field `autoFocus`. It keeps the focus.
 - No code of its own that moves the focus after a change of page.
 - A `testID` on each row that opens a page. After a way back, the focus goes to the row that the user pressed, which the shell finds by its address or its `testID`.
 
-A list with its detail beside it keeps one `PageHeading` while the detail changes. The focus then stays on the row. When the detail has a `PageHeading` of its own, the focus goes to it. A change of only the query (a filter, a tab) moves no focus.
+A list with its detail beside it keeps one `PageHeading` while the detail changes. The focus then stays on the row. When the detail has a `PageHeading` of its own, the focus goes to it. A change of only the query (a filter, a tab, a detail) moves no focus, also when the detail has a `PageHeading`. One case is different: when the element that the user pressed goes away with the change, its focus is lost, and a new `PageHeading` gets it.
 
 ```tsx
 import { PageStack } from '@tinycld/core/client/components/PageStack'

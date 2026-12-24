@@ -3,9 +3,10 @@ import { useHasPageBehind } from '@tinycld/core/client/internal/lib/use-has-page
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useOverlayLayer, wasConsumedByLayerDismissal } from '@tinycld/core/client/ui/overlay'
+import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
 import { LayerFocusHolder } from '@tinycld/core/client/ui/overlay/focus-holder'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
-import { useBlurOnClose, useBlurOnOpen } from '@tinycld/core/client/ui/overlay/hold-native-focus'
+import { useBlurOnClose } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { type ReactNode, useEffect, useState } from 'react'
 import {
     type GestureResponderEvent,
@@ -97,8 +98,9 @@ function DrawerPanel({ children }: { children: ReactNode }) {
     const { position, openGesture, closeGesture } = useDrawerMotion(isOpen)
     const pressBackdrop = useDrawerLayer(isOpen, () => setDrawerOpen(false))
     const frontLayer = useFrontLayer(isOpen, 'page')
-    useBlurOnOpen(isOpen)
     const [panel, setPanel] = useState<ViewInstance | null>(null)
+    // On web, the closed panel stays on the page, and it must not keep the focus
+    useLayerFocus({ isActive: isOpen, container: panel as unknown as HTMLElement | null })
     useBlurOnClose(isOpen, panel)
     const wasOpened = useWasOpened(isOpen)
     const { left } = useDeviceInsets()

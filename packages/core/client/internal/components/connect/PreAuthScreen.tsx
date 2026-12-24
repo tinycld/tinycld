@@ -1,4 +1,4 @@
-import { setPageRegion } from '@tinycld/core/client/internal/lib/page-focus'
+import { setPageRegion, userActed } from '@tinycld/core/client/internal/lib/page-focus'
 import { useSafeAreaPadding } from '@tinycld/core/client/lib/use-safe-area'
 import type { ReactNode } from 'react'
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native'
@@ -21,7 +21,13 @@ export function PreAuthScreen({
     const padding = useSafeAreaPadding({ horizontal: gutter, top: 16, bottom: 32 })
 
     return (
-        <View ref={setPageRegion} role="main" className="flex-1 bg-background" testID={testID}>
+        <View
+            ref={setPageRegion}
+            role="main"
+            onTouchStart={userActed}
+            className="flex-1 bg-background"
+            testID={testID}
+        >
             {/* The keyboard covers the button on both systems. `automaticallyAdjustKeyboardInsets` of iOS is not
                 sufficient: it moves only the field with the focus into view. The browser does this itself. */}
             <KeyboardAvoidingView

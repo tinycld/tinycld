@@ -20,7 +20,7 @@ export function FormMessage({ text, tone = 'danger', testID }: FormMessageProps)
     return (
         <View
             testID={testID}
-            accessibilityRole={tone === 'danger' ? 'alert' : undefined}
+            accessibilityRole={tone === 'plain' ? undefined : 'alert'}
             className={`mb-4 rounded-lg p-3 ${box}`}
         >
             <Text className={`text-sm ${letters}`}>{text}</Text>

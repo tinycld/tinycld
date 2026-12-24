@@ -372,9 +372,20 @@ function storedUser(hash: string): string | null {
         : null
 }
 
+const tabSignOutListeners = new Set<() => void>()
+
+/** Calls `listener` when the user signs out in another tab, also when the server ended the session in this tab before. */
+export function subscribeTabSignOuts(listener: () => void): () => void {
+    tabSignOutListeners.add(listener)
+    return () => {
+        tabSignOutListeners.delete(listener)
+    }
+}
+
 function followOtherTab(key: string, value: string | null): void {
     const isUserKey = key.startsWith(USER_KEY)
     if (!isUserKey && !key.startsWith(SIGNED_OUT_KEY)) return
+    if (!isUserKey && value !== null) for (const listener of tabSignOutListeners) listener()
     if (runningSignIns > 0) missedHash = key.slice(key.lastIndexOf('.') + 1)
     else if (isUserKey) followStoredUser(value)
     // The mark goes at a sign-in, and the user comes directly after it

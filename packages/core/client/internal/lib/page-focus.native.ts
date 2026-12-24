@@ -6,7 +6,7 @@ import type { PageReader } from '@tinycld/core/client/internal/lib/page-reader'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { isPageCovered, onPageUncovered } from '@tinycld/core/client/ui/overlay/front-layer'
 import { use, useEffect, useRef } from 'react'
-import { type HostInstance, Platform, type TextInstance } from 'react-native'
+import { type HostInstance, Platform, TextInput, type TextInstance } from 'react-native'
 
 type Heading = HostInstance
 
@@ -46,7 +46,18 @@ function moveCursor(): void {
     last = { heading, mounted }
     if (isDoneByIOS) return
     moved = heading
-    moveFocus(heading)
+    giveCursor(heading)
+}
+
+/** Not while the user types: a field with `autoFocus` keeps the cursor. */
+function giveCursor(heading: Heading): void {
+    if (TextInput.State.currentlyFocusedInput() == null) moveFocus(heading)
+}
+
+/** The user works in the page, so a heading that comes later must not take the cursor. */
+export function userActed(): void {
+    isWanted = false
+    moved = null
 }
 
 function showHeading(heading: Heading): () => void {
@@ -69,7 +80,7 @@ function mountHeading(heading: Heading): () => void {
 function screenShown(heading: Heading): void {
     if (Platform.OS !== 'android' || moved !== heading) return
     moved = null
-    moveFocus(heading)
+    giveCursor(heading)
 }
 
 /** The ref of the main heading of a page. */
@@ -98,12 +109,23 @@ export function pageChanged(): void {
     moveCursor()
 }
 
+/** The first page is there, or the landing page of the start sent the user on. */
+export function pageLoaded(): void {
+    last = { heading: headings.at(-1), mounted }
+}
+
+/** Web only: with the same path, the cursor stays. */
+export const pageStayed = () => {}
+
 export function setPageReader({ isKnown }: PageReader): void {
     isPageKnown = isKnown
 }
 
 /** Web only: a stack of native keeps its pages. */
 export const expectBack = () => {}
+
+/** Web only, as `expectBack`. */
+export const forgetBack = () => {}
 
 /** Web only: a page of native has no region that can get the cursor. */
 export const setPageRegion = (_node: HostInstance | null) => {}

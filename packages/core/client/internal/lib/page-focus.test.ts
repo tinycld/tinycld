@@ -9,10 +9,11 @@ import {
     setPageReader,
     setPageRegion,
 } from '@tinycld/core/client/internal/lib/page-focus'
+import * as pageMoves from '@tinycld/core/client/internal/lib/page-moves'
 import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
 import type { ReactNode } from 'react'
 import type { HostInstance } from 'react-native'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 
 const state = { path: '/a', isKnown: true }
@@ -22,6 +23,9 @@ const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() =>
 const heading = (text = 'Title') => h(PageHeading, { key: text }, text)
 const link = (id: string) => h('a', { key: id, id, href: `/${id}` }, id)
 const setRegion = (node: HTMLElement | null) => setPageRegion(node as unknown as HostInstance)
+
+const pressKey = (key: string) =>
+    focused()?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
 
 function Layer({ container }: { container: HTMLElement }) {
     useLayerFocus({ isActive: true, container })
@@ -78,6 +82,7 @@ beforeEach(() => {
 
 afterEach(() => {
     cleanup()
+    vi.restoreAllMocks()
     document.body.innerHTML = ''
 })
 
@@ -127,6 +132,74 @@ it('stays on a link that stays when the main heading stays too', () => {
     byId('row').click()
     goTo('/list/1', app, heading('List'), link('row'), h('p', { key: 'detail' }, 'Detail'))
     expect(focused()).toBe(byId('row'))
+})
+
+it('goes on from a row with no role, which runs its press with no click', () => {
+    const row = () => h('div', { key: 'row', id: 'row', tabIndex: 0, 'data-testid': 'row' }, 'Row')
+    const app = showApp(row(), heading('One'))
+    byId('row').focus()
+    pressKey('Enter')
+    goTo('/b', app, row(), heading('Two'))
+    expect(focused()?.textContent).toBe('Two')
+
+    expectBack()
+    goTo('/a', app, row(), heading('One'))
+    expect(focused()).toBe(byId('row'))
+})
+
+it('leaves the focus to a user who works in the new page when a heading comes', () => {
+    const tab = () => h('button', { key: 'tab', id: 'tab' }, 'Tab')
+    const app = showApp(link('one'))
+    byId('one').click()
+    goTo('/b', app, tab())
+    expect(focused()).toBe(byId('region'))
+    byId('tab').focus()
+    byId('tab').click()
+    app.draw(tab(), heading('Detail'))
+    expect(focused()).toBe(byId('tab'))
+})
+
+// Safari gives a pressed button no focus
+it('leaves the focus on the page when a press of the user mounts a heading', () => {
+    const tab = () => h('button', { key: 'tab', id: 'tab' }, 'Tab')
+    const app = showApp(tab(), heading('List'))
+    goTo('/list', app, tab(), heading('List'))
+    byId('tab').click()
+    ;(focused() as HTMLElement).blur()
+    app.draw(tab(), heading('List'), heading('Detail'))
+    expect(focused()).toBe(document.body)
+})
+
+it('goes to the heading that takes the place of what the user pressed', () => {
+    const app = showApp(link('agree'))
+    byId('agree').focus()
+    byId('agree').click()
+    app.draw(heading('Opened'))
+    expect(focused()?.textContent).toBe('Opened')
+
+    const form = () => h('input', { key: 'password', id: 'password' })
+    app.draw(form())
+    byId('password').focus()
+    pressKey('Enter')
+    app.draw(heading('Signed in'))
+    expect(focused()?.textContent).toBe('Signed in')
+})
+
+it('gives the opener of a layer no focus while a page is on its way', async () => {
+    const ending = Promise.withResolvers<boolean>()
+    const spy = vi.spyOn(pageMoves, 'pageOnItsWay').mockReturnValue(ending.promise)
+    const app = showApp(heading('A'))
+    byId('rail').focus()
+    app.openLayer()(heading('A'))
+    await nextFrame()
+    await nextFrame()
+    expect(focused()).toBe(document.body)
+
+    // The user stopped the move
+    spy.mockReturnValue(null)
+    ending.resolve(false)
+    await nextFrame()
+    expect(focused()).toBe(byId('rail'))
 })
 
 it('gives a way back the pressed link only while it is there', () => {

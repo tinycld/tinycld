@@ -1,5 +1,6 @@
 // The focus after a change of page, on web. The native one is in `page-focus.native.ts`. Without it, the focus is on `body`
 // or on a bar of the frame: a user of the keyboard starts at the top of the document, and a screen reader says nothing.
+import { pageOnItsWay } from '@tinycld/core/client/internal/lib/page-moves'
 import type { PageReader } from '@tinycld/core/client/internal/lib/page-reader'
 import { hasOpenLayer, setPageFocus } from '@tinycld/core/client/ui/overlay/focus'
 import { useEffect, useRef } from 'react'
@@ -13,23 +14,40 @@ const elementOf = (node: PageNode) => node as unknown as HTMLElement | null
 let region: HTMLElement | null = null
 /** The main headings that are on the screen, the newest one last. */
 let headings: readonly HTMLElement[] = []
-/** The heading at the end of the last change of page. */
-let lastHeading: HTMLElement | undefined
-/** False during the first load, which moves no focus. */
-let hasActed = false
+let page: PageReader = { isKnown: () => true, readPath: () => '' }
+
+/** The last element that the user used, or that got the focus here. When it goes away, its focus is lost. */
+let anchor: Element | null = null
+/** The press since the last change of the address. */
+let press: Press | null = null
+/** The press that made the last change of page. */
+let cause: Press | null = null
+/** The heading of the new page did not come yet, and the user did nothing since the change. */
+let isHeadingAwaited = false
 /** The page changed while a layer was open. The end of the layer then moves the focus. */
 let isWaiting = false
 /** The next change of page is a Back or a Forward. */
 let isBackExpected = false
 let isWayBack = false
-let page: PageReader = { isKnown: () => true, readPath: () => '' }
+/** The opener of a layer that closed while another page is on its way. It gets the focus when that page does not come. */
+let held: HTMLElement | null = null
 
 const currentHeading = () => headings.at(-1)
+
+interface Press {
+    element: Element
+    /** At the press. A list that stays beside its detail has the same one after the change of page. */
+    heading: HTMLElement | undefined
+    text: string | null | undefined
+}
+
+const hasSameHeading = ({ heading, text }: Press) =>
+    heading === currentHeading() && text === heading?.textContent
 
 const PRESSABLE = 'a[href], button, [role="button"], [role="link"], [tabindex]:not([tabindex="-1"])'
 
 /** What finds an element again: a page that comes back has new elements. */
-interface Press {
+interface Mark {
     tag: string
     testId: string | null
     href: string | null
@@ -38,48 +56,65 @@ interface Press {
 }
 
 /** The last press on each path. */
-const presses = new Map<string, Press>()
-const MAX_PRESSES = 50
-let pressed: Element | null = null
+const marks = new Map<string, Mark>()
+const MAX_MARKS = 50
 
-const alike = ({ tag, testId, href }: Omit<Press, 'index'>) =>
+const alike = ({ tag, testId, href }: Omit<Mark, 'index'>) =>
     [...document.querySelectorAll<HTMLElement>(tag)].filter(
         element =>
             element.getAttribute('data-testid') === testId && element.getAttribute('href') === href
     )
 
-function notePress(event: Event): void {
-    const target = event.target instanceof Element ? event.target : null
-    const element = target?.closest<HTMLElement>(PRESSABLE) ?? null
-    if (element === null) return
-    hasActed = true
-    pressed = element
+function noteMark(element: HTMLElement): void {
     const path = page.readPath()
-    presses.delete(path)
+    marks.delete(path)
     const tag = element.localName
     const testId = element.getAttribute('data-testid')
     const href = element.getAttribute('href')
-    // A guard of unsaved work can have stopped the Back
-    if (href !== null) isBackExpected = false
     if (testId === null && href === null) return
     const index = alike({ tag, testId, href }).indexOf(element)
-    presses.set(path, { tag, testId, href, index })
-    if (presses.size > MAX_PRESSES) presses.delete([...presses.keys()][0])
+    marks.set(path, { tag, testId, href, index })
+    if (marks.size > MAX_MARKS) marks.delete([...marks.keys()][0])
 }
 
-let userOfPresses: string | null = null
+function notePress({ target }: Event): void {
+    if (!(target instanceof Element)) return
+    const element = target.closest<HTMLElement>(PRESSABLE)
+    anchor = element ?? target
+    if (element === null) return
+    const heading = currentHeading()
+    press = { element, heading, text: heading?.textContent }
+    noteMark(element)
+}
+
+function noteKey(event: KeyboardEvent): void {
+    // A key that the user holds since the page before
+    if (event.repeat) return
+    userActed()
+    if (event.target instanceof Element) anchor = event.target
+    // An element with no role gets no `click` for it: React Native Web calls `onPress` itself
+    if (event.key === 'Enter' || event.key === ' ') notePress(event)
+}
+
+/** The user works in the page, so a heading that comes later must not take the focus. */
+export function userActed(): void {
+    isHeadingAwaited = false
+    held = null
+}
+
+let userOfMarks: string | null = null
 
 /** Another user must not find them: a test id can have a value of a record in it. */
 export function keepPressesOf(userId: string | null): void {
-    if (userId !== userOfPresses) presses.clear()
-    userOfPresses = userId
+    if (userId !== userOfMarks) marks.clear()
+    userOfMarks = userId
 }
 
 const isHidden = (element: Element) => element.closest('[aria-hidden="true"], [inert]') !== null
 
 function pressedBefore(): HTMLElement | undefined {
-    const press = isWayBack ? presses.get(page.readPath()) : undefined
-    const element = press && alike(press)[press.index]
+    const mark = isWayBack ? marks.get(page.readPath()) : undefined
+    const element = mark && alike(mark)[mark.index]
     return element && !isHidden(element) ? element : undefined
 }
 
@@ -105,13 +140,16 @@ function focusRegion(element: HTMLElement): void {
     element.addEventListener('blur', release, { once: true })
 }
 
+const isNowhere = (active: Element | null) =>
+    active === null || active === document.body || isHidden(active)
+
 /** True when the focus is on an element that the user or the new page chose. */
 function isChosen(active: Element | null, isNewPage: boolean): boolean {
-    if (active === null || active === document.body || active === region) return false
-    if (headings.some(heading => heading === active) || isHidden(active)) return false
+    if (isNowhere(active) || active === region) return false
+    if (headings.some(heading => heading === active)) return false
     if (!region?.contains(active)) return !isNewPage
     // The link of a sidebar, which stays while the page beside it is a new one
-    return active !== pressed || currentHeading() === lastHeading
+    return cause === null || active !== cause.element || hasSameHeading(cause)
 }
 
 function moveFocus({ isNewPage }: { isNewPage: boolean }): void {
@@ -120,17 +158,28 @@ function moveFocus({ isNewPage }: { isNewPage: boolean }): void {
         return
     }
     isWaiting = false
-    const isOver = isChosen(document.activeElement, isNewPage)
-    lastHeading = currentHeading()
-    if (isOver) return
+    held = null
+    const active = document.activeElement
+    if (isChosen(active, isNewPage)) {
+        // The detail beside a list can still get a heading of its own
+        isHeadingAwaited = active === cause?.element
+        return
+    }
     const before = pressedBefore()
-    if (before) before.focus()
-    else focusStart()
+    if (before === undefined) {
+        focusStart()
+        return
+    }
+    isHeadingAwaited = false
+    anchor = before
+    before.focus()
 }
 
 /** The start of the page. */
 function focusStart(): void {
     const heading = currentHeading()
+    isHeadingAwaited = heading === undefined
+    anchor = heading ?? region
     if (heading) focusText(heading)
     else if (region) focusRegion(region)
 }
@@ -144,14 +193,19 @@ export function setPageRegion(node: PageNode): () => void {
     }
 }
 
-/** A page that loads its data later has its heading after the change of page. The focus then goes on to it from the region. */
+/**
+ * A page that loads its data later has its heading after the change of page. The focus then goes on to it from the region.
+ * It also goes to a heading that takes the place of what the user used, as after a sign-in.
+ */
+function followHeading(): void {
+    const isLost = anchor !== null && !anchor.isConnected
+    if (isHeadingAwaited || isLost) moveFocus({ isNewPage: false })
+}
+
 function addHeading(element: HTMLElement): () => void {
     headings = [...headings, element]
     // In a change of page, `pageChanged` comes directly after this
-    if (page.isKnown()) {
-        if (hasActed) moveFocus({ isNewPage: false })
-        else lastHeading = element
-    }
+    if (page.isKnown()) followHeading()
     return () => {
         headings = headings.filter(other => other !== element)
     }
@@ -169,10 +223,22 @@ export function usePageHeading() {
 
 /** Another path is on the screen. */
 export function pageChanged(): void {
-    hasActed = true
     isWayBack = isBackExpected
     isBackExpected = false
+    cause = press
+    press = null
     moveFocus({ isNewPage: true })
+}
+
+/** Another query is on the same path. */
+export function pageStayed(): void {
+    press = null
+    giveBack()
+}
+
+/** The first page is there, or the landing page of the start sent the user on. A user who signed in has no focus now. */
+export function pageLoaded(): void {
+    followHeading()
 }
 
 /** Before a Back of the app: One shows the page first, and the browser tells the Back only after it. */
@@ -180,8 +246,32 @@ export function expectBack(): void {
     isBackExpected = true
 }
 
+/** A guard of unsaved work held the Back, and the user stays. */
+export function forgetBack(): void {
+    isBackExpected = false
+}
+
 export function setPageReader(reader: PageReader): void {
     page = reader
+}
+
+function hold(opener: HTMLElement, end: Promise<boolean>): void {
+    held = opener
+    void end.then(isMoved => {
+        if (!isMoved) giveBack()
+    })
+}
+
+function giveBack(): void {
+    if (held === null) return
+    const opener = held
+    const end = pageOnItsWay()
+    if (end !== null) {
+        hold(opener, end)
+        return
+    }
+    held = null
+    if (opener.isConnected && isNowhere(document.activeElement)) opener.focus()
 }
 
 setPageFocus({
@@ -194,23 +284,43 @@ setPageFocus({
             focusStart()
             return true
         }
-        // The page has an element that a dialog with its own address came from
-        if (!isWaiting || (opener !== null && region?.contains(opener))) return false
-        moveFocus({ isNewPage: true })
-        return true
+        if (isWaiting) {
+            // The page has an element that a dialog with its own address came from
+            if (opener !== null && region?.contains(opener)) return false
+            moveFocus({ isNewPage: true })
+            return true
+        }
+        const end = pageOnItsWay()
+        if (opener !== null && end !== null) {
+            hold(opener, end)
+            return true
+        }
+        // The question of a guard of unsaved work opened while nothing had the focus
+        if (opener === null) giveBack()
+        return false
     },
     layerClosed() {
         if (isWaiting) moveFocus({ isNewPage: true })
     },
 })
 
-// The document of a server render has no events. In the capture phase, because a link can stop the event.
+function decoded(path: string): string {
+    try {
+        return decodeURIComponent(path)
+    } catch {
+        return path
+    }
+}
+
+// The document of a server render has no events. In the capture phase, because an element can stop the event.
+globalThis.document?.addEventListener('pointerdown', userActed, { capture: true })
 globalThis.document?.addEventListener('click', notePress, { capture: true })
+globalThis.document?.addEventListener('keydown', noteKey, { capture: true })
 globalThis.addEventListener?.(
     'popstate',
     () => {
         // The same path: the end of a Back of the app, or only another query
-        if (location.pathname !== page.readPath()) isBackExpected = true
+        if (decoded(location.pathname) !== decoded(page.readPath())) isBackExpected = true
     },
     { capture: true }
 )

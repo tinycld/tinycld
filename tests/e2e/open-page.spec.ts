@@ -1,6 +1,7 @@
 // A press of a link while the files of another page are on their way: the last move of the user wins (`openPage`).
 import type { Page, Route } from '@playwright/test'
 import { expect, test } from './harness/test'
+import { HELP_FILE, holdFile } from './held-files'
 import {
     login,
     navigateToPackage,
@@ -12,48 +13,10 @@ import {
 
 const RULES_FILE = /route-a-settings-rules-/
 const MEMBERS_FILE = /route-a-settings-members-/
-const HELP_FILE = /route-a-help-(?!package|layout)/
 
 const settings = (page: Page) => page.getByTestId('settings-index')
 const members = (page: Page) => page.getByTestId('members-invite')
 const help = (page: Page) => page.getByTestId('help-topics')
-
-/** Waits until the page used the file: a press that waits for it had the time to move the user. */
-async function useFile(page: Page, address: string) {
-    await page.evaluate(async file => {
-        // The same module as the one of the press, so it ends together with it. A file that is gone gives an error.
-        await import(file).catch(() => {})
-        for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame)
-        // React draws in tasks, and the browser is idle only after them
-        await new Promise(done => requestIdleCallback(done))
-    }, address)
-}
-
-/**
- * Holds the first request for `file`. `answer` ends it. `release` also waits until the page used it, so the page must not
- * load another document.
- */
-async function holdFile(page: Page, file: RegExp, end = (route: Route) => route.continue()) {
-    const arrived = Promise.withResolvers<void>()
-    const released = Promise.withResolvers<void>()
-    // Not with `times`: the end of the last such route lets go of each request that another one holds
-    let isFirst = true
-    await page.route(file, async route => {
-        if (!isFirst) return route.continue()
-        isFirst = false
-        arrived.resolve()
-        await released.promise
-        await end(route)
-    })
-    const answer = async () => {
-        await arrived.promise
-        const response = page.waitForResponse(file)
-        released.resolve()
-        return (await response).url()
-    }
-    const release = async () => useFile(page, await answer())
-    return { arrived: arrived.promise, isAsked: () => !isFirst, answer, release }
-}
 
 const isGone = (route: Route) => route.fulfill({ status: 404, body: '' })
 

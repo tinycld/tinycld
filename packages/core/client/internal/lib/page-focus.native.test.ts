@@ -4,13 +4,18 @@ import { cleanup, render } from '@testing-library/react'
 import { type ContextType, createElement, type ReactNode, type RefObject } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
-import { pageChanged, setPageReader, usePageHeading } from './page-focus'
+import { pageChanged, pageLoaded, setPageReader, usePageHeading, userActed } from './page-focus'
 
-const { Platform, cursor } = vi.hoisted(() => ({ Platform: { OS: 'ios' }, cursor: vi.fn() }))
+const { Platform, cursor, input } = vi.hoisted(() => ({
+    Platform: { OS: 'ios' },
+    cursor: vi.fn(),
+    input: { focused: null as object | null },
+}))
 
 // Node cannot load its native files
 vi.mock('react-native', () => ({
     Platform,
+    TextInput: { State: { currentlyFocusedInput: () => input.focused } },
     AccessibilityInfo: {
         sendAccessibilityEvent: (target: HTMLElement) => cursor(target.textContent),
     },
@@ -61,6 +66,7 @@ beforeEach(() => {
 afterEach(() => {
     cleanup()
     cursor.mockClear()
+    input.focused = null
 })
 
 it('leaves a push and a pop to iOS, and moves the cursor when the views only change', () => {
@@ -93,6 +99,41 @@ it('waits for a heading that comes later', () => {
     expect(cursor).not.toHaveBeenCalled()
     goTo(screen('Late'))
     expect(cursor.mock.calls).toEqual([['Late']])
+})
+
+it('leaves the cursor to a field that has the focus, also at the end of the animation', () => {
+    Platform.OS = 'android'
+    const goTo = start(screen('A'))
+    input.focused = {}
+    goTo(screen('B'))
+    input.focused = null
+    goTo(screen('C'))
+    input.focused = {}
+    ends.get('C')?.()
+    expect(cursor.mock.calls).toEqual([['C']])
+})
+
+it('leaves the cursor to a user who works in the page before its heading comes', () => {
+    Platform.OS = 'android'
+    const { rerender } = render(app(screen('A')))
+    state.isKnown = false
+    rerender(app())
+    state.isKnown = true
+    pageChanged()
+    userActed()
+    rerender(app(screen('Late')))
+    expect(cursor).not.toHaveBeenCalled()
+})
+
+it('counts the heading of the first load as the one that the user knows', () => {
+    Platform.OS = 'android'
+    state.isKnown = false
+    const { rerender } = render(app(screen('A')))
+    state.isKnown = true
+    pageLoaded()
+    rerender(app(screen('A')))
+    pageChanged()
+    expect(cursor).not.toHaveBeenCalled()
 })
 
 it('leaves the cursor when the heading stays', () => {

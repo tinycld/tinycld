@@ -6,7 +6,7 @@ import { MobileTabBar } from '@tinycld/core/client/internal/components/workspace
 import { MoreDrawer } from '@tinycld/core/client/internal/components/workspace/MoreDrawer'
 import { PageGate } from '@tinycld/core/client/internal/components/workspace/PackageGate'
 import { PackageRail } from '@tinycld/core/client/internal/components/workspace/PackageRail'
-import { setPageRegion } from '@tinycld/core/client/internal/lib/page-focus'
+import { setPageRegion, userActed } from '@tinycld/core/client/internal/lib/page-focus'
 import { useStartWaitClock } from '@tinycld/core/client/internal/lib/start-wait'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
 import { useSortedPackages } from '@tinycld/core/client/lib/packages'
@@ -61,6 +61,7 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
                         ref={setPageRegion}
                         testID={pageId}
                         role="main"
+                        onTouchStart={userActed}
                         className="min-h-0 flex-1"
                         {...behindLayer}
                     >

@@ -8,6 +8,8 @@ export type MoveAction = 'push' | 'navigate' | 'replace'
 interface Move {
     address: string
     isWaiting: boolean
+    /** Gives true at the end of the wait when the move went on, and false when another act of the user took its place. */
+    end: Promise<boolean> | null
 }
 
 /** The last page that the user chose. Null after a Back. */
@@ -33,6 +35,9 @@ function openDocument(address: string, action: MoveAction): void {
 
 /** True while the page that the user chose is on its way. A move of the app itself must then wait. */
 export const isPageOnItsWay = (): boolean => newest?.isWaiting === true || isDocumentOnItsWay()
+
+/** The `end` of the move that waits for the files of its page. Null when none does. */
+export const pageOnItsWay = (): Promise<boolean> | null => (newest?.isWaiting ? newest.end : null)
 
 export const addressOf = (href: Href): string => Link.resolveHref(href)
 
@@ -73,7 +78,7 @@ function isOpen(address: string): boolean {
 
 export function movePage(href: Href, action: MoveAction): void {
     const address = addressOf(href)
-    const move = { address, isWaiting: false }
+    const move: Move = { address, isWaiting: false, end: null }
     const isHere = isOpen(address)
     newest = move
     const go = (hasFiles: boolean) => {
@@ -90,8 +95,10 @@ export function movePage(href: Href, action: MoveAction): void {
     move.isWaiting = loading !== null
     if (loading === null) go(true)
     else
-        void loading.then(hasFiles => {
-            if (newest === move) go(hasFiles)
+        move.end = loading.then(hasFiles => {
+            if (newest !== move) return false
+            go(hasFiles)
+            return true
         })
 }
 
