@@ -180,7 +180,8 @@ describe('withoutLocalPictures', () => {
     // ProseMirror reads the styles of an office program, and the mark of its own HTML
     it('keeps the styles, the comments and the mark of ProseMirror', () => {
         const style = '<style>.a { font-weight: bold }</style>'
-        const text = '<!--StartFragment--><p class="a" data-pm-slice="1 1 []">a</p><!--EndFragment-->'
+        const text =
+            '<!--StartFragment--><p class="a" data-pm-slice="1 1 []">a</p><!--EndFragment-->'
         const html = `<html><head>${style}</head><body>${text}<img src="cid:1"></body></html>`
         expect(withoutLocalPictures(html)).toBe(`${style}${text}`)
     })
