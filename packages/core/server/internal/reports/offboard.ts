@@ -114,8 +114,9 @@ async function countOwned(userId: string, db: Tx, isOpenOnly = false) {
 }
 
 /**
- * The ids of the published and the shipped reports of `userId`, with no row in memory. An aggregate gives at most `MOST_GROUPS` groups and has no pages, so a range of ids with more reports
- * is split at the next character. An id is a ULID.
+ * The ids of the published and the shipped reports of `userId`, with no row in memory. An aggregate gives at most
+ * `MOST_GROUPS` groups and has no pages, so a range of ids with more reports is split at the next character. An id is
+ * a ULID.
  */
 async function openReports(userId: string, db: Tx) {
     const open: string[] = []

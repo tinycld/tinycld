@@ -531,9 +531,7 @@ describe('with no owner and no other admin', () => {
     test('a leaver with only drafts is not refused', async () => {
         const leaver = await org.signIn('member')
         const draft = await org.report(leaver)
-        const args = { user: { id: leaver.id }, to: null, actor: null, self: true }
-        const counts = await org.probe({ op: 'offboard', args })
-        expect(counts).toEqual({ reportsMoved: 0, reportSharesRemoved: 0, draftsKept: 1 })
+        expect(await org.remove(leaver)).toMatchObject(counted(0, 0, 1))
         expect(await org.ownerOf(draft)).toBe(leaver.id)
     })
 })
