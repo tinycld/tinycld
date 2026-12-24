@@ -1,6 +1,6 @@
 // What the frames of a frozen page wait for, from a short trace of the browser. The compositor of a page writes its state
 // from its own thread, so the trace has it also when the main thread hangs.
-import type { CDPSession } from '@playwright/test'
+import type { Browser, CDPSession } from '@playwright/test'
 import { z } from 'zod'
 import { ANSWER_MS, answerOf, pause } from './answer'
 
@@ -10,6 +10,8 @@ const CATEGORIES = [
     'disabled-by-default-cc.debug.scheduler',
     'disabled-by-default-cc.debug.scheduler.frames',
 ]
+/** No event has this category. An empty list can mean the usual categories. */
+const NO_CATEGORIES = ['none']
 
 export interface FrameTrace {
     /** Absent when the browser gave no whole trace. */
@@ -20,8 +22,10 @@ export interface FrameTrace {
 
 const notDecided = (reason: string) => `The frames: not decided. ${reason}`
 
-/** Takes a trace of the frames of all pages of the browser. Each step has a limit: the browser can be what hangs. */
-export async function traceFrames(session: CDPSession): Promise<FrameTrace> {
+type Trace = { events: unknown[]; problem?: undefined } | { events?: undefined; problem: string }
+
+/** Takes a trace of all processes of the browser. Each step has a limit: the browser can be what hangs. */
+async function takeTrace(session: CDPSession, categories: string[], ms: number): Promise<Trace> {
     const events: unknown[] = []
     const completed = Promise.withResolvers<string>()
     session.on('Tracing.dataCollected', ({ value }) => events.push(...value))
@@ -38,26 +42,44 @@ export async function traceFrames(session: CDPSession): Promise<FrameTrace> {
     const started = await resultOf(
         session.send('Tracing.start', {
             transferMode: 'ReportEvents',
-            traceConfig: { includedCategories: CATEGORIES, excludedCategories: ['*'] },
+            traceConfig: { includedCategories: categories, excludedCategories: ['*'] },
         })
     )
     if (started === undefined) {
         // It can start later, and nobody must pay for it then
         session.send('Tracing.end').catch(() => undefined)
-        return {
-            text: notDecided(
-                `The trace did not start in ${ANSWER_MS} ms. Measured: the first trace of a browser waits for the main thread of each page.`
-            ),
-        }
+        return { problem: `The trace did not start in ${ANSWER_MS} ms.` }
     }
-    if (started !== 'done') return { text: notDecided(`The browser gives no trace: ${started}`) }
+    if (started !== 'done') return { problem: `The browser gives no trace: ${started}` }
 
-    await pause(TRACE_MS)
+    await pause(ms)
     const ended = await resultOf(session.send('Tracing.end').then(() => completed.promise))
-    if (ended === undefined) {
-        return { text: notDecided(`The trace did not end in ${ANSWER_MS} ms.`) }
-    }
-    if (ended !== 'done') return { text: notDecided(`The trace did not end: ${ended}`) }
+    if (ended === undefined) return { problem: `The trace did not end in ${ANSWER_MS} ms.` }
+    if (ended !== 'done') return { problem: `The trace did not end: ${ended}` }
+    return { events }
+}
+
+/**
+ * Takes one empty trace, before a page can freeze. Measured: the first trace of a browser waits for the main thread of
+ * each page, and it gives nothing of a page that hangs. The later ones do not wait. It took 23 to 83 ms. Gives the
+ * problem, if there is one, and never an error.
+ */
+export async function prepareTraces(browser: Browser): Promise<string | undefined> {
+    const opening = browser.newBrowserCDPSession()
+    const session = await answerOf(opening)
+    const problem =
+        session === undefined
+            ? 'The browser gave no session.'
+            : (await takeTrace(session, NO_CATEGORIES, 0)).problem
+    // Also a session that came after the limit
+    opening.then(session => session.detach()).catch(() => undefined)
+    return problem
+}
+
+/** Takes a trace of the frames of all pages of the browser. */
+export async function traceFrames(session: CDPSession): Promise<FrameTrace> {
+    const { events, problem } = await takeTrace(session, CATEGORIES, TRACE_MS)
+    if (events === undefined) return { text: notDecided(problem) }
     const processes = await answerOf(session.send('SystemInfo.getProcessInfo'))
     const browser = processes?.processInfo.find(({ type }) => type === 'browser')
     if (browser === undefined) {

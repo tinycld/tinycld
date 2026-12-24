@@ -7,8 +7,8 @@ import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Browser, BrowserContext, CDPSession, Page, TestInfo } from '@playwright/test'
-import { describeFrames, traceFrames } from './harness/frame-trace'
+import type { BrowserContext, CDPSession, Page, TestInfo } from '@playwright/test'
+import { describeFrames, prepareTraces } from './harness/frame-trace'
 import { endWatches, freezeRecords, watchFrozenPages } from './harness/frozen-page'
 import {
     browserProcessesIn,
@@ -195,21 +195,12 @@ test.describe('the frames', () => {
             draw()
         })
 
-    /** Measured: the first trace of a browser does not start while a page is frozen. */
-    async function traceOnce(browser: Browser) {
-        const session = await browser.newBrowserCDPSession()
-        expect((await traceFrames(session)).events).toBeDefined()
-        await session.detach()
-    }
-
     test('of a page that waits are in a trace, and the record says what they wait for', async ({
-        browser,
         page,
         context,
         directory,
         watched,
     }) => {
-        await traceOnce(browser)
         const watch = watched.watch(context)
         await page.goto('/')
         await animate(page)
@@ -225,23 +216,61 @@ test.describe('the frames', () => {
         expect(JSON.stringify(traceEvents)).toContain('BEGIN_MAIN_FRAME_SENT')
     })
 
-    test('are not known when the first trace of a browser does not start', async ({
-        playwright,
-        server,
-        watched,
-    }) => {
-        const browser = await playwright.chromium.launch()
-        const page = await browser.newPage()
-        const watch = watched.watch(page.context())
-        await page.goto(server.url)
-        await startWait(page, 2 * HELD_MS)
-        await expect.poll(() => watched.lines, { timeout: 15_000 }).toHaveLength(1)
-        await watch.end({ looksAgain: false })
-        await browser.close()
-        const text = await watched.text()
-        expect(text).toContain('The frames: not decided. The trace did not start in 2000 ms')
-        expect(text).toContain('It answered again')
-        expect((await watched.files()).filter(name => name.includes('trace'))).toEqual([])
+    for (const { name, isPrepared, line, traces } of [
+        {
+            name: 'are known in the first freeze of a new browser that is prepared',
+            isPrepared: true,
+            line: 'a frame waits for the main thread (SENT).',
+            traces: ['frozen-page-1.trace.json'],
+        },
+        {
+            name: 'are not known in the first freeze of a new browser that a spec starts',
+            isPrepared: false,
+            line: 'The frames: not decided. The trace did not start in 2000 ms',
+            traces: [],
+        },
+    ]) {
+        test(name, async ({ playwright, server, watched }) => {
+            const browser = await playwright.chromium.launch()
+            if (isPrepared) expect(await prepareTraces(browser)).toBeUndefined()
+            const page = await browser.newPage()
+            const watch = watched.watch(page.context())
+            await page.goto(server.url)
+            await animate(page)
+            await startWait(page, 2 * HELD_MS)
+            await expect.poll(() => watched.lines, { timeout: 15_000 }).toHaveLength(1)
+            await watch.end({ looksAgain: false })
+            await browser.close()
+            const text = await watched.text()
+            expect(text).toContain(line)
+            expect(text).toContain('It answered again')
+            expect((await watched.files()).filter(name => name.includes('trace'))).toEqual(traces)
+        })
+    }
+
+    test('need a browser that answers, and its problem is only a text', async ({ browser }) => {
+        const prepare = (newBrowserCDPSession: () => Promise<unknown>) =>
+            prepareTraces(
+                Object.create(browser, { newBrowserCDPSession: { value: newBrowserCDPSession } })
+            )
+        const problems = [
+            await prepare(() => new Promise(() => {})),
+            await prepare(async () => {
+                throw new Error('no session')
+            }),
+            await prepare(async () => {
+                const session = await browser.newBrowserCDPSession()
+                const send = async () => {
+                    throw new Error('no trace')
+                }
+                return Object.create(session, { send: { value: send } })
+            }),
+        ]
+        expect(problems).toEqual([
+            'The browser gave no session.',
+            'The browser gave no session.',
+            'The browser gives no trace: no trace',
+        ])
     })
 
     test('are not known when the trace does not end, and the record is complete', async ({
@@ -250,7 +279,6 @@ test.describe('the frames', () => {
         context,
         watched,
     }) => {
-        await traceOnce(browser)
         const newBrowserCDPSession = async () => {
             const session = await browser.newBrowserCDPSession()
             const send = (...args: Parameters<CDPSession['send']>) =>

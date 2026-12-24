@@ -3,6 +3,7 @@
 import { type SeedStart, startServer, type TestServer } from '@ferrobase/client/testing'
 import { type Browser, type BrowserContext, test as base } from '@playwright/test'
 import { type NewMember, type NewMemberRole, newMemberOf } from './accounts'
+import { prepareTraces } from './frame-trace'
 import {
     attachFreezes,
     endWatches,
@@ -91,6 +92,11 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         async ({ browser, workerBrowser }, use) => {
             workerBrowser.browser = browser
             browser.on('context', context => workerBrowser.watch?.(context))
+            // Nothing waits for it, so it delays no test. A browser that closes before its end has no problem.
+            prepareTraces(browser).then(problem => {
+                if (problem === undefined || !browser.isConnected()) return
+                console.warn(`A freeze in this worker can have no trace. ${problem}`)
+            })
             await use(browser)
         },
         { scope: 'worker' },

@@ -49,8 +49,8 @@ This document lists each part of the test harness of today and gives its replace
      | a pending tree is not active | The tiles are not ready, and no commit waits |
      | not decided | No frame in the trace, a state that changed, or no trace. The line gives the reason |
 
-     The first trace of a browser gives nothing of a page that hangs (measured on macOS, also with a wait of 12 s), and each worker has its own browser. So the first freeze of a worker gets "The trace did not start in 2000 ms". A later freeze of that worker gets a trace.
-   - **Open: Linux.** A freeze in CI has no native record yet. There, look at the state and the time "ready with no CPU" of the main thread and of `ThreadPoolBackgro…`.
+     The first trace of a browser gives nothing of a page that hangs (measured on macOS, also with a wait of 12 s). So the harness takes one empty trace at the start of the browser of each worker. It takes less than 0.1 s, and no test waits for it. When it fails, the log has one line with `A freeze in this worker can have no trace`. A browser that a spec starts itself gets no empty trace.
+   - **Open: Linux.** A freeze in CI has no native record yet. There, look at the state and the time "ready with no CPU" of the main thread and of `ThreadPoolBackgro…`. The stack of a thread from `/proc/<pid>/task/<tid>/` and `/proc/<pid>/mem` needs `sudo`, and a test of it on Linux: a machine, or a CI job on a branch that freezes one page. It is not built.
    - **Two freezes in CI** (runs 51418787873 and 51582857733) were real, and never ended. In the second, no thread waited for a CPU and there was no thread `ThreadPoolBackg…`, so it is not the cause on macOS. Both have the same picture: a `fill` on a field of a sheet that had just opened, about 0.2 s before. The cause is not known.
 
 ## How the uses were counted
