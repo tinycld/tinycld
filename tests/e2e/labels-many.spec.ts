@@ -61,6 +61,17 @@ async function deleteLabel(page: Page, name: string) {
     await expect(row(page, name)).toHaveCount(0)
 }
 
+async function expectNewLabelShown(page: Page, name: string) {
+    await expect(row(page, 'Label 300')).toHaveCount(0)
+    await button(page, 'New label').click()
+    await nameInput(page).fill(name)
+    await nameInput(page).press('Enter')
+    await expect(button(page, `Edit label ${name}`)).toBeFocused()
+    await expect(row(page, name)).toBeInViewport({ ratio: 1 })
+    // The other tests of this worker have the same server
+    await deleteLabel(page, name)
+}
+
 // One test, so that the second screen knows which label is the last one
 test('the last label can be changed and deleted, and the focus follows it', async ({ page }) => {
     await login(page)
@@ -104,6 +115,24 @@ for (const { size, viewport } of [
     test.describe(`on ${size}`, () => {
         test.use({ viewport })
 
+        // Each name sorts to the end of the list, which is not in the page when the dialog closes
+        test('a new label shows, with the focus on its button', async ({ page }) => {
+            await login(page)
+            await openLabels(page)
+            await button(page, 'New label').click()
+            await nameInput(page).press('Escape')
+            await expect(button(page, 'New label')).toBeFocused()
+            await expectNewLabelShown(page, `Zebra ${size}`)
+        })
+
+        test('a new label shows in the dialog of a package too', async ({ page }) => {
+            await login(page)
+            await navigateToPackage(page, 'automationstub')
+            await button(page, 'Manage labels').click()
+            await expect(row(page, 'Label 001')).toBeVisible()
+            await expectNewLabelShown(page, `Zoo ${size}`)
+        })
+
         test('the dialog of a package shows the list, no higher than the screen', async ({
             page,
         }) => {
@@ -123,6 +152,30 @@ for (const { size, viewport } of [
         })
     })
 }
+
+test('a new label shows also when its row comes after the end of the dialog', async ({ page }) => {
+    const held: (() => void)[] = []
+    // The server sends the row before the answer to the save. Here the row comes later, as after a lost connection
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        server.onMessage(message => {
+            const send = () => socket.send(message)
+            if (String(message).includes('"name":"Zulu"')) held.push(send)
+            else send()
+        })
+    })
+    await login(page)
+    await openLabels(page)
+    await button(page, 'New label').click()
+    await nameInput(page).fill('Zulu')
+    await nameInput(page).press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(button(page, 'New label')).toBeFocused()
+    expect(held.length).toBeGreaterThan(0)
+    for (const send of held) send()
+    await expect(button(page, 'Edit label Zulu')).toBeFocused()
+    await expect(row(page, 'Zulu')).toBeInViewport({ ratio: 1 })
+})
 
 test('Tab goes through the rows in their order, also those that were not in the page', async ({
     page,
