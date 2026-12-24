@@ -261,6 +261,8 @@ function watchSaves(page: Page): string[] {
     return saves
 }
 
+const ofUsers = (saves: string[]) => saves.filter(save => save.includes('"collection":"users"'))
+
 test('an emoji and a color show at once, and after a load of the page', async ({
     page,
     newMember,
@@ -298,6 +300,8 @@ test('a photo takes the place of the initials with one write, and "Remove" takes
     newMember,
 }) => {
     const writes = watchWrites(page)
+    // A load of the page closes the connection, and the server then drops the writes that it did not do yet
+    const saves = watchSaves(page)
     await openProfile(page, newMember)
     await swatch(page, 'Pink').click()
     await expect(preview(page)).toHaveText('NU')
@@ -310,6 +314,7 @@ test('a photo takes the place of the initials with one write, and "Remove" takes
     expect(writes).toHaveLength(2)
     expect(writes[1]).toContain('"avatar"')
     expect(writes[1]).toContain('"avatar_crop"')
+    await expect.poll(() => ofUsers(saves).length).toBe(2)
     await page.reload()
     await expect(storedPicture(page)).toBeVisible()
 
@@ -325,6 +330,7 @@ test('a photo takes the place of the initials with one write, and "Remove" takes
     for (const field of ['"avatar"', '"avatar_crop"', '"avatar_emoji"']) {
         expect(writes[3]).toContain(field)
     }
+    await expect.poll(() => ofUsers(saves).length).toBe(4)
     await page.reload()
     await expectLetters(preview(page), 'NU', 'pink')
 })
