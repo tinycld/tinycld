@@ -217,6 +217,20 @@ describe('the size of what a client stores', () => {
         }
     })
 
+    // A hook joins the stored steps and the new ones, and the check must see the result
+    test('the state of the setup stays below the limit when two saves are joined', async () => {
+        const stateOf = (letter: string) => ({
+            startedAt: 'now',
+            acknowledged: [letter.repeat(40 * KIB)],
+            skipped: [],
+        })
+        const row = { ...setting('setup.wizard'), value: stateOf('a') }
+        await insert(owner, 'core/settings', row)
+        await expect(
+            update(owner, 'core/settings', row.id, { value: stateOf('b') })
+        ).rejects.toMatchObject(refusal('value_too_large', 'value'))
+    })
+
     test('hidden_apps takes no long name', async () => {
         await expect(
             insert(owner, 'core/hidden_apps', { id: newId(), package: LONG_NAME })
