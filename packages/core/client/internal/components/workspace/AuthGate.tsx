@@ -1,6 +1,7 @@
 import { FormMessage } from '@tinycld/core/client/internal/components/connect/FormMessage'
 import { PreAuthCard } from '@tinycld/core/client/internal/components/connect/PreAuthCard'
 import { RecoveryCodesPanel } from '@tinycld/core/client/internal/components/settings/security/RecoveryCodesPanel'
+import { WithSession } from '@tinycld/core/client/internal/components/WithSession'
 import { SignInScreen } from '@tinycld/core/client/internal/components/workspace/SignInScreen'
 import { EnrollStep } from '@tinycld/core/client/internal/components/workspace/sign-in/EnrollStep'
 import { MfaStep } from '@tinycld/core/client/internal/components/workspace/sign-in/MfaStep'
@@ -55,6 +56,14 @@ function useGateScreen(): keyof typeof SCREENS | null {
  * the page of the link after the sign-in.
  */
 export function AuthGate({ children }: { children: ReactNode }) {
+    return (
+        <WithSession>
+            <Gate>{children}</Gate>
+        </WithSession>
+    )
+}
+
+function Gate({ children }: { children: ReactNode }) {
     const screen = useGateScreen()
     if (screen === null) return children
     const Screen = SCREENS[screen]

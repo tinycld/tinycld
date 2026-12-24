@@ -5,8 +5,10 @@ import {
     moveRow,
     newTableRow,
     planTableWrites,
+    storedRowsOf,
     type TableRowMapper,
     tableRowsOf,
+    updatedFieldsOf,
 } from './table-rows'
 
 const columns: TableColumn[] = [
@@ -92,10 +94,54 @@ describe('tableRowsOf', () => {
     })
 })
 
+describe('storedRowsOf', () => {
+    it('gives the rows in their order with the stored position of each one, also with a gap', () => {
+        const lines = [
+            { id: 'c', position: 3, item: 'C' },
+            { id: 'a', position: 0, item: 'A' },
+        ]
+        expect(storedRowsOf(lines, mapper)).toEqual({
+            rows: [
+                { id: 'a', item: 'A' },
+                { id: 'c', item: 'C' },
+            ],
+            positions: { a: 0, c: 3 },
+        })
+    })
+})
+
+/** Each row at its index. */
+const inPlace = (rows: { id: string }[]) => new Map(rows.map(({ id }, i) => [id, [i]] as const))
+
 describe('planTableWrites', () => {
     const a = { id: 'a', item: 'A' }
     const b = { id: 'b', item: 'B' }
     const c = { id: 'c', item: 'C' }
+
+    it('writes each row whose stored position is not its place', () => {
+        const stored = new Map([
+            ['a', [0]],
+            ['b', [1]],
+            ['c', [3]],
+        ])
+        const plan = planTableWrites([a, b, c], [a, b, c], [], stored)
+        expect(plan).toEqual({
+            insert: [],
+            update: [{ id: 'c', cells: {}, position: 2, before: { row: c, position: 3 } }],
+            remove: [],
+        })
+        expect(updatedFieldsOf(mapper, plan.update[0])).toEqual({ position: 2 })
+    })
+
+    it('writes the position of a row when one of the positions that it can have is wrong', () => {
+        const [update] = planTableWrites([a], [a], [], new Map([['a', [0, 2]]])).update
+        expect(updatedFieldsOf(mapper, update)).toEqual({ position: 0 })
+    })
+
+    it('writes the position of a row when nobody knows where it is', () => {
+        const [update] = planTableWrites([a], [a], []).update
+        expect(updatedFieldsOf(mapper, update)).toEqual({ position: 0 })
+    })
 
     it('inserts every row of a new record at its index', () => {
         expect(planTableWrites([], [a, b], [])).toEqual({
@@ -109,7 +155,7 @@ describe('planTableWrites', () => {
     })
 
     it('writes nothing when nothing changed', () => {
-        expect(planTableWrites([a, b], [{ ...a }, { ...b }], [])).toEqual({
+        expect(planTableWrites([a, b], [{ ...a }, { ...b }], [], inPlace([a, b]))).toEqual({
             insert: [],
             update: [],
             remove: [],
@@ -118,23 +164,38 @@ describe('planTableWrites', () => {
 
     it('updates a row whose cell or index changed, and removes a dropped row', () => {
         const edited = { ...c, item: 'C2' }
-        expect(planTableWrites([a, b, c], [edited, a], [])).toEqual({
+        expect(planTableWrites([a, b, c], [edited, a], [], inPlace([a, b, c]))).toEqual({
             insert: [],
             update: [
-                { row: edited, position: 0 },
-                { row: a, position: 1 },
+                {
+                    id: 'c',
+                    cells: { item: 'C2' },
+                    position: 0,
+                    before: { row: c, position: 2 },
+                },
+                { id: 'a', cells: {}, position: 1, before: { row: a, position: 0 } },
             ],
             remove: ['b'],
         })
     })
 
+    it('an update has only the cells that changed, and no position when the row stays', () => {
+        const stored = { ...a, qty: 1, note: 'theirs' }
+        const edited = { ...stored, qty: 2 }
+        expect(planTableWrites([stored], [edited], [], inPlace([a])).update).toEqual([
+            { id: 'a', cells: { qty: 2 }, before: { row: stored, position: 0 } },
+        ])
+    })
+
     it('treats a cell that went from missing to null as changed', () => {
-        expect(planTableWrites([a], [{ ...a, qty: null }], []).update).toHaveLength(1)
+        const edited = { ...a, qty: null }
+        expect(planTableWrites([a], [edited], [], inPlace([a])).update).toHaveLength(1)
     })
 
     it('ignores computed cells: a stored row without one is not rewritten', () => {
         const stored = { id: 'a', label: 'A', qty: 1, done: null }
-        expect(planTableWrites([stored], [{ ...stored, double: 2 }], columns)).toEqual({
+        const filled = { ...stored, double: 2 }
+        expect(planTableWrites([stored], [filled], columns, inPlace([stored]))).toEqual({
             insert: [],
             update: [],
             remove: [],
@@ -144,8 +205,34 @@ describe('planTableWrites', () => {
     it('still writes a row with its computed cell when an editable cell changed', () => {
         const stored = { id: 'a', label: 'A', qty: 1, done: null }
         const edited = { ...stored, qty: 3, double: 6 }
-        expect(planTableWrites([stored], [edited], columns).update).toEqual([
-            { row: edited, position: 0 },
+        expect(planTableWrites([stored], [edited], columns, inPlace([stored])).update).toEqual([
+            { id: 'a', cells: { qty: 3, double: 6 }, before: { row: stored, position: 0 } },
         ])
+    })
+
+    it('a row that only moved carries no computed cell', () => {
+        const stored = { id: 'a', label: 'A', qty: 1, done: null }
+        const filled = { ...stored, double: 2 }
+        const before = [b, stored]
+        const plan = planTableWrites(before, [filled, b], columns, inPlace(before))
+        expect(plan.update[0]).toEqual({
+            id: 'a',
+            cells: {},
+            position: 0,
+            before: { row: stored, position: 1 },
+        })
+    })
+})
+
+describe('updatedFieldsOf', () => {
+    const before = { row: { id: 'a', item: 'A' }, position: 1 }
+
+    it('has only the fields that the update changes', () => {
+        expect(updatedFieldsOf(mapper, { id: 'a', cells: { item: 'B' }, before })).toEqual({
+            item: 'B',
+        })
+        expect(updatedFieldsOf(mapper, { id: 'a', cells: {}, position: 0, before })).toEqual({
+            position: 0,
+        })
     })
 })

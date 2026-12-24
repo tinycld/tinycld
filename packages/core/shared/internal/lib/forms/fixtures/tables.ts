@@ -9,6 +9,8 @@ import {
     type FormHostDefInput,
     hostDefSchema,
 } from '@tinycld/core/shared/lib/forms/host'
+import type { StoredRows } from '@tinycld/core/shared/lib/forms/table-rows'
+import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { widgetHost } from './widget'
 
 /** A fictional host as the renderer gets it: with its package and a UI loader. */
@@ -69,6 +71,18 @@ export const orderHostInput: FormHostDefInput = {
 export const orderHost = hostDefSchema.parse(orderHostInput)
 export const orderFormHost = asFormHost(orderHost)
 export const orderDefinition: FormDefinition = defaultDefinitionFor(orderHost)
+
+/** The rows as a host gives them. With no `positions`, each row is at its index. */
+export const storedAs = <T extends { id: string }>(
+    rows: T[],
+    positions: Record<string, number> = Object.fromEntries(rows.map(({ id }, i) => [id, i]))
+): StoredRows<T> => ({ rows, positions })
+
+/** The tables of an order. Undefined lines are not loaded. */
+export const orderTables = (
+    lines: TableRow[] | undefined,
+    at?: Record<string, number>
+): Record<string, StoredRows> => (lines ? { lines: storedAs(lines, at) } : {})
 
 export const gizmos = asFormHost(widgetHost)
 

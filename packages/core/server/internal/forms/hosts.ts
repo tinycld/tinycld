@@ -5,14 +5,14 @@ import {
     hostDefSchema,
 } from '@tinycld/core/shared/lib/forms/host'
 
-// The server makes the state of a module again for each of its runtimes, so only an import can fill the registry: a host
-// that a hook or a route provides would be in one runtime and not in the next. So each package provides its hosts while
-// its module loads.
+// A call gets a new runtime of the server or one that an earlier call used, and each runtime has a registry of its own.
+// Only the load of the modules fills it the same way in each: a host that a hook or a route provides would be in one
+// runtime and not in the next. So each package provides its hosts while its module loads.
 const hosts = new Map<string, FormHostDef>()
 
 // This file cannot ask the server if the load is over. But only hooks, routes and functions read the registry, and all
-// run after the load, so the first read closes it. This guard is only a help: in a runtime that did not read the
-// registry yet, a late call passes.
+// run after the load, so the first read closes it, for the life of the runtime. This guard is only a help: in a runtime
+// that did not read the registry yet, a late call passes.
 let isClosed = false
 
 function add(input: FormHostDefInput): FormHostDef {

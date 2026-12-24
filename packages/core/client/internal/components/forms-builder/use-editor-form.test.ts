@@ -5,6 +5,7 @@ import { log } from '@tinycld/core/client/lib/logger'
 import {
     moveField,
     newCustomField,
+    newTableColumn,
     removeField,
     removeRule,
 } from '@tinycld/core/shared/internal/lib/forms/builder'
@@ -15,6 +16,7 @@ import {
     dateIssues,
     draftPath,
     type EditorRow,
+    editorResolver,
     fromDraft,
     numberIssues,
     SAVE_FAILED,
@@ -529,6 +531,42 @@ describe('numberIssues', () => {
     // No input shows it, so nobody could correct it
     it('keeps a stored text of an operator that has no value', () => {
         expect(issuesWith('is_empty', 'abc')).toEqual([])
+    })
+})
+
+// `NumberInput` leaves a text that is no number in the draft
+describe('the number settings of a field', () => {
+    const errorsOf = async (field: object) => {
+        const draft = { ...plain.definition, fields: [...plain.definition.fields, field] }
+        const options = { fields: {}, shouldUseNativeValidation: false }
+        const resolve = editorResolver(widgetHost)
+        const { errors } = await resolve(draft as typeof plain.definition, undefined, options)
+        return errors.fields?.[plain.definition.fields.length] ?? {}
+    }
+    it.each([
+        ['number', 'min'],
+        ['number', 'max'],
+        ['number', 'step'],
+        ['text', 'maxLength'],
+        ['textarea', 'rows'],
+        ['file', 'maxSizeMb'],
+        ['computed', 'decimals'],
+    ] as const)('of kind %s refuse a wrong text in %s', async (kind, name) => {
+        const field = newCustomField(kind, 'Nick', 'main', new Set())
+        expect(await errorsOf(field)).toEqual({})
+        expect(await errorsOf({ ...field, [name]: '12,5' })).toHaveProperty(name)
+    })
+    it.each([
+        ['text', 'maxLength'],
+        ['number', 'min'],
+        ['number', 'max'],
+        ['computed', 'decimals'],
+    ] as const)('of a column of kind %s refuse a wrong text in %s', async (kind, name) => {
+        const table = newCustomField('table', 'Parts', 'main', new Set())
+        const column = newTableColumn(kind, 'Nick', new Set())
+        expect(await errorsOf({ ...table, columns: [column] })).toEqual({})
+        const wrong = { ...table, columns: [{ ...column, [name]: '12,5' }] }
+        expect(await errorsOf(wrong)).toHaveProperty(`columns.0.${name}`)
     })
 })
 

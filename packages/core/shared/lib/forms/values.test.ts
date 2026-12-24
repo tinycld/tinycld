@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { definitionSchema } from './definition'
 import { defaultDefinitionFor, hostDefSchema } from './host'
-import { evaluate, type FormValues } from './logic'
+import { evaluate } from './logic'
 import {
     buildSchema,
     type HostSchemas,
@@ -11,7 +11,7 @@ import {
     mergeValues,
     prepareValues,
     splitValues,
-    withoutHiddenWrongNumbers,
+    withoutHiddenWrongValues,
 } from './values'
 
 const def = definitionSchema.parse({
@@ -345,7 +345,63 @@ describe('buildSchema messages', () => {
     })
 })
 
-describe('withoutHiddenWrongNumbers', () => {
+describe('buildSchema messages of a wrong value', () => {
+    const choices = definitionSchema.parse({
+        ...defaultDefinitionFor(widgetHost),
+        fields: [
+            ...defaultDefinitionFor(widgetHost).fields,
+            {
+                key: 'one',
+                kind: 'select',
+                page: 'main',
+                label: 'One',
+                options: [{ value: 'a', label: 'A' }],
+            },
+            {
+                key: 'many',
+                kind: 'select',
+                page: 'main',
+                label: 'Many',
+                multiple: true,
+                options: [{ value: 'a', label: 'A' }],
+            },
+            {
+                key: 'parts',
+                kind: 'table',
+                page: 'main',
+                label: 'Parts',
+                columns: [
+                    { key: 'code', kind: 'text', label: 'Code', maxLength: 2 },
+                    {
+                        key: 'size',
+                        kind: 'select',
+                        label: 'Size',
+                        options: [{ value: 's', label: 'S' }],
+                    },
+                    { key: 'made', kind: 'date', label: 'Made' },
+                ],
+            },
+        ],
+    })
+    const messageFor = (values: Record<string, unknown>, path: string) => {
+        const state = evaluate(choices, values, ctx)
+        const r = buildSchema(choices, widgetHost, state).safeParse({ name: 'n', ...values })
+        return r.error?.issues.find(i => i.path.join('.') === path)?.message
+    }
+    const row = (cells: Record<string, unknown>) => ({ parts: [{ id: 'r', ...cells }] })
+
+    it.each([
+        [{ one: 'gone' }, 'one', 'Choose one of the options'],
+        [{ many: ['gone'] }, 'many.0', 'Choose one of the options'],
+        [row({ size: 'gone' }), 'parts.0.size', 'Choose one of the options'],
+        [row({ code: 'long' }), 'parts.0.code', 'Code is too long'],
+        [row({ made: 'soon' }), 'parts.0.made', 'Use YYYY-MM-DD'],
+    ])('says %j in words of its own', (values, path, message) => {
+        expect(messageFor(values, path)).toBe(message)
+    })
+})
+
+describe('withoutHiddenWrongValues', () => {
     const lines = {
         key: 'lines',
         kind: 'table',
@@ -365,26 +421,31 @@ describe('withoutHiddenWrongNumbers', () => {
 
     it.each(['1.2,5', 11])('leaves out the number field with %j only while it is hidden', count => {
         const values = { name: 'n', count }
-        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values)).toEqual({ name: 'n' })
-        expect(withoutHiddenWrongNumbers(form, widgetHost, shown, values)).toEqual(values)
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, values)).toEqual({ name: 'n' })
+        expect(withoutHiddenWrongValues(form, widgetHost, shown, values)).toEqual(values)
     })
     it('keeps a stored number that is above a limit that an admin made lower', () => {
         const values = { count: 40 }
-        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values, values)).toEqual(values)
-        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values, { count: 3 })).toEqual(
-            {}
-        )
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, values, values)).toEqual(values)
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, values, { count: 3 })).toEqual({})
     })
-    it('refuses a text in a number cell of a hidden table, and names the table and the column', () => {
-        const messagesFor = (values: FormValues) =>
-            buildSchema(form, widgetHost, hidden)
-                .safeParse(values)
-                .error?.issues.map(({ path, message }) => [path, message])
-        expect(messagesFor(row('12 kg'))).toEqual([[['lines'], 'Lines: Qty must be a number']])
-        // The server knows if a number above the limit is a stored one
-        for (const qty of [5, 11, '', null, undefined])
-            expect(messagesFor(row(qty))).toBeUndefined()
-        for (const values of [{}, { lines: null }]) expect(messagesFor(values)).toBeUndefined()
+    it.each(['12 kg', 11])('leaves out a table with the cell %j only while it is hidden', qty => {
+        const values = row(qty)
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, values)).toEqual({ name: 'n' })
+        expect(withoutHiddenWrongValues(form, widgetHost, shown, values)).toEqual(values)
+        // The schema does not check what the user cannot see
+        expect(buildSchema(form, widgetHost, hidden).safeParse(values).success).toBe(true)
+    })
+    it('keeps the change of a table whose wrong cell is the stored one', () => {
+        const stored = { lines: [{ id: 'r1', qty: 40 }] }
+        const more = (qty: number) => ({
+            lines: [
+                { id: 'r2', qty },
+                { id: 'r1', qty: 40 },
+            ],
+        })
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, more(5), stored)).toEqual(more(5))
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, more(40), stored)).toEqual({})
     })
     it.each([
         { count: 5 },
@@ -393,10 +454,9 @@ describe('withoutHiddenWrongNumbers', () => {
         {},
         row(5),
         row(''),
-        row('12 kg'),
         { lines: null },
     ])('keeps %j', values => {
-        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values)).toEqual(values)
+        expect(withoutHiddenWrongValues(form, widgetHost, hidden, values)).toEqual(values)
     })
 })
 
