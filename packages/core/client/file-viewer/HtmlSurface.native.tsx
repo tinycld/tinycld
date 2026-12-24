@@ -1,4 +1,8 @@
 import {
+    DOCUMENT_HELD_BACK,
+    isDocumentHeldBack,
+} from '@tinycld/core/client/internal/file-viewer/document-hold'
+import {
     DOCUMENT_FAILED,
     IMAGES_MISSING,
     SurfaceNotice,
@@ -12,8 +16,14 @@ import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { WebView } from 'react-native-webview'
 
-/** As `HtmlSurface.tsx`, in a web view. */
+/** As `HtmlSurface.tsx`, in a web view. On Android, a sentence is in its place for now. */
 export function HtmlSurface(props: HtmlSurfaceProps) {
+    // Here too, for a page or a share editor of a package, which the viewer does not choose
+    if (isDocumentHeldBack()) return <SurfaceNotice isVisible text={DOCUMENT_HELD_BACK} />
+    return <DocumentView {...props} />
+}
+
+function DocumentView(props: HtmlSurfaceProps) {
     const { page, height, isCut, isMissingImages, onMessage } = useHtmlSurface(props)
     const source = useMemo(() => ({ html: page }), [page])
     // The system ends the process of a view to get memory back. The view is then empty, and only a new one shows a page.

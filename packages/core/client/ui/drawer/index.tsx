@@ -11,6 +11,7 @@ import {
     useCarriedValues,
     withCarriedValues,
 } from '@tinycld/core/client/ui/overlay/carried-contexts'
+import { useErrorRelay } from '@tinycld/core/client/ui/overlay/error-relay'
 import { useExitLimit } from '@tinycld/core/client/ui/overlay/exit-limit'
 import { BACKDROP_PROPS, useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
@@ -408,6 +409,7 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
     // Gluestack's portal drops the caller's contexts on every platform, so the
     // registered ones are carried as OverlayPortal carries them (carried-contexts.tsx).
     const carriedValues = useCarriedValues()
+    const relayErrors = useErrorRelay()
 
     // Don't mount the gluestack Modal at all while closed. GlueStack's exit
     // handshake runs through RN Animated with useNativeDriver:true, whose
@@ -468,7 +470,7 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
                         <DrawerContentRefContext.Provider value={setContentNode}>
                             <DrawerOverlayContext.Provider value>
                                 <AbandonedScope isAbandoned={isAbandoned}>
-                                    {withCarriedValues(carriedValues, props.children)}
+                                    {relayErrors(withCarriedValues(carriedValues, props.children))}
                                 </AbandonedScope>
                             </DrawerOverlayContext.Provider>
                         </DrawerContentRefContext.Provider>

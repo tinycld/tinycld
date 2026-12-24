@@ -555,7 +555,10 @@ function MenuRow({
             onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
             onMouseEnter: onHoverIn,
             onMouseLeave: onHoverOut,
-            onPointerMove: focusOnPointerMove,
+            // A finger that moves scrolls the rows, and points at none
+            onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+                if (e.pointerType !== 'touch') focusOnPointerMove(e)
+            },
             onMouseMove: focusOnPointerMove,
         }
         // The surface is portaled, but React still bubbles its clicks up the

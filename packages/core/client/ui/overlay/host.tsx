@@ -14,6 +14,7 @@ import {
 import { createPortal } from 'react-dom'
 import { Platform, StyleSheet, View, type ViewInstance } from 'react-native'
 import { useCarriedValues, withCarriedValues } from './carried-contexts'
+import { useErrorRelay } from './error-relay'
 import {
     applyInertSiblings,
     clearInertSiblings,
@@ -335,6 +336,7 @@ export function PlacedPortal({ place, children }: { place: OverlayPlace; childre
     const { domNodes } = useHostState()
     const { id, wanted, host: resolvedHost } = place
     const carriedValues = useCarriedValues()
+    const relayErrors = useErrorRelay()
 
     useEffect(() => {
         if (wanted === 'sheet') return settle(resolvedHost, id)
@@ -343,7 +345,7 @@ export function PlacedPortal({ place, children }: { place: OverlayPlace; childre
     // Re-published on every render so the host shows the latest children.
     useLayoutEffect(() => {
         if (Platform.OS === 'web') return
-        mount(resolvedHost, id, withCarriedValues(carriedValues, children))
+        mount(resolvedHost, id, relayErrors(withCarriedValues(carriedValues, children)))
     })
     useLayoutEffect(() => {
         if (Platform.OS === 'web') return
