@@ -50,6 +50,10 @@ describe('storageLimitSchema', () => {
         expect(isStorageLimit(valuesToLimit(parsed))).toBe(true)
     })
 
+    test('0 is an empty field', () => {
+        expect(storageLimitSchema.parse({ value: 0 })).toEqual({ value: '' })
+    })
+
     test.each([
         [-1, 'Enter 0 or more'],
         [(2 ** 53 - 1) / GB + 1, 'Enter less than 8,388,608'],
