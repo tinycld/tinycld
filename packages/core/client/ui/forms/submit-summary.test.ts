@@ -50,7 +50,7 @@ describe('the error fixtures', () => {
     })
 })
 
-const untouched = { isSubmitted: false, attempted: false, hiddenKeys: [], hiddenTables: [] }
+const untouched = { isSubmitted: false, attempted: false, hiddenKeys: [] }
 
 describe("submitSummary with 'all'", () => {
     it('lists every error once the form was submitted or a step was attempted, as before', () => {
@@ -98,24 +98,13 @@ describe("submitSummary with 'root'", () => {
         expect(submitSummary({ ...untouched, errors }, 'root').isEnabled).toBe(false)
     })
 
-    it('shows the error of a hidden table that the resolver put at its root', () => {
+    it('does not show an older error of the schema on a hidden field, which blocks no save', () => {
         const errors = errorsAfter(form =>
-            form.setError('name.root', { type: 'custom', message: 'Lines: Qty must be a number' })
-        )
-        const hidden = { hiddenKeys: ['name'], hiddenTables: ['name'] }
-        const shown = submitSummary({ ...untouched, ...hidden, errors }, 'root')
-        expect(shown.isEnabled).toBe(true)
-        expect(shown.errors.name?.message).toBe('Lines: Qty must be a number')
-    })
-
-    it('shows the error of the schema on a hidden table, and not an older one on a hidden field', () => {
-        const errors = errorsAfter(form => {
-            form.setError('name', { type: 'custom', message: 'Lines: Qty must be a number' })
             form.setError('email', { type: 'custom', message: 'Enter a valid email' })
-        })
-        const hidden = { hiddenKeys: ['name', 'email'], hiddenTables: ['name'] }
-        expect(submitSummary({ ...untouched, ...hidden, errors }, 'root').errors).toEqual({
-            name: errors.name,
+        )
+        expect(submitSummary({ ...untouched, hiddenKeys: ['email'], errors }, 'root')).toEqual({
+            errors: {},
+            isEnabled: false,
         })
     })
 })

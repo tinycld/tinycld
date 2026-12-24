@@ -1,8 +1,8 @@
 import { Controller, NumberInput } from '@tinycld/core/client/ui/form'
 import type { FormulaOperands } from '@tinycld/core/shared/internal/lib/forms/builder'
 import { FormulaEditor } from './FormulaEditor'
-import { InlineError } from './rule-parts'
-import type { useEditorForm } from './use-editor-form'
+import { InlineError, useCheckOnReturn } from './rule-parts'
+import { hasNaN, type useEditorForm } from './use-editor-form'
 
 type Editor = ReturnType<typeof useEditorForm>
 
@@ -36,6 +36,7 @@ export function FormulaSettings({
     const check = () => {
         void editor.form.trigger(name)
     }
+    useCheckOnReturn(hasNaN(editor.form.getValues(name)), check)
     return (
         <>
             <Controller

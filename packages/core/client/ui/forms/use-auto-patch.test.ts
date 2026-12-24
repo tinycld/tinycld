@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from '@testing-library/react'
+import { forgetSaves } from '@tinycld/core/client/internal/lib/forms/record-saves'
 import { useForm } from '@tinycld/core/client/ui/form'
 import { gizmos } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
 import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
@@ -11,20 +12,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAutoPatch } from './use-auto-patch'
 import type { PatchResult } from './use-form-edit'
 import { useEditFromChoices } from './use-form-edit'
+import { newRecordDraft } from './use-live-draft'
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
+    forgetSaves()
     vi.useRealTimers()
     vi.restoreAllMocks()
 })
 
+const draft = newRecordDraft({})
+const w1 = { recordId: 'w1', recordKey: 'w1', recordDraft: () => draft, isReady: true }
+
 function setUp(patchResult: PatchResult | null) {
     const save = vi.fn(async () => {})
     const markSaved = vi.fn()
+    const markFailed = vi.fn()
     const patch = vi.fn(async (): Promise<PatchResult | null> => patchResult)
     const hook = renderHook(() => {
         const form = useForm<FormValues>({ defaultValues: { name: 'a', sev: 'low' } })
-        useAutoPatch({ form, patch, markSaved }, save, 300)
+        useAutoPatch({ ...w1, form, patch, markSaved, markFailed }, save, 300)
         return form
     })
     return { hook, save, markSaved, patch }
@@ -81,9 +88,10 @@ describe('useAutoPatch', () => {
             })
         )
         const markSaved = vi.fn()
+        const markFailed = vi.fn()
         const hook = renderHook(() => {
             const form = useForm<FormValues>({ defaultValues: { name: 'a' } })
-            useAutoPatch({ form, patch, markSaved }, save, 300)
+            useAutoPatch({ ...w1, form, patch, markSaved, markFailed }, save, 300)
             return form
         })
         act(() => hook.result.current.setValue('name', 'b', { shouldDirty: true }))
@@ -122,6 +130,8 @@ describe('useAutoPatch', () => {
             throw failure
         })
         const markSaved = vi.fn()
+        const markFailed = vi.fn()
+        const written = { name: 'b' }
         const patch = vi.fn(
             async (): Promise<PatchResult | null> => ({
                 columns: { name: 'b' },
@@ -129,20 +139,21 @@ describe('useAutoPatch', () => {
                 rows: {},
                 tables: {},
                 tableWrites: {},
-                written: { name: 'b' },
+                written,
             })
         )
         const hook = renderHook(() => {
             const form = useForm<FormValues>({ defaultValues: { name: 'a' } })
-            useAutoPatch({ form, patch, markSaved }, save, 300)
+            useAutoPatch({ ...w1, form, patch, markSaved, markFailed }, save, 300)
             return form
         })
         act(() => hook.result.current.setValue('name', 'b', { shouldDirty: true }))
         await act(async () => {
             await vi.advanceTimersByTimeAsync(300)
         })
-        expect(logged.mock.calls).toEqual([['[forms.auto-patch]', failure]])
+        expect(logged.mock.calls).toEqual([['[forms.auto-patch]', failure, { recordId: 'w1' }]])
         expect(markSaved).not.toHaveBeenCalled()
+        expect(markFailed.mock.calls).toEqual([[written]])
         expect(hook.result.current.getFieldState('name').isDirty).toBe(true)
     })
 

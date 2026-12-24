@@ -2,8 +2,8 @@ package main
 
 import "strings"
 
-// Mirrors core/lib/web-forms/embed-code.ts; both read
-// core/lib/web-forms/fixtures/embed-cases.json in their tests.
+// Mirrors packages/core/shared/internal/lib/web-forms/embed-code.ts; both read
+// fixtures/embed-cases.json beside it in their tests.
 func publicFormURL(origin, token string) string {
 	return origin + "/p/forms/" + token
 }
