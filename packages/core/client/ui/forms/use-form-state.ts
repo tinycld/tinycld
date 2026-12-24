@@ -1,13 +1,19 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import { applyComputed } from '@tinycld/core/shared/internal/lib/forms/compute'
+import { sentValues } from '@tinycld/core/shared/internal/lib/web-forms/sent-values'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
-import { type EvalContext, evaluate, type FormValues } from '@tinycld/core/shared/lib/forms/logic'
+import {
+    applyDefaults,
+    type EvalContext,
+    evaluate,
+    type FormValues,
+} from '@tinycld/core/shared/lib/forms/logic'
 import {
     buildSchema,
     type HostSchemas,
     withoutHiddenWrongNumbers,
 } from '@tinycld/core/shared/lib/forms/values'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { type UseFormReturn, useFormState as useControlState, useWatch } from 'react-hook-form'
 import type { ZodTypeAny } from 'zod'
 
@@ -26,13 +32,19 @@ function useSetValueRules(
     host: FormHost,
     { watch, getValues, setValue }: Form,
     ctx: EvalContext,
-    isEditable: boolean
+    isEditable: boolean,
+    hiddenStaysOnDevice: boolean
 ) {
+    // What a rule set in a field with Hidden on. It outlives a new subscription of the effect
+    const setByRule = useRef(new Map<string, unknown>())
+
     // An effect, because an act of the user is an event of the form. A render cannot tell it from a live change
     useEffect(() => {
         const hasAction = def.rules.some(r => r.actions.some(a => a.action === 'set_value'))
-        if (!isEditable || !hasAction) return
+        const hidden = hiddenStaysOnDevice ? def.fields.filter(f => f.hidden) : []
+        if (!isEditable || (!hasAction && hidden.length === 0)) return
         const stateNow = () => evaluate(def, applyComputed(def, host, getValues()), ctx)
+        const isHidden = new Set<string>(hidden.map(f => f.key))
         let active = new Set(stateNow().activeRules)
         let isApplying = false
 
@@ -49,9 +61,27 @@ function useSetValueRules(
                 for (const { key, actions } of fresh) {
                     done.add(key)
                     for (const a of actions)
-                        if (a.action === 'set_value' && a.field in setValues)
+                        if (a.action === 'set_value' && a.field in setValues) {
+                            if (isHidden.has(a.field))
+                                setByRule.current.set(a.field, setValues[a.field])
                             setValue(a.field, setValues[a.field], { shouldDirty: true })
+                        }
                 }
+            }
+        }
+        // A field with Hidden on that is not shown holds the value of the owner again, so that no text of the user
+        // stays in it: a rule can show such a field and hide it later
+        const restoreHidden = () => {
+            if (hidden.length === 0) return
+            const { fields } = stateNow()
+            const defaults = applyDefaults(def, ctx)
+            for (const { key } of hidden) {
+                if (fields[key]?.visible) continue
+                const owner = setByRule.current.has(key)
+                    ? setByRule.current.get(key)
+                    : defaults[key]
+                const value = owner ?? null
+                if ((getValues(key) ?? null) !== value) setValue(key, value, { shouldDirty: true })
             }
         }
         const { unsubscribe } = watch((_values, { name }) => {
@@ -64,12 +94,13 @@ function useSetValueRules(
             isApplying = true
             try {
                 apply()
+                restoreHidden()
             } finally {
                 isApplying = false
             }
         })
         return unsubscribe
-    }, [def, host, ctx, isEditable, watch, getValues, setValue])
+    }, [def, host, ctx, isEditable, hiddenStaysOnDevice, watch, getValues, setValue])
 }
 
 /**
@@ -88,12 +119,14 @@ export function useFormState(
     /** The host UI's whole-record schema (`FormHostUi.recordSchema`); keep it referentially stable. */
     recordSchema?: ZodTypeAny,
     /** The form edits a stored record; its default values are the stored ones. */
-    isStored = false
+    isStored = false,
+    /** A public page: it sends nothing that the visitor gave and can no longer see. */
+    hiddenStaysOnDevice = false
 ) {
     const { control } = form
     const values = useWatch({ control }) as FormValues
     const { defaultValues } = useControlState({ control })
-    useSetValueRules(def, host, form, ctx, isEditable)
+    useSetValueRules(def, host, form, ctx, isEditable, hiddenStaysOnDevice)
     // Rules read the computed values, so a rule on a total reacts as rows change.
     const typed = useMemo(() => applyComputed(def, host, values), [def, host, values])
     const state = useMemo(() => evaluate(def, typed, ctx), [def, typed, ctx])
@@ -101,8 +134,9 @@ export function useFormState(
     const computed = useMemo(() => {
         const stored: FormValues = isStored ? { ...defaultValues } : {}
         const sent = withoutHiddenWrongNumbers(def, host, state, values, stored)
-        return applyComputed(def, host, { ...stored, ...sent })
-    }, [def, host, state, values, isStored, defaultValues])
+        const shown = hiddenStaysOnDevice ? sentValues(def, state, sent) : sent
+        return applyComputed(def, host, { ...stored, ...shown })
+    }, [def, host, state, values, isStored, defaultValues, hiddenStaysOnDevice])
     const schema = useMemo(
         () => buildSchema(def, host, state, schemas, recordSchema),
         [def, host, state, schemas, recordSchema]

@@ -12,8 +12,10 @@ import { usePublicSubmit } from '@tinycld/core/client/internal/lib/web-forms/use
 import { useFormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import { useForm, zodResolver } from '@tinycld/core/client/ui/form'
 import { FormRenderer, useSchemaRefResolver } from '@tinycld/core/client/ui/forms'
+import { applyComputed } from '@tinycld/core/shared/internal/lib/forms/compute'
 import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
 import { fileLimitIssues } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
+import { sentValues } from '@tinycld/core/shared/internal/lib/web-forms/sent-values'
 import { MAX_FILES } from '@tinycld/core/shared/internal/lib/web-forms/submission'
 import { toDateString } from '@tinycld/core/shared/lib/dates'
 import {
@@ -24,7 +26,7 @@ import {
 } from '@tinycld/core/shared/lib/forms/logic'
 import { buildSchema } from '@tinycld/core/shared/lib/forms/values'
 import { useLocalSearchParams } from 'one'
-import type { ReactNode } from 'react'
+import { type ReactNode, useMemo } from 'react'
 import type { Resolver } from 'react-hook-form'
 import { type LayoutChangeEvent, ScrollView, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -80,10 +82,11 @@ function fileCountIssue(form: PublicForm, values: FormValues) {
 
 // The renderer's schema plus the upload limits, checked before anything is
 // sent: the pending files live outside the form values, so the zod refine
-// reads them from their store.
+// reads them from their store. Only the values that go out are checked.
 function useWebFormResolver(
     form: PublicForm,
-    schemaRef: ReturnType<typeof useSchemaRefResolver>['schemaRef']
+    schemaRef: ReturnType<typeof useSchemaRefResolver>['schemaRef'],
+    outgoing: (values: FormValues) => FormValues
 ) {
     const resolver: Resolver<FormValues> = (values, context, options) => {
         const schema = schemaRef.current.superRefine((v, ctx) => {
@@ -94,7 +97,7 @@ function useWebFormResolver(
             ]
             for (const issue of issues) ctx.addIssue({ code: 'custom', ...issue })
         })
-        return zodResolver(schema)(values, context, options)
+        return zodResolver(schema)(outgoing(values), context, options)
     }
     return resolver
 }
@@ -107,7 +110,13 @@ function sendLabel(isSubmitting: boolean, percent: number | null) {
 function usePublicFormBody(token: string, form: PublicForm, receivedAt: number) {
     const host = useFormHost(WEB_FORM_HOST_KEY)
     if (!host) throw new Error('core:web_form host missing from the registry')
-    const context: EvalContext = { today: toDateString(new Date()), userId: '' }
+    const today = toDateString(new Date())
+    const context: EvalContext = useMemo(() => ({ today, userId: '' }), [today])
+    const outgoing = (values: FormValues) => {
+        const computed = applyComputed(form.definition, host, values)
+        const state = evaluate(form.definition, computed, context)
+        return sentValues(form.definition, state, values)
+    }
     const defaults = applyDefaults(form.definition, context)
     const initialSchema = buildSchema(
         form.definition,
@@ -115,9 +124,9 @@ function usePublicFormBody(token: string, form: PublicForm, receivedAt: number) 
         evaluate(form.definition, defaults, context)
     )
     const { schemaRef } = useSchemaRefResolver(initialSchema)
-    const resolver = useWebFormResolver(form, schemaRef)
+    const resolver = useWebFormResolver(form, schemaRef, outgoing)
     const rhf = useForm<FormValues>({ resolver, defaultValues: defaults })
-    const submit = usePublicSubmit({ token, form, receivedAt, host, rhf })
+    const submit = usePublicSubmit({ token, form, receivedAt, host, rhf, outgoing })
     return {
         host,
         context,

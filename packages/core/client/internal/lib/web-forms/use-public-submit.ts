@@ -176,6 +176,8 @@ export function usePublicSubmit(o: {
     receivedAt: number
     host: FormHost
     rhf: UseFormReturn<FormValues>
+    /** The values of the form without those that stay on the device. */
+    outgoing: (values: FormValues) => FormValues
 }) {
     const queryClient = useQueryClient()
     // One id for the submission of this page: after a lost answer, the server then knows that it has it already
@@ -212,7 +214,7 @@ export function usePublicSubmit(o: {
         const { stamp, receivedAt } = await freshStamp()
         // The server takes no upload and no submit that comes too soon after the read of the form
         await wait(receivedAt + o.form.minDelayMs + MARGIN_MS - Date.now())
-        const { picked, answers } = splitValues(o.form, values)
+        const { picked, answers } = splitValues(o.form, o.outgoing(values))
         const all = picked.flatMap(({ key, ids }) => ids.map(id => ({ field: key, id })))
         await uploads.send(all, async () => {
             const proof = await pow.fresh()

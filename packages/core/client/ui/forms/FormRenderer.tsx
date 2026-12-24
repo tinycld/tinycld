@@ -113,7 +113,10 @@ export interface FormRendererProps {
      * stops the save, and on an edit only `root` shows that. See submitSummary.
      */
     summary?: SubmitSummaryKind
-    /** Create mode with no session (a public form): file fields hold picked files until submit. */
+    /**
+     * Create mode with no session (a public form): file fields hold picked files until submit, and nothing that the
+     * visitor gave and can no longer see goes out.
+     */
     pendingFiles?: boolean
     testID?: string
 }
@@ -594,7 +597,8 @@ export function FormRenderer(props: FormRendererProps) {
         isEditable,
         props.ui?.schemas ?? NO_SCHEMAS,
         props.ui?.recordSchema,
-        Boolean(recordId)
+        Boolean(recordId),
+        props.pendingFiles
     )
     // The resolver reads this ref, so required-if rules validate against the live state.
     if (schemaRef) schemaRef.current = schema
