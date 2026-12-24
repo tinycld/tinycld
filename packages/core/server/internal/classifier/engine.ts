@@ -59,6 +59,8 @@ interface RequestContext {
 export interface Asked {
     answer: Decision | Failure
     costUsd: number
+    /** False when the server may not reach the provider. */
+    wasSent: boolean
     /** Writes the real cost and a pause. Until then, the estimate has its place in the budget. */
     settle(tx: Tx): Promise<void>
 }
@@ -75,11 +77,11 @@ export async function askInBudget(
     const http = await ask(connection, payload, limitMs)
     if (http === 'refused') {
         const settle = (tx: Tx) => correctPlace(tx, place, 0)
-        return { answer: { error: 'unavailable' }, costUsd: 0, settle }
+        return { answer: { error: 'unavailable' }, costUsd: 0, wasSent: false, settle }
     }
     if (http === 'lost') {
         const answer = { error: 'transport_error', retryAfterMs: 0 } as const
-        return { answer, costUsd: estimate, settle: async () => {} }
+        return { answer, costUsd: estimate, wasSent: true, settle: async () => {} }
     }
     const answer = readAnswer(http, labels)
     const costUsd = costOf(http)
@@ -89,6 +91,7 @@ export async function askInBudget(
     return {
         answer,
         costUsd: costUsd ?? estimate,
+        wasSent: true,
         async settle(tx) {
             if (costUsd !== null) await correctPlace(tx, place, costUsd)
             if (failure?.pause) await pause(failure.pause)
