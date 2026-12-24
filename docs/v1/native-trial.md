@@ -475,11 +475,30 @@ These packages import the npm name: `@react-navigation/elements`, `@react-naviga
 | A save in a dialog that fails with a message | the dialog and the message, with its button to close it | not done | not done |
 | The sidebar of a package, open | only the sidebar | not done | not done |
 | A tablet: a dialog in the center, then a drawer | only the dialog, only the drawer. Not the rail | not done | not done |
+| A member of a group (a drawer). Then read the accessibility list of the screen (Android: `uiautomator dump`, iOS: the Accessibility Inspector) | the page below the drawer is not in the list | not done | not done |
+| "Delete label" (a question). Then read the same list | the page below the question is not in the list | not done | not done |
 
 Also look for two faults that a test cannot show:
 
 - An editor in the page keeps its text and its caret when a dialog opens and closes above it.
 - After an overlay closes, the focus of the screen reader is not lost at the top of the screen.
+
+## Keyboard and overlays
+
+**Not done on a device since the correction.** On the Android emulator, the keyboard stayed open after "New group", then "Cancel". An overlay now takes the focus from its own field when it starts to close. The unit test `blur-on-close.test.ts` proves which field gets the blur, not that the keyboard closes. Do each step with the soft keyboard open.
+
+| Step | Correct result | iOS | Android |
+|---|---|---|---|
+| "New group" on a phone (a sheet), then Cancel | the keyboard closes with the sheet | not done | not done |
+| The same, with a press on the backdrop | the keyboard closes with the sheet | not done | not done |
+| The same, with a swipe down | the keyboard closes with the sheet | not done | not done |
+| The same, with the back button two times. The first one closes only the keyboard | the sheet closes, and the keyboard does not come back | no button | not done |
+| "New group", a name, then Save | the keyboard closes with the sheet | not done | not done |
+| "New group" on a tablet (a dialog in the center), then Cancel | the keyboard closes with the dialog | not done | not done |
+| A drawer with a field that has the focus, then its close button | the keyboard closes with the drawer | not done | not done |
+| A popover with a search field on a tablet, then a press outside | the keyboard closes with the popover | not done | not done |
+| "New group", then a link of a notification that opens another page | the sheet and the keyboard close | not done | not done |
+| A drawer with a field, a question above it, then Cancel in the question | the drawer stays, and its field keeps its text | not done | not done |
 
 ## Gestures
 

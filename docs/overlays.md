@@ -59,15 +59,17 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   changes. On native a page stays mounted below the next one, so its dialog
   would stay on the screen of the new page.
   - The owner can refuse, as a form does while it saves. The surface then hides,
-    and does not show again when the user comes back. It asks again when the
-    owner renders, so it closes when the save ends. An error of the save that
+    and does not show again when the user comes back. It asks again after the
+    owner renders, when no render came for 100 ms, so it closes when the save
+    ends, also a long save that shows its progress. An error of the save that
     comes in this time shows as a message, not in the hidden form.
-  - A refusal must change nothing. `if (isPending) return` is correct; a refusal
-    that sets state renders the owner, which gives the next question. After 20
-    questions the surface asks only when the owner did not render for 500 ms,
-    and at the second of these it logs a warning (`core.overlay.navigate`). So an
-    owner that shows the progress of a long save still closes after it. When such
-    a save is slow, the warning comes too, and is no defect.
+  - A refusal must change nothing. `if (isPending) return` is correct. When the
+    question itself renders the owner and the surface stays open, it is asked
+    again, three times in all. Then the surface logs a warning
+    (`core.overlay.navigate`) and waits for the next render of the owner. A
+    refusal that sets a state later, from a request or a timer, looks like the
+    progress of a save: it gets a question after each of these renders, with the
+    pause before it.
   - `onClose` must be safe to call again before `isOpen` is false: an owner that
     closes later (after an animation or a request) gets more than one call.
   - A landing page that sends the user on with `useLandingRedirect` is a step of
@@ -107,7 +109,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   initial focus of a surface that has an input: give the input `autoFocus`, and
   no timer. On the web, Reanimated hides a surface until its enter animation
   starts, and the browser gives no focus to a hidden element, so the engine
-  waits for that start.
+  waits for that start. On native, a surface that starts to close takes the
+  focus from a text input in it, so that the keyboard closes. An input of the
+  page below, or of a surface above, keeps the focus.
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
   which is why dialogs could not grow with their content. An animated style of
@@ -282,6 +286,8 @@ its own Escape handling and its own hard unmount on close.
   outside.
 - `packages/core/client/ui/overlay/front-layer.test.ts` pins what a screen reader
   reaches on native, in the frame of the app.
+- `packages/core/client/ui/overlay/blur-on-close.test.ts` pins which input loses the
+  focus on native when a surface closes.
 - `packages/core/client/ui/dialog/dialog-navigation.test.ts` pins what each
   surface does when the path changes, on web and on native.
 - Every package's e2e suite is the acceptance test; the migration plan
