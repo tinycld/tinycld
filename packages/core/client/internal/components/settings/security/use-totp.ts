@@ -4,6 +4,7 @@ import {
     useSecondFactor,
 } from '@tinycld/core/client/internal/components/settings/security/use-security-state'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
+import { isAnswerLost } from '@tinycld/core/client/internal/lib/answer-lost'
 import { showRefusal } from '@tinycld/core/client/internal/lib/refusals'
 import { useShownSecret } from '@tinycld/core/client/internal/lib/use-shown-secret'
 import { type AccountStep, SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
@@ -28,6 +29,9 @@ const CODES_LOST =
 
 const ALREADY_ON =
     'Two-step verification is on already. If you did not save your recovery codes, select “New recovery codes”.'
+
+const NEW_CODES_LOST =
+    'The answer of the server did not arrive, so your old recovery codes may have stopped. Select “New recovery codes” again.'
 
 const hasCode = (error: unknown, code: string) =>
     error instanceof SignInError && error.code === code
@@ -113,8 +117,14 @@ export function useTotp() {
         closeDialog: close,
         disable: (step: AccountStep) => step(auth => auth.disableMfa()),
         regenerate: async (step: AccountStep) => {
-            const codes = await step(auth => auth.newRecoveryCodes())
-            show({ kind: 'codes', codes })
+            try {
+                const codes = await step(auth => auth.newRecoveryCodes())
+                show({ kind: 'codes', codes })
+            } catch (error) {
+                // On the page too: the user can close the dialog and keep codes that do not work
+                if (isAnswerLost(error)) setMessage(NEW_CODES_LOST)
+                throw error
+            }
         },
         onChanged: () => {
             close()

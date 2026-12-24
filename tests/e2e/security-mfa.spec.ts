@@ -2,6 +2,7 @@
 // shared users could not sign in with their password alone. The setup that a sign-in requires is in `sign-in.spec.ts`.
 import type { Page } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
+import { loseAnswerOf } from './changed-answers'
 import { addTotp, type NewMember, newMemberOf, requireMfa } from './harness/accounts'
 import { reactStatesWith, readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
@@ -206,13 +207,6 @@ test('too many wrong codes end the setup, and the page tells how to go on', asyn
     await expect(page.getByTestId('totp-message')).toHaveCount(0)
 })
 
-/** The server does the work, and the page gets no answer. */
-const loseAnswerOf = (page: Page, path: string) =>
-    page.route(`**${path}`, async route => {
-        await route.fetch()
-        await route.abort()
-    })
-
 test('a setup whose answer is lost says that it is on, and how to get the codes', async ({
     page,
     newMember,
@@ -231,6 +225,31 @@ test('a setup whose answer is lost says that it is on, and how to get the codes'
     await page.getByTestId('totp-regenerate').click()
     await page.getByTestId('totp-regenerate-confirm').click()
     await shownCodes(page)
+    await expect(message).toHaveCount(0)
+})
+
+test('new recovery codes whose answer is lost: the page says that the old ones may have stopped', async ({
+    page,
+    newMember,
+}) => {
+    await openSecurity(page, await newMember())
+    const { codes } = await enrol(page)
+    await page.getByTestId('recovery-codes-done').click()
+    await loseAnswerOf(page, '/api/auth/mfa/recovery-codes')
+    await page.getByTestId('totp-regenerate').click()
+    await page.getByTestId('totp-regenerate-confirm').click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('alert')).toContainText('old recovery codes may have stopped')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+    const message = page.getByTestId('totp-message')
+    await expect(message).toContainText('old recovery codes may have stopped')
+    await expect(message).toContainText('New recovery codes')
+
+    await page.unroute('**/api/auth/mfa/recovery-codes')
+    await page.getByTestId('totp-regenerate').click()
+    await page.getByTestId('totp-regenerate-confirm').click()
+    expect(await shownCodes(page)).not.toContain(codes[0])
     await expect(message).toHaveCount(0)
 })
 

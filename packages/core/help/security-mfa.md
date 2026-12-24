@@ -40,6 +40,8 @@ See [Help a member sign in](help://core:member-sign-in-help). An owner or an adm
 
 In **Settings → Security**, select **New recovery codes**. Your old codes stop at once.
 
+If the connection stops before the new codes show, your old codes may not work any more. Make new codes again.
+
 ## To turn it off
 
 In **Settings → Security**, select **Turn off**. Your recovery codes stop too. If your organization requires two-step verification, you cannot turn it off.

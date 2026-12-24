@@ -23,6 +23,11 @@ const DISABLE_TEXT =
 const REGENERATE_TEXT =
     'Your old recovery codes stop at once. The new ones show one time, so be ready to save them.'
 
+const REGENERATE_LOST =
+    'The answer of the server did not arrive, so your old recovery codes may have stopped. Make new codes again.'
+
+const REGENERATE_REFUSALS = { offline: REGENERATE_LOST, invalid_message: REGENERATE_LOST }
+
 /** The second factor of the own account. */
 export function TotpSection() {
     const totp = useTotp()
@@ -90,6 +95,7 @@ export function TotpSection() {
                 confirmTestID="totp-regenerate-confirm"
                 operation="settings.security.new-recovery-codes"
                 change={totp.regenerate}
+                texts={REGENERATE_REFUSALS}
                 onChanged={totp.onChanged}
                 onRestoreFocus={focusSection}
             />
