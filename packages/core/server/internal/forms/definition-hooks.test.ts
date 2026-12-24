@@ -133,14 +133,6 @@ describe('the checks of a form', () => {
         expect(stored).toEqual(definitionOf(textField('message')))
     })
 
-    test('refuses a definition of more than 1,000,000 bytes', async () => {
-        // Two bytes each, so the bytes are over the limit and the characters are not
-        const definition = { ...definitionOf(), note: 'é'.repeat(500_000) }
-        await expect(create({ definition })).rejects.toMatchObject(
-            refused('definition_too_large', 'definition')
-        )
-    })
-
     // The check of so many wrong values can take more than the time of a hook. The client sends such a write again for
     // about 30 s, so the test reads the first answer of the server from the socket, and ends the connection
     test('refuses 400,000 wrong fields, not with a server error', async () => {

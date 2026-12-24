@@ -27,6 +27,8 @@ The editor shows the form as users see it.
 4. Select **Add page** to add a page. You can delete a page only when it is empty.
 5. Select **Save** (⌘S). The list above the form names each problem by its field or rule.
 
+A form can be at most 128 KB. This is enough for some hundreds of fields. When a form is larger, **Save** names the field or the rules that take the most. Make them smaller, or make a second form. A large form that you saved before stays usable, but you can save a change to its fields only when it is within the limit.
+
 If someone else saves the form while you edit it, the editor keeps your changes and says so. **Reload** drops your changes and shows their version.
 
 If you leave the editor with changes that you did not save, it asks first. In a browser, it asks for a link, for Back and Forward, and when you reload or close the tab. In the phone app, it asks for Back and for the swipe. It does not ask when you sign out: the changes are lost.

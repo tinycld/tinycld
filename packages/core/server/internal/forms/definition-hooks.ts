@@ -3,6 +3,10 @@ import { ensureDefaultForm } from '@tinycld/core/server/internal/forms/default-f
 import { formHost } from '@tinycld/core/server/internal/forms/hosts'
 import { keyFromLabel } from '@tinycld/core/shared/internal/lib/forms/builder/key'
 import { definitionProblems } from '@tinycld/core/shared/internal/lib/forms/check-definition'
+import {
+    DEFINITION_MAX_BYTES,
+    isDefinitionTooLarge,
+} from '@tinycld/core/shared/internal/lib/forms/definition-size'
 import { reconcileDefinition } from '@tinycld/core/shared/internal/lib/forms/reconcile'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
@@ -14,7 +18,6 @@ const NAME_MAX = 120
 const HOST_MAX = 120
 const SLUG_MAX = 60
 const SLUG = /^[a-z][a-z0-9_-]*$/
-const DEFINITION_MAX_BYTES = 1_000_000
 
 type Form = Rec<'core/forms'>
 
@@ -59,19 +62,28 @@ function checkRow(
     return found
 }
 
+function checkSize(json: string) {
+    if (!isDefinitionTooLarge(json)) return
+    throw reject(
+        'definition_too_large',
+        `The definition is too large. It can have at most ${DEFINITION_MAX_BYTES / 1024} KB.`,
+        { field: 'definition' }
+    )
+}
+
 /**
  * The definition to store. `json` is the JSON text of `value`. A refusal names the first problem; the builder shows all
  * of them before it saves.
  */
 function checkedDefinition(value: unknown, json: string, host: FormHostDef): FormDefinition {
-    // Before any parse, which takes long for a large value. `Blob` counts the bytes of UTF-8
-    if (new Blob([json]).size > DEFINITION_MAX_BYTES) {
-        throw reject('definition_too_large', 'The definition is too large.', {
-            field: 'definition',
-        })
-    }
+    // Before any parse, which takes long for a large value
+    checkSize(json)
     const { definition, problems } = definitionProblems(value, host)
-    if (definition !== null) return definition
+    if (definition !== null) {
+        // The schema adds its defaults, and the stored text has the limit too
+        checkSize(JSON.stringify(definition))
+        return definition
+    }
     const [field = 'definition', message = 'The definition is not valid.'] =
         Object.entries(problems)[0] ?? []
     throw reject('invalid_definition', message, { field })
@@ -158,7 +170,10 @@ hooks.before('core/forms', 'update', async ({ record, old, db }) => {
     // `reconcileDefinition` gives the old object itself when it changes nothing, and `sent` is its text
     const isChanged = isSameDefinition && definition !== old.definition
     const json = isChanged ? JSON.stringify(definition) : sent
-    record.definition = checkedDefinition(definition, json, host)
+    // A write that does not change a large definition leaves it: a form from before the limit stays usable
+    if (!isSameDefinition || !isDefinitionTooLarge(json)) {
+        record.definition = checkedDefinition(definition, json, host)
+    }
     if (record.is_default && !old.is_default) await clearOtherDefaults(db, record)
 })
 

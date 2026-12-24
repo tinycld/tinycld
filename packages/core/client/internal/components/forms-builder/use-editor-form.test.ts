@@ -69,6 +69,33 @@ describe('useEditorForm', () => {
         expect(result.current.fields.fields.at(-1)).toMatchObject({ key: 'nick' })
         expect(result.current.isDirty).toBe(true)
     })
+    it('says at once that a definition is too large, and does not send it', async () => {
+        const { result } = renderHook(() => useEditorForm(plain, host))
+        const options = Array.from({ length: 5000 }, (_, i) => ({
+            value: `${i}`,
+            label: `Option ${i}`,
+        }))
+        act(() =>
+            result.current.apply(def => {
+                const size = newCustomField(
+                    'select',
+                    'Size',
+                    'main',
+                    new Set(def.fields.map(f => f.key))
+                )
+                return { ...def, fields: [...def.fields, { ...size, options }] }
+            })
+        )
+        let ok = true
+        await act(async () => {
+            ok = await result.current.save()
+        })
+        expect(ok).toBe(false)
+        expect(save).not.toHaveBeenCalled()
+        expect(result.current.form.formState.errors.root?.message).toMatch(
+            /too large to save: \d+ KB of at most 128 KB\. The field "Size" takes the most \(\d+ KB\)/
+        )
+    })
     it('saves a valid definition and returns true', async () => {
         const { result } = renderHook(() => useEditorForm(plain, host))
         let ok = false

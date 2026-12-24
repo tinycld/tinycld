@@ -1,4 +1,5 @@
 // The name of a file from outside, which can be any text.
+import { utf8Bytes, utf8Size } from '@tinycld/core/shared/internal/lib/utf8-size'
 
 // Control characters, half of a surrogate pair (`encodeURIComponent` throws on it), and the characters that change the
 // direction of a text: with one of them, `invoice<U+202E>fdp.exe` shows as `invoiceexe.pdf`
@@ -8,22 +9,11 @@ const REMOVED = /[\p{Cc}\p{Cs}\p{Bidi_Control}]/gu
 const NAME_BYTES = 255
 const EXTENSION = /\.[^.]{1,16}$/u
 
-// The engine of the server has no `TextEncoder`
-function utf8Bytes(character: string): number {
-    const code = character.codePointAt(0) ?? 0
-    if (code < 0x80) return 1
-    if (code < 0x800) return 2
-    return code < 0x10000 ? 3 : 4
-}
-
-const sizeOf = (text: string): number =>
-    Array.from(text, utf8Bytes).reduce((sum, bytes) => sum + bytes, 0)
-
 /** Cuts a long name before its extension, because the extension tells a system how to open the file. */
 function shortName(name: string): string {
-    if (sizeOf(name) <= NAME_BYTES) return name
+    if (utf8Size(name) <= NAME_BYTES) return name
     const extension = EXTENSION.exec(name)?.[0] ?? ''
-    let free = NAME_BYTES - sizeOf(extension)
+    let free = NAME_BYTES - utf8Size(extension)
     let start = ''
     // By character, so that no character is cut in two
     for (const character of name) {
