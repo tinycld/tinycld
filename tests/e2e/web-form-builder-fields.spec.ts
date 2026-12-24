@@ -46,6 +46,29 @@ async function pickDefault(page: Page, id: string) {
     await page.getByTestId(`form-default-${id}`).click()
 }
 
+interface Insets {
+    top: number
+    right: number
+    bottom: number
+    left: number
+}
+
+/** Waits until no part of `target` is below the notch or a system bar. */
+async function expectClearOf(
+    target: Locator,
+    window: { width: number; height: number },
+    { top, right, bottom, left }: Insets
+) {
+    await expect(async () => {
+        const box = await target.boundingBox()
+        if (box === null) throw new Error('not on the screen')
+        expect(box.y).toBeGreaterThanOrEqual(top)
+        expect(box.x).toBeGreaterThanOrEqual(left)
+        expect(box.x + box.width).toBeLessThanOrEqual(window.width - right)
+        expect(box.y + box.height).toBeLessThanOrEqual(window.height - bottom)
+    }).toPass()
+}
+
 test('adds, moves and deletes fields, and keeps the key of a field', async ({ page }) => {
     const firstPage = await newForm(page, 'Fields')
 
@@ -554,6 +577,66 @@ test('previews the draft with its defaults', async ({ page }) => {
     await expect(dialog.getByTestId('form-preview-viewport-phone')).toBeVisible()
     await page.setViewportSize(PHONE)
     await expect(dialog.getByTestId('form-preview-viewport-phone')).toHaveCount(0)
+})
+
+test('no sheet opens above the question of a dirty form when a phone turns', async ({ page }) => {
+    const firstPage = await newForm(page, 'Turned question')
+    await addField(page, firstPage, 'text', 'Name')
+    const sheet = page.getByTestId('form-panel-sheet')
+    await page.setViewportSize({ width: PHONE.height, height: PHONE.width })
+    await expect(page.getByTestId('form-panel')).toBeVisible()
+    await page.goBack()
+    const question = page.getByRole('dialog', { name: 'Discard changes?' })
+    await expect(question).toBeVisible()
+
+    await page.setViewportSize(PHONE)
+    // The column is gone, so the turn is done
+    await expect(page.getByTestId('form-panel')).toHaveCount(0)
+    await expect(sheet).toHaveCount(0)
+    await question.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(question).toHaveCount(0)
+    await expect(sheet).toBeVisible()
+})
+
+// Chromium takes the insets of a phone from the debugger. This shows the place of the parts, and not that the system
+// bars of a device leave them their presses: only a device shows that.
+test('the preview keeps clear of the notch and the system bars when a phone turns', async ({
+    page,
+}) => {
+    const firstPage = await newForm(page, 'Insets')
+    await addField(page, firstPage, 'text', 'Name')
+    const debug = await page.context().newCDPSession(page)
+    const turn = async (size: { width: number; height: number }, insets: Insets) => {
+        await debug.send('Emulation.setSafeAreaInsetsOverride', { insets })
+        await page.setViewportSize(size)
+    }
+    const onItsSide = { width: PHONE.height, height: PHONE.width }
+    const landscape = { top: 0, right: 59, bottom: 21, left: 59 }
+    const portrait = { top: 59, right: 0, bottom: 34, left: 0 }
+
+    const dialog = page.getByTestId('form-preview-dialog')
+    const title = dialog.getByText('Preview', { exact: true })
+    const close = dialog.getByRole('button', { name: 'Close', exact: true })
+    const done = dialog.getByRole('button', { name: 'Done', exact: true })
+
+    await turn(onItsSide, landscape)
+    await page.getByTestId('form-preview').click()
+    for (const part of [title, close, done]) await expectClearOf(part, onItsSide, landscape)
+
+    await turn(PHONE, portrait)
+    for (const part of [title, close, done]) await expectClearOf(part, PHONE, portrait)
+    // The surface itself goes to each edge of the glass
+    await expect
+        .poll(() => dialog.boundingBox())
+        .toEqual({ x: 0, y: 0, width: PHONE.width, height: PHONE.height })
+
+    await turn(onItsSide, landscape)
+    for (const part of [title, close, done]) await expectClearOf(part, onItsSide, landscape)
+    await turn(PHONE, portrait)
+    // The selected field has a column in landscape and a sheet in portrait, which must not cover the preview
+    await close.click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByTestId('form-panel-sheet')).toBeVisible()
 })
 
 test('keeps a hidden field, a title typed without Enter and a list of defaults', async ({

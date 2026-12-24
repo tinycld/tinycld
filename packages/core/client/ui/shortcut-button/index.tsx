@@ -81,6 +81,9 @@ export function ShortcutButton({
         <Tooltip label={`${label} ${hint.text}`} isVisible={!isDisabled}>
             <ActionButton
                 {...a11y}
+                // While the modifier is held, the label is hidden and the hint is no text for a screen reader, so
+                // the button would have no name
+                accessibilityLabel={label}
                 // The type of the library says that the ref gets the props, and it gets the view
                 ref={ref as unknown as Ref<never>}
                 onPress={onPress}

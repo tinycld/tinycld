@@ -5,6 +5,7 @@ import {
 import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { useLabelMutations } from '@tinycld/core/client/lib/labels/use-label-mutations'
 import type { Label } from '@tinycld/core/client/lib/labels/use-labels'
+import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
 import {
@@ -34,7 +35,7 @@ interface LabelFormDialogProps {
 /** Give it a new `key` for each open: the form then starts from the saved label. */
 export function LabelFormDialog({ title, isOpen, onClose, label }: LabelFormDialogProps) {
     const { isAdmin } = useCurrentRole()
-    const { control, refusal, isSaving, save } = useLabelForm({ onClose, label })
+    const { control, refusal, isSaving, isMaybeSaved, save } = useLabelForm({ onClose, label })
     // A refusal shows in the form, so the form stays until the answer
     const close = () => {
         if (!isSaving) onClose()
@@ -52,7 +53,11 @@ export function LabelFormDialog({ title, isOpen, onClose, label }: LabelFormDial
                     onSubmitEditing={save}
                 />
                 <ColorField control={control} />
-                <SharedToggle control={control} isVisible={isAdmin && label === undefined} />
+                <SharedToggle
+                    control={control}
+                    isVisible={isAdmin && label === undefined}
+                    isFixed={isMaybeSaved}
+                />
             </Dialog.Body>
             <Dialog.Footer>
                 <Dialog.CancelButton onPress={close} isDisabled={isSaving} />
@@ -76,6 +81,7 @@ function useLabelForm({ onClose, label }: Pick<LabelFormDialogProps, 'onClose' |
             isShared: false,
         },
     })
+    const record = useNewRecordId()
     const { createLabel, updateLabel } = useLabelMutations({
         setError,
         getValues,
@@ -87,10 +93,15 @@ function useLabelForm({ onClose, label }: Pick<LabelFormDialogProps, 'onClose' |
     const save = handleSubmit(({ isShared, ...values }) => {
         if (!canSave) return
         if (label) updateLabel.mutate({ id: label.id, ...values }, { onSuccess: onClose })
-        else createLabel.mutate({ ...values, isShared }, { onSuccess: onClose })
+        else createLabel.mutate({ record, ...values, isShared }, { onSuccess: onClose })
     })
-    const refusal = formState.errors.root?.message
-    return { control, refusal, isSaving, save: () => void save() }
+    return {
+        control,
+        refusal: formState.errors.root?.message,
+        isSaving,
+        isMaybeSaved: record.isMaybeSaved,
+        save: () => void save(),
+    }
 }
 
 function ColorField({ control }: { control: Control<LabelValues> }) {
@@ -113,14 +124,16 @@ function ColorField({ control }: { control: Control<LabelValues> }) {
     )
 }
 
-function SharedToggle({
-    control,
-    isVisible,
-}: {
+interface SharedToggleProps {
     control: Control<LabelValues>
     isVisible: boolean
-}) {
+    /** The server can have the label, and there it stays shared or personal. */
+    isFixed: boolean
+}
+
+function SharedToggle({ control, isVisible, isFixed }: SharedToggleProps) {
     if (!isVisible) return null
+    if (isFixed) return <FixedKind control={control} />
     return (
         <Toggle
             control={control}
@@ -128,6 +141,16 @@ function SharedToggle({
             label="For everybody"
             hint="Each member can use it. You cannot change this later."
         />
+    )
+}
+
+function FixedKind({ control }: { control: Control<LabelValues> }) {
+    const { field } = useController({ control, name: 'isShared' })
+    const kind = field.value ? 'For everybody' : 'Only for you'
+    return (
+        <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
+            {kind}. You cannot change this after a save.
+        </Text>
     )
 }
 
