@@ -1,7 +1,8 @@
+import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
 import { AreaPage } from '@tinycld/core/client/internal/components/AreaPage'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import type { ReactNode } from 'react'
-import { ScrollView, View } from 'react-native'
+import { View } from 'react-native'
 
 const BACK = { testID: 'help-back', label: 'Back to the help', href: appHref('help') }
 
@@ -15,9 +16,9 @@ interface HelpPageProps {
 export function HelpPage({ title, children }: HelpPageProps) {
     return (
         <AreaPage area="Help" title={title} back={BACK}>
-            <ScrollView contentContainerClassName="grow p-4" keyboardShouldPersistTaps="handled">
+            <KeyboardScrollView contentContainerClassName="grow p-4">
                 <View className="w-full max-w-[640px] grow gap-6 self-center">{children}</View>
-            </ScrollView>
+            </KeyboardScrollView>
         </AreaPage>
     )
 }

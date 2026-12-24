@@ -1,3 +1,4 @@
+import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { GroupFormDialog } from '@tinycld/core/client/internal/components/settings/groups/GroupFormDialog'
 import {
@@ -20,7 +21,6 @@ import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import {
     Drawer,
     DrawerBackdrop,
-    DrawerBody,
     DrawerCloseButton,
     DrawerContent,
     DrawerFooter,
@@ -107,7 +107,8 @@ function OpenedGroup({ group, onDelete, focusAfterDelete }: OpenedGroupProps) {
     return (
         <DrawerContent aria-label={group.name}>
             <GroupHeader name={group.name} closeButton={closeButton} />
-            <DrawerBody className="flex-1" keyboardShouldPersistTaps="handled">
+            {/* Not `DrawerBody`: the keyboard of Android would cover the persons that the search finds */}
+            <KeyboardScrollView className="mb-6 mt-4 flex-1">
                 <Description text={group.description} />
                 <GroupMembers
                     group={group}
@@ -118,7 +119,7 @@ function OpenedGroup({ group, onDelete, focusAfterDelete }: OpenedGroupProps) {
                     removeButton={removeButton}
                     nextButton={nextButton}
                 />
-            </DrawerBody>
+            </KeyboardScrollView>
             <GroupActions
                 onEdit={() => open('edit')}
                 onDelete={() => open('delete')}

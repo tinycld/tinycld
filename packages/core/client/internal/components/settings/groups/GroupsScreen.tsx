@@ -7,16 +7,12 @@ import { useDialogs } from '@tinycld/core/client/internal/components/settings/us
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { Plus } from 'lucide-react-native'
 import { type Ref, useRef } from 'react'
-import { ScrollView, View, type ViewInstance } from 'react-native'
+import { View, type ViewInstance } from 'react-native'
 
 export function GroupsScreen() {
     return (
         <CoreSettingsScreen id="groups" title="Groups" help="core:groups">
-            <ScrollView contentContainerClassName="p-4">
-                <View className="w-full max-w-[640px] self-center">
-                    <GroupManager />
-                </View>
-            </ScrollView>
+            <GroupManager />
         </CoreSettingsScreen>
     )
 }

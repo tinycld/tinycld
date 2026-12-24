@@ -5,7 +5,7 @@ import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-a
 import { log } from '@tinycld/core/client/lib/logger'
 import { usePackages } from '@tinycld/core/client/lib/packages'
 import type { ReactNode } from 'react'
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native'
+import { Linking, Pressable, Text, View } from 'react-native'
 
 export function AboutScreen() {
     return (
@@ -23,19 +23,17 @@ function AboutContent() {
     const version = packages.find(entry => entry.name === 'core')?.version ?? 'unknown'
     const features = packages.filter(entry => entry.name !== 'core')
     return (
-        <ScrollView contentContainerClassName="p-4">
-            <View className="w-full max-w-[640px] gap-6 self-center">
-                <Box>
-                    <Row testID="about-server" label="Server" value={address ?? 'Not connected'} />
-                    <Row testID="about-version" label="Version" value={version} />
-                    <OptionalRow testID="about-bundle" label="Bundle" value={bundle} />
-                    <OptionalRow testID="about-build" label="App build" value={build} />
-                    <ExternalLink label="Privacy policy" url={privacyUrl} />
-                    <ExternalLink label="Source code (AGPL-3.0)" url={sourceUrl} />
-                </Box>
-                <IncludedPackages features={features} />
-            </View>
-        </ScrollView>
+        <>
+            <Box>
+                <Row testID="about-server" label="Server" value={address ?? 'Not connected'} />
+                <Row testID="about-version" label="Version" value={version} />
+                <OptionalRow testID="about-bundle" label="Bundle" value={bundle} />
+                <OptionalRow testID="about-build" label="App build" value={build} />
+                <ExternalLink label="Privacy policy" url={privacyUrl} />
+                <ExternalLink label="Source code (AGPL-3.0)" url={sourceUrl} />
+            </Box>
+            <IncludedPackages features={features} />
+        </>
     )
 }
 
