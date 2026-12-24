@@ -304,6 +304,12 @@ describe('a form with a stored definition that is not valid', () => {
         await expect(publish({ form })).rejects.toMatchObject(refused('invalid_definition', 'form'))
     })
 
+    test.each(['null', '"a"', '[]', '{"fields":[null]}'])('gets no first link: %s', async raw => {
+        const form = await createForm()
+        await admin.connection.call('core.probeRaw', { id: form, definition: raw })
+        await expect(publish({ form })).rejects.toMatchObject(refused('invalid_definition', 'form'))
+    })
+
     test('says which field has the error, and what to do', async () => {
         const form = await createForm()
         const story = { ...toggle, key: 'story', kind: 'textarea', label: 'Story' }

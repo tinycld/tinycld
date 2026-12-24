@@ -82,7 +82,7 @@ async function prepare(record: Publication, db: Tx) {
 /** The place of a problem of a definition as the person sees it in the editor. The path is `definition.<path>`. */
 function placeOf(definition: unknown, path: string) {
     const [, part, at] = path.split('.')
-    const { fields, pages } = definition as { fields?: unknown; pages?: unknown }
+    const { fields, pages } = (definition ?? {}) as { fields?: unknown; pages?: unknown }
     const nameOf = (list: unknown, isIt: (item: Row, index: number) => boolean) => {
         // A stored definition can be anything
         const items: (Row | null)[] = Array.isArray(list) ? list : []
