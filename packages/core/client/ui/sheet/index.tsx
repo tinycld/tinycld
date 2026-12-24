@@ -1,4 +1,5 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useIsInOverlayDrawer } from '@tinycld/core/client/ui/drawer/overlay-context'
@@ -36,6 +37,7 @@ import Animated, {
     withSpring,
     withTiming,
 } from 'react-native-reanimated'
+import { useClosingChildren } from './closing-children'
 import { keyboardCap, keyboardLiftFor, useKeyboardCover } from './keyboard-cover'
 import { SurfaceRoomProvider, surfaceRoom, useSurfaceRoom } from './surface-room'
 
@@ -148,6 +150,9 @@ function SheetRoot({
 }: SheetProps) {
     // A sheet that covered content opens by itself would draw over the cover.
     const isKeptOpen = useOpenUnlessCovered(isOpenProp)
+    // An abandoned sheet is still open here, so it has its live children: its
+    // owner needs them for the end of a save.
+    const shownChildren = useClosingChildren(isKeptOpen, children)
     // An abandoned sheet slides out as a closed one, and its content stays
     // mounted until the owner closes it.
     const { isAbandoned, watcher } = useCloseOnNavigate(isKeptOpen, onClose, closesOnNavigate)
@@ -408,7 +413,7 @@ function SheetRoot({
                                                 onClose={close}
                                             />
                                             <AbandonedScope isAbandoned={isAbandoned}>
-                                                {children}
+                                                {shownChildren}
                                             </AbandonedScope>
                                             <Handle
                                                 isVisible={showsHandle && side === 'top'}
@@ -448,6 +453,11 @@ function SheetHeader({
     const mutedColor = useThemeColor('muted')
     const side = useContext(SheetSideContext)
     const room = useSurfaceRoom()
+    // For a finger the target is 44 pt. Its negative margins give it the room of the small one, so no header grows:
+    // on a short screen the content of a sheet has no room to lose. `hitSlop` does nothing on web
+    const close = useCoarsePointer()
+        ? 'h-11 w-11 items-center justify-center -mt-3.5 -mr-4 -mb-3 -ml-3'
+        : 'p-0.5 -mr-1 -mt-0.5'
     if (!title || room === 'tiny') return null
     const isSmall = room === 'small'
     // A bottom sheet's drag handle sits above the title; a top sheet's handle is
@@ -465,7 +475,7 @@ function SheetHeader({
                 accessibilityLabel="Close"
                 onPress={onClose}
                 hitSlop={8}
-                className="rounded-md p-0.5 -mr-1 -mt-0.5 hover:bg-foreground/10"
+                className={`rounded-md hover:bg-foreground/10 ${close}`}
             >
                 <X size={16} color={mutedColor} strokeWidth={2.2} />
             </Pressable>

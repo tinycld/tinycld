@@ -1,4 +1,5 @@
 import type * as ferrobase from 'ferrobase:server'
+import { createHash } from 'node:crypto'
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,9 +36,10 @@ const post = (path, run) =>
     }, { public: true })
 
 // 'fails' stands for a lookup that must not run, or that has a defect
-const findIn = link => async () => {
+const findIn = link => async key => {
     if (link === 'fails') throw new Error('the lookup ran')
-    return link
+    const isIt = link !== null && ('id' in key ? link.id === key.id : link.token === key.token)
+    return isIt ? link : null
 }
 
 post('/probe/open', ({ scope, link, visitorId }) => openShareSession({ tokens }, scope, link, visitorId))
@@ -51,6 +53,7 @@ post('/probe/sign', async options => ({ sessionToken: await tokens.sign(options)
 const HOUR = 3_600_000
 const token = `${'aB3'.repeat(21)}z`
 const editorLink: ShareLink = {
+    id: 'link-1',
     token,
     role: 'editor',
     isActive: true,
@@ -110,7 +113,7 @@ async function codeOf(response: Response) {
 const INVALID = [401, 'invalid_token']
 
 const sign = async (options: { purpose: string; data: unknown; subject?: string }) => {
-    const response = await post('sign', { subject: token, ttl: HOUR, ...options })
+    const response = await post('sign', { subject: editorLink.id, ttl: HOUR, ...options })
     expect(response.status, await response.clone().text()).toBe(200)
     const { sessionToken } = await response.json()
     return String(sessionToken)
@@ -179,9 +182,34 @@ describe('`checkShareSession`', () => {
         expect(await codeOf(await check({ sessionToken, link }))).toEqual(expected)
     })
 
-    test('refuses a session whose link is not there', async () => {
+    test.each([
+        ['is not there', null],
+        ['has a new token in the same row', { ...editorLink, token: 'n'.repeat(64) }],
+        ['has the same token in another row', { ...editorLink, id: 'link-2' }],
+    ])('refuses a session whose link %s', async (_case, link) => {
         const { sessionToken } = await open()
-        const response = await check({ sessionToken, link: null })
+        const response = await check({ sessionToken, link })
+        expect(await codeOf(response)).toEqual([404, 'link_not_found'])
+    })
+
+    // The holder of a session can read it. With the token, a session that got out would give the link for its whole life
+    test('a session does not hold the token of its link', async () => {
+        const { sessionToken } = await open()
+        const [, payload = ''] = sessionToken.split('.')
+        const text = Buffer.from(payload, 'base64url').toString()
+        const digest = createHash('sha256').update(token).digest('hex')
+        expect(JSON.parse(text)).toEqual({
+            p: 'share-session:widgets',
+            s: 'link-1',
+            d: { visitorId, role: 'editor', target: 'record-1', digest },
+            e: expect.any(Number),
+        })
+        expect(text).not.toContain(token)
+    })
+
+    test('the digest in a session opens no link', async () => {
+        const digest = createHash('sha256').update(token).digest('hex')
+        const response = await post('resolve', { token: digest, link: editorLink })
         expect(await codeOf(response)).toEqual([404, 'link_not_found'])
     })
 
@@ -199,7 +227,8 @@ describe('`checkShareSession`', () => {
         expect(await codeOf(response)).toEqual(INVALID)
     })
 
-    const claims = { visitorId, role: 'editor', target: 'record-1' }
+    const digest = createHash('sha256').update(token).digest('hex')
+    const claims = { visitorId, role: 'editor', target: 'record-1', digest }
 
     test('refuses a token of another purpose of the same package', async () => {
         const signed = await sign({ purpose: 'share-session:widgets', data: claims })
@@ -215,6 +244,8 @@ describe('`checkShareSession`', () => {
         ['nothing', null],
         ['an unknown role', { ...claims, role: 'owner' }],
         ['no target', { ...claims, target: undefined }],
+        ['no digest', { ...claims, digest: undefined }],
+        ['a digest of another form', { ...claims, digest: token }],
         ['a visitor of another form', { ...claims, visitorId: 'root' }],
     ])('refuses a token that holds %s', async (_case, data) => {
         const sessionToken = await sign({ purpose: 'share-session:widgets', data })

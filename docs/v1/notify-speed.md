@@ -1,6 +1,6 @@
 # Speed of notifications
 
-The time to deliver a notification, in the Go code and in the TypeScript code. The runs were on 2026-12-23. "Before" is the commit `f215a8ea`. "After" is `363c2d05`. The later changes of the code are only for the case of a failure.
+The time to deliver a notification, in the Go code and in the TypeScript code. The runs were on 2026-12-23. "Before" is the commit `f215a8ea`. "After" is `363c2d05`. One later change makes a delivery slower: see "Reads that a large row cannot stop". The other later changes are only for the case of a failure.
 
 ## Result
 
@@ -40,6 +40,23 @@ Earlier versions of this page gave 10.9 ms, and then 3.5 and 5.6 ms, for one use
 | **Sum** | **0.88 ms** |
 
 The target is 0.48 ms. The transaction, the row and the job alone take 0.56 ms. Our own reads are 0.32 ms, and a delivery without them would still be near the target, not clearly below it. We did not try it.
+
+## Reads that a large row cannot stop
+
+Since 2026-12-24, core does not read whole rows of `users`, `core/user_preferences` and `core/notifications`, because one large row ends the job of a group. It asks aggregates for ids and short texts. That is more reads: one for the users, up to one for each role, and one for the switches.
+
+"Before" is the commit `b7fba5b4d`. The two servers got each call in turn. The numbers are for the whole call, without the start of the job and without `jobs.enqueue`. No user has a device. The load was 15 to 30:
+
+| Case | Runs of each | Before: median (lowest to highest) | After: median (lowest to highest) |
+|---|---|---|---|
+| The delivery to one user | 12 of 25 calls | 2.0 ms (1.0 to 5.1) | 2.5 ms (1.6 to 9.1) |
+| The delivery to a group of 40 | 12 of 25 calls | 9.0 ms (6.1 to 27.6) | 10.1 ms (7.3 to 27.6) |
+| The push job of 8 users | 24 of 25 calls | 9.3 ms (4.9 to 25.5) | 14.7 ms (8.8 to 27.5) |
+
+- At a load of up to 65, 20 other rounds gave 4.8 and 6.6 ms, 15.0 and 19.6 ms, and 14.9 and 26.4 ms. The highest number was 39 ms.
+- No call is near its limit: 1 s for a transaction, and 10 s for a job.
+- These times are not to compare with the tables above: the users, the calls and the load are not the same. The comparison with Go was not made again.
+- With at most 100 ids, core does not count the users first, and it stops when it has the role of each one. With the count and all roles, one user took 2.9 ms, and 0.9 ms before (load 15 to 17).
 
 ## The start of a call
 

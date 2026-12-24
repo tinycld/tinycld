@@ -8,6 +8,7 @@ import { OverlayErrorNotice } from '@tinycld/core/client/internal/components/Ove
 import { PageFocus } from '@tinycld/core/client/internal/components/PageFocus'
 import { Providers } from '@tinycld/core/client/internal/components/Providers'
 import { RootErrorBoundary } from '@tinycld/core/client/internal/components/RootErrorBoundary'
+import { SetupLayout } from '@tinycld/core/client/internal/components/setup/SetupLayout'
 import { ThemeSync } from '@tinycld/core/client/internal/components/ThemeSync'
 import { ToastRenderer } from '@tinycld/core/client/internal/components/Toast'
 import { AuthGate } from '@tinycld/core/client/internal/components/workspace/AuthGate'
@@ -19,7 +20,7 @@ import { tellEndedSessions } from '@tinycld/core/client/internal/lib/ended-sessi
 import { startErrorReports } from '@tinycld/core/client/internal/lib/error-reports'
 import { acceptServerHandoff } from '@tinycld/core/client/internal/lib/server-handoff'
 import { DataProvider } from '@tinycld/core/client/lib/data-context'
-import { isPublicPath } from '@tinycld/core/client/lib/org-routes'
+import { isPublicPath, isSetupStepPath } from '@tinycld/core/client/lib/org-routes'
 import { ShortcutHelp } from '@tinycld/core/client/lib/shortcuts'
 import { urlFromState } from '@tinycld/core/client/lib/url-from-state'
 import { Navigator, Slot } from 'one'
@@ -83,13 +84,14 @@ function Page() {
     const { state } = Navigator.useContext()
     const { pathname } = urlFromState(state)
     if (isPublicPath(pathname)) return <Slot />
+    const Frame = isSetupStepPath(pathname) ? SetupLayout : WorkspaceLayout
     return (
         <AuthGate>
             <DataProvider>
                 <ThemeSync />
-                <WorkspaceLayout>
+                <Frame>
                     <Slot />
-                </WorkspaceLayout>
+                </Frame>
             </DataProvider>
         </AuthGate>
     )

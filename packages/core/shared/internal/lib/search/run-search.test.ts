@@ -63,7 +63,7 @@ describe('the packages', () => {
             ['beta.search', request],
         ])
         for (const { answer } of calls) answer(answerOf())
-        expect(await search).toEqual({ rows: [], failed: [], more: [] })
+        expect(await search).toEqual({ rows: [], failed: [], tooMany: [], more: [] })
     })
 
     // Half of a surrogate pair has no form in UTF-8: the server refuses the message, and each package would fail
@@ -95,6 +95,7 @@ describe('the packages', () => {
         expect(await runSearch({ call, packages, request: nothing, onFailure })).toEqual({
             rows: [],
             failed: [],
+            tooMany: [],
             more: [],
         })
         expect(call).not.toHaveBeenCalled()
@@ -106,6 +107,7 @@ describe('the packages', () => {
         expect(await runSearch({ call, packages: [], request })).toEqual({
             rows: [],
             failed: [],
+            tooMany: [],
             more: [],
         })
     })
@@ -154,6 +156,34 @@ describe('a failure', () => {
         const result = await runSearch({ call: failFor('alpha'), packages, request })
         expect(result.rows.map(row => row.package)).toEqual(['beta'])
         expect(result.failed).toEqual(['alpha'])
+    })
+
+    test('a refusal of a text with too many matches is no failure', async () => {
+        const refusal = Object.assign(new Error('too much'), {
+            code: 'rejected',
+            reason: 'too_many_matches',
+        })
+        const call = async (name: string) => {
+            if (name === 'alpha.search') throw refusal
+            return answerOf(1)
+        }
+        const onFailure = vi.fn()
+        const result = await runSearch({ call, packages, request, onFailure })
+        expect(result).toMatchObject({ failed: [], tooMany: ['alpha'], rows: [{ id: '1' }] })
+        expect(onFailure).not.toHaveBeenCalled()
+    })
+
+    test('each other refusal is a failure', async () => {
+        const refusal = Object.assign(new Error('failed'), {
+            code: 'rejected',
+            reason: 'search_failed',
+        })
+        const call = async (name: string) => {
+            if (name === 'alpha.search') throw refusal
+            return answerOf(1)
+        }
+        const result = await runSearch({ call, packages, request })
+        expect(result).toMatchObject({ failed: ['alpha'], tooMany: [] })
     })
 
     test('a call that throws at once is a failure too', async () => {
@@ -266,9 +296,8 @@ describe('a slow package', () => {
         await flush()
         named('beta.search')?.answer(answerOf(2))
         await flush()
-        expect(onPart.mock.calls).toEqual([
-            [{ rows: [{ ...answerOf(2).rows[0], package: 'beta' }], failed: [], more: [] }],
-        ])
+        const rows = [{ ...answerOf(2).rows[0], package: 'beta' }]
+        expect(onPart.mock.calls).toEqual([[{ rows, failed: [], tooMany: [], more: [] }]])
         named('alpha.search')?.answer(answerOf(3))
         expect((await search).rows.map(({ at }) => at)).toEqual([3, 2])
         expect(onPart).toHaveBeenCalledTimes(1)

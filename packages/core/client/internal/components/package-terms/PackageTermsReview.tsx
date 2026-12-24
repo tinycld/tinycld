@@ -6,21 +6,27 @@ import {
     type PackageTermsEntry,
     useTermsDecision,
 } from '@tinycld/core/client/internal/lib/terms/use-package-terms'
+import { useOpenAfterSave } from '@tinycld/core/client/internal/lib/use-open-after-save'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
+import { useRef } from 'react'
 import { ScrollView, Text, View } from 'react-native'
 
 function useTermsReview(entry: PackageTermsEntry) {
     const markPrompted = usePackageTermsPromptStore(s => s.markPrompted)
+    const openAfterSave = useOpenAfterSave()
+    const openList = useRef(() => {})
     const { decide, isPending } = useTermsDecision({
         // After an acceptance the gate opens, and the page of the app takes this place
         onDecided: decision => {
-            if (decision === 'declined') openPage(appHref('settings/package-terms'))
+            if (decision === 'declined') openList.current()
         },
     })
-    const decideOn = (decision: Decision) =>
+    const decideOn = (decision: Decision) => {
+        openList.current = openAfterSave(appHref('settings/package-terms'))
         decide({ package: entry.package, version: entry.version, decision })
+    }
     const leave = () => {
         // The start page would ask about the same terms
         markPrompted()

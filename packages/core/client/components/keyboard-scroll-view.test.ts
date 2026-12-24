@@ -5,7 +5,8 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
 import { offsetBelowField } from '@tinycld/core/client/internal/components/reveal-below-field'
-import { Keyboard, Platform, TextInput } from 'react-native'
+import { createRef } from 'react'
+import { Keyboard, Platform, type ScrollViewInstance, TextInput } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../tests/element'
 import { setOS } from '../../../../tests/native-os'
@@ -75,6 +76,16 @@ test('a page with a pinned row stays, and one with an empty list of them scrolls
     expect(await openKeyboard('inside', [0])).not.toHaveBeenCalled()
     cleanup()
     expect(await openKeyboard('inside', [])).toHaveBeenCalled()
+})
+
+// The page of a form scrolls to a field with an error
+test.each(['android', 'ios'] as const)('a page gives its scroll view to a ref on %s', os => {
+    setOS(os)
+    const ref = createRef<ScrollViewInstance>()
+    render(h(KeyboardScrollView, { ref }, h(TextInput)))
+    expect(ref.current?.scrollTo).toBeTypeOf('function')
+    cleanup()
+    expect(ref.current).toBeNull()
 })
 
 test('the page stays when the field is not in it', async () => {

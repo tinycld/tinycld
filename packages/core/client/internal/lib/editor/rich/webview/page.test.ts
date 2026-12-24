@@ -1,10 +1,15 @@
 // @vitest-environment happy-dom
+import {
+    eventWith,
+    fileOf,
+    type Given,
+} from '@tinycld/core/client/internal/lib/file-drop/test-transfer'
 import { type EditorMessage, makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
 import { decodeUpdate, encodeUpdate } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
 import type { Editor } from '@tiptap/core'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
-import type { PageConfig, PageContent, ReadRequest } from './messages'
+import { filesLeftSchema, type PageConfig, type PageContent, type ReadRequest } from './messages'
 import { startEditorPage } from './page'
 
 const CONFIG: PageConfig = {
@@ -346,6 +351,57 @@ test('an error says what the page did, and not what the text is', () => {
     expect(onError.mock.calls).toEqual([['document/set', expect.any(RangeError)]])
 })
 
+describe('files of the user', () => {
+    const png = fileOf('a.png', 'image/png')
+    /** True when the browser does nothing more with it. */
+    function give(type: 'drop' | 'paste', given: Given) {
+        const { view } = editorNow()
+        // This page has no layout
+        vi.spyOn(view, 'posAtCoords').mockReturnValue({ pos: 1, inside: 0, affinity: 1 })
+        const event = eventWith(type, given)
+        view.dom.dispatchEvent(event)
+        return event.defaultPrevented
+    }
+
+    for (const type of ['drop', 'paste'] as const) {
+        test(`a ${type} sends their names to the host, because the page takes no file`, () => {
+            start(1, markdown('a'))
+            expect(give(type, { files: [png, fileOf('b.pdf')] })).toBe(true)
+            expect(lastOf('files-left')).toEqual({
+                names: ['a.png', 'b.pdf'],
+                count: 2,
+                hasFolder: false,
+                hasLostPictures: false,
+            })
+            expect(read(1, ['markdown'])).toEqual({ texts: ['a'] })
+        })
+
+        test(`a ${type} is only a text when the file is a picture of that text`, () => {
+            start(1, markdown(''))
+            give(type, { files: [png], plain: 'two', html: '<p>two</p>' })
+            expect(read(1, ['markdown'])).toEqual({ texts: ['two'] })
+            expect(ofType('files-left')).toEqual([])
+        })
+    }
+
+    test('a long list with long names passes the check of the host', () => {
+        start(1, markdown('a'))
+        const files = Array.from({ length: 500 }, () => fileOf('😀'.repeat(120)))
+        give('paste', { files })
+        const left = filesLeftSchema.parse(lastOf('files-left'))
+        expect(left.count).toBe(500)
+        expect(left.names).toHaveLength(3)
+    })
+
+    test('a picture on the disk of the user does not come in the text', () => {
+        start(1, markdown(''))
+        give('paste', { html: '<p>two</p><img src="file:///C:/clip/image001.png">' })
+        expect(read(1, ['markdown'])).toEqual({ texts: ['two'] })
+        const left = { names: [], count: 0, hasFolder: false, hasLostPictures: true }
+        expect(lastOf('files-left')).toEqual(left)
+    })
+})
+
 describe('an image', () => {
     const picture = () => document.querySelector('.ProseMirror img')
 
@@ -415,6 +471,51 @@ test('the host gets the place of the caret only with the focus, and after the he
     type('d')
     vi.runOnlyPendingTimers()
     expect(ofType('caret')).toHaveLength(before + 1)
+})
+
+test('each focus of the host gets one answer, also when the page has the focus already', () => {
+    start(1, markdown('a'))
+    vi.runOnlyPendingTimers()
+    const answers = () => {
+        const before = ofType('stateUpdate').length
+        send(makeMessage('app', 'focus', 'keep'))
+        vi.runOnlyPendingTimers()
+        return ofType('stateUpdate')
+            .slice(before)
+            .map(({ payload }) => payload)
+    }
+    const hasFocus = expect.objectContaining({ isFocused: true, generation: 1 })
+    expect(answers()).toEqual([hasFocus])
+    expect(answers()).toEqual([hasFocus])
+    // A move of the web view: the text loses the focus and gets it back in one step
+    window.dispatchEvent(new Event('blur'))
+    expect(answers()).toEqual([hasFocus])
+})
+
+test('an arrow key that has no place to go in the text does not go to the app', () => {
+    start(1, markdown('ab\n\ncd'))
+    const editor = editorNow()
+    const isStopped = (key: string, init: KeyboardEventInit = {}) => {
+        const event = new KeyboardEvent('keydown', {
+            key,
+            bubbles: true,
+            cancelable: true,
+            ...init,
+        })
+        editor.view.dom.dispatchEvent(event)
+        return event.defaultPrevented
+    }
+    editor.commands.setTextSelection(1)
+    expect(['ArrowLeft', 'ArrowUp', 'ArrowDown'].map(key => isStopped(key))).toEqual([
+        true,
+        true,
+        false,
+    ])
+    expect(isStopped('ArrowLeft', { shiftKey: true })).toBe(false)
+    editor.commands.setTextSelection(2)
+    expect(['ArrowLeft', 'ArrowUp'].map(key => isStopped(key))).toEqual([false, false])
+    editor.commands.setTextSelection({ from: 1, to: 2 })
+    expect(isStopped('ArrowUp')).toBe(false)
 })
 
 test('a focus blurs the text only after the web view lost the focus: it would stop the word that a keyboard writes', () => {

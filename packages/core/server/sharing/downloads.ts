@@ -5,20 +5,18 @@ import type { ShareLimits } from '@tinycld/core/server/sharing/request'
 
 const MINUTE = 60 * 1000
 
-/** `perVisitor` is the limit of one network on one link. Its limit over all links is 2 times that. */
-const shareLimits = (name: string, perVisitor: number): ShareLimits => ({
-    network: { name: `${name}-network`, limit: 2 * perVisitor, windowMs: MINUTE },
-    visitor: { name, limit: perVisitor, windowMs: MINUTE },
-})
+/** A wrong token and a wrong ticket are both a guess, so they share one count. */
+const guesses: RateRule = { name: 'share-link-network', limit: 120, windowMs: MINUTE }
 
 /**
- * `link` is for the openings and the changes together, and `attachment` for the files: both are for `answerShareRequest`.
- * `code` is a rule for `allowRequest`, with the email as the key. Use it in a route that `answerShareRequest` runs with
- * `link`, so that it has the limit of the network too.
+ * `link` is for `answerShareRequest`: the openings, the reads and the changes together. `ticket` is for
+ * `answerTicketRequest`: the files. `code` is a rule for `allowRequest`, with the email as the key. Use it in a route that
+ * `answerShareRequest` runs with `link`, so that it has the limit of the network too.
  */
 export const SHARE_LIMITS = {
-    link: shareLimits('share-link', 60),
-    attachment: shareLimits('share-attachment', 600),
+    link: { network: guesses, visitor: { name: 'share-link', limit: 60, windowMs: MINUTE } },
+    // One page can show hundreds of pictures, and an office has one network
+    ticket: { network: guesses, visitor: { name: 'share-ticket', limit: 3000, windowMs: MINUTE } },
     code: { name: 'share-code', limit: 10, windowMs: MINUTE },
 } satisfies Record<string, ShareLimits | RateRule>
 
@@ -75,15 +73,6 @@ function checkNumbers({ count, dayCount, day }: DownloadCounters, limits: Downlo
         throw new Error('share downloads: day must be YYYY-MM-DD, or empty')
     }
 }
-
-/**
- * True when the request counts as a download: each GET, also one with a `Range`, because `sharedFileResponse` answers it
- * with the full file. HEAD gives no bytes.
- *
- * With G63 a range gives a part of the file, and a seek in a video must then not count again. A part must still be no way
- * around the limit: `bytes=1-` is almost the full file.
- */
-export const startsDownload = (request: Request): boolean => request.method === 'GET'
 
 /** The answer when `countDownload` gives null. It does not say which limit was passed. */
 export function downloadLimitReached(): Response {

@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
+import type { DroppedFiles } from '@tinycld/core/client/internal/lib/file-drop/dropped-files'
 import {
+    addDropEditor,
     addDropTarget,
-    type DroppedFiles,
 } from '@tinycld/core/client/internal/lib/file-drop/file-drop-controller'
+import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { afterEach, describe, expect, it } from 'vitest'
 
 const undo: (() => void)[] = []
@@ -10,6 +12,7 @@ const undo: (() => void)[] = []
 afterEach(() => {
     for (const step of undo.splice(0)) step()
     document.body.replaceChildren()
+    useToastStore.setState({ toasts: [] })
 })
 
 function partOf(parent: Element, id: string): HTMLElement {
@@ -349,6 +352,42 @@ describe('an inner part that takes the drag', () => {
         const text = dragOf([textItem], ['text/plain'])
         text.moveTo(part)
         expect(text.moveTo(part)).toEqual({ isTaken: false, effect: 'move' })
+    })
+})
+
+describe('an editor of core', () => {
+    const told = () => useToastStore.getState().toasts.map(({ body }) => body)
+
+    it('refuses a drag of files with no target on the page, and names the files of a drop', () => {
+        const editor = partOf(document.body, 'editor')
+        const remove = addDropEditor(editor)
+        const drag = dragOf([fileItem('a.txt'), fileItem('b.txt')])
+        expect(drag.moveTo(partOf(editor, 'text'))).toEqual({ isTaken: true, effect: 'none' })
+        expect(drag.drop()).toBe(true)
+        expect(told()).toEqual(['a.txt, b.txt'])
+        remove()
+        expect(drag.moveTo(editor)).toEqual({ isTaken: false, effect: 'move' })
+    })
+
+    it('changes nothing beside it', () => {
+        undo.push(addDropEditor(partOf(document.body, 'editor')))
+        const drag = dragOf([fileItem('a.txt')])
+        const beside = partOf(document.body, 'beside')
+        expect(drag.moveTo(beside)).toEqual({ isTaken: false, effect: 'move' })
+        expect(drag.drop()).toBe(false)
+        expect(told()).toEqual([])
+    })
+
+    it('is a part of the target around it', () => {
+        const zone = partOf(document.body, 'zone')
+        const editor = partOf(zone, 'editor')
+        undo.push(addDropEditor(editor))
+        const target = dropTarget(zone)
+        const drag = dragOf([fileItem('a.txt')])
+        expect(drag.moveTo(editor)).toEqual({ isTaken: true, effect: 'copy' })
+        drag.drop()
+        expect(namesOf(target)).toEqual([['a.txt']])
+        expect(told()).toEqual([])
     })
 })
 

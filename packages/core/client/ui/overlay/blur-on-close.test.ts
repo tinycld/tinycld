@@ -192,12 +192,15 @@ describe.each(['ios', 'android'] as const)('on %s', os => {
         expect(blurred).toEqual([])
     })
 
-    test.each(ALL)('a busy %s takes the focus from its field when the user leaves', name => {
+    test.each(ALL)('a busy %s takes the focus from its field when the user leaves', async name => {
         renderPanel(name, { refuses: true })
         focus('inner')
         act(() => page.open('/gizmos'))
         // React DOM puts the focus back after the commit, and `useHoldNativeFocusOut` then takes it again
         expect(new Set(blurred)).toEqual(new Set(['inner']))
+        // A popover does not stay for its owner. On Android it goes one frame later, with that focus.
+        if (os === 'android' && name === 'popover')
+            await act(() => new Promise<void>(done => requestAnimationFrame(() => done())))
         expect(screen.queryByTestId('inner')).not.toBe(document.activeElement)
     })
 

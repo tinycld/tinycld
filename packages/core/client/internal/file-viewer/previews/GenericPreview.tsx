@@ -5,13 +5,8 @@ import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { formatBytes } from '@tinycld/core/shared/lib/format-utils'
 import { ScrollView, Text } from 'react-native'
 
-export interface CardProps extends PreviewProps {
-    /** Why the file does not show, when it is not only that core has no viewer for it. */
-    reason?: string
-}
-
 /** The card for a file that has no viewer: its name, type and size, and the download. */
-export function GenericPreview({ source, onDownload, reason }: CardProps) {
+export function GenericPreview({ source, onDownload }: PreviewProps) {
     const { icon: Icon, color } = getFileIconForMime(source.mimeType)
     const iconColor = useThemeColor(color)
     return (
@@ -28,13 +23,7 @@ export function GenericPreview({ source, onDownload, reason }: CardProps) {
             <Text className="mt-1 mb-5 text-center text-sm text-muted-foreground">
                 {[source.mimeType, formatBytes(source.size)].filter(Boolean).join(' · ')}
             </Text>
-            <Reason text={reason} />
             <DownloadButton source={source} onDownload={onDownload} />
         </ScrollView>
     )
-}
-
-function Reason({ text }: { text?: string }) {
-    if (text === undefined) return null
-    return <Text className="mb-5 max-w-sm text-center text-sm text-foreground">{text}</Text>
 }

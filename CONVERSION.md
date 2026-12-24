@@ -206,6 +206,8 @@ const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
 - Do not filter on a `json` field. Put the value that you filter by in a field of its own.
 - `useUserPreference(app, name, defaultValue)` gives `[value, setValue, { isReady, isError, retry }]`. `setValue` does nothing before `isReady`.
 - A value that a member saves goes in `user_preferences`. Only an owner or an admin writes `settings`.
+- One preference has at most 16 KiB of JSON, and one setting 64 KiB. `app`, `name` and the `package` of a row in `hidden_apps` have at most 100 characters each, and a user has at most 200 preferences. The server refuses more, with the name of the field. So a list that grows with the use of the app goes in a collection of the package, and not in a preference with the id of a record in its name.
+- A field of text or JSON has no maximum of its own. For each one that a client can write, add a `before` hook to your package that refuses a value that is too large. Example: `packages/core/server/internal/shell/stored-size.ts`. A server read of the rows of many users needs that limit.
 
 **A crashed collection.** `reload()` rejects while the collection is crashed. Clean up only what crashed. The query can crash alone:
 
@@ -447,7 +449,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.setupSteps` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -456,7 +458,7 @@ A slot is a place where other packages add client modules: a part of a sidebar, 
 | `sidebar.after-navigation`, `sidebar.after-new`, `sidebar.after-reports` of `books` | `core.sidebarAfterNavigation`, `core.sidebarAfterNew`, `core.sidebarAfterReports` |
 | `sidebar.after-tree` of `drive` | `core.sidebarAfterTree` |
 
-Each of the six has one owner: only `calendar` draws `core.sidebarAfterCalendars`, only `mail` draws `core.sidebarAfterLabels`, only `books` draws the three of its row, and only `drive` draws `core.sidebarAfterTree`. A slot has no `target`, so two sidebars that draw the same slot show the same entries. A package that needs another place declares its own slot.
+Each of the six has one owner: only `calendar` draws `core.sidebarAfterCalendars`, only `mail` draws `core.sidebarAfterLabels`, only `books` draws the three of its row, and only `drive` draws `core.sidebarAfterTree`. The one exception is in an e2e run with the fixture packages: `automationstub` draws `core.sidebarAfterNavigation` too, and `notestub` and `termsstub` give entries to it. These entries then show in each sidebar with this slot, also in the one of `books`. A slot has no `target`, so two sidebars that draw the same slot show the same entries. A package that needs another place declares its own slot.
 
 **Give an entry.** The module, here `components/TreePart.tsx`, has the part as its default export, with no props:
 
@@ -537,7 +539,15 @@ const address = (await addresses[0]?.load())?.default // IssueAddress | undefine
 
 ## Setup step
 
-The owner of a new server goes through the setup steps. A package adds a step of its own with the slot `core.setupSteps`. The screens of the setup are not built yet (Task 18 of lane 1g): until then, core loads no step.
+The owner of a new server goes through the setup steps at `/a/setup/<step>`. The start of the app opens them for an owner until the setup has its end. A link to another page opens that page. A package adds a step of its own with the slot `core.setupSteps`.
+
+The setup is the work of the owner. This is what an invited admin sees while it is open:
+
+- The start page opens the app as usual, with no text about the setup. The old setup opened for an admin too.
+- A setup page that the admin opens by its address shows the steps that an admin may do. A step that is only for an owner says so with `useIsStepVisible`. What the admin does or skips there is done or skipped for the owner too.
+- "Open the app" opens the app and does not end the setup. The owner still gets the next open step. There is one limit: when somebody saves the branding in Settings before the owner began the setup, there is a branding and no row of the setup. The setup then does not open for this server any more. Each choice of the steps is in Settings.
+
+With two owners, the first end counts. A server that has a branding and no row of the setup, such as one with seed data, needs no setup: each setup page then opens the app.
 
 The entry is a small module that says what the step is. The step is a module of its own:
 
@@ -561,6 +571,8 @@ export default {
 
 ```tsx
 // setup/AddressStep.tsx
+import { SetupContinueButton } from '@tinycld/core/client/components/setup/wizard/SetupContinueButton'
+import { StepHeading } from '@tinycld/core/client/components/setup/wizard/StepHeading'
 import type { SetupStepProps } from '@tinycld/core/client/lib/setup/types'
 
 export function useIsStepDone(): boolean | undefined {
@@ -569,9 +581,18 @@ export function useIsStepDone(): boolean | undefined {
 }
 
 export default function AddressStep({ next }: SetupStepProps) {
-    return <AddressForm onSaved={next} />
+    const { fields, submit, isSaving } = useAddressForm({ onSaved: next })
+    return (
+        <View>
+            <StepHeading title="Your address" lead="Invoices show it." helpTopic="widgets:address" />
+            {fields}
+            <SetupContinueButton onPress={submit} isDisabled={isSaving} />
+        </View>
+    )
 }
 ```
+
+The frame gives the list of the steps, the Skip button and the place of the buttons. It scrolls, so a step has no scroll view of its own.
 
 | Old | New |
 |---|---|
@@ -581,10 +602,18 @@ export default function AddressStep({ next }: SetupStepProps) {
 | `SetupStepProps` of `@tinycld/core/lib/setup/types` | `@tinycld/core/client/lib/setup/types`. `rewrite-core-imports.mjs` changes it |
 | `WizardSummary` of `@tinycld/core/lib/setup/wizard-logic` | `@tinycld/core/client/lib/setup/types`. Change it by hand |
 | `useIsStepDone`, `useIsStepVisible` and the default export of the step | The same |
+| `SetupContinueButton`, `SetupBackButton` and `StepHeading` of `@tinycld/core/components/setup/wizard/` | The same names in `@tinycld/core/client/components/setup/wizard/`. `rewrite-core-imports.mjs` changes them |
+| `SetupWizardShell`, for a setup that a package has for itself | The same, without `phase`: remove it |
+| `core/e2e-setup-helpers.ts` | `@tinycld/core/e2e-helpers` |
+| The end page: the count of people, and the button "Open <name>" | Both are gone. The page gives the count of the apps, and the button is "Open the app" |
+| The first owner types a code in one step and the account in the next | One page with the setup token, which the setup link fills in, and the account |
 
+- **The buttons** draw nothing where they stand: they show in the footer. Continue is disabled with no server; a step that saves nothing gives `requiresServer={false}`.
+- **The heading** is the one heading of the page. It takes the focus when the step opens, so a step gives no field an `autoFocus`.
 - **`id`** has lower-case letters, digits and `-`. Core puts the name of the package before it: `widgets:address`.
 - **`order`** is a key of `fractional-indexing`. The steps of core have `a0` (`core:workspace`), `a1` (`core:apps`), `a2` (`core:email`) and `a3` (`core:team`), so `a0V` is between the first two. A step with no key comes last. The `order` of the manifest entry has no effect here.
-- **Undefined means "not known yet"** in both hooks. The setup then waits, so give an answer also when a read fails.
+- **Undefined means "not known yet"** in both hooks. The setup then waits up to 10 seconds, and goes on without the step after that. So give an answer also when a read fails. The open step keeps the last answer that it had.
+- **An error in a step** stops nothing else. When a hook throws, the step does not show. When the screen throws, a message with "Try again" takes its place, and Skip stays.
 - **A wrong step is left out,** with one line in the log (`core.setup`): a wrong value, two steps with one id, no component, or an error in the module. A file that does not come within 10 seconds, with all tries, is left out too. The setup goes on with the other steps, also with those of the same package.
 - **A closed package gives no step:** one that the owner hides, or whose terms are not accepted. Its files do not load, so the setup does not wait for them, and an error in them has no effect. When the package opens, its step comes, and the open step stays.
 
@@ -904,7 +933,8 @@ return author ? <Avatar user={author} size={24} /> : null
 
 - `users.avatar_color` holds a name of `AVATAR_COLORS`, and no hex color. An unknown text counts as no color.
 - The fields and their rules are in `packages/core/schema/users.ts`. A guest reads only the own avatar fields, so for a guest the others have initials.
-- The user alone writes `avatar_crop`, `avatar_color` and `avatar_emoji`. A manager can also write `avatar`. Check the texts in the form with `avatarTextsSchema` of `@tinycld/core/shared/lib/avatar`: the server checks no length.
+- The user alone writes `avatar_crop`, `avatar_color` and `avatar_emoji`. A manager can also write `avatar`. Check the texts in the form with `avatarTextsSchema` of `@tinycld/core/shared/lib/avatar`. The server refuses a text that is too long, a crop that is no crop and a color that is not in `AVATAR_COLORS`. The code is `rejected`, with the reason `avatar_crop_invalid`, `avatar_color_invalid` or `avatar_emoji_invalid`.
+- **Give each text that a user writes a longest length on the server.** A text field of Ferrobase has none, and `db.find` and `db.get` read whole rows into the memory of the code: 16 MiB for an `rpc.define` function, a route, a job and an `after` hook, and at least 64 MiB for a `before` hook. So a user with one very large row stops each read that has the row, for everybody (`out_of_memory`, which `catch` does not catch). Check the length in a `before` hook, for create and for update. Refuse only a value that changed. The example is `packages/core/server/internal/org/user-bounds.ts`. Only core adds a field to `users`. Ferrobase bounds `users.name` only in its own routes, and `users.metadata` never: server code that writes a text of a user there checks the length itself.
 - On a page with no user (`/p/...`), give `Avatar` no `avatar`: a stored picture needs a signed-in user.
 - The server makes no thumbnail of a HEIC or SVG file, so such a picture shows the initials.
 - **Known cost.** On web, each load of the page and each renewal of the URL (one each hour) gives a new signed address. The cache of the browser then has no match, and each picture loads again. Native has a cache key that stays the same. Each picture also has its own sign request, so a list of 50 persons with a picture sends 50. Measure before the people list of lane 1a.
@@ -949,7 +979,7 @@ In production, the server keeps a runtime of the server code and uses it again (
 
 Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`. `packages/core/server/internal/branding/index.ts` corrects and checks the values of a record: the work is in a pure function in `shared/`, with a unit test of its own, and the hook only calls `reject` with the code, the message and the field of its error. `packages/core/server/internal/forms/definition-hooks.ts` has a check over many rows in `beforeCommit` (one default form for each host), and gives the first of many errors in one `reject`. `packages/core/server/internal/automation/on-changes.ts` starts work that must not be lost: a `beforeCommit` hook puts a job in the transaction, and a short mark in `kv` tells it which rule made the write.
 
-- A rule about several rows goes in `beforeCommit`. A `before` hook that refuses "no default" also refuses the write that moves the flag to another row.
+- A rule about several rows goes in `beforeCommit`. A `before` hook that refuses "no default" also refuses the write that moves the flag to another row. A limit of the number of rows is different: see "A collection that other packages write" below.
 - A write has no context value (`context.WithValue` in Go). A `before` hook knows only that another hook made the write (`origin` is `hook`), and not which one. An exception for such a write must be safe for each: see `isOnlyDefaultCleared` there.
 
 **Do you need one?** A rule in the schema comes first. A hook is for what a rule cannot do: compare the old record with the new one, change a value, write another record, start work.
@@ -1043,6 +1073,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 - **Raw SQL** runs no hook. The rows that go with a user whom a seed removes run none either. When a hook keeps a number that comes from other records, such as a sum, also define a job that computes it again. Do the read and the write in one `db.transaction`, so that no write comes between. Example: `packages/core/server/internal/quota/recount.ts`.
 - **A refusal in a write of a hook.** When your hook writes a record and a `before` hook of that collection refuses it, also a hook of another package, your hook gets the error with its `reason` and `message`. If you do not catch it, the client gets this error. Its `field` is of the other collection, so catch it and call `reject` with the field of your own record. Example: `packages/core/server/quota/storage-source.ts`.
 - **Order.** Hooks of one kind run in the order of their registration, and each `beforeCommit` hook runs one time. When a hook writes to a collection whose `beforeCommit` hook had its turn, the full write fails with `server_error`. So register the hook that writes first. The hooks of core and of your peers come before yours: a `beforeCommit` hook of a feature cannot write to `core/labels` or to another collection that core has in the log. Use a `before` hook or a job for this.
+- **A collection that other packages write has no `beforeCommit` hook,** if you can do the work in another place: with one, no `beforeCommit` hook of these packages can write to it. A limit of the number of rows goes in a `before` hook. The records of one write are stored one after the other, so the `db` of the hook has the earlier ones, and no other write comes between. A write at the limit thus puts its delete before its create. Example: `packages/core/server/internal/shell/stored-size.ts`.
 
 **Limits:**
 
@@ -1189,8 +1220,10 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 - You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`. A test calls them for 1,001 users in one hook.
 - They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
 - A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
+- `details` with more than 8 KiB of JSON (UTF-8) are an error, and so is a collection or an id of `record` with more than 200 characters. Put ids in `details`, not contents: a job gets the whole row back at each write, and a row that does not fit in its memory ends the job (G121).
 - A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
-- The id of a notification has no time in it. Sort by `created_at`. It starts with `7`, and the rules refuse such an id from a client. Without this, another user could take the id first, and the person would get no notification.
+- The id of a notification has no time in it. Sort by `created_at`.
+- No client creates a row. A client writes only `is_read` and `is_dismissed` of its own rows, and can delete them. Each other write is `rule_denied`. See "5. From a client".
 
 **3. Give a `key` when the call can run again for the same event.** A user gets one notification of a type for a key.
 
@@ -1209,6 +1242,18 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 - For a kind with the access `record`, no new row and no push come after the commit: core asks `canRead` again, and it must say no by then. A push that the device has stays there.
 - For a kind `self` or `administrators`, core does not ask about the record. A notification that waits for its delivery at the time of the withdraw still comes. When its title must not show after the delete, use the access `record`.
 
+**5. From a client.** A client asks for a notification of its own user with the function `core.notifySelf`. Test: `packages/core/server/internal/notify/functions.test.ts`.
+
+- Your package gives the kind (point 1) and calls `bindNotifications`. There is nothing else to do on the server.
+- The function takes `{ package, type, title, body?, path?, record?, details? }`. The limits are those of point 2. A field `user` is refused: the row is for the user who calls. `record.id` must be the id of a row, and `record.collection` an address such as `widgets/orders`.
+- The typed call is `notifySelf(connection, notification)` in `packages/core/client/internal/lib/notify/notify-self.ts`. It is internal: a feature waits for `notify()` of core.
+- The answer `{ queued: true }` does not say that a row comes. The job asks for the access as for each other notification: `canRead` for a kind of `record`, and the role for `administrators`. A type that the user switched off gives no row.
+- No push goes out, because the user is in the app. The old app also made only the row.
+- Each user has 60 calls in an hour.
+- When the delivery fails at each try, the user gets the empty row, and the administrators get no notice.
+- An API token needs the scopes `read` and `write`. With `read` only, the call is `insufficient_scope`.
+- The refusals are `bad_arguments`, `unknown_notification` (no such type in this package, or no `bindNotifications`), `bad_notification` (over a limit, no record, a wrong path) and `too_many_requests`.
+
 **The push.** It is not certain, and the row is what counts.
 
 - One job sends the pushes of up to 8 users, all at one time, so a user with no answer does not stop the others. It writes the result of each one in its row, in `push_state`. A run sends only the rows with no end, so a run that stops in the middle does not send the others again.
@@ -1226,12 +1271,12 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 | `push_state` | Meaning | Is it a failure? |
 |---|---|---|
-| `null` | No push is owed: the user read or dismissed the row, lost the access, or switched the type off | No |
+| `null` | No push is owed: the user asked for the row in the app, read or dismissed it, lost the access, or switched the type off | No |
 | `waiting` | No send has a result yet | No |
 | `sent` | At least one device has it | No |
 | `no_device` | The user has no device that takes a push | No |
 | `refused` | The service refused it for all devices. After the fifth try this is the end | Yes |
-| `invalid` | Ferrobase refuses the message, or no package gives the type at the time of the push. Core does not try again. The log says which | Yes |
+| `invalid` | Ferrobase refuses the message, no package gives the type at the time of the push, or the texts of the row are over the limits. Core does not try again. The log says which | Yes |
 | `no_answer` | The last try has no result. A device can have the push. It can also be that `canRead` threw, and core sent nothing | Yes |
 | `expired` | It waited more than one hour | Yes |
 | `not_delivered` | The notification itself is lost. The row has no title, no text and no record | Yes |
@@ -1243,6 +1288,18 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 - Each user who has no row gets one with `not_delivered`. Core could not ask for the access, so the row says nothing of the record. A disabled user and a user who switched the type off get none.
 - The owner and the admins get one notification for all losses of an hour: `core.notification.delivery_failed`. It has the type, the package and the record id of the first loss, and no text. The log has one line for each loss, with the ids of the users.
+
+**A row that is too large.** Core makes none, and no client can. Server code of a package that writes `core/notifications` itself, or an old database, can have one.
+
+- The withdraw, the delete of a user and the delivery read only ids of `core/notifications`. The test of the withdraw deletes a large row together with the row of another user.
+- The push reads the texts, and not `details`. With texts of more than 1 MiB, or a name of a type or a record of more than 200 characters, the state is `invalid`.
+- With large `details`, the write of the state can end the run of the push, because Ferrobase gives the whole row back (G121). Sometimes it is an error that core catches, and the state is written. When the run ends, no code can catch that. The next run sees that the one before it was cut, and gives each open row a job of its own. So the others get their push later, and a device can get it two times. The state of the large row can stay `waiting`.
+
+**A user with large values.** A user can write up to 1 MiB in the own preferences and in the texts of the own avatar. The delivery and the push read none of them:
+
+- **The switches.** A type is off while the user has the row `{ app: 'notifications', name: 'off:<type>' }` in `core/user_preferences`, and on without it. Core asks only which rows are there. `offName` and `SWITCHES_APP` of `shared/internal/lib/notify/switches.ts` give the names. To switch a type on again, delete the row: a `value` of `true` changes nothing. A type has one row for each user, and these rows count in the 200 rows of preferences that a user can have.
+- **The people.** Core reads the id and the role of each user, and no other field.
+- **Your `canRead` is not in this.** `db.get` in it gives the whole record. When a user can make a record very large, no notification about it goes out.
 
 **What can still go wrong:**
 
@@ -1339,6 +1396,143 @@ hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
 - The rule refuses a change of the value only. A write that sends the present value passes, and so does a create that sends the default. But a client that sends back an old value after the server changed it gets `rule_denied`. So send only the fields that the user changed, never the computed column.
 
 **A form host MUST have this rule** for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. With no rule, each client can set the total, and nothing tells you. Core cannot see the rule until G84 closes, so write a test for each such column: a client write with a value that is not the default gets `rule_denied`. `formHostHooks` does keep a computed key of the JSON column, which a field rule cannot name. Such a key has the same table as above: a write with the rights of a user does not change it, and one with full authority does. The refusal has no error: the write passes and the key keeps its value.
+
+## Edit form of a form host
+
+`useFormEdit` holds the form over a live record. It merges the changes of other people: rows by their id and by cell, any other value as one value. The user keeps each own change, and a message under the field names the other value. Test: `packages/core/client/ui/forms/use-form-edit-live.test.ts`.
+
+`tables` holds the rows from your live query with their stored positions, through `storedRowsOf(lines, lineMapper)`. Leave a table out until its rows have loaded. The argument before it holds the same for each checklist with `storage: 'rows'`: its mapper gives `text` and `done`.
+
+The host of the example has the column `title` and the table `lines`, with the number column `qty`.
+
+`packages/widgets/schema.ts`:
+
+```ts
+import { and, collection, defineSchema, int, json, relation, text } from '@ferrobase/client/schema'
+
+const signedIn = { read: () => and(), create: () => and(), update: () => and(), delete: () => and() }
+
+export default defineSchema({
+    orders: collection({
+        fields: { title: text({ required: true }), form: text(), fields: json() },
+        rules: signedIn,
+    }),
+    order_lines: collection({
+        fields: {
+            parent: relation('orders', { required: true, onDelete: 'cascade' }),
+            qty: int({ required: true, default: 0 }),
+            position: int({ required: true, default: 0 }),
+        },
+        rules: signedIn,
+    }),
+})
+```
+
+`packages/widgets/client/use-order-edit.ts`:
+
+```ts
+import type { FerrobaseRow } from '@ferrobase/client'
+import { usePackage } from '@ferrobase/client/react'
+import { useAuth } from '@tinycld/core/client/lib/auth'
+import type { FormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
+import { atomic, useMutation } from '@tinycld/core/client/lib/mutations'
+import { type PatchResult, useAutoPatch, useFormEdit } from '@tinycld/core/client/ui/forms'
+import { toDateString } from '@tinycld/core/shared/lib/dates'
+import {
+    type StoredRows,
+    storedRowsOf,
+    type TableRowMapper,
+    updatedFieldsOf,
+} from '@tinycld/core/shared/lib/forms/table-rows'
+import schema from '../schema'
+
+type Order = FerrobaseRow<typeof schema.orders>
+type Line = FerrobaseRow<typeof schema.order_lines>
+type LineFields = Pick<Line, 'qty' | 'position'>
+
+const lineMapper: TableRowMapper<Line, LineFields> = {
+    toRow: line => ({ qty: line.qty }),
+    positionOf: line => line.position,
+    toRecord: (row, position) => ({ qty: Number(row.qty ?? 0), position }),
+}
+
+/** The id is that of the record of the patch: the form can have another record when the write starts. */
+type OrderPatch = Omit<PatchResult, 'written'> & { id: string }
+
+/** `lines` is `undefined` until its live query has loaded. */
+function useOrderForm(host: FormHost, order: Order, lines: Line[] | undefined) {
+    const { user } = useAuth()
+    const orders = usePackage('widgets').collection(schema.orders)
+    const orderLines = usePackage('widgets').collection(schema.order_lines)
+    const tables: Record<string, StoredRows> = lines
+        ? { lines: storedRowsOf(lines, lineMapper) }
+        : {}
+    const context = { today: toDateString(new Date()), userId: user.id }
+    const edit = useFormEdit(host, order, context, {}, tables)
+
+    const write = ({ id, columns, fields, tableWrites }: OrderPatch) =>
+        atomic(() => {
+            const custom = Object.keys(fields).length > 0 ? { fields } : {}
+            const changes = { ...columns, ...custom }
+            if (Object.keys(changes).length > 0)
+                orders.update(id, draft => {
+                    Object.assign(draft, changes)
+                })
+            const plan = tableWrites.lines
+            if (!plan) return
+            for (const { row, position } of plan.insert)
+                orderLines.insert({ id: row.id, parent: id, ...lineMapper.toRecord(row, position) })
+            for (const update of plan.update)
+                orderLines.update(update.id, draft => {
+                    Object.assign(draft, updatedFieldsOf(lineMapper, update))
+                })
+            for (const lineId of plan.remove) orderLines.delete(lineId)
+        })
+    return { edit, write }
+}
+
+/** A screen with a Save button. */
+export function useOrderEdit(host: FormHost, order: Order, lines: Line[] | undefined) {
+    const { edit, write } = useOrderForm(host, order, lines)
+    const save = useMutation({
+        mutationFn: (result: PatchResult & { id: string }) => write(result),
+        onSuccess: (_saved, result) => edit.markSaved(result.written),
+        onError: edit.onError,
+    })
+    const onSave = async () => {
+        const result = await edit.patch()
+        if (result) save.mutate({ ...result, id: order.id })
+    }
+    return { edit, onSave, isSaving: save.isPending }
+}
+
+/** A screen with no Save button: each change saves itself. */
+export function useOrderAutoSave(host: FormHost, order: Order, lines: Line[] | undefined) {
+    const { edit, write } = useOrderForm(host, order, lines)
+    // No `onError`: then a refusal is a message, also when the user left the record
+    const save = useMutation({ mutationFn: write })
+    useAutoPatch(edit, async split => {
+        await save.mutateAsync({ ...split, id: order.id })
+    })
+    return edit
+}
+```
+
+- **The id goes in the variables, not in `write`.** `useMutation` takes the `mutationFn` of the last render. When the user goes to another order while a save waits, a `write` that reads `order.id` puts the changes of the first order in the second one.
+
+- **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written)`. `useAutoPatch` does this for you. The answer is necessary. With no answer, the form waits five minutes. In that time, the next save sends the changed cells again, but it does not insert a new row again. So when the save was refused and nobody told the form, the user loses that new row if they leave the form before the five minutes are over. A refusal after the five minutes still counts: the edits come back.
+- Give back the same `written` object. It names the save and its record. The form ignores an object that it does not know, a copy also.
+- The variables of the mutation are the result of `patch()`, with the id of its record. `edit.onError` gets them from TanStack Query, and finds the save by them. Without them, it takes each open save of the record as refused.
+- **Another record in the same form:** the form drops the edits that nobody sent. `useAutoPatch` sends a change that waits to the `save` of its own record. A screen with a Save button asks the user first. An answer for the record before changes nothing in the new one, and its error is a message.
+- **`useAutoPatch(edit, save)`** runs one save at a time for a record, also when the user leaves the record and comes back, or closes the screen and opens it again. The form then starts with the changes that still wait. So `save` must always end.
+- **A refused save after the user left the record:** no form is there to show it, and the edits are gone. So `save` itself tells the user. Call the `mutateAsync` of a `useMutation` with no `onError`, as in `useOrderAutoSave`: that shows a message.
+- **`save` must `await` the `mutateAsync`.** Without the `await` (or with `mutate`), the form takes the save as done before the server answered. Then a refused change is no longer an edit, so the form does not send it again, and two saves of one record can run at the same time. `save` gives nothing back, so `useAutoPatch(edit, save.mutateAsync)` does not compile.
+- **Two presses at one time:** the second `patch()` waits for the first, and does not insert a new row again. A changed cell is in both. So disable the button while the save runs.
+- **A `set_value` rule acts only after an act of the user in this form.** For a change of another client, that client or the server sets the value.
+- Write an update with `updatedFieldsOf`, never with `toRecord` of the whole row: that sets back what another person wrote in the other cells.
+- A checklist with `storage: 'rows'` also has its plan in `tableWrites`. Write that plan, and not the items in `rows`: these have the items of other people too, and a compare with your live rows can insert a saved item again.
+- **Positions:** a plan numbers the rows 0, 1, 2. Two people who save at the same moment can leave a gap, or one position two times. The next save of the table puts that right, because it compares with the stored positions of `storedRowsOf`. The rows are in the order of their positions and then of their ids, so each client shows the same order. A screen that only reads uses `tableRowsOf`.
+- The JSON column is written whole. Two people who save different custom fields at the same moment still overwrite each other.
 
 ## Package access
 
@@ -1552,7 +1746,7 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 
 - Start the server in `startWithJobs(() => startServer(…))`, and wait with `await settleJobs(server)` (`packages/core/server/internal/test-server.ts`). Use `idle` only to see the state between two tries, and say so in a comment.
 - Look only at the rows of your own records, never at a count of all rows of a collection.
-- **Each step of the clock past a minute also runs `automation-schedules`,** the schedule of core for the rules of automation. Each run loads the server code again, which is about 47 ms of CPU. In `deliver.test.ts` this was 111 of 876 loads. A test with many steps makes fewer steps, or removes that schedule from its copy of the app, as `removeSchedules` in `packages/core/server/internal/notify/deliver.test.ts` does.
+- **Each step of the clock past a minute also runs `automation-schedules`,** the schedule of core for the rules of automation. Each run loads the server code again, which is about 47 ms of CPU. In `deliver.test.ts` this was 111 of 876 loads. A test with many steps makes fewer steps, or removes that schedule from its copy of the app with `removeSchedules` (`packages/core/server/internal/scratch-app.ts`). The schedule also starts with no step of the clock, at each full minute of the clock of the test. So a test that makes a rule due, and expects that it stays due, removes the schedule too: see `rules-guard.test.ts`. A test that needs the job only in some cases can turn it off in its copy, as `schedules.test.ts` does. A `before` hook reads the clock of the machine, and a job reads the clock of the test. So after a move of the clock, a rule that a client makes with a schedule can be due at once: see `schedules.test.ts`.
 - **Before you move the clock, wait until no job is at work.** The timers of the server code run on the clock of the test. So a move of the clock ends a job at work that has a time limit (`withinTime`, `AbortSignal.timeout`), though only some milliseconds passed. The error is a `TimeoutError`, and it comes only on a busy machine. Call `await settleJobs(server)` before `clock.advance`, or `idle` where the test must see the state between two tries. Only a test of the limit itself moves the clock while its job is at work.
 - A test that is near its time limit does too much on the server. Count its runs of jobs and hooks, and prove a pure rule in a unit test. Do not raise the limit.
 
@@ -1950,7 +2144,7 @@ provideTerms('widgets', terms)
 - **The version is compared for equality only.** A version that comes back after the owner accepted another one asks again.
 - **Terms that are not valid** stop the load of the server code. In the client they keep the package closed, with one line in the log (`core.terms`).
 - **A decision:** the owner makes it, and nobody changes or deletes it. A hook of core gives `decided_at` and refuses with a reason: `unknown_package`, `not_current` (the client and the server have different versions, so the user must load the app again) or `already_accepted`.
-- **The seed of the package** can write a decision with `ctx.put('core/terms_decisions', { id, package, terms_version, decision, user })`. The hook checks it too. Give no `decided_at`.
+- **The seed of the package** can write a decision with `ctx.put('core/terms_decisions', { id, package, terms_version, decision, user })`. The hook checks it too. Give no `decided_at`. The seed is server code too, so it imports `terms.ts` by the npm name of the package. `tests/fixtures/packages/termsstub` is an example.
 - **The owner decides in Settings → App terms,** or at the address of the package. The start page opens that list one time for each load of the app while a package has no decision. A package has no code for it.
 - **An app that is open stays open.** When this app knew an acceptance one time, a new version of the terms, or a loss of the decisions, does not close the package: the user keeps the page and the text that is not saved. Settings → App terms still shows the terms as accepted. Only a native app with an old build gets to this state, because a web page loads again with a new build.
 - **It closes** when the app loads again with terms that nobody accepted, or with decisions that it cannot read. The same is true after a change of the user or the server, and after the app opens its connection again for the same user. It closes at once when the owner hides the package. When a native app with an old build starts again after the acceptance of a newer version, it shows its old terms, and `Agree` gives `not_current` until the app gets its update.
@@ -2017,7 +2211,7 @@ files: collection({
 - **A full counter is not exact.** When the very large file is deleted, the counter is too low until the next recount, and a limit that is set in this time passes too much. To repair it at once, enqueue the recount: `jobs.enqueue('storage-recount', {})`.
 - **Many new owners in one transaction take time.** The hooks of one transaction have 100 ms for each collection. A write of files for 120 owners with no counter took 22 ms. Divide an import for many hundreds of new owners into more transactions.
 - **Raw SQL runs no hook,** and the counter does not change. The same is true for the rows that go with a user whom a seed removes. The job `storage-recount` of the package runs each day at 04:10 UTC, corrects the counters, and logs a warning (`quota.recount`) with the difference. After an import with raw SQL, enqueue it: `jobs.enqueue('storage-recount', {})`.
-- **The recount holds the only writer** while it sums, and a transaction ends after 1 s. So it has one transaction for each 99 users, and a last one for the total. When one fails, the parts before it stay corrected, and the job runs again from there. Times with the index on a development machine under heavy load, with 10 and with 1,000 owners:
+- **The recount holds the only writer** while it sums, and a transaction ends after 1 s. So it has one transaction for at most 99 users, and a last one for the total. It reads the ids of the users before that, with `idPagesOf`, and never their rows: a user can write a very large text in the own row. When one fails, the parts before it stay corrected, and the job runs again from there. A list of ids comes in parts, and a transaction ends with its part, so 5,000 users had 58 to 139 transactions. That is the most that was measured: the full job took 0.2 to 1 s, and one time 4.3 s on a busy machine. A run ends after 10 s. Times with the index on a development machine under heavy load, with 10 and with 1,000 owners:
 
 | Rows | The total | The slowest part of 99 users | The full job |
 |---|---|---|---|
@@ -2056,7 +2250,8 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 
 | Old | New |
 |---|---|
-| `@tinycld/core/lib/search/types` | `@tinycld/core/shared/lib/search/types`: `SearchRow`, `SourceRow`, `SearchRequest`, `SearchAnswer`, `SearchAdapterModule` |
+| `@tinycld/core/lib/search/types` | `@tinycld/core/shared/lib/search/types`: `SearchRow`, `SourceRow`, `SearchRequest`, `SearchAnswer`, `SearchAdapterModule`, `SearchContribution` |
+| `search: { adapter }` in the manifest | An entry in the slot `core.search`, below |
 | `row.slug` of `SearchRow` | `row.package` |
 | No date in a row | `at`, the date that orders the rows, in ms, or null. The rows of all packages go from new to old |
 | `@tinycld/core/lib/use-api-search` | `@tinycld/core/client/lib/use-api-search`, with the same options and the same result |
@@ -2085,6 +2280,7 @@ defineSearch({ rpc, log, reject }, 'widgets', async (request, { db }) => {
 - **Write it after G59.** At the pin `6fcd7676`, `find` in server code has no `search`, so this example does not run. Until then, a feature has no search function: put it in the list of open work of its lane. Do not read many rows and filter them in code. Only the tests of core do this, with a few rows.
 - **`db` has the rules of the caller,** also for an owner of the organization. `run` gets no `admin`. Never read for a search with full authority: the title of a hidden record is content.
 - **Ask for `request.limit + 1` rows, the newest first.** The helper cuts the last one and sets `more`. The answer has no number of matches.
+- **Give each text and json field of a searched collection a largest size,** also a field that the search does not show. `find` has no list of fields, so one search reads up to 101 full rows in the memory of one call. With very large rows, the call ends, and each user who finds them has no search. A field of the schema has no maximum, so refuse a longer text in `hooks.before` for `create` and `update`: `if ((record.note ?? '').length > NOTE_MAX) throw reject('note_too_long', …, { field: 'note' })`. For a json field, measure the bytes of `JSON.stringify(value)`, as in `packages/core/server/internal/shell/stored-size.ts`. `length` counts an emoji as two or more characters. Example: `packages/core/server/internal/classifier/labels-guard.ts`.
 - **`request` is checked.** It has 1 to 16 terms in all, at most 256 bytes in the text of `searchText`, and a limit from 1 to 100 (20 when the client gives none). Another request gets `rejected` with the reason `bad_search`. The terms have no quotes, no hyphen at the start, and none is empty. With no included term the answer is empty, and `run` is not called. The limits and their check, `isInSearchLimits`, are in `@tinycld/core/shared/lib/search/request-limits`, so the client can refuse a text before it asks each package.
 - **`searchText` needs `prefix: true`, and is for the analyzer `words`,** the default. The last included term then also matches the start of a word, when the last word of the term has two or more letters or digits. Each other term is a whole word. A term with white space matches its words side by side, and also as the last term it has only whole words.
 - **With `trigram`,** a term matches a part of a word. The index ignores a term of 1 or 2 characters, so it does not limit the result, and alone it finds nothing.
@@ -2092,6 +2288,39 @@ defineSearch({ rpc, log, reject }, 'widgets', async (request, { db }) => {
 - **A text that finds too much** (the error `too_many_rows` of `run`) gives the caller `rejected` with the reason `too_many_matches`, and no line in the log.
 - **Each other error of `run`, or a malformed row,** gives the caller `rejected` with the reason `search_failed`. The log has the package and the kind of the error. It does not have the text of the error, because that can have the words of the user.
 - **The answer has only the keys of `SourceRow`.** The app adds the name of the package. Put a value that only your package needs in `fields`.
+
+**The part of a package in the client.** The search shows a package only when it gives an entry in the slot `core.search`. An entry with no function `<package>.search` on the server shows as a failure in each search, so add both in one change. The entry is a small module, and it loads the actions when the search opens:
+
+```ts
+// manifest.ts
+client: { slots: { 'core.search': 'client/search' } },
+```
+
+```ts
+// client/search.ts
+import type { SearchContribution } from '@tinycld/core/shared/lib/search/types'
+
+const search: SearchContribution = { load: () => import('./search-actions') }
+export default search
+```
+
+```ts
+// client/search-actions.ts
+import { openPage } from '@tinycld/core/client/lib/open-page'
+import { packageHref } from '@tinycld/core/client/lib/org-routes'
+import type { SearchRow } from '@tinycld/core/shared/lib/search/types'
+import type { Href } from 'one'
+
+const onSelect = (row: SearchRow) => openPage(`${packageHref('widgets')}/${row.id}` as Href)
+
+export const useSearchActions = () => ({ onSelect })
+```
+
+- The search has the label, the icon and the place of `nav` in the manifest. `label` in the entry replaces the label.
+- The search calls `useSearchActions` of each package while it is open, also of one with no rows. So the hook only takes a navigation function or a store: it never reads, subscribes or writes.
+- A user types the `name` of the package and a colon to search only that package.
+- The search leaves out a hidden app, and one whose terms are not accepted: no name and no call.
+- `tests/fixtures/packages/searchalphastub` and `searchbetastub` are two full examples.
 
 ## Share links
 
@@ -2137,15 +2366,21 @@ import {
     countDownload,
     downloadLimitReached,
     SHARE_LIMITS,
-    startsDownload,
 } from '@tinycld/core/server/sharing/downloads'
+import {
+    checkShareFile,
+    type FindSharedFile,
+    MOST_SHARE_FILES,
+    signShareFiles,
+} from '@tinycld/core/server/sharing/file-ticket'
 import {
     canEdit,
     type FindShareLink,
     newShareToken,
     resolveShareLink,
+    type ShareLinkKey,
 } from '@tinycld/core/server/sharing/link'
-import { answerShareRequest } from '@tinycld/core/server/sharing/request'
+import { answerShareRequest, answerTicketRequest } from '@tinycld/core/server/sharing/request'
 import {
     checkShareSession,
     openShareSession,
@@ -2186,18 +2421,19 @@ export const sharePhoto = rpc.define(
 )
 
 // A visitor has no user, so each read and write below has full authority. The token of the link protects the data
-async function rowOf(db: ReadDb, token: string) {
-    const where = eq(links.token, token)
+async function rowOf(db: ReadDb, key: ShareLinkKey) {
+    const where = 'token' in key ? eq(links.token, key.token) : eq(links.id, key.id)
     const [row] = await db.find('widgets/share_links', { where, limit: 1 })
     return row ?? null
 }
 
 const findIn =
     (db: ReadDb): FindShareLink =>
-    async token => {
-        const row = await rowOf(db, token)
+    async key => {
+        const row = await rowOf(db, key)
         if (row === null) return null
         return {
+            id: row.id,
             token: row.token,
             role: row.role,
             isActive: row.is_active,
@@ -2206,10 +2442,22 @@ const findIn =
         }
     }
 
+/**
+ * The file that a record of the link has now. Here the one record is the target. A link to a folder proves here that the
+ * record is below `link.target`, and is not in the trash.
+ */
+const findFileIn =
+    (db: ReadDb): FindSharedFile =>
+    async (link, record) => {
+        if (record !== link.target) return null
+        const photo = await db.get('widgets/photos', record)
+        return photo === null ? null : { id: photo.image }
+    }
+
 /** Counts one download of the link. False when it has none left. The read and the write are in one transaction. */
-const countOne = (db: Db, token: string) =>
+const countOne = (db: Db, id: string) =>
     db.transaction(async tx => {
-        const row = await rowOf(tx, token)
+        const row = await rowOf(tx, { id })
         // The link went away after its check. This one request gets 429, and the next one gets 404
         if (row === null) return false
         const counters = {
@@ -2274,22 +2522,93 @@ routes.post(
     { public: true }
 )
 
+// What the page shows. It reads this again, so it also gets a new address of the file before the old one ends
 routes.get(
-    '/share/file',
+    '/share/photo',
     (request, ctx) => {
         const { db } = ctx.admin
         const session = shareTokenOf(request) ?? ''
         const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
         const server = { db, kv, client: ctx.client }
-        // The order: the limits and the session, the count, the bytes
-        return answerShareRequest(server, SHARE_LIMITS.attachment, check, async ({ link }) => {
+        return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link }) => {
             const photo = await db.get('widgets/photos', link.target)
-            if (photo === null) return notFound()
-            if (startsDownload(request) && !(await countOne(db, link.token))) {
-                return downloadLimitReached()
-            }
-            return sharedFileResponse({ files }, photo.image, { inline: true, request })
+            const what = { records: [link.target], use: 'view' as const }
+            const [signed] = await signShareFiles({ tokens }, SCOPE, link, what, findFileIn(db))
+            if (photo === null || !signed) return notFound()
+            const { file, body } = await files.get(photo.image)
+            await body.cancel()
+            return Response.json({
+                name: photo.title,
+                mimeType: file.type,
+                size: file.size,
+                fileUrl: fileUrlOf(signed.fileToken),
+                fileUrlEndsAt: signed.endsAt,
+                expiresAt: link.expiresAt,
+            })
         })
+    },
+    { public: true }
+)
+
+// `signShareFiles` throws for a longer list, and that is a 500
+const addressArgs = z.object({ records: z.array(z.string()).max(MOST_SHARE_FILES) })
+
+// New addresses for a page with many files: `batchShareAddresses` of the client asks for them. Null for each record that
+// the link does not open
+routes.post(
+    '/share/addresses',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const session = shareTokenOf(request) ?? ''
+        const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        const server = { db, kv, client: ctx.client }
+        return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link }) => {
+            const { data } = addressArgs.safeParse(await bodyOf(request))
+            if (!data) return new Response('Bad request', { status: 400 })
+            const what = { records: data.records, use: 'view' as const }
+            const signed = await signShareFiles({ tokens }, SCOPE, link, what, findFileIn(db))
+            return Response.json(signed.map(file => file && fileUrlOf(file.fileToken)))
+        })
+    },
+    { public: true }
+)
+
+// The visitor asked for the download, so it counts here, and not at the GET of the address
+routes.post(
+    '/share/download',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const session = shareTokenOf(request) ?? ''
+        const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        const server = { db, kv, client: ctx.client }
+        return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link }) => {
+            const what = { records: [link.target], use: 'download' as const }
+            const [signed] = await signShareFiles({ tokens }, SCOPE, link, what, findFileIn(db))
+            if (!signed) return notFound()
+            if (!(await countOne(db, link.id))) return downloadLimitReached()
+            return Response.json({ fileUrl: fileUrlOf(signed.fileToken) })
+        })
+    },
+    { public: true }
+)
+
+const fileUrlOf = (fileToken: string) => `/api/${SCOPE}/share/file?fileToken=${fileToken}`
+
+// The address of `<img>` and of a download, which send no session
+routes.get(
+    '/share/file',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const check = () =>
+            checkShareFile({ tokens }, SCOPE, request, findIn(db), findFileIn(db))
+        const server = { db, kv, client: ctx.client }
+        return answerTicketRequest(server, SHARE_LIMITS.ticket, check, async ({ file, use }) =>
+            sharedFileResponse({ files }, file.id, {
+                inline: use === 'view',
+                name: file.name,
+                request,
+            })
+        )
     },
     // Without `stream`, a download that takes more than 10 s is cut
     { public: true, stream: true }
@@ -2304,7 +2623,8 @@ routes.get(
 | `sharelink.HTTPStatus` | `answerShareRequest` gives the answer: 401 `invalid_token`, 404 `link_not_found`, 410 `link_gone`. A route that does not use it calls `shareRefusal` |
 | The limits for one address | `SHARE_LIMITS` in `answerShareRequest`, for each network: see below |
 | `X-Share-Token` with the token of the link | `X-Share-Token` with the `sessionToken` of the session |
-| `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the bytes. At the limit: 429 `download_limit` of `downloadLimitReached()` |
+| `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the ticket of a download goes out. At the limit: 429 `download_limit` of `downloadLimitReached()` |
+| `?token=` with the token of the link in the address of a file | `?fileToken=` with a ticket of `signShareFiles`: see "The address of a file" below |
 
 - **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the `owner` of the link: first the person who made it. In `drive` and `boards` it is the owner of the record.
 - **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
@@ -2325,37 +2645,96 @@ hooks.offboard(async ({ user, to, db }) => {
   - An open session of a visitor goes on after a transfer. After a delete with no transfer, its next request gets 410 `link_gone`. The row stays, with its `created_by` and its `owner`.
   - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`.
   - One hook closes many links. On a busy development machine, 1,500 took 0.3 to 0.4 s, and 9,999 took 0.8 to 2.5 s. A transfer of 9,999 took 0.3 s. All writes wait for this time. The hooks of a delete have 5 s together: above it the delete fails, and no link changes.
-  - `find` with no `limit` gives every row. It never gives a part: above 10,000 open links it throws `too_many_rows`, and then the delete fails with `offboard_failed`. The transfer has no such limit.
+  - This `find` must have no `limit`: the links after the limit would stay open, and nobody would know. The rows are small, because only the server writes a link. If you add a text that a user writes, give it a largest size. `find` with no `limit` gives every row and never a part: above 10,000 open links it throws `too_many_rows`, and then the delete fails with `offboard_failed`. The transfer has no such limit.
 
 - **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
-- **The order in a route:** the limit of the network, the link or the session, the limit of the network on this link, the count of downloads, the bytes. `answerShareRequest` does the first three. The check of a link is a check of its shape and one indexed read. `files` does not work in a transaction.
+- **The order in a route:** the limit of the network, the link or the session, the limit of the network on this link, the work of the route. `answerShareRequest` does the first three. The check of a link is a check of its shape and one indexed read. A route that takes a ticket uses `answerTicketRequest`: the ticket, the link and the file, the limit of the good tickets, the bytes. `files` does not work in a transaction.
 - **The limits of one minute,** from `SHARE_LIMITS`. The network is one IPv4 address, or a /64 of IPv6 (`ctx.client.network`):
 
-| Limit | Openings and changes together (`link`) | Files (`attachment`) |
+| Limit | Openings, reads and changes together (`link`) | Files (`ticket`) |
 |---|---|---|
-| One network, over all links of the package, before the check of the link | 120 | 1,200 |
-| One network on one link | 60 | 600 |
+| One network, over all links of the package | 120, before the check of the link | The same 120, but only a wrong ticket counts |
+| One network on one link | 60 | 3,000 |
 
+- An ended ticket, and one of a link or a file that went away, has a limit of 3,000 too, for one network. The server signed it, so it is no guess and takes nothing of the 120: a page that wakes with hundreds of ended addresses can still ask for new ones. An ended ticket and a wrong one have the same answer, until the limit of the guesses.
 - The first limit stops a flood of wrong tokens from one network, also of tokens that find nothing. The second one stops a flood on one link. No network takes anything of the limits of another one, so one visitor cannot lock out the others.
 - **What the limits do not stop:** many networks together can load the server. A link has no limit over all networks, because a few networks could then close it for each other visitor. One customer of a provider can have a /56, which is 256 networks.
 - **People behind one address share both limits,** such as an office. The 61st opening or change of one link in a minute gets 429, no matter who sends it.
-- **With no known network** (`ctx.client` is null), only the second limit applies, and all visitors of the link share it. The server does not know the network when the request has no address. Behind a proxy that is not in `--trusted-proxy`, all visitors have the network of the proxy, and one of them can then lock out the others.
+- **With no known network** (`ctx.client` is null), only the second limit applies, and all visitors of the link share it. A wrong token, and a wrong or ended ticket, then has no limit at all: only the length of the token (64 random letters and digits) and the signature protect the link. The server does not know the network when the request has no address. Behind a proxy that is not in `--trusted-proxy`, all visitors have the network of the proxy, and one of them can then lock out the others.
 - **Keep no address.** Write the network of a visitor to no log and no row. It is only in the keys of `kv.limit`, and it stays there longer than the window: about an hour, and longer on a server with no writes. The server deletes ended windows at most one time an hour, and only before a write.
-- **The key has the token of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count.
+- **The key has the id of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count.
 - **A code by email** has the limit `SHARE_LIMITS.code`, with the email as the key of `allowRequest`. Call it in a route that `answerShareRequest` runs with `SHARE_LIMITS.link`, so that the two limits of the network apply too.
-- **Each GET of the file counts as a download,** also one with a `Range`, because the answer is always the full file until G63. HEAD does not count. A download that is cut has counted too.
+- **A download counts when the visitor asks for it,** in the route that signs a ticket with the use `download`. A GET of an address never counts, so a copied address cannot use up the limit of a link. A file that the page shows (`view`) does not count, and the visitor can save it: the limit is for the button "Download", and it does not keep a file secret.
 - **Interim until G63: the app on Android refuses a shared file over 8 MB.** The answer has no ranges, and a large one ends the app there. The user sees "This file is too large to download on this device. Open it on a computer."
 - **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.
 - **The package that opens a session checks it.** Ferrobase signs a token for one package, so another package cannot check it.
-- **No token of a link in a URL of the API or in a log.** The address of the share page has it, and nothing else. The session token contains the token of the link, so the same rule applies to it.
+- **No token of a link in a URL of the API or in a log.** The address of the share page has it, and nothing else.
+- **A session token is a secret too,** for 12 hours: no URL and no log has it. Its holder can read it, so it does not have the token of the link: it has the id of the row and a SHA-256 digest of the token. A session that gets out ends with the link, or after 12 hours, and it does not give the link itself.
+- **One function finds a link,** by its token or by the id of its row. Do not write two: a rule of the package, such as the one for a trash, could then be absent in one of them.
 - **Make the token with `newShareToken()` in a function or a route.** A seed gets the same random values at each run, so each person knows the token that a seed makes. Never use such a link on a real server.
-- **A new token replaces the old one in the same row.** The old token must then find nothing: test it.
+- **A new token replaces the old one in the same row.** The old token must then find nothing, and an open session of the old token gets 404 `link_not_found`: test it.
 - When a package keeps a deleted record (a trash), `findIn` gives null for it. In the example, the link goes with the photo.
-- For a link to a folder, the request can name a file in it. Prove that this record is below `link.target` before you use it.
-- `sharedFileResponse` takes the `name` of the record. Give it when a user can rename the record, with the extension.
+- For a link to a folder, the request can name a file in it. `findFileIn` proves that this record is below `link.target`, for each signature and for each GET.
+- **Each package with share links runs the contract of core in a test:** `proveShareContract` of `@tinycld/core/server/sharing/share-contract`. When `findFileIn` forgets its first line, all types are correct, and a visitor of one link reads each file of the package. The contract asks the routes for a record outside the link, and for one that was moved out, is in the trash or got another file. It also asks after the link is closed, ended or removed. The package gives the changes, or a sentence that says why one cannot happen. Example: `makeShare` in `packages/core/server/sharing/recipe.test.ts`. For a link to a folder, `record` is a record in a subfolder, and a second run moves and deletes its parent folder. `moveOut` moves the record and does not change the link. A reviewer must read `makeShare`, because a wrong one can pass.
+- `findFileIn` can also give the `name` of the record. Give it when a user can rename the record, with the extension.
 - An editor (`ShareMountSession`) also needs `mimeType` in the answer of `/share/open`.
-- `<img src>` and `<video src>` send no header, so they cannot use `/share/file`. How the share page shows such a file is open.
-- The share page has the address of its picture from the session. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
+- The share page has the address of its file from its own route. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
+
+### The public page
+
+`packages/widgets/lib/SharedPhoto.tsx`, which the public page of the package draws with the token of its address:
+
+```tsx
+import { PublicShareLayout } from '@tinycld/core/client/components/public-share/PublicShareLayout'
+import { useShareSession } from '@tinycld/core/client/lib/share-session'
+
+const SHARE = '/api/widgets/share'
+
+export function SharedPhoto({ token }: { token: string }) {
+    const { request } = useShareSession({ address: `${SHARE}/open`, token })
+    const read = async (path: string, init?: RequestInit) =>
+        (await request(`${SHARE}/${path}`, init)).json()
+    return (
+        <PublicShareLayout
+            queryKey={['widgets.share', token]}
+            fetchMetadata={() => read('photo')}
+            fetchDownloadUrl={async () => (await read('download', { method: 'POST' })).fileUrl}
+        />
+    )
+}
+```
+
+| Old | New |
+|---|---|
+| `useShareSession(token)` | `useShareSession({ address, token, enabled? })`, with the path of the route of the package. It gives `session`, `error` and `request` |
+| `anonId`, `itemId` | `visitorId`, `target` |
+| `category` and `thumbnail_url` of the metadata, `DefaultPublicPreviewFrame` | They are gone. `mimeType` chooses the viewer, and the viewers of the packages show here too. Exception: a viewer with `useRenderedHtml`, see below |
+| `file_url` with `?inline=0` for the download | `fetchDownloadUrl`, which asks the route that counts the download |
+| `mime_type`, `file_url`, `org_name` | `mimeType`, `fileUrl`, `orgName`. `publicShareMetadataSchema` has all fields |
+| `setShareToken` with the token of the link | `useShareSession` sets it, with the token of the session, for as long as the page is mounted, also for a signed-in user. Only a request that no hook makes reads `shareTokenHeaders()` |
+
+- **Until a package can have a public page (G33),** its page is behind the sign-in. `tests/fixtures/packages/sharestub` is the example that runs.
+- **The page needs no user, and uses none.** A person who is signed in gets the same page, with the access of the link only.
+- **A type that shows with `useRenderedHtml` needs `renderPreview` here.** That hook needs a signed-in user, so its viewer shows only "Could not show this file." on this page. In `renderPreview`, call `fetchRenderedHtml` with a `serverFetch` that uses `request`, and with your own `source`: the one of the page has no `record`. The path that your `renderedHtml` function gives must then be a public route that checks the session of the link.
+- **The page reads the link again** when the person comes back to it, at the end of the link and a minute before the end of the address of the file. When the server refuses the link, the file goes from the screen and from the memory. When the server does not answer, the file stays, with a line that says so.
+- **Throw `PublicShareError` only for a link that is gone.** `request` does it for 404 and 410. Each other error shows "Could not open this link" with "Try again". Let the error of `request` through, and do not make a new one: with one of your own, the session, which has the name of the file, stays in the memory for a minute after the page, and the log gets a warning.
+- **Give `updated`** when the content of the record can change under an open page: a new value loads the file again.
+- **A page with many files** gives each `FilePreviewSource` its `url` and a `renewUrl` of `batchShareAddresses` (`client/lib/share-addresses`). One request then runs at a time, for at most 100 files that failed.
+
+### The address of a file
+
+`<img src>`, `<video src>` and a download send no header, so the address itself opens the file. It has a ticket in the parameter `fileToken`, which `signShareFiles` makes and `checkShareFile` checks.
+
+- **What a person with a copied address can do:** read that one file for at most 10 minutes, and only while the link is good. A request can start for 10 minutes. An answer that runs then can go on for up to 10 minutes more, also after the link is closed. A copy that a person made stays with that person.
+- **Each request reads the link and the record again.** The address ends when the link is revoked, ends or gets a new token, and when the record leaves the link or gets another file.
+- **The holder can read the ticket.** It has the ids of the link, the record and the file, and a digest of the token of the link. So a person can see that two addresses are of one link. No access comes from that.
+- **A ticket is no session, and a session is no ticket.** A ticket works only for GET and HEAD, and only in the URL.
+- **The answers:** 401 `invalid_token` for each wrong, changed or ended ticket. 404 or 410 for a link that is gone, as in each other route. 404 for a file that is not in the link any more.
+- **Never use `files.url` for a shared file.** Nobody can revoke that address before its end.
+- **The name of the parameter is always `fileToken`.** The scrubber of the error reports removes it. Write the address to no log.
+- **A page with many files** gets the tickets with its list. Give it also a route that signs new ones, as `/share/addresses` in the example, for at most 100 files in one call (`MOST_SHARE_FILES`).
+- **Thumbnails:** a route can read only the original file, so a list shows an icon, and not the full file.
+- **Video and sound, until G63:** the answer has no ranges. Safari and iOS usually refuse such a video, and the page then shows "Download". In the other browsers a seek can read the file from its start. All `stream` routes of the server share a quarter of the route places, which is 16 with one shared thread, and one slow answer can hold a place for up to 10 minutes. So a few visitors with slow connections can stop the files of all links for that time.
 
 ## Seed
 
@@ -2618,7 +2997,7 @@ test('two users', async ({ page, newMember, browser }) => {
 })
 ```
 
-**Move in the app.** `navigateToPackage(page, name)`, `clickSidebarItem(page, label)`, `openSettings(page)`, `openSettingsItem(page, label, package)` and `openUserMenu(page)`. `openSettingsItem` with no `package` opens a screen of core. For a screen of a package, give the name of the package, because two screens can have the same label. They work at both widths, but on a phone the sidebar is a closed drawer: open it before `clickSidebarItem`. The specs of core use `navigateToPackage`, `packageScreen` and `openSettingsItem` with the fixture packages. `clickSidebarItem` ran only with a temporary package, because no fixture has a sidebar.
+**Move in the app.** `navigateToPackage(page, name)`, `clickSidebarItem(page, label)`, `openSettings(page)`, `openSettingsItem(page, label, package)` and `openUserMenu(page)`. `openSettingsItem` with no `package` opens a screen of core. For a screen of a package, give the name of the package, because two screens can have the same label. They work at both widths, but on a phone the sidebar is a closed drawer: open it before `clickSidebarItem`. The specs of core use `navigateToPackage`, `packageScreen` and `openSettingsItem` with the fixture packages. `package-terms-blocked.spec.ts` uses `clickSidebarItem` at both widths, with the sidebar of `automationstub`.
 
 **A phone.** Run a flow at 390 × 844 when the phone draws other components (tabs, drawers, cards, sheets) or uses other logic. A phone run of the same code is a duplicate.
 
@@ -3012,8 +3391,8 @@ import { PreviewModal } from '@tinycld/core/client/file-viewer/PreviewModal'
 - The buttons of `actions` show only in this place. An action that belongs to each file of a type goes in the slot, below.
 - The toolbar has 2 places for actions on a phone, 3 on a tablet and 4 on a wide screen. With more actions, the last place is the menu "More actions" with the rest, which is a sheet on a phone. The actions of the place come first.
 - With no `onPrevious` at the first file, the button stays and is disabled. The left and right arrow keys do the same as the buttons. They do not while a video has the focus, a text of the file is selected, or a menu or a popover is open.
-- A file that does not load asks one time for a new address. Then the viewer says it, with "Try again" and the download. An open file keeps its address, so a video does not start again when a new one comes. When the address of a video or an audio ends, it goes on at the same place with the new one.
-- With no network, the viewer says that it could not show the file, and "Try again" works when the network is back. A browser knows its network, so there the sentence comes at once, and the file comes back by itself.
+- A file that does not load gets one more address. Then the viewer says it, with "Try again" and the download, and it loads nothing until the user presses "Try again". Only a video or an audio that played for a minute, or to its end, can get more addresses. An open file keeps its address, so a video does not start again when a new one comes. When the address of a video or an audio ends, it goes on at the same place with the new one.
+- With no network, the viewer says that it could not show the file, and "Try again" works when the network is back. A browser knows its network, so there the sentence comes at once, and the file comes back by itself while it still waits for an address. After two failed loads with no network, it waits for "Try again".
 - A PDF with a password asks for it in the viewer. After "Cancel", the viewer says that the PDF needs a password, with "Try again" and the download. `PdfCanvasViewer` alone shows only the sentence, or calls `onPasswordCancel`.
 - With `files.s3.redirect`, the browser loads each file from the address of the bucket. The page policy refuses that until the operator adds the bucket to `http.csp`: `img-src`, `media-src` and `connect-src`. This does not help the images in a document that the server makes (below).
 
@@ -3054,7 +3433,7 @@ export default contribution
 ```ts
 renderedHtml: {
     'application/x-order': ({ record }, options) =>
-        `/api/pkg/widgets/render/${record?.id}?${new URLSearchParams(options)}`,
+        `/api/widgets/render/${record?.id}?${new URLSearchParams(options)}`,
 },
 ```
 
@@ -3086,11 +3465,16 @@ const print = useMutation({
 | `renderPrintEnvelope(fragment, css)` | `renderPrintEnvelope(fragment, css, title)`. The title is a plain text. A browser offers it as the name of a PDF |
 | `handlePrint(page)` of the package | `printHtml(page)`. Show the button only when `canPrintHtml` is true |
 
-- **No such document shows on Android yet.** Core holds them back, so your code needs no check of the platform. In place of your viewer of a type that has `renderedHtml`, the file has the viewer of core for that type, or a card with the reason and the download. `HtmlSurface` is one sentence there, also in a share editor and in a page of yours: it says that the user can download the document or open it in a browser. So give the download (`downloadFile`) beside your own `HtmlSurface`. A print still gets the document, and `previewFor(type).htmlCss` still gives your CSS. The row **BLOCKS** in [Open items](#open-items) says why.
+- **On Android, the document is in a sandboxed frame inside the web view,** so it cannot load an address. Your code needs no check of the platform.
+- **When the document says nothing in the 3 s after the end of its load,** "This document cannot be shown here. Download it, or open it in a browser." is in its place, with **Try again**, on web (with no "or open it in a browser") and on both devices: `html-surface.js` did not come, or the browser or the web view is too old. Until then, the document is 120 points high, and its links do nothing. The toolbar of the viewer has the download. **A share editor or a page of yours with an `HtmlSurface` must give a download too (`downloadFile`),** or the sentence tells the user to do what they cannot do.
+- **In `ferrobase dev`, no document works** (G117 in `FERROBASE-GAPS.md`): the server refuses `html-surface.js` and the images of `/api/files/…` to the frame. So the sentence shows after 3 s. In that time, on web, a link with a `target="_self"` of its own loads its page in the frame, because the page of `dev` has no policy. Look at a document with `ferrobase serve` or `ferrobase test-server`.
 - **The fragment has the text of other users.** The route must still escape it. As a second protection, no script and no event handler of the fragment runs, a form sends nothing, and a `<meta>`, a `<link>`, an `<iframe>` or a `<template>` has no effect.
-- Images come from our server, or as `data:` or `blob:`. An image of another server is blocked, also in the print, because that server would see who reads the document. Above the document, the user reads "Some images are not shown." The frame sends no token and no cookie that you can rely on, so an image of a file needs a signed address, or comes as `data:`.
-- **An image that can come from a bucket.** With `files.s3.redirect`, the signed address of a file sends the browser to the bucket, and the document and the print block that image. No setting changes this: `http.csp` is for the page of the app, and the policy of a document is fixed. So the route gives such an image as `data:` (`images: 'embed'` is the option of the caller for it, and your route must read it), or the package answers it from its own route with no redirect.
+- Images come from our server, or as `data:` or `blob:`. An image of another server is blocked, also in the print, because that server would see who reads the document. Above the document, the user reads "Some images are not shown." The frame sends no token and no cookie that you can rely on, so the route gives an image of a file in one of the two ways below.
+- **Give an image as `data:`.** This works with each server, with a bucket, on each platform and in the print. `images: 'embed'` is the option of the caller for it, and your route must read it. `embedImages` of `@tinycld/core/server/file-viewer/embed-images` reads the files and has the limits. See "The images of a document as `data:`" below.
+- A signed address of `/api/files/…` is permitted for a large image. It does not show with a bucket that has `files.s3.redirect` (next point). Until the pin that has G117, it does not show in `ferrobase dev` either.
+- **An image that can come from a bucket.** With `files.s3.redirect`, the signed address of a file sends the browser to the bucket, and the document and the print block that image. No setting changes this: `http.csp` is for the page of the app, and the policy of a document is fixed. So the route gives such an image as `data:`, or the package answers it from its own route with no redirect.
 - A pressed link opens in a new tab, or in the browser of the device. Only `http`, `https` and `mailto` open, and at most one link in a second.
+- On web, each new `html` or `css` gives a new frame. So the place is empty for a moment, and a focus in the old frame goes to the `body` of the page.
 - `HtmlSurface` is as high as its document, so put it in a `ScrollView`. Do not use `vh` in its CSS: the height of the frame follows the document. When the height goes on changing by itself, or is over 100,000 points, the frame keeps a height, and the rest scrolls in the frame. A change that no event tells, as one of `:hover`, comes after a second.
 - With no `color-scheme` in your CSS, the document is light, also when the app is dark. The old CSS of the previews has `color-scheme: light dark` and rules for `prefers-color-scheme: dark`. With these, the document can be dark, and it does not follow the theme that the user chose in the app. Remove both to keep it light.
 - The route gives an `ETag`. The hook sends it at the next request, and a 304 keeps the document. The user is in the key of the cache.
@@ -3098,6 +3482,57 @@ const print = useMutation({
 - `useRenderedHtml` needs a signed-in user. On the page of a share, call `fetchRenderedHtml` with a `serverFetch` for the visitor.
 - **A package that needs a click on a part of the document** (a cell, a comment) cannot give a script as a text: the page policy refuses it. Its script must be a file with an address on our server, and `HtmlSurface` must get a prop for that address, which puts it in the frame with the nonce. No lane needed it until now. Ask the owner of core first.
 - `printHtml` resolves when the print dialog closes, also when the user cancels it. On native, it rejects until G21.
+
+**The images of a document as `data:`.** The route proves first which files the user can read, and gives their ids:
+
+```ts
+import { files, routes } from 'ferrobase:server'
+import { embedImages } from '@tinycld/core/server/file-viewer/embed-images'
+
+routes.get('/render/:id', async (request, { db, params, user }) => {
+    // Your code: the order that this user can read, with its images as { fileId, alt }
+    const order = await readableOrder(db, user, params.id)
+    const readableFileIds = order.images.map(({ fileId }) => fileId)
+    const images = await embedImages({ files }, readableFileIds)
+
+    const parts = [orderHtml(order)]
+    for (const { fileId, alt } of order.images) {
+        const image = images.get(fileId)
+        if (image && 'data' in image) {
+            parts.push(`<img alt="${escaped(alt)}" src="`, image.data, '">')
+        } else if (image?.reason === 'too_large' || image?.reason === 'over_total') {
+            // The signed address. With `files.s3.redirect`, use the text as below
+            parts.push(`<img alt="${escaped(alt)}" src="${escaped(await files.url(fileId))}">`)
+        } else {
+            // The text of the image
+            parts.push(`<p>${escaped(alt)}</p>`)
+        }
+    }
+    return new Response(new Blob(parts), { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+})
+```
+
+- `escaped` is your function. It also escapes `"`, because the text is in an attribute.
+- **Never give an id only because the text of the document or the request names it.** `files.get` reads each file of the server, and `embedImages` checks no access.
+- For an image without `data`, `reason` tells why:
+
+| `reason` | Why | What the route can do |
+|---|---|---|
+| `too_large` | Over the limit for one image or for all images | A signed address, or the text of the image. The address does not show with a bucket that has `files.s3.redirect` |
+| `over_total` | The images before it left no place, or it is after the largest number of images | The same. Give the important images first |
+| `not_an_image` | The bytes are no PNG, JPEG, GIF, WebP or AVIF. An SVG is refused, because it can hold a script and addresses of other servers | The text of the image |
+| `missing` | No file has this id | The text of the image |
+
+- An id with a wrong form throws, and so does a store of files that fails. Then the call answers 500.
+- **The limits** are the options `maxImageBytes`, `maxTotalBytes` (512 KiB each, of the files) and `maxImages` (100). They are for a call of 16 MiB that makes one text of the document, with up to 100 KiB of other HTML: beside it, a call held 768 KiB of images, also with a `€`. With 512 KiB of images and more than 416 KiB of HTML, the call can fail. 100 files on a local disk took about 0.3 s. `maxImages` was not measured with files in a bucket. A limit that is not a whole number of 0 or more throws. A photo of a phone is larger, so a package with photos needs higher limits, and one or both of these: `new Blob(parts)` as in the recipe, and `routeMemoryMb` in the manifest.
+- **How much a call holds,** in KiB of images beside 512 KiB of HTML, measured on 2026-12-24. Stay at three quarters of it or less, because your route needs memory too. "One text" is `parts.join('')` or `+=`: with one character such as `€` or `“` in the document, each character of the text has two bytes.
+
+| Memory of the call | One text | One text with a `€` | `new Blob(parts)`, with a `€` too |
+|---|---|---|---|
+| 16 MiB (default) | 1,552 | 432 | 2,064 |
+| 32 MiB | 4,624 | 1,792 | 6,160 |
+
+- A route cannot read a thumbnail yet, so it reads the full file (G119).
 
 **A drop of files, and the list of the uploads.** `DropZone` takes files that the user drags from the computer, and `useUploadStore` has the uploads that run or failed:
 
@@ -3152,9 +3587,9 @@ async function send(id: string, file: UploadFile) {
 | `file-viewer/upload-store` | `@tinycld/core/client/file-viewer/upload-store`, with the same functions |
 
 - **Put a button for the same action beside each zone,** for example one that calls `pickFiles`. A drop needs a pointer: a keyboard, a screen reader and a phone have none. On native, a zone only shows its children.
-- A disabled zone shows nothing and gives no files. While a zone is on the page, enabled or not, the page refuses a file that nobody takes, also outside the zone. Without a zone, the browser opens such a file in the place of the app.
+- A disabled zone shows nothing and gives no files. While a zone is on the page, enabled or not, the page refuses a file that nobody takes, also outside the zone. Without a zone, the browser opens such a file in the place of the app, but not over the editor of core.
 - The innermost zone gets the drag. A part that calls `preventDefault()` on `dragover` and `drop` keeps it, and the zones around it show nothing. An `<input type="file">` also keeps its own drop.
-- The editor of core keeps a drag of text, and a drag of images when it has `onImageDrop`. The zone around it gets each other file. When the browser does not tell the type during the drag (Firefox, or a file type that it does not know), an editor with `onImageDrop` hides the overlay, but the zone still gets the file.
+- The editor of core keeps a drag of text, and a drag of images when it has `onImageDrop`. The zone around it gets each other file. When the browser does not tell the type during the drag (Firefox, or a file type that it does not know), an editor with `onImageDrop` hides the overlay, but the zone still gets the file. See "Files on the editor" in "Text editor".
 - A folder gives no file: the user gets a message, and the files beside it come. An `.app` or an `.rtfd` of macOS is a folder too.
 - `drive` keeps its own zone, because it takes the tree of a folder. Its zone must call `preventDefault()` on `dragover` and on `drop`. Without that, a zone of core on the same page refuses the drag.
 - Call `add` in the drop itself, and not after a request. At a change of the user, `uploadFile` stops with `other_user` and the list is empty. An `update` of a row that is gone does nothing. An `add` that comes later shows the names of the files to the next user.
@@ -3506,7 +3941,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
     - **Hooks, routes and jobs** are in `server/internal/<area>/`, and `server/index.ts` imports them. Example: the route in `packages/core/server/internal/shell/public-config.ts`, with the line `import './internal/shell/public-config'` in `packages/core/server/index.ts`.
     - **A public pure function** is in `server/<area>/`, with a line in `packages/core/exports/<area>.txt`. Example: `packages/core/server/quota/storage-source.ts`, which lane 1f adds and a feature imports as `@tinycld/core/server/quota/storage-source`. It does not reach `ferrobase:server`: the hook of the feature gives it `ctx`. Only the type of `ctx` comes from there, with `import type { RouteContext } from 'ferrobase:server'`. `import { type RouteContext }` is refused.
 - To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell and, for the texts of `server/` and `shared/`, the server code of core. The shell may import more than a feature: `packages/core/server/internal/package-imports.test.ts` shows what the build refuses to a feature.
-- `pnpm run check` proves the texts of `packages/core/exports/` with the type check, the web build and the server build. The CI job `import-proof` also makes the iOS and Android bundles. The texts that only Node loads are in `scripts/import-texts-testing.txt`.
+- `pnpm run check` proves the texts of `packages/core/exports/` with the type check, the web build and the server build. In the CI, the job `import-proof` does this, and it also makes the iOS and Android bundles. The texts that only Node loads are in `scripts/import-texts-testing.txt`, and the job `import-proof-testing` proves them.
 - **The proof checks the paths, not the names.** A path can be there without a name that your code imports. `tsc` shows it when the feature is in `packages/`.
 
 ## UI kit
@@ -3580,8 +4015,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `PickMenu` | Lane 1d. Done: `tests/e2e/rules.spec.ts`, but not for a menu that is open when its button goes off |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
-| `SortableList` in a browser: the steps by keyboard | Lane 1g, with the fixture packages. The drag is in `tests/e2e/rules.spec.ts`. `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
-| The form inputs of `@tinycld/core/client/ui/form` | Lane 1b, with the e2e of the public form page, which is the first screen with all inputs. The form kit (`client/ui/forms`) has unit tests of its hooks only |
+| The form inputs of `@tinycld/core/client/ui/form` | Lane 1b. Done for the inputs that a public form draws: `tests/e2e/web-forms*.spec.ts`. The record modes, the row kinds and the host cells of `client/ui/forms` wait for a record form |
 
 ## Text editor
 
@@ -3652,6 +4086,15 @@ onCommit={text => {
 - **Escape** drops what the user typed in this edit. A text that the server refused before stays for the next edit. The open list of a trigger closes first, and so does a dialog around the editor. Return true from `editorOptions.onEscape` to keep the edit open.
 - **The toolbar must not move the text.** When the text moves at the start of the edit, the caret does not go where the user pressed. Put the toolbar below the text, or use `renderHeader` of `useLazyEditor` with a row that has the same height in both states. Give the read view the font size and the line height of the editor: `editorScaleFor`.
 - **`accessibilityLabel`** names the editor and the button that starts the edit.
+- **Files on the editor.** Each file of a drop or a paste goes to the editor or to a zone, or a message names it:
+    - With `onImageDrop` in `editorOptions`, the editor gives you the images. The other files of the same drop go to the `DropZone` around the editor, and the images do not. With no enabled zone, a message names the other files.
+    - With no enabled zone, the editor refuses a drag that has nothing for it, such as a document. The pointer shows that, the browser sends no drop, and so no message comes. When the browser does not tell the type during the drag, the drop comes, and so does the message.
+    - No zone takes a paste, so the message names each file that the editor does not take.
+    - A text beside the files goes in the editor. The names of the files are not a text. One image beside a text in HTML is only a picture of that text, and it goes away with no message: an office program gives both. The rules are at `shareFiles`.
+    - A paste or a drop leaves out each picture whose address the page cannot load (`file:`, `blob:` or `cid:`). When no file comes for it, one message tells the user, with no names. An old text keeps such a picture when it opens.
+    - A picture with its data in the address (`data:`) goes away with no message. Web pages use `data:` for icons and place holders, so a message would often be false.
+    - The editor stops a drop that has something for it, or a text. A page with a drop handler of its own then gets nothing, and the message names the rest. A drop of only files that the editor does not take goes to that handler, when the page also takes the `dragover`.
+    - On native, `onImageDrop` never runs, because the page of the editor cannot send a file. The message names the images too.
 - **A test** finds the editor with the role `textbox` and that name. A press on the read view, or the button `Edit: <name>` with the keyboard, starts the edit.
 
 | Old | New |
@@ -3678,8 +4121,10 @@ onCommit={text => {
 - **A screen with an editor** has `EditorScrollView` in place of `ScrollView`, also when the screen has other fields. Without it, the keyboard covers the line in which the user types.
 - **What ends an edit:** a save or a cancel button of the screen, a press on another surface, or a change to another page. A phone has no Escape key, so each surface shows its own buttons to save and to cancel. A press outside and the back button of Android only close the keyboard, or do nothing.
 - **Keep the surface of an open edit in one parent, and change only its styles**, for example for a wide window. In another parent, the web view moves.
-- **Keys during a move** to another surface are lost, and on Android they can go into another text input (G22 in `FERROBASE-GAPS.md`). Until G22 closes or core has a correction, the window of a native editor has no other text input, also not in the shell of the app. With a hardware keyboard this is not sufficient, because a button can get the focus too. See "Open items".
-- **A page of a feature**, for an editor with a schema of its own: `buildEditorPage` of `scripts/build-editor-page.mjs` builds it, and `useWebViewEditor` shows it. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token. The page must stop each press on a link itself (`preventDefault` in a `click` listener for `a[href]`): on Android, a web view that gets no answer from the app in 250 ms loads the address, and the text is gone.
+- **Keys during a move** to another surface are lost, and on Android they can go into another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the second part: while the page has the focus or will get it, a hidden input (`EditorFocusInput`) takes the focus and these keys, and they are then lost. The trial on the emulator is good, but not complete. Until the block in "Open items" ends, the window of a native editor has no other text input, also not in the shell of the app. The correction does not work for an editor in a native `Modal`, which is another window: put no other text input in it, also after that.
+- **`editable` of `useWebViewEditor` must be true only while the user can write.** The hidden input goes at once when it becomes false. An editor that waits outside the screen has `editable: false`.
+- **A page of your own must answer each `focus` of the host with a `stateUpdate`**, also when its state is the same. The hidden input of Android waits for this answer.
+- **A page of a feature**, for an editor with a schema of its own: put its `index.html` and its `entry.ts` in `packages/<name>/client/editor-page/`. The scripts of core then write `page.generated.ts` beside them, and `useWebViewEditor` shows its `editorHtml`. See "The page of the native editor" in `docs/v1/workspace.md`, also for the line in the `.gitignore` of the feature. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token. The page must stop each press on a link itself (`preventDefault` in a `click` listener for `a[href]`): on Android, a web view that gets no answer from the app in 250 ms loads the address, and the text is gone.
 
 **An image node of a feature.** The image of core is a block: an image in a line of Markdown moves to its own line. A feature that needs an image in the line, or more fields on it, builds an editor of its own with the extension list of core and its own node. The web editor and the native page use the same list, so a text is the same on both. `LazyEditor` and `useRichEditor` do not take a node: the native page of core is built before the app runs, and it does not have the node.
 
@@ -3697,7 +4142,7 @@ const editor = useEditor({ extensions: editorExtensions(), content, contentType:
 ```
 
 ```ts
-// Native: the `entryScript` of `buildEditorPage`
+// Native, in packages/<name>/client/editor-page/entry.ts
 new Editor({ element: root, extensions: editorExtensions(), content, contentType: 'markdown' })
 ```
 
@@ -3720,6 +4165,7 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - A date is a number: milliseconds since 1970 UTC. For a day with no time, use a `text` field with `YYYY-MM-DD`.
 - **`NumberInput` keeps each typed text.** A text that is no number, such as `1,2,3`, stays in the field as a text, and a number outside `min` and `max` comes too. So the zod schema of the form must refuse both, with a text for the user: `z.number('Enter a number').min(0, 'Enter 0 or more')`. In the old app, the input dropped a wrong key, and the user could save another number. With `onChangeText` (`books`: `AdjustmentLineCells.tsx`), the caller must refuse a text that is no number and give `error`.
 - A component of a form host (`BuiltinFieldProps`) gets `isInvalid` and `errorId`. Put them on its input for a screen reader: `{...invalidA11y(isInvalid ?? false, errorId)}`, of `@tinycld/core/client/lib/a11y-state`.
+- In such a component, and from `form.watch` of a form of the engine, a value that is missing can be null, and not only `undefined`. Compare with `== null` or use `??`, and never `=== undefined`. A save gets no null that the user did not make.
 - An empty optional field is null, not `''` or `0`.
 - For a field that `docs/v1/schema-inventory.md` marks `(check)`, read what writes it, then choose `int` or `real`.
 - `min`, `max` and `pattern` have no replacement in the schema. Put them in the zod schema of the form. `required` refuses null, but takes an empty text. To refuse an empty text, use `ne(row.title, '')` in the rule.
@@ -3741,18 +4187,20 @@ Work that is decided but not done. The PR that closes an item removes it here.
 
 | Item | When, and by whom |
 |---|---|
-| **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it can put them in another text input (G22 in `FERROBASE-GAPS.md`). With a hardware keyboard, a button can get the focus too, and Space or Enter then presses it: this is from the source of Android, and nobody saw it. The block ends when G22 is merged, or when core has a correction with a trial on a device (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
-| **BLOCKS: a document that the server makes, on Android.** No document shows on Android until both are true. (a) On Android, the document is in a sandboxed `srcdoc` frame inside the web view. Today it is the page of the web view itself, and `react-native-webview` permits a load there when the JavaScript of the app does not answer in 250 ms. Two protections in the script stop a pressed link before that, but no native code blocks each load. (b) The checks in the row "`HtmlSurface` on an Android device" pass on a device. **Until then:** one switch holds each document back, `isDocumentHeldBack` in `packages/core/client/internal/file-viewer/document-hold.ts`. It has two readers. When a package gives a viewer for a type that has `renderedHtml`, `previews-store.ts` gives the file the viewer of core for that type, or a card with the reason and the download. `HtmlSurface.native.tsx` draws one sentence in place of the document, also in a share editor and in a page of a package. A package needs no check of the platform, and a print still gets the document and its CSS. Web and iOS do not wait for this row. **What removes the switch:** when (a) and (b) are true, the PR that closes this row deletes `document-hold.ts`, `previews/held-back-previews.tsx`, and the lines that read them | Lane 1f, before the first package shows a document on Android |
-| **For the sign-off of the owner.** The app on Android shows no document that the server makes. The user sees one of these: a card with the reason and the download, for a type that core does not show; the viewer of core for the type, such as the raw text of a `text/csv` file; only the sentence with the reason, in a page or a share editor of a package. iOS and web show the document. So one platform has a feature less. This ends when the frame is built **and** the checks on a device pass (the row **BLOCKS** above) | Open: the owner decides |
+| **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). TalkBack does not go past "Link" in an open edit, also with the old code (Task 4j). Not run yet: a press in an open edit, a kept draft that shows, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
+| The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
+| The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
 | Two admins can lose a change in Settings: the name of the organization, the brand color and the storage limit. The field keeps a typed text when the server gets a new value, and nothing tells the user. (1) A types and does not save, and B saves: `Save` of A writes over the value of B. (2) A types a text, B saves the same text, and C then saves another one: the field of A still shows the old text, and `Save` of A writes it over the value of C. A field that A did not change, or that A saved, follows the server | Lane 1g, after the shared pattern of lane 1b |
 | The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
-| `HtmlSurface` on an Android device. (1) With the JavaScript of the app busy for more than 250 ms, a pressed link must not load in the web view: `react-native-webview` permits the load then. (2) A cut document scrolls to its end in a `ScrollView`, and then the page scrolls. (3) A pressed link opens the browser, and the document stays. (4) The height is right: the script gives its messages with the address `null` there | Lane 1f, with the row **BLOCKS** |
-| `HtmlSurface` in Safari and Firefox: the policy of a `srcdoc` frame, and a link in MathML. Only Chromium ran | Before the switch |
+| `HtmlSurface` on a device, what the two runs of 2026-12-24 did not prove: "The document could not be shown." after the third end of the process, with the present code (step 10), the words that TalkBack says, the end of a document of 4 MB, and the name of the document in VoiceOver on iOS. See "A rendered document on Android" in `docs/v1/native-trial.md` | Lane 1f, in the next native run |
+| Files on the text editor, by hand in real browsers, because the tests make the events themselves. In an editor with `onImageDrop` and in one without: (1) Word on a Mac and on Windows, in Chrome and Safari: paste a text, a text with a picture, and only a picture. The text comes one time. A picture that does not come gives a message. (2) Excel: paste some cells. No image comes. (3) Safari, Firefox and Chrome: drag an image from another page to the editor. It comes one time, or goes to the zone. No message names a file that came (Firefox can give a file item with no file). (4) Each browser: move an image in the text. No upload starts. (5) Safari: copy an image of a page, and paste it. Then copy a text with pictures from a web page, and paste it. The text comes, and a message tells of the pictures that do not come. (6) Each browser: drag a PDF to an editor with no zone. The pointer refuses it, and the browser does not open it. (7) iPad: drag a file to the native editor. The app stays open, and a message names the file if a drop comes | Before the switch |
+| `HtmlSurface` on iOS when `html-surface.js` does not come: the sentence and **Try again** have unit tests and did not run on a device. The steps are in "A document that says nothing on iOS" of `docs/v1/native-trial.md` | Lane 1f, in the next native run |
+| `HtmlSurface` in Safari and Firefox: the policy of a `srcdoc` frame, a link in MathML, and a document that loads in a hidden tab: it must not get the sentence. Only Chromium ran, and the browser of the specs cannot hide a tab | Before the switch |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
@@ -3772,10 +4220,11 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | After a turn of a phone with the keyboard open, the focused field can be cut or out of view until the user types or scrolls. Seen on iOS in the body of a sheet. To see it: open Settings → Rules → New rule in portrait, put the focus in a low field, such as the title of a notification, and turn the phone. `Sheet.Body` and `Dialog.Body` do nothing when their height changes. They need one shared part: when the height of the scroll view changes, measure the focused input against the content, and scroll only when a part of the input is out of view. The part must do nothing for an input of another layer, and it must not work against the scroll of iOS at the focus. `KeyboardScrollView` was not tested for this | The next native run, because only a device proves the measurement |
 | **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Only a text of the text editor comes back (see "Text editor"). Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once. Decided by the owner: an update must never delete the local draft of the text editor, in each of the two ways | Open: the owner decides |
 | A change that the user makes just before a load of the page can be lost with no message: the server drops a write whose connection closes before its answer. Measured in Chromium with an old form of `tests/e2e/avatar.spec.ts` (2026-12-23): the page sent five colors, one after the other, and loaded again 11 ms after the last one, before any answer. The row then had the second color, so the last three writes were not done. The spec now waits for the answer to the last write. The app has no such wait: it does not hold the page while a write has no answer | Open: the owner decides if the app or Ferrobase corrects it |
-| Help: the steps after the owner is made (Organization, Apps and Team), in `first-run-setup.md` | Lane 1g, Task 18 |
+| Help: the Team step of the setup, in `first-run-setup.md` | Lane 1g, Task 19 |
+| The Apps step of the setup asked whether apps update by themselves, where the server can do that. The new step does not ask. The old step is in `git show origin/main:core/components/setup/wizard/steps/AppsStep.tsx` | The lane that makes the screen for updates |
 | Help: how the server sends mail, in `first-run-setup.md`, and whether an invite mail has the logo, in `organization-branding.md` | The lane that makes the mail settings |
 | Help: a screen that installs, upgrades or removes a package, in `installing-packages.md`. Today there is only the command | The lane that makes that screen |
-| Passkeys, the list of sign-in methods, change of the password | Lane 1a |
+| Passkeys, the list of sign-in methods | Lane 1a |
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
 | The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |

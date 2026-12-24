@@ -33,17 +33,42 @@ test.each([
     ['a record with no id', { ...shared, record: { ...record, id: '' } }, /needs a record/],
     ['a path out of the app', { ...ready, path: 'https://x.example' }, /path/],
     ['a path that is too long', { ...ready, path: `/a/${'x'.repeat(998)}` }, /path/],
+    ['a record with a long id', { ...ready, record: { ...record, id: 'x'.repeat(201) } }, /200/],
+    [
+        'a record with a long collection',
+        { ...ready, record: { ...record, collection: 'x'.repeat(201) } },
+        /200/,
+    ],
     ['an empty title', { ...ready, title: '' }, /title/],
     ['a title of only spaces', { ...ready, title: ' \n' }, /title/],
 ])('refuses %s', (_name, request, message) => {
     expect(() => checkedRequest('stub', request)).toThrow(message)
 })
 
+test('takes a record at its limit', () => {
+    const longest = { collection: 'x'.repeat(200), id: 'y'.repeat(200) }
+    expect(checkedRequest('stub', { ...ready, record: longest }).record).toEqual(longest)
+})
+
+// `{"a":"…"}` has 8 bytes around the text
+test.each([
+    ['one byte each', 'x', 8184],
+    ['three bytes each', '€', 2728],
+])('counts the bytes of the details, with characters of %s', (_name, character, most) => {
+    const request = (count: number) => ({ ...ready, details: { a: character.repeat(count) } })
+    expect(checkedRequest('stub', request(most))).toEqual(request(most))
+    expect(() => checkedRequest('stub', request(most + 1))).toThrow(/details.*8192 bytes/)
+})
+
 // The text of an error goes to a log
-test('no error has the title, the body or the path', () => {
+test('no error has the title, the body, the path, the record or the details', () => {
     const secret = { title: 'secret', body: 'secret', path: '/secret' }
     for (const type of ['stub_ready', 'stub_shared', 'stub_other']) {
         expect(() => checkedRequest('stub', { ...secret, type })).toThrow(/^(?!.*secret)/)
+    }
+    const long = 'secret'.repeat(2000)
+    for (const more of [{ record: { collection: long, id: long } }, { details: { a: long } }]) {
+        expect(() => checkedRequest('stub', { ...ready, ...more })).toThrow(/^(?!.*secret)/)
     }
 })
 

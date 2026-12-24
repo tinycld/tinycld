@@ -5,7 +5,7 @@ import type { PreviewAction, PreviewContribution } from '@tinycld/core/client/fi
 import { Box } from 'lucide-react-native'
 import { useState } from 'react'
 import { Platform, Text } from 'react-native'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { h } from '../../../../tests/element'
 
 interface Entry {
@@ -132,88 +132,26 @@ it('gives the share editors of a package, and the CSS of a type', async () => {
     expect(previews().previewFor('text/csv').htmlCss).toBe('p {}')
 })
 
-describe('a type with a document that the server makes', () => {
-    const DOCUMENT = 'application/x-order'
-    const DOCUMENT_AS_TYPED = 'Application/X-Order; charset=utf-8'
-    const REASON =
-        'This document cannot be shown on Android yet. Download it, or open it in a browser.'
-    const address = () => '/api/pkg/cogs/render'
-    const cogs = () =>
+it.each([
+    'web',
+    'ios',
+    'android',
+] as const)('shows a document that the server makes in the viewer of the package on %s', async os => {
+    const { show, loadGivenPreviews } = await start(
         entryOf('cogs', {
-            previews: {
-                [DOCUMENT]: { load: viewer('cogs'), htmlCss: 'p {}' },
-                'text/csv': { load: viewer('csv') },
-            },
-            renderedHtml: { [DOCUMENT]: address },
+            previews: { 'application/x-order': { load: viewer('cogs') } },
+            renderedHtml: { 'application/x-order': () => '/api/cogs/render' },
         })
+    )
     const webOS = Platform.OS
-    const setOS = async (os: typeof Platform.OS) => {
-        // `start` loads the modules again, and this one with them
-        const { Platform: platform } = await import('react-native')
-        platform.OS = os
-        onTestFinished(() => {
-            platform.OS = webOS
-        })
-    }
-
-    it.each(['web', 'ios'] as const)('has the viewer of the package on %s', async os => {
-        const { show, loadGivenPreviews } = await start(cogs())
-        await setOS(os)
-        await loadGivenPreviews()
-        const { container } = show(DOCUMENT)
-        await waitFor(() => expect(container.textContent).toBe('cogs'))
+    onTestFinished(() => {
+        Platform.OS = webOS
     })
-
-    it('has the card of core on Android, and the other types of the package stay', async () => {
-        const { show, loadGivenPreviews } = await start(cogs())
-        await setOS('android')
-        await loadGivenPreviews()
-        const { container, getByRole } = show(DOCUMENT_AS_TYPED)
-        expect(container.textContent).toContain('a.csv')
-        expect(container.textContent).toContain(REASON)
-        expect(getByRole('button').textContent).toBe('Download')
-        const csv = show()
-        await waitFor(() => expect(csv.container.textContent).toBe('csv'))
-        // A file that has no viewer on any platform
-        expect(show('application/x-other').container.textContent).not.toContain(REASON)
-    })
-
-    it('gives no reason on Android when the document is only for a print', async () => {
-        const { show, loadGivenPreviews } = await start(
-            entryOf('cogs', { renderedHtml: { [DOCUMENT]: address } })
-        )
-        await setOS('android')
-        await loadGivenPreviews()
-        const { container } = show(DOCUMENT)
-        expect(container.textContent).toContain('Download')
-        expect(container.textContent).not.toContain(REASON)
-    })
-
-    it('keeps the CSS of the package on Android, for a print', async () => {
-        const { previews, loadGivenPreviews } = await start(cogs())
-        await setOS('android')
-        await loadGivenPreviews()
-        expect(previews().previewFor(DOCUMENT).htmlCss).toBe('p {}')
-    })
-
-    it('has the card on Android also when a module registers the viewer or the address, or a viewer for all', async () => {
-        const { show, registerPreview, registerRenderedHtml } = await start()
-        await setOS('android')
-        registerRenderedHtml(DOCUMENT, address)
-        for (const pattern of [DOCUMENT, 'application/*', '*']) {
-            registerPreview(pattern, { preview: () => h(Text, null, 'cogs') })
-        }
-        expect(show(DOCUMENT).container.textContent).toContain('Download')
-        expect(show('application/x-other').container.textContent).toBe('cogs')
-    })
-
-    it('still gives the document to a print on Android', async () => {
-        const { fetchRenderedHtml } = await start(cogs())
-        await setOS('android')
-        const serverFetch = vi.fn(async () => new Response('<p>an order</p>'))
-        const { html } = await fetchRenderedHtml(serverFetch, { ...source, mimeType: DOCUMENT })
-        expect(html).toBe('<p>an order</p>')
-    })
+    // After `start`, which loads the modules of core: some of them read it at once
+    Platform.OS = os
+    await loadGivenPreviews()
+    const { container } = show('Application/X-Order; charset=utf-8')
+    await waitFor(() => expect(container.textContent).toBe('cogs'))
 })
 
 it('leaves the others when an entry does not load, reports it, and loads it again later', async () => {

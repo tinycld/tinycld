@@ -1,3 +1,4 @@
+import { useAlert } from '@tinycld/core/client/internal/lib/use-alert'
 import { Text } from 'react-native'
 
 /**
@@ -13,11 +14,19 @@ interface SurfaceNoticeProps {
     isVisible: boolean
 }
 
-/** A line of the app above a document, or in its place. */
+const LINE = 'border-b border-border px-4 py-2 text-sm text-muted-foreground'
+
+/** A line of the app above a document. */
 export function SurfaceNotice({ text, isVisible }: SurfaceNoticeProps) {
     if (!isVisible) return null
+    return <Text className={LINE}>{text}</Text>
+}
+
+/** The line in the place of a document. It comes some time after the document, so a screen reader speaks it. */
+export function SurfaceFailure({ text }: { text: string }) {
+    const alert = useAlert(text)
     return (
-        <Text className="border-b border-border px-4 py-2 text-sm text-muted-foreground">
+        <Text {...alert} className={LINE}>
             {text}
         </Text>
     )

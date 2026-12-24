@@ -38,6 +38,8 @@ const SLOW = 'slow count'
 const SLOW_SIZE = 7777
 /** The time that the clock of the server must go forward to end the hold of a recount. No test runs so long. */
 const HOLD = MINUTE
+/** The id of nobody. It is after each other id. */
+const GONE = 'Z'.repeat(26)
 
 /**
  * The limits of time of the server code. A busy machine can pass the normal ones, and then the server refuses a write or
@@ -91,7 +93,7 @@ import { registerStorageSources } from '@tinycld/core/server/quota/storage-sourc
 const holds = {
     // Until the test moves the clock of the server
     owners: {
-        key: 'storage-recount-owners-',
+        key: 'owners-',
         wait: async tx => {
             const start = Date.now()
             log.warn('widgets.test', 'the recount is open')
@@ -108,17 +110,30 @@ const holds = {
     },
 }
 const withHold = (db, { key, wait }) => ({
+    aggregate: (...given) => db.aggregate(...given),
     transaction: (part, options) =>
         db.transaction(async tx => {
             const result = await part(tx)
-            if (options.key === key) await wait(tx)
+            if (options.key.startsWith(key)) await wait(tx)
             return result
         }, options),
+})
+// The list of the users is older than the transaction: it still has a user whose row is gone
+const withGoneUser = db => ({
+    aggregate: async (collection, query) => {
+        const groups = await db.aggregate(collection, query)
+        return query.groupBy ? [...groups, { group: ['${GONE}'], values: { count: 1 } }] : groups
+    },
+    transaction: (part, options) => {
+        if (options.key.includes('${GONE}')) log.warn('widgets.test', 'the gone user is in the page')
+        return db.transaction(part, options)
+    },
 })
 // Only the first run of a job has the hold
 const recountJobs = {
     define: (name, run) =>
         jobs.define(name, ({ db, job, payload }) => {
+            if (payload?.hold === 'gone') return run({ job, db: withGoneUser(db) })
             const hold = job.attempt === 1 ? holds[payload?.hold] : undefined
             return run({ job, db: hold ? withHold(db, hold) : db })
         }),
@@ -697,6 +712,37 @@ describe('the recount', () => {
         expect(await counters()).toEqual({ ...expected, '': 240 })
         await remove(a, 'widgets/folders', folder)
         expect(new Set(Object.values(await counters()))).toEqual(new Set([0]))
+    })
+
+    test('makes no counter for a user who goes after the list of the users', async () => {
+        await addFile(a, 8)
+        setCounters(1)
+        await owner.connection.call('widgets.recount', { times: 1, hold: 'gone' })
+        await recountsEndWell()
+        expect(testLog().join()).toContain('the gone user is in the page')
+        expect(await counters()).toEqual({ '': 8, [a.id]: 8 })
+    })
+
+    // At the pin, a user can write a text of any size in the own row. Raw SQL writes it here, because a hook that bounds
+    // the field would refuse a write of the server
+    test('users with very large texts do not stop it', async () => {
+        const users = copyUser(b.id, 3).sort()
+        const last = users[2]
+        const setText = (text: string | null) =>
+            withDatabase(database => {
+                database.function('ferrobase_auth_scope', () => 1)
+                const write = database.prepare('UPDATE users SET avatar_emoji = ? WHERE id = ?')
+                for (const id of users) write.run(text, id)
+            })
+        setText('x'.repeat(2 * 1024 * 1024))
+        try {
+            await insert(a, FILES, { ...fileOf(a, 8), owner: last })
+            setCounters(1)
+            await recount()
+            expect(await counters()).toEqual({ '': 8, [last]: 8 })
+        } finally {
+            setText(null)
+        }
     })
 
     // The last test of this server: the sessions end when the clock moves

@@ -19,7 +19,7 @@ import { vi } from 'vitest'
 // submissions: a route that makes many of them with a date of the test, a route that deletes the old ones of a given
 // time, and a hook that refuses, slows or times out the delete of a row by the start of its client id.
 const PROBE = `
-import { files, hooks, kv, reject, routes } from 'ferrobase:server'
+import { files, hooks, kv, reject, routes, tokens } from 'ferrobase:server'
 import { SUBMITS, UPLOAD_BYTES, UPLOADS } from './internal/forms/web/limits'
 import { prune } from './internal/forms/web/retention'
 import { makeTicket } from './internal/forms/web/ticket'
@@ -139,6 +139,14 @@ routes.post('/probe/hold', async (request, ctx) => {
     return Response.json(true)
 }, { public: true })
 
+// A stamp of \`stamp.ts\` that is too young however slow the machine is: it says that the visitor got the form later
+routes.post('/probe/young-stamp', async request => {
+    const { publication } = await request.json()
+    const data = { issued: Date.now() + 3_600_000 }
+    const stamp = { purpose: 'forms.stamp', subject: publication, data, ttl: 7_200_000 }
+    return Response.json(await tokens.sign(stamp))
+}, { public: true })
+
 routes.post('/probe/tickets', async request => {
     const { publication, client, field, count } = await request.json()
     const tickets = []
@@ -161,6 +169,8 @@ export interface FormsServer {
     fill: (limit: Limit, form: Form, count: number) => Promise<void>
     /** Like `fill`, but false when they are too many. The submits or uploads before the refused one then count. */
     fits: (limit: Limit, form: Form, count: number) => Promise<boolean>
+    /** A stamp of the form that the server takes for one that is too young. */
+    youngStamp: (form: Form) => Promise<string>
     /** Stores `count` files for a field, and gives their tickets. */
     tickets: (form: Form, client: string, field: string, count: number) => Promise<string[]>
     /** The uploads of the form that are open. */
@@ -234,6 +244,8 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
     }
 
     const places = ({ publication }: Form): Promise<number> => probe('places', { publication })
+    const youngStamp = ({ publication }: Form): Promise<string> =>
+        probe('young-stamp', { publication })
     const hold = (ms: number) => probe('hold', { ms })
 
     async function submissions({ id, publication }: Form, { count, ...made }: Submissions) {
@@ -273,6 +285,7 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
         directory,
         fill,
         fits,
+        youngStamp,
         tickets,
         places,
         hold,

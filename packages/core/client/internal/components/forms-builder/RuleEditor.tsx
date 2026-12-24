@@ -1,5 +1,6 @@
 import { MatchPillPair } from '@tinycld/core/client/internal/components/rules/MatchPillPair'
 import { RuleCard } from '@tinycld/core/client/internal/components/rules/RuleCard'
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { useFormErrors } from '@tinycld/core/client/ui/form'
 import type { DraftDefinition } from '@tinycld/core/shared/internal/lib/forms/builder'
@@ -33,8 +34,15 @@ function AddButton({
     onPress: () => void
     testID: string
 }) {
+    const finger = useFingerTarget()
     return (
-        <Button variant="ghost" size="sm" onPress={onPress} className="self-start" testID={testID}>
+        <Button
+            variant="ghost"
+            size="sm"
+            onPress={onPress}
+            className={`self-start ${finger}`}
+            testID={testID}
+        >
             <ButtonText>{label}</ButtonText>
         </Button>
     )

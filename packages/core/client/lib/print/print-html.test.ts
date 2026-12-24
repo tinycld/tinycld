@@ -3,7 +3,7 @@ import { printHtml } from '@tinycld/core/client/lib/print/print-html'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 // happy-dom prints nothing and has no pictures and no fonts of a page, so these tests give them to the frame.
-// `tests/fixture-pages/rendered-html/` has the print in a real browser.
+// `tests/e2e/rendered-html.spec.ts` has the print in a real browser.
 
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => {

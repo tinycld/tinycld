@@ -29,7 +29,7 @@ const APP_DIR = path.resolve(import.meta.dirname, '../..')
 
 /**
  * Scaffolded by the CI workflow for the keyboard-shortcut and search E2E specs
- * (tests/scripts/scaffold-shortcut-stub.ts, scaffold-search-stubs.ts). They are
+ * (tests/scripts/scaffold-shortcut-stub.ts). They are
  * fixtures, not features — gitignored at the workspace root, generated per run
  * — so they are expected in the lean assembly.
  */

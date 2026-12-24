@@ -215,6 +215,36 @@ test('a key store that names the token in its error does not put it in the log',
     }
 })
 
+// The second renewal of native would take the cookie of that moment, which can be the one of another session
+test('a slow renewal of a browser has no second one beside it', async () => {
+    const storage = memoryStorage()
+    await open(first.url, storage).signIn(EMAIL, PASSWORD)
+    const { fetch } = globalThis
+    let sent = 0
+    const requests = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+        if (!String(input).endsWith('/api/auth/refresh')) return fetch(input, init)
+        sent += 1
+        if (sent > 1) return fetch(input, init)
+        return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+        })
+    })
+    onTestFinished(() => requests.mockRestore())
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const session = open(first.url, storage)
+    // `close` waits for the request, which only its timer ends
+    onTestFinished(async () => {
+        await vi.runOnlyPendingTimersAsync()
+        vi.useRealTimers()
+    })
+    await untilPasses(() => expect(sent).toBe(1))
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(sent).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await untilPasses(() => expect(session.auth.state).toBe('signedIn'))
+    expect(sent).toBe(2)
+})
+
 test('a closed session asks the server no more', async () => {
     let requests = 0
     const url = await listen(request => {
