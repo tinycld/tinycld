@@ -139,6 +139,33 @@ test.describe('the labels of the classifier', () => {
         )
     })
 
+    test('says that the classifier is on, and nothing before it knows', async ({
+        page,
+        newMember,
+    }) => {
+        const asked = Promise.withResolvers<void>()
+        const known = Promise.withResolvers<void>()
+        await page.routeWebSocket('**/ws', socket => {
+            const server = socket.connectToServer()
+            socket.onMessage(async message => {
+                const { t, id, name } = JSON.parse(String(message))
+                if (t !== 'call' || name !== 'core.classifierStatus') {
+                    server.send(message)
+                    return
+                }
+                asked.resolve()
+                await known.promise
+                const value = { available: true, state: 'ok', hasKey: true }
+                socket.send(JSON.stringify({ t: 'callResult', id, ok: true, value }))
+            })
+        })
+        await openLabels(page, await newMember())
+        await asked.promise
+        await expect(page.getByTestId('gizmo-classifier')).toHaveCount(0)
+        known.resolve()
+        await expect(page.getByTestId('gizmo-classifier')).toHaveText('New gizmos get a label.')
+    })
+
     for (const { size, viewport } of [
         { size: 'wide', viewport: undefined },
         { size: 'phone', viewport: PHONE },
