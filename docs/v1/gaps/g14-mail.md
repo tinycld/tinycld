@@ -1,6 +1,6 @@
 # G14: attachments, Cc, Bcc, names and two headers in `mail.send`
 
-Base: Ferrobase `6fcd7676a2c59111db35cf2d5523ef259974b19a`. Method: reading only. No test, build or run. "Not verified" marks each open point.
+Base: Ferrobase `6fcd7676a2c59111db35cf2d5523ef259974b19a`. Method: reading only. No test, build or run.
 
 **The test cases**
 
@@ -19,48 +19,68 @@ Base: Ferrobase `6fcd7676a2c59111db35cf2d5523ef259974b19a`. Method: reading only
 
 ## Wanted behavior
 
-Each new option is optional. A call of today gives the same mail as today.
-
-```ts
-type MailAddress = string | { address: string; name?: string }
-
-interface MailAttachment {
-    name: string
-    type: string
-    bytes: Uint8Array
-}
-
-interface NewMailOptions {
-    // The content options of today stay
-    to: MailAddress | MailAddress[]
-    cc?: MailAddress[]
-    bcc?: MailAddress[]
-    fromName?: string
-    replyTo?: MailAddress
-    attachments?: MailAttachment[]
-    autoSubmitted?: 'auto-generated' | 'auto-replied' | 'auto-forwarded'
-    header?: { name: string; value: string }
-}
-```
+Each new option is optional.
 
 - **Recipients.** One call is one mail. Each recipient sees the addresses of To and Cc. No recipient sees an address of Bcc, and the mail has no `Bcc` header.
 - **`fromName`** replaces only the name in `From`. The address stays the one of `mail.from`, so server code cannot send as another address.
 - **Names** can have letters that are not ASCII. The server quotes or encodes each name (RFC 5322, RFC 2047). So a name with a comma, a quote or `<` cannot add an address.
 - **Attachments.** The name can have letters that are not ASCII. An attachment is never inline.
-- **The size limit** is a value that the caller can read before it makes the file, for example `mail.maxAttachmentBytes`. It is the sum of the bytes before the encoding. We need at least 10 MB (10,485,760 bytes). A larger mail is refused with a code of its own, not with `mail_failed`.
-- **`autoSubmitted`** writes the header `Auto-Submitted` (RFC 3834). An answering machine does not answer such a mail. A rule that forwards a mail sends `auto-forwarded`, as the old server does.
+- **`autoSubmitted`** writes the header `Auto-Submitted` (RFC 3834). An answering machine does not answer a mail with `auto-generated`. A rule that forwards a mail sends `auto-forwarded`, as the old server does.
 - **`header`** is one header of the application. Our mail has `X-TinyCld-Loop` with the host of the server, so that a deployment knows its own mail when it comes back.
-- **No injected header.** A line break or a control character in a name, a file name, a type or a header value is `invalid_request`. The name of `header` starts with `X-`.
+- **No injected header.** A line break or a control character in a name, a file name, a type or a header value is `invalid_request`.
 - **`template`** works with each new option.
-- **Capture.** The line in `captured-mail.jsonl` has To, Cc, Bcc, the sender name, the reply address, the two headers, and the name, type and size of each attachment. A test can then assert them.
-- **A refused recipient.** SMTP can refuse one address and accept the others. The answer lists the refused addresses, for example `refused: string[]`. The call fails with `mail_refused` only when the server refuses all of them.
 
-## Open questions
+## The answer of Ferrobase
 
-1. The largest number of recipients in one call. We need 10.
-2. Does a call with 10 recipients count as 1 or as 10 in `mail.sendsPerMinute`? Proposal: 1, as today.
-3. The memory of a call with a file of 10 MB: the bytes, and the base64 text of about 14 MB. Proposal: native code makes the base64 text, so it is not in the JavaScript heap. Not verified: the heap limit of a call with these bytes.
-4. Is an attachment by the id of a stored file also useful, with no bytes in JavaScript? We do not need it for the test cases.
+Ferrobase takes the behavior above. It is in work there and comes in the pin after the next one.
+
+```ts
+type Address = string | { address: string; name?: string }
+
+interface MailAttachment {
+    name: string
+    type: string
+    bytes: Uint8Array | ArrayBuffer
+}
+
+interface NewMailOptions {
+    // The content options of today stay
+    to: Address | Address[]
+    cc?: Address | Address[]
+    bcc?: Address | Address[]
+    fromName?: string
+    replyTo?: Address
+    attachments?: MailAttachment[]
+    autoSubmitted?: 'no' | 'auto-generated' | 'auto-replied' | 'auto-forwarded'
+    header?: { name: string; value: string }
+}
+```
+
+**Headers**
+
+- `autoSubmitted` is `auto-generated` when a call gives none. `no` writes `Auto-Submitted: no`.
+- The name of `header` is `X-` and then letters, digits or `-`. It is at most 64 bytes, and it does not start with `X-Ferrobase-`. The value is at most 256 bytes. Another name or value is `invalid_request`.
+- Each mail also has `X-Ferrobase-Origin: package/<name>`.
+
+**Limits**
+
+| Limit | Value | Error above it |
+|---|---|---|
+| Recipients of one call (To, Cc and Bcc) | `mail.maxRecipients`, 50 | `too_many_recipients` |
+| Bytes of all attachments before the encoding, and the memory of the call | `mail.maxAttachmentBytes`, 10 MiB | `attachment_too_large` |
+| Another limit | | `limit_exceeded` |
+
+Our limit of 10 recipients of a report stays our own rule.
+
+**Other facts**
+
+- One call counts as 1 in `mail.sendsPerMinute`.
+- Native code makes the base64 text of an attachment, so it is not in the JavaScript heap.
+- An attachment by the id of a stored file is not a part of this change.
+- The answer has `refused: string[]`. The call fails with `mail_refused` only when the server refuses all recipients.
+- The line in `captured-mail.jsonl` has To, Cc, Bcc, the sender name, the reply address, `autoSubmitted`, the header, and `{ name, type, bytes, sha256 }` of each attachment. A test can then assert them.
+
+**Our choice for a report.** A report that a person sends by hand has `autoSubmitted: 'no'` and `replyTo` = that person, so an "I am away" reply reaches them. A scheduled report keeps the default.
 
 ## Interim
 
