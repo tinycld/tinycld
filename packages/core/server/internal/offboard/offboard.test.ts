@@ -252,7 +252,7 @@ describe('a user who is deleted', () => {
                 dryRun: false,
                 reassigned: hasHeir ? { 'widgets/parts.owner': 1 } : {},
                 packages: {
-                    core: { orgRulesMoved: hasHeir ? 1 : 0, personalRulesOff: 1 },
+                    core: { orgRulesMoved: hasHeir ? 1 : 0, personalRulesStopped: 1 },
                     widgets: { keysMoved: 2 },
                 },
             },
@@ -404,6 +404,8 @@ const STAYS = [
     'users.id',
     'widgets_parts.author',
 ]
+/** The delete makes these, and they end by themselves: the later check of the rules, and the mark that they are done. */
+const COMES = ['_jobs.key', '_jobs.payload', '_kv.key']
 
 /** The values of a column that takes only some texts. */
 const TEXT_OF: Record<string, string> = {
@@ -523,7 +525,8 @@ test('each place that names a user is in the list of what goes, moves or stays',
     const { status, body } = await removeUser(leaver, { to: heir })
     expect(status, JSON.stringify(body)).toBe(200)
     withDatabase(database => {
-        expect(sorted(placesWith(database, leaver.id)), WHAT_TO_DO).toEqual(sorted(STAYS))
+        const places = sorted(placesWith(database, leaver.id))
+        expect(places, WHAT_TO_DO).toEqual(sorted([...STAYS, ...COMES]))
         expect(placesWith(database, heir.id)).toEqual(expect.arrayContaining(MOVES))
         const { secrets } = database
             .prepare(

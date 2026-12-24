@@ -1,12 +1,10 @@
 // What happens to the rules of a user who is deleted. "What offboard may delete" in CONVERSION.md is the rule of it.
 
-import { type OffboardContext, reject, type Tx } from 'ferrobase:server'
+import { jobs, type OffboardContext, reject, type Tx } from 'ferrobase:server'
+import { startCleanUp } from '@tinycld/core/server/internal/automation/deleted-owner'
 import { OFFBOARD_LIMITS } from '@tinycld/core/server/internal/automation/limits'
 import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import { idsOf } from '@tinycld/core/server/internal/offboard/ids'
-
-/** The most values that `_in` takes. */
-const MOST_VALUES = 100
 
 type Context = Pick<OffboardContext, 'user' | 'to' | 'self' | 'db'>
 
@@ -25,11 +23,9 @@ async function countRules({ user, db }: Context) {
         const found = groups.find(({ group }) => group[0] === scope && group[1] === isOn)
         return Number(found?.values.count ?? 0)
     }
-    const personalOn = numberOf('personal', true)
     const orgOn = numberOf('org', true)
     return {
-        personalOn,
-        personal: personalOn + numberOf('personal', false),
+        personalOn: numberOf('personal', true),
         orgOn,
         org: orgOn + numberOf('org', false),
     }
@@ -48,76 +44,50 @@ async function updateEach(
     for (const id of ids) added(JSON.stringify(await db.update('core/rules', id, set)).length)
 }
 
-async function deleteSecretsOf(db: Tx, ruleIds: string[], checkTime: () => void) {
-    let count = 0
-    for (let start = 0; start < ruleIds.length; start += MOST_VALUES) {
-        const secrets = await idsOf(db, 'core/rule_secrets', {
-            rule: { _in: ruleIds.slice(start, start + MOST_VALUES) },
-        })
-        for (let first = 0; first < secrets.length; first += MOST_VALUES) {
-            checkTime()
-            const part = secrets.slice(first, first + MOST_VALUES)
-            await db.batch(part.map(id => ({ delete: 'core/rule_secrets', id })))
-        }
-        count += secrets.length
-    }
-    return count
-}
-
 /**
  * Call it first in the `hooks.offboard` of core, which gives its counts back: it can refuse the delete, and then no other
  * work is done for nothing. It is a part of the transaction of the delete.
  *
- * - The personal rules go off and lose their secrets. They stay with the leaver.
  * - The rules of the organization go to `to`, and stay on or off. With no `to`, they go off and keep their secrets, and
  *   an admin who turns one on becomes its owner. The same happens when `to` is no owner or admin: the engine refuses each
  *   run of such a rule, so it would stay on and only fill the history with errors. `orgRulesNotMoved` counts these.
- * - Above `OFFBOARD_LIMITS`, it refuses the delete with a text that says what to do. The numbers come before the first
+ *   Above `OFFBOARD_LIMITS`, it refuses the delete with a text that says what to do. The numbers come before the first
  *   write. The size of the rules shows only in the time of the writes.
+ * - The personal rules stay with the leaver, and stop at the commit. `startCleanUp` turns them off and deletes their
+ *   secrets, for the most part in a job, so their number and their size never refuse the delete.
  *
  * The runs stay. One that is at work has the leaver as its owner, so its next action does not start.
  *
- * No `beforeCommit` hook sees these writes:
- * - The number of rules of a person is not counted. It is only for personal rules, and `to` gets none of these.
- * - A trigger on `core/rules` does not start, and the audit log gets no entry.
+ * No `beforeCommit` hook sees the writes here: a trigger on `core/rules` does not start, and the audit log gets no entry.
  */
 export async function offboardRules(context: Context) {
     const { user, to, self, db } = context
     const start = Date.now()
     let size = 0
-    const checkTime = () => {
-        if (Date.now() - start > OFFBOARD_LIMITS.time) throw refusal('tooLarge', self)
-    }
     const added = (ofRule: number) => {
         size += ofRule
-        if (size > OFFBOARD_LIMITS.size) throw refusal('tooLarge', self)
-        checkTime()
+        const isLate = Date.now() - start > OFFBOARD_LIMITS.time
+        if (size > OFFBOARD_LIMITS.size || isLate) throw refusal('tooLarge', self)
     }
     const heir = to && (await ruleActor(db, { scope: 'org', owner: to.id }))
     const newOwner = heir && 'id' in heir ? heir.id : null
 
-    const { personalOn, personal, orgOn, org } = await countRules(context)
+    const { personalOn, orgOn, org } = await countRules(context)
     if ((newOwner === null ? orgOn : org) > OFFBOARD_LIMITS.org) throw refusal('org', self)
-    if (personal > OFFBOARD_LIMITS.personal) throw refusal('personal', self)
 
-    const rulesOf = (scope: 'personal' | 'org', enabled: boolean) =>
+    const orgRulesOf = (enabled: boolean) =>
         idsOf(db, 'core/rules', {
             owner: { _eq: user.id },
-            scope: { _eq: scope },
+            scope: { _eq: 'org' },
             enabled: { _eq: enabled },
         })
-    const toTurnOff = await rulesOf('personal', true)
-    const personalIds = [...toTurnOff, ...(await rulesOf('personal', false))]
-    const orgIds = await rulesOf('org', true)
-    if (newOwner !== null) orgIds.push(...(await rulesOf('org', false)))
-
-    await updateEach(db, toTurnOff, { enabled: false }, added)
-    const ruleSecretsDeleted = await deleteSecretsOf(db, personalIds, checkTime)
+    const orgIds = await orgRulesOf(true)
+    if (newOwner !== null) orgIds.push(...(await orgRulesOf(false)))
     const set = newOwner === null ? ({ enabled: false } as const) : { owner: newOwner }
     await updateEach(db, orgIds, set, added)
+    await startCleanUp(db, user.id, { jobs })
     return {
-        personalRulesOff: personalOn,
-        ruleSecretsDeleted,
+        personalRulesStopped: personalOn,
         orgRulesMoved: newOwner === null ? 0 : org,
         orgRulesOff: newOwner === null ? orgOn : 0,
         orgRulesNotMoved: to !== null && newOwner === null ? org : 0,

@@ -73,7 +73,7 @@ export function DeleteAccountDialog({ isOpen, onClose }: { isOpen: boolean; onCl
                     to you. Your name and your picture stay on the work.
                 </Text>
                 <Text className="text-sm text-foreground">
-                    Your rules go off, and also the rules of the organization that run as you. An
+                    Your rules stop, and also the rules of the organization that run as you. An
                     owner or an admin can turn on a rule of the organization again.
                 </Text>
                 <TextInput

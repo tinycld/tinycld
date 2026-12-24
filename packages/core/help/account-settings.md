@@ -46,8 +46,8 @@ To give your work to another person, do not delete the account. Ask somebody to
 - An admin asks an owner.
 - An owner asks the person who manages the server.
 
-Your [rules](help://core:rules) go off. The rules of the organization that run as you
-go off too. An owner or an admin can turn on a rule of the organization again.
+Your [rules](help://core:rules) stop. The rules of the organization that run as you
+go off. An owner or an admin can turn on a rule of the organization again.
 
 1. Select **Delete my account**.
 2. Type your email. An account with no email uses the name.

@@ -255,8 +255,9 @@ function fake(ids: string[], { time = 0, failing = '', code = '' } = {}) {
         },
     }
     const db = {
-        find: async () => ids.map(id => ({ id })),
-        aggregate: async () => ids.map(id => ({ group: [id], values: { runs: 260 } })),
+        // For the ids of the rules, and for the numbers of their runs
+        aggregate: async () =>
+            ids.map(id => ({ group: [id], values: { count: ids.length, runs: 260 } })),
         transaction: (work: (handle: typeof tx) => unknown) => work(tx),
     }
     const server = { jobs: { enqueue: vi.fn() }, log: { error: vi.fn() } }
@@ -362,8 +363,8 @@ describe('the time of a job', () => {
                 ? []
                 : Array.from({ length: limit }, (_, index) => ({ id: `${index}` }))
         const db = {
-            find: async () => [{ id: 'r1' }, { id: 'r2' }],
-            aggregate: async () => ['r1', 'r2'].map(id => ({ group: [id], values: { runs: 900 } })),
+            aggregate: async () =>
+                ['r1', 'r2'].map(id => ({ group: [id], values: { count: 2, runs: 900 } })),
             transaction: (work: (tx: object) => unknown) => work({ find, batch }),
         }
         const enqueue = vi.fn().mockRejectedValue(new Error('the disk is full'))

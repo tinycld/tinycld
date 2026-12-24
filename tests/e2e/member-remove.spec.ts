@@ -239,11 +239,11 @@ test('the server counts the work, and a count that failed keeps the button off',
     )
     await expect(confirmButton(page)).toBeEnabled()
 
-    // With no new owner, the manager reads after the removal that the rule went off
+    // With no new owner, the manager reads after the removal that the rule stopped
     await page.getByTestId('work-keep').click()
     await confirmButton(page).click()
     await expectRemoved(page, email)
-    await expect(page.getByText(`1 rule of ${NAME} went off.`)).toBeVisible()
+    await expect(page.getByText(`1 rule of ${NAME} stopped.`)).toBeVisible()
 })
 
 test('a dialog that closes with no removal gives the focus back', async ({ page, newMember }) => {

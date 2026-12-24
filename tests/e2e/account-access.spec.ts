@@ -69,7 +69,7 @@ for (const { layout, viewport, role } of [
         await openDialog(page)
         await expect(question(page)).toContainText('This is final, also for your work')
         await expect(question(page)).toContainText('Your name and your picture stay')
-        await expect(question(page)).toContainText('Your rules go off')
+        await expect(question(page)).toContainText('Your rules stop')
         await page.keyboard.press('Escape')
         await expect(page.getByTestId('account-delete')).toBeFocused()
         await expect(

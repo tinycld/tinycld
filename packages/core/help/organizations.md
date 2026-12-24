@@ -86,7 +86,7 @@ for a time, choose **Disable the account** instead.
 2. Choose **Remove from the organization**.
 3. Choose what happens to the work:
    - **Keep their work**: all records stay as they are. The rules that the person
-     owns go off.
+     owns stop.
    - **Give their work to another person**: choose the new owner, who cannot be a guest.
      The app then shows what the removal does in each app, with the number of records.
 4. Type the name of the person, then choose **Remove**. The app can ask for your own
@@ -96,6 +96,10 @@ The person is signed out at once, and the app passwords, an open invite and the
 devices for notifications go too. The name and the picture stay on the work. Nobody
 can bring the account back, but you can invite the same email again. That is a new
 account, and it does not get the old work.
+
+The personal rules of the person stop at once. The server then turns them off and
+deletes their secrets, which can take some minutes. If it cannot, each owner and admin
+gets a notification.
 
 An app can refuse the removal, for example because only this person has something
 that the others need. The dialog then says what to do first.

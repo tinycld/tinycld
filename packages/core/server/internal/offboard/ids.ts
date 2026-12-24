@@ -7,56 +7,81 @@ const ID_LENGTH = 26
 const ID_CHARACTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
 /**
- * The ids of the rows that match, in their order. For a hook that does work for each row of a person: `db.find` gives the
- * full rows, and a few rows with a large `json` field fill the memory of the hook. The number of the ids has no limit
- * here, so count first. Without an index of the fields of `where` and then `id`, each part reads all rows that match.
+ * The ids of the rows that match, in their order, in parts of 1,000 at most. For work on each row of a person:
+ * `db.find` gives the full rows, and a few rows with a large `json` field fill the memory of a hook or a job. Without an
+ * index of the fields of `where` and then `id`, each part reads all rows that match. Give no `prefix`: it is for the
+ * parts of a part.
  */
+export async function* idPartsOf<A extends Address>(
+    db: AggregateDb,
+    collection: A,
+    where: Where<NoInfer<A>>,
+    prefix = ''
+): AsyncGenerator<string[], void, void> {
+    const inPart = {
+        _and: [
+            where,
+            {
+                id: {
+                    _gte: prefix.padEnd(ID_LENGTH, '0'),
+                    _lte: prefix.padEnd(ID_LENGTH, 'Z'),
+                },
+            },
+        ],
+    } as Where<NoInfer<A>>
+    const [all] = await db.aggregate(collection, {
+        where: inPart,
+        measures: [
+            { fn: 'count', as: 'count' },
+            { fn: 'min', field: 'id', as: 'first' },
+            { fn: 'max', field: 'id', as: 'last' },
+        ],
+    })
+    const count = Number(all?.values.count ?? 0)
+    if (count === 0) return
+    if (count <= MOST_GROUPS) {
+        const groups = await db.aggregate(collection, {
+            where: inPart,
+            groupBy: ['id'],
+            measures: [{ fn: 'count', as: 'count' }],
+        })
+        yield groups.map(({ group }) => String(group[0]))
+        return
+    }
+    // Too many: one part for each character after the start that all these ids have
+    const first = String(all?.values.first)
+    const last = String(all?.values.last)
+    let same = 0
+    while (first[same] === last[same]) same += 1
+    for (const next of ID_CHARACTERS) {
+        yield* idPartsOf(db, collection, where, first.slice(0, same) + next)
+    }
+}
+
+/**
+ * The next `limit` ids of a collection, in their order. For a job that goes over all rows of a collection with a large
+ * `json` field: 100 full rules of one person can fill the memory of the job, and then it fails each day.
+ */
+export async function nextIds(
+    db: AggregateDb,
+    collection: Address,
+    { after = '0'.repeat(ID_LENGTH), limit }: { after?: string; limit: number }
+): Promise<string[]> {
+    const ids: string[] = []
+    for await (const part of idPartsOf(db, collection, { id: { _gt: after } })) {
+        ids.push(...part)
+        if (ids.length >= limit) break
+    }
+    return ids.slice(0, limit)
+}
+
+/** All the ids of `idPartsOf`. Their number has no limit here, so count first. */
 export async function idsOf<A extends Address>(
     db: AggregateDb,
     collection: A,
     where: Where<NoInfer<A>>
 ): Promise<string[]> {
     const ids: string[] = []
-
-    async function addFrom(prefix: string) {
-        const inPart = {
-            _and: [
-                where,
-                {
-                    id: {
-                        _gte: prefix.padEnd(ID_LENGTH, '0'),
-                        _lte: prefix.padEnd(ID_LENGTH, 'Z'),
-                    },
-                },
-            ],
-        } as Where<NoInfer<A>>
-        const [all] = await db.aggregate(collection, {
-            where: inPart,
-            measures: [
-                { fn: 'count', as: 'count' },
-                { fn: 'min', field: 'id', as: 'first' },
-                { fn: 'max', field: 'id', as: 'last' },
-            ],
-        })
-        const count = Number(all?.values.count ?? 0)
-        if (count === 0) return
-        if (count <= MOST_GROUPS) {
-            const groups = await db.aggregate(collection, {
-                where: inPart,
-                groupBy: ['id'],
-                measures: [{ fn: 'count', as: 'count' }],
-            })
-            for (const { group } of groups) ids.push(String(group[0]))
-            return
-        }
-        // Too many: one part for each character after the start that all these ids have
-        const first = String(all?.values.first)
-        const last = String(all?.values.last)
-        let same = 0
-        while (first[same] === last[same]) same += 1
-        for (const next of ID_CHARACTERS) await addFrom(first.slice(0, same) + next)
-    }
-
-    await addFrom('')
+    for await (const part of idPartsOf(db, collection, where)) ids.push(...part)
     return ids
 }

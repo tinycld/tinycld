@@ -4,6 +4,7 @@ import type { Db } from 'ferrobase:server'
 import { isPassing } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
+import { nextIds } from '@tinycld/core/server/internal/offboard/ids'
 
 export const PRUNE_JOB = 'automation-prune'
 const KEPT_RUNS = 200
@@ -182,18 +183,11 @@ export async function prune(
     if (hasMoreDeliveries) return void (await goOn())
     // In pages of rules: one aggregate gives at most 1,000 groups
     for (let isLastPage = false; !isLastPage; ) {
-        const rules = await db.find('core/rules', {
-            ...(done && { where: { id: { _gt: done } } }),
-            orderBy: [{ field: 'id', direction: 'asc' }],
-            limit: BATCH,
-        })
-        isLastPage = rules.length < BATCH
-        if (rules.length === 0) break
-        const long = await longRules(
-            db,
-            rules.map(({ id }) => id)
-        )
-        for (const { id } of rules) {
+        const ids = await nextIds(db, 'core/rules', { after: done, limit: BATCH })
+        isLastPage = ids.length < BATCH
+        if (ids.length === 0) break
+        const long = await longRules(db, ids)
+        for (const id of ids) {
             if (long.has(id)) {
                 let hasMoreRuns = false
                 try {

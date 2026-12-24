@@ -23,8 +23,8 @@ export interface PackageWork {
 const CORE_LABELS: Readonly<Record<string, string>> = {
     orgRulesMoved: 'Rules of the organization that get the new owner',
     orgRulesOff: 'Rules of the organization that go off',
-    personalRulesOff: 'Personal rules that go off',
-    ruleSecretsDeleted: 'Secrets of the personal rules that are deleted',
+    // They stop with the removal, and a job turns them off after it. So no text says that they are off
+    personalRulesStopped: 'Personal rules that stop',
 }
 
 // It has a sentence of its own: see `rulesNotMoved`
@@ -92,11 +92,11 @@ export function removalNews(
     done: RemovalAnswer,
     shown: RemovalAnswer | null
 ): string | null {
-    const { personalRulesOff = 0, orgRulesOff = 0 } = done.packages.core ?? {}
-    const rulesOff = personalRulesOff + orgRulesOff
+    const { personalRulesStopped = 0, orgRulesOff = 0 } = done.packages.core ?? {}
+    const stopped = personalRulesStopped + orgRulesOff
     const news: string[] = []
-    if (rulesOff > 0) {
-        news.push(`${rulesOff === 1 ? '1 rule' : `${rulesOff} rules`} of ${leaver} went off.`)
+    if (stopped > 0) {
+        news.push(`${stopped === 1 ? '1 rule' : `${stopped} rules`} of ${leaver} stopped.`)
     }
     if (shown !== null && asText(shown) !== asText(done)) {
         const counts = countsOf(done).map(({ label, count }) => `${label}: ${count}`)

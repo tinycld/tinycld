@@ -19,7 +19,13 @@ const OTHER_OWNER =
 /** Whether the user writes and runs the rules of the organization. */
 export const isManager = ({ role }: { role: string }) => MANAGERS.has(role)
 
-/** `db` needs full authority. */
+/**
+ * The one check of the owner: each run passes it at its start (`evaluate`), and before each action and in the
+ * transaction of each write and each send (`runActor`). So from the commit of the delete of a user on, no rule of this
+ * user does anything, also while the rule is still on. No clean-up after the delete is a part of this.
+ *
+ * `db` needs full authority.
+ */
 export async function ruleActor(
     db: ReadDb,
     { scope, owner }: Pick<Rec<'core/rules'>, 'scope' | 'owner'>

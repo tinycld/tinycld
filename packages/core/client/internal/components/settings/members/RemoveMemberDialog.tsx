@@ -49,12 +49,12 @@ const workOptions = (name: string) => [
     {
         value: 'keep',
         label: 'Keep their work',
-        description: `All records stay as they are, with the name of ${name}. The rules that ${name} owns go off.`,
+        description: `All records stay as they are, with the name of ${name}. The rules that ${name} owns stop.`,
     },
     {
         value: 'give',
         label: 'Give their work to another person',
-        description: `The records that ${name} owns get a new owner. The personal rules go off.`,
+        description: `The records that ${name} owns get a new owner. The personal rules stop.`,
     },
 ]
 
