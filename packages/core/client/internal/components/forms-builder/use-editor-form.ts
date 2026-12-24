@@ -184,7 +184,7 @@ export function numberIssues(def: FormDefinition, host: FormHostDef): Definition
     })
 }
 
-function hasNaN(value: unknown): boolean {
+export function hasNaN(value: unknown): boolean {
     if (typeof value !== 'object' || value === null) return Number.isNaN(value)
     return Object.values(value).some(hasNaN)
 }

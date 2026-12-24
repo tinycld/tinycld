@@ -5,7 +5,7 @@ import { gizmos } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import { defaultDefinitionFor } from '@tinycld/core/shared/lib/forms/host'
-import { createElement, Fragment } from 'react'
+import { createElement, Fragment, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ActionEditor } from './ActionEditor'
 import { DefaultPicker } from './DefaultPicker'
@@ -54,9 +54,18 @@ function open() {
         saved.push(sent.definition)
     })
     let save = async () => false
+    let show = (_isOpen: boolean) => {}
     function Editor() {
         const editor = useEditorWithSave(row, gizmos, { mutateAsync, isPending: false })
         save = editor.save
+        // A change of tab removes the inputs, and the draft stays
+        const [isOpen, setIsOpen] = useState(true)
+        show = open => {
+            // The acts of the person on another tab can remove the errors of this one
+            if (!open) editor.form.clearErrors()
+            setIsOpen(open)
+        }
+        if (!isOpen) return null
         const action = { editor, ruleIndex: 0, onRemove: () => {} }
         return createElement(
             Fragment,
@@ -85,6 +94,10 @@ function open() {
             act(async () => fireEvent.change(input(testID), { target: { value: text } })),
         shown: (testID: string) => input(testID).value,
         save: () => act(async () => void (await save())),
+        leaveAndReturn: async () => {
+            await act(async () => show(false))
+            await act(async () => show(true))
+        },
     }
 }
 
@@ -108,6 +121,22 @@ describe.each(INPUTS)('%s', (_name, testID) => {
         expect(editor.page.queryByText(message)).not.toBeNull()
         expect(editor.shown(testID)).toBe(text)
         await editor.type(testID, '3')
+        await editor.save()
+        expect(editor.saved).toHaveLength(1)
+    })
+
+    it('says that a text is wrong when the person comes back to its tab', async () => {
+        const editor = open()
+        await editor.type(testID, '12kg')
+        await editor.leaveAndReturn()
+        // An input that has only a number in the draft is empty now, so a message must say why the save fails
+        if (editor.shown(testID) !== '12kg')
+            expect(editor.page.queryAllByText(message)).toHaveLength(1)
+        await editor.save()
+        expect(editor.saved).toEqual([])
+        expect(editor.page.queryAllByText(message)).toHaveLength(1)
+        await editor.type(testID, '3')
+        expect(editor.shown(testID)).toBe('3')
         await editor.save()
         expect(editor.saved).toHaveLength(1)
     })

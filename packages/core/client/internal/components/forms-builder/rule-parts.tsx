@@ -13,7 +13,7 @@ import type { DraftDefinition } from '@tinycld/core/shared/internal/lib/forms/bu
 import type { SelectOption } from '@tinycld/core/shared/lib/forms/definition'
 import { type FormHostDef, findBuiltin } from '@tinycld/core/shared/lib/forms/host'
 import { X } from 'lucide-react-native'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { type Control, type FieldErrors, get } from 'react-hook-form'
 import { Platform, Pressable, Text, View } from 'react-native'
 import { firstMessage } from './editor-errors'
@@ -190,10 +190,22 @@ export function NumberText(props: TypedNumberProps<number | string | null>) {
 const numberOrNaN = ({ value, text }: ParsedNumberText) => value ?? (text === '' ? 0 : Number.NaN)
 
 /**
+ * Checks a value again when its inputs come back, such as after a change of tab. The draft has NaN for a text that is no
+ * number, so the input is empty, and only the message says why a save fails.
+ */
+export function useCheckOnReturn(isWrong: boolean, check: (() => void) | undefined) {
+    const first = useRef({ isWrong, check })
+    useEffect(() => {
+        if (first.current.isWrong) first.current.check?.()
+    }, [])
+}
+
+/**
  * For a place that holds only a number. An empty text is 0. A text that is no number is NaN, which the schema of the
  * editor refuses.
  */
 export function PlainNumberText(props: TypedNumberProps<number>) {
+    useCheckOnReturn(Number.isNaN(props.value), props.onBlur)
     return <TypedNumber {...props} toDraft={numberOrNaN} />
 }
 
