@@ -1,5 +1,21 @@
+import { DraftRow } from '@tinycld/core/client/internal/components/editor/DraftRow'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
-import { createEditorSession } from '@tinycld/core/client/internal/lib/editor/warm/editor-session'
+import {
+    clearDraft,
+    useHasOlderDraft,
+} from '@tinycld/core/client/internal/lib/editor/warm/draft-store'
+import {
+    type ContinuedText,
+    createEditorSession,
+    type EditorSession,
+} from '@tinycld/core/client/internal/lib/editor/warm/editor-session'
+import {
+    discardUnsaved,
+    hasChangedSince,
+    type KeptText,
+    useHasHiddenMessage,
+    useUnsavedTexts,
+} from '@tinycld/core/client/internal/lib/editor/warm/kept-texts'
 import { useWarmEditor } from '@tinycld/core/client/internal/lib/editor/warm/use-warm-editor'
 import type { SurfaceId } from '@tinycld/core/client/internal/lib/editor/warm/warm-editor-store'
 import type { EditorCommands, EditorToolbarState } from '@tinycld/core/client/lib/editor/types'
@@ -7,12 +23,22 @@ import {
     type ComponentType,
     forwardRef,
     type ReactNode,
+    type RefObject,
+    useCallback,
     useEffect,
     useImperativeHandle,
     useMemo,
+    useRef,
     useState,
 } from 'react'
-import { type GestureResponderEvent, Platform, Pressable, Text, View } from 'react-native'
+import {
+    type GestureResponderEvent,
+    Platform,
+    Pressable,
+    Text,
+    View,
+    type ViewInstance,
+} from 'react-native'
 
 /** The part of a press event that has its place. */
 export interface PressPoint {
@@ -68,6 +94,11 @@ export interface LazyEditorRenderSlots {
     header: ReactNode
     /** The read view, or the editor. */
     body: ReactNode
+    /**
+     * The row for a text that is not saved, or for a message that was perhaps not sent, or null. Show it below `body`:
+     * without it, the user does not hear of a text that a reload interrupted.
+     */
+    draftNotice: ReactNode
     handle: LazyEditorHandle
 }
 
@@ -133,21 +164,115 @@ export interface LazyEditorProps {
  * each edit ends with a save, a cancel of the user, or a text that is kept. On native, the keys of about 200 ms are lost
  * while the editor goes from one surface to another, because the keyboard has no text to write to (G22).
  *
+ * The device has a copy of the text of an open edit. After a reload, a record shows its saved text with a row below it,
+ * and a reply box shows the text itself. A message that was on its way to the server has a row too.
+ *
  * It does not know the format of the text. `readView` shows it, and `contentFormat` says how to read it.
  */
 export const LazyEditor = forwardRef<LazyEditorHandle, LazyEditorProps>(
     function LazyEditor(props, ref) {
-        const { body, handle } = useLazyEditor(props)
+        const { body, draftNotice, handle } = useLazyEditor(props)
         useImperativeHandle(ref, () => handle, [handle])
-        return <>{body}</>
+        return (
+            <>
+                {body}
+                {draftNotice}
+            </>
+        )
     }
 )
+
+interface DraftNoticeOf {
+    props: LazyEditorProps
+    session: EditorSession
+    isOpen: boolean
+    continued: ContinuedText | null
+    focusEditButton: () => void
+}
+
+function useDraftNotice(options: DraftNoticeOf): ReactNode {
+    const { props, session, isOpen, continued, focusEditButton } = options
+    const { surfaceId, value, canEdit, editorOptions, accessibilityLabel: name } = props
+    // The value of a box is its draft, so it never changed in the meantime
+    const isReply = props.onRelease !== undefined && !props.commitOnDisplace
+    const hasDraft = isReply && value.trim() !== ''
+    const text = useUnsavedTexts(surfaceId, value, hasDraft).at(-1)
+    const hasHiddenMessage = useHasHiddenMessage(surfaceId, hasDraft)
+    const isOlderDraft = useHasOlderDraft(surfaceId) && hasDraft && !text
+    if (!canEdit || editorOptions.collab) return null
+
+    const discard = {
+        label: 'Discard',
+        testID: 'editor-draft-discard',
+        onPress: () => {
+            discardUnsaved(surfaceId)
+            focusEditButton()
+        },
+    }
+    const goOn = {
+        label: 'Continue',
+        testID: 'editor-draft-continue',
+        onPress: session.goOn,
+    }
+    if (isOpen ? continued?.isOlder : isOlderDraft) {
+        const drop = {
+            ...discard,
+            onPress: () => {
+                if (isOpen) session.cancel()
+                clearDraft(surfaceId)
+                focusEditButton()
+            },
+        }
+        return <DraftRow name={name} state="older" actions={[goOn, drop]} />
+    }
+    if (hasHiddenMessage && !text) {
+        return <DraftRow name={name} state="hiddenMessage" actions={[discard]} />
+    }
+    if (isOpen) {
+        if (isReply || !continued || !hasChangedSince(value, continued.began)) return null
+        const takeSaved = {
+            label: 'Use the saved text',
+            testID: 'editor-draft-use-saved',
+            onPress: () => {
+                session.takeSaved()
+                focusEditButton()
+            },
+        }
+        return <DraftRow name={name} state="changed" actions={[takeSaved]} />
+    }
+    if (!text) return null
+    const state = stateOf(text, !isReply && hasChangedSince(value, text.began))
+    return <DraftRow name={name} state={state} actions={[goOn, discard]} />
+}
+
+function stateOf({ isSent, isOlder }: KeptText, isChanged: boolean) {
+    if (isSent) return 'message'
+    // Before `changed`, which the open edit tells too
+    if (isOlder) return 'older'
+    return isChanged ? 'changed' : 'unsaved'
+}
+
+/**
+ * The button of a row goes away with the row. The focus then goes to the button that starts the edit, or a user of the
+ * keyboard begins again at the top of the page. Only on the web: on native, no key moves the focus there.
+ */
+function useEditButtonFocus() {
+    const editButton = useRef<ViewInstance>(null)
+    const focusEditButton = useCallback(() => {
+        // After the render that shows the read view
+        if (Platform.OS === 'web') requestAnimationFrame(() => editButton.current?.focus())
+    }, [])
+    return { editButton, focusEditButton }
+}
 
 /** `LazyEditor` for a caller that puts the header and the text in different parents, for example a header that sticks. */
 export function useLazyEditor(props: LazyEditorProps): LazyEditorRenderSlots {
     const { surfaceId, value, contentFormat, editorOptions, startOpen = false } = props
     const [isOpen, setIsOpen] = useState(startOpen)
-    const [session] = useState(() => createEditorSession(setIsOpen))
+    const [continued, setContinued] = useState<ContinuedText | null>(null)
+    const [session] = useState(() => createEditorSession(setIsOpen, setContinued))
+    const { editButton, focusEditButton } = useEditButtonFocus()
+    const draftNotice = useDraftNotice({ props, session, isOpen, continued, focusEditButton })
 
     const lease = useWarmEditor(
         surfaceId,
@@ -207,10 +332,12 @@ export function useLazyEditor(props: LazyEditorProps): LazyEditorRenderSlots {
         submit: session.submit,
         cancel: session.cancel,
     }
+    const readView = <ReadView {...props} editButton={editButton} onEdit={session.open} />
     return {
         // Also while nobody edits: the row keeps its height, so the text does not move when the toolbar comes
         header: props.renderHeader?.({ isEditing: slots !== null, slots }) ?? null,
-        body: slots ? props.renderEditor(slots) : <ReadView {...props} onEdit={session.open} />,
+        body: slots ? props.renderEditor(slots) : readView,
+        draftNotice,
         handle,
     }
 }
@@ -218,6 +345,7 @@ export function useLazyEditor(props: LazyEditorProps): LazyEditorRenderSlots {
 interface ReadViewProps
     extends Pick<LazyEditorProps, 'readView' | 'canEdit' | 'testID' | 'accessibilityLabel'> {
     onEdit: LazyEditorHandle['edit']
+    editButton: RefObject<ViewInstance | null>
 }
 
 /** On the web a link of the text is an element of its own in the press target, and a press on it only follows it. */
@@ -230,7 +358,8 @@ const isOnLink = (event: GestureResponderEvent) => {
  * The text is not in the button: a screen reader reads a button as one label, without the text and its links. So a press
  * on the text is only for a pointer, and the button beside it is for all others.
  */
-function ReadView({ readView, canEdit, onEdit, testID, accessibilityLabel }: ReadViewProps) {
+function ReadView(props: ReadViewProps) {
+    const { readView, canEdit, onEdit, editButton, testID, accessibilityLabel } = props
     if (!canEdit) return <>{readView}</>
     return (
         <View>
@@ -246,6 +375,7 @@ function ReadView({ readView, canEdit, onEdit, testID, accessibilityLabel }: Rea
                 {readView}
             </Pressable>
             <EditButton
+                button={editButton}
                 label={accessibilityLabel ? `Edit: ${accessibilityLabel}` : 'Edit'}
                 onEdit={onEdit}
             />
@@ -254,9 +384,14 @@ function ReadView({ readView, canEdit, onEdit, testID, accessibilityLabel }: Rea
 }
 
 /** Shows only with the focus of the keyboard. A pointer passes through it to the text, also when it shows. */
-function EditButton({ label, onEdit }: { label: string; onEdit: LazyEditorHandle['edit'] }) {
+function EditButton({
+    button,
+    label,
+    onEdit,
+}: Pick<ReadViewProps, 'onEdit'> & { button: ReadViewProps['editButton']; label: string }) {
     return (
         <Pressable
+            ref={button}
             accessibilityRole="button"
             accessibilityLabel={label}
             // On native a screen reader cannot press what a finger cannot, so it calls the action

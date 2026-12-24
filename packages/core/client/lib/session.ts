@@ -231,11 +231,52 @@ export function openSession(options: { url: string; storage: TokenStorage }): Se
 // server ends a session whose old token comes back too often.
 const auths = new Map<string, OpenAuth>()
 
-function sharedAuth(url: string): OpenAuth {
-    const opened = auths.get(url) ?? authOf(url, sharedTokenStorage)
+type UserListener = (url: string, userId: string | null) => void
+
+const userListeners = new Set<UserListener>()
+
+/** Undefined while nobody knows it: the server did not answer yet. */
+function userOf({ state, user }: Auth): string | null | undefined {
+    if (state === 'unknown') return undefined
+    return state === 'signedIn' ? (user?.id ?? null) : null
+}
+
+function tellUser(url: string, auth: Auth, to: Iterable<UserListener>): void {
+    const userId = userOf(auth)
+    // A replaced `Auth` still says who its user was
+    if (userId === undefined || auths.get(url)?.auth !== auth) return
+    for (const listener of to) {
+        try {
+            listener(url, userId)
+        } catch (error) {
+            log.error('core.session.user', error)
+        }
+    }
+}
+
+/**
+ * Calls `listener` with the user of each server of this device: now, and when it changes. Null means that nobody is
+ * signed in: after a sign-out here or in another tab, a session that the server ended, and a server that left the list.
+ * A server that has a user and is not on the screen keeps the user, so `subscribeDb` cannot tell this.
+ */
+export function subscribeUsers(listener: UserListener): () => void {
+    userListeners.add(listener)
+    for (const [url, { auth }] of auths) tellUser(url, auth, [listener])
+    return () => {
+        userListeners.delete(listener)
+    }
+}
+
+function share(url: string, opened: OpenAuth): OpenAuth {
     auths.set(url, opened)
+    const tell = () => tellUser(url, opened.auth, [...userListeners])
+    opened.auth.subscribe(tell)
+    tell()
     return opened
 }
+
+const sharedAuth = (url: string): OpenAuth =>
+    auths.get(url) ?? share(url, authOf(url, sharedTokenStorage))
 
 let current: Session | null = null
 const listeners = new Set<() => void>()
@@ -246,7 +287,7 @@ function notify(): void {
 
 const openShared = (url: string) =>
     startSession(url, sharedTokenStorage, sharedAuth(url), opened => {
-        auths.set(url, opened)
+        share(url, opened)
         notify()
     })
 
