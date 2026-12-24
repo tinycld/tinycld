@@ -7,7 +7,7 @@ import {
     type BrowserProcess,
     browserProcesses,
     describeMachine,
-    takeThreadTurn,
+    type TakeTurn,
     threadsOf,
 } from './process-state'
 
@@ -45,13 +45,14 @@ interface FreezeRecord {
     write: (text: string) => Promise<void>
     /**
      * Starts a file with the threads of each process. They can end after the freeze, and nothing waits for them before
-     * `finish`. False when there is no turn for them, or when the files of another freeze that still lasts have them.
+     * `finish`. Gives the reason when it makes no files: there is no turn for them, or the files of another freeze that
+     * still lasts have them.
      */
     addThreads: (
         processes: BrowserProcess[],
         timed: Timed,
         ended: Promise<unknown>
-    ) => Promise<boolean>
+    ) => Promise<string | undefined>
     say: (line: string) => void
 }
 
@@ -59,7 +60,7 @@ interface FreezeRecord {
 export function freezeRecords(
     pathOf: (name: string) => string,
     say: (line: string) => void,
-    takeTurn = takeThreadTurn
+    takeTurn: TakeTurn
 ) {
     const files: string[] = []
     const threads: Promise<void>[] = []
@@ -85,9 +86,14 @@ export function freezeRecords(
             return {
                 write: text => appendFile(path, text),
                 addThreads: async (processes, timed, ended) => {
-                    const endTurn = hasThreads ? undefined : await takeTurn()
-                    if (endTurn === undefined) return false
+                    if (hasThreads) return 'another freeze of this test has the turn'
+                    // Before the wait for the turn: two pages can freeze together
                     hasThreads = true
+                    const turn = await takeTurn()
+                    if (turn.end === undefined) {
+                        hasThreads = false
+                        return turn.refusal
+                    }
                     ended.then(() => {
                         hasThreads = false
                     })
@@ -98,8 +104,8 @@ export function freezeRecords(
                             timed
                         )
                     )
-                    threads.push(Promise.all(writing).then(endTurn))
-                    return true
+                    threads.push(Promise.all(writing).then(turn.end))
+                    return undefined
                 },
                 say: line => say(`${line} See ${path}`),
             }
@@ -406,9 +412,6 @@ interface Freeze {
     lastAnswer: number
 }
 
-const NO_THREADS =
-    'This record has no files of the threads: another freeze has the turn, perhaps in another worker, or this worker made all that it can make.'
-
 const NOTES: Partial<Record<FreezeEnd, string>> = {
     answered:
         'The page answered during this look, so the facts can be of the time after the freeze.',
@@ -455,8 +458,10 @@ The timers of the test process were ${lateMs} ms late in this time.`
         writeLook(() => describeBrowser(context)),
         browserProcesses().then(async processes => {
             const sampled = processes.filter(({ type }) => SAMPLED.includes(type))
-            const hasThreads = await record.addThreads(sampled, timed, backOrEnding)
-            if (!hasThreads) await writePart(NO_THREADS)
+            const refusal = await record.addThreads(sampled, timed, backOrEnding)
+            if (refusal !== undefined) {
+                await writePart(`This record has no files of the threads: ${refusal}.`)
+            }
             await writeLook(() => describeMachine(processes))
         }),
     ])

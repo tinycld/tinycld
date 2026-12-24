@@ -1,5 +1,7 @@
 // The record of a frozen page. The harness watches the pages of each test, but not of most tests here: these freeze a
 // page on purpose, and each has a watch of its own, with a directory that the run does not keep.
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -7,13 +9,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { BrowserContext, Page, TestInfo } from '@playwright/test'
 import { endWatches, freezeRecords, watchFrozenPages } from './harness/frozen-page'
-import { browserProcessesIn, describeLinuxThreads, threadTurns } from './harness/process-state'
+import {
+    browserProcessesIn,
+    describeLinuxThreads,
+    type TakeTurn,
+    threadTurns,
+} from './harness/process-state'
 import { test as base, expect } from './harness/test'
 
 /** Longer than the limit of an answer and the time between two questions. */
 const HELD_MS = 3000
 /** The start of each part of a record: the time of the look. */
 const LOOK = /^From \d{4}-\S+Z to \d{4}-\S+Z:$/m
+/** A freeze on purpose must not take the turn of a real one. */
+const noTurn: TakeTurn = async () => ({ refusal: 'a test of the watch takes none' })
 
 interface Watched {
     /** The lines for the log of the run. */
@@ -47,7 +56,7 @@ const test = base.extend<Fixtures>({
         const records = freezeRecords(
             name => join(directory, name),
             line => lines.push(line),
-            takesThreads ? threadTurns(`${directory}-lock`, 2) : async () => undefined
+            takesThreads ? threadTurns(`${directory}-lock`, 2) : noTurn
         )
         await use({
             lines,
@@ -196,7 +205,11 @@ test.describe('the threads', () => {
 
         expect(await watched.finish()).toHaveLength((await watched.files()).length)
         const texts = [await textOf('frozen-page-1.txt'), await textOf('frozen-page-2.txt')]
-        const withNone = texts.filter(text => text.includes('This record has no files of the'))
+        const withNone = texts.filter(text =>
+            text.includes(
+                'This record has no files of the threads: another freeze of this test has the turn.'
+            )
+        )
         expect(withNone).toHaveLength(1)
         const owner = texts[0] === withNone[0] ? 2 : 1
         const threads = (await watched.files()).filter(name => /-\d+-/.test(name))
@@ -215,16 +228,34 @@ test('a turn for the threads is for one at a time, and for two in a worker', asy
 }) => {
     const lock = join(directory, 'lock')
     const [here, elsewhere] = [threadTurns(lock, 2), threadTurns(lock, 2)]
-    const end = await here()
-    expect(end).toBeDefined()
-    expect(await elsewhere()).toBeUndefined()
-    await end?.()
-    const endElsewhere = await elsewhere()
-    expect(endElsewhere).toBeDefined()
-    await endElsewhere?.()
-    await (await here())?.()
-    expect(await here()).toBeUndefined()
+    const first = await here()
+    expect(first).toHaveProperty('end')
+    expect(await elsewhere()).toEqual({
+        refusal: `another freeze has the turn, in the worker with process ${process.pid}`,
+    })
+    await first.end?.()
+    const second = await elsewhere()
+    expect(second).toHaveProperty('end')
+    await second.end?.()
+    await (await here()).end?.()
+    expect(await here()).toEqual({ refusal: 'this worker already had its 2 turns' })
     expect(await readdir(directory)).toEqual([])
+})
+
+test('a worker that is gone does not keep the turn', async ({ directory }) => {
+    const lock = join(directory, 'lock')
+    const gone = spawn(process.execPath, ['--version'])
+    await once(gone, 'exit')
+    await writeFile(lock, String(gone.pid))
+    const workers = Array.from({ length: 5 }, () => threadTurns(lock, 1))
+    const turns = await Promise.all(workers.map(take => take()))
+    const [turn, ...others] = turns.filter(({ end }) => end !== undefined)
+    expect(others).toEqual([])
+    expect(turn).toBeDefined()
+    // The lock is now of a worker that lives
+    expect((await threadTurns(lock, 1)()).refusal).toContain(`process ${process.pid}`)
+    await turn?.end?.()
+    expect((await threadTurns(lock, 1)()).end).toBeDefined()
 })
 
 test('a page that waits in the browser gives a record with no stack, and goes on', async ({
@@ -776,7 +807,7 @@ base.describe('the harness', () => {
     let early: Page
     base.describe.configure({ mode: 'serial' })
     // The log of the run gets no line of a freeze on purpose
-    base.use({ freezeLog: { say: line => lines.push(line) } })
+    base.use({ freezeLog: { say: line => lines.push(line) }, threads: { takeTurn: noTurn } })
     base.beforeAll(async ({ browser }) => {
         early = await browser.newPage()
     })
@@ -816,7 +847,9 @@ base.describe('the harness', () => {
         for (const { attachments } of ended) {
             expect(attachments.map(({ name }) => name)).toContain('frozen-page')
             const [first] = attachments.filter(({ name }) => name === 'frozen-page')
-            expect(await readFile(first?.path ?? '', 'utf8')).toContain('gives no answer')
+            const text = await readFile(first?.path ?? '', 'utf8')
+            expect(text).toContain('gives no answer')
+            expect(text).toContain('no files of the threads: a test of the watch takes none.')
         }
     })
 })
