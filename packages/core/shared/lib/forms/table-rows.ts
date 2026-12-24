@@ -8,8 +8,9 @@ import type { TableRow } from './values'
  * collection. Core never writes those rows. The host reads its records into
  * table rows with `tableRowsOf`, hands them to `useFormEdit`, and writes the
  * plan `patch()` returns (or `planTableWrites([], rows, columns)` on create): a
- * new row with `toRecord`, an update with `updatedFieldsOf`. Positions are dense indexes, 0 first: a host
- * that stores another numbering renumbers its rows before it relies on a plan.
+ * new row with `toRecord`, an update with `updatedFieldsOf`. A plan numbers the rows 0, 1, 2. Two people who save at
+ * the same moment can leave a gap, or one position two times. So the host also gives the stored positions
+ * (`storedPositionsOf`), and the next plan for the table puts them right.
  */
 export interface TableRowMapper<R extends { id: string }, W = Partial<R>> {
     /** The row's cells, keyed by column key. The id always comes from the record. */
@@ -20,6 +21,7 @@ export interface TableRowMapper<R extends { id: string }, W = Partial<R>> {
     toRecord: (row: TableRow, position: number) => W
 }
 
+/** The rows in the order of their positions. Rows with one position are in the order of their ids, on each client. */
 export function tableRowsOf<R extends { id: string }, W>(
     records: readonly R[],
     mapper: TableRowMapper<R, W>
@@ -27,6 +29,14 @@ export function tableRowsOf<R extends { id: string }, W>(
     return [...records]
         .sort((x, y) => mapper.positionOf(x) - mapper.positionOf(y) || (x.id < y.id ? -1 : 1))
         .map(record => ({ ...mapper.toRow(record), id: record.id }))
+}
+
+/** The stored position of each row by its id, for the `positions` of `useFormEdit`. */
+export function storedPositionsOf<R extends { id: string }>(
+    records: readonly R[],
+    mapper: { positionOf: (record: R) => number }
+): Record<string, number> {
+    return Object.fromEntries(records.map(record => [record.id, mapper.positionOf(record)]))
 }
 
 export interface TableRowWrite {
@@ -65,14 +75,19 @@ export function computedCellsOf(columns: readonly TableColumn[] | undefined): Re
  * on every row, and a stored row may not hold them, so comparing them would
  * rewrite every row. An updated row still carries its changed computed cells. `columns`
  * is required: a host that left it out would rewrite rows with stale computed cells.
+ *
+ * `positions` has each position that a row of `before` can have in the store: more than one while a save is on its
+ * way. The plan writes the position of a row when one of them is not its index in `after`. A row that is not in
+ * `positions` is at its index in `before`.
  */
 export function planTableWrites(
     before: readonly TableRow[],
     after: readonly TableRow[],
-    columns: readonly TableColumn[]
+    columns: readonly TableColumn[],
+    positions: ReadonlyMap<string, readonly number[]> = new Map()
 ): TableWritePlan {
     const computed = computedCellsOf(columns)
-    const stored = new Map(before.map((row, position) => [row.id, { row, position }] as const))
+    const stored = new Map(before.map((row, index) => [row.id, { row, index }] as const))
     const plan: TableWritePlan = { insert: [], update: [], remove: [] }
     after.forEach((row, position) => {
         const old = stored.get(row.id)
@@ -81,10 +96,16 @@ export function planTableWrites(
             return
         }
         const hasEdit = Object.keys(changedCells(old.row, row, computed)).length > 0
-        const isMoved = old.position !== position
+        const from = (positions.get(row.id) ?? [old.index]).find(p => p !== position)
+        const isMoved = from !== undefined
         if (!hasEdit && !isMoved) return
         const cells = hasEdit ? changedCells(old.row, row, NO_CELLS) : {}
-        plan.update.push({ id: row.id, cells, ...(isMoved ? { position } : {}), before: old })
+        plan.update.push({
+            id: row.id,
+            cells,
+            ...(isMoved ? { position } : {}),
+            before: { row: old.row, position: from ?? position },
+        })
     })
     const kept = new Set(after.map(row => row.id))
     plan.remove = before.filter(row => !kept.has(row.id)).map(row => row.id)

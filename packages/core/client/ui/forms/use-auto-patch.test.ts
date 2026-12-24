@@ -25,7 +25,7 @@ function setUp(patchResult: PatchResult | null) {
     const patch = vi.fn(async (): Promise<PatchResult | null> => patchResult)
     const hook = renderHook(() => {
         const form = useForm<FormValues>({ defaultValues: { name: 'a', sev: 'low' } })
-        useAutoPatch({ form, patch, markSaved, markFailed }, save, 300)
+        useAutoPatch({ form, recordId: 'w1', patch, markSaved, markFailed }, save, 300)
         return form
     })
     return { hook, save, markSaved, patch }
@@ -85,7 +85,7 @@ describe('useAutoPatch', () => {
         const markFailed = vi.fn()
         const hook = renderHook(() => {
             const form = useForm<FormValues>({ defaultValues: { name: 'a' } })
-            useAutoPatch({ form, patch, markSaved, markFailed }, save, 300)
+            useAutoPatch({ form, recordId: 'w1', patch, markSaved, markFailed }, save, 300)
             return form
         })
         act(() => hook.result.current.setValue('name', 'b', { shouldDirty: true }))
@@ -138,14 +138,14 @@ describe('useAutoPatch', () => {
         )
         const hook = renderHook(() => {
             const form = useForm<FormValues>({ defaultValues: { name: 'a' } })
-            useAutoPatch({ form, patch, markSaved, markFailed }, save, 300)
+            useAutoPatch({ form, recordId: 'w1', patch, markSaved, markFailed }, save, 300)
             return form
         })
         act(() => hook.result.current.setValue('name', 'b', { shouldDirty: true }))
         await act(async () => {
             await vi.advanceTimersByTimeAsync(300)
         })
-        expect(logged.mock.calls).toEqual([['[forms.auto-patch]', failure]])
+        expect(logged.mock.calls).toEqual([['[forms.auto-patch]', failure, { recordId: 'w1' }]])
         expect(markSaved).not.toHaveBeenCalled()
         expect(markFailed.mock.calls).toEqual([[written]])
         expect(hook.result.current.getFieldState('name').isDirty).toBe(true)

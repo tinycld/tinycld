@@ -115,6 +115,7 @@ class Session {
         if (sameValue(from.lines, this.draft)) return
         const plan = planTableWrites(rowsOf(from.lines) ?? [], this.draft, [])
         for (const { cells } of plan.update) expect(Object.keys(cells)).not.toContain('note')
+        for (const id of plan.remove) expect([...this.removed]).toContain(id)
         const sent = { lines: this.draft }
         this.state = noteSent(this.state, from, { written: sent, values: sent }, noneOf, this.now)
         this.saves.push({ written: sent, plan, isDone: false, isRefused })
@@ -139,9 +140,8 @@ class Session {
         this.saves = this.saves.filter(s => s !== save)
         const { state } = this
         const draft = { lines: this.draft }
-        const sent = { written: save.written, values: save.written }
-        if (save.isRefused) this.take(noteFailed(state, draft, save.written, noneOf, this.now))
-        else this.take(noteSaved(state, draft, sent, noneOf, this.now))
+        const note = save.isRefused ? noteFailed : noteSaved
+        this.take(note(state, draft, save.written, noneOf, this.now))
         if (!this.isShownAtOnce) return
         // The store takes back a refused write, and still shows the ones on their way
         const open = this.saves.map(({ plan }) => plan)

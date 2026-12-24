@@ -192,7 +192,7 @@ describe('useFormEdit', () => {
         })
         expect(second?.fields).toEqual({ severity: 'low', count: 3 })
         expect(second?.columns).toEqual({ name: 'M' })
-        act(() => result.current.markSaved({ count: 3, name: 'M' }))
+        act(() => result.current.markSaved(second?.written ?? {}))
         act(() => result.current.form.setValue('name', 'P', { shouldDirty: true }))
         let third: Awaited<ReturnType<typeof result.current.patch>> | undefined
         await act(async () => {
@@ -238,10 +238,8 @@ describe('useFormEdit', () => {
             initialProps: { rec: record },
         })
         act(() => result.current.form.setValue('count', 3, { shouldDirty: true }))
-        await act(async () => {
-            await result.current.patch()
-        })
-        act(() => result.current.markSaved({ count: 3 }))
+        const split = await act(() => result.current.patch())
+        act(() => result.current.markSaved(split?.written ?? {}))
         rerender({ rec: { ...record, fields: { severity: 'low', count: 5 } } })
         await waitFor(() => expect(result.current.form.getValues('count')).toBe(5))
     })
@@ -266,7 +264,7 @@ describe('useFormEdit', () => {
         const gadgetRecord = { id: 'g1', amount: 2 }
         const choices = { forms: [gadgetForm], defaultForm: gadgetForm, isReady: true }
         const { result } = renderHook(() =>
-            useEditFromChoices(choices, gadget, gadgetRecord, ctx, {}, {}, schemas)
+            useEditFromChoices(choices, gadget, gadgetRecord, ctx, {}, {}, {}, schemas)
         )
         act(() => result.current.form.setValue('amount', -1, { shouldDirty: true }))
         let refused: Awaited<ReturnType<typeof result.current.patch>> | undefined

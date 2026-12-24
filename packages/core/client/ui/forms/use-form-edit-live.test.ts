@@ -173,7 +173,7 @@ describe('a dirty table and the rows of another client', () => {
         })
         const h = renderHook(
             ({ lines = [] }: Live) =>
-                useEditFromChoices(orders, orderFormHost, record, ctx, {}, { lines }, {}, most),
+                useEditFromChoices(orders, orderFormHost, record, ctx, {}, { lines }, {}, {}, most),
             { initialProps: { lines: [a, b] } as Live }
         )
         const { form } = h.result.current

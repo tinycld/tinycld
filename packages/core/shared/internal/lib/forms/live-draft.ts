@@ -28,18 +28,24 @@ export const UNANSWERED_SAVE_MS = 5 * 60_000
  */
 export const ANSWERED_SAVE_MS = 30_000
 
+/** Positions of rows, by field and then by the id of the row. */
+export type Positions = Record<string, ReadonlyMap<string, number>>
+
 /** What `patch` gave to the host. */
 export interface Sent {
     /** The object that names the save. */
     written: FormValues
     /** The same values, with each table row complete. */
     values: FormValues
+    /** The positions that the save writes. */
+    positions?: Positions
 }
 
 interface Save {
     /** The object that `patch` gave to the host: it names the save. */
     written: FormValues
     changes: readonly SentChange[]
+    positions: Positions
     /**
      * `sent`: the store can show the changes and take them back, so they stay changes of the user.
      * `failed`: the same, until the store took them back.
@@ -98,6 +104,30 @@ export function expectedValues({ live, saves }: LiveDraft): FormValues {
     return withChanges(changes, live)
 }
 
+/**
+ * Each position that a row of `field` can have in the database now: the live one, and those of the saves that the live
+ * rows can lack. A plan writes the position of a row when one of them is wrong.
+ */
+export function possiblePositions(
+    { saves }: LiveDraft,
+    field: string,
+    live: Readonly<Record<string, number>>
+): Map<string, number[]> {
+    const out = new Map<string, number[]>()
+    const sent = saves.flatMap(save => [...(save.positions[field] ?? [])])
+    for (const [id, position] of [...Object.entries(live), ...sent])
+        out.set(id, [...(out.get(id) ?? []), position])
+    return out
+}
+
+/** The time of the next limit of a save. At that time, `receive` with the same live values can change the form. */
+export function nextLimit({ saves }: LiveDraft): number | undefined {
+    if (saves.length === 0) return undefined
+    return Math.min(...saves.map(save => save.at + limitOf(save))) + 1
+}
+
+const limitOf = ({ state }: Save) => (state === 'sent' ? UNANSWERED_SAVE_MS : ANSWERED_SAVE_MS)
+
 /** True for a changed cell of a row that a save on its way inserts: the live rows cannot have the row yet. */
 function isOfUnansweredRow(change: SentChange, saves: readonly Save[]): boolean {
     if (change.kind !== 'cell') return false
@@ -116,8 +146,7 @@ function openSaves(saves: readonly Save[], live: FormValues, now: number): Save[
     const values = { ...live }
     const out: Save[] = []
     for (const save of saves) {
-        const limit = save.state === 'sent' ? UNANSWERED_SAVE_MS : ANSWERED_SAVE_MS
-        if (now - save.at > limit) continue
+        if (now - save.at > limitOf(save)) continue
         if (save.state === 'saved') {
             const late = save.changes.filter(change => {
                 if (isOfUnansweredRow(change, saves)) return true
@@ -165,8 +194,8 @@ function mergeField(
     computed: ReadonlySet<string>
 ): { value: unknown; origin: unknown } {
     if (sameValue(draft, live)) return { value: draft, origin: live }
-    if (sameValue(base, live)) return { value: draft, origin }
     if (sameValue(draft, base)) return { value: live, origin: live }
+    // Also when the live rows did not change: an answer can end the edit of a row that another person removed
     const rows = {
         base: rowsOf(base),
         origin: rowsOf(origin),
@@ -228,11 +257,11 @@ export function noteSent(
 }
 
 function sentSave(from: FormValues, sent: Sent, computedOf: ComputedCells, now: number): Save {
-    const { written, values } = sent
+    const { written, values, positions = {} } = sent
     const changes = Object.keys(values).flatMap(field =>
         changesOf(field, from[field], values[field], computedOf(field))
     )
-    return { written, changes, state: 'sent', at: now }
+    return { written, changes, positions, state: 'sent', at: now }
 }
 
 /** A change of a later save, which now starts from what the server took. None when it took the same. */
@@ -244,34 +273,34 @@ function after(taken: ReadonlyMap<string, SentChange>, change: SentChange): Sent
     return [startingFrom(change, before.to)]
 }
 
-/** The server has the save. */
+/** The server has the save that `written` names. */
 export function noteSaved(
     state: LiveDraft,
     draft: FormValues,
-    sent: Sent,
+    written: FormValues,
     computedOf: ComputedCells,
     now: number
 ): Merged {
-    // Not in the list: the time of the save was over
-    const save =
-        state.saves.find(s => s.written === sent.written) ??
-        sentSave(knownValues(state), sent, computedOf, now)
+    const save = state.saves.find(s => s.written === written && s.state !== 'saved')
+    // A save of another record, or one whose time was over: nobody knows from which values it started, so to build it
+    // again from the values of now would remove the rows of another record
+    if (!save) return { state, draft }
     const at = state.saves.indexOf(save)
     const targets = new Map(save.changes.map(change => [targetOf(change), change] as const))
     const saves = state.saves.flatMap((other, i) => {
         if (other === save) return []
         // An earlier save that never got an answer must not take back what this one wrote
-        if (at < 0 || i < at) {
+        if (i < at) {
             if (other.state === 'saved') return [other]
             const isOpen = (c: SentChange) => !targets.has(targetOf(c)) && !targets.has(rowKeyOf(c))
             return [{ ...other, changes: other.changes.filter(isOpen) }]
         }
         return [{ ...other, changes: other.changes.flatMap(c => after(targets, c)) }]
     })
-    saves.splice(at < 0 ? saves.length : at, 0, { ...save, state: 'saved', at: now })
+    saves.splice(at, 0, { ...save, state: 'saved', at: now })
     // Also the later saves that have their answer: they start from the result of this one
     const landed = saves
-        .slice(at < 0 ? -1 : at)
+        .slice(at)
         .filter(({ state }) => state === 'saved')
         .flatMap(({ changes }) => changes)
     const next: LiveDraft = {
@@ -292,6 +321,7 @@ export function noteFailed(
     computedOf: ComputedCells,
     now: number
 ): Merged {
+    if (written && !state.saves.some(save => save.written === written)) return { state, draft }
     // The server has no row of a failed insert, so no later change of such a row can be shown or taken back
     const missing = new Set<string>()
     const saves = state.saves.map(save => {

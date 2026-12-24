@@ -5,6 +5,7 @@ import {
     moveRow,
     newTableRow,
     planTableWrites,
+    storedPositionsOf,
     type TableRowMapper,
     tableRowsOf,
     updatedFieldsOf,
@@ -93,10 +94,40 @@ describe('tableRowsOf', () => {
     })
 })
 
+describe('storedPositionsOf', () => {
+    it('gives the stored position of each row, also with a gap', () => {
+        const lines = [
+            { id: 'a', position: 0, item: 'A' },
+            { id: 'c', position: 3, item: 'C' },
+        ]
+        expect(storedPositionsOf(lines, mapper)).toEqual({ a: 0, c: 3 })
+    })
+})
+
 describe('planTableWrites', () => {
     const a = { id: 'a', item: 'A' }
     const b = { id: 'b', item: 'B' }
     const c = { id: 'c', item: 'C' }
+
+    it('writes each row whose stored position is not its place', () => {
+        const stored = new Map([
+            ['a', [0]],
+            ['b', [1]],
+            ['c', [3]],
+        ])
+        const plan = planTableWrites([a, b, c], [a, b, c], [], stored)
+        expect(plan).toEqual({
+            insert: [],
+            update: [{ id: 'c', cells: {}, position: 2, before: { row: c, position: 3 } }],
+            remove: [],
+        })
+        expect(updatedFieldsOf(mapper, plan.update[0])).toEqual({ position: 2 })
+    })
+
+    it('writes the position of a row when one of the positions that it can have is wrong', () => {
+        const [update] = planTableWrites([a], [a], [], new Map([['a', [0, 2]]])).update
+        expect(updatedFieldsOf(mapper, update)).toEqual({ position: 0 })
+    })
 
     it('inserts every row of a new record at its index', () => {
         expect(planTableWrites([], [a, b], [])).toEqual({

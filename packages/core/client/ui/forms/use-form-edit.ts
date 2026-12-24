@@ -1,6 +1,9 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { markFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
+import { isRecord } from '@tinycld/core/client/lib/errors'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { useForm } from '@tinycld/core/client/ui/form'
+import type { Positions } from '@tinycld/core/shared/internal/lib/forms/live-draft'
 import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import { rowsOf } from '@tinycld/core/shared/internal/lib/forms/sent-changes'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
@@ -53,10 +56,10 @@ import { useTableErrors } from './use-table-errors'
  * `patch()` validates only the changed keys and returns null when one is
  * invalid. It does not mark anything saved: the host writes the result, then
  * calls `markSaved(result.written)` in the mutation's `onSuccess`, and gives
- * `onError` to the mutation. A host that catches the error itself calls
- * `markFailed(result.written)`. Each save must get one of the two: until then its
- * changes count as edits of the user, and its new rows as rows that the server
- * has, for five minutes at most. After a failed write everything is
+ * `onError` to the mutation, whose variables are the result. A host that catches
+ * the error itself calls `markFailed(result.written)`. Each save must get one of
+ * the two: until then its changes count as edits of the user, and its new rows as
+ * rows that the server has, for five minutes at most. After a failed write everything is
  * still an edit, and the next patch sends it again. `written` holds only the
  * changed keys and the values that were sent, so an edit made while the write
  * was in flight stays an edit. Give back that same object: it names the save.
@@ -90,16 +93,41 @@ function tableWritesOf(
     def: FormDefinition,
     host: FormHostDef,
     before: FormValues,
-    { rows, tables }: SplitValues
+    { rows, tables }: SplitValues,
+    /** Each position that a row can have in the store. Undefined for a field with no `positions` of the host. */
+    storedIn: (field: string) => ReadonlyMap<string, readonly number[]> | undefined
 ): Record<string, TableWritePlan> {
     const out: Record<string, TableWritePlan> = {}
     for (const f of def.fields) {
         const after = tables[f.key] ?? (f.key in rows ? rowsOf(rows[f.key]) : undefined)
         if (!after) continue
         const columns = tableColumnsOf(host, f) ?? []
-        out[f.key] = planTableWrites(rowsOf(before[f.key]) ?? [], after, columns)
+        const rowsBefore = rowsOf(before[f.key]) ?? []
+        out[f.key] = planTableWrites(rowsBefore, after, columns, storedIn(f.key))
     }
     return out
+}
+
+/** The positions that the plans write. */
+function positionsIn(plans: Record<string, TableWritePlan>): Positions {
+    const ofPlan = ({ insert, update }: TableWritePlan) => {
+        const out = new Map(insert.map(({ row, position }) => [row.id, position] as const))
+        for (const { id, position } of update) if (position !== undefined) out.set(id, position)
+        return out
+    }
+    return Object.fromEntries(Object.entries(plans).map(([key, plan]) => [key, ofPlan(plan)]))
+}
+
+const goneSetError = () => {}
+markFormGone(goneSetError)
+
+/** The error of a save of a record that the form left is a message, and never on a field of the next record. */
+const NO_FORM = { setError: goneSetError, getValues: () => ({}) }
+
+/** The `written` of a `PatchResult`, which TanStack Query gives to `onError` as the variables of the mutation. */
+function writtenOf(result: unknown): FormValues | undefined {
+    if (!isRecord(result) || !isRecord(result.written)) return undefined
+    return result.written
 }
 
 export function useFormEdit(
@@ -114,13 +142,29 @@ export function useFormEdit(
      * stored values.
      */
     tables: Record<string, TableRow[]> = {},
+    /**
+     * The stored positions of the rows in `tables`, and of the items in `rows`, by field and id
+     * (`storedPositionsOf`). A plan compares with them. Without them it takes the index of a row
+     * as its position, and a gap or a double position that two savers left stays.
+     */
+    positions: Record<string, Record<string, number>> = {},
     /** The host UI's component schemas (`FormHostUi.schemas`), used by every validation here. */
     schemas: HostSchemas = {},
     /** The host UI's whole-record schema (`FormHostUi.recordSchema`), run after the field schemas. */
     recordSchema?: ZodTypeAny
 ) {
     const choices = useFormsOfHost(host.key)
-    return useEditFromChoices(choices, host, record, context, rows, tables, schemas, recordSchema)
+    return useEditFromChoices(
+        choices,
+        host,
+        record,
+        context,
+        rows,
+        tables,
+        positions,
+        schemas,
+        recordSchema
+    )
 }
 
 /** `useFormEdit` with the forms of the host from the caller, so that a test needs no server. */
@@ -131,6 +175,7 @@ export function useEditFromChoices(
     context: EvalContext,
     rows: Record<string, ChecklistItem[]> = {},
     tables: Record<string, TableRow[]> = {},
+    positions: Record<string, Record<string, number>> = {},
     schemas: HostSchemas = {},
     recordSchema?: ZodTypeAny
 ) {
@@ -167,17 +212,27 @@ export function useEditFromChoices(
         values: loadedValues(host, definition, values),
         isReady: definition !== undefined,
         computedOf: key => computedCellsIn(host, definition, key),
-        readDraft: () => complete(copyValues(form.getValues())),
+        complete,
     })
     const showError = formErrorHandler(host, form, 'update record')
+    const showErrorOfLeft = formErrorHandler(host, NO_FORM, 'update record')
 
-    const markSaved = (written: FormValues) =>
-        live.noteSaved({ written, values: complete(copyValues(written)) })
+    /** Checks the keys to send. A record that the form left has no inputs for an error. */
+    const isValid = async (typed: FormValues, keys: string[]) => {
+        if (live.hasLeft()) {
+            const { error } = await schemaRef.current.safeParseAsync(typed)
+            return !error?.issues.some(({ path }) => keys.includes(String(path[0])))
+        }
+        const ok = await form.trigger(keys)
+        // The form went to another record during the check, so the error is not of what it shows now
+        if (!ok && live.hasLeft()) form.clearErrors(keys)
+        return ok
+    }
 
-    const patch = async (): Promise<PatchResult | null> => {
+    const plan = async (): Promise<PatchResult | null> => {
         if (!definition) return null
         // Taken before the check, which waits: the user can type during it
-        const typed = copyValues(form.getValues())
+        const typed = copyValues(live.typed())
         const draft = completeTables(definition, host, typed)
         const known = live.expected()
         const state = evaluate(definition, prepareValues(definition, host, draft), context)
@@ -193,8 +248,7 @@ export function useEditFromChoices(
         const dirtyKeys = definition.fields.map(f => f.key).filter(isToSend)
         // Only the dirty keys are validated: a field an admin tightened later must not
         // block an unrelated edit.
-        const ok = await form.trigger(dirtyKeys)
-        if (!ok) return null
+        if (!(await isValid(typed, dirtyKeys))) return null
         const changed: FormValues = {}
         const written: FormValues = {}
         for (const key of dirtyKeys) {
@@ -213,12 +267,24 @@ export function useEditFromChoices(
             Object.entries(known).filter(([key, value]) => !sameValue(value, values[key]))
         )
         const lateFields = splitValues(host, definition, late).fields
-        if (dirtyKeys.length > 0) live.noteSent(known, { written, values: complete(written) })
+        const tableWrites = tableWritesOf(
+            definition,
+            host,
+            known,
+            split,
+            key => positions[key] && live.possiblePositions(key, positions[key])
+        )
+        if (dirtyKeys.length > 0)
+            live.noteSent(known, {
+                written,
+                values: complete(written),
+                positions: positionsIn(tableWrites),
+            })
         return {
             ...split,
             fields: hasCustom ? { ...stored, ...lateFields, ...split.fields } : {},
             written,
-            tableWrites: tableWritesOf(definition, host, known, split),
+            tableWrites,
         }
     }
 
@@ -227,12 +293,17 @@ export function useEditFromChoices(
         schemaRef,
         definition,
         fallback,
-        patch,
-        markSaved,
+        /** The record of `patch`. */
+        recordId: record.id,
+        /** A second call at the same time waits for the first and plans after it. */
+        patch: () => live.inTurn(plan),
+        markSaved: live.noteSaved,
         markFailed: live.noteFailed,
-        onError: (error: unknown) => {
-            live.noteFailed()
-            showError(error)
+        onError: (error: unknown, result?: unknown) => {
+            const written = writtenOf(result)
+            live.noteFailed(written)
+            if (written && live.isOfLeftRecord(written)) showErrorOfLeft(error)
+            else showError(error)
         },
         isReady,
     }
