@@ -293,7 +293,15 @@ describe('the author of an organization rule', () => {
         const id = await make(adminA)
         await probe({ op: 'admin', id, set: { owner: adminB.id, failed_runs: 3 } })
         expect(await read(id)).toMatchObject({ owner: adminA.id, failed_runs: 3 })
-        await serverChange(id, { owner: adminB.id })
+    })
+
+    // Only the delete of a user gives a new owner: see `offboard.test.ts`
+    test('a write with no user gives no rule away', async () => {
+        const id = await make(adminA)
+        await probe({ op: 'try', id, set: { owner: adminB.id } })
+        await settleJobs(server)
+        expect(await probe({ op: 'refusal', id })).toBe('rule_owner_fixed')
+        expect((await read(id)).owner).toBe(adminA.id)
     })
 })
 
@@ -864,13 +872,13 @@ describe('the number of rules of a person that are on for one trigger', () => {
         await makeMany(person, count)
         const off = await make(person, { ...personal, enabled: false })
         const another = await make(member, personal)
-        for (const [id, set] of [
-            [off, { enabled: true }],
-            [another, { owner: person.id }],
+        for (const [id, set, reason] of [
+            [off, { enabled: true }, 'too_many_rules'],
+            [another, { owner: person.id }, 'rule_owner_fixed'],
         ] as const) {
             await probe({ op: 'try', id, set })
             await settleJobs(server)
-            expect(await probe({ op: 'refusal', id })).toBe('too_many_rules')
+            expect(await probe({ op: 'refusal', id })).toBe(reason)
         }
     })
 })

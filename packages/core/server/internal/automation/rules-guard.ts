@@ -1,7 +1,14 @@
 // What the server does when a rule is saved. The rules of the schema and `required` run before these hooks, and never
 // after them, so what a hook sets here is not checked again.
 
-import { type Caller, type HookAuthority, hooks, reject, type Tx } from 'ferrobase:server'
+import {
+    type Caller,
+    type HookAuthority,
+    type HookOrigin,
+    hooks,
+    reject,
+    type Tx,
+} from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { ruleChecks } from '@tinycld/core/server/internal/automation/entries'
 import { RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
@@ -160,10 +167,28 @@ interface Save {
     /** Who caused the write, also one with full authority. */
     user: Caller | null
     authority: HookAuthority
+    origin: HookOrigin
     db: Tx
 }
 
-async function save({ record, old, user, authority, db }: Save) {
+/**
+ * Refuses a new owner in a write that no user made. Only `offboardRules` gives one, and only for a rule of the
+ * organization, to a person who may run it.
+ *
+ * A write of `hooks.offboard` has no user, full authority and the origin `hook`. The own write of a job, an `after` hook
+ * or a seed has the origin `server`. One other write looks the same as an offboard: that of a `before` or `beforeCommit`
+ * hook in a write with no user. It is server code, which can also make a new rule for each person.
+ */
+async function checkNewOwner({ record, authority, origin, db }: Save) {
+    const isOfHook = authority === 'full' && origin === 'hook'
+    if (isOfHook && record.scope === 'org') {
+        if ('id' in (await ruleActor(db, { scope: 'org', owner: record.owner }))) return
+    }
+    throw reject('rule_owner_fixed', 'This rule cannot go to another person.', { field: 'owner' })
+}
+
+async function save(given: Save) {
+    const { record, old, user, authority, db } = given
     checkParts(record, old)
     // Before the secrets are taken out: a new secret is a change of what the rule does. The owner answers for the rule,
     // so the person counts here and not the authority
@@ -171,6 +196,8 @@ async function save({ record, old, user, authority, db }: Save) {
         // A rule acts with the rights of its owner, so nobody gives one away
         const isOfOrg = old.scope === 'org'
         record.owner = isOfOrg ? await ownerOfOrgRule(record, old, user, db) : old.owner
+    } else if (old !== null && record.owner !== old.owner) {
+        await checkNewOwner(given)
     }
     setState(record, old, authority === 'user')
     if (old && isSame(record.actions, old.actions)) return
@@ -179,11 +206,11 @@ async function save({ record, old, user, authority, db }: Save) {
     await takeSecrets(db, record.id, actions, actionsWithKeptSecret(old))
 }
 
-hooks.before('core/rules', 'create', async ({ record, user, authority, db }) => {
-    await save({ record, old: null, user, authority, db })
+hooks.before('core/rules', 'create', async ({ record, user, authority, origin, db }) => {
+    await save({ record, old: null, user, authority, origin, db })
 })
 
-hooks.before('core/rules', 'update', async ({ record, old, user, authority, db }) => {
+hooks.before('core/rules', 'update', async ({ record, old, user, authority, origin, db }) => {
     // The read rule of a run looks at the scope that its rule has now, so a change of the scope would give the old
     // runs to other readers
     if (record.scope !== old.scope) {
@@ -191,7 +218,7 @@ hooks.before('core/rules', 'update', async ({ record, old, user, authority, db }
             field: 'scope',
         })
     }
-    await save({ record, old, user, authority, db })
+    await save({ record, old, user, authority, origin, db })
 })
 
 // `beforeCommit` has no change for a rule that one transaction creates and deletes

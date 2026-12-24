@@ -7,7 +7,7 @@ import {
     type Mark,
     markWrite,
 } from '@tinycld/core/server/internal/automation/on-changes'
-import type { Actor } from '@tinycld/core/server/internal/automation/owner'
+import { type Actor, ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import type { ActionTx } from '@tinycld/core/server/internal/automation/parts'
 
 export const isConflict = (error: unknown) =>
@@ -61,6 +61,8 @@ interface MarkedWrite {
     /** The database of the package that has the action. */
     db: Db
     owner: Actor
+    /** The scope of the rule: it says who may run it. */
+    scope: 'personal' | 'org'
     mark: Mark
     server: Pick<EngineServer, 'kv' | 'log'>
 }
@@ -69,18 +71,24 @@ interface MarkedWrite {
  * One transaction of an action. `run` gets a `tx` with the rules of the owner, which marks each write, and one with full
  * authority.
  *
+ * An action can take some seconds, and its owner can be deleted or lose the role in this time. Ferrobase does not look
+ * at the row of a user in `as`. So the transaction reads the owner again: the server has one writer, so no change of
+ * the owner comes between this read and the commit.
+ *
  * The marks go away after the transaction: the hooks have read them. Ferrobase continues the versions of an id after a
  * delete, so a mark that stays would also count for a record that is made again with the same id. When the server stops
  * before it deletes them, they end by themselves.
  */
 export async function markedTransaction<T>(
-    { db, owner, mark, server }: MarkedWrite,
+    { db, owner, scope, mark, server }: MarkedWrite,
     run: (marked: ActionTx, tx: Tx) => Promise<T>
 ): Promise<T> {
     const keys = new Set<string>()
-    const answer = await db.transaction(tx =>
-        run(markedTx(tx.as(owner), server.kv, mark, keys), tx)
-    )
+    const answer = await db.transaction(async tx => {
+        const actor = await ruleActor(tx, { scope, owner: owner.id })
+        if ('refused' in actor) throw new Error(actor.refused)
+        return run(markedTx(tx.as(actor), server.kv, mark, keys), tx)
+    })
     try {
         for (const key of keys) await server.kv.delete(key)
     } catch (error) {

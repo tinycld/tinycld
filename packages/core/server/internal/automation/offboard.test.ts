@@ -1,0 +1,488 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { newId, type Row } from '@ferrobase/client'
+import { startServer } from '@ferrobase/client/testing'
+import { RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
+import {
+    insert,
+    rows,
+    type SignedInClient,
+    testClients,
+    update,
+} from '@tinycld/core/server/internal/schema-client'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+
+// The hook of core that calls the function. A package has at most one: when core has its own, delete this one.
+const HOOK = `
+import { hooks } from 'ferrobase:server'
+import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
+
+hooks.offboard(({ user, to, db }) => offboardRules({ user, to, db }))
+`
+// No client reads a secret or the personal rule of another user, and no package can import the engine. So the server code
+// of core in the copy of the app does these, and registers a fictional package.
+const PROBE = `
+import { db, hooks, jobs, kv, rpc } from 'ferrobase:server'
+import { provideAutomation } from '@tinycld/core/server/automation/registry'
+import { startRun } from '@tinycld/core/server/internal/automation/engine'
+
+const note = async ({ owner, rule }) => kv.set('acted', [...((await kv.get('acted')) ?? []), rule.id + ' as ' + owner.id])
+
+provideAutomation(
+    'gadgets',
+    {
+        triggers: [{ id: 'label-added', label: 'Added', collection: 'core/labels', on: 'create', fields: ['name', 'user'] }],
+        actions: [
+            { id: 'note', label: 'Note', kind: 'native' },
+            { id: 'late', label: 'Late', kind: 'native' },
+        ],
+    },
+    {
+        // The name of a function starts with the package of its objects
+        server: { hooks, db, rpc: { define: (_name, run, options) => rpc.define('core.gadgetsDryRun', run, options) } },
+        schema: {
+            'core/labels': { fields: { name: { type: 'text' }, user: { type: 'relation', target: 'users' } } },
+            users: { fields: { name: { type: 'text' } } },
+        },
+        triggers: {
+            'label-added': {
+                accepts: async () => {
+                    if (await kv.get('closed')) throw new Error('not now')
+                    return true
+                },
+            },
+        },
+        actions: {
+            note: { run: note },
+            late: {
+                run: async ctx => {
+                    await kv.set('held', true)
+                    while ((await kv.get('released')) === null) ctx.signal.throwIfAborted()
+                    await ctx.write(tx => tx.create('core/labels', { name: 'too late', color: 'red', scope: 'personal', user: ctx.owner.id }))
+                },
+            },
+        },
+    }
+)
+
+jobs.define('probe-update', async ({ payload: { id, set, as }, db }) => {
+    const writer = as ? db.as(as) : db
+    const answer = await writer.update('core/rules', id, set).then(() => 'written', error => error.reason ?? String(error))
+    await kv.set('answer', answer)
+})
+
+rpc.define('core.probeOffboard', async ({ op, collection, where, id, set, as, key, value, request }, ctx) => {
+    const db = ctx.admin.db
+    if (op === 'find') return db.find(collection, { where })
+    if (op === 'admin') return void (await db.update('core/rules', id, set))
+    if (op === 'job') return jobs.enqueue('probe-update', { id, set, as })
+    if (op === 'get') return kv.get(key)
+    if (op === 'set') return kv.set(key, value)
+    if (op === 'delete') return kv.delete(key)
+    if (op === 'start') return db.transaction(tx => startRun(tx, request))
+})
+`
+// Another part of the delete. It runs after core
+const WIDGETS = `
+import { hooks, reject } from 'ferrobase:server'
+
+hooks.offboard(async ({ to, options, db }) => {
+    if (options.fail) throw reject('no', 'No.')
+    if (options.take) await db.update('core/rules', options.take, { owner: to.id })
+})
+`
+
+let app: ScratchApp
+let server: TestServer
+let clients: ReturnType<typeof testClients>
+let boss: SignedInClient
+
+beforeAll(async () => {
+    app = makeScratchApp({ 'server/index.ts': WIDGETS })
+    addPage(app)
+    const directory = join(app.dir, 'packages/core/server')
+    const entry = join(directory, 'index.ts')
+    const imports = "import './probe'\nimport './probe-hook'\n"
+    writeFileSync(entry, readFileSync(entry, 'utf8') + imports)
+    writeFileSync(join(directory, 'probe.ts'), PROBE)
+    writeFileSync(join(directory, 'probe-hook.ts'), HOOK)
+    server = await startWithJobs(() =>
+        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    )
+    clients = testClients(server)
+    boss = await clients.signIn('owner')
+})
+
+afterAll(async () => {
+    clients?.close()
+    await server?.stop()
+    app?.remove()
+})
+
+const probe = (args: Record<string, unknown>) =>
+    boss.connection.call('core.probeOffboard', args) as Promise<unknown>
+const find = (collection: string, where: object) =>
+    probe({ op: 'find', collection, where }) as Promise<Row[]>
+
+async function ruleOf(id: string) {
+    const [row] = await find('core/rules', { id: { _eq: id } })
+    if (row === undefined) throw new Error(`no rule ${id}`)
+    return row
+}
+const secretsOf = async (id: string) =>
+    (await find('core/rule_secrets', { rule: { _eq: id } })).map(({ value }) => value)
+const runsOf = (id: string) => find('core/rule_runs', { rule: { _eq: id } })
+
+const post = (secret: string) => ({
+    uid: 'a',
+    ref: 'core:post-webhook',
+    params: { url: 'https://example.org', secret },
+})
+const stub = (what: string, uid = 'a') => ({ uid, ref: `gadgets:${what}`, params: {} })
+
+const rule = (owner: string, values: Row = {}) => ({
+    id: newId(),
+    name: 'r',
+    scope: 'org',
+    owner,
+    trigger_ref: 'core:manual',
+    trigger_config: {},
+    conditions: { match: 'all', groups: [] },
+    actions: [post('s3cret')],
+    ...values,
+})
+const PERSONAL = { scope: 'personal' }
+const OFF = { enabled: false }
+const DAILY = { trigger_ref: 'core:schedule', trigger_config: { cron: '0 0 1 1 *' } }
+
+async function make(client: SignedInClient, values: Row = {}) {
+    const row = rule(client.id, values)
+    await insert(client, 'core/rules', row)
+    return row.id
+}
+
+/** One rule of each kind of a person who leaves. */
+async function makeEach(leaver: SignedInClient) {
+    return {
+        personal: await make(leaver, PERSONAL),
+        personalOff: await make(leaver, { ...PERSONAL, ...OFF }),
+        org: await make(leaver, DAILY),
+        orgOff: await make(leaver, OFF),
+    }
+}
+
+interface Removal {
+    to?: SignedInClient
+    dryRun?: boolean
+    options?: object
+}
+
+async function removal(client: SignedInClient, path: string, { to, dryRun, options }: Removal) {
+    const query = new URLSearchParams({
+        ...(to && { transferTo: to.id }),
+        ...(dryRun && { dryRun: 'true' }),
+    })
+    const answer = await client.fetch(`/api/auth/${path}?${query}`, {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(options ? { options } : {}),
+    })
+    return { status: answer.status, body: await answer.json() }
+}
+function removeUser({ id, connection }: SignedInClient, given: Removal = {}) {
+    // The end of the session is an error of an open connection
+    connection.close()
+    return removal(boss, `admin/users/${id}`, given)
+}
+
+const counted = (counts: Record<string, number>) => ({
+    status: 200,
+    body: {
+        packages: {
+            core: {
+                personalRulesOff: 0,
+                ruleSecretsDeleted: 0,
+                orgRulesMoved: 0,
+                orgRulesOff: 0,
+                orgRulesNotMoved: 0,
+                ...counts,
+            },
+        },
+    },
+})
+
+describe('the rules of a user who is deleted', () => {
+    test('with a new owner: the rules of the organization go on as they were', async () => {
+        const leaver = await clients.signIn('admin')
+        const heir = await clients.signIn('admin')
+        const ids = await makeEach(leaver)
+        const own = await make(heir, PERSONAL)
+        const before = await ruleOf(ids.org)
+        expect(await removeUser(leaver, { to: heir })).toMatchObject(
+            counted({ personalRulesOff: 1, ruleSecretsDeleted: 2, orgRulesMoved: 2 })
+        )
+        expect(await ruleOf(ids.org)).toEqual({
+            ...before,
+            owner: heir.id,
+            _version: expect.any(Number),
+        })
+        expect(await ruleOf(ids.orgOff)).toMatchObject({ owner: heir.id, enabled: false })
+        for (const id of [ids.org, ids.orgOff, own]) expect(await secretsOf(id)).toEqual(['s3cret'])
+        for (const id of [ids.personal, ids.personalOff]) {
+            expect(await ruleOf(id)).toMatchObject({ owner: leaver.id, enabled: false })
+            expect(await secretsOf(id)).toEqual([])
+        }
+        expect(await ruleOf(own)).toMatchObject({ owner: heir.id, enabled: true })
+    })
+
+    test('with no new owner: the rules of the organization are off, and the managers see them', async () => {
+        const leaver = await clients.signIn('admin')
+        const ids = await makeEach(leaver)
+        expect(await removeUser(leaver)).toMatchObject(
+            counted({ personalRulesOff: 1, ruleSecretsDeleted: 2, orgRulesOff: 1 })
+        )
+        for (const id of Object.values(ids)) {
+            expect(await ruleOf(id)).toMatchObject({
+                owner: leaver.id,
+                enabled: false,
+                next_run_at: null,
+            })
+        }
+        for (const id of [ids.org, ids.orgOff]) expect(await secretsOf(id)).toEqual(['s3cret'])
+        for (const id of [ids.personal, ids.personalOff]) expect(await secretsOf(id)).toEqual([])
+        const admin = await clients.signIn('admin')
+        const seen = (await rows(admin, 'core/rules')).map(({ id }) => id)
+        expect(seen).toEqual(expect.arrayContaining([ids.org, ids.orgOff]))
+        expect(seen).not.toContain(ids.personal)
+    })
+
+    test('the delete of the own account is one with no new owner', async () => {
+        const leaver = await clients.signIn('admin')
+        const ids = await makeEach(leaver)
+        leaver.connection.close()
+        expect(await removal(leaver, 'me', {})).toMatchObject(
+            counted({ personalRulesOff: 1, ruleSecretsDeleted: 2, orgRulesOff: 1 })
+        )
+        expect(await ruleOf(ids.org)).toMatchObject({ owner: leaver.id, enabled: false })
+        expect(await secretsOf(ids.org)).toEqual(['s3cret'])
+        expect(await secretsOf(ids.personal)).toEqual([])
+    })
+
+    test.each(['member', 'guest'] as const)('a %s gets no rule of the organization', async role => {
+        const leaver = await clients.signIn('admin')
+        const ids = await makeEach(leaver)
+        const heir = await clients.signIn(role)
+        expect(await removeUser(leaver, { to: heir })).toMatchObject(
+            counted({
+                personalRulesOff: 1,
+                ruleSecretsDeleted: 2,
+                orgRulesOff: 1,
+                orgRulesNotMoved: 2,
+            })
+        )
+        for (const id of [ids.org, ids.orgOff]) {
+            expect(await ruleOf(id)).toMatchObject({ owner: leaver.id, enabled: false })
+        }
+    })
+
+    test('an admin who turns on a rule with a deleted owner becomes its owner', async () => {
+        const leaver = await clients.signIn('admin')
+        const { org } = await makeEach(leaver)
+        await removeUser(leaver)
+        const admin = await clients.signIn('admin')
+        await update(admin, 'core/rules', org, { enabled: true })
+        expect(await ruleOf(org)).toMatchObject({
+            owner: admin.id,
+            enabled: true,
+            next_run_at: expect.any(Number),
+        })
+        expect(await secretsOf(org)).toEqual(['s3cret'])
+    })
+})
+
+describe('a delete that does not end', () => {
+    test.each<[string, Removal, number]>([
+        ['a dry run', { dryRun: true }, 200],
+        ['a refusal of another part', { options: { fail: true } }, 409],
+    ])('%s changes nothing', async (_what, given, status) => {
+        const leaver = await clients.signIn('admin')
+        const heir = await clients.signIn('admin')
+        const ids = Object.values(await makeEach(leaver))
+        const state = async () => ({
+            rules: await Promise.all(ids.map(ruleOf)),
+            secrets: await Promise.all(ids.map(secretsOf)),
+        })
+        const before = await state()
+        for (const to of [heir, undefined]) {
+            expect((await removeUser(leaver, { ...given, to })).status).toBe(status)
+            expect(await state()).toEqual(before)
+        }
+    })
+})
+
+describe('another write gives no rule away', () => {
+    /** The answer of a write with no user, in a job. */
+    async function inJob(id: string, set: Row, as: { id: string; role: string } | null = null) {
+        await probe({ op: 'job', id, set, as })
+        await settleJobs(server)
+        return probe({ op: 'get', key: 'answer' })
+    }
+
+    test('of a client, or of a function of the server that a user calls', async () => {
+        const admin = await clients.signIn('admin')
+        const id = await make(boss)
+        await update(boss, 'core/rules', id, { owner: admin.id })
+        expect((await ruleOf(id)).owner).toBe(boss.id)
+        await probe({ op: 'admin', id, set: { owner: admin.id } })
+        expect((await ruleOf(id)).owner).toBe(boss.id)
+    })
+
+    test('of a job', async () => {
+        const admin = await clients.signIn('admin')
+        const id = await make(boss)
+        const set = { owner: admin.id }
+        expect(await inJob(id, set)).toBe('rule_owner_fixed')
+        expect(await inJob(id, set, { id: boss.id, role: 'owner' })).toBe('rule_owner_fixed')
+        expect((await ruleOf(id)).owner).toBe(boss.id)
+        // A job can still do its work
+        expect(await inJob(id, { failed_runs: 1 })).toBe('written')
+    })
+
+    test('of an offboard, for a personal rule or for a person who may not run the rule', async () => {
+        const leaver = await clients.signIn('admin')
+        const { personal, org } = await makeEach(leaver)
+        const admin = await clients.signIn('admin')
+        const member = await clients.signIn('member')
+        for (const [to, take] of [
+            [admin, personal],
+            [member, org],
+        ] as const) {
+            const answer = await removeUser(leaver, { to, options: { take } })
+            expect(answer.status).toBe(409)
+            expect(JSON.stringify(answer.body)).toContain('rule_owner_fixed')
+            expect(await ruleOf(take)).toMatchObject({ owner: leaver.id, enabled: true })
+        }
+    })
+})
+
+// Both persons have the most personal rules for one trigger
+test('many rules go in one delete, and the new owner gets no personal rule', async () => {
+    const most = RULES_OF_PERSON.count
+    const leaver = await clients.signIn('admin')
+    const heir = await clients.signIn('admin')
+    /** In parts, because the hooks of one write have little time. */
+    async function makeMany(client: SignedInClient, count: number, values: Row) {
+        const made = Array.from({ length: count }, () => rule(client.id, values))
+        for (let start = 0; start < count; start += 25) {
+            await client.connection.write(
+                made
+                    .slice(start, start + 25)
+                    .map(row => ({ op: 'insert', collection: 'core/rules', row })),
+                { jsonFields: new Set(Object.keys(rule(client.id))) }
+            )
+        }
+    }
+    await makeMany(leaver, most, PERSONAL)
+    await makeMany(leaver, 50, {})
+    await makeMany(heir, most, { ...PERSONAL, actions: [stub('note')] })
+
+    expect(await removeUser(leaver, { to: heir })).toMatchObject(
+        counted({ personalRulesOff: most, ruleSecretsDeleted: most, orgRulesMoved: 50 })
+    )
+    const ofHeir = await find('core/rules', { owner: { _eq: heir.id } })
+    expect(ofHeir.filter(({ scope }) => scope === 'personal')).toHaveLength(most)
+    expect(ofHeir.filter(({ scope }) => scope === 'org')).toHaveLength(50)
+    // The limit still holds for the new owner
+    await expect(make(heir, PERSONAL)).rejects.toMatchObject({ reason: 'too_many_rules' })
+})
+
+describe('what is at work at the delete', () => {
+    const ON_LABEL = { trigger_ref: 'gadgets:label-added' }
+    const addLabel = (client: SignedInClient) =>
+        insert(client, 'core/labels', {
+            id: newId(),
+            name: 'a label',
+            color: 'red',
+            scope: 'personal',
+            user: client.id,
+        })
+    const actedAs = async (id: string) =>
+        (((await probe({ op: 'get', key: 'acted' })) ?? []) as string[]).filter(text =>
+            text.endsWith(` as ${id}`)
+        )
+    const settle = () => settleJobs(server, { expected: 'not now' })
+
+    test.each([
+        ['personal', true],
+        ['org', true],
+        ['org', false],
+    ] as const)('a run of the scope %s stops, with a new owner: %s', async (scope, hasHeir) => {
+        const leaver = await clients.signIn('admin')
+        const to = hasHeir ? await clients.signIn('admin') : undefined
+        const actions = [stub('late'), stub('note', 'b')]
+        const id = await make(leaver, { ...ON_LABEL, scope, actions })
+        await probe({ op: 'delete', key: 'held' })
+        await probe({ op: 'delete', key: 'released' })
+        await addLabel(leaver)
+        await untilPasses(async () => expect(await probe({ op: 'get', key: 'held' })).toBe(true))
+        expect((await removeUser(leaver, { to })).status).toBe(200)
+        await probe({ op: 'set', key: 'released', value: true })
+        await settle()
+        // The action that waited cannot write as the leaver, and the next one does not start
+        const written = await find('core/labels', { user: { _eq: leaver.id } })
+        expect(written.map(({ name }) => name)).toEqual(['a label'])
+        expect(await actedAs(leaver.id)).toEqual([])
+        expect(await runsOf(id)).toMatchObject([
+            {
+                error: expect.any(String),
+                results: [{ ref: 'gadgets:late', status: 'error' }],
+                run_plan: null,
+                finished_at: expect.any(Number),
+            },
+        ])
+        // The rule of another test must not run for the next label
+        await update(boss, 'core/rules', id, OFF).catch(() => {})
+    })
+
+    test('an event that waits runs only the rules that go on, as the new owner', async () => {
+        const leaver = await clients.signIn('admin')
+        const heir = await clients.signIn('admin')
+        const given = { ...ON_LABEL, actions: [stub('note')] }
+        const personal = await make(leaver, { ...given, ...PERSONAL })
+        const org = await make(leaver, given)
+        await probe({ op: 'set', key: 'closed', value: true })
+        await addLabel(leaver)
+        await server.hooks.settled()
+        await server.jobs.idle()
+        expect((await removeUser(leaver, { to: heir })).status).toBe(200)
+        await probe({ op: 'delete', key: 'closed' })
+        await settle()
+        expect(await actedAs(leaver.id)).toEqual([])
+        expect(await actedAs(heir.id)).toEqual([`${org} as ${heir.id}`])
+        expect(await runsOf(personal)).toEqual([])
+        await update(boss, 'core/rules', org, OFF)
+    })
+
+    test('a run by hand that waits does not run a rule of the leaver', async () => {
+        const leaver = await clients.signIn('admin')
+        const actions = [stub('note')]
+        const ids = [await make(leaver, { ...PERSONAL, actions }), await make(leaver, { actions })]
+        expect((await removeUser(leaver)).status).toBe(200)
+        for (const ruleId of ids) {
+            const request = { ruleId, record: null, depth: 0, evenIfOff: true }
+            await probe({ op: 'start', request })
+            await settle()
+            expect(await runsOf(ruleId)).toMatchObject([
+                { matched: false, error: expect.stringMatching(/^The author of this rule/) },
+            ])
+        }
+        expect(await actedAs(leaver.id)).toEqual([])
+    })
+})
