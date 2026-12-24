@@ -406,6 +406,29 @@ const copyNotification = (row: Notification, count: number) =>
         database.exec('COMMIT')
     })
 
+/** With these details, each read and each write that gives the whole row ends the call (G121). */
+const LARGE_DETAILS = JSON.stringify(Array(400_000).fill({}))
+/** Over the 1 MiB of an answer of `db.aggregate`, and below the memory of a call. */
+const LARGE_BODY = 'x'.repeat(2 * 1024 * 1024)
+
+/** Past the server, which cannot write such a row. */
+const makeLarge = (rows: { id: string }[], { details = '', body = '' }) =>
+    withDatabase(database => {
+        const change = database.prepare(
+            `UPDATE core_notifications
+            SET details = coalesce(nullif(?, ''), details), body = coalesce(nullif(?, ''), body)
+            WHERE id = ?`
+        )
+        for (const { id } of rows) change.run(details, body, id)
+    })
+
+/** As `statesOf`, but it reads no other field. A row that is not there gives undefined. */
+const storedStatesOf = (rows: { id: string }[]) =>
+    withDatabase(database => {
+        const find = database.prepare('SELECT push_state FROM core_notifications WHERE id = ?')
+        return rows.map(({ id }) => find.get(id)?.push_state)
+    })
+
 async function addDevice(user: SignedIn) {
     const answer = await ask(() =>
         user.fetch('/api/push/devices', {
@@ -652,6 +675,23 @@ describe('withdraw', () => {
         expect(testLog()).toContain(`the jobs of the hook: 1 for delete ${note.id}`)
     })
 
+    test('a large row does not keep the row of another user', async () => {
+        const users = copyUsers('member', 2)
+        const note = await makeNote('Large and small', null)
+        const record = { collection: 'widgets/notes', id: note.id }
+        await send(
+            users.map(({ id }) => id),
+            { ...ready(note.title), record }
+        )
+        await jobsDone()
+        const rows = (await Promise.all(users.map(user => titled(note.title, user)))).flat()
+        expect(rows).toHaveLength(2)
+        makeLarge(rows.slice(0, 1), { details: LARGE_DETAILS })
+        await post('widgets/delete', { address: 'widgets/notes', id: note.id })
+        await jobsDone()
+        expect(storedStatesOf(rows)).toEqual([undefined, undefined])
+    })
+
     test('two withdraws of one record at one time do not fail', async () => {
         const note = await makeNote('Two times', stranger)
         await send([stranger.id], about(note))
@@ -866,6 +906,17 @@ describe('one time for each user', () => {
         expect(await count('With a key')).toEqual({ rows: 1, pushes: 1 })
         expect(await titled('With a key', member)).toHaveLength(1)
         expect(await count('With no key')).toEqual({ rows: 2, pushes: 2 })
+    })
+
+    test('a second call with the key of a large row still reaches another user', async () => {
+        const [first, second] = copyUsers('member', 2)
+        const key = `test:${newId()}`
+        await send([first.id], ready('Large with a key'), { key })
+        await jobsDone()
+        makeLarge(await titled('Large with a key', first), { details: LARGE_DETAILS })
+        await send([first.id, second.id], ready('Large with a key'), { key })
+        await jobsDone()
+        expect(await titled('Large with a key', second)).toHaveLength(1)
     })
 
     test('one event with two types gives one of each', async () => {
@@ -1201,6 +1252,47 @@ describe('a push that fails', () => {
         expect(linesOf(directory, last.id, 'core does not try again')).toHaveLength(1)
     })
 
+    // Core reads no details, but the write of the result gives them back and ends the run. With two of them, the next run
+    // still has one beside the good row
+    test('rows with large details do not stop the push of another user', async () => {
+        const users = copyUsers('member', 3)
+        copyDevices(users, 1)
+        const rows = await waitingRows('Large details', users)
+        const [large, [good]] = [rows.slice(0, 2), rows.slice(2)]
+        const before = pushesOf(good).length
+        makeLarge(large, { details: LARGE_DETAILS })
+        const until = (await advance(0)) + 60 * MINUTE
+        await enqueue(PUSH, { ids: rows.map(({ id }) => id), until })
+        await jobsDone('out_of_memory')
+        expect(await stateOf(good)).toBe('sent')
+        expect(pushesOf(good).length).toBeGreaterThan(before)
+        for (const row of large) {
+            // One of the first job, and at most one more: a run after a cut writes before it sends
+            expect(await sendsOf(row)).toBeLessThanOrEqual(2)
+            expect(linesOf(directory, row.id, 'core does not try again')).toHaveLength(1)
+        }
+    })
+
+    test('a text or a record over the limits gets no push, and another user does', async () => {
+        const users = copyUsers('member', 3)
+        copyDevices(users, 1)
+        const rows = await waitingRows('Large text', users)
+        makeLarge(rows.slice(0, 1), { body: LARGE_BODY })
+        await setNotification(rows[1].id, {
+            record_collection: 'widgets/notes',
+            record_id: 'x'.repeat(201),
+        })
+        const until = (await advance(0)) + 60 * MINUTE
+        await enqueue(PUSH, { ids: rows.map(({ id }) => id), until })
+        await jobsDone()
+        expect(storedStatesOf(rows)).toEqual(['invalid', 'invalid', 'sent'])
+        // With the one of the first job
+        expect(await allSendsOf(rows)).toEqual([1, 1, 2])
+        for (const { id } of rows.slice(0, 2)) {
+            expect(linesOf(directory, id, 'over the limits')).toHaveLength(1)
+        }
+    })
+
     test('no answer about the access before each push', async () => {
         const record = { collection: 'widgets/notes', id: 'of-nobody' }
         const title = 'Breaks at the push'
@@ -1489,7 +1581,7 @@ describe('a delivery that fails at each try', () => {
         expect(testLog()).not.toContain('The secret text')
     })
 
-    // A user cannot save another row with no title. This one is as `the user gets an empty row` finds it
+    // The row is as `the user gets an empty row` finds it
     test('the user can dismiss the empty row, and not say that the push went out', async () => {
         const user = await ask(() => server.signIn({ role: 'member' }))
         const row = await post<{ id: string }>('widgets/create', {
@@ -1508,11 +1600,11 @@ describe('a delivery that fails at each try', () => {
         const client = { id: user.id, connection: await connectAs(server, user) }
         try {
             await update(client, 'core/notifications', row.id, { is_dismissed: true })
-            // With a title, so that only the rule of the state refuses it
-            const sent = { title: 'Sent', push_state: 'sent' }
-            await expect(update(client, 'core/notifications', row.id, sent)).rejects.toMatchObject(
-                denied
-            )
+            for (const set of [{ push_state: 'sent' }, { title: 'Sent' }]) {
+                await expect(
+                    update(client, 'core/notifications', row.id, set)
+                ).rejects.toMatchObject(denied)
+            }
         } finally {
             client.connection.close()
         }
