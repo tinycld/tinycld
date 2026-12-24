@@ -194,7 +194,8 @@ function firstMatch(stream: NodeJS.ReadableStream, pattern: RegExp): Promise<str
     })
 }
 
-test('the setup makes the first owner with a limit of 1, and then no seat is free', async () => {
+// The setup is open while there is no superuser, so other users can have each seat already
+test('the setup makes the first owner while a member has the only seat', async () => {
     // Not `startCoreServer`: only the stderr of the server has the setup token
     const binary = coreBinary()
     const prebuilt = await serverBuild(inject('serverBuildDir'), binary)
@@ -209,6 +210,13 @@ test('the setup makes the first owner with a limit of 1, and then no seat is fre
             firstMatch(child.stdout, /"url":"([^"]+)"/),
             firstMatch(child.stderr, /\/api\/auth\/open\/setup#token=(\S+)/),
         ])
+        // As `signIn` of `startServer`
+        const made = await fetch(new URL('/_test/user', url), {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ role: 'member' }),
+        })
+        expect(made.ok, await made.text()).toBe(true)
         const auth = authOf({ url })
         await auth.setup({
             token,
@@ -219,7 +227,7 @@ test('the setup makes the first owner with a limit of 1, and then no seat is fre
         })
         expect(auth.user).toMatchObject({ role: 'owner' })
         const second = { id: newId(), email: 'second@example.com', role: 'member' }
-        await expect(auth.admin.invite(second)).rejects.toMatchObject(noSeat(1, 1))
+        await expect(auth.admin.invite(second)).rejects.toMatchObject(noSeat(2, 1))
     } finally {
         child.stdin.end()
         await ended

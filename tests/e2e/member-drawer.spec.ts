@@ -639,7 +639,14 @@ test('with no free seat, the server refuses a member role for a guest, and an en
 
     await page.keyboard.press('Escape')
     await openMember(page, disabled.email)
+    // The message of the role change can still be on the screen
+    const answer = page.waitForResponse(
+        response =>
+            response.request().method() === 'PATCH' &&
+            response.url().endsWith(`/api/auth/admin/users/${disabled.id}`)
+    )
     await page.getByTestId('member-enable').click()
+    expect((await answer).status()).toBe(402)
     await expect(toast(page).filter({ hasText: 'No seat is free' }).last()).toBeVisible()
     await expect(page.getByTestId('member-enable')).toBeVisible()
 

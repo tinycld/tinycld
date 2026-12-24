@@ -1867,6 +1867,20 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 
 - **A test that sends writes in parallel** waits for each one, also after a refusal (`Promise.allSettled`). `Promise.all` ends at the first refusal, and the other writes then land in the next test.
 
+## Seats
+
+"The seat rule" in the README of Ferrobase. Core has the one hook of the app, in `packages/core/server/internal/quota/seats.ts`. A package adds no second one. The numbers and the write are in one transaction, so two invites at the same time cannot take the last seat together.
+
+- The limit is the setting `maxUsers` of core. 0 and a negative number are "no limit". The server does not start with a value that is not a whole number.
+- `packages/core/shared/internal/lib/quota/seat.ts` says which role takes a seat, for the hook and for the client. An owner, an admin and a member take one. A guest takes none. A new role takes one until this file says that it is free.
+- The hook refuses only a write that takes one more seat. With more seats in use than the limit, a member can still become an admin.
+- A new user of a seed and the first setup need no free seat.
+- **An enable, a new role or `superuser` with no caller is not checked** (`actor.kind` is `system`): a second run of a seed sets its users back in this way. So a job or an `after` hook that enables a user can pass the limit. When your server code does this for a person, do it with the rights of the caller. A new user that server code makes is checked, and the error has the code `seat_refused`.
+- `kind` is `invite`, `create`, `setup`, `seed`, `enable`, `role` or `superuser`. `seats` is `{ live, superusers, byRole }`, without the row of this user. The context has no `db`: the hook can read only `config`, and write to `log`.
+- The accept of an invite, a new name, a disable and a delete do not call it.
+- The client gets `seat_refused` (402) with the message of the hook, which the invite form and the drawer of a member show. Below `useAccountStep`, the error is a `SignInError` with the same `code`, so `isSeatRefused` of Ferrobase does not know it: compare `code`. Each other `throw` gives `seat_check_failed` (503).
+- Raw SQL, a migration and a command on a server that is off are not checked.
+
 ## Search
 
 | Old | New |
@@ -2804,19 +2818,6 @@ The pin `6fcd7676` has these, and no code of core uses them yet. The lane that n
 2. Run `../ferrobase/ferrobase types --app .`. Without it, the build stops, because the generated types are older than the schema.
 3. Build new native debug binaries with `node scripts/native-debug.mjs`: the pin and the patch of Reanimated (G96) changed the fingerprint of both platforms. The debug fingerprints are now `4768871a3dd1abaf30d6` (iOS) and `197e67fb4a73ba25ab7e` (Android).
 4. For the migration 0010 there is no other step: a migration is not in the fingerprint, and the next start of a test server makes a new seed snapshot.
-
-### Seats
-
-"The seat rule" in the README. Core has the one hook of the app, in `packages/core/server/internal/quota/seats.ts`. A package adds no second one. The numbers and the write are in one transaction, so two invites at the same time cannot take the last seat together.
-
-- The limit is the setting `maxUsers` of core. 0 and a negative number are "no limit". The server does not start with a value that is not a whole number.
-- `packages/core/shared/internal/lib/quota/seat.ts` says which role takes a seat, for the hook and for the client. An owner, an admin and a member take one. A guest takes none. A new role takes one until this file says that it is free.
-- The hook refuses only a write that takes one more seat. With more seats in use than the limit, a member can still become an admin. A seed and the first setup need no free seat.
-- `kind` is `invite`, `create`, `setup`, `seed`, `enable`, `role` or `superuser`. `seats` is `{ live, superusers, byRole }`, without the row of this user. The context has no `db`: the hook can read only `config`, and write to `log`.
-- The accept of an invite, a new name, a disable and a delete do not call it.
-- The client gets `seat_refused` (402) with the message of the hook, which the invite form and the drawer of a member show. Below `useAccountStep`, the error is a `SignInError` with the same `code`, so `isSeatRefused` of Ferrobase does not know it: compare `code`. Each other `throw` gives `seat_check_failed` (503).
-- Server code that makes or enables a user gets the same refusal, as an error with the code `seat_refused`.
-- Raw SQL, a migration and a command on a server that is off are not checked.
 
 ### The native audit of records
 
