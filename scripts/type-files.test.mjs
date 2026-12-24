@@ -33,7 +33,14 @@ test('a new clone of a feature gets the empty file that its project extends', t 
     mkdirSync(join(app, 'fixtures/linked'), { recursive: true })
     writeFileSync(join(app, 'fixtures/linked/tsconfig.json'), project)
     symlinkSync(join(app, 'fixtures/linked'), join(app, 'packages/linked'))
+    // A unit test imports the schema of a fixture from its own place, also in a clone with no e2e run before
+    mkdirSync(join(app, 'tests/fixtures/packages/unlinked'), { recursive: true })
+    writeFileSync(join(app, 'tests/fixtures/packages/unlinked/tsconfig.json'), project)
     startProjects(app)
+    assert.equal(
+        readFileSync(join(app, 'tests/fixtures/packages/unlinked/tsconfig.ferrobase.json'), 'utf8'),
+        '{}\n'
+    )
     assert.equal(readFileSync(join(app, 'fixtures/linked/tsconfig.ferrobase.json'), 'utf8'), '{}\n')
     const made = globSync('packages/*/tsconfig.ferrobase.json', { cwd: app }).sort()
     assert.deepEqual(

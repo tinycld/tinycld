@@ -9,7 +9,7 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '../../../..')
 const binary = process.env.FERROBASE_BIN ?? resolve(root, '../ferrobase/ferrobase')
@@ -54,7 +54,11 @@ export function makeScratchApp(files: Record<string, string>): ScratchApp {
 export function makeFixtureApp(name: string): ScratchApp {
     const app = copyApp()
     const copy = join(app.dir, 'packages', name)
-    cpSync(join(root, 'tests/fixtures/packages', name), copy, { recursive: true })
+    const fixture = join(root, 'tests/fixtures/packages', name)
+    // The generated files of an e2e run stay there. Without them, the copy is the same as in a new clone
+    const ignored = readFileSync(join(fixture, '.gitignore'), 'utf8').split('\n')
+    const isKept = (path: string) => path === fixture || !ignored.includes(relative(fixture, path))
+    cpSync(fixture, copy, { recursive: true, filter: isKept })
     // Its `tsconfig.json` extends this generated file (`startProjects` of `scripts/type-files.mjs`)
     writeFileSync(join(copy, 'tsconfig.ferrobase.json'), '{}')
     return app

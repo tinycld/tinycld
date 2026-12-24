@@ -3,18 +3,42 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readlinkSync, symlinkSync, unlinkSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
+import { refuseOtherE2eRun } from './e2e-lock.mjs'
 
-const FIXTURES = 'tests/fixtures/packages'
+export const FIXTURES = 'tests/fixtures/packages'
+
+function linksIn(appDir) {
+    const packages = join(appDir, 'packages')
+    return readdirSync(packages)
+        .map(name => join(packages, name))
+        .filter(path => {
+            if (!lstatSync(path).isSymbolicLink()) return false
+            const target = resolve(packages, readlinkSync(path))
+            return target.startsWith(join(appDir, FIXTURES) + sep)
+        })
+}
 
 /** Removes each link that goes to a fixture package, also one that a stopped run left. A clone or another link stays. */
 export function unlinkFixtures(appDir) {
-    const packages = join(appDir, 'packages')
-    for (const name of readdirSync(packages)) {
-        const path = join(packages, name)
-        if (!lstatSync(path).isSymbolicLink()) continue
-        const target = resolve(packages, readlinkSync(path))
-        if (target.startsWith(join(appDir, FIXTURES) + sep)) unlinkSync(path)
+    for (const path of linksIn(appDir)) unlinkSync(path)
+}
+
+/**
+ * Before a build: removes the links that a killed e2e run left, because git does not show them and the build would take
+ * the packages. Throws while an e2e run or a dev server uses them. It gives true when it removed one: the type files then
+ * name a package that is gone.
+ */
+export function clearFixtures(appDir) {
+    refuseOtherE2eRun(appDir)
+    if (linksIn(appDir).length === 0) return false
+    const dev = devServerOf(appDir)
+    if (dev !== undefined) {
+        throw new Error(
+            `packages/ has packages of the tests, which a stopped e2e run left, and the process ${dev} is \`ferrobase dev\` on this app. Stop it, then start this command again.`
+        )
     }
+    unlinkFixtures(appDir)
+    return true
 }
 
 /** Links the fixture packages, and gives their names. */

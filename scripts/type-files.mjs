@@ -11,7 +11,8 @@ const GENERATED_PROJECT = 'tsconfig.ferrobase.json'
  */
 export function startProjects(appDir) {
     // Not `packages/*/tsconfig.json`: `globSync` does not go through a link, and a fixture package is one
-    const configs = globSync('packages/*', { cwd: appDir })
+    // A unit test imports the schema of a fixture package from its own place, so each one needs the file there too.
+    const configs = globSync(['packages/*', 'tests/fixtures/packages/*'], { cwd: appDir })
         .map(dir => join(dir, 'tsconfig.json'))
         .filter(config => existsSync(join(appDir, config)))
     for (const config of configs) {

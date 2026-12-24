@@ -144,7 +144,7 @@ The types and their comments are in
 | Part | Use |
 |---|---|
 | `server` | Your own `db`, `hooks` and `rpc`. Core reads and writes your collections only through them |
-| `schema` | The fields of each collection that the definitions name, and of the target of each relation. Mark a field with a read rule with `hasReadRule`: without the mark, a person sees it for a deleted record. So write a test that compares it with `schema.ts`, as `package-entry.test.ts` does |
+| `schema` | The fields of each collection that the definitions name, and of the target of each relation. Mark a field with a read rule with `hasReadRule`: without the mark, a person can see a value of a deleted record, or a value from before that this person could never read. So write a test that compares it with `schema.ts`, as `package-entry.test.ts` does |
 | `triggers.<id>.owners` | The users to whom an event belongs. Without it, the field `ownerField`, else `user`, `owner` or `author` |
 | `triggers.<id>.accepts` | False when a record is not this event, such as a draft of a mail |
 | `actions.<id>.run` | The code of a native action |
@@ -166,6 +166,12 @@ the load of the server code, so you see it at the first start.
 - A personal rule sees only the fields that its owner may read. This is true for
   the conditions, the placeholders, the history, a webhook and the test of the
   conditions.
+- **The values are those of the event, and the right to read is of the time when
+  the rule starts.** So a personal rule sees a field with a read rule only while
+  its value is still the value of the event. When a person changed the field again
+  before the rule started, the field counts as not there: the value from before
+  can be one that the owner could never read. A field with no read rule has
+  its value of the event for each person who can read the record now.
 - An action writes with the rules of the owner. Put each check in the `create`,
   `update` and `delete` rules of the collection. In `run`, use `db` and `write` of
   the context, not `db` of `ferrobase:server`: that one has full authority.
@@ -353,7 +359,8 @@ yet. Each one gets the check when G10 closes.
 **`core:notify`** (`title`, `body`, `url`) sends one notification of the type
 `automation` to the owner of the rule, and to no other person.
 
-- The placeholders give only the values that the owner could read at the event.
+- The placeholders give the values of the event, and only of the fields that the
+  owner may see: see "Whose access a rule has".
   A rule of the organization sees each field that the trigger declares. The
   step sends nothing when the owner is disabled now, or may not use such a rule
   any more.

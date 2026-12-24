@@ -14,6 +14,8 @@ import { type Client, insert, rows, testClients } from '@tinycld/core/server/int
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 
+const packages = vi.hoisted((): { name: string }[] => [])
+
 // No feature package is in this app yet, so the list of the installed ones is made up. The rows and their rules are real;
 // `org-pkgaccess.test.ts` shows what each level refuses.
 vi.mock('ferrobase:packages', () => {
@@ -25,7 +27,8 @@ vi.mock('ferrobase:packages', () => {
         settings: [],
         help: [],
     })
-    return { packages: [entry('core', null), entry('widgets', 'Widgets'), entry('cogs', null)] }
+    packages.push(entry('core', null), entry('widgets', 'Widgets'), entry('cogs', null))
+    return { packages }
 })
 
 let server: TestServer
@@ -71,6 +74,18 @@ it('lists each installed package but core, by its label, with the level of the r
             { name: 'cogs', label: 'cogs', choice: 'default', defaultLevel: 'full' },
             { name: 'widgets', label: 'Widgets', choice: 'default', defaultLevel: 'full' },
         ])
+    })
+})
+
+// The drawer then says "No apps are installed.". An e2e run always has a fixture package, so no spec can show it
+it('lists nothing when only core is installed', async () => {
+    const features = packages.splice(1)
+    onTestFinished(() => void packages.push(...features))
+    const { id } = await server.signIn({ role: 'member' })
+    const { until } = renderAccess({ id, role: 'member' })
+    await until(({ isReady, packages }) => {
+        expect(isReady).toBe(true)
+        expect(packages).toEqual([])
     })
 })
 

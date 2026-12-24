@@ -6,8 +6,15 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
 import { buildApp } from './build-warnings.mjs'
+import { takeE2eLock } from './e2e-lock.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
-import { devServerOf, linkFixtures, needsFixtures, unlinkFixtures } from './link-fixtures.mjs'
+import {
+    clearFixtures,
+    devServerOf,
+    linkFixtures,
+    needsFixtures,
+    unlinkFixtures,
+} from './link-fixtures.mjs'
 import { startProjects } from './type-files.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -29,7 +36,8 @@ const playwrightArgs = args.filter(arg => arg !== '--' && arg !== SKIP_BUILD)
 // keeps this process alive until the step ends, which the same Ctrl-C stops, so that the links go away.
 let playwright
 let isStopped = false
-for (const signal of ['SIGINT', 'SIGTERM']) {
+// SIGHUP: the terminal closed
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => {
         isStopped = true
         playwright?.kill(signal)
@@ -45,6 +53,25 @@ function writeTypes() {
     if (status !== 0) throw new Error(error?.message ?? stderr)
 }
 
+let isLinked = false
+try {
+    const releaseLock = takeE2eLock(APP_DIR)
+    // On each way out, also after an error. The lock goes last: until then, another run must not start
+    process.on('exit', () => {
+        if (isLinked) {
+            unlinkFixtures(APP_DIR)
+            // The type files name the packages that are there
+            writeTypes()
+        }
+        releaseLock()
+    })
+    // Also for a run with only specs of a feature, which makes no link
+    if (clearFixtures(APP_DIR)) writeTypes()
+} catch (error) {
+    console.error(error.message)
+    process.exit(1)
+}
+
 if (needsFixtures(playwrightArgs)) {
     const dev = devServerOf(APP_DIR)
     if (dev !== undefined) {
@@ -53,12 +80,7 @@ if (needsFixtures(playwrightArgs)) {
         )
         process.exit(1)
     }
-    // On each way out, also after an error
-    process.on('exit', () => {
-        unlinkFixtures(APP_DIR)
-        // The type files name the packages that are there
-        writeTypes()
-    })
+    isLinked = true
     linkFixtures(APP_DIR)
     writeTypes()
 }

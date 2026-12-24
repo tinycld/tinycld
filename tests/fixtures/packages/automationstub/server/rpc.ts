@@ -18,6 +18,22 @@ export const addGizmo = rpc.define(
     }
 )
 
+const giftArgs = z.object({ gizmo: z.string(), user: z.string(), title: z.string().min(1) })
+
+/** Gives a gizmo of the caller to another user, with a new title. No client may write the owner of a gizmo. */
+export const giveGizmo = rpc.define(
+    'automationstub.giveGizmo',
+    async (args: { gizmo: string; user: string; title: string }, ctx) => {
+        const { success, data } = giftArgs.safeParse(args)
+        const gizmo = success ? await ctx.db.get(GIZMOS, data.gizmo) : null
+        if (!success || gizmo?.owner !== ctx.user.id) {
+            throw reject('not_found', 'You have no such gizmo.')
+        }
+        await ctx.admin.db.update(GIZMOS, gizmo.id, { owner: data.user, title: data.title })
+        return null
+    }
+)
+
 const classifyArgs = z.object({ gizmo: z.string() })
 
 /** Starts the classification of a gizmo for the caller. */

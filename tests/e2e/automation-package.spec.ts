@@ -83,7 +83,9 @@ test.describe('the rules', () => {
         const groups = await page
             .locator('[data-testid^="trigger-group-"]:visible')
             .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')))
-        expect(groups).toEqual(['trigger-group-core', 'trigger-group-automationstub'])
+        // Another package can be there too: `rules.spec.ts` covers the order of all the groups
+        expect(groups[0]).toBe('trigger-group-core')
+        expect(groups).toContain('trigger-group-automationstub')
         await page.getByTestId('trigger-option-automationstub:gizmo-added').click()
 
         await button(page, 'add action').click()

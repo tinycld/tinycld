@@ -208,12 +208,16 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 
 **A link in `packages/` changes the base set of that directory for each command, also for `dev`.** A running `dev` finds a new link with no restart (`README.md:2169`), and its database then records the stub packages. When the links are gone, the next start on that database stops with `package_removed` (`README.md:1173`). So these rules apply. `scripts/link-fixtures.mjs` has them. The first fixture package is `automationstub`: triggers, actions, a webhook source, a classification and a settings screen. A server test uses the same package with `makeFixtureApp` of `packages/core/server/internal/scratch-app.ts`.
 
-- The e2e command makes the links at its start and removes them at its end, also after a failure or an interrupt. At its start it also removes links that a stopped run left.
+- The e2e command makes the links at its start and removes them at its end, also after a failure, an interrupt or a closed terminal. Only `kill -9` or a crash of the machine leaves them. Git does not show such a link.
+- Each e2e run, also one with only specs of a feature, and `pnpm run check` remove the links that a killed run left, before their build. A `ferrobase build` or `ferrobase dev` that you start yourself does not: after a killed run, look in `packages/` first.
+- The two commands stop with a text when a `dev` server uses such a link, or when another e2e run is active on the app. An active run has a file `tmp/e2e-<process id>.lock`. The file of a process that is gone does not block.
+- One e2e run at a time in an app directory: two runs share the links, `../build` and `test-results/`.
 - The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone.
 - The command refuses to start while a `dev` server runs on the same app directory. To do both at one time, use a second lane directory for the e2e run.
 - Only the specs of core need the fixtures. The e2e run of a feature makes no link.
 - `scripts/e2e.mjs` makes the links before the one build. There is no second build.
-- `pnpm run check` makes no link, so it also proves that core works alone. The tests that need a fixture copy it to a scratch app.
+- `--skip-build` needs a build of the same kind of run. After a run with a spec of core, `../build` has the fixture packages, and a run with only specs of a feature cannot use it, or the other way round. The server then stops with "the build in ../build cannot be served". Start the command again without `--skip-build`.
+- `pnpm run check` makes no link, so it also proves that core works alone. The tests that need a fixture copy it to a scratch app. The step "tsc of the features" checks the types of each fixture package in such a copy (`scripts/fixture-types.mjs`).
 
 A real settings screen of a package in `PackageSettingsScreen` is in `tests/e2e/automation-package.spec.ts`, which also opens it with `openSettingsItem`. These cases wait for a fixture package with a page (G33), because `automationstub` has none:
 

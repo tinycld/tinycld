@@ -20,7 +20,9 @@ import { parseArgs } from 'node:util'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
 import { buildApp, MAPS_DIR } from './build-warnings.mjs'
 import { featureNames } from './core-isolation.mjs'
+import { fixtureTypeErrors } from './fixture-types.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
+import { clearFixtures } from './link-fixtures.mjs'
 import { checkLockfile } from './lockfile.mjs'
 import { coreOutcome, sourcesOf } from './one-core.mjs'
 import { strayTests } from './stray-tests.mjs'
@@ -83,11 +85,18 @@ function types() {
     return { status: 'failed', output: [rule, ...files].join('\n') }
 }
 
-// Each feature has its own TypeScript project: `ferrobase types` writes there which files its peers export
+function fixtureTypes() {
+    const errors = fixtureTypeErrors(APP_DIR)
+    return { status: errors.length === 0 ? 'ok' : 'failed', output: errors.join('\n') }
+}
+
+// Each feature has its own TypeScript project: `ferrobase types` writes there which files its peers export. The fixture
+// packages of core are features too, so with no clone in packages/ the step still has work.
 function featureTypes() {
     const features = featureNames().filter(name => only === undefined || name === only)
-    if (features.length === 0) return skipped('no feature package to check')
-    const outcomes = features.flatMap(name => {
+    const isWithFixtures = only === undefined || only === 'core'
+    if (features.length === 0 && !isWithFixtures) return skipped('no feature package to check')
+    const ofFeatures = features.flatMap(name => {
         const config = `packages/${name}/tsconfig.json`
         if (!existsSync(join(APP_DIR, config))) {
             const output = `${config} is not there. See "Types of a feature" in CONVERSION.md.`
@@ -97,6 +106,7 @@ function featureTypes() {
             .filter(project => existsSync(join(APP_DIR, project)))
             .map(project => bin('tsc', ['--noEmit', '-p', project]))
     })
+    const outcomes = isWithFixtures ? [...ofFeatures, fixtureTypes()] : ofFeatures
     const output = outcomes.flatMap(outcome => outcome.output ?? []).join('\n')
     const isFailed = outcomes.some(({ status }) => status === 'failed')
     return { status: isFailed ? 'failed' : 'ok', output }
@@ -204,6 +214,14 @@ async function strays() {
 const problem = pinProblem(APP_DIR)
 if (problem) {
     console.error(problem)
+    process.exit(1)
+}
+
+// Before the types, which name the packages that are there
+try {
+    clearFixtures(APP_DIR)
+} catch (error) {
+    console.error(error.message)
     process.exit(1)
 }
 

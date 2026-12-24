@@ -1,7 +1,6 @@
-import { spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { once } from 'node:events'
-import { appendFileSync, cpSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
@@ -9,6 +8,7 @@ import { newId, type Row } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
 import {
+    denied,
     insert,
     remove,
     rows,
@@ -32,9 +32,12 @@ const FIXTURE = join(root, 'tests/fixtures/packages/automationstub')
 const GIZMOS = 'automationstub/gizmos'
 const PROBE_SECRET = 'the secret of the webhook source'
 
-// The rows of the classifier that no client of this test may write or read
+// The rows of the classifier that no client of this test may write or read, and an event whose job comes late
 const CORE_PROBE = `
-import { rpc } from 'ferrobase:server'
+import { jobs, rpc } from 'ferrobase:server'
+rpc.define('core.probeLateEvent', ({ triggerRef, change }) =>
+    jobs.enqueue('automation-dispatch', { triggerRef, changes: JSON.stringify([change]), depth: 0, sourceRule: null })
+)
 rpc.define('core.probeLabel', async ({ name, position }, { admin: { db } }) => {
     const { id: label } = await db.create('core/labels', { name, color: 'red', scope: 'shared' })
     await db.create('core/classifier_labels', { app: 'automationstub', name, label, assign_when: name, position })
@@ -142,23 +145,6 @@ const dryRun = (client: SignedInClient, trigger = 'gizmo-added', values: Row = {
         scope: 'personal',
         ...values,
     }) as Promise<DryRunResponse>
-
-test.each([
-    { project: 'packages/automationstub', file: 'schema.ts' },
-    { project: 'packages/automationstub/server', file: 'automation.ts' },
-])('$project has correct types with only the public modules of core', ({ project, file }) => {
-    for (const types of globSync('*.d.ts', { cwd: root })) {
-        cpSync(join(root, types), join(app.dir, types))
-    }
-    app.run(['types'])
-    const tsc = join(root, 'node_modules/.bin/tsc')
-    const args = ['--noEmit', '--listFiles', '-p', project]
-    const { stdout } = spawnSync(tsc, args, { cwd: app.dir, encoding: 'utf8' })
-    const lines = stdout.split('\n').filter(line => line !== '')
-    // `tsc` looked at the file, and each line is the path of a file and not an error
-    expect(lines.filter(line => line.endsWith(`/${project}/${file}`))).toHaveLength(1)
-    expect(lines.filter(line => !line.startsWith('/'))).toEqual([])
-})
 
 test('the shape of the fields agrees with the schema', () => {
     const { fields } = stubSchema.compiled.collections.gizmos ?? {}
@@ -387,6 +373,106 @@ describe('a rule sees what its owner sees', () => {
         expect(full?.trigger_summary).toEqual(fields)
         expect(await titles(other)).toContain(`a gizmo: ${SECRET}.`)
         expect(textsAt(post.own.path).map(text => JSON.parse(text).record)).toContainEqual(fields)
+    })
+
+    // The gizmo was of `other`, with the note SECRET. Before the job of the event, `other` changed the note, and the
+    // member got the gizmo. The member may read the note now, and could never read SECRET.
+    test('a private value from before the owner could read it stays hidden', async () => {
+        const copy = { title: '{{title}}: {{private_note}}.', owner: member.id }
+        const add = { ...action('automationstub:add-gizmo', copy), uid: 'b' }
+        const actions = [post.foreign.action, add]
+        const { id } = await addGizmo(member, { title: 'given', private_note: 'cleared' })
+        // The real event of the gizmo is before the rules
+        await settleJobs(server)
+        const guessing = await makeRule(member, 'gizmo-added', noteContains('private'))
+        const rule = await makeRule(member, 'gizmo-added', { actions })
+        const lateEvent = (private_note: string) =>
+            call(member, 'core.probeLateEvent', {
+                triggerRef: 'automationstub:gizmo-added',
+                change: {
+                    id,
+                    collection: GIZMOS,
+                    operation: 'create',
+                    snapshot: { title: 'given', private_note, owner: other.id, watcher: member.id },
+                    changed: [],
+                },
+            })
+        const ofGizmo = async (ruleId: string) =>
+            (await runsOf(member, ruleId)).filter(run => run.record_id === id)
+        const titles = async () => (await gizmosOf(member)).map(({ title }) => title)
+        const sent = () => textsAt(post.foreign.path).map(text => JSON.parse(text).record)
+
+        await lateEvent(SECRET)
+        expect(await ofGizmo(rule)).toMatchObject([{ matched: true }])
+        expect.soft((await ofGizmo(rule))[0]?.trigger_summary).toEqual({ title: 'given' })
+        expect.soft((await ofGizmo(guessing)).map(({ matched }) => matched)).not.toContain(true)
+        expect.soft(await titles()).toContain('given: .')
+        expect.soft(sent()).toContainEqual({ title: 'given' })
+        expect.soft(textsAt(post.foreign.path).join()).not.toContain(SECRET)
+
+        // The same value as now is no secret
+        await lateEvent('cleared')
+        const summaries = (await ofGizmo(rule)).map(run => run.trigger_summary)
+        const full = { title: 'given', private_note: 'cleared' }
+        expect(summaries).toContainEqual(full)
+        expect(await titles()).toContain('given: cleared.')
+        expect(sent()).toContainEqual(full)
+    })
+
+    test('an update that moves a gizmo is an event of the new owner only', async () => {
+        const before = await makeRule(other, 'gizmo-renamed', { actions: [post.foreign.action] })
+        const after = await makeRule(member, 'gizmo-renamed', { actions: [post.own.action] })
+        const gone = await makeRule(other, 'gizmo-deleted')
+        // The old owner can still read it, and it is not an event of the old owner
+        const { id } = await addSecret({ shared: true })
+        const gift= { gizmo: id, user: member.id, title: 'a gift' }
+        await call(other, 'automationstub.giveGizmo', gift)
+        const [run, ...more] = await runsOf(member, after)
+        expect(run?.trigger_summary).toEqual({ title: 'a gift' })
+        expect(more).toEqual([])
+        expect(textsAt(post.own.path)).toHaveLength(1)
+        expect(await runsOf(other, before)).toEqual([])
+        expect(textsAt(post.foreign.path)).toEqual([])
+        await remove(member, GIZMOS, id)
+        expect(await runsOf(other, gone)).toEqual([])
+    })
+
+    test('a guest has no rule and no dry run', async () => {
+        const guest = await clients.signIn('guest')
+        await expect(makeRule(guest, 'gizmo-added')).rejects.toMatchObject(denied)
+        await expect(dryRun(guest)).rejects.toThrow('A guest cannot use automation.')
+        const { id } = await addSecret({ watcher: guest.id, shared: true })
+        await settleJobs(server)
+        expect((await gizmosOf(guest)).filter(row => row.id === id)).toEqual([])
+        expect(await rows(guest, 'core/rule_runs')).toEqual([])
+    })
+
+    test('a person who becomes a guest gets no value and no action', async () => {
+        const person = await clients.signIn('member')
+        const { fetch } = await server.signInAs('admin@tinycld.org')
+        const setRole = async (role: string) => {
+            const answer = await fetch(`/api/auth/admin/users/${person.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ role }),
+            })
+            expect(answer.status).toBe(200)
+        }
+        const rule = await makeRule(person, 'gizmo-added', { actions: [post.foreign.action] })
+        await setRole('guest')
+        await addSecret({ watcher: person.id })
+        expect(await runsOf(person, rule)).toEqual([])
+        // Only a member reads the history, so the person must be one again to see what the rule did
+        await setRole('member')
+        expect(await runsOf(person, rule)).toMatchObject([
+            {
+                matched: false,
+                trigger_summary: {},
+                error: 'The author of this rule cannot use rules any more.',
+            },
+        ])
+        expect(textsAt(post.foreign.path)).toEqual([])
+        await remove(person, 'core/rules', rule)
     })
 
     test('a native action cannot change a gizmo of another member', async () => {
