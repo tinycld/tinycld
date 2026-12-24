@@ -1006,9 +1006,34 @@ TalkBack did not start in time in this turn, so it has no result.
 | JS is busy, a press on the text, and then a press on the field above | **bad, 2 of 2: the text took the focus, and the letters for the field went into the text** |
 | ArrowRight and ArrowDown at the end of the text | no result: the caret was not at the end |
 
-The cause of the bad case: JS hears of a focus only by an event (`_onFocus`, `TextInput.js:427`), in the order of what the user did. So at the press it did not know of the field, and some frames later, when the hidden input was enabled, it did. The app then took each input for one of before the press. Now the app compares it with the input at the press, and a new one ends the press. A request that waits for the place of the page does the same. Not run on a device yet.
+The cause of the bad case: JS hears of a focus only by an event (`_onFocus`, `TextInput.js:427`), in the order of what the user did. So at the press it did not know of the field, and some frames later, when the hidden input was enabled, it did. The app then took each input for one of before the press. Now the app compares it with the input at the press, and a new one ends the press. A request that waits for the place of the page does the same. The sixth turn ran it.
 
-**The correction.** The form with `FocusPark` did not run on a device.
+**The sixth turn, the same day, 16:41 to 17:01.** The code was `566342fe4`, with `FocusPark` of the kit and without the guard, at a load of 30 to 195:
+
+| Case | Result |
+|---|---|
+| a press on the field above while the text opens, with JS busy, and then a press in the open text | good, 3 of 3: the letters stay in the field, and the page takes no focus. The later press opens the keyboard, and its letter goes into the text |
+| a field above the text | good, 5 of 5: no letter in the field. The first letters are lost |
+| the same, and JS is busy for 3 s | no letter in the field, 1 of 1. All 20 letters are lost |
+| a touch on an empty place, and Tab for two rounds, with no edit and with an open one | good, 1 of 1 each: `FocusPark` has the focus one time in each round |
+| Tab and Shift+Tab over the whole page | good, two rounds each |
+| "Start edit" in a menu | the keyboard opens and the next letter goes into the text, 1 of 1. The menu was a sheet at this width, and the window of the app kept the focus. So this does not test the second focus after a menu |
+| an open edit with the keyboard closed by the user, and the notification shade down and up | good, 1 of 1: the keyboard stays closed |
+| TalkBack | each of 9 frames was on a view of the screen, but on the settings: the page with the text did not open. No result for that page |
+| **Seen and not expected** | the soft keyboard is closed after the case with JS busy (below). With an open edit and after the touch, the first Tab gives no view the focus |
+| Not run | a field with the focus before the press, a hardware key before the press, a menu over an open edit, the arrows, and the steps 21a, 23 and 25 of the kit over a page with an editor |
+
+**The closed keyboard after a busy time.** The pictures, about 3 s after the last letter:
+
+| Code | JS busy, the letters come in that time | JS not busy, letters also after the focus of the page |
+|---|---|---|
+| `59e3f23f4`, turn 4. Its editor host is the one of `v1` at `0cf18f2e0`, except for one test | closed 1 of 3 | open 7 of 7 |
+| `5a03ccb4c`, turn 5 | closed 3 of 3 | open 5 of 5 |
+| `566342fe4`, turn 6 | closed 1 of 1 | open 5 of 5 |
+
+The cause, from the source: a letter of a hardware keyboard ends the touch mode of Android (`ViewRootImpl.java:9207`), and React Native opens the keyboard for `focus()` only in touch mode (`ReactEditText.kt:427`). So the hidden input takes the focus and asks for no keyboard. This is a rule of React Native, and `page-view.ts`, which asks, is the same file in `v1`. With letters after the focus, the keyboard app opens itself, as in the faults of the kit with a key. In turn 4 the letters of the busy time went into the field above, and that can have opened it in two of the three runs. This is not proved. A user who presses and only waits stays in touch mode, so the keyboard must open. That is from the source, and the next turn runs it first, with and without letters.
+
+**The correction.** The sixth turn ran the form with `FocusPark`. The second focus after a menu has only unit tests.
 
 - The hidden input is the first input in the tree. It is wanted from the press itself and until the page has the focus or the edit ends.
 - A hardware key can come before JS knows of the press. Then `FocusPark` of the kit (`ui/overlay/focus-holder.tsx`) takes the focus, and the key is lost. It is the first view in the tree that can take the focus after a key (`ViewRootImpl.java:7311`, `View.java:15338`).
