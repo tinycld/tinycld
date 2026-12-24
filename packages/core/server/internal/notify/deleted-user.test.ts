@@ -58,7 +58,8 @@ let manager: SignedIn
 let directory: string
 
 function withDatabase<Result>(run: (database: DatabaseSync) => Result): Result {
-    const [path = ''] = globSync(join(directory, '*/*/db/data.sqlite'))
+    const [path] = globSync(join(directory, '*/*/db/data.sqlite'))
+    if (path === undefined) throw new Error(`the server has no database below ${directory}`)
     const database = new DatabaseSync(path)
     try {
         database.exec('PRAGMA busy_timeout = 5000')

@@ -2951,7 +2951,14 @@ hooks.offboard(async ({ user }) => {
 })
 ```
 
-In the same PR, remove the `after` hook on `users` at the end of `deleted-user.ts`, and `removeAfterHook` of `deleted-user.test.ts`. With both hooks nothing breaks: the job has one key for each user, and a second run finds nothing. A feature package has nothing to do here.
+Put the hook in `packages/core/server/internal/<area>/`, and import that area in `packages/core/server/index.ts`: a hook that this file does not reach never runs.
+
+In the same PR:
+
+- In `deleted-user.ts`, remove the `after` hook on `users` at the end, with its comment and the import of `hooks`.
+- In `deleted-user.test.ts`, remove `removeAfterHook`, the probe, and the call of `offboardNotifications` in `widgets`. If the call stays, the test is green when the hook of core forgets it. Keep the `hooks.offboard` of `widgets` with only its `reject`: core runs before `widgets`, by name, so the refusal still comes after the call.
+
+With both hooks nothing breaks: the job has one key for each user, and a second run finds nothing. A feature package has nothing to do here.
 
 **The calls**
 

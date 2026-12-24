@@ -23,9 +23,9 @@ export async function offboardNotifications({
     await jobs.enqueue(JOB, { user: user.id }, { key: user.id })
 }
 
-// Core has no `hooks.offboard` yet, so this hook makes the job. It goes when that hook calls `offboardNotifications`: a stop
-// of the server after the commit loses an `after` hook. With both, the key gives one job, or a second one that finds nothing.
-// A delete of a user is an update here.
+// Core has no `hooks.offboard` yet, so this `after` hook makes the job. Remove it when `hooks.offboard` of core calls
+// `offboardNotifications`: a stop of the server after the commit loses an `after` hook. With both, the key gives one job, or
+// a second one that finds nothing. A delete of a user is an update here.
 hooks.after('users', 'update', async ({ record }) => {
     if (record.deleted) await jobs.enqueue(JOB, { user: record.id }, { key: record.id })
 })
