@@ -1,7 +1,7 @@
 /** The `marked` of one editor, with corrections. The copy of `@tiptap/markdown` itself does not change. */
 import { MarkdownManager } from '@tiptap/markdown'
 
-const { instance: library } = new MarkdownManager()
+export const { instance: library } = new MarkdownManager()
 const { prototype } = library.Tokenizer
 
 type Marked = typeof library

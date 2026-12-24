@@ -1,15 +1,31 @@
-/** What the editor shows for a Markdown that it cannot read: the plain text, so that the next save does not lose it. */
-import { costsTooMuch } from '@tinycld/core/client/internal/lib/markdown/parse-cost'
+/** What the editor shows for a Markdown that it cannot read. No text goes away. */
+import { createMeter, isStopped } from '@tinycld/core/client/internal/lib/markdown/parse-meter'
 import type { JSONContent } from '@tiptap/core'
 import type { Node, Schema } from '@tiptap/pm/model'
+import { library } from './markdown-parser'
+import { UNREADABLE } from './unreadable-json'
 
-/** The page and the writer call themselves for each level, and HTML can have many. */
+/**
+ * About 3 s on a fast computer, measured in Chromium. The read view has smaller limits, but here a text that is refused
+ * cannot be edited, so a long normal text must never come to them.
+ */
+const MAX_WORK = 3_000_000_000
+const CELL = 100
+/** The library makes a new schema for each tag. */
+const TAG = 300_000
+/** The parser, the page and the writer call themselves for each level. */
 const MAX_DEPTH = 100
 
 /** The error and the values have no text of the user. */
-export type ReportMarkdown = (error: Error, extra: Record<string, unknown>) => void
+export type ReportMarkdown = (error: Error, extra: MarkdownProblem) => void
 
-/** For an editor with no log. The page of the native editor sends each error that nobody takes to the app. */
+export type MarkdownProblem = {
+    /** `cost`, `depth` and `parser`: nobody can edit the text. `content`: a block shows as plain text. */
+    problem: 'cost' | 'depth' | 'parser' | 'content'
+    length: number
+}
+
+/** For an editor with no log. The window gets the error. */
 export const throwLater: ReportMarkdown = ({ message }, extra) =>
     queueMicrotask(() => {
         throw new Error(message, { cause: extra })
@@ -23,10 +39,23 @@ export interface MarkdownReader {
     onError: ReportMarkdown
 }
 
-const isValid = (node: Node, depth = 0): boolean =>
-    depth <= MAX_DEPTH &&
-    node.type.validContent(node.content) &&
-    node.children.every(child => isValid(child, depth + 1))
+/** The library has a version of `marked` of its own. Its types are other ones, but what the meter uses is the same. */
+const { Lexer, Tokenizer } = library as unknown as Pick<
+    typeof import('marked'),
+    'Lexer' | 'Tokenizer'
+>
+
+function costsTooMuch(markdown: string): boolean {
+    const limits = { maxWork: MAX_WORK, maxDepth: MAX_DEPTH, cell: CELL, tag: TAG }
+    const tokenizer = createMeter(Tokenizer, limits)
+    return isStopped(() => new Lexer({ gfm: true, tokenizer }).lex(markdown))
+}
+
+const isTooDeep = (node: Node, depth = 0): boolean =>
+    depth > MAX_DEPTH || node.children.some(child => isTooDeep(child, depth + 1))
+
+const isValid = (node: Node): boolean =>
+    node.type.validContent(node.content) && node.children.every(isValid)
 
 const asPlainText = (markdown: string): JSONContent[] =>
     markdown
@@ -35,47 +64,47 @@ const asPlainText = (markdown: string): JSONContent[] =>
         .map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] }))
 
 /**
- * When the text as a whole cannot be read, each block is read alone, and only a bad one becomes plain text. A text that
- * would stop the page is plain text as a whole, as in the read view: 50 KB of `<em>` with no end need 10 s.
+ * A text that would stop the page, or that stops the parser, shows as it is, and nobody can edit it (`UnreadableText`).
+ * When only the result is wrong, each block is read alone, and only a bad one becomes plain text.
  */
 export function readMarkdown(markdown: string, reader: MarkdownReader): JSONContent {
     const { read, split, schema, onError } = reader
-    const problems = new Set<string>()
 
-    function blocksOf(part: string): JSONContent[] | null {
+    function nodeOf(content: JSONContent[]): Node | null {
         try {
-            const { content = [] } = read(part)
-            // The editor makes the empty paragraph of an empty document itself.
-            if (content.length === 0) return content
-            if (isValid(schema.nodeFromJSON({ type: 'doc', content }))) return content
-            problems.add('content')
-        } catch (error) {
-            // Its message can have a text of the user
-            problems.add(error instanceof Error ? error.name : 'unknown')
-        }
-        return null
-    }
-
-    function partsOf(): string[] {
-        try {
-            return split(markdown)
+            return schema.nodeFromJSON({ type: 'doc', content })
         } catch {
-            return [markdown]
+            return null
         }
     }
 
-    const isTooMuch = costsTooMuch(markdown)
-    const whole = isTooMuch ? null : blocksOf(markdown)
-    if (whole) return { type: 'doc', content: whole }
+    function blocksOf(part: string): JSONContent[] {
+        const { content = [] } = read(part)
+        const node = nodeOf(content)
+        return content.length === 0 || (node && isValid(node)) ? content : asPlainText(part)
+    }
 
-    if (isTooMuch) problems.add('cost')
-    // The search for the blocks costs as much as the parser
-    const content = isTooMuch
-        ? asPlainText(markdown)
-        : partsOf().flatMap(part => blocksOf(part) ?? asPlainText(part))
-    onError(new Error('the editor shows a part of a Markdown as plain text'), {
-        problems: [...problems].join(', '),
-        length: markdown.length,
-    })
-    return { type: 'doc', content }
+    function lock(problem: MarkdownProblem['problem']): JSONContent {
+        const { length } = markdown
+        onError(new Error('the editor cannot edit a Markdown'), { problem, length })
+        return { type: 'doc', content: [{ type: UNREADABLE, attrs: { markdown } }] }
+    }
+
+    try {
+        if (costsTooMuch(markdown)) return lock('cost')
+        const { content = [] } = read(markdown)
+        // The editor makes the empty paragraph of an empty document itself.
+        if (content.length === 0) return { type: 'doc', content }
+        const node = nodeOf(content)
+        if (node && isTooDeep(node)) return lock('depth')
+        if (node && isValid(node)) return { type: 'doc', content }
+        const blocks = split(markdown).flatMap(blocksOf)
+        const { length } = markdown
+        const error = new Error('the editor shows a part of a Markdown as plain text')
+        onError(error, { problem: 'content', length })
+        return { type: 'doc', content: blocks }
+    } catch {
+        // Its message can have a text of the user
+        return lock('parser')
+    }
 }

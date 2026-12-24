@@ -39,6 +39,7 @@ import { useLinkShortcutListeners } from './link-shortcut-listeners'
 import { mentionsAsText, resetMentionLabels, setMentionLabels } from './mention-node'
 import type { UseRichEditorOptions } from './options'
 import { richToolbarStateOf } from './toolbar-state'
+import { isUnreadable } from './unreadable-text'
 
 // Outside the hook, because a new value would build the editor again at each render
 const IMAGE_NODE_VIEW = ReactNodeViewRenderer(AuthedImageView)
@@ -374,6 +375,7 @@ function handleOf(tiptapEditor: Editor, isCollab: boolean): RichEditorHandle {
             const html = steps.writeOrNull('html', doc)
             return html === null ? null : { html, text: steps.writeOrNull(format, doc) }
         },
+        isUnreadable: () => !tiptapEditor.isDestroyed && isUnreadable(tiptapEditor.state.doc),
         onChange: listener => {
             tiptapEditor.on('update', listener)
             return () => {

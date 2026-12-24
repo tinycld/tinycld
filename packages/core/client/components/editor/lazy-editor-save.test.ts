@@ -13,6 +13,7 @@ import {
     surface,
     TestSurface,
     typeAtEnd,
+    UNREADABLE_MARKDOWN,
 } from '@tinycld/core/client/internal/lib/editor/editor-test-surface'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
@@ -147,6 +148,62 @@ describe('a text with no change', () => {
         await editorOf('note:a', 'x')
         await act(async () => rerender(page()))
         expect(save).not.toHaveBeenCalled()
+    })
+
+    test('is not saved, also when nobody wants to hear of it', async () => {
+        const a = newProbe()
+        const save = vi.fn()
+        render(page(surface({ surfaceId: 'note:a', probe: a, value: RAW, onCommit: save })))
+        act(() => a.handle?.edit())
+        await editorOf('note:a', 'x')
+        await act(async () => a.handle?.submit())
+        expect(save).not.toHaveBeenCalled()
+        expect(a.handle?.isEditing()).toBe(false)
+    })
+
+    test('leaves an empty box open', async () => {
+        const a = newProbe()
+        const send = vi.fn()
+        const box = { surfaceId: 'reply:a', probe: a, startOpen: true, stayOpenOnCommit: true }
+        render(page(surface({ ...box, onCommit: send })))
+        await editorOf('reply:a', '')
+        await act(async () => a.handle?.submit())
+        expect(send).not.toHaveBeenCalled()
+        typeAtEnd(await editorOf('reply:a', ''), 'hi')
+        await act(async () => a.handle?.submit())
+        expect(send.mock.calls).toEqual([['hi']])
+    })
+
+    test('that is too complex for the editor is never saved', async () => {
+        const a = newProbe()
+        const save = vi.fn()
+        const note = surface({
+            surfaceId: 'note:a',
+            probe: a,
+            value: UNREADABLE_MARKDOWN,
+            commitOnDisplace: true,
+            onCommit: save,
+        })
+        const other = surface({ surfaceId: 'note:b', probe: newProbe(), startOpen: true })
+        const { rerender } = render(page(note))
+        const edit = async () => {
+            await act(async () => a.handle?.edit())
+            return editorOf('note:a', UNREADABLE_MARKDOWN)
+        }
+        const editor = await edit()
+        expect(editor.view.dom.textContent).toContain('This text is too complex to edit here.')
+        act(() => a.slots?.commands.toggleBold())
+        await act(async () => a.handle?.submit())
+        expect(a.handle?.isEditing()).toBe(false)
+        await edit()
+        act(() => a.handle?.cancel())
+        await edit()
+        await act(async () => rerender(page(note, other)))
+        await act(async () => rerender(page(note)))
+        await edit()
+        await act(async () => rerender(page()))
+        expect(save).not.toHaveBeenCalled()
+        expect(notices).toEqual([])
     })
 
     test('of a draft is sent', async () => {

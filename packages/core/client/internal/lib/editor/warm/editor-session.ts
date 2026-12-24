@@ -249,6 +249,8 @@ export function createEditorSession(
         // Only an older text can go back to the one of before
         await Promise.all(own.waiting.map(({ isOlder, isLeft }) => isOlder && isLeft))
         if (session !== own || !editor) return
+        // Nobody can change the saved text here, so a text of before does not take its place. It stays on the device
+        if (editor.isUnreadable()) return
         const shown = await showKept(own, editor, waitingNow(own))
         // The caret is behind what the user typed in the meantime
         if (shown?.hasTyped === false && session === own) editor?.focus(own.at ?? 'end')
@@ -482,11 +484,8 @@ export function createEditorSession(
             forgetText(kept)
             return false
         }
-        // A caller with no `onCancel` hears of an unchanged text too, but it must not replace a newer record
-        const isSkipped =
-            !isDraft(of) &&
-            (of.onCancel !== undefined || of.value !== own.value) &&
-            isUnchanged(own, text, noChange)
+        // The editor can write the same text in another form, and that must not replace the record
+        const isSkipped = !isDraft(of) && isUnchanged(own, text, noChange)
         if (isSkipped) {
             own.draft?.remove()
             releaseText(kept)
@@ -510,6 +509,12 @@ export function createEditorSession(
         }
         // Another surface took the editor in the meantime, or `onCommit` closed this one
         if (!isStillHere(save) || own.owner !== ownerNow()) return
+        if (isSkipped && of.stayOpenOnCommit && !of.onCancel) {
+            // A box with no text to send stays as it is
+            own.isSettled = false
+            void resumeDraft(save)
+            return
+        }
         if (!isSkipped && of.stayOpenOnCommit) {
             // What the user typed since the read is for the next message
             const emptied = from.replaceStart('', of.contentFormat)

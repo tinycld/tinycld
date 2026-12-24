@@ -14,6 +14,7 @@ import type * as z from 'zod/mini'
 import type { RichEditorCollabOptions } from './extensions'
 import type { RichEditorHandle } from './handle'
 import type { EditorContentFormat } from './options'
+import { isUnreadableJson } from './unreadable-json'
 import {
     APP_CONFIGURE,
     APP_EDITOR_MOUNTED,
@@ -492,6 +493,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
                     if (!written || written.html === null) return null
                     return { html: written.html, text: written[format] }
                 },
+                isUnreadable: () => isUnreadableJson(lastTexts.get(generation)?.document ?? ''),
                 onChange(listener) {
                     const onText = (changed: number) => {
                         if (changed === generation) listener()

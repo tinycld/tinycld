@@ -60,6 +60,9 @@ export const UNWRITABLE = Array.from({ length: PRIVATE_USE_COUNT }, (_, i) =>
     String.fromCharCode(0xe000 + i)
 ).join('')
 
+/** A Markdown that is too complex for the editor. The spaces at its end must stay too. */
+export const UNREADABLE_MARKDOWN = `${'>'.repeat(10_000)}a  \n`
+
 /** A reply box: it keeps its text as a draft, and it never sends by itself. */
 export function ReplyBox(props: SurfaceProps) {
     const drafts = useDraftStore()

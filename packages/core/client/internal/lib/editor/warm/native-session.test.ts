@@ -7,6 +7,7 @@ import {
     page,
     ReplyBox,
     surface,
+    UNREADABLE_MARKDOWN,
 } from '@tinycld/core/client/internal/lib/editor/editor-test-surface'
 import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
@@ -129,6 +130,29 @@ async function notes() {
     expect(textNow()).toBe('one')
     return { a, b, removeFirst: () => rerender(page(second)) }
 }
+
+test('a text that is too complex for the editor is never saved, also after a stop of the page', async () => {
+    const a = newProbe()
+    const onCommit = vi.fn()
+    const note = { surfaceId: 'note:a', value: UNREADABLE_MARKDOWN, commitOnDisplace: true }
+    const { rerender } = render(page(surface({ ...note, probe: a, onCommit })))
+    await pass(100)
+    act(() => a.handle?.edit())
+    await pass(200)
+    expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+    crash()
+    await pass(300)
+    expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+    expect(liveEditor()?.isEditable).toBe(false)
+    act(() => a.handle?.submit())
+    await pass(200)
+    expect(a.handle?.isEditing()).toBe(false)
+    act(() => a.handle?.edit())
+    await pass(200)
+    rerender(page())
+    await pass(200)
+    expect(onCommit).not.toHaveBeenCalled()
+})
 
 describe('a change of the surface', () => {
     test('saves what the user typed until the last moment', async () => {

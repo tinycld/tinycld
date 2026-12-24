@@ -28,7 +28,7 @@ const readCell = <Cell extends CellToken>(cell: Cell): Cell => ({
 })
 
 const { markdownTokenizer: tableTokenizer } = Table.config
-const TABLE_START = /^[^\n]*\n[ \t|:]*-[ \t|:-]*(?:\n|$)/
+const TABLE_START = /^[^\n]*\n(?=[^\n]*\|)[ \t|:]*-[ \t|:-]*(?:\n|$)/
 
 export const MarkdownTable = Table.extend({
     markdownTokenizer: tableTokenizer && {
@@ -115,7 +115,6 @@ export const UnusedDefinition = Extension.create({
 
 /** Tags whose content the editor drops, and a comment or an instruction, which has no content. */
 const DROPPED = '(?:head|noscript|object|script|style|title)\\b'
-const DROPPED_HTML = new RegExp(`<(?:[!?]|${DROPPED})`, 'i')
 const DROPPED_TAG = new RegExp(
     [
         '^(?:<!--[\\s\\S]*?-->',
@@ -127,17 +126,37 @@ const DROPPED_TAG = new RegExp(
     'i'
 )
 
-/** Shows the HTML that the editor drops, such as `<!-- x -->`, as a text. */
+/** The same in a block, where the parser of the browser reads the whole HTML in one step. */
+const DROPPED_PARTS = new RegExp(
+    [
+        '<!--[\\s\\S]*?(?:-->|$)',
+        '<\\?[\\s\\S]*?(?:\\?>|$)',
+        '<!\\[CDATA\\[[\\s\\S]*?(?:\\]\\]>|$)',
+        '<![a-z][^>]*>?',
+        `<(${DROPPED})[\\s\\S]*?(?:<\\/\\1\\s*>|$)`,
+        `<\\/${DROPPED}[^>]*>?`,
+    ].join('|'),
+    'gi'
+)
+
+const asTextOfHtml = (text: string) =>
+    text
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replace(/\s*\n\s*/g, '<br>')
+
+/** Shows the HTML that the editor drops, such as `<!-- x -->`, as a text. The other HTML of the block stays. */
 export const LiteralHtml = Extension.create({
     name: 'markdownLiteralHtml',
     markdownTokenName: 'html',
-    parseMarkdown: ({ raw = '' }, helpers) =>
-        DROPPED_HTML.test(raw)
-            ? raw
-                  .trim()
-                  .split(/\n\s*\n/)
-                  .map(text => paragraphOf(text.replace(/\s*\n\s*/g, '\n'), helpers))
-            : [],
+    // With no result, the library reads the HTML
+    parseMarkdown: ({ raw = '', ...token }, helpers) => {
+        const html = raw.trim().replace(DROPPED_PARTS, asTextOfHtml)
+        return html === raw.trim()
+            ? []
+            : helpers.parseChildren([{ ...token, raw: html, text: html }])
+    },
     markdownTokenizer: {
         name: 'markdownLiteralHtml',
         level: 'inline',

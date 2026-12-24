@@ -32,6 +32,7 @@ import {
     spellTitle,
 } from './markdown-spelling'
 import { serializeMentionToken } from './mention-token'
+import { unreadableMarkdown } from './unreadable-text'
 
 type Mark = NonNullable<JSONContent['marks']>[number]
 
@@ -327,6 +328,8 @@ function hideNode(node: JSONContent, place: Place): JSONContent {
 export function getEditorMarkdown(editor: Editor, source = editor.getJSON()): string {
     const manager = editor.markdown
     if (!manager) throw new Error('the editor has no Markdown extension')
+    const unreadable = unreadableMarkdown(source)
+    if (unreadable !== null) return unreadable
     const placeholders = createPlaceholders(source)
     const { markers, restore } = placeholders
     const start = { isInTable: false, isInList: false, isAfterList: false }

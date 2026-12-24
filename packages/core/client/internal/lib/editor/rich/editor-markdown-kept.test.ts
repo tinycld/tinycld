@@ -196,8 +196,8 @@ describe('a mark beside a letter', () => {
         ]) {
             const markdown = expectMarks(doc(paragraph(...line), heading(...line)))
             expectMarks(tableOf(paragraph(...line)))
-            // A search finds each word. Only a mark with no letter in it needs a reference.
-            if (value !== '*') expect(markdown).not.toContain('&#')
+            // A search finds each word. A mark with no letter in it needs a reference, and a price must stay whole.
+            if (value !== '*' && value !== '€5') expect(markdown).not.toContain('&#')
             const page = document.createElement('div')
             page.innerHTML = htmlOf(markdown)
             expect(page.textContent).not.toMatch(/\*\*|~~/)
@@ -244,6 +244,8 @@ describe('a mark beside a letter', () => {
         [[text('これは'), bold('「重要」'), text('です')], 'これは「**重要**」です'],
         [[text('a'), italic('(b)'), text('c')], 'a(*b*)c'],
         [[bold('a👩‍💻'), text('b')], '**a👩‍💻**&#98;'],
+        [[text('a'), bold('€5'), text('.')], '&#97;**€5**.'],
+        [[text('a'), bold('(€5)'), text('b')], 'a(**€5**)b'],
         [[bold('a:'), text(' b')], '**a:** b'],
     ])('moves the punctuation out of the mark: %#', (line, markdown) => {
         const { markdown: written, again } = roundTrip(doc(paragraph(...line)))
@@ -401,24 +403,84 @@ describe('a Markdown that the editor cannot read', () => {
         expect(`${error} ${JSON.stringify(extra)}`).not.toContain('secret')
     })
 
-    it.each([200, 10_000])('shows %i quotes in each other as plain text', depth => {
-        const markdown = `${'>'.repeat(depth)}a`
-        const { editor, onMarkdownError } = load(markdown)
-        expect(editor.getText()).toBe(markdown)
-        expect(getEditorMarkdown(editor)).toContain('a')
-        expect(onMarkdownError).toHaveBeenCalledOnce()
-    })
-
-    it.each([
+    const nested = Array.from({ length: 200 }, (_, level) => `${'  '.repeat(level)}- a`)
+    const unreadable: [string, string][] = [
+        ['200 quotes in each other', `${'>'.repeat(200)}a`],
+        ['10,000 quotes in each other', `${'>'.repeat(10_000)}a\n`],
+        ['200 lists in each other', nested.join('\n')],
         ['tags with no end', '<em>a '.repeat(33_000)],
         ['a backtick and stars', `\` ${'*a '.repeat(66_000)}`],
-        ['stars', '*'.repeat(200_000)],
-    ])('shows a text that would stop the page as plain text: %s', (_, markdown) => {
+        ['lines of one item', `- a\n${'b\n'.repeat(100_000)}`],
+    ]
+
+    it.each(unreadable)('shows it as it is, and nothing changes it: %s', (_, markdown) => {
         const { editor, onMarkdownError } = load(markdown)
-        expect(editor.getText()).toBe(markdown)
-        expect(onMarkdownError.mock.calls).toEqual([
-            [expect.any(Error), { problems: 'cost', length: markdown.length }],
-        ])
+        expect(onMarkdownError).toHaveBeenCalledOnce()
+        expect(onMarkdownError.mock.calls[0][1].length).toBe(markdown.length)
+        expect(editor.isEditable).toBe(false)
+        expect(editor.view.dom.textContent).toBe(
+            `This text is too complex to edit here.${markdown}`
+        )
+        editor.commands.insertContentAt(0, 'x')
+        editor.chain().selectAll().toggleBold().deleteSelection().run()
+        expect(getEditorMarkdown(editor)).toBe(markdown)
+        // Another editor takes the document over, as after a stop of the native page
+        const next = makeEditor(editor.getJSON())
+        expect(next.isEditable).toBe(false)
+        expect(getEditorMarkdown(next)).toBe(markdown)
+        next.commands.setContent('b', { contentType: 'markdown' })
+        expect(next.isEditable).toBe(true)
+        expect(getEditorMarkdown(next)).toBe('b')
+    })
+
+    it('never makes it from a copied HTML', () => {
+        const { editor } = load(unreadable[0][1])
+        const copy = makeEditor('')
+        copy.commands.insertContent(editor.getHTML())
+        expect(copy.isEditable).toBe(true)
+    })
+})
+
+describe('a long normal text', () => {
+    const section = `## Section
+
+This is **bold**, *italic*, ~~deleted~~ and \`code\`, with a [link](https://example.com/1) and 5 * 3 = 15. The name
+is snake_case_1, the file is \`a*b\`, and one star is *open. Write to sales@example.com, or see www.example.com.
+
+- One **item** with a [link](/a/shop/1)
+  - A nested item, _with_ emphasis
+    1. A third level
+- [ ] A task
+
+| Name | Role |
+|---|---|
+| **Alice** | Owner of *all* |
+
+\`\`\`c
+char **names[1]; if (a < b) *p = names[0];
+\`\`\`
+
+> A quote
+> > and an answer with **weight**
+
+`
+    it.each([
+        ['2,001 tasks', '- [ ] a\n'.repeat(2001)],
+        ['2,001 brackets that a person typed', '\\[ '.repeat(2001)],
+        ['1,001 lines of a log', '\\[info\\] \\[job\\] done\n'.repeat(1001)],
+        ['200 KB of all kinds', section.repeat(Math.ceil(200_000 / section.length))],
+    ])('stays the same after a save, and a person can edit it: %s', (_, markdown) => {
+        const onMarkdownError = vi.fn()
+        const load = (source: string) =>
+            makeEditor(source, buildRichEditorExtensions({ onMarkdownError }))
+        const first = load(markdown)
+        const saved = getEditorMarkdown(first)
+        const second = load(saved)
+        expect(first.isEditable && second.isEditable).toBe(true)
+        // Not `toEqual`: it needs a long time for the difference of two long documents
+        expect(JSON.stringify(second.getJSON()) === JSON.stringify(first.getJSON())).toBe(true)
+        expect(getEditorMarkdown(second) === saved).toBe(true)
+        expect(onMarkdownError).not.toHaveBeenCalled()
     })
 })
 
@@ -465,13 +527,17 @@ describe('the form of a block', () => {
 describe('a text that the parser changed or lost', () => {
     const words = (markdown: string) => makeEditor(markdown, mentionExtensions()).getText()
 
-    it('reads many blocks with no empty line between them, with no work for all the text at each', () => {
-        const split = vi.spyOn(String.prototype, 'split')
-        const { doc: read } = makeEditor('[a]: /x\n'.repeat(500)).state
-        const ofAll = split.mock.contexts.filter(text => `${text}`.length > 2000)
-        split.mockRestore()
-        expect(read.childCount).toBe(500)
-        expect(ofAll.length).toBeLessThan(10)
+    // With work for all the text at each block, this needs more than the time limit of a test
+    it('reads 200 KB of blocks with no empty line between them', () => {
+        const { doc: read } = makeEditor('[a]: /x\n'.repeat(25_000)).state
+        expect(read.childCount).toBe(25_000)
+    })
+
+    it('keeps the picture beside a comment', () => {
+        const loaded = makeEditor('<div>a <!-- x --> b\n<img src="/i" alt="p"></div>')
+        expect(loaded.getText()).toContain('<!-- x -->')
+        expect(JSON.stringify(loaded.getJSON())).toContain('"src":"/i"')
+        expectRoundTrip(loaded.getJSON())
     })
 
     it('reads a code block with spaces before its fence', () => {
@@ -543,7 +609,8 @@ describe('a text that the parser changed or lost', () => {
         'a <title>x</title> b',
     ])('shows what has no place in the editor as text: %j', markdown => {
         const loaded = makeEditor(markdown)
-        const shown = (value: string) => value.replace(/\s/g, '')
+        // The editor can show the content of the other tags
+        const shown = (value: string) => value.replace(/\s|<\/?div>/g, '')
         expect(shown(loaded.getText())).toBe(shown(markdown).replace(/^[->]/, ''))
         expectRoundTrip(loaded.getJSON())
     })

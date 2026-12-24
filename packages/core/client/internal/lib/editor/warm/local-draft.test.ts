@@ -33,6 +33,7 @@ import {
     type SurfaceProps,
     surface,
     typeAtEnd,
+    UNREADABLE_MARKDOWN,
     UNWRITABLE,
 } from '../editor-test-surface'
 import { MAX_DRAFT_LENGTH } from './draft-storage'
@@ -144,6 +145,24 @@ describe('a record after a reload', () => {
         view.unmount()
         render(note())
         expect(row()).not.toBeNull()
+    })
+
+    test('the text waits when the saved one is now too complex for the editor', async () => {
+        await editNote()
+        await reload()
+        const save = vi.fn()
+        const value = UNREADABLE_MARKDOWN
+        const view = render(note({ value, onCommit: save, commitOnDisplace: true }))
+        await press('editor-draft-continue')
+        await editorOf('note:a', value)
+        await act(async () => {})
+        await act(async () => probe.handle?.submit())
+        expect(row()).not.toBeNull()
+        act(() => probe.handle?.edit())
+        await editorOf('note:a', value)
+        await act(async () => view.rerender(page()))
+        expect(save).not.toHaveBeenCalled()
+        expect(storedTexts()).toEqual(['one more'])
     })
 
     test('Discard removes the text', async () => {

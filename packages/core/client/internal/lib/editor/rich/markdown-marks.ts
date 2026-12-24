@@ -43,8 +43,11 @@ const isLetter = (character: string) =>
     character.length > 1 || (/\S/.test(character) && !PUNCTUATION.test(character))
 const isPunctuation = (character: string) => PUNCTUATION.test(character)
 
-/** An emoji can have more than one character, and no mark can start or end between two of them. */
-const EDGE = '(?:(?!\\p{Extended_Pictographic}|\\p{Emoji_Modifier}|\\p{RI})[\\p{P}\\p{S}])+'
+/**
+ * An emoji can have more than one character, and no mark can start or end between two of them. The sign of a currency is
+ * a part of its number.
+ */
+const EDGE = '(?:(?!\\p{Extended_Pictographic}|\\p{Emoji_Modifier}|\\p{RI}|\\p{Sc})[\\p{P}\\p{S}])+'
 const EDGES = { start: new RegExp(`^${EDGE}`, 'u'), end: new RegExp(`${EDGE}$`, 'u') }
 const LONGEST_EDGE = 100
 /** The marks that a reader finds or not by the characters beside them. */

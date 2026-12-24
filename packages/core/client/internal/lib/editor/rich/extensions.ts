@@ -31,6 +31,7 @@ import {
 } from './markdown-readers'
 import { MentionNode, setMentionLabels } from './mention-node'
 import { SubmitShortcut } from './submit-shortcut'
+import { UnreadableText } from './unreadable-text'
 
 export interface RichEditorCollabOptions {
     /** The Y.Doc to bind to. Never construct one per editor — pass the room's. */
@@ -77,8 +78,8 @@ export interface BuildRichEditorExtensionsOptions {
      */
     triggers?: TriggerConfig[]
     /**
-     * Gets the error when a part of a Markdown shows as plain text, because the editor cannot read it. Without it, the
-     * window gets the error.
+     * Gets the error when the editor cannot read a Markdown, or shows a part of it as plain text. Without it, the window
+     * gets the error.
      */
     onMarkdownError?: ReportMarkdown
 }
@@ -153,6 +154,7 @@ export function buildRichEditorExtensions(
         CharacterReference,
         UnusedDefinition,
         LiteralHtml,
+        UnreadableText,
         imageNodeView ? imageNode.extend({ addNodeView: () => imageNodeView }) : imageNode,
         Placeholder.configure({ placeholder: placeholder ?? '' }),
         MarkdownWithImages.configure(onMarkdownError ? { onError: onMarkdownError } : {}),

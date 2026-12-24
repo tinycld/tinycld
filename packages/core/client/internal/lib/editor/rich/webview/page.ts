@@ -265,6 +265,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
                     render: createTriggerBridgeRender(trigger, bridge),
                 })),
                 collab: shared?.collab,
+                onMarkdownError: (error, { problem }) => onError(`Markdown: ${problem}`, error),
             }),
             EscapeKey.configure({
                 onEscape: () => {

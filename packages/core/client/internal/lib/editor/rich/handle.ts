@@ -45,6 +45,8 @@ export interface RichEditorHandle extends EditorHandle {
      * be 200 ms old. Null when there is none, and for a shared document. It does not change the start.
      */
     readNow(format: EditorContentFormat): TextNow | null
+    /** The Markdown is too complex for the editor: it shows as it is, and nothing can change it or take its place. */
+    isUnreadable(): boolean
     /** Calls `listener` after each change of the text. The result ends it. */
     onChange(listener: () => void): () => void
 }
