@@ -771,10 +771,10 @@ No screen of core uses `LazyEditor` now. The time before the first focus is a kn
 | The key store answers a read later than the 10 s of Ferrobase, or fails one time | The sign-in form showed for about 1 s or more, and then the app opened | corrected: the form shows only after two failures one after the other. A unit test; not run on a device |
 | The app stops after the server renewed the session, and before it saved the new token | With the next request 10 s after the lost one, the user stays signed in. After 31 s: **signed out for good.** Both in a test with a real server. Also seen on the emulator, with a proxy that held the answer and 2 min 13 s before the next request: the server answered 401, and its session has the end reason `reuse` | open: G114 |
 | The same, two times, and a third start 20 s after the first renewal | Signed out for good, in a test with a real server | open: G114 |
-| The server renews the session, and the answer never comes | The user can be signed out for good: it depends on the time of the network. In a test with a real server, the second request came after 30 s and got 401 | open: G114 |
+| The server renews the session, and the answer never comes | The user can be signed out for good: it depends on the time of the network. In a test with a real server, the second request came after 30 s and got 401 | corrected in core for one lost answer: the second request goes out after 15 s, and the user stays signed in. A unit test with a real server; not run on a device. Two lost answers one after the other on a phone: open, G114 |
 | The server answers 500, 503, 429, 502 with HTML, or 401 with another code | The session stays, and the app shows that the server does not answer | no defect |
 
-G114 in `FERROBASE-GAPS.md` has the reason and two settings that make it less frequent. None of them is set. iOS has the same code. On the web the token is in a cookie, which the server takes 5 more times and not only one, so two stops do not sign the user out there. The forced starts did not run on iOS or on the web.
+G114 in `FERROBASE-GAPS.md` has the reason. Ferrobase accepted it. Until it merges, core has a time limit of 15 s for each request of the session, which corrects only the case of one answer that never comes. iOS has the same code. On the web the token is in a cookie, which the server takes 5 more times and not only one, so two stops do not sign the user out there. The forced starts did not run on iOS or on the web.
 
 ## Safe area
 
