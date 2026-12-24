@@ -48,7 +48,7 @@ async function superuserOf(server: TestServer): Promise<Actor> {
     return { id, role: 'owner', isSuperuser: true, fetch }
 }
 
-async function rowOf(root: Actor, id: string) {
+async function rowOf(root: Pick<Actor, 'fetch'>, id: string) {
     for (let after = ''; ; ) {
         const answer = await root.fetch(`/api/auth/admin/users?limit=100${after}`)
         const { users, next } = await answer.json()
@@ -192,6 +192,89 @@ test('a role that a user loses stops the next request of the same session', asyn
     expect(await change(root.fetch, admin.id, { role: 'member' })).toBe('ok')
     expect(await change(admin.fetch, member.id, { role: 'member' })).toBe('forbidden')
     expect(await rowOf(root, member.id)).toMatchObject({ role: 'guest' })
+})
+
+describe('a link that was sent', () => {
+    let server: TestServer
+    let owner: Awaited<ReturnType<TestServer['signIn']>>
+
+    beforeAll(async () => {
+        server = await start()
+        owner = await server.signIn({ role: 'owner' })
+    })
+    afterAll(() => server?.stop())
+
+    async function post(path: string, body: object) {
+        const answer = await owner.fetch(`/api/auth${path}`, {
+            method: 'POST',
+            headers: { ...JSON_TYPE, 'x-forwarded-for': nextAddress() },
+            body: JSON.stringify(body),
+        })
+        return answer.status === 204 ? {} : answer.json()
+    }
+
+    /** The code of the refusal of a link, or undefined when it works. */
+    const refusalOfInvite = async (token: string) =>
+        (await post('/invite/inspect', { token })).error?.code
+    const refusalOfReset = async (token: string) =>
+        (await post('/password/reset/confirm', { token, password: 'ChosenByMember123!' })).error
+            ?.code
+
+    async function invite() {
+        const id = newId()
+        const email = `${id.toLowerCase()}@example.test`
+        const answer = await post('/admin/users', { id, email, role: 'member' })
+        return { id, token: answer.invite.token as string }
+    }
+
+    const newInviteToken = async (id: string) =>
+        (await post(`/admin/users/${id}/invite`, {})).invite.token as string
+
+    test('a role change ends an open invite, and the next link gives the new role', async () => {
+        const { id, token } = await invite()
+        expect(await refusalOfInvite(token)).toBeUndefined()
+        expect(await change(owner.fetch, id, { role: 'guest' })).toBe('ok')
+        expect(await refusalOfInvite(token)).toBe('invalid_token')
+
+        const next = await newInviteToken(id)
+        const accept = { token: next, name: 'Late Person', password: 'ChosenByMember123!' }
+        expect(await post('/invite/accept', accept)).not.toHaveProperty('error')
+        expect(await rowOf(owner, id)).toMatchObject({ role: 'guest', state: 'active' })
+    })
+
+    test('a disable ends an open invite, and an enable does not bring it back', async () => {
+        const { id, token } = await invite()
+        expect(await change(owner.fetch, id, { disabled: true })).toBe('ok')
+        expect(await refusalOfInvite(token)).toBe('invalid_token')
+        expect(await change(owner.fetch, id, { disabled: false })).toBe('ok')
+        expect(await refusalOfInvite(token)).toBe('invalid_token')
+        expect(await refusalOfInvite(await newInviteToken(id))).toBeUndefined()
+    })
+
+    const end = (action: string) => (id: string) =>
+        send(owner.fetch, 'POST', `/${id}/${action}`, {})
+
+    test.each([
+        ['a role change', (id: string) => change(owner.fetch, id, { role: 'guest' })],
+        ['a disable', (id: string) => change(owner.fetch, id, { disabled: true })],
+        ['a sign-out everywhere', end('sign-out')],
+        ['a reset of two-step verification', end('mfa-reset')],
+        ['a newer reset link', end('password-reset')],
+    ] as const)('%s ends an open reset link', async (_name, act) => {
+        const { id } = await server.signIn({ role: 'member' })
+        const { reset } = await post(`/admin/users/${id}/password-reset`, {})
+        expect(await act(id)).toBe('ok')
+        expect(await refusalOfReset(reset.token)).toBe('invalid_token')
+    })
+
+    test('an enable and a new name leave a reset link as it is', async () => {
+        const { id } = await server.signIn({ role: 'member' })
+        await change(owner.fetch, id, { disabled: true })
+        await change(owner.fetch, id, { disabled: false })
+        const { reset } = await post(`/admin/users/${id}/password-reset`, {})
+        expect(await change(owner.fetch, id, { name: 'Another Name' })).toBe('ok')
+        expect(await refusalOfReset(reset.token)).toBeUndefined()
+    })
 })
 
 test('a disable ends the sessions of the user', async () => {
