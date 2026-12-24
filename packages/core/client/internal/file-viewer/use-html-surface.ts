@@ -26,9 +26,13 @@ export function useHtmlSurface({ html, css }: HtmlSurfaceProps, lang?: string) {
         () => surfaceDocument({ html, css, origin, lang }),
         [html, css, origin, lang]
     )
-    const [size, setSize] = useState({ page, ...START_SIZE })
+    const [size, setSize] = useState<{ page: string | null; height: number; isCut: boolean }>({
+        page: null,
+        ...START_SIZE,
+    })
+    const isHeard = size.page === page
     // Not the size of the last document: one that follows the height of the frame would start from it
-    const { height, isCut } = size.page === page ? size : START_SIZE
+    const { height, isCut } = isHeard ? size : START_SIZE
     const [blockedPage, setBlockedPage] = useState<string | null>(null)
     const lastOpened = useRef(Number.NEGATIVE_INFINITY)
 
@@ -57,6 +61,8 @@ export function useHtmlSurface({ html, css }: HtmlSurfaceProps, lang?: string) {
         key,
         origin,
         onMessage,
+        /** The document told its height, so its script runs, and its messages come to the app. */
+        isHeard,
         height,
         /** The frame does not show the full document, so it must scroll. */
         isCut,

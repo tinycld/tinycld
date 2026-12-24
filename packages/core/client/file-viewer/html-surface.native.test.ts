@@ -18,6 +18,7 @@ interface WebViewProps {
     onOpenWindow: (event: { nativeEvent: { targetUrl: string } }) => void
     onMessage: (event: { nativeEvent: { url: string; data: string } }) => void
     onLoadStart: (event: { nativeEvent: { url: string } }) => void
+    onLoadEnd: () => void
     onShouldStartLoadWithRequest: (request: { url: string }) => boolean
     onContentProcessDidTerminate: () => void
     onRenderProcessGone: () => void
@@ -128,6 +129,52 @@ it('does not load the document again for a new name', () => {
     expect(shown().accessibilityLabel).toBe('Preview of "a" <b>')
     expect(shown().source).toBe(source)
     expect(device.mounted).toHaveBeenCalledTimes(1)
+})
+
+const SILENT = 'This document cannot be shown here. Download it, or open it in a browser.'
+const endLoad = async () => {
+    act(() => shown().onLoadEnd())
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+}
+function useClock() {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+}
+
+it('shows a sentence on Android when the load ended and the document said nothing', async () => {
+    useAndroid()
+    useClock()
+    const { container, rerender } = render(h(DocumentView, { html: '<p>x</p>', css: '' }))
+    act(() => shown().onLoadEnd())
+    // Only with its key: another page can speak too
+    message({ type: 'height', height: 420, key: 'wrong' }, 'null')
+    await act(() => vi.advanceTimersByTimeAsync(2999))
+    expect(container.textContent).toBe('')
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(container.textContent).toBe(SILENT)
+    rerender(h(DocumentView, { html: '<p>y</p>', css: '' }))
+    expect(container.textContent).toBe('')
+    expect(device.mounted).toHaveBeenCalledTimes(2)
+})
+
+it('keeps a document on Android that told its height, before or after the end of the load', async () => {
+    useAndroid()
+    useClock()
+    const { container } = render(h(DocumentView, { html: '<p>x</p>', css: '' }))
+    const key = /&lt;script nonce=&quot;([^&]*)&quot;/.exec(shown().source.html)?.[1]
+    act(() => shown().onLoadEnd())
+    message({ type: 'height', height: 420, key }, 'null')
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    await endLoad()
+    expect(container.textContent).toBe('')
+    expect(shown().style.height).toBe(420)
+})
+
+it('keeps a document on iOS that said nothing, because it needs no frame', async () => {
+    useClock()
+    const { container } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    await endLoad()
+    expect(container.textContent).toBe('')
 })
 
 it('has the document itself as the page on iOS', () => {
