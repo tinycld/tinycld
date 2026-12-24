@@ -23,10 +23,11 @@ import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import { Popover } from '@tinycld/core/client/ui/popover'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { Fragment, type ReactElement, type ReactNode, useState } from 'react'
-import { AccessibilityInfo, Platform, TextInput as RNTextInput, Text } from 'react-native'
+import { AccessibilityInfo, Platform, Text } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
+import { setOS } from '../../../../../tests/native-os'
 
 const page = vi.hoisted(() => {
     const listeners = new Set<() => void>()
@@ -132,10 +133,7 @@ const refusal = new FerrobaseError('rejected', 'This name is taken', undefined, 
 
 describe.each(['ios', 'web'] as const)('on %s', os => {
     beforeEach(() => {
-        Platform.OS = os
-        // React Native Web has this function only with its older name
-        const state = RNTextInput.State as unknown as Record<string, () => unknown>
-        state.currentlyFocusedInput = () => state.currentlyFocusedField()
+        setOS(os)
         // React Native Web does not have this function, which the error of a field calls on iOS
         Object.assign(AccessibilityInfo, { announceForAccessibilityWithOptions: () => {} })
     })
@@ -394,10 +392,10 @@ describe.each(['ios', 'web'] as const)('on %s', os => {
         }
         render(shell(h(Owner)))
         goTo('/gizmos')
-        expect(asked.count).toBeLessThanOrEqual(20)
-        // Then it asks from time to time, and says one time why
+        expect(asked.count).toBe(1)
+        // Then it asks after a pause, stops, and says one time why
         for (let second = 0; second < 5; second++) act(() => vi.advanceTimersByTime(1000))
-        expect(asked.count).toBeLessThanOrEqual(30)
+        expect(asked.count).toBe(3)
         expect(logged).toHaveBeenCalledOnce()
         expect(logged.mock.calls[0]?.[0]).toBe('core.overlay.navigate')
     })

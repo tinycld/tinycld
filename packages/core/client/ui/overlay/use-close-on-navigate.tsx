@@ -3,7 +3,15 @@ import { isLandingStep } from '@tinycld/core/client/internal/lib/landing-step'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useReadCommittedUrl, useUrl } from '@tinycld/core/client/lib/use-url'
 import { useIsAbandoned } from '@tinycld/core/client/ui/overlay/covered'
-import { type ReactNode, use, useCallback, useEffect, useRef, useState } from 'react'
+import {
+    type ReactNode,
+    startTransition,
+    use,
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+} from 'react'
 
 /**
  * Closes an open overlay when the user goes to a different path. On native a
@@ -14,8 +22,8 @@ import { type ReactNode, use, useCallback, useEffect, useRef, useState } from 'r
  * It asks the owner through `onClose`. The owner can refuse and keep `isOpen`
  * true, as a form does while it saves. So `isAbandoned` is true from the
  * navigation until the owner closes: the overlay must hide, also when the user
- * comes back. Each new render of the overlay asks the owner again, because the
- * end of a save renders the owner.
+ * comes back. A later render of the owner asks it again, because the end of a
+ * save renders the owner.
  *
  * Two other overlays are abandoned from their start, for example one that the
  * late answer of a save opens: one in an abandoned overlay, and one of a page
@@ -46,7 +54,7 @@ export function useCloseOnNavigate(
     const leave = useCallback(() => setSession({ isOpen: true, hasLeft: true }), [])
 
     const isAbandoned = isOpen && (session.hasLeft || isInAbandoned)
-    useAskToClose(isAbandoned && closesOnNavigate, onClose)
+    useAskToClose(isAbandoned && closesOnNavigate, isOpen && !isAbandoned, onClose)
 
     const isWatching = isOpen && closesOnNavigate && !session.hasLeft
     return { isAbandoned, watcher: isWatching ? <PathWatcher onLeave={leave} /> : null }
@@ -79,45 +87,68 @@ function PathWatcher({ onLeave }: { onLeave: () => void }) {
     return null
 }
 
-// Fewer than the 50 nested updates at which React throws
-const MAX_QUESTIONS = 20
-const PAUSE_MS = 500
+const MAX_REFUSALS = 3
+// Short: an open in this time is lost, because the owner still has `isOpen` true
+const PAUSE_MS = 100
 
 /**
- * Asks after each render while `isAsking`. A refusal that sets a new state renders the owner, which gives the next
- * question, with no end. After `MAX_QUESTIONS` it asks only when the owner did not render for `PAUSE_MS`: this ends the
- * loop, and an owner that showed the progress of a long save still gets the question after its last render.
+ * Asks when `isAsking` starts, and again after a render of the owner, because only a render can change the answer: also
+ * the same `onClose` can then give another one.
  *
- * A new `onClose` does not start the count again: most owners give a new function at each render, also in such a loop.
+ * A render that the question itself caused gives no new question without end. React does not say what caused a render,
+ * so each question also sets `answered` in a transition, which React commits after all other updates of the question. A
+ * render before that commit is a part of the answer. It can also be the end of a save that came at the same moment, so
+ * the owner gets the question again, and stays open only after `MAX_REFUSALS` such answers one after the other. Its next
+ * render starts again.
+ *
+ * Only the first question after the user saw the overlay is in the commit. Each later one waits for a pause with no
+ * render, so an owner that opens its overlay again at each close, or refuses with a late update, cannot stop the page.
  */
-function useAskToClose(isAsking: boolean, onClose?: () => void) {
-    const asked = useRef({ count: 0, afterPause: 0 })
-    // No dependencies: `onClose` can stay the same function and give another answer
+function useAskToClose(isAsking: boolean, isShown: boolean, onClose?: () => void) {
+    const [answered, setAnswered] = useState(0)
+    const questions = useRef({
+        asked: 0,
+        answered: 0,
+        isFirst: true,
+        didRender: false,
+        refusals: 0,
+    })
+    // No dependencies: it must see each render
     useEffect(() => {
-        const questions = asked.current
-        if (!isAsking) {
-            questions.count = 0
-            questions.afterPause = 0
+        const state = questions.current
+        if (isShown) state.isFirst = true
+        if (answered !== state.asked) {
+            state.didRender = true
             return
         }
-        if (questions.count < MAX_QUESTIONS) {
-            questions.count += 1
-            onClose?.()
+        if (answered !== state.answered) {
+            state.answered = answered
+            if (!state.didRender) return
+            state.didRender = false
+            state.refusals += 1
+        } else state.refusals = 0
+        if (!isAsking) return
+        if (state.refusals === MAX_REFUSALS) {
+            log.warn(
+                'core.overlay.navigate',
+                'the user left an overlay, and its owner does not close it: its `onClose` renders the owner and leaves the overlay open'
+            )
             return
         }
-        const pause = setTimeout(() => {
-            questions.afterPause += 1
-            // Not at the first one, which most often comes after the end of a long save. A save that renders its owner
-            // slowly gets here too, so it is no error.
-            if (questions.afterPause === 2) {
-                log.warn(
-                    'core.overlay.navigate',
-                    'the user left an overlay, and its owner still refuses to close it: a long save, or an `onClose` that sets a state when it refuses',
-                    { questions: questions.count + questions.afterPause }
-                )
-            }
+
+        const ask = () => {
+            state.asked += 1
+            const question = state.asked
+            // Before `onClose`, which can throw
+            startTransition(() => setAnswered(question))
             onClose?.()
-        }, PAUSE_MS)
+        }
+        if (state.isFirst) {
+            state.isFirst = false
+            ask()
+            return
+        }
+        const pause = setTimeout(ask, PAUSE_MS)
         return () => clearTimeout(pause)
     })
 }

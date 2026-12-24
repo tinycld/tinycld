@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
-import { render } from '@testing-library/react'
+import { IsFocusedContext } from '@react-navigation/native'
+import { act, render } from '@testing-library/react'
 import { forgetLandingStep, noteLandingStep } from '@tinycld/core/client/internal/lib/landing-step'
+import { log } from '@tinycld/core/client/lib/logger'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
-import { afterEach, expect, test, vi } from 'vitest'
+import { useEffect, useLayoutEffect, useState } from 'react'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 
 // Drive useUrl's pathname from a mutable module-level value so each test can
@@ -179,6 +182,141 @@ test('closes when the user makes the same move on a later visit of the landing p
     pathname = '/gizmos'
     rerender()
     expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+describe('an owner that still refuses', () => {
+    beforeEach(() => {
+        vi.useFakeTimers()
+        vi.spyOn(log, 'warn').mockImplementation(() => {})
+    })
+    afterEach(() => {
+        vi.useRealTimers()
+        vi.restoreAllMocks()
+    })
+    /** So that a test ends when the questions do not. */
+    const TOO_MANY = 500
+    const wait = (seconds: number) => {
+        for (let half = 0; half < seconds * 2; half++) act(() => vi.advanceTimersByTime(500))
+    }
+
+    // Each question makes four renders here, one in the other. React throws at 50 of them
+    test('gets a finite number of questions when its refusal renders it, and React no error', () => {
+        const printed = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const asked = vi.fn()
+        function Owner() {
+            const [refusals, setRefusals] = useState(0)
+            const [title, setTitle] = useState(0)
+            const [height, setHeight] = useState(0)
+            const [shadow, setShadow] = useState(0)
+            useLayoutEffect(() => setTitle(refusals), [refusals])
+            useLayoutEffect(() => setHeight(title), [title])
+            useLayoutEffect(() => setShadow(height), [height])
+            const refuse = () => {
+                asked()
+                if (asked.mock.calls.length < TOO_MANY) setRefusals(n => n + 1)
+            }
+            return h('i', { title: String(shadow) }, h(Overlay, { onClose: refuse }))
+        }
+        const { rerender } = render(h(Owner))
+        pathname = '/gizmos'
+        rerender(h(Owner))
+        wait(5)
+        const count = asked.mock.calls.length
+        expect(count).toBeGreaterThan(0)
+        wait(60)
+        expect(asked).toHaveBeenCalledTimes(count)
+        expect(printed).not.toHaveBeenCalled()
+        expect(log.warn).toHaveBeenCalledOnce()
+    })
+
+    // Its page is a left one, so each open is a new session that is abandoned from its start
+    test('does not hang when it opens its overlay again at each close', () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const asked = vi.fn()
+        function Owner() {
+            const [isOpen, setIsOpen] = useState(true)
+            useEffect(() => {
+                if (!isOpen && asked.mock.calls.length < TOO_MANY) setIsOpen(true)
+            }, [isOpen])
+            const close = () => {
+                asked()
+                setIsOpen(false)
+            }
+            return h(Overlay, { isOpen, onClose: close })
+        }
+        render(h(IsFocusedContext.Provider, { value: false }, h(Owner)))
+        expect(asked).toHaveBeenCalledOnce()
+        wait(60)
+        expect(asked.mock.calls.length).toBeLessThan(20)
+    })
+
+    test('gets the question after its last render, also after hours of progress', () => {
+        let isSaving = true
+        const closes = vi.fn()
+        const onClose = () => {
+            if (!isSaving) closes()
+        }
+        const rerender = renderOverlay({ onClose })
+        pathname = '/gizmos'
+        rerender()
+        for (let step = 0; step < 200; step++) {
+            wait(step % 5)
+            rerender()
+        }
+        isSaving = false
+        rerender()
+        wait(1)
+        expect(closes).toHaveBeenCalled()
+        // A long save is no defect
+        expect(log.warn).not.toHaveBeenCalled()
+    })
+
+    // The question can run after the end of the save, and before the render that shows it to the owner
+    test('gets one more question when its save ends during a question', () => {
+        const closes = vi.fn()
+        const asked = vi.fn()
+        function Owner() {
+            const [isSaving, setIsSaving] = useState(true)
+            const [isOpen, setIsOpen] = useState(true)
+            const onClose = () => {
+                asked()
+                if (isSaving) return setIsSaving(false)
+                closes()
+                setIsOpen(false)
+            }
+            return h(Overlay, { isOpen, onClose })
+        }
+        const { rerender } = render(h(Owner))
+        pathname = '/gizmos'
+        rerender(h(Owner))
+        wait(5)
+        expect(asked).toHaveBeenCalledTimes(2)
+        expect(closes).toHaveBeenCalledOnce()
+    })
+
+    test('gets no question from a pause when the answer needs no render', () => {
+        const onClose = vi.fn()
+        const rerender = renderOverlay({ onClose })
+        pathname = '/gizmos'
+        rerender()
+        wait(60)
+        expect(onClose).toHaveBeenCalledOnce()
+    })
+
+    test('gets the question at once for an overlay that the user opens again', () => {
+        const onClose = vi.fn()
+        const rerender = renderOverlay({ onClose })
+        pathname = '/gizmos'
+        rerender()
+        rerender({ isOpen: false, onClose })
+        rerender()
+        wait(5)
+        expect(onClose).toHaveBeenCalledOnce()
+
+        pathname = '/doodads'
+        rerender()
+        expect(onClose).toHaveBeenCalledTimes(2)
+    })
 })
 
 test('tolerates a missing onClose', () => {
