@@ -459,7 +459,7 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
 **Android**, 2026-12-24, eight servers: after a touch on the field, the field shows above the keyboard and "Connect" is below it. One scroll brings "Connect" above the keyboard, and one press on it works. The return key works too. Step 1 did not run as it is written. After this run, `PreAuthScreen` got the scroll of `KeyboardScrollView` on Android, which goes on until the hint and the button show.
 
-**Android, a second run on the same day, with this correction** (`ferrobase dev`, the same emulator, eight servers). At first it did not work: the page was at its end, and Android cut the scroll, because the scroll view did not have its smaller size yet. The scroll now waits two frames. "Connect" then shows above the keyboard after one touch on the field (4 of 4 times), and one press on it works. In the form for the first owner, the button stayed behind the keyboard when the user went to the last field with the keyboard open. The scroll now also runs when another field gets the focus, and the button shows. The sign-in form shows its button too. **Owed:** the same page with many servers on iOS, where the code did not change. No fitting binary was on the simulator.
+**Android, a second run on the same day, with this correction** (`ferrobase dev`, the same emulator, eight servers). At first it did not work: the scroll came before the scroll view had its smaller size. From the source, there are two probable causes: a page at its end cannot scroll on before that, and the scroll view then starts a scroll of its own that ends when the field shows. The scroll now waits two frames. "Connect" then shows above the keyboard after one touch on the field (4 of 4 times), and one press on it works. In the form for the first owner, the button stayed behind the keyboard when the user went to the last field with the keyboard open. The scroll now also runs when another field gets the focus, and the button shows. The sign-in form shows its button too. **Owed:** the same page with many servers on iOS, where the code did not change. No fitting binary was on the simulator.
 
 ### The setup steps
 
@@ -635,6 +635,8 @@ The moves of the third case, the most frequent first. The order is an estimate f
 4. The start of the app when no app shows, or when an owner must decide on terms, from `/` to a page of the settings. Nothing is behind it.
 5. The end of the setup, from `/a/setup/done` to `/a`, and then to the first app. One time for each server.
 6. "Disconnect", from `/a/settings/servers` to `/a/connect`. The pages behind are of the server that goes.
+7. `AuthGate`, from a page of `(app)` to `/a/connect` or `/a/setup`. The user must not go back to the pages behind.
+8. `/a/setup/<step>` for a user who is not an admin, to `/a`. Only from a link or a typed address.
 
 A feature lane that needs the page before must open the last page itself with `openPage`, and not the start page of its package.
 

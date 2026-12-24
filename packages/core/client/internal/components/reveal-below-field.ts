@@ -49,7 +49,7 @@ export function useRevealBelowField(
     const scrollRef = useRef<ScrollViewInstance | null>(null)
     const offset = useRef(0)
     // The keyboard stays open when the user goes to the next field, so the place of the keyboard alone is not enough
-    const [fieldTag, setFieldTag] = useState<number | null>(null)
+    const [focusCount, setFocusCount] = useState(0)
 
     useEffect(() => {
         const host = hostRef.current
@@ -69,19 +69,21 @@ export function useRevealBelowField(
                     if (next !== null) scrollRef.current?.scrollTo({ y: next, animated: true })
                 })
             })
-        // A page at its end can scroll on only when its scroll view is smaller. Android does that in the first frame.
+        // Android makes the scroll view smaller in the first frame. Before that, a page at its end cannot scroll on. And
+        // with its new size, the scroll view starts a scroll of its own that ends when the field shows: this one comes
+        // after it and stops it.
         let frame = requestAnimationFrame(() => {
             frame = requestAnimationFrame(reveal)
         })
         return () => cancelAnimationFrame(frame)
-    }, [cover, fieldTag, hostRef, below, isOff])
+    }, [cover, focusCount, hostRef, below, isOff])
 
     const note = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
         offset.current = event.nativeEvent.contentOffset.y
         onScroll?.(event)
     }
     const noteField = (event: FocusEvent) => {
-        setFieldTag(event.nativeEvent.target)
+        setFocusCount(count => count + 1)
         onFocus?.(event)
     }
     return { ref: scrollRef, onScroll: note, onFocus: noteField }

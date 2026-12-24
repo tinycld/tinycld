@@ -99,7 +99,7 @@ test('the page scrolls until the button below the field shows', async () => {
     )
 })
 
-// At the end of a page, Android cuts a scroll that comes before the scroll view is smaller
+// On Android, a scroll that comes before the scroll view is smaller does not bring the button into view
 test('the page scrolls only after the frame in which its scroll view gets smaller', async () => {
     const scrolled = vi.spyOn(HTMLElement.prototype, 'scroll').mockImplementation(() => {})
     render(h(KeyboardScrollView, null, ...fields))
@@ -127,6 +127,22 @@ test('the page scrolls again when the user goes to another field with the keyboa
     await nextFrame()
     expect(scrolled).toHaveBeenCalledTimes(1)
     expect(onFocus).toHaveBeenCalledTimes(2)
+})
+
+test('the page scrolls again when the user comes back to a field from one outside the page', async () => {
+    const scrolled = await openKeyboard('inside')
+    act(() => screen.getByTestId('outside').focus())
+    act(() => screen.getByTestId('first').focus())
+    act(() => screen.getByTestId('outside').focus())
+    await places()
+    await nextFrame()
+    await nextFrame()
+    scrolled.mockClear()
+    act(() => screen.getByTestId('first').focus())
+    await places()
+    await nextFrame()
+    await nextFrame()
+    expect(scrolled).toHaveBeenCalledTimes(1)
 })
 
 test('a page before the sign-in shows the hint and the button below the field', async () => {
