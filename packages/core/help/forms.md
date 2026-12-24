@@ -69,7 +69,7 @@ If two formulas read each other, or a formula reads a field or column that you r
 
 When a record is made, the pages show one at a time, with Next and Back.
 
-The **Rules** tab lists the rules of the form. A rule has conditions ("when all of" or "when any of") and actions. It can show or hide a field or a page, make a field required, change the options of a choice list, or set a value. Rules run once, in order. A rule cannot start another rule. A hidden field is never required. Write a date as YYYY-MM-DD.
+The **Rules** tab lists the rules of the form. A rule has conditions ("when all of" or "when any of") and actions. It can show or hide a field or a page, make a field required, change the options of a choice list, or set a value. Rules run in order. A rule sets a value only when you change the record in the form yourself, not when you open it and not when another person changes it. The value that it sets can start another rule, and each rule sets its value one time for each change. A hidden field is never required. Write a date as YYYY-MM-DD.
 
 A field can start with a fixed value. A date can also start at today or a number of days from today.
 

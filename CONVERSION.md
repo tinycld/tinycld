@@ -1167,10 +1167,12 @@ hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
 
 `useFormEdit` holds the form over a live record. It merges the changes of other people: rows by their id and by cell, any other value as one value. The user keeps each own change, and a message under the field names the other value. Test: `packages/core/client/ui/forms/use-form-edit-live.test.ts`.
 
-`tables` holds the rows from your live query, through `tableRowsOf(lines, lineMapper)`. Leave a table out until its rows have loaded.
+`tables` holds the rows from your live query, through `tableRowsOf(lines, lineMapper)`. Leave a table out until its rows have loaded. `positions` holds the stored positions of the same rows, through `storedPositionsOf(lines, lineMapper)`.
 
 ```tsx
-const edit = useFormEdit(host, order, context, {}, isReady ? { lines: tableRowsOf(lines, lineMapper) } : {})
+const tables = isReady ? { lines: tableRowsOf(lines, lineMapper) } : {}
+const positions = isReady ? { lines: storedPositionsOf(lines, lineMapper) } : {}
+const edit = useFormEdit(host, order, context, {}, tables, positions)
 const save = useMutation({
     mutationFn: (result: PatchResult) =>
         atomic(() => {
@@ -1200,11 +1202,15 @@ const onSave = async () => {
 }
 ```
 
-- **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written)`. `useAutoPatch` does this for you. Until the answer, the form does not insert a sent row again.
-- Give back the same `written` object. It names the save.
+- **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written)`. `useAutoPatch` does this for you. The answer is necessary. With no answer, the form waits five minutes. In that time, the next save sends the changed cells again, but it does not insert a new row again. So when the save was refused and nobody told the form, the user loses that new row if they leave the form before the five minutes are over.
+- Give back the same `written` object. It names the save and its record. The form ignores an object that it does not know, a copy also.
+- The variables of the mutation are the result of `patch()`. `edit.onError` gets them from TanStack Query, and finds the save by them. Without them, it takes each open save of the record as refused.
+- **Another record in the same form:** the form drops the edits that nobody sent. `useAutoPatch` sends a change that waits to the `save` of its own record. A screen with a Save button asks the user first. An answer for the record before changes nothing in the new one, and its error is a message.
+- **Two presses at one time:** the second `patch()` waits for the first, and does not insert a new row again. A changed cell is in both. So disable the button while the save runs.
+- **A `set_value` rule acts only after an act of the user in this form.** For a change of another client, that client or the server sets the value.
 - Write an update with `updatedFieldsOf`, never with `toRecord` of the whole row: that sets back what another person wrote in the other cells.
 - A checklist with `storage: 'rows'` also has its plan in `tableWrites`. Write that plan, and not the items in `rows`: these have the items of other people too, and a compare with your live rows can insert a saved item again.
-- Positions are dense, 0 first.
+- **Positions:** a plan numbers the rows 0, 1, 2. Two people who save at the same moment can leave a gap, or one position two times. The next save of the table puts that right, but only when you give `positions`: without them, the form takes the index of a row as its stored position. Give them for a checklist with `storage: 'rows'` too. Sort the rows by position and then by id, as `tableRowsOf` does, so each client shows the same order.
 - The JSON column is written whole. Two people who save different custom fields at the same moment still overwrite each other.
 
 ## Package access
