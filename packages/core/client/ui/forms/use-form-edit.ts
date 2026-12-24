@@ -7,7 +7,7 @@ import type { Positions } from '@tinycld/core/shared/internal/lib/forms/live-dra
 import { settleRecord } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
 import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import { rowsOf } from '@tinycld/core/shared/internal/lib/forms/sent-changes'
-import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
+import type { FormDefinition, FormField } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
 import { type EvalContext, evaluate, type FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import {
@@ -29,12 +29,14 @@ import {
     splitValues,
     tableColumnsOf,
 } from '@tinycld/core/shared/lib/forms/values'
+import { useRef } from 'react'
 import type { ZodTypeAny } from 'zod'
 import { withoutComputedColumns } from './client-columns'
 import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
 import { showHiddenErrors } from './hidden-errors'
+import { sayTablesNotSaved, unsavedTablesOf } from './hidden-tables'
 import { copyValues, useLiveDraft } from './use-live-draft'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 import { useTableErrors } from './use-table-errors'
@@ -121,6 +123,9 @@ function positionsIn(plans: Record<string, TableWritePlan>): Positions {
     }
     return Object.fromEntries(Object.entries(plans).map(([key, plan]) => [key, ofPlan(plan)]))
 }
+
+/** Who starts a save: the user, with a button, or a form that saves itself after each change. */
+type SavedBy = 'user' | 'form'
 
 const goneSetError = () => {}
 markFormGone(goneSetError)
@@ -232,7 +237,17 @@ export function useEditFromChoices(
         return ok
     }
 
-    const plan = async (): Promise<PatchResult | null> => {
+    // What the last save left out of the hidden tables, so that a form that saves itself tells the user one time
+    const saidRef = useRef<FormValues>({})
+    const sayUnsaved = (tables: FormField[], typed: FormValues, by: SavedBy) => {
+        const before = saidRef.current
+        const nameOf = ({ key }: FormField) => `${recordKey}.${key}`
+        saidRef.current = Object.fromEntries(tables.map(f => [nameOf(f), typed[f.key]]))
+        const isNew = (f: FormField) => by === 'user' || !sameValue(before[nameOf(f)], typed[f.key])
+        sayTablesNotSaved(tables.filter(isNew), 'update record')
+    }
+
+    const plan = async (by: SavedBy): Promise<PatchResult | null> => {
         if (!definition) return null
         // Taken before the check, which waits: the user can type during it
         const typed = copyValues(live.typed())
@@ -262,6 +277,7 @@ export function useEditFromChoices(
                 isOk ? [] : dirtyKeys
             )
         if (!isOk) return null
+        sayUnsaved(unsavedTablesOf(definition, host, draft, sent), typed, by)
         const changed: FormValues = {}
         const written: FormValues = {}
         for (const key of dirtyKeys) {
@@ -307,8 +323,8 @@ export function useEditFromChoices(
         /** For `useAutoPatch`: the name of the record in the order of its saves, and the draft that they save. */
         recordKey,
         recordDraft: live.draft,
-        /** A second call at the same time waits for the first and plans after it. */
-        patch: () => live.inTurn(plan),
+        /** A second call at the same time waits for the first and plans after it. `useAutoPatch` gives `'form'`. */
+        patch: (by: SavedBy = 'user') => live.inTurn(() => plan(by)),
         markSaved: live.noteSaved,
         markFailed: live.noteFailed,
         onError: (error: unknown, result?: unknown) => {

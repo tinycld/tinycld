@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from '@testing-library/react'
+import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import {
     orderDefinition,
     orderFormHost,
@@ -8,9 +9,10 @@ import {
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import type { FieldErrors } from 'react-hook-form'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { submitSummary } from './submit-summary'
+import { AUTO_PATCH_DELAY_MS, useAutoPatch } from './use-auto-patch'
 import { useCreateFromChoices } from './use-form-create'
 import { useEditFromChoices } from './use-form-edit'
 import { useFormState } from './use-form-state'
@@ -33,6 +35,20 @@ const ctx = { today: '2026-01-10', userId: 'me' }
 const record = { id: 'w1', name: 'Hide', subtotal: 6, form: 'o1', fields: {} }
 const a = { id: 'a', item: 'gear', qty: 2, rate: 3, amount: 6 }
 const wrong = { ...a, qty: 'x' }
+
+const NOT_SAVED = 'Lines is hidden and has a wrong value. Its changes were not saved.'
+
+let notices: ErrorNotice[] = []
+let stopNotices = () => {}
+beforeEach(() => {
+    notices = []
+    stopNotices = onErrorNotice(notice => notices.push(notice))
+})
+afterEach(() => {
+    stopNotices()
+    vi.useRealTimers()
+})
+const messages = () => notices.map(({ body }) => body)
 
 /** A rule of the host over the whole record: no line of more than 50, and no text in place of a number. */
 const recordSchema = z
@@ -98,5 +114,52 @@ describe('the schema of the whole record', () => {
             useFormState(definition, orderFormHost, form, ctx, true, {}, recordSchema, true)
         )
         expect(result.current.schema.safeParse(form.getValues()).success).toBe(true)
+    })
+})
+
+describe('a hidden table with a wrong cell that is not saved', () => {
+    it('says so at each save of the user', async () => {
+        const { save } = edit([wrong])
+        await save()
+        expect(messages()).toEqual([NOT_SAVED])
+        await save()
+        expect(messages()).toEqual([NOT_SAVED, NOT_SAVED])
+    })
+
+    it('says nothing for a table that is saved, or that the user did not change', async () => {
+        await edit([{ ...a, qty: 3 }]).save()
+        await edit([a]).save()
+        await create([a])
+        await create([])
+        expect(messages()).toEqual([])
+    })
+
+    it('says so for a new record', async () => {
+        await create([wrong])
+        expect(messages()).toEqual([NOT_SAVED])
+    })
+
+    it('says so one time while the form saves itself, until the table changes', async () => {
+        vi.useFakeTimers()
+        const { result, unmount } = renderHook(() => {
+            const lines = orderTables([a])
+            const hook = useEditFromChoices(choices, orderFormHost, record, ctx, {}, lines)
+            useAutoPatch(hook, async () => {})
+            return hook
+        })
+        const type = async (key: string, value: unknown) => {
+            // As an input of the page: `useAutoPatch` saves after a change that has the name of its field
+            act(() => result.current.form.setValue(key, value, { shouldDirty: true }))
+            await act(() => vi.advanceTimersByTimeAsync(AUTO_PATCH_DELAY_MS + 10))
+        }
+        await type('lines', [wrong])
+        expect(messages()).toEqual([NOT_SAVED])
+        await type('subtotal', 7)
+        await type('subtotal', 8)
+        expect(messages()).toEqual([NOT_SAVED])
+        await type('lines', [{ ...a, qty: 'y' }])
+        expect(messages()).toEqual([NOT_SAVED, NOT_SAVED])
+        await act(async () => unmount())
+        expect(messages()).toEqual([NOT_SAVED, NOT_SAVED])
     })
 })

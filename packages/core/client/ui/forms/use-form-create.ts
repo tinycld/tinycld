@@ -26,6 +26,7 @@ import { withoutComputedColumns } from './client-columns'
 import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
+import { sayTablesNotSaved, unsavedTablesOf } from './hidden-tables'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 import { useTableErrors } from './use-table-errors'
 
@@ -135,6 +136,8 @@ export function useCreateFromChoices(
         schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema, recordOf)
         let out: SplitValues | null = null
         await form.handleSubmit(values => {
+            const unsaved = unsavedTablesOf(definition, host, values, sentOf(values))
+            sayTablesNotSaved(unsaved, 'create record')
             const complete = prepareValues(definition, host, recordOf(values))
             const split = splitValues(host, definition, complete)
             out = withoutComputedColumns(host, split)
