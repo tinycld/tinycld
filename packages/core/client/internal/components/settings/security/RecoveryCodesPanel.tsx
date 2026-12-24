@@ -9,23 +9,23 @@ type Props = {
     codes: string[]
     doneLabel: string
     onDone: () => void
-    /** False on a page of its own, whose main heading takes the focus. */
-    takesFocus?: boolean
+    /** The main heading of that page takes the focus. */
+    isOnOwnPage?: boolean
 }
 
 /**
  * Shows new recovery codes once. The server keeps only their hashes, so this
  * is the user's one chance to save them.
  */
-export function RecoveryCodesPanel({ codes, doneLabel, onDone, takesFocus = true }: Props) {
+export function RecoveryCodesPanel({ codes, doneLabel, onDone, isOnOwnPage = false }: Props) {
     const copy = useMutation({ mutationFn: () => copyText(codes.join('\n')) })
     const touchTarget = useTouchTarget()
 
     return (
         <View className="gap-3" testID="recovery-codes">
             <ContentHeading
-                takesFocusOnMount={takesFocus}
-                aria-level={3}
+                takesFocusOnMount={!isOnOwnPage}
+                aria-level={isOnOwnPage ? 2 : 3}
                 className="text-base font-semibold text-foreground"
             >
                 Save your recovery codes

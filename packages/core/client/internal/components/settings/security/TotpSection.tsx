@@ -37,6 +37,10 @@ export function TotpSection() {
     const focusSection = () => {
         if (section.current) moveFocus(section.current)
     }
+    // The heading of new codes takes the focus itself
+    const focusAfterNewCodes = () => {
+        if (totp.codes === null) focusSection()
+    }
     const cancel = () => {
         totp.cancel()
         focusSection()
@@ -98,7 +102,7 @@ export function TotpSection() {
                 change={totp.regenerate}
                 texts={REGENERATE_REFUSALS}
                 onChanged={totp.onChanged}
-                onRestoreFocus={focusSection}
+                onRestoreFocus={focusAfterNewCodes}
             />
         </SettingsGroup>
     )

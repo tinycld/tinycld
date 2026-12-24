@@ -214,6 +214,8 @@ test('a server that requires a second factor sets it up after the invite', async
     // The codes show one time, so the app waits until the user has them
     await expect(page.getByTestId('recovery-codes')).toBeVisible()
     await expect(appShell(page)).toHaveCount(0)
+    const heading = page.getByRole('heading', { name: 'Two-step verification is on', level: 1 })
+    await expect(heading).toBeFocused()
     const shown = await page.getByTestId('recovery-codes').innerText()
     const codes = shown.match(RECOVERY_CODE) ?? []
     expect(codes.length).toBeGreaterThan(1)

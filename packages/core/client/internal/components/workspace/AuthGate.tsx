@@ -86,7 +86,7 @@ function RecoveryCodesScreen() {
                 codes={codes}
                 doneLabel={doneLabel}
                 onDone={endEnrolment}
-                takesFocus={false}
+                isOnOwnPage
             />
         </PreAuthCard>
     )
