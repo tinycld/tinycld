@@ -91,9 +91,12 @@ export function useBlurOnOpen(isOpen: boolean): void {
  *
  * It must arrive before the field goes: when a view with the focus goes away, Android gives the focus to the first view of
  * the window that takes it. An input would then keep the keyboard open. The order of the calls is not sufficient: React
- * Native sends the blur at the end of the JS task, and a layout animation of Reanimated that runs at that time can send
- * the removal earlier. So on Android a removed view must stay one frame more: the overlay hosts do this (`host.tsx`), and
- * the exit animation of the Drawer does it when the system does not reduce motion.
+ * Native sends the blur at the end of the JS task, and a mount from the UI thread can send the removal earlier, for
+ * example a layout animation of Reanimated or a state update of a scroll view. So on Android a removed view must stay one
+ * frame more: the overlay hosts do this (`host.tsx`), and the exit animation of the Drawer does it.
+ *
+ * With reduced motion the Drawer has no exit, and its views can go too early. The host does not help the help drawer: the
+ * content that it keeps still has the open Drawer, so the blur comes only in the commit of the removal.
  *
  * An inline Drawer does not have this: it is not a layer, and it gives no container.
  */
