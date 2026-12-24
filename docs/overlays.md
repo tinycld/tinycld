@@ -196,9 +196,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   this. A hidden input that opens the keyboard for another view is no field of the
   user: its owner calls `markAsNoUserField` (`overlay/user-field.ts`). A menu takes
   the focus from the field of the page when it opens. So a row that gives it back
-  (**Custom…** of a schedule, `TriggerCard.tsx`) opens the keyboard too. The first
-  form, which did not wait, worked in 2 of 3 runs on a device; the results are in
-  `docs/v1/native-trial.md`. Known limits:
+  (**Custom…** of a schedule, `TriggerCard.tsx`) opens the keyboard too. The
+  results on a device are in `docs/v1/native-trial.md`. Known limits:
   - When the field with the focus goes away, Android can choose another field by
     itself. The kit cannot see the difference, so that field asks too.
   - A web editor does not ask: React Native knows only the focus of a `TextInput`.
@@ -206,6 +205,17 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
     kit can take the focus from the editor when a menu closes.
   - A touch in the moment before the event of the field comes ends the wait. The
     keyboard then stays closed until a touch on the field.
+- **The wrong order of the focus events on Android.** When a Dialog opens, its
+  hidden input takes the focus first and its field with `autoFocus` second. In some
+  openings JavaScript gets the events of the field before the ones of the hidden
+  input. `TextInput.State` then says that no input has the focus. The keyboard does
+  not open after a menu, and the field keeps the focus when the Dialog closes. The
+  logs of a device show this. The reason comes from the source of React Native only:
+  the events of a new view wait until it is mounted, and new views send them in an
+  order that depends on their numbers. So at the blur of a hidden input, the kit
+  gives the state back to the field whose own blur did not come
+  (`overlay/keyboard-after-window.ts`). Known limit: when two fields of the user
+  with `autoFocus` open at the same time, the state can stay wrong.
 - **A removed layer on Android.** React Native sends a blur at the end of the JS
   task, and the removal of a view in the same task can come before it, also from a
   microtask or an effect. So the content of each layer that goes away stays until a
