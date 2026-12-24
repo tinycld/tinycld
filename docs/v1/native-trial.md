@@ -1031,17 +1031,35 @@ The cause of the bad case: JS hears of a focus only by an event (`_onFocus`, `Te
 | `5a03ccb4c`, turn 5 | closed 3 of 3 | open 5 of 5 |
 | `566342fe4`, turn 6 | closed 1 of 1 | open 5 of 5 |
 
-**The probable cause**, from the source: a letter of a hardware keyboard ends the touch mode of Android (`ViewRootImpl.java:9207`), and React Native opens the keyboard for `focus()` only in touch mode (`ReactEditText.kt:427`). So the hidden input takes the focus and asks for no keyboard. This is a rule of React Native, and `page-view.ts`, which asks, is the same file in `v1`. No run read the touch mode at that time.
+**The probable cause**, from the source: a letter of a hardware keyboard ends the touch mode of Android (`ViewRootImpl.java:9207`), and React Native opens the keyboard for `focus()` only in touch mode (`ReactEditText.kt:427`). So the hidden input takes the focus and asks for no keyboard. This is a rule of React Native, and `page-view.ts`, which asks, is the same file in `v1`. The seventh turn agrees with it, and `v1` has the same result.
 
-**One result speaks against it:** in the table of "a new edit could show no keyboard" above, JS was busy for 6 s, the keys came in these 6 s, and the keyboard opened 3 of 3. A possible reason is that those keys went into an input. Now they go into `FocusPark`, which is no input.
+**The seventh turn, the same day, 17:32 to 17:54.** Our code was `566342fe4`, and `v1` was `5e6358702`, which has `FocusPark`. Both had the same trial page, one after the other, at a load of 25 to 72. "Requests" are the entries of the app in the history of `dumpsys input_method` from the start of the run:
 
-**Not proved:**
+| Case | Our code | `v1` |
+|---|---|---|
+| JS busy for 3 s, a press on the text, and no letter | keyboard open 2 of 2, touch mode true, a request each time | the same, 2 of 2 |
+| the same, and 20 letters in that time | keyboard closed 2 of 2, touch mode false, no request | the same, 2 of 2 |
 
-- The keyboard app opens itself when a key goes into an input. This would explain these 3 runs, the open keyboard with letters after the focus, and the two open runs of turn 4, where the letters went into the field above.
-- `v1` of now has the same result. The runs of turn 4 had its editor host, but not `FocusPark` of the kit. `v1` with `FocusPark` did not run on a device.
-- The keyboard opens for a user who presses and only waits. From the source it must, because that user stays in touch mode. The next turn runs this first.
+So a user who presses and waits gets the keyboard. One who types with a hardware keyboard in the busy time does not, with our code and with `v1`.
 
-**The correction.** The sixth turn ran the form with `FocusPark`. The second focus after a menu has only unit tests.
+The other steps, with our code only:
+
+| Case | Result |
+|---|---|
+| the keyboard is open, and then one letter from `adb` | 1 run: the letter is in the text, the keyboard stays open, and the touch mode stays true |
+| TalkBack on the page with a text, no edit open | 12 looks, in 11 of them a frame on a view that the user sees. In the other one, the picture shows the frame on the message of the trial |
+| "Start edit" in a menu that is a window of its own | keyboard open 2 of 2. The window was back 0.1 to 0.2 s before the page got the focus, so the second focus had nothing to do and is not tested |
+| a hardware key first, and then a press on the text | good, 1 of 1: `FocusPark` takes the key, the keyboard opens, and the next letter is in the text |
+| the field has the focus before the press | 2 letters went into the field, 1 of 1: the known limit |
+| ArrowRight and ArrowDown at the end of the text, with a field below | good, 1 of 1 each: the next letter is in the text |
+| steps 21a, 23 and 25 of the kit over a page with an editor, with `PromptDialog` | nothing is pressed and no letter in the field of the page, 1 of 1 each. Step 23 ran without Space and Enter |
+| **Seen and not expected** | a menu that is a sheet closes over an open edit, by a press on its item: no view has the focus, the keyboard is closed, and the next letter is lost. The edit stays open, 1 of 1. The cause was not looked for, and `v1` did not run it |
+| the same, closed with the back button | no result: the menu was still open |
+| **Seen and not expected** | after step 25 a key opens the soft keyboard with no field. The kit has this fault, see "The two faults with a key stay as they are" |
+
+**Not proved:** why the touch mode stays true after a letter in an open edit, and why the keyboard opened 3 of 3 in the older table with keys in a busy time ("a new edit could show no keyboard"). A possible reason for both, from the source: Android gives a key to the keyboard app first, and looks at the touch mode only after that (`ViewRootImpl.java:1781`). A key that the keyboard app takes for an input then does not end the touch mode. `FocusPark` is no input.
+
+**The correction.** The sixth and the seventh turn ran the form with `FocusPark`. The second focus after a menu has only unit tests.
 
 - The hidden input is the first input in the tree. It is wanted from the press itself and until the page has the focus or the edit ends.
 - A hardware key can come before JS knows of the press. Then `FocusPark` of the kit (`ui/overlay/focus-holder.tsx`) takes the focus, and the key is lost. It is the first view in the tree that can take the focus after a key (`ViewRootImpl.java:7311`, `View.java:15338`).
