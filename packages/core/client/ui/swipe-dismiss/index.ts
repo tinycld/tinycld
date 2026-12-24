@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ViewStyle } from 'react-native'
 import { Platform } from 'react-native'
 import { Gesture } from 'react-native-gesture-handler'
@@ -24,7 +24,7 @@ const IS_HORIZONTAL: Record<SwipeAnchor, boolean> = {
 interface SwipeToDismissOptions {
     /** The edge the panel rests on. Drags away from it dismiss. */
     anchor: SwipeAnchor
-    /** Called once the panel has finished animating off-screen. */
+    /** Called once the panel has finished animating off-screen. It can refuse: the panel then comes back. */
     onClose: () => void
     /** Called when the swipe is accepted, before the panel starts to slide away. */
     onAccept?: () => void
@@ -84,7 +84,20 @@ export function useSwipeToDismiss({
         if (isOpen) offset.value = 0
     }, [isOpen, offset])
 
-    const close = useCallback(() => onClose(), [onClose])
+    // A swipe only asks to close, as in Sheet. The owner can keep the panel, and
+    // then it comes back. The count is state, so that a commit shows the answer
+    // also when the owner changes nothing.
+    const [request, setRequest] = useState(0)
+    const answered = useRef(0)
+    const close = useCallback(() => {
+        onClose()
+        setRequest(n => n + 1)
+    }, [onClose])
+    useLayoutEffect(() => {
+        if (answered.current === request) return
+        answered.current = request
+        if (isOpen) offset.value = withSpring(0, SPRING_CONFIG)
+    }, [request, isOpen, offset])
 
     const basePan = Gesture.Pan().enabled(isEnabled)
     // Only a deliberate drag along the panel's own axis starts this, so a
