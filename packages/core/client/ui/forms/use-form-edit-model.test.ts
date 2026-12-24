@@ -1,20 +1,20 @@
 // @vitest-environment happy-dom
-import { act, renderHook } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { fieldNotesOf } from '@tinycld/core/client/internal/lib/forms/live-notes'
-import {
-    orderDefinition,
-    orderFormHost,
-} from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
 import { ANSWERED_SAVE_MS } from '@tinycld/core/shared/internal/lib/forms/live-draft'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
+import { createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { type PatchResult, useEditFromChoices } from './use-form-edit'
+import { type OrderEdit, OrderEditPage, type OrderEditProps } from './order-edit.compiled'
+import type { PatchResult } from './use-form-edit'
 
-// Two or three people edit one record at the same time, each with the real hook, over one database. Each seed is one
-// random order of their acts and of the answers. For a long run, see SEEDS and FROM; ONE seed prints its steps.
+// Two or three people edit one record at the same time, each with the real hook and the real inputs, over one database.
+// With nothing to save, the form of a person also goes to another record and back. Each seed is one random order of
+// their acts and of the answers. For a long run, see SEEDS and FROM; ONE seed prints its steps.
 
 const { FORM_MODEL_SEEDS, FORM_MODEL_FROM, FORM_MODEL_ONE } = process.env
-const SEEDS = Number(FORM_MODEL_SEEDS ?? 25)
+// One seed with the real inputs takes about 0.2 s
+const SEEDS = Number(FORM_MODEL_SEEDS ?? 8)
 const FROM = Number(FORM_MODEL_FROM ?? 1)
 const STEPS = 35
 
@@ -77,6 +77,7 @@ const FIRST: Stored = {
 }
 
 const propsOf = ({ name, rows }: Stored) => ({
+    id: 'w1',
     name,
     lines: [...rows]
         .sort(([p, x], [q, y]) => p - q || (x.id < y.id ? -1 : 1))
@@ -101,23 +102,36 @@ function written(stored: Stored, result: PatchResult, isStrict: boolean): Stored
     return { name: String(result.columns.name ?? stored.name), rows: [...rows.values()] }
 }
 
-const form1 = { id: 'o1', definition: orderDefinition }
-const orders = { forms: [form1], defaultForm: form1, isReady: true }
-const ctx = { today: '2026-01-10', userId: 'me' }
+function mount(stored: Stored) {
+    let edit: OrderEdit | undefined
+    const element = (props: OrderEditProps) =>
+        createElement(OrderEditPage, {
+            ...props,
+            onRender: now => {
+                edit = now
+            },
+        })
+    const page = render(element(propsOf(stored)))
+    const typeIn = (input: HTMLElement, value: unknown) =>
+        act(async () => {
+            fireEvent.change(input, { target: { value: String(value) } })
+        })
+    return {
+        edit: () => {
+            if (!edit) throw new Error('nothing was drawn')
+            return edit
+        },
+        rerender: (props: OrderEditProps) => act(() => page.rerender(element(props))),
+        unmount: page.unmount,
+        typeName: (value: string) => typeIn(within(page.container).getByLabelText('Name'), value),
+        typeCell: (row: string, cell: string, value: unknown) =>
+            typeIn(within(page.container).getByTestId(`form-table-lines-${row}-${cell}`), value),
+    }
+}
 
-const mount = (stored: Stored) =>
-    renderHook(
-        ({ name, lines, positions }: ReturnType<typeof propsOf>) =>
-            useEditFromChoices(
-                orders,
-                orderFormHost,
-                { id: 'w1', name, subtotal: 12, form: 'o1', fields: {} },
-                ctx,
-                {},
-                { lines: { rows: lines, positions } }
-            ),
-        { initialProps: propsOf(stored) }
-    )
+/** A record that nobody edits. */
+const OTHER = { id: 'w2', name: 'Other', lines: [], positions: {} }
+const LOADING = { id: 'w2', name: undefined, lines: undefined, positions: {} }
 
 const cellKey = (id: string, cell: string) => `${id}.${cell}`
 const short = (rows: readonly TableRow[]) => rows.map(r => `${r.id}:${r.item}/${r.qty}`).join(' ')
@@ -150,11 +164,31 @@ class Person {
     }
 
     get rows() {
-        return this.hook.result.current.form.getValues('lines') as TableRow[]
+        return this.hook.edit().form.getValues('lines') as TableRow[]
     }
 
     set(key: string, value: unknown) {
-        act(() => this.hook.result.current.form.setValue(key, value, { shouldDirty: true }))
+        act(() => this.hook.edit().form.setValue(key, value, { shouldDirty: true }))
+    }
+
+    /** The form goes to another record and comes back. The question before a loss is not part of the hook. */
+    async visitOther(isLoaded: boolean) {
+        const { snapshot, open, world } = this
+        const { name, lines } = propsOf(snapshot)
+        const { form } = this.hook.edit()
+        const cells = (rows: readonly TableRow[]) => JSON.stringify(rows.map(r => [r.item, r.qty]))
+        const isClean = form.getValues('name') === name && cells(this.rows) === cells(lines)
+        // With late live rows, a form that is equal to them can still have a change over an answered save
+        const isCurrent = snapshot === world.server
+        if (!isClean || !isCurrent || open.length > 0) return
+        if (!isLoaded) this.hook.rerender(LOADING)
+        this.hook.rerender(OTHER)
+        const shown = JSON.stringify([form.getValues('name'), this.rows])
+        if (shown !== '["Other",[]]') world.fail(`${this.id} sees ${shown} in the other record`)
+        const result = await act(() => this.hook.edit().patch())
+        const writes = JSON.stringify(result?.written)
+        if (writes !== '{}') world.fail(`${this.id} writes ${writes} in the other record`)
+        this.show()
     }
 
     show() {
@@ -189,13 +223,13 @@ class Person {
         this.set('lines', rows)
     }
 
-    type(random: Random) {
+    async type(random: Random) {
         const { rows, world } = this
         const at = random(rows.length + 1)
         const what = random(8)
         if (what === 0) {
             const name = `${this.id}${++world.count}`
-            this.set('name', name)
+            await this.hook.typeName(name)
             this.typed.set('name', name)
         } else if (what === 1 || !rows[at]) this.insert(at)
         else if (what === 2) this.remove(rows[at].id)
@@ -204,7 +238,7 @@ class Person {
             const cell = random(2) ? 'qty' : 'item'
             const count = ++world.count
             const value = cell === 'qty' ? count : `t${count}`
-            this.set(`lines.${at}.${cell}`, value)
+            await this.hook.typeCell(rows[at].id, cell, value)
             this.typed.set(cellKey(rows[at].id, cell), value)
             this.unsaved.set(cellKey(rows[at].id, cell), count)
         }
@@ -212,7 +246,7 @@ class Person {
 
     /** True when there was something to save. */
     async save(isRefused: boolean) {
-        const result = await act(() => this.hook.result.current.patch())
+        const result = await act(() => this.hook.edit().patch())
         if (!result) {
             this.world.fail(`${this.id} has a patch that the check refuses`)
             return false
@@ -264,7 +298,7 @@ class Person {
         const save = done[this.world.kind.isMixed ? random(done.length || 1) : 0]
         if (!save) return
         const tell = () => {
-            const { markSaved, markFailed } = this.hook.result.current
+            const { markSaved, markFailed } = this.hook.edit()
             const mark = save.state === 'saved' ? markSaved : markFailed
             if (save.state === 'saved') this.noteSaved(save)
             act(() => mark(save.result.written))
@@ -315,21 +349,23 @@ class World {
     log(person: Person, what: string) {
         if (FORM_MODEL_ONE === undefined) return
         const server = short(propsOf(this.server).lines)
-        const live = short(person.hook.result.current.form.getValues('lines') as TableRow[])
+        const live = short(person.rows)
         this.steps.push(`${person.id} ${what.padEnd(8)} form ${live} | server ${server}`)
     }
 
     async step() {
         const { random, people, kind } = this
         const person = people[random(people.length)]
-        const what = random(8)
-        if (what < 3) person.type(random)
+        const what = random(9)
+        if (what < 3) await person.type(random)
         else if (what === 3) {
             if (person.open.length < kind.saves) await person.save(random(4) === 0)
         } else if (what === 4) person.commit()
         else if (what === 5) person.answer(random)
+        else if (what === 6) await person.visitOther(random(2) === 0)
         else person.deliver()
-        this.log(person, ['type', 'type', 'type', 'save', 'commit', 'answer'][what] ?? 'deliver')
+        const names = ['type', 'type', 'type', 'save', 'commit', 'answer', 'visit']
+        this.log(person, names[what] ?? 'deliver')
     }
 
     /**
@@ -393,7 +429,7 @@ class World {
         const cells = (rows: readonly TableRow[]) => rows.map(r => [r.id, r.item, r.qty, r.rate])
         const server = JSON.stringify([name, cells(lines)])
         for (const { id, hook, rows } of this.people) {
-            const { form } = hook.result.current
+            const { form } = hook.edit()
             const own = JSON.stringify([form.getValues('name'), cells(rows)])
             if (own !== server) this.fail(`${id} shows ${own}, and the server has ${server}`)
             if (fieldNotesOf(form.control, 'lines')) this.fail(`${id} has a message left`)
@@ -429,6 +465,7 @@ beforeEach(() => {
     vi.useFakeTimers()
 })
 afterEach(() => {
+    cleanup()
     vi.useRealTimers()
 })
 
