@@ -8,14 +8,15 @@ import type {
     ShareEditorEntry,
 } from '@tinycld/core/client/file-viewer/types'
 import { DEFAULT_PREVIEWS } from '@tinycld/core/client/internal/file-viewer/default-previews'
+import { isDocumentHeldBack } from '@tinycld/core/client/internal/file-viewer/document-hold'
 import { lazyPart } from '@tinycld/core/client/internal/file-viewer/lazy-part'
 import { pickPreview } from '@tinycld/core/client/internal/file-viewer/pick-preview'
+import { HeldBackPreview } from '@tinycld/core/client/internal/file-viewer/previews/GenericPreview'
 import { inTime } from '@tinycld/core/client/internal/lib/time-limit'
 import { isRecord } from '@tinycld/core/client/lib/errors'
 import { log } from '@tinycld/core/client/lib/logger'
 import { create } from '@tinycld/core/client/lib/store'
 import { plainMimeType } from '@tinycld/core/shared/internal/lib/mime-type'
-import { Platform } from 'react-native'
 
 const SLOT = 'core.previews'
 const LOAD_LIMIT_MS = 10_000
@@ -54,12 +55,7 @@ interface PreviewsState {
     actions: readonly GivenAction[]
 }
 
-/**
- * On Android, a document that the server made has no closed frame yet, so core leaves out the viewer that a package gives
- * for its type. The file has the viewer of core, or the card with the download. A print still gets the document. This
- * function goes away with the row "BLOCKS" in "Open items" of `CONVERSION.md`.
- */
-const isDocumentHeldBack = (): boolean => Platform.OS === 'android'
+const HELD_BACK_PREVIEWS = { ...DEFAULT_PREVIEWS, '*': { preview: HeldBackPreview } }
 
 const registered = noParts()
 const given = new Map<Entry, Parts>()
@@ -71,13 +67,16 @@ function combine(): Omit<PreviewsState, 'isReady'> {
     const shareEditors = new Map(all.flatMap(parts => [...parts.shareEditors]))
     const renderedHtml = new Map(all.flatMap(parts => [...parts.renderedHtml]))
     const actions = new Map(all.flatMap(parts => [...parts.actions]))
-    const viewersFor = (mimeType: string) => {
-        const isLeftOut = isDocumentHeldBack() && renderedHtml.has(plainMimeType(mimeType))
-        return isLeftOut ? noParts().previews : previews
+    const previewFor = (mimeType: string): PreviewRegistryEntry => {
+        const entry = pickPreview(mimeType, previews, DEFAULT_PREVIEWS)
+        if (!isDocumentHeldBack() || !renderedHtml.has(plainMimeType(mimeType))) return entry
+        // With no viewer of a package. The CSS stays for a print
+        const { preview } = pickPreview(mimeType, new Map(), HELD_BACK_PREVIEWS)
+        return { ...entry, preview }
     }
     return {
         previews: {
-            previewFor: mimeType => pickPreview(mimeType, viewersFor(mimeType), DEFAULT_PREVIEWS),
+            previewFor,
             shareEditorFor: mimeType => shareEditors.get(plainMimeType(mimeType)),
         },
         renderedHtmlFor: mimeType => renderedHtml.get(plainMimeType(mimeType)),

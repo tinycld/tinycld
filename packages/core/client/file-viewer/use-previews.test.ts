@@ -135,11 +135,13 @@ it('gives the share editors of a package, and the CSS of a type', async () => {
 describe('a type with a document that the server makes', () => {
     const DOCUMENT = 'application/x-order'
     const DOCUMENT_AS_TYPED = 'Application/X-Order; charset=utf-8'
+    const REASON =
+        'This document cannot be shown on Android yet. Download it, or open it in a browser.'
     const address = () => '/api/pkg/cogs/render'
     const cogs = () =>
         entryOf('cogs', {
             previews: {
-                [DOCUMENT]: { load: viewer('cogs') },
+                [DOCUMENT]: { load: viewer('cogs'), htmlCss: 'p {}' },
                 'text/csv': { load: viewer('csv') },
             },
             renderedHtml: { [DOCUMENT]: address },
@@ -166,11 +168,21 @@ describe('a type with a document that the server makes', () => {
         const { show, loadGivenPreviews } = await start(cogs())
         await setOS('android')
         await loadGivenPreviews()
-        const { container } = show(DOCUMENT_AS_TYPED)
+        const { container, getByRole } = show(DOCUMENT_AS_TYPED)
         expect(container.textContent).toContain('a.csv')
-        expect(container.textContent).toContain('Download')
+        expect(container.textContent).toContain(REASON)
+        expect(getByRole('button').textContent).toBe('Download')
         const csv = show()
         await waitFor(() => expect(csv.container.textContent).toBe('csv'))
+        // A file that has no viewer on any platform
+        expect(show('application/x-other').container.textContent).not.toContain(REASON)
+    })
+
+    it('keeps the CSS of the package on Android, for a print', async () => {
+        const { previews, loadGivenPreviews } = await start(cogs())
+        await setOS('android')
+        await loadGivenPreviews()
+        expect(previews().previewFor(DOCUMENT).htmlCss).toBe('p {}')
     })
 
     it('has the card on Android also when a module registers the viewer or the address, or a viewer for all', async () => {

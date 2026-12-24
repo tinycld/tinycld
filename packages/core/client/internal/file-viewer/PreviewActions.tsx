@@ -92,6 +92,9 @@ function useFocusAfterMenu(hasMenu: boolean) {
         const focus = noted.current
         noted.current = null
         if (focus === null || focus.element.isConnected) return
+        // Another layer or a field took the focus in this commit
+        const active = document.activeElement
+        if (active !== null && active !== document.body) return
         if (!hasMenu) firstButton.current?.focus()
         else if (focus.surface?.isConnected) moveFocusIn(focus.surface)
     })

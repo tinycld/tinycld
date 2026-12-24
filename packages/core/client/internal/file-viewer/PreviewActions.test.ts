@@ -9,7 +9,7 @@ import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import { Box } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 
 const source = { fileId: 'f1', displayName: 'a.csv', mimeType: 'text/csv', size: 1 }
@@ -27,7 +27,7 @@ afterEach(cleanup)
 function show(width: number, actions: PreviewAction[]) {
     setWidth(width)
     // In a dialog, as in the viewer: the page itself is inert while the sheet of the menu is open
-    const viewerWith = (shown: PreviewAction[]) => {
+    const viewerWith = (shown: PreviewAction[], other: React.ReactNode = null) => {
         const props = { source, onClose: () => {}, onNext: () => {}, actions: shown }
         const viewer = h(
             Dialog,
@@ -38,12 +38,13 @@ function show(width: number, actions: PreviewAction[]) {
                 header: null,
                 presentation: 'dialog',
             },
+            other,
             h(PreviewToolbar, props)
         )
         return h(GestureHandlerRootView, null, h(OverlayProvider, null, viewer))
     }
     const { rerender } = render(viewerWith(actions))
-    return (next: PreviewAction[]) => rerender(viewerWith(next))
+    return (next: PreviewAction[], other?: React.ReactNode) => rerender(viewerWith(next, other))
 }
 
 const setWidth = (width: number) => act(() => useWindowSizeStore.getState().setSize(width, 844))
@@ -142,6 +143,20 @@ it('keeps the focus in the open menu when the row that has it goes away', () => 
     act(() => row('Six').focus())
     update(actionsOf(5))
     expect(document.activeElement).toBe(row('Four'))
+})
+
+it('never takes the focus from a field that comes when the menu goes away', () => {
+    const update = show(1400, actionsOf(5))
+    openMenu()
+    act(() => row('Five').focus())
+    const took: unknown[] = []
+    const note = ({ target }: FocusEvent) =>
+        took.push((target as Element).getAttribute('aria-label'))
+    document.addEventListener('focusin', note)
+    onTestFinished(() => document.removeEventListener('focusin', note))
+    update(actionsOf(4), h('input', { autoFocus: true, 'aria-label': 'New name' }))
+    expect(took).toEqual(['New name'])
+    expect(focused()).toBe('New name')
 })
 
 it('leaves the focus alone after a menu that closed', () => {
