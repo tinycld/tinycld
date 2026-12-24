@@ -1,14 +1,13 @@
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
 import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { packageReturnHref } from '@tinycld/core/client/lib/org-routes'
 import type { NavPackage } from '@tinycld/core/client/lib/packages'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
-import { useBehindLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { Ellipsis, type LucideIcon } from 'lucide-react-native'
-import { router } from 'one'
 import { Pressable, Text, View } from 'react-native'
 
 /** The others are in the More drawer. */
@@ -20,7 +19,6 @@ export function MobileTabBar({ isVisible }: { isVisible: boolean }) {
     const isMoreOpen = useWorkspaceStore(s => s.isMoreOpen)
     const setMoreOpen = useWorkspaceStore(s => s.setMoreOpen)
     const { bottom, left, right } = useDeviceInsets()
-    const behindLayer = useBehindLayer()
     if (!isVisible) return null
 
     const tabs = apps
@@ -28,10 +26,9 @@ export function MobileTabBar({ isVisible }: { isVisible: boolean }) {
         .map(entry => <PackageTab key={entry.package} entry={entry} />)
     return (
         <View
-            className="z-10 flex-row items-center border-t border-border bg-rail-background pt-2"
+            className="flex-row items-center border-t border-border bg-rail-background pt-2"
             // The background goes to each edge of the glass, and the tabs keep away from the notch
             style={{ paddingBottom: Math.max(4, bottom), paddingLeft: left, paddingRight: right }}
-            {...behindLayer}
         >
             {tabs}
             <Tab
@@ -52,7 +49,7 @@ function PackageTab({ entry }: { entry: NavPackage }) {
     const setMoreOpen = useWorkspaceStore(s => s.setMoreOpen)
     const open = () => {
         setMoreOpen(false)
-        router.navigate(packageReturnHref(entry.package, lastHref))
+        openPage(packageReturnHref(entry.package, lastHref), { action: 'navigate' })
     }
     return (
         <Tab

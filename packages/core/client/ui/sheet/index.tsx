@@ -1,3 +1,4 @@
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
@@ -18,6 +19,7 @@ import {
     useBlurOnClose,
     useHoldNativeFocusOut,
 } from '@tinycld/core/client/ui/overlay/hold-native-focus'
+import { useSurfaceKeys } from '@tinycld/core/client/ui/overlay/surface-keys'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { shouldDismissSwipe } from '@tinycld/core/client/ui/swipe-dismiss/should-dismiss'
 import { X } from 'lucide-react-native'
@@ -116,6 +118,8 @@ interface SheetProps {
     initialFocusRef?: RefObject<{ focus: () => void } | null>
     /** Moves the focus on close in place of the default restore (see Dialog's `onRestoreFocus`). */
     onRestoreFocus?: () => void
+    /** Web: a key in the sheet, also on its close button. The keys of a Menu that shows as a sheet. */
+    onKeyDown?: (event: KeyboardEvent) => void
     testID?: string
 }
 
@@ -134,6 +138,7 @@ function SheetRoot({
     hideHandle = false,
     initialFocusRef,
     onRestoreFocus,
+    onKeyDown,
     testID,
 }: SheetProps) {
     // A sheet that covered content opens by itself would draw over the cover.
@@ -238,6 +243,7 @@ function SheetRoot({
         initialFocusRef,
         onRestoreFocus,
     })
+    useSurfaceKeys(surfaceNode, onKeyDown)
     useBlurOnClose(isOpen, surfaceNode)
     useHoldNativeFocusOut(isAbandoned, surfaceNode)
     const frontLayer = useFrontLayer(isOpen, rendersInSheetHost ? 'sheet' : 'root')
@@ -277,6 +283,11 @@ function SheetRoot({
     const reachesBottom = side === 'bottom' || fillsHost
     const padsBottomInset = reachesBottom && !rendersInSheetHost
     const paddingBottom = padsBottomInset ? insets.bottom : 0
+    // At the sides, the two hosts reach the screen edge. The exception is the
+    // left side of the sheet host beside the rail, which takes that inset: a
+    // phone that turned below an open sheet.
+    const isMobile = useBreakpoint() === 'mobile'
+    const paddingLeft = rendersInSheetHost && !isMobile ? 0 : insets.left
     // A percentage of the absolute-filled host, on web and native alike.
     const hostShare = `${maxHeightPercent * 100}%` as const
     // While the keyboard covers part of the host, the cap is the room left
@@ -370,6 +381,8 @@ function SheetRoot({
                                         backgroundColor: surfaceBg,
                                         paddingTop,
                                         paddingBottom,
+                                        paddingLeft,
+                                        paddingRight: insets.right,
                                     },
                                     sheetStyle,
                                 ]}

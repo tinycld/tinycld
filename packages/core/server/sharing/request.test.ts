@@ -8,20 +8,21 @@ import { logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import type { resolveShareLink, ShareLink } from '@tinycld/core/server/sharing/link'
 import type { answerShareRequest, ShareLimits } from '@tinycld/core/server/sharing/request'
 import type { ShareSession } from '@tinycld/core/server/sharing/session'
-import { afterAll, beforeAll, expect, expectTypeOf, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, expectTypeOf, test } from 'vitest'
 
 // `kv` and the network of a client are only in a server. The route is in the server code of core in a copy of the app: see
 // session.test.ts. A token that starts with "open" has a link.
 
 const ROUTES = `
 import { kv, routes } from 'ferrobase:server'
-import { answerShareRequest } from './sharing/request'
+import { ShareLinkError } from './internal/sharing/share-link-error'
+import { answerShareRequest, answerTicketRequest } from './sharing/request'
 import { resolveShareLink } from './sharing/link'
 
-const find = async token => {
+const find = async ({ token }) => {
     if (token.startsWith('fails')) throw new Error('the lookup ran')
     if (!token.startsWith('open')) return null
-    return { token, role: 'viewer', isActive: true, expiresAt: null, target: 'record-1' }
+    return { id: 'id of ' + token, token,role: 'viewer', isActive: true, expiresAt: null, target: 'record-1' }
 }
 
 routes.post('/probe/request', async (request, ctx) => {
@@ -29,6 +30,22 @@ routes.post('/probe/request', async (request, ctx) => {
     const client = isUnknown ? null : ctx.client
     const check = async () => ({ link: await resolveShareLink(token, find) })
     return answerShareRequest({ db: ctx.admin.db, kv, client }, limits, check, async ({ link }) =>
+        Response.json(link.target)
+    )
+}, { public: true })
+
+// "open" stands for a good ticket, "ended" for one after its time, "gone" for one of a closed link, and each other text for
+// a wrong one
+routes.post('/probe/ticket', async (request, ctx) => {
+    const { token, limits, isUnknown } = await request.json()
+    const client = isUnknown ? null : ctx.client
+    const check = async () => {
+        if (token.startsWith('gone')) return { link: await resolveShareLink('no token', find) }
+        if (token.startsWith('ended')) throw new ShareLinkError('invalid_token', { isAuthentic: true })
+        if (!token.startsWith('open')) throw new ShareLinkError('invalid_token')
+        return { link: await resolveShareLink(token, find) }
+    }
+    return answerTicketRequest({ db: ctx.admin.db, kv, client }, limits, check, async ({ link }) =>
         Response.json(link.target)
     )
 }, { public: true })
@@ -65,7 +82,7 @@ let made = 0
 const tokens = new Set<string>()
 
 /** Limits with counts of their own, and links that no other test has. */
-function setUp(max: { network: number; visitor: number }) {
+function setUp(max: { network: number; visitor: number }, route = 'request') {
     made += 1
     const limits: ShareLimits = {
         network: { name: `network-${made}`, limit: max.network, windowMs },
@@ -75,7 +92,7 @@ function setUp(max: { network: number; visitor: number }) {
         const token = `${start.replace('-', '')}${made}`.padEnd(64, 'x')
         tokens.add(token)
         const body = JSON.stringify({ token, limits, isUnknown })
-        return server.fetchFrom(address, '/api/core/probe/request', { method: 'POST', body })
+        return server.fetchFrom(address, `/api/core/probe/${route}`, { method: 'POST', body })
     }
     /** The status of each of `count` requests, one after the other. */
     async function send(address: string, start = 'open', count = 1, isUnknown = false) {
@@ -157,6 +174,44 @@ test('with no known network, all visitors share the limit of one visitor', async
     expect(await send(B, 'open', 1, true)).toEqual([429])
     // Not the count of a visitor with a network
     expect(await send(B)).toEqual([200])
+})
+
+describe('`answerTicketRequest`', () => {
+    test('good tickets take nothing of the limit of the guesses', async () => {
+        const { send } = setUp({ network: 1, visitor: 3 }, 'ticket')
+        expect(await send(A, 'open', 4)).toEqual([200, 200, 200, 429])
+        expect(await send(A, 'open-other')).toEqual([200])
+        expect(await send(A, 'wrong', 2)).toEqual([401, 429])
+    })
+
+    test('a flood of wrong tickets does not close the good ones, or another network', async () => {
+        const { send } = setUp({ network: 2, visitor: 100 }, 'ticket')
+        expect(await send(A, 'wrong', 4)).toEqual([401, 401, 429, 429])
+        expect(await send(A, 'open')).toEqual([200])
+        expect(await send(B, 'wrong')).toEqual([401])
+    })
+
+    test('the tickets of a closed link are no guesses, and have a limit', async () => {
+        const { send } = setUp({ network: 1, visitor: 3 }, 'ticket')
+        expect(await send(A, 'gone', 4)).toEqual([404, 404, 404, 429])
+        expect(await send(A, 'wrong')).toEqual([401])
+        // The limit of another link stays
+        expect(await send(A, 'open')).toEqual([200])
+    })
+
+    test('ended tickets are no guesses, and have a limit', async () => {
+        const { send } = setUp({ network: 1, visitor: 3 }, 'ticket')
+        expect(await send(A, 'ended', 4)).toEqual([401, 401, 401, 429])
+        expect(await send(A, 'wrong', 2)).toEqual([401, 429])
+        expect(await send(B, 'ended')).toEqual([401])
+    })
+
+    test('with no known network, a wrong ticket is refused, and the good ones share one count', async () => {
+        const { send } = setUp({ network: 1, visitor: 2 }, 'ticket')
+        expect(await send(A, 'wrong', 2, true)).toEqual([401, 401])
+        expect(await send(A, 'open', 2, true)).toEqual([200, 200])
+        expect(await send(B, 'open', 1, true)).toEqual([429])
+    })
 })
 
 // The last test: it reads the log of all tests

@@ -1,9 +1,15 @@
 // The `test` of each spec: it gives each worker a Ferrobase test server of its own, so a spec cannot change the
 // data of a spec in another worker. Specs in one worker share the database of its server.
 import { type SeedStart, startServer, type TestServer } from '@ferrobase/client/testing'
-import { type BrowserContext, test as base } from '@playwright/test'
+import { type Browser, type BrowserContext, test as base } from '@playwright/test'
 import { type NewMember, type NewMemberRole, newMemberOf } from './accounts'
-import { attachFrozenPages, watchFrozenPages } from './frozen-page'
+import {
+    attachFreezes,
+    endWatches,
+    type FreezeWatch,
+    freezeRecords,
+    watchFrozenPages,
+} from './frozen-page'
 
 export { expect } from '@playwright/test'
 export type { TestServer }
@@ -13,9 +19,22 @@ interface TestFixtures {
     startSecondServer: (env?: string) => Promise<TestServer>
     /** Makes a user of this test only, on the server of the worker. Each call gives a new email. No page signs in. */
     newMember: (role?: NewMemberRole) => Promise<NewMember>
+    /** False only for the spec of the watch, which freezes pages on purpose: the run then keeps no record of them. */
+    watchesFreezes: boolean
+    /** Where the lines of the watch go: the log of the run. */
+    freezeLog: { say: (line: string) => void }
+    /** The watch of all pages of the test. `context` ends it before its pages close, for the last look at a failed test. */
+    freezes: { end: () => Promise<void> }
+}
+
+/** Connects the browser of a worker with the watch of each test. A test that uses no browser must not start one. */
+interface WorkerBrowser {
+    browser?: Browser
+    watch?: (context: BrowserContext) => void
 }
 
 interface WorkerFixtures {
+    workerBrowser: WorkerBrowser
     /** The seed environment of the server of the worker. */
     seedEnv: string
     server: TestServer
@@ -38,6 +57,9 @@ const start = (env: string) =>
         trustProxy: true,
     })
 
+/** The record of a freeze can need seconds after a test that passed. With its own limit, it takes no time of the test. */
+const FREEZES_MS = 60_000
+
 export const test = base.extend<TestFixtures, WorkerFixtures>({
     seedEnv: ['test', { option: true, scope: 'worker' }],
     server: [
@@ -58,19 +80,49 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     baseURL: async ({ server }, use) => {
         await use(server.url)
     },
-    context: async ({ browser, context }, use, testInfo) => {
-        const watches = [watchFrozenPages(context)]
-        // A second person of the test has a context of their own
-        const watch = (other: BrowserContext) => {
-            watches.push(watchFrozenPages(other))
-        }
-        browser.on('context', watch)
-        await use(context)
-        browser.off('context', watch)
-        await attachFrozenPages(testInfo, async () =>
-            (await Promise.all(watches.map(frozenPages => frozenPages()))).flat()
-        )
-    },
+    watchesFreezes: [true, { option: true }],
+    freezeLog: { say: line => console.warn(line) },
+    workerBrowser: [{}, { scope: 'worker' }],
+    browser: [
+        async ({ browser, workerBrowser }, use) => {
+            workerBrowser.browser = browser
+            browser.on('context', context => workerBrowser.watch?.(context))
+            await use(browser)
+        },
+        { scope: 'worker' },
+    ],
+    freezes: [
+        async ({ watchesFreezes, freezeLog, workerBrowser }, use, testInfo) => {
+            if (!watchesFreezes) {
+                await use({ end: async () => undefined })
+                return
+            }
+            const records = freezeRecords(
+                name => testInfo.outputPath(name),
+                line => freezeLog.say(`${testInfo.titlePath.join(' › ')}: ${line}`)
+            )
+            const watches: FreezeWatch[] = []
+            const watch = (context: BrowserContext) => {
+                watches.push(watchFrozenPages(context, records))
+            }
+            // A context of `beforeAll` is older than the test
+            workerBrowser.browser?.contexts().forEach(watch)
+            workerBrowser.watch = watch
+            const end = () => endWatches(testInfo, watches)
+            await use({ end })
+            workerBrowser.watch = undefined
+            await end()
+            await attachFreezes(testInfo, records)
+        },
+        { auto: true, timeout: FREEZES_MS },
+    ],
+    context: [
+        async ({ context, freezes }, use) => {
+            await use(context)
+            await freezes.end()
+        },
+        { scope: 'test', timeout: FREEZES_MS },
+    ],
     newMember: async ({ server }, use) => {
         await use(role => newMemberOf(server, role))
     },

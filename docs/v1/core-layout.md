@@ -230,6 +230,7 @@ The paths are below `packages/core/`. The tests are not in the table: each is be
 | `lib/network-status.native.ts` | `client/internal/lib/network-status.native.ts` | client | internal | Only core and the shell use it |
 | `lib/network-status.ts` | `client/internal/lib/network-status.ts` | client | internal | Only core and the shell use it |
 | `lib/open-current-server.ts` | `client/internal/lib/open-current-server.ts` | client | internal | Only core and the shell use it |
+| `lib/open-page.ts` | `client/lib/open-page.ts` | client | public | New on `v1`: it replaces `push`, `navigate` and `replace` of `one` |
 | `lib/org-routes.ts` | `client/lib/org-routes.ts` | client | public | A feature imports it |
 | `lib/other-tabs.native.ts` | `client/internal/lib/other-tabs.native.ts` | client | internal | Only core and the shell use it |
 | `lib/other-tabs.ts` | `client/internal/lib/other-tabs.ts` | client | internal | Only core and the shell use it |

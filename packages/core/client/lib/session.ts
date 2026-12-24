@@ -10,8 +10,8 @@ import { getKeyValueStorage } from '@tinycld/core/client/internal/lib/key-value-
 import { type LatestWrites, latestWrites } from '@tinycld/core/client/internal/lib/latest-writes'
 import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
-import { progressFetch } from '@tinycld/core/client/internal/lib/progress-fetch'
 import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
+import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
@@ -55,6 +55,13 @@ export interface Session {
 // The waits before the start asks again, while the user is not known. The last one repeats.
 const RETRY_MS = [1_000, 2_000, 4_000, 8_000, 15_000]
 
+/** A store of this device failed. The server also has an error with the code `storage`, for its own database. */
+export class DeviceStorageError extends FerrobaseError {
+    constructor(message: string) {
+        super('storage', message)
+    }
+}
+
 /**
  * Ferrobase takes each error that is no `FerrobaseError` for a failure of the network, and the errors of a key store
  * are none. The value can be a token, so it is taken out of the text of the error before the log gets it. A store that
@@ -70,10 +77,7 @@ function checkedStorage(store: TokenStorage): TokenStorage {
             return result
         } catch (error) {
             const text = error instanceof Error ? error.message : String(error)
-            const failure = new FerrobaseError(
-                'storage',
-                value ? text.replaceAll(value, '[value]') : text
-            )
+            const failure = new DeviceStorageError(value ? text.replaceAll(value, '[value]') : text)
             if (!isFailing) log.error('core.session.storage', failure)
             isFailing = true
             throw failure
@@ -112,7 +116,7 @@ interface OpenAuth {
 function authOf(url: string, writes: LatestWrites): OpenAuth {
     const { storage, retire } = writes.open()
     const plainStorage = sharedPlainStorage
-    return { auth: createAuth({ url, storage, plainStorage, fetch: progressFetch }), retire }
+    return { auth: createAuth({ url, storage, plainStorage, fetch: sessionFetch }), retire }
 }
 
 // While a sign-in runs, no new `Auth` takes the place of the one that gets the answer

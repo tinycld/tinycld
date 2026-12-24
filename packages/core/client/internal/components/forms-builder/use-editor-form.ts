@@ -17,6 +17,8 @@ import {
     kindOf,
     NO_VALUE_OPS,
     type Removed,
+    withEmptyProps,
+    withoutEmptyProps,
 } from '@tinycld/core/shared/internal/lib/forms/builder'
 import { definitionProblems } from '@tinycld/core/shared/internal/lib/forms/check-definition'
 import {
@@ -37,34 +39,8 @@ import {
 } from 'react-hook-form'
 import { errorLeaves } from './editor-errors'
 
-/** File fields edit `accept` as one comma-separated text input. */
 export function toDraft(definition: FormDefinition): DraftDefinition {
-    return {
-        ...definition,
-        fields: definition.fields.map(f =>
-            f.kind === 'file' ? { ...f, acceptText: f.accept.join(', ') } : f
-        ),
-    }
-}
-
-// A cleared optional input holds '' rather than nothing; the schema wants the prop absent.
-const CLEARABLE = new Set([
-    'description',
-    'placeholder',
-    'min',
-    'max',
-    'step',
-    'maxLength',
-    'rows',
-    'decimals',
-])
-
-function withoutCleared<F extends object>(field: F): F {
-    const kept = Object.entries(field).filter(
-        ([key, value]) => !(CLEARABLE.has(key) && value === '')
-    )
-    // Every CLEARABLE prop is optional on every kind, so dropping one keeps the field's type.
-    return Object.fromEntries(kept) as F
+    return { ...definition, fields: withEmptyProps(definition.fields) }
 }
 
 /** `accept` is edited as one `acceptText` input, so its errors are shown there. */
@@ -94,11 +70,7 @@ export function fromDraft(draft: DraftDefinition, host: FormHostDef): DraftDefin
     return {
         ...draft,
         defaults: typedDefaults(draft, host),
-        fields: draft.fields.map(draftField => {
-            const field = withoutCleared(draftField)
-            // A cleared column Minimum or Maximum is '' too.
-            if (field.kind === 'table')
-                return { ...field, columns: field.columns.map(withoutCleared) }
+        fields: withoutEmptyProps(draft.fields).map(field => {
             if (field.kind !== 'file') return field
             const { acceptText, ...rest } = field
             if (acceptText === undefined) return rest
@@ -359,7 +331,7 @@ export function useEditorWithSave(row: EditorRow, host: FormHost, saveDefinition
         const prev = form.getValues()
         const next = op(prev)
         form.setValue('pages', next.pages, { shouldDirty: true })
-        form.setValue('fields', next.fields, { shouldDirty: true })
+        form.setValue('fields', withEmptyProps(next.fields), { shouldDirty: true })
         form.setValue('rules', next.rules ?? [], { shouldDirty: true })
         form.setValue('defaults', next.defaults ?? {}, { shouldDirty: true })
         form.setValue('submit', next.submit ?? { required: [] }, { shouldDirty: true })

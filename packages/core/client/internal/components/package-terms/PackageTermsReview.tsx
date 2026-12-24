@@ -5,9 +5,9 @@ import {
     type PackageTermsEntry,
     useTermsDecision,
 } from '@tinycld/core/client/internal/lib/terms/use-package-terms'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
-import { router } from 'one'
 import { ScrollView, Text, View } from 'react-native'
 
 function useTermsReview(entry: PackageTermsEntry) {
@@ -15,7 +15,7 @@ function useTermsReview(entry: PackageTermsEntry) {
     const { decide, isPending } = useTermsDecision({
         // After an acceptance the gate opens, and the page of the app takes this place
         onDecided: decision => {
-            if (decision === 'declined') router.push(appHref('settings/package-terms'))
+            if (decision === 'declined') openPage(appHref('settings/package-terms'))
         },
     })
     const decideOn = (decision: Decision) =>
@@ -23,7 +23,7 @@ function useTermsReview(entry: PackageTermsEntry) {
     const leave = () => {
         // The start page would ask about the same terms
         markPrompted()
-        router.push(appHref(''))
+        openPage(appHref(''))
     }
     return { decideOn, leave, isPending }
 }

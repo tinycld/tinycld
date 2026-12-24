@@ -38,16 +38,7 @@ interface SurfaceDocument {
  */
 export function surfaceDocument({ html, css, origin, lang = '' }: SurfaceDocument) {
     const nonce = newNonce()
-    const policy = [
-        "default-src 'none'",
-        `script-src 'nonce-${nonce}'`,
-        "style-src 'unsafe-inline'",
-        // Not `'self'`: the frame has no origin of its own, so that would permit nothing
-        `img-src ${origin} data: blob:`,
-        `font-src ${origin} data:`,
-        `base-uri ${origin}`,
-        "form-action 'none'",
-    ].join('; ')
+    const policy = policyParts(origin, [nonce]).join('; ')
     const page = [
         `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">`,
         `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
@@ -63,7 +54,19 @@ export function surfaceDocument({ html, css, origin, lang = '' }: SurfaceDocumen
     return { page, key: nonce }
 }
 
-function newNonce(): string {
+/** What a document can load, and which scripts run. A page around it must permit the same: a frame gets its policy too. */
+export const policyParts = (origin: string, nonces: string[]) => [
+    "default-src 'none'",
+    `script-src ${nonces.map(nonce => `'nonce-${nonce}'`).join(' ')}`,
+    "style-src 'unsafe-inline'",
+    // Not `'self'`: the frame has no origin of its own, so that would permit nothing
+    `img-src ${origin} data: blob:`,
+    `font-src ${origin} data:`,
+    `base-uri ${origin}`,
+    "form-action 'none'",
+]
+
+export function newNonce(): string {
     const bytes = crypto.getRandomValues(new Uint8Array(16))
     return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 }

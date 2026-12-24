@@ -1,5 +1,5 @@
+import { useAlert } from '@tinycld/core/client/internal/lib/use-alert'
 import { Text } from 'react-native'
-import { ALERT_LIVE_REGION, useIosAnnouncement } from './announced-text'
 
 interface FieldErrorProps {
     message: string | undefined
@@ -15,13 +15,12 @@ interface FieldErrorProps {
  * speaks a text that is new for this component.
  */
 export function FieldError({ message, id, testID, className = '' }: FieldErrorProps) {
-    useIosAnnouncement(message)
+    const alert = useAlert(message)
     if (!message) return null
     return (
         <Text
             nativeID={id}
-            accessibilityRole="alert"
-            accessibilityLiveRegion={ALERT_LIVE_REGION}
+            {...alert}
             className={`text-xs text-danger ${className}`}
             testID={testID}
         >

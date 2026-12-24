@@ -1,11 +1,11 @@
 import { fieldLabel } from '@tinycld/core/client/internal/lib/field-label'
 import { useFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
+import { useAlert } from '@tinycld/core/client/internal/lib/use-alert'
 import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import type { FieldNotes } from '@tinycld/core/shared/internal/lib/forms/live-draft'
 import { useState } from 'react'
 import { type Control, type FieldValues, type Path, useWatch } from 'react-hook-form'
 import { Pressable, Text } from 'react-native'
-import { ALERT_LIVE_REGION, useIosAnnouncement } from './announced-text'
 import type { SelectOption } from './ButtonGroup'
 import { fieldNoteText, shortNote } from './live-note-text'
 
@@ -28,15 +28,14 @@ export function LiveNoteText(props: LiveNoteTextProps) {
     const isAll = message !== undefined && opened === message
     const short = message && shortNote(message)
     const shown = isAll ? message : short
-    useIosAnnouncement(shown)
+    const alert = useAlert(shown)
     if (!shown) return null
     return (
         <>
             <Text
                 nativeID={id}
                 className={`text-xs text-warning-soft-foreground ${className}`}
-                accessibilityRole="alert"
-                accessibilityLiveRegion={ALERT_LIVE_REGION}
+                {...alert}
                 testID={testID}
             >
                 {shown}

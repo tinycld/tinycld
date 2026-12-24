@@ -1,6 +1,7 @@
-// One lock for `packages/` and `../build` of this clone. Each build and each run of the scripts holds it from its start
-// to its end: an e2e run links the fixture packages into packages/, and a build at the same time would hold them, or
-// write over `../build`. The lock is a file with the process that holds it, so a process that was killed blocks nobody.
+// One lock for `packages/` and the build directories of this clone. Each build and each run of the scripts holds it from
+// its start to its end: an e2e run links the fixture packages into packages/, and a build at the same time would hold
+// them, or write over the same build. The lock is a file with the process that holds it, so a process that was killed
+// blocks nobody.
 import { spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -70,7 +71,7 @@ function refusal(content) {
     const holder = content === undefined ? undefined : liveHolder(content)
     if (holder) {
         return new Error(
-            `another run holds packages/ and ../build of this clone: process ${holder.pid}, \`${holder.command}\`. Wait for its end, or run in another lane. If you know that no run is alive, delete ${LOCK_FILE}.`
+            `another run holds packages/ and the build directories of this clone: process ${holder.pid}, \`${holder.command}\`. Wait for its end, or run in another lane. If you know that no run is alive, delete ${LOCK_FILE}.`
         )
     }
     return new Error(

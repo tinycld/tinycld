@@ -8,19 +8,35 @@ import {
     ReplyBox,
     surface,
 } from '@tinycld/core/client/internal/lib/editor/editor-test-surface'
+import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
 import { startEditorPage } from '@tinycld/core/client/internal/lib/editor/rich/webview/page'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
-import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { Platform } from 'react-native'
+import {
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    onTestFinished,
+    test,
+    vi,
+} from 'vitest'
 import { h } from '../../../../../../../tests/element'
+import { useEditorNeeded } from './use-editor-needed'
 
 // The rules of an edit with the editor of the native app. Its page answers later, and the user types in the meantime:
 // no key press may be lost, or go to another record.
 
-vi.mock('one', () => ({
-    One: { Storage: globalThis.localStorage, UI: { PortalHost: () => null } },
-    router: { push: () => {}, replace: () => {} },
-}))
+vi.mock('one', async () => {
+    const { createElement } = await import('react')
+    const PortalHost = () => createElement('i', { 'data-place': '' })
+    return {
+        One: { Storage: globalThis.localStorage, UI: { PortalHost } },
+        router: { push: () => {}, replace: () => {} },
+    }
+})
 vi.mock('@tinycld/core/client/internal/lib/editor/rich/use-rich-editor', async () => {
     const { useNativeRichEditor } = await import(
         '@tinycld/core/client/internal/lib/editor/rich/use-native-rich-editor'
@@ -231,6 +247,39 @@ test('a key press after a message was sent is in the next message', async () => 
     expect(onCommit.mock.calls).toEqual([['first'], ['second']])
 })
 
+/** True when each view around the place of the editor is in the drawing. */
+function isPlaceDrawn(): boolean {
+    const place = document.querySelector('[data-place]')
+    if (!place) throw new Error('the editor has no place')
+    for (let node: Element | null = place; node; node = node.parentElement) {
+        if (getComputedStyle(node).display === 'none') return false
+    }
+    return true
+}
+
+function Section() {
+    useEditorNeeded()
+    return null
+}
+
+// A web view that Android draws can take the focus, also outside the screen
+test.each([
+    ['android', false],
+    ['ios', true],
+] as const)('on %s, the editor that waits is in the drawing after its start: %s', async (os, isDrawn) => {
+    const webOS = Platform.OS
+    onTestFinished(() => {
+        Platform.OS = webOS
+    })
+    Platform.OS = os
+    render(page(h(Section, { key: 'section' })))
+    await pass(1)
+    // The page does not start with no size
+    expect(isPlaceDrawn()).toBe(true)
+    await pass(300)
+    expect(isPlaceDrawn()).toBe(isDrawn)
+})
+
 describe('a page that stops', () => {
     test('comes back with the text, and the edit goes on', async () => {
         const { a } = await notes()
@@ -314,6 +363,52 @@ describe('a page that stops', () => {
         expect(a.onCommit).not.toHaveBeenCalled()
         expect(b.onCommit).not.toHaveBeenCalled()
         expect(logged).not.toHaveBeenCalled()
+    })
+
+    test('an open box with no focus does not want the hidden input of Android', async () => {
+        render(page(h(ReplyBox, { surfaceId: 'reply:a', probe: newProbe() })))
+        await pass(300)
+        act(() => liveEditor()?.commands.focus())
+        await pass(300)
+        expect(focusInput.isWanted()).toBe(true)
+        act(() => liveEditor()?.commands.blur())
+        await pass(1000)
+        expect(focusInput.isWanted()).toBe(false)
+    })
+
+    // The web view moves, and the page loses the focus and gets it back in one step
+    test('the hidden input goes with the focus, also after a focus that changed nothing in the page', async () => {
+        const { a } = await notes()
+        act(() => a.probe.handle?.edit())
+        await pass(100)
+        expect(focusInput.isWanted()).toBe(true)
+        focusInput.noteFocus(true)
+        window.dispatchEvent(new Event('blur'))
+        act(() => a.probe.handle?.edit())
+        focusInput.noteFocus(false)
+        await pass(100)
+        expect(focusInput.isWanted()).toBe(true)
+        act(() => liveEditor()?.commands.blur())
+        await pass(100)
+        expect(focusInput.isWanted()).toBe(false)
+    })
+
+    test('a press on another text keeps the hidden input of Android until its page has the focus', async () => {
+        const { a, b } = await notes()
+        act(() => liveEditor()?.commands.focus())
+        await pass(100)
+        expect(focusInput.isWanted()).toBe(true)
+        const heard = vi.fn()
+        const stop = focusInput.subscribe(() => heard(focusInput.isWanted()))
+        act(() => b.probe.handle?.edit())
+        await pass(1000)
+        stop()
+        expect(textNow()).toBe('two')
+        expect(heard).not.toHaveBeenCalled()
+        act(() => b.probe.handle?.submit())
+        await pass(300)
+        expect(focusInput.isWanted()).toBe(false)
+        expect(a.onCommit).not.toHaveBeenCalled()
     })
 
     test('after a message was sent: the message does not come back into the box', async () => {

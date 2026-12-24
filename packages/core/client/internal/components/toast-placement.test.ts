@@ -4,6 +4,7 @@ import { cleanup, render } from '@testing-library/react'
 import { ToastRenderer } from '@tinycld/core/client/internal/components/Toast'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
+import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { h } from '../../../../../tests/element'
 
@@ -30,7 +31,7 @@ describe('ToastRenderer placement (web)', () => {
 
     function stackStyle(width: number) {
         useWindowSizeStore.setState({ width, height: 800 })
-        const { container } = render(h(ToastRenderer))
+        const { container } = render(h(OverlayProvider, null, h(ToastRenderer)))
         const stack = container.querySelector('[data-testid="toast-stack"]') as HTMLElement | null
         if (!stack) throw new Error('toast stack did not render')
         return stack.style

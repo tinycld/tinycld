@@ -35,6 +35,8 @@ import {
     type DispatchPayload,
     type EngineServer,
     type EventChange,
+    eventsOf,
+    rowsText,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Row } from '@tinycld/core/server/internal/automation/parts'
 import {
@@ -261,7 +263,7 @@ const enqueueChanges = (
     changes: readonly EventChange[],
     payload: DispatchPayload,
     jobs: EngineServer['jobs']
-) => jobs.enqueue(DISPATCH_JOB, { ...payload, changes: JSON.stringify(changes) })
+) => jobs.enqueue(DISPATCH_JOB, { ...payload, changes: rowsText(changes, payload.facts) })
 
 /**
  * Starts the rules for a change. When there are too many for one job, a next job goes on with this change. It does not
@@ -429,11 +431,12 @@ async function giveUpEvents(
         organizationRules: rules.filter(({ scope }) => scope === 'org').length,
         personalRules: rules.filter(({ scope }) => scope === 'personal').length,
     })
-    const { triggerRef, sourceRule } = payload
+    const { triggerRef, sourceRule, facts } = payload
     const broken: BrokenTriggerPayload = {
         triggerRef,
         sourceRule,
-        changes: JSON.stringify(changes),
+        facts,
+        changes: rowsText(changes, facts),
         firedAt: Date.now(),
     }
     const write = async () => {
@@ -592,7 +595,7 @@ export async function dispatch(
     const end = Date.now() + JOB_TIME
     const { triggerRef, sourceRule } = payload
     const trigger = findTrigger(triggerRef)
-    const changes = JSON.parse(payload.changes) as EventChange[]
+    const changes = eventsOf(payload)
     if (trigger === undefined) return startWaiting(changes, db, server)
     if (changes.length > MAX_CHANGES) {
         await db.transaction(() => split(payload, changes, server), { key: 'split-the-changes' })

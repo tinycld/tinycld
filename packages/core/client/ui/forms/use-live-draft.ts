@@ -1,4 +1,5 @@
 import { setFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
+import { fillMissing, withoutFilled } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { draftsInSaves } from '@tinycld/core/client/internal/lib/forms/record-saves'
 import {
     type ComputedCells,
@@ -30,28 +31,19 @@ const copyOf = (value: unknown) =>
 export const copyValues = (values: FormValues): FormValues =>
     Object.fromEntries(Object.entries(values).map(([key, value]) => [key, copyOf(value)]))
 
+/** `values` as the form must hold them. `fields` are the fields that the form has now. */
+const filled = (values: FormValues, fields: readonly string[]): FormValues =>
+    fillMissing(copyValues(values), [...Object.keys(values), ...fields])
+
 /**
- * `values` as the form must hold them, with null for each value that is missing. A mounted input of react-hook-form
- * remembers the first value that it had. For a missing one it shows that value again, and puts it back in the form: the
- * text of one record then comes into the next one, or a text that another person took away comes back. `fields` are the
- * fields that the form has now.
+ * The base does not have the value of a save on its way, and a null over that value is of the user. An expired save says
+ * nothing more: another person can have taken its value away.
  */
-const filled = (values: FormValues, fields: readonly string[]): FormValues => {
-    const missing = Object.fromEntries(fields.map(field => [field, null]))
-    const known = Object.entries(copyValues(values)).map(([key, value]) => [key, value ?? null])
-    return { ...missing, ...Object.fromEntries(known) }
+function valuesIn(form: Form, { base, saves }: LiveDraft) {
+    const open = saves.filter(({ state }) => state !== 'expired')
+    const changed = open.flatMap(save => save.changes.map(({ field }) => [field, true]))
+    return withoutFilled(form.getValues(), { ...base, ...Object.fromEntries(changed) })
 }
-
-/** The values of the form without what `filled` put there. `row` has the values that the null came for. */
-export const withoutFilled = (values: FormValues, row: FormValues): FormValues =>
-    Object.fromEntries(
-        Object.entries(values).map(([key, value]) => [
-            key,
-            value === null && row[key] === undefined ? undefined : value,
-        ])
-    )
-
-const valuesIn = (form: Form, { base }: LiveDraft) => withoutFilled(form.getValues(), base)
 
 interface CellError {
     type?: string

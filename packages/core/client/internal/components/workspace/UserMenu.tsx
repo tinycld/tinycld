@@ -7,11 +7,11 @@ import { canSwitchInPlace, switchUrlFor } from '@tinycld/core/client/internal/li
 import { useSavedServers } from '@tinycld/core/client/internal/lib/use-saved-servers'
 import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
 import { useAuth } from '@tinycld/core/client/lib/auth'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import type { SavedServer } from '@tinycld/core/client/lib/servers'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { LogOut, Server, Settings, Trash2 } from 'lucide-react-native'
-import { router } from 'one'
 import { Pressable, Text } from 'react-native'
 
 /** The menu at the bottom of the rail. A tablet has the rail, so there it is the only way to another server. */
@@ -44,7 +44,7 @@ export function UserMenu() {
                 <Menu.Item
                     label="Settings"
                     icon={Settings}
-                    onSelect={() => router.push(appHref('settings'))}
+                    onSelect={() => openPage(appHref('settings'))}
                 />
                 <ServersSection onRemove={removal.request} />
                 <Menu.Separator />

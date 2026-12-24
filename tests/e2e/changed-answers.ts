@@ -1,5 +1,12 @@
 import type { Page } from '@playwright/test'
 
+/** The server does the work of each request to `path` (the end of the address), and the page gets no answer. */
+export const loseAnswerOf = (page: Page, path: string) =>
+    page.route(`**${path}`, async route => {
+        await route.fetch()
+        await route.abort()
+    })
+
 type Frame = Record<string, unknown>
 
 interface Changes {

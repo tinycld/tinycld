@@ -26,6 +26,7 @@ export default defineManifest({
             ...sidebarSlots,
             issueAddress: 'client/lib/help/types#IssueAddress',
             previews: 'client/file-viewer/types#PreviewContribution',
+            search: 'shared/lib/search/types#SearchContribution',
             setupSteps: 'client/lib/setup/types#SetupStep',
             terms: 'shared/lib/terms#PackageTerms',
         },
@@ -59,13 +60,13 @@ export default defineManifest({
             type: 'int',
             default: 0,
             description:
-                'The number of downloads that one share link permits in its whole life. 0 is no limit, and a negative number is 0. Default: 0',
+                'The downloads that a share link permits in its life. Views, and new reads of a counted download in its 10 minutes, do not count: it is no limit of traffic. 0 or less is no limit. Default: 0',
         },
         shareDownloadsPerLinkPerDay: {
             type: 'int',
             default: 0,
             description:
-                'The number of downloads that one share link permits in one day. 0 is no limit, and a negative number is 0. Default: 0',
+                'The downloads that a share link permits in one day. Views, and new reads of a counted download in its 10 minutes, do not count: it is no limit of traffic. 0 or less is no limit. Default: 0',
         },
         sentryDsn: {
             type: 'string',

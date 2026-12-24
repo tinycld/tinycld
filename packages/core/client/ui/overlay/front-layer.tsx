@@ -6,8 +6,8 @@ import type { OverlayHostName } from './host'
 /**
  * Which layers are open, and where each one is drawn. A sheet takes its host from it (`useSheetHost`).
  *
- * It is also what a screen reader can reach on native while a layer covers the page: the front layer, and what always
- * stays on top (the toasts, the notice of the connection). On web, `inert-siblings.ts` does this.
+ * It is also what a screen reader can reach on native while a layer covers the page: the front layer, and the notices,
+ * which are in a host above it. On web, `inert-siblings.ts` does this.
  *
  * React Native has no `inert`, and the two platforms hide a view with all that is in it. The `sheet` host is inside the
  * frame of the app, so the frame cannot hide as one: each part says which layers are drawn inside it, and it hides only
@@ -58,7 +58,7 @@ const hiddenWhen = (isHidden: boolean) =>
  */
 export function useFrontLayer(isOpen: boolean, place: LayerPlace) {
     const id = useId()
-    // On web nothing reads it, so nothing renders for it
+    // On web the layer does not need it, so nothing renders for it
     const isFront = useLayers(state => Platform.OS !== 'web' && frontOf(state)?.id === id)
     useLayoutEffect(() => {
         if (isOpen) put({ id, place })
@@ -68,6 +68,9 @@ export function useFrontLayer(isOpen: boolean, place: LayerPlace) {
     }, [isOpen, id])
     return Platform.OS === 'web' ? undefined : hiddenWhen(!isFront)
 }
+
+/** Whether a layer covers the page. */
+export const useIsPageCovered = () => useLayers(({ layers }) => layers.length > 0)
 
 /** The `sheet` host is in the frame of the app, and these are above the frame. */
 const ABOVE_THE_FRAME: readonly LayerPlace[] = ['root', 'drawer']

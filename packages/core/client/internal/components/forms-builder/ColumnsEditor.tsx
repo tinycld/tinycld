@@ -9,6 +9,7 @@ import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import {
     newTableColumn,
     type TableColumnKind,
+    withEmptyColumnProps,
 } from '@tinycld/core/shared/internal/lib/forms/builder'
 import { TABLE_COLUMN_KINDS } from '@tinycld/core/shared/lib/forms/definition'
 import { ChevronDown, ChevronRight, ChevronUp, X } from 'lucide-react-native'
@@ -69,7 +70,7 @@ function useColumns(editor: Editor, fieldIndex: number) {
     const add = (label: string) => {
         if (!pendingKind) return
         const column = newTableColumn(pendingKind, label, new Set(columns.map(c => c.key)))
-        array.append(column)
+        array.append(withEmptyColumnProps(column))
         setOpenKey(column.key)
         setPendingKind(null)
     }

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { h } from '../../../../tests/element'
 
 // happy-dom has no sandbox and no policy, so these see only what the app does with a message.
-// `tests/fixture-pages/rendered-html/` has the frame in a real browser.
+// `tests/e2e/rendered-html.spec.ts` has the frame in a real browser.
 
 const opened = vi.fn()
 
@@ -74,7 +74,7 @@ it('takes no message with a wrong shape, and limits the height', () => {
 })
 
 it('does not keep the height of the last document for another one', () => {
-    const { frame, send, rerender } = show()
+    const { container, frame, send, rerender } = show()
     const start = frame.style.height
     send(height(420))
     send(height(0))
@@ -82,7 +82,18 @@ it('does not keep the height of the last document for another one', () => {
     send(height(420))
     // It can fail to tell its height, and a document with `vh` would start from the height of the last one
     rerender(h(HtmlSurface, { html: '<p>y</p>', css: '', ariaLabel: 'b' }))
-    expect(frame.style.height).toBe(start)
+    const next = container.querySelector('iframe')
+    // A new one: what the old one still says or loads does not count for the next document
+    expect(next).not.toBe(frame)
+    expect(next?.style.height).toBe(start)
+})
+
+it('keeps its frame for a new name of the same document', () => {
+    const { container, frame, send, rerender } = show()
+    send(height(420))
+    rerender(h(HtmlSurface, { html: '<p>x</p>', css: '', ariaLabel: 'Another name' }))
+    expect(container.querySelector('iframe')).toBe(frame)
+    expect([frame.title, frame.style.height]).toEqual(['Another name', '420px'])
 })
 
 it.each(['https://x.test/a', 'HTTP://x.test', 'mailto:a@x.test'])('opens %s outside', href => {

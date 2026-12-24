@@ -1,14 +1,18 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { UNANSWERED_SAVE_MS } from '@tinycld/core/shared/internal/lib/forms/live-draft'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { createElement } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type Edit, OrderPage, type OrderPageProps } from './record-switch.compiled'
 
 // The page of a record stays on the screen and goes to another record. A mounted input of react-hook-form remembers its
 // first value and gives it back for each value that is missing, so these tests need the real inputs.
 
-afterEach(cleanup)
+afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+})
 
 const line = (id: string, item: string) => ({ id, item, qty: 1, rate: 2, amount: 2 })
 const first = {
@@ -122,4 +126,35 @@ it('a value that another person takes away goes from the input too', async () =>
         fields: { color: 'blue' },
         written: { color: 'blue' },
     })
+})
+
+it('a save with no answer for minutes makes no change of a value that another person took away', async () => {
+    vi.useFakeTimers()
+    const withFields = (fields: object) => ({ ...first, record: { ...first.record, fields } })
+    const page = open(withFields({}))
+    act(() => page.now().form.setValue('color', 'blue', { shouldDirty: true }))
+    await page.save()
+    page.go(withFields({ color: 'blue' }))
+    act(() => {
+        vi.advanceTimersByTime(UNANSWERED_SAVE_MS + 1000)
+    })
+    page.go(withFields({}))
+    expect(await page.save()).toEqual(NOTHING)
+    page.go(withFields({ color: 'green' }))
+    expect(page.shows('green')).toBe(true)
+    expect(await page.save()).toEqual(NOTHING)
+})
+
+it('a new value that the user takes away before the answer of its save is a change', async () => {
+    const page = open({ ...first, record: { ...first.record, fields: {} } })
+    const set = (value: unknown) =>
+        act(() => page.now().form.setValue('color', value, { shouldDirty: true }))
+    set('blue')
+    const sent = await page.save()
+    if (!sent) throw new Error('nothing was sent')
+    set(null)
+    const cleared = { ...NOTHING, fields: { color: null }, written: { color: null } }
+    expect(await page.save()).toEqual(cleared)
+    act(() => page.now().markSaved(sent.written))
+    expect(await page.save()).toEqual(cleared)
 })

@@ -720,6 +720,31 @@ test('keeps a hidden field, a title typed without Enter and a list of defaults',
     await expect(page.getByRole('textbox', { name: 'Condition value', exact: true })).toBeVisible()
 })
 
+test('a field that moves down gives its placeholder to no other field', async ({ page }) => {
+    const firstPage = await newForm(page, 'Neighbours')
+    await addField(page, firstPage, 'text', 'Nick')
+    await addField(page, firstPage, 'text', 'Other')
+    await select(page, 'nick', 'Nick')
+    await propControl(page, 'placeholder').fill('Old hint')
+    await saveForm(page)
+    // The form must start with the stored hint
+    await page.reload()
+
+    await select(page, 'nick', 'Nick')
+    await expect(propControl(page, 'placeholder')).toHaveValue('Old hint')
+    await properties(page).getByTestId('form-prop-move-down').click()
+    await expect.poll(() => fieldOrder(page, firstPage)).toEqual(['other', 'nick'])
+    await select(page, 'other', 'Other')
+    await expect(propControl(page, 'placeholder')).toHaveValue('')
+    await saveForm(page)
+
+    await page.reload()
+    await select(page, 'other', 'Other')
+    await expect(propControl(page, 'placeholder')).toHaveValue('')
+    await select(page, 'nick', 'Nick')
+    await expect(propControl(page, 'placeholder')).toHaveValue('Old hint')
+})
+
 test('edits and deletes a field in the sheet of a phone', async ({ page }) => {
     const firstPage = await newForm(page, 'Sheet')
     await addField(page, firstPage, 'text', 'Kept')

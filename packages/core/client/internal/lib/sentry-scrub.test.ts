@@ -251,6 +251,47 @@ describe('scrub', () => {
         expect(scrub('refused code=not_found')).toBe('refused code=not_found')
     })
 
+    it('removes the ticket of a shared file from its address', () => {
+        const ticket = 'fb1.eyJwIjoic2hhcmUtZmlsZTp3In0.aB-c_d'
+        const path = '/api/widgets/share/file?fileToken='
+        for (const address of [path, `https://x.test${path}`]) {
+            expect(scrub(`${address}${ticket}`)).toBe(`${address}[Filtered]`)
+            expect(scrub(`no image from ${address}${ticket} today`)).toBe(
+                `no image from ${address}[Filtered] today`
+            )
+        }
+        expect(scrub({ fileToken: ticket })).toEqual({ fileToken: '[Filtered]' })
+    })
+
+    it('removes the token of a share link from the path of its page', () => {
+        const token = `${'aB3'.repeat(21)}z`
+        const page = 'https://x.test/p/widgets/share/'
+        expect(scrub(`${page}${token}?view=1`)).toBe(`${page}[Filtered]?view=1`)
+        expect(scrub(['widgets.share', token])).toEqual(['widgets.share', '[Filtered]'])
+        for (const slash of ['%2F', '%252F']) {
+            const address = `/login?next=${slash}p${slash}share${slash}`
+            expect(scrub(`${address}${token}`)).toBe(`${address}[Filtered]`)
+        }
+        const crumb = {
+            category: 'navigation',
+            data: { from: `/p/widgets/share/${token}`, to: `/p/widgets/share/${token}/more` },
+        }
+        const clean = {
+            category: 'navigation',
+            data: { from: '/p/widgets/share/[Filtered]', to: '/p/widgets/share/[Filtered]/more' },
+        }
+        expect(scrub(crumb)).toEqual(clean)
+        const event = { request: { url: `${page}${token}` }, breadcrumbs: [crumb] }
+        expect(scrubEvent(event)).toEqual({
+            request: { url: `${page}[Filtered]` },
+            breadcrumbs: [clean],
+        })
+        // A word of another length is another thing
+        for (const word of [token.slice(1), `${token}a`]) {
+            expect(scrub(`/x/${word}`)).toBe(`/x/${word}`)
+        }
+    })
+
     it('removes an escaped email address', () => {
         expect(scrub('to ada%2Bwork%40example.com')).toBe('to [Filtered]')
         expect(scrub('to ada%252Bwork%2540example.com')).toBe('to [Filtered]')

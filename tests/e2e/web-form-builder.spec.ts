@@ -663,7 +663,8 @@ test('asks once for two presses of Back that come before the answer of the first
 })
 
 test('three presses of Back go back also when there is a page ahead', async ({ page }) => {
-    await login(page)
+    // Three entries before the editor. A press of the open page adds none, so the first one is another page.
+    await login(page, { startAt: '/a/help' })
     await pressSettings(page, false)
     await expect(page.getByTestId('settings-index')).toBeVisible()
     await openFormsSettings(page)

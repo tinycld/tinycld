@@ -460,7 +460,15 @@ function RequiredToggle({ editor, index, isHostRequired, isVisible }: RequiredTo
     )
 }
 
-export function FieldProperties({ editor, fieldKey }: FieldPropertiesProps) {
+/**
+ * With new inputs for each field: a number input keeps the text that the user typed ("05"), and would show it for the
+ * next field with the same number.
+ */
+export function FieldProperties(props: FieldPropertiesProps) {
+    return <Properties key={props.fieldKey} {...props} />
+}
+
+function Properties({ editor, fieldKey }: FieldPropertiesProps) {
     const p = useFieldProperties(editor, fieldKey)
     const { control } = editor.form
     if (p.index < 0 || !p.field) return null
