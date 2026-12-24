@@ -1,5 +1,19 @@
-import { isTooLargeToRead } from '@tinycld/core/shared/internal/lib/web-forms/submission'
+import {
+    answersIssue,
+    isTooLargeToRead,
+    MAX_ANSWERS_BYTES,
+} from '@tinycld/core/shared/internal/lib/web-forms/submission'
 import { describe, expect, test } from 'vitest'
+
+test('answers that no submit takes are a problem of the longest one', () => {
+    expect(answersIssue({ name: 'Ann', story: 'x'.repeat(1000) })).toBeNull()
+    const issue = { path: ['story'], message: 'The answers are too long' }
+    expect(answersIssue({ name: 'Ann', story: 'x'.repeat(MAX_ANSWERS_BYTES) })).toEqual(issue)
+    // Bytes count, not characters
+    expect(answersIssue({ name: 'Ann', story: 'é'.repeat(MAX_ANSWERS_BYTES / 2) })).toEqual(issue)
+    const rows = Array.from({ length: 5_001 }, () => ({}))
+    expect(answersIssue({ name: 'Ann', story: rows })).toEqual(issue)
+})
 
 const nested = (depth: number) => '['.repeat(depth) + ']'.repeat(depth)
 const list = (item: string, count: number) => `[${Array.from({ length: count }, () => item)}]`

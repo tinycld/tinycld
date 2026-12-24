@@ -1,6 +1,6 @@
 import type { DraftDefinition } from '@tinycld/core/shared/lib/forms/builder/draft'
 import { type FormHostDef, findBuiltin } from '@tinycld/core/shared/lib/forms/host'
-import { type ComputeExpr, computeExprSchema } from '../expression'
+import { type ComputeExpr, draftExprSchema } from '../expression'
 import { kindOf } from './catalog'
 import { type FormulaTree, replaceTreeAt, treeAt } from './formula-tree'
 
@@ -8,7 +8,7 @@ import { type FormulaTree, replaceTreeAt, treeAt } from './formula-tree'
  * The builder's structured formula editor works on these pure helpers: a
  * formula is a tree of parts, and every edit replaces one part by its path
  * (operand indexes from the top; Round's one part is index 0). Every helper
- * returns a formula `computeExprSchema` accepts.
+ * returns a formula `draftExprSchema` accepts.
  */
 export type FormulaPart =
     | 'number'
@@ -82,9 +82,9 @@ export interface FormulaOperands {
 
 export type FormulaPath = readonly number[]
 
-/** A draft holds its formula untyped; anything that is not a formula reads as 0. */
+/** A draft holds its formula untyped; anything that is not a formula reads as 0. NaN is a number that is typed wrong. */
 export function asExpr(value: unknown): ComputeExpr {
-    const parsed = computeExprSchema.safeParse(value)
+    const parsed = draftExprSchema.safeParse(value)
     return parsed.success ? parsed.data : 0
 }
 
@@ -272,7 +272,7 @@ export function describeFormula(expr: ComputeExpr, operands: FormulaOperands): s
             return isNested ? `(${text})` : text
         }
         const list = (parts: ComputeExpr[]) => parts.map(p => say(p, false)).join(', ')
-        if (typeof e === 'number') return String(e)
+        if (typeof e === 'number') return Number.isNaN(e) ? '?' : String(e)
         if ('var' in e) return valueLabel(e.var)
         if ('add' in e) return join(e.add, ' + ')
         if ('sub' in e) return join(e.sub, ' − ')

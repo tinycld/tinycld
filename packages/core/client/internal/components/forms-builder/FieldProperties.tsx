@@ -1,3 +1,4 @@
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { NumberInput, RadioInput, TextInput, Toggle, useWatch } from '@tinycld/core/client/ui/form'
@@ -338,6 +339,7 @@ function usePlacement(editor: Editor, fieldKey: string) {
 
 function PlacementSection({ editor, fieldKey }: { editor: Editor; fieldKey: string }) {
     const p = usePlacement(editor, fieldKey)
+    const finger = useFingerTarget()
     return (
         <View className="mb-3 gap-1.5">
             <Text className="text-sm font-semibold text-foreground">Page</Text>
@@ -351,6 +353,7 @@ function PlacementSection({ editor, fieldKey }: { editor: Editor; fieldKey: stri
                 <Button
                     variant="outline"
                     size="sm"
+                    className={finger}
                     onPress={p.moveUp}
                     isDisabled={!p.canMoveUp}
                     accessibilityLabel="Move up"
@@ -361,6 +364,7 @@ function PlacementSection({ editor, fieldKey }: { editor: Editor; fieldKey: stri
                 <Button
                     variant="outline"
                     size="sm"
+                    className={finger}
                     onPress={p.moveDown}
                     isDisabled={!p.canMoveDown}
                     accessibilityLabel="Move down"
@@ -390,6 +394,7 @@ function DeleteSection({
     onClose,
     onConfirm,
 }: DeleteSectionProps) {
+    const finger = useFingerTarget()
     if (!isVisible) return null
     return (
         <>
@@ -398,7 +403,7 @@ function DeleteSection({
                 size="sm"
                 onPress={onPress}
                 testID="form-prop-delete"
-                className="self-start mt-4"
+                className={`self-start mt-4 ${finger}`}
             >
                 <ButtonText>Delete field</ButtonText>
             </Button>
@@ -455,7 +460,15 @@ function RequiredToggle({ editor, index, isHostRequired, isVisible }: RequiredTo
     )
 }
 
-export function FieldProperties({ editor, fieldKey }: FieldPropertiesProps) {
+/**
+ * With new inputs for each field: a number input keeps the text that the user typed ("05"), and would show it for the
+ * next field with the same number.
+ */
+export function FieldProperties(props: FieldPropertiesProps) {
+    return <Properties key={props.fieldKey} {...props} />
+}
+
+function Properties({ editor, fieldKey }: FieldPropertiesProps) {
     const p = useFieldProperties(editor, fieldKey)
     const { control } = editor.form
     if (p.index < 0 || !p.field) return null

@@ -356,12 +356,12 @@ test('builds a formula from its parts', async ({ page }) => {
     await expect(number('0')).toHaveValue('7')
     await expect(page.getByTestId(`${formula}-0-remove`)).toHaveCount(0)
 
-    // A cleared or half-typed number is 0
+    // A cleared number is 0. A half-typed one is no number
     await pick(page, `${formula}-root-part`, 'number')
     await number('root').fill('')
     await expect(summary).toHaveText('= 0')
     await number('root').fill('-')
-    await expect(summary).toHaveText('= 0')
+    await expect(summary).toHaveText('= ?')
     await expect(number('root')).toHaveValue('-')
 
     await pick(page, `${formula}-root-part`, 'count')
@@ -377,6 +377,12 @@ test('builds a formula from its parts', async ({ page }) => {
     await pick(page, `${formula}-root-field`, 'tax')
     await expect(page.getByTestId(`${formula}-error`)).toContainText('formula cycle')
     await pick(page, `${formula}-root-part`, 'number')
+
+    // A text that is no number stays, and the save refuses it
+    await number('root').fill('12,5')
+    await page.getByTestId('form-save').click()
+    await expect(page.getByTestId(`${formula}-error`)).toHaveText('Enter a number')
+    await expect(number('root')).toHaveValue('12,5')
     await number('root').fill('2.5')
     await propControl(page, 'decimals').fill('')
     await saveForm(page)
@@ -579,6 +585,40 @@ test('previews the draft with its defaults', async ({ page }) => {
     await expect(dialog.getByTestId('form-preview-viewport-phone')).toHaveCount(0)
 })
 
+test('the preview hides and shows what the public page hides and shows', async ({ page }) => {
+    const firstPage = await newForm(page, 'Chain')
+    for (const label of ['Name', 'Extra', 'Comment']) await addField(page, firstPage, 'text', label)
+
+    // The name "secret" hides Extra, and the text "x" in Extra hides Comment
+    await page.getByTestId('form-tab-rules').click()
+    const rules = [
+        { when: 'name', is: 'secret', hides: 'extra' },
+        { when: 'extra', is: 'x', hides: 'comment' },
+    ]
+    for (const [i, rule] of rules.entries()) {
+        await page.getByTestId('form-rule-add').click()
+        await page.getByTestId(`form-cond-add-${i}`).click()
+        await pick(page, `form-cond-field-${i}-0`, rule.when)
+        await page.getByRole('textbox', { name: 'Condition value' }).last().fill(rule.is)
+        await page.getByTestId(`form-action-add-${i}`).click()
+        await pick(page, `form-action-target-${i}-0`, rule.hides)
+        await pick(page, `form-action-kind-${i}-0`, 'hide')
+    }
+
+    await page.getByTestId('form-preview').click()
+    const dialog = page.getByTestId('form-preview-dialog')
+    const field = (key: string) => dialog.getByTestId(`form-field-${key}`)
+    await dialog.getByTestId('form-input-extra').fill('x')
+    await expect(field('comment')).toHaveCount(0)
+    // A web form does not send what a rule hides, so the text of Extra hides nothing now
+    await dialog.getByTestId('form-input-name').fill('secret')
+    await expect(field('extra')).toHaveCount(0)
+    await expect(field('comment')).toBeVisible()
+    await dialog.getByTestId('form-input-name').fill('open')
+    await expect(dialog.getByTestId('form-input-extra')).toHaveValue('x')
+    await expect(field('comment')).toHaveCount(0)
+})
+
 test('no sheet opens above the question of a dirty form when a phone turns', async ({ page }) => {
     const firstPage = await newForm(page, 'Turned question')
     await addField(page, firstPage, 'text', 'Name')
@@ -678,6 +718,31 @@ test('keeps a hidden field, a title typed without Enter and a list of defaults',
     await page.getByTestId('form-cond-add-0').click()
     await pick(page, 'form-cond-field-0-0', 'secret')
     await expect(page.getByRole('textbox', { name: 'Condition value', exact: true })).toBeVisible()
+})
+
+test('a field that moves down gives its placeholder to no other field', async ({ page }) => {
+    const firstPage = await newForm(page, 'Neighbours')
+    await addField(page, firstPage, 'text', 'Nick')
+    await addField(page, firstPage, 'text', 'Other')
+    await select(page, 'nick', 'Nick')
+    await propControl(page, 'placeholder').fill('Old hint')
+    await saveForm(page)
+    // The form must start with the stored hint
+    await page.reload()
+
+    await select(page, 'nick', 'Nick')
+    await expect(propControl(page, 'placeholder')).toHaveValue('Old hint')
+    await properties(page).getByTestId('form-prop-move-down').click()
+    await expect.poll(() => fieldOrder(page, firstPage)).toEqual(['other', 'nick'])
+    await select(page, 'other', 'Other')
+    await expect(propControl(page, 'placeholder')).toHaveValue('')
+    await saveForm(page)
+
+    await page.reload()
+    await select(page, 'other', 'Other')
+    await expect(propControl(page, 'placeholder')).toHaveValue('')
+    await select(page, 'nick', 'Nick')
+    await expect(propControl(page, 'placeholder')).toHaveValue('Old hint')
 })
 
 test('edits and deletes a field in the sheet of a phone', async ({ page }) => {

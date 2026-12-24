@@ -268,12 +268,31 @@ it('keeps a document on Android that told its height, before or after the end of
     expect(shown().style.height).toBe(420)
 })
 
-// The script can fail there too. The document is then cut with dead links, as on web: see `CONVERSION.md`.
-it('has no sentence yet on iOS for a document that said nothing', async () => {
+it('has the sentence on iOS too, and the document when the user tries again', async () => {
     useClock()
-    const { container } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    const { container, getByRole } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    await endLoad()
+    expect(container.textContent).toContain(SILENT)
+    expect(device.announce).toHaveBeenCalledExactlyOnceWith(SILENT, { queue: true })
+    fireEvent.click(getByRole('button', { name: 'Try again' }))
+    expect(device.mounted).toHaveBeenCalledTimes(2)
+    message({ type: 'height', height: 420 })
     await endLoad()
     expect(container.textContent).toBe('')
+    expect(shown().style.height).toBe(420)
+})
+
+it('keeps a document whose message waited while the app stood still', async () => {
+    useClock()
+    const { container } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    act(() => shown().onLoadEnd?.())
+    // As after a sleep of the device: the time of a timer is over at once, before the app reads the message
+    act(() => void vi.advanceTimersToNextTimer())
+    expect(container.textContent).toBe('')
+    message({ type: 'height', height: 420 })
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    expect(container.textContent).toBe('')
+    expect(shown().style.height).toBe(420)
 })
 
 it('has the document itself as the page on iOS', () => {

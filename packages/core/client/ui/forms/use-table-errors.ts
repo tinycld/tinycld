@@ -8,7 +8,7 @@ import { ownErrorOf } from './own-error'
 
 /**
  * Checks a table again when its rows or a cell change, while the table itself has an error. react-hook-form checks only
- * the cell that changed, so the error of the table would stay after the user corrects the table.
+ * the cell that changed, so the error of the table would stay after the user, or another client, corrects the table.
  */
 export function useTableErrors(
     { watch, trigger, getFieldState }: UseFormReturn<FormValues>,
@@ -19,8 +19,13 @@ export function useTableErrors(
     useEffect(() => {
         const tables = (definition?.fields ?? []).filter(f => tableColumnsOf(host, f))
         const { unsubscribe } = watch((_values, { name }) => {
-            const table = tables.find(f => name === f.key || name?.startsWith(`${f.key}.`))
-            if (table && ownErrorOf(getFieldState(table.key).error)) trigger(table.key)
+            // An event with no name is for the whole form: the rows of another client came in
+            const isChanged = (key: string) =>
+                name === undefined || name === key || name.startsWith(`${key}.`)
+            const wrong = tables
+                .map(f => f.key)
+                .filter(key => isChanged(key) && ownErrorOf(getFieldState(key).error))
+            if (wrong.length > 0) trigger(wrong)
         })
         return unsubscribe
     }, [watch, trigger, getFieldState, definition, host])

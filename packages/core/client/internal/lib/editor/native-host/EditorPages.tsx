@@ -2,3 +2,8 @@
 export function EditorPages(): null {
     return null
 }
+
+/** Only Android needs it. */
+export function EditorFocusInput(): null {
+    return null
+}

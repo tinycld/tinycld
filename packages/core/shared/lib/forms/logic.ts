@@ -1,3 +1,4 @@
+import { withContext } from '@tinycld/core/shared/internal/lib/forms/rule-context'
 import jsonLogic, { type RulesLogic } from 'json-logic-js'
 import type { FormDefinition, FormRule, RuleCondition, SelectOption } from './definition'
 
@@ -29,7 +30,7 @@ export function isEmpty(v: unknown): boolean {
     return false
 }
 
-/** Adds the three date and user operations plus isEmpty. Idempotent. */
+/** Adds the operations of the forms. They get all that they read as arguments. Idempotent. */
 let registered = false
 function ensureOperations() {
     if (registered) return
@@ -53,15 +54,16 @@ function ensureOperations() {
         if (!Array.isArray(list) || isEmpty(v)) return false
         return Array.isArray(v) ? v.some(i => list.includes(i)) : list.includes(v)
     })
-    jsonLogic.add_operation('today', () => currentContext.today)
-    jsonLogic.add_operation('me', () => currentContext.userId)
     jsonLogic.add_operation('addDays', (date: unknown, days: unknown) =>
         addDays(String(date), Number(days))
     )
 }
 
-/** The context the custom ops read. Set for the duration of one evaluate call; evaluation is synchronous. */
-let currentContext: EvalContext = { today: '1970-01-01', userId: '' }
+/** `today` and `me` are no operations: `withContext` puts their values in the rule. */
+function applyRule(rule: unknown, ctx: EvalContext, data: FormValues): unknown {
+    ensureOperations()
+    return jsonLogic.apply(withContext(rule, ctx) as JsonLogicRule, data)
+}
 
 export function addDays(isoDate: string, days: number): string {
     const [y, m, d] = isoDate.slice(0, 10).split('-').map(Number)
@@ -130,10 +132,8 @@ export function evaluateExpression(
     ctx: EvalContext,
     values: FormValues = {}
 ): unknown {
-    ensureOperations()
-    currentContext = ctx
     if (expr !== null && typeof expr === 'object' && !Array.isArray(expr))
-        return jsonLogic.apply(expr as JsonLogicRule, values)
+        return applyRule(expr, ctx, values)
     return expr
 }
 
@@ -144,8 +144,6 @@ export function ruleFieldKeys(def: FormDefinition): string[] {
 }
 
 export function evaluate(def: FormDefinition, values: FormValues, ctx: EvalContext): FormState {
-    ensureOperations()
-    currentContext = ctx
     const data: FormValues = { ...values }
     for (const f of def.fields) if (!(f.key in data)) data[f.key] = null
     const fields: Record<string, FieldState> = {}
@@ -159,7 +157,7 @@ export function evaluate(def: FormDefinition, values: FormValues, ctx: EvalConte
     const activeRules: string[] = []
     const setValues: Record<string, unknown> = {}
     for (const r of def.rules) {
-        if (!jsonLogic.apply(compileRule(r), data)) continue
+        if (!applyRule(compileRule(r), ctx, data)) continue
         activeRules.push(r.key)
         for (const a of r.actions) {
             if (a.action === 'show' || a.action === 'hide') {
