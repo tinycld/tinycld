@@ -493,16 +493,18 @@ A case has the result of a run. It does not have the number of reads or the plan
 
 ## Measurements
 
-These are the times of the Go engine, measured on 2026-12-24. The TypeScript engine is held to the bars. The column `v1` is empty until the speed gate and the later speed tests fill it. The speed gate is the test in which the new engine must meet the bars on this data.
+These are the times of the Go engine, measured on 2026-12-24. The TypeScript engine is held to the bars. The speed gate is the test in which the new way of work must meet the bars on this data. The table of the bars has its values in the column `v1`. In the other tables this column is empty until the later speed tests fill it.
 
 ### The bars
 
-| Bar | Limit | Go | Lines read | v1 |
+| Bar | Limit | Go | Lines read | v1, the speed gate |
 |---|---|---|---|---|
-| One year or all accounts, 500,000 lines | 2 s | test ledger 1,045; General Ledger 1,244; Transaction Detail 969 | test ledger 166,668 (153,848 posted); the two others 94,512 |  |
-| One month with an account filter, 500,000 lines | 1 s | test ledger 14.2; General Ledger 139; Transaction Detail 64.5 | test ledger 584 (539 posted); the two others 3,038 |  |
-| CSV of about 50,000 rows | 5 s | 1,230 (48,560 rows) | 48,009, all lines |  |
-| The run with the largest statement, 500,000 lines | 2 s | Balance Sheet accrual 838, cash 1,027 | 12,378, and the stored months; cash also 3,054 cash lines |  |
+| One year or all accounts, 500,000 lines | 2 s | test ledger 1,045; General Ledger 1,244; Transaction Detail 969 | test ledger 166,668 (153,848 posted); the two others 94,512 | test ledger 1,195; the two others not measured |
+| One month with an account filter, 500,000 lines | 1 s | test ledger 14.2; General Ledger 139; Transaction Detail 64.5 | test ledger 584 (539 posted); the two others 3,038 | test ledger 47; the two others not measured |
+| CSV of about 50,000 rows | 5 s | 1,230 (48,560 rows) | 48,009, all lines | 1,478 |
+| The run with the largest statement, 500,000 lines | 2 s | Balance Sheet accrual 838, cash 1,027 | 12,378, and the stored months; cash also 3,054 cash lines | cash 332; accrual not measured |
+
+The values of `v1` are whole calls at the client with no idle runtime. They have no load, check or compile of a report definition: see "The speed gate".
 
 All times on this page are medians in milliseconds, if no unit is written. "Test ledger" is the ledger of the engine tests. Its screen runs have 107 accounts and give one page of 200 rows.
 
@@ -771,6 +773,86 @@ The databases and the statements of the Balance Sheet are in `scratch/gate/`, on
 - For the first five rows the SQL time also has the prepare and the read of all rows into Go. For the Balance Sheet the statement was stepped to its last row, and no value was read.
 - The first five need only standard SQLite functions. The Balance Sheet also needs `tc_add_months`, `tc_div`, `tc_fiscal_year` and `tc_round` of the Go engine.
 - The Balance Sheet makes two statements in a run: a short one of 94 characters, and the large one, which gives 14 rows.
+
+### The speed gate
+
+Measured on 2026-12-24, from 09:59 to 10:07, in a quiet window. **All four cases pass, also with no idle runtime.** They pass only with a read rule that keeps the indexes. With the other form of the rule, the Balance Sheet does not pass.
+
+The code was a spike and is not in the repo: routes that run the recorded statements of the Go engine with `ctx.db.read`, assemble the page or the CSV, and answer. The answers were equal to those of Go: the JSON of the two screen runs, the CSV byte for byte, and the 14 rows of the Balance Sheet.
+
+| Case, 500,000 lines | Limit | v1, no idle runtime (95th percentile) | v1, 1 idle runtime (95th percentile) | Go engine, baseline | Go engine and Go whole call, in this window | v1 against Go, whole call: no idle, 1 idle |
+|---|---|---|---|---|---|---|
+| One year, all accounts | 2,000 | 1,195 (1,250) | 1,116 (1,143) | 1,045 | 1,048 and 1,049 | 1.1, 1.1 |
+| One month, one account | 1,000 | 47.2 (49.6) | 13.2 (13.9) | 14.2 | 12.5 and 13.3 | 3.5, 1.0 |
+| Balance Sheet, cash | 2,000 | 332 (339) | 299 (303) | 1,027 | 1,040 and 1,043 | 0.3, 0.3 |
+| CSV of 48,000 lines (its own database) | 5,000 | 1,478 (1,499) | 1,440 (1,484) | 1,230 | 1,196 and 1,211 | 1.2, 1.2 |
+| All lines, one page (no limit, no Go time) | | 1,439 (1,491) | 1,403 (1,437) | | | |
+| Totals for each account, one year (no limit, no Go time) | | 203 | 169 | | | |
+| Empty call | | 34.7 (35.5) | 0.4 (0.8) | | | |
+
+- Each main case is the median of 20 calls. A part or a variant is the median of 5.
+- Load: 5.7 at the start, 2.5 at the end. The other processes used 25 to 163% of one core of 14. The rule, fixed before the window: more than 200% makes a case not valid.
+- SQLite: 3.50.2 in the server, 3.54.1 in Node. The Go engine has SQLite translated to Go, 3.53.3.
+- **Slower than Go:** the year, the CSV, and the month with no idle runtime. In the month the difference is the start of a runtime, about 34 ms.
+- The first call after the start of the server was not slower: the year 1,170 ms with no idle runtime.
+- Memory: the whole server had a peak of 259 to 361 MB (the CSV 329, the Balance Sheet 360). This is not the memory of one call.
+
+**Where the time goes,** in ms:
+
+| Part | Year | Month | All lines | CSV |
+|---|---|---|---|---|
+| SQLite alone in the server: group statement + detail statement | 566 + 565 | 3 + 5 | 718 + 697 | 65 + 389 |
+| The same in SQLite of Node, with no rule | 537 + 547 | 2.2 + 4.3 | 634 + 645 | 59 + 495 |
+| In the route: group + detail + page and JSON | 596 + 588 + 1 | not measured | 713 + 696 + 2 | see below |
+
+- **A screen run is almost only SQLite.** The page and its JSON are 1 to 2 ms.
+- **The CSV is mostly the way of the rows into the runtime.** The read of the 48,009 rows with no work on them takes 1,121 ms, and SQLite needs 454 of them. So the rest is about 0.6 to 0.7 s, about 14 µs for each row. Our own work is about 0.3 s: cells 87, group keys 15, text 205.
+- **The text of the Balance Sheet** has 249,306 characters in 3,553 pieces. One tree of fragments takes 7.5 ms to build, and one string 0.6 ms. The prepare is about 100 ms, and the run with its prepare 296 ms.
+
+**Other forms of the rule and of the indexes,** no idle runtime, 5 calls:
+
+| Form | Year | Month | Balance Sheet | CSV | Totals |
+|---|---|---|---|---|---|
+| Main form: the rule names one field of the row, covering indexes | 1,195 | 47 | 332 | 1,478 | 203 |
+| The rule names two fields of the row | 1,019 | **541** | **2,171** (95th percentile 2,364), does not pass | 1,509 | 184 |
+| No covering index | 1,172 | 47 | not measured | not measured | 204 |
+| An index of the field of the rule, no covering index | not measured | not measured | 363 | not measured | not measured |
+| 19 more companies with 1,000 lines each | 1,165 | 47 | not measured | not measured | not measured |
+
+"A read rule that keeps the indexes" in `CONVERSION.md` has the two forms, the reason and the check.
+
+**Why the Balance Sheet is three times faster than in Go.** It does not do less: both databases have the same numbers of rows, each part of the statement is there, and the 14 rows are equal. The same statements ran on copies of the two databases, in both kinds of SQLite. These runs were on a busy machine, two times, and the times are the two medians with their prepare:
+
+| SQLite | Database | Statement | ms |
+|---|---|---|---|
+| Go | Go, as it was | Go | 1,130, 1,138 |
+| Go | Go, with `ANALYZE` | Go | 642, 651 |
+| Go | Go, as it was | v1 | 868, 841 |
+| Go | Go, with `ANALYZE` | v1 | 588, 602 |
+| Go | v1 | v1 | 474, 502 |
+| C | Go, as it was | v1 | 476, 482 |
+| C | Go, with `ANALYZE` | v1 | 285, 313 |
+| C | v1 | v1 | 293, 210 |
+| C | v1, with no statistics | v1 | 359, 326 |
+
+1. **Statistics of the planner.** The database of Go had none for these tables. With them, the Go engine takes 0.65 s and not 1.13 s. This is the largest part.
+2. **SQLite in C** is 1.6 to 2.4 times faster for this statement than SQLite translated to Go.
+3. **The new text of the statement** (no rule filter in each part, plain SQL and no Go functions) saves about 270 ms without statistics, and about 50 ms with them.
+4. **The database of v1** (smaller tables, other indexes) saves about 100 ms in the SQLite of Go. The covering indexes alone save 31 ms in the window (363 against 332).
+
+The parts overlap, so they have no exact sum. For the user, the fair comparison with a Go database that has statistics is 0.65 s against 0.33 s. Not proved: whether the database of an old installation has statistics.
+
+**What the gate does not say:**
+
+- **Not measured: the load, the check and the compile of a report definition.** The gate ran recorded statements. The least time left is 805 ms (the year), so this work must stay far below it. A later test must time the whole real call.
+- Not measured: more than one reader at a time.
+- Not measured: a reader who may read only a small part of a large table. In the main form one company has all rows, so the rule hides nothing.
+- Not measured: Excel, the accrual form of the Balance Sheet, the General Ledger and the Transaction Detail.
+- The reference of the Balance Sheet is not an answer of the Go engine. It is the recorded statement in another SQLite, with a copy of the four `tc_` functions. An error that is the same in the copy and in the new SQL does not show.
+- Not proved: that the 14 µs for each row are only the crossing into the runtime. It is the difference of two measured times.
+- **SQLite 3.54.1 refuses the statement of the Balance Sheet** (`VIEWs and/or subqueries nested too deep`). By experiment, it counts each use of a CTE against a limit of 1,000. The SQLite of the server does not. So an update of SQLite in the server can stop this report.
+
+**To repeat it:** `scratch/gate3/spike` on the machine of the measurement has the code of the gate, the scripts that make the statements, and `turn.sh`, which takes the window, compares the answers and measures. The results are in `scratch/gate/turn-full-1224-095848`.
 
 ### Make the data again
 

@@ -1946,6 +1946,57 @@ provideTerms('widgets', terms)
 - **A link in the terms opens outside the app,** also one to a page of this server. A `help://` link does nothing.
 - **The server does not enforce the terms.** Only the client closes the app (owner decision, 2026-11-23: `docs/plans/2026-11-23-package-terms-part1.md`, line 5, on `main`). The server refuses no record, file, route, search or report because of terms, and the rules, jobs and webhooks of the package run. So the terms are no access control. Core hides in the client what belongs to a closed package, with `usePackageGate` or `useOpenPackages`: a report, for example. One question to the owner is in "Open items".
 
+**A read rule that keeps the indexes.** Valid from the pull request of the report engine. A report reads the collection of a source with `read.table`, so the read rule of the collection is a part of each statement. One form of the rule lets SQLite use the indexes, and the other form stops all of them for this collection. On 500,000 lines ("The speed gate" in `docs/v1/reports-baseline.md`), whole call in ms:
+
+| The rule | One month, one account | Balance Sheet (limit 2,000) |
+|---|---|---|
+| Each `exists` names ONE field of the row | 47 | 332 |
+| An `exists` names TWO fields of the row | 541 | 2,171, does not pass |
+
+```ts
+// Slow: two fields of the row in one `exists`
+read: row =>
+    exists(access, grant =>
+        and(eq(grant.user, user.id), eq(grant.company, row.company), eq(grant.branch, row.branch))
+    )
+
+// Fast: one field of the row. `scope` is `<company>:<branch>`, in the row and in the grant
+read: row => exists(access, grant => and(eq(grant.user, user.id), eq(grant.scope, row.scope)))
+```
+
+- **Why.** For one field, the server reads the grants of the user one time, and the rule is then a plain filter: `company IN (…)`. For two fields, the rule stays a subquery that SQLite runs for each row. The server then also puts a barrier around the collection, so that no expression of the statement runs on a hidden row. Because of the barrier, no filter of the statement gets to the table. So SQLite reads all rows of the table (`SCAN`), runs the subquery for each of them, and builds a temporary index of the result, also for a report of one month.
+- **These forms are fast too:** `eq(row.owner, user.id)`, an `or` or an `and` of fast parts, and an `exists` with `through` and one field of the row. Two `exists`, one for the company and one for the branch, are fast, but they are not the same rule: a grant for company A, branch 1 and a grant for company B, branch 2 then also open company A, branch 2.
+- **The two fields of an `exists` must have the same type,** text or integer. Another type gives the slow form.
+- **A slow part that is not used for a role does no harm for that role.** `or(eq(user.role, 'admin'), <slow part>)` is fast for an admin and slow for a member. So check the rule as a member.
+- **A small collection** can have the slow form: the cost is one read of all its rows for each use in the statement.
+
+The indexes of a large collection of lines:
+
+- Start with the fields that each report filters: the account, then the date. For totals, add each field that the totals read, and the field of the rule. The totals then come from the index alone. `id` can be only the last field.
+- Do not make an index of the field of the rule for the reports. The server keeps this filter out of the choice of the index.
+- The longer index saves little: the Balance Sheet takes 332 ms with it and 363 ms without it. Start with `(account, date)`, and add the longer one only when a measurement shows a gain.
+
+**The check.** Each package with a source tests its rule. Put a route in the test app that gives the answer of `slowRuleOf`, and call it as a user who is a member:
+
+```ts
+import { slowRuleOf } from '@tinycld/core/server/reports/slow-rule'
+
+routes.get('/slow-rule', async (request, ctx) =>
+    Response.json(await ctx.db.read(read => slowRuleOf(read, read.table('widgets/lines'))))
+)
+```
+
+The answer is null for a fast rule, and the line of the plan for a slow one. The check needs no rows. `packages/core/server/reports/slow-rule.test.ts` shows it with fast and slow rules. The start of the server cannot refuse a slow rule: the build refuses an import of `schema.ts` in server code, and a plan needs a user.
+
+**Look at the plan of a report** with `read.explain(statement)`, as a member:
+
+| In the plan | Meaning |
+|---|---|
+| `SEARCH r USING INDEX …` | Good. `COVERING INDEX`: the table itself is not read |
+| `CORRELATED SCALAR SUBQUERY` below `SCAN r` | The slow form of the rule |
+| `SEARCH (subquery-N) USING AUTOMATIC COVERING INDEX` | SQLite made a temporary index, because it could not use one of the collection |
+| `SCAN r` alone | All rows are read. This is right for a report of all lines |
+
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
 1. `entries.ts` has the list, and `checks.ts` finds what is wrong with an entry. They do not reach `ferrobase:server`, because the public file imports them. Each start of the server code fills the list again, so it is not state that a call leaves for the next one.
