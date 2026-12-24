@@ -92,11 +92,12 @@ export const draftOfRule = (rule: Rule): RuleDraft => ({
 
 /**
  * The conditions as the server takes them, without the ids of the draft. A key with the value `undefined` is no JSON, so
- * none is left. An `equals` with nothing typed asks for an empty field.
+ * none is left. An `equals` with nothing typed asks for an empty field. With no group, `match` says nothing, and the
+ * server always stores `all`.
  */
 export function plainConditions({ match, groups }: DraftConditions): ConditionsAst {
     return {
-        match,
+        match: groups.length === 0 ? 'all' : match,
         groups: groups.map(group => ({
             match: group.match,
             conditions: group.conditions.map(({ field, op, value }) => {

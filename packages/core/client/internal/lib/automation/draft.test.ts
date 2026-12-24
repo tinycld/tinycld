@@ -52,6 +52,12 @@ test('a stored rule is the result of a save when only the mark of a secret is di
     expect(isResultOfSave(now, { ...hook('typed'), name: 'Other' })).toBe(false)
 })
 
+test('a draft with "any" and no group is what the server stores as "all"', () => {
+    const stored = draftOfRule(rule({ conditions: { match: 'all', groups: [] } }))
+    const sent = { ...stored, conditions: { match: 'any' as const, groups: [] } }
+    expect(isResultOfSave(stored, sent)).toBe(true)
+})
+
 describe('a new draft', () => {
     test('is empty, or has what the caller gives', () => {
         const empty = { scope: 'org', name: '', trigger: '', actions: [] }
