@@ -3,6 +3,8 @@ import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { ferrobaseOptional } from '@ferrobase/client/vite'
 import { configDefaults, defineConfig } from 'vitest/config'
+// With the extension: Node loads this file too (`scripts/check.mjs`), and does not add one
+import { ShardSequencer } from './tests/shard-sequencer.ts'
 
 // A feature has its client code in the root of the package. Core has a folder for each side, and a test is beside its
 // module there.
@@ -168,6 +170,8 @@ export default defineConfig({
     test: {
         include,
         passWithNoTests: true,
+        // For `--shard`, which only the CI gives
+        sequence: { sequencer: ShardSequencer },
         // Here and not in a project, so that the two projects share one build
         globalSetup: inApp('tests/server-build-setup.ts'),
         projects: [
