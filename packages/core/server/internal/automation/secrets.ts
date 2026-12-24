@@ -5,7 +5,11 @@ import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import { secretParamOf } from '@tinycld/core/server/internal/automation/entries'
 import { ruleSecret, secretRow } from '@tinycld/core/server/internal/automation/stored-secret'
-import { type RuleActionItem, SAVED_SECRET } from '@tinycld/core/shared/internal/lib/automation/api'
+import {
+    type RuleActionItem,
+    SAVED_SECRET,
+    SECRET_MAX,
+} from '@tinycld/core/shared/internal/lib/automation/api'
 
 async function storeSecret(tx: Tx, ruleId: string, actionUid: string, value: string) {
     const row = await secretRow(tx, ruleId, actionUid)
@@ -43,11 +47,16 @@ export async function takeSecrets(
         const key = secretParamOf(ref)
         const value = key === undefined ? undefined : ownValue(params, key)
         if (key === undefined || value === undefined || value === '') continue
-        if (value !== SAVED_SECRET) await storeSecret(tx, ruleId, uid, String(value))
-        else if (stored?.ref !== ref || (await ruleSecret(tx, ruleId, uid)) === null) {
-            throw reject('secret_missing', 'Enter the secret again.', {
-                field: `actions.${index}.params.${key}`,
-            })
+        const field = `actions.${index}.params.${key}`
+        if (value !== SAVED_SECRET) {
+            const secret = String(value)
+            if (secret.length > SECRET_MAX) {
+                const message = `A secret has at most ${SECRET_MAX} characters.`
+                throw reject('secret_too_long', message, { field })
+            }
+            await storeSecret(tx, ruleId, uid, secret)
+        } else if (stored?.ref !== ref || (await ruleSecret(tx, ruleId, uid)) === null) {
+            throw reject('secret_missing', 'Enter the secret again.', { field })
         }
         params[key] = SAVED_SECRET
         keep.add(uid)

@@ -64,6 +64,11 @@ are served. A classification counts one time, also when it needs two requests or
 job runs again. It does not count when no request was made, such as when the budget
 has no room.
 
+**The limit of the labels** is 12 in one app for the organization, and 12 more for
+each person. A request for 50 persons reads the labels of all of them in one job,
+and more labels do not fit in its memory. The number is in
+`packages/core/shared/internal/lib/classifier-limits.ts`.
+
 The spend of each month (UTC) is in `core/classifier_usage`. Before a request,
 the server adds its estimated cost, and it refuses the request when the sum is
 above the budget. After the answer, it puts the real cost in the place of the

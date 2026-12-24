@@ -1513,26 +1513,26 @@ The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with
 
 ## The rule builder
 
-The date of the iOS run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary (fingerprint `ab216b98563a30ac7ac5`) used the bundle of `ferrobase dev`. Maestro pressed. **Android was not run.**
+The date of the iOS run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary (fingerprint `ab216b98563a30ac7ac5`) used the bundle of `ferrobase dev`. Maestro pressed. For the Android column, see "The Android run".
 
 To run it: start `ferrobase dev` with `--seed --env test-rules`, sign in, and open Settings, then Rules.
 
 | Step | iOS | Android |
 |---|---|---|
-| Phone: "New rule" and "Edit" open a sheet. No error | works | owed |
+| Phone: "New rule" and "Edit" open a sheet. No error | works | works |
 | Tablet: "New rule" opens a dialog in the center. No error | owed | owed |
-| Type a name, and pick the trigger, the field, the test, the value and the action from their menus | works | owed |
-| Save with an empty part: the errors show at the parts and above the buttons | works | owed |
-| Save a full rule: the sheet closes, and the rule is in the list | works | owed |
-| Turn the device with a typed name: the text stays | works. The page changes to its wide form, and the sheet stays a sheet | owed |
-| With a typed name, open another page with a link: the builder hides with no question. On the way back, it shows with the text | works, with `simctl openurl` | owed |
+| Type a name, and pick the trigger, the field, the test, the value and the action from their menus | works | works. The test stayed at "contains" |
+| Save with an empty part: the errors show at the parts and above the buttons | works | works |
+| Save a full rule: the sheet closes, and the rule is in the list | works | works |
+| Turn the device with a typed name: the text stays | works. The page changes to its wide form, and the sheet stays a sheet | works, on both sides |
+| With a typed name, open another page with a link: the builder hides with no question. On the way back, it shows with the text | works, with `simctl openurl` | works, with `am start` and the back button |
 | The same with a push | owed | owed |
-| With a typed name, "Cancel", a swipe down, or a swipe back: asks "Discard changes?" | works | owed |
-| Change and delete a rule | works, at `cfa6f47d`: see the next section | owed |
-| Change the order of the rules, with a drag and with the arrows | works, at `7e7ab59c` | owed |
-| "Run now" in the menu of a rule: its actions run | works, at `7e7ab59c`. A notice shows, and the rule says "Ran just now" | owed |
-| "Run history" in the menu of a rule: the run and its actions show | works, at `7e7ab59c`: "Matched" and "Done Send me a notification" | owed |
-| The picker of a record, with its search field and the keyboard open: the rows are above the keyboard, and one press picks a row | works, at `7e7ab59c`. The menu ends at the keyboard. A row below the edge came into view with a scroll | owed |
+| With a typed name, "Cancel", a swipe down, or a swipe back: asks "Discard changes?" | works | works with "Cancel", the X and the back button. A swipe: owed |
+| Change and delete a rule | works, at `cfa6f47d`: see the next section | the change works. The delete: owed |
+| Change the order of the rules, with a drag and with the arrows | works, at `7e7ab59c` | works |
+| "Run now" in the menu of a rule: its actions run | works, at `7e7ab59c`. A notice shows, and the rule says "Ran just now" | works |
+| "Run history" in the menu of a rule: the run and its actions show | works, at `7e7ab59c`: "Matched" and "Done Send me a notification" | works |
+| The picker of a record, with its search field and the keyboard open: the rows are above the keyboard, and one press picks a row | works, at `7e7ab59c`. The menu ends at the keyboard. A row below the edge came into view with a scroll | works |
 
 - The rows at `7e7ab59c` are from the third run: see "The third iOS run".
 - At `b2088dee`, a menu that hangs from the top edge above the sheet was not in the accessibility tree on iOS. At `cfa6f47d` it is: see the next section.
@@ -1540,7 +1540,7 @@ To run it: start `ferrobase dev` with `--seed --env test-rules`, sign in, and op
 
 ### The second iOS run, with the software keyboard
 
-The dates of this run are 2026-12-23 and 2026-12-24, at `cfa6f47d`, on the same simulator. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. **Android was not run:** each step of this table is owed there.
+The dates of this run are 2026-12-23 and 2026-12-24, at `cfa6f47d`, on the same simulator. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. A step of this table is owed on Android, unless "The Android run" has it.
 
 To turn the simulator of Xcode 27.2: `xcrun devicectl device orientation set --device <udid> landscapeLeft` (or `portrait`). The step `setOrientation` of Maestro does nothing.
 
@@ -1572,7 +1572,7 @@ Faults that this run found:
 
 ### The third iOS run
 
-The date of this run is 2026-12-24, at `7e7ab59c` of `v1`, on a simulator iPhone 17 with iOS 26.5. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. **Android was not run:** each step of this table is owed there. `landscapeLeft` and `landscapeRight` are the names of `devicectl`. With `landscapeRight`, the notch is on the right.
+The date of this run is 2026-12-24, at `7e7ab59c` of `v1`, on a simulator iPhone 17 with iOS 26.5. The debug binary has the fingerprint `4768871a3dd1abaf30d6`. A step of this table is owed on Android, unless "The Android run" has it. `landscapeLeft` and `landscapeRight` are the names of `devicectl`. With `landscapeRight`, the notch is on the right.
 
 | Step | iOS |
 |---|---|
@@ -1600,7 +1600,7 @@ PR 629 of lane 1a corrects faults A and B in `ui/sheet/index.tsx` and `ui/dialog
 
 Small:
 
-- In the rule builder, the heading "Please fix the following errors:" is above the text of the lost answer. There is nothing to fix.
+- In the rule builder, the heading "Please fix the following errors:" is above the text of the lost answer. There is nothing to fix. Corrected in the code after the Android run: no device ran it yet.
 - Fault 1 of the second run is still there. After a turn to `landscapeLeft`, the title with the focus was out of view.
 
 Owed on iOS:
@@ -1613,6 +1613,65 @@ Owed on iOS:
 - A save that does not arrive at the server, then a second save.
 - A lost answer for a rule with a webhook and a secret. This run had a rule with a notification.
 - VoiceOver, a tablet, a real push, a real phone, a release bundle.
+
+### The Android run
+
+- **Date:** 2026-12-24, 07:20 to 07:42.
+- **Device:** emulator with API 37, 1080 × 2400, Gboard, light mode.
+- **Binary:** the debug binary 3.3.0, fingerprint `197e67fb4a73ba25ab7e`.
+- **Bundle:** `ferrobase dev` at `a48c9b4d`, which is kit 6 (PR 651) on `617def2b` of `v1`. **Kit 6 was not on `v1` at that time**, so this run does not prove `v1`.
+- `adb` pressed and typed. "Left" is `user_rotation 1`, with the camera on the left. "Right" is `user_rotation 3`.
+
+| Step | Android |
+|---|---|
+| "New rule", opened on its side (left) with the keyboard: Name, Title, Link, "Cancel" and "Save" (fault B) | works. Each one comes above the keyboard. The title row goes away while the keyboard is open. The keyboard was closed when "Discard changes?" showed, and both its buttons show |
+| "New label", the same | works, and "Save" saves the label |
+| "New rule", opened upright and turned to the left and to the right (fault A) | works. "Save" with the keyboard on both sides, and the X with no keyboard on both sides |
+| Save a new rule with a trigger, a condition and an action, open it, change its name, save again | works: one insert and one update |
+| The back button: with a menu open, with a draft, in "Discard changes?" | closes the menu only, asks "Discard changes?", closes the question only |
+| The back button, the X and a swipe down during a slow save | nothing occurs, and the save ends |
+| A link to another page during a slow save | no question. The page opens, and the save ends |
+| A new rule whose save gets no answer, then a second save | works. The text shows after about 62 seconds, and there is one rule |
+| A webhook with a secret: save it, and open the rule again | "Saved. Enter a new one to replace it." shows. No message from the server to the app had the secret |
+| The keyboard after "Cancel" and "Save" of a group and of a rule, upright | closed |
+
+Faults that this run found, both small:
+
+- The heading "Please fix the following errors:" above the text of the lost answer. Corrected in the code: no device ran it yet.
+- In light mode, the icon of an `info` message, such as the one of "Run now", has almost the color of the card. The place is `VARIANT_COLORS` in `internal/components/Toast.tsx`. Open: lane 1a corrects it.
+
+A debug warning of `useLiveQuery` showed on Rules. Its cause was the query of the last runs, which had no `queryKey`. Corrected.
+
+Two known faults of kit 6, from lane 1a. This run did not test them:
+
+- A row of a menu that opens a dialog with a field, such as "Rename" in the list of forms: the field has the focus, but the keyboard does not open.
+- After "Cancel" with a touch, the first key of a hardware keyboard opens the soft keyboard with no field.
+
+**Owed on Android:**
+
+- A condition with a number.
+- "Discard changes?" of the label form.
+- The label form on its side, with the camera on the right.
+- TalkBack on the error text. It ran, but `adb` cannot read what it says, and `input tap` does not go through its touch mode. A person must listen.
+- All of our forms again, when kit 6 is on `v1`.
+- The delete of a rule, a second save after a save that does not arrive, a tablet, a push, a real phone, a release bundle.
+
+To do it again, from the app directory. `S` is the serial of the emulator:
+
+```sh
+ferrobase dev --app . --data <new directory> --port 8081 --native android --seed --env test-rules
+adb -s $S reverse tcp:8081 tcp:8081
+adb -s $S shell am start -n org.tinycld.app/.MainActivity
+adb -s $S shell am start -W -a android.intent.action.VIEW -d tinycld://a/settings/rules org.tinycld.app
+adb -s $S shell settings put system accelerometer_rotation 0
+adb -s $S shell settings put system user_rotation 1
+adb -s $S exec-out uiautomator dump --compressed /dev/tty
+adb -s $S shell dumpsys input_method | grep mInputShown
+```
+
+- In the app, use the server `http://127.0.0.1:8081`. The port must be the same on the device and on the computer.
+- To lose or hold an answer, put a WebSocket proxy on another port, give that port to `adb reverse`, and use it as the server in the app. It drops or holds the `writeResult` message.
+- Before the run, write down `accelerometer_rotation`, `user_rotation` and `adb reverse --list`. Set them back after it, and remove your server in the app.
 
 ## The search
 
