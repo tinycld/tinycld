@@ -16,6 +16,7 @@ import { Platform, StyleSheet, View, type ViewInstance } from 'react-native'
 import { useCarriedValues, withCarriedValues } from './carried-contexts'
 import { useErrorRelay } from './error-relay'
 import { FocusPark } from './focus-holder'
+import { afterBlur } from './hold-native-focus'
 import {
     applyInertSiblings,
     clearInertSiblings,
@@ -35,10 +36,10 @@ import { useIsModalLayerOpen } from './layer-stack'
  * the root host, and only for what the user must see and press above each
  * layer: the messages and the notice of the connection.
  *
- * Popovers and menus on native use an RN `Modal` instead of a host (see
- * PopoverLayer): a full-screen, status-bar-translucent Modal shares
- * `measureInWindow`'s coordinate space and stacks above every host, also above
- * the notices.
+ * Popovers and menus on native use an RN `Modal` (see PopoverLayer): a
+ * full-screen, status-bar-translucent Modal shares `measureInWindow`'s
+ * coordinate space and stacks above every host, also above the notices. On
+ * Android that Modal is in the root host, only to go after its blur.
  */
 export type OverlayHostName = 'root' | 'sheet' | 'notices'
 
@@ -98,8 +99,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     // passive effects of its commit, so a portal that mounts together with the
     // host is not in it yet, and goes to the host.
     const inRoot = useRef(new Set<string>())
-    // Android: the items whose portal is gone, until the next frame
-    const leaving = useRef(new Map<string, { host: OverlayHostName; frame: number }>())
+    // Android: the items whose portal is gone, until the blur of their field is sent
+    const leaving = useRef(new Map<string, { host: OverlayHostName; stay: () => void }>())
 
     const actions = useMemo<HostActions>(() => {
         const removeItem = (host: OverlayHostName, id: string) =>
@@ -112,7 +113,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
         const comeBack = (host: OverlayHostName, id: string) => {
             const left = leaving.current.get(id)
             if (!left) return
-            cancelAnimationFrame(left.frame)
+            left.stay()
             leaving.current.delete(id)
             if (left.host !== host) removeItem(left.host, id)
         }
@@ -155,12 +156,11 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
             },
             unmount: (host, id) => {
                 if (Platform.OS !== 'android') return removeItem(host, id)
-                // After the blur of its field: see `useBlurOnClose`
-                const frame = requestAnimationFrame(() => {
+                const stay = afterBlur(() => {
                     leaving.current.delete(id)
                     removeItem(host, id)
                 })
-                leaving.current.set(id, { host, frame })
+                leaving.current.set(id, { host, stay })
             },
             settle: (host, id) => {
                 if (host === 'sheet') {

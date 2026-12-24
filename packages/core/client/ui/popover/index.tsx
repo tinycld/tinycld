@@ -692,7 +692,7 @@ function OpenPopoverLayer({
     // container that stacks above every host, shares measureInWindow's
     // coordinates (the Android app is edge-to-edge, so both start at the true
     // top of the screen), and gives the backdrop something to catch outside taps on.
-    return (
+    const modal = (
         <RNModal
             transparent
             statusBarTranslucent
@@ -710,6 +710,9 @@ function OpenPopoverLayer({
             {surface}
         </RNModal>
     )
+    // The host keeps it until the blur of its field is sent (`afterBlur`). Not on iOS: a Modal there must be inside the
+    // Modal that it opens from.
+    return Platform.OS === 'android' ? <OverlayPortal>{modal}</OverlayPortal> : modal
 }
 
 const SURFACE_CLASS = 'min-w-[200px] border border-border bg-background rounded-lg py-1'

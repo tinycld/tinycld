@@ -85,18 +85,29 @@ export function useBlurOnOpen(isOpen: boolean): void {
 }
 
 /**
+ * Runs `remove` when React Native has sent each blur of this JS task to Android. Gives the function that cancels it.
+ *
+ * It must be a later task. React Native keeps a blur until the end of the task that calls it, after the microtasks. A
+ * commit waits for the end of the task too, but a mount from the UI thread can take it earlier, for example a layout
+ * animation of Reanimated or a state update of a scroll view. So a removal in the same task can come before the blur, also
+ * from a microtask, an effect or a `setState` in an effect. A removal in a later task is behind the blur in the queue of
+ * Android, also when the UI thread is late.
+ *
+ * `currentlyFocusedInput()` does not show that the blur arrived: React Native clears it before it sends the blur.
+ */
+export function afterBlur(remove: () => void): () => void {
+    const frame = requestAnimationFrame(remove)
+    return () => cancelAnimationFrame(frame)
+}
+
+/**
  * Native: takes the focus from an input inside an overlay when the overlay starts to close, also when its owner goes
  * away. A press on a button leaves the focus in the field, and React Native takes it only when the field unmounts: on
  * Android the keyboard stayed open. The cleanup of a layout effect runs before the field goes.
  *
  * It must arrive before the field goes: when a view with the focus goes away, Android gives the focus to the first view of
- * the window that takes it. An input would then keep the keyboard open. The order of the calls is not sufficient: React
- * Native sends the blur at the end of the JS task, and a mount from the UI thread can send the removal earlier, for
- * example a layout animation of Reanimated or a state update of a scroll view. So on Android a removed view must stay one
- * frame more: the overlay hosts do this (`host.tsx`), and the exit animation of the Drawer does it.
- *
- * With reduced motion the Drawer has no exit, and its views can go too early. The host does not help the help drawer: the
- * content that it keeps still has the open Drawer, so the blur comes only in the commit of the removal.
+ * the window that takes it. An input would then keep the keyboard open. So on Android the views go after `afterBlur`: the
+ * overlay hosts do this (`host.tsx`), and each layer is in one there.
  *
  * An inline Drawer does not have this: it is not a layer, and it gives no container.
  */

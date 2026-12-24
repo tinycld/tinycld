@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Platform, StyleSheet, TextInput, View } from 'react-native'
 import { useIsAbandoned } from './covered'
+import { afterBlur } from './hold-native-focus'
 
 // Two places for the focus of Android that do no harm. On Android, a blur is not the end: the keyboard goes on to serve
 // the last input until another view has the focus, so the keys of a hardware keyboard go to a field that nobody sees.
@@ -12,14 +13,13 @@ import { useIsAbandoned } from './covered'
  */
 const canHold = () => Platform.OS === 'android' && !(Number(Platform.Version) < 30)
 
-/** True one frame longer than `isOn`: a view must not go in the commit of its blur (see `useBlurOnClose`). */
-function useOneFrameMore(isOn: boolean): boolean {
+/** True until the blur that comes with the end of `isOn` is sent (see `afterBlur`). */
+function useOnUntilBlur(isOn: boolean): boolean {
     const [wasOn, setWasOn] = useState(isOn)
     useEffect(() => {
         if (isOn === wasOn) return
         if (isOn) return setWasOn(true)
-        const frame = requestAnimationFrame(() => setWasOn(false))
-        return () => cancelAnimationFrame(frame)
+        return afterBlur(() => setWasOn(false))
     }, [isOn, wasOn])
     return isOn || wasOn
 }
@@ -33,7 +33,7 @@ function useOneFrameMore(isOn: boolean): boolean {
  */
 export function LayerFocusHolder({ isActive = true }: { isActive?: boolean }) {
     const isAbandoned = useIsAbandoned()
-    const isShown = useOneFrameMore(canHold() && isActive && !isAbandoned)
+    const isShown = useOnUntilBlur(canHold() && isActive && !isAbandoned)
     if (!isShown) return null
     return (
         <View style={styles.hidden} pointerEvents="none" importantForAccessibility="no">

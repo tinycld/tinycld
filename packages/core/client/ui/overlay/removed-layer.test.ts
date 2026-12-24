@@ -1,53 +1,101 @@
 // @vitest-environment happy-dom
 //
 // On Android, the views of a removed layer can go before its blur arrives, and Android then gives the focus to another
-// input. So the content of a layer stays one frame more there. Only a device can show the order of the two.
+// input. So the content of a layer goes in a later task there (`afterBlur`). Only a device can show the order of the two.
+import { OverlayProvider as DrawerHost } from '@gluestack-ui/core/overlay/creator'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
-import { OverlayHost, OverlayProvider } from '@tinycld/core/client/ui/overlay'
+import { Drawer, DrawerContent } from '@tinycld/core/client/ui/drawer'
+import { OverlayHost, OverlayPortal, OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
+import { Popover } from '@tinycld/core/client/ui/popover'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { type ReactNode, StrictMode } from 'react'
 import { Platform, TextInput } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 import { setOS } from '../../../../../tests/native-os'
 
 const noop = () => {}
 const webOS = Platform.OS
 
+// The frames are the test's: all else, a microtask, an effect and a state from an effect, runs as usual
+beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+})
+
 afterEach(() => {
     cleanup()
     resetLayers()
+    vi.useRealTimers()
     Platform.OS = webOS
 })
 
 const field = h(TextInput, { testID: 'inner' })
+const drawer = h(Drawer, { isOpen: true, onClose: noop }, h(DrawerContent, null, field))
+const popoverProps = { anchor: { x: 1, y: 1 }, isOpen: true, onOpenChange: noop }
 const LAYERS = {
     dialog: h(Dialog, { isOpen: true, onClose: noop, title: 'Cog', presentation: 'dialog' }, field),
     sheet: h(Sheet, { isOpen: true, onClose: noop }, field),
+    popover: h(Popover, { ...popoverProps, presentation: 'popover' }, field),
+    drawer,
+    // As the help drawer
+    'drawer in a host': h(OverlayPortal, null, h(DrawerHost, null, drawer)),
 }
 const ALL = Object.keys(LAYERS) as (keyof typeof LAYERS)[]
+/** The blur of the inner drawer comes when the outer host lets it go. */
+const FRAMES = { 'drawer in a host': 2 } as Partial<Record<keyof typeof LAYERS, number>>
 
 const root = (...children: ReactNode[]) =>
-    h(GestureHandlerRootView, null, h(OverlayProvider, null, ...children))
-const nextFrame = () => act(() => new Promise<void>(done => requestAnimationFrame(() => done())))
+    h(GestureHandlerRootView, null, h(OverlayProvider, null, h(DrawerHost, null, ...children)))
+const nextFrame = () => act(async () => void vi.advanceTimersToNextFrame())
+/** All that React and the promises do with no frame. */
+const endOfTask = () => act(async () => {})
+const isThere = () => screen.queryByTestId('inner') !== null
 
-test.each(ALL)('on android, the content of a removed %s goes one frame later', async name => {
-    setOS('android')
-    const { rerender } = render(root(LAYERS[name]))
-    rerender(root(null))
-    expect(screen.queryByTestId('inner')).not.toBeNull()
-    await nextFrame()
-    expect(screen.queryByTestId('inner')).toBeNull()
+describe.each(ALL)('on android, the owner removes a whole %s in one commit', name => {
+    test('its content does not go in the same task', async () => {
+        setOS('android')
+        const { rerender } = render(root(LAYERS[name]))
+        await endOfTask()
+        expect(isThere()).toBe(true)
+
+        rerender(root(null))
+        await endOfTask()
+        for (let frame = 0; frame < (FRAMES[name] ?? 1); frame++) {
+            expect(isThere()).toBe(true)
+            await nextFrame()
+        }
+        expect(isThere()).toBe(false)
+    })
+
+    test('and puts one with another key in its place', async () => {
+        setOS('android')
+        const keyed = (key: string) => root(h('div', { key }, LAYERS[name]))
+        const { rerender } = render(keyed('a'))
+        await endOfTask()
+        const first = screen.getByTestId('inner')
+
+        rerender(keyed('b'))
+        await endOfTask()
+        expect(first.isConnected).toBe(true)
+        expect(screen.getAllByTestId('inner')).toHaveLength(2)
+        for (let frame = 0; frame < (FRAMES[name] ?? 1); frame++) await nextFrame()
+        expect(first.isConnected).toBe(false)
+        expect(screen.getAllByTestId('inner')).toHaveLength(1)
+    })
 })
 
-test.each(ALL)('on ios, the content of a removed %s goes at once', name => {
+test.each([
+    'dialog',
+    'sheet',
+    'popover',
+] as const)('on ios, the content of a removed %s goes at once', name => {
     setOS('ios')
     const { rerender } = render(root(LAYERS[name]))
     rerender(root(null))
-    expect(screen.queryByTestId('inner')).toBeNull()
+    expect(isThere()).toBe(false)
 })
 
 describe('on android, an open layer keeps its content', () => {
