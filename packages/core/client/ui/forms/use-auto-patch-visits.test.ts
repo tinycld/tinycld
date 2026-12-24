@@ -212,6 +212,41 @@ describe('the saves of one record', () => {
         expect(saves).toHaveLength(1)
     })
 
+    it('a screen that closes after a sign-out saves nothing more', async () => {
+        setUserOfSaves('', 'me')
+        const { saves, screen } = start()
+        set(screen, 'name', 'one')
+        await wait(DELAY)
+        set(screen, 'name', 'one two')
+        act(() => setUserOfSaves('', null))
+        screen.unmount()
+        act(() => setUserOfSaves('', 'next'))
+        await act(async () => saves[0].end())
+        await wait(DELAY)
+        expect(saves).toHaveLength(1)
+        expect(draftsInSaves(screen.result.current.recordKey)).toEqual([])
+    })
+
+    it('a sign-out while the patch is made sends nothing', async () => {
+        setUserOfSaves('', 'me')
+        const { saves, screen } = start()
+        set(screen, 'name', 'one')
+        screen.unmount()
+        setUserOfSaves('', 'next')
+        await wait(DELAY)
+        expect(saves).toEqual([])
+    })
+
+    it('a screen that stays saves the text of the same user after a new sign-in', async () => {
+        setUserOfSaves('', 'me')
+        const { sent, screen } = start()
+        act(() => setUserOfSaves('', null))
+        act(() => setUserOfSaves('', 'me'))
+        set(screen, 'name', 'one')
+        await wait(DELAY)
+        expect(sent()).toEqual([['w1', 'one']])
+    })
+
     it('a change that waits is saved over the JSON column of now, and not of the old visit', async () => {
         const columns: Record<string, unknown>[] = []
         let end = () => {}

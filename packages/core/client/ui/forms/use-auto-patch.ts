@@ -1,10 +1,14 @@
 import {
+    isOpenSession,
     isSaving,
     replaceWaitingSave,
+    type SaveSession,
     saveInTurn,
+    sessionOfSaves,
+    subscribeSessionOfSaves,
 } from '@tinycld/core/client/internal/lib/forms/record-saves'
 import { log } from '@tinycld/core/client/lib/logger'
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import type { PatchResult, useFormEdit } from './use-form-edit'
 
 type Edit = Pick<
@@ -26,6 +30,7 @@ export const AUTO_PATCH_DELAY_MS = 400
 function watchRecord(
     form: Edit['form'],
     recordKey: string,
+    session: SaveSession,
     current: () => { edit: Edit; save: Save },
     delayMs: number
 ) {
@@ -43,6 +48,8 @@ function watchRecord(
             const { written, ...split } = result
             // Another person can have made the same change, so there can be nothing left to write
             if (Object.keys(written).length === 0) return
+            // The user can have signed out while `patch` ran
+            if (!isOpenSession(session)) return
             sent = written
             await save(split)
             edit.markSaved(written)
@@ -53,7 +60,7 @@ function watchRecord(
     }
     const draftOfNow = () => current().edit.recordDraft()
     const run = () => {
-        if (isDirty || isSaving(recordKey)) saveInTurn(recordKey, draftOfNow(), write)
+        if (isDirty || isSaving(recordKey)) saveInTurn(session, recordKey, draftOfNow(), write)
     }
     const stopTimer = () => {
         if (timer) clearTimeout(timer)
@@ -104,6 +111,8 @@ function watchRecord(
 export function useAutoPatch(edit: Edit, save: Save, delayMs = AUTO_PATCH_DELAY_MS) {
     const latest = useRef({ edit, save })
     const { form, recordKey, isReady } = edit
+    // A screen that stays after a new sign-in starts a new visit, and does not send the text from before
+    const session = useSyncExternalStore(subscribeSessionOfSaves, sessionOfSaves, sessionOfSaves)
 
     // Layout effects: a commit runs each cleanup before its first layout effect. So the last flush of a record finds the
     // last render of that record here, and its values still in the form.
@@ -114,10 +123,11 @@ export function useAutoPatch(edit: Edit, save: Save, delayMs = AUTO_PATCH_DELAY_
         // Before that the form has no values, also none of the visit before
         if (!isReady) return
         let last: typeof latest.current | undefined
-        const stop = watchRecord(form, recordKey, () => last ?? latest.current, delayMs)
+        const current = () => last ?? latest.current
+        const stop = watchRecord(form, recordKey, session, current, delayMs)
         return () => {
             last = latest.current
             stop()
         }
-    }, [form, recordKey, isReady, delayMs])
+    }, [form, recordKey, session, isReady, delayMs])
 }
