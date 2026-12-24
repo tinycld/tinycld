@@ -12,7 +12,7 @@ import { getShareToken } from '@tinycld/core/client/lib/share-token'
 import type { PublicConfig } from '@tinycld/core/shared/internal/lib/public-config'
 import { One } from 'one'
 import type { ReactNode } from 'react'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 
 // `tests/e2e/public-share.spec.ts` has the page in a browser. Here is what takes minutes and hours, and what a browser shows
@@ -196,16 +196,17 @@ test('at the end of the link, the file goes from the screen and from the memory'
 test.each<DocumentVisibilityState>([
     'visible',
     'hidden',
-])('a video plays on after a pause of an hour, two times (the page was %s)', async state => {
+])('a video that plays goes on after each pause of an hour (the page was %s)', async state => {
     shared = { mimeType: 'video/webm' }
     const { media, fail } = await show()
-    for (let pause = 1; pause <= 2; pause++) {
+    const played = { length: 1, start: () => 0, end: () => 60 }
+    for (let pause = 1; pause <= 4; pause++) {
         const old = media()?.getAttribute('src')
         await look(state)
         await wait(HOUR)
         await look('visible')
         expect(media()?.getAttribute('src')).toBe(old)
-        await fail({ currentTime: 12 * pause, paused: false, readyState: 2 })
+        await fail({ currentTime: 12 * pause, paused: false, readyState: 2, played })
         await wait()
         const video = media()
         if (video === null) throw new Error('the video is gone')
@@ -234,31 +235,31 @@ test('a file that never loads keeps its card when the page gets a new address', 
     expect(media()).not.toBeNull()
 })
 
-test('a slow file that never loads has two loads, and then the card', async () => {
-    shared = { mimeType: 'video/webm' }
-    const { media, fail } = await show()
-    let loads = 0
-    while (media() !== null && loads < 10) {
-        loads += 1
-        await wait(1.2 * MINUTE)
-        await fail({ readyState: 0 })
-        await wait()
-    }
-    expect(loads).toBe(2)
-})
-
-test('a file that loads and then fails at once has two loads too, also after a slow start', async () => {
-    shared = { mimeType: 'video/webm' }
-    const { media, fail } = await show()
-    let loads = 0
-    for (let video = media(); video !== null && loads < 10; video = media()) {
-        loads += 1
-        await wait(1.2 * MINUTE)
-        fireEvent.loadedMetadata(video)
-        await fail({ currentTime: 0, paused: true, readyState: 1 })
-        await wait()
-    }
-    expect(loads).toBe(2)
+// The page reads its link again at a focus and after 9 minutes, so a new address can be there before the failure
+describe.each([
+    ['never loads', false],
+    ['loads its length and does not play', true],
+])('a file that %s has two loads, and then the card', (_, hasLength) => {
+    test.each<[string, number, boolean]>([
+        ['at once', 0, false],
+        ['after 61 s', 61_000, false],
+        ['after 8 minutes', 8 * MINUTE, false],
+        ['after 10 minutes', 10 * MINUTE, false],
+        ['after 10 s and a focus', 10_000, true],
+    ])('%s', async (_, ms, hasFocus) => {
+        shared = { mimeType: 'video/webm' }
+        const { media, fail } = await show()
+        let loads = 0
+        for (let video = media(); video !== null && loads < 10; video = media()) {
+            loads += 1
+            if (hasLength) fireEvent.loadedMetadata(video)
+            await wait(ms)
+            if (hasFocus) await look('visible')
+            await fail({ currentTime: 0, paused: true, readyState: hasLength ? 1 : 0 })
+            await wait()
+        }
+        expect(loads).toBe(2)
+    })
 })
 
 test('a page that refuses the link with an error of its own leaves a warning with no secret', async () => {

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { useViewerAddress } from '@tinycld/core/client/internal/file-viewer/use-viewer-address'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 afterEach(cleanup)
 
@@ -65,25 +65,76 @@ it('asks one time for a new address, and then shows the failure', async () => {
     expect(asked()).toBe(1)
 })
 
-it('a stored file that failed is shown again when a new address comes by itself', async () => {
+/** Each way in which an address can come. The number is that of the load that fails next. */
+const origins: [string, (load: number) => { given: string; asked: string | null }][] = [
+    ['the page gives a new one', load => ({ given: `given ${load}`, asked: null })],
+    ['each request gives a new one', load => ({ given: 'one', asked: `asked ${load}` })],
+    ['both', load => ({ given: `given ${load}`, asked: `asked ${load}` })],
+    ['the two take turns', load => ({ given: `given ${load >> 1}`, asked: `asked ${load}` })],
+]
+
+describe.each(origins)('at most two addresses load with no proof (%s)', (_, next) => {
+    /** Fails until the card, and gives the number of the loads. */
+    async function countLoads(view: ReturnType<typeof show>, address: Address) {
+        let load = 0
+        while (view.result.current.state === 'ready' && load < 20) {
+            load += 1
+            const { given, asked } = next(load)
+            view.rerender({ ...address, url: given, renew: async () => asked })
+            await fail(view)
+        }
+        expect(view.result.current.state).toBe('failed')
+        return load
+    }
+
+    it('from the start, and again after a press', async () => {
+        const { address } = storedFile([])
+        const view = show(address)
+        expect(await countLoads(view, address)).toBe(2)
+        view.rerender({ ...address, url: 'later' })
+        expect(view.result.current.state).toBe('failed')
+        await retry(view)
+        expect(await countLoads(view, address)).toBe(2)
+    })
+
+    it('after a proof', async () => {
+        const { address } = storedFile([])
+        const view = show(address)
+        for (let film = 1; film <= 5; film++) {
+            view.rerender({ ...address, url: `film ${film}` })
+            await act(async () => view.result.current.onFail('played'))
+            expect(view.result.current).toMatchObject({ state: 'ready', url: `film ${film}` })
+        }
+        expect(await countLoads(view, address)).toBe(2)
+    })
+})
+
+it('counts a failure that comes two times as one', async () => {
+    const { address } = storedFile(['two'])
+    const view = show(address)
+    const { onFail } = view.result.current
+    await act(async () => onFail())
+    await act(async () => onFail())
+    expect(view.result.current).toMatchObject({ state: 'ready', url: 'two' })
+})
+
+it('a card stays while the page has no address', async () => {
     const { address } = storedFile(['two'])
     const view = show(address)
     await fail(view)
     await fail(view)
+    view.rerender({ ...address, url: null })
     expect(view.result.current.state).toBe('failed')
-    view.rerender({ ...address, url: 'three' })
-    expect(view.result.current).toMatchObject({ state: 'ready', url: 'three' })
 })
 
-it('a shared file that failed waits for a press, also when new addresses come', async () => {
+it('a file that failed waits for a press, also when new addresses come', async () => {
     const { address, asked } = storedFile(['two', 'five'])
-    const shared = { ...address, isRetryByHand: true }
-    const view = show(shared)
+    const view = show(address)
     await fail(view)
-    view.rerender({ ...shared, url: 'two' })
+    view.rerender({ ...address, url: 'two' })
     await fail(view)
     for (const url of ['three', 'four']) {
-        view.rerender({ ...shared, url })
+        view.rerender({ ...address, url })
         expect(view.result.current.state).toBe('failed')
     }
     await retry(view)

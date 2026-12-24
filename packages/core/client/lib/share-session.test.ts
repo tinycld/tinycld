@@ -199,6 +199,30 @@ test('a page that has no session yet does not send the one of the page below it'
     expect(getShareToken()).toBe('session-1')
 })
 
+test.each([
+    ['that is not enabled', { token: 'M'.repeat(64), enabled: false }],
+    ['with no token of a link', { token: '' }],
+])('a part %s does not hide the token of the page', async (_, options) => {
+    await showOpen()
+    const part = renderHook(() => useShareSession({ address: OPEN, ...options }))
+    expect(getShareToken()).toBe('session-1')
+    part.unmount()
+    expect(getShareToken()).toBe('session-1')
+})
+
+test('a part takes the last place when it is enabled, and gives it back after', async () => {
+    await showOpen()
+    const { result, rerender } = renderHook(
+        (enabled: boolean) => useShareSession({ address: OPEN, token: 'M'.repeat(64), enabled }),
+        { initialProps: false }
+    )
+    rerender(true)
+    await waitFor(() => expect(result.current.session).not.toBeNull())
+    expect(getShareToken()).toBe('session-2')
+    rerender(false)
+    expect(getShareToken()).toBe('session-1')
+})
+
 test('a session gets a new token after 6 hours, long before its end', async () => {
     vi.useFakeTimers()
     const { result } = show()

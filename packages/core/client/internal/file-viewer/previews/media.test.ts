@@ -23,6 +23,7 @@ interface Playback {
     volume?: number
     muted?: boolean
     playbackRate?: number
+    played?: TimeRanges
 }
 
 /** happy-dom plays nothing, so the test gives the state of the element. */
@@ -98,17 +99,27 @@ describe.each([
         expect(first?.src).toContain('/share/first')
 
         // The newer address that is there comes before a request
-        const failed = async () => {
+        const failed = async (...times: [number, number][]) => {
             const element = media()
             if (element === null) throw new Error(`no ${tag}`)
-            setPlayback(element, { currentTime: 12, paused: false, readyState: 2 })
+            const played = {
+                length: times.length,
+                start: (index: number) => times[index][0],
+                end: (index: number) => times[index][1],
+            }
+            setPlayback(element, { currentTime: 12, paused: false, readyState: 2, played })
             await act(async () => void fireEvent.error(element))
         }
-        await failed()
+        await failed([0, 59])
         expect(media()?.src).toContain('/share/second')
         expect(renewUrl).not.toHaveBeenCalled()
-        await failed()
+        // The two parts are together 60 s: the file works, so two more addresses can load
+        await failed([0, 20], [100, 140])
         expect(media()?.src).toContain('/share/third')
+        showAt('fourth')
+        await failed([0, 20], [100, 139])
+        expect(media()?.src).toContain('/share/fourth')
+        showAt('fifth')
         await failed()
         expect(media()).toBeNull()
         expect(renewUrl).toHaveBeenCalledTimes(1)

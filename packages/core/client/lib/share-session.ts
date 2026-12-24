@@ -95,7 +95,7 @@ export function useShareSession({ address, token, enabled = true }: ShareSession
         publicQueryClient
     )
     const session = data?.value ?? null
-    useCurrentToken(session?.sessionToken ?? null)
+    useCurrentToken(enabled && token !== '', session?.sessionToken ?? null)
 
     const request = useCallback(
         async (path: string, init: RequestInit = {}): Promise<Response> => {
@@ -130,10 +130,14 @@ export function useShareSession({ address, token, enabled = true }: ShareSession
     return { session, error: data?.refusal ?? error, request }
 }
 
-/** For the requests that no hook makes: see `lib/share-token`. */
-function useCurrentToken(sessionToken: string | null) {
+/** For the requests that no hook makes: see `lib/share-token`. A part that asks for no session must not hide another one. */
+function useCurrentToken(isAsking: boolean, sessionToken: string | null) {
     const [holder] = useState(() => Symbol('share session'))
-    useEffect(() => setShareToken(holder, sessionToken), [holder, sessionToken])
+    useEffect(() => {
+        if (isAsking) setShareToken(holder, sessionToken)
+    }, [holder, isAsking, sessionToken])
     // An effect of its own: with the cleanup in the first one, a new token would lose the place of the holder
-    useEffect(() => () => removeShareToken(holder), [holder])
+    useEffect(() => {
+        if (isAsking) return () => removeShareToken(holder)
+    }, [holder, isAsking])
 }

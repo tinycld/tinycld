@@ -11,6 +11,17 @@ interface Place {
     speed: number
 }
 
+const PROOF_SECONDS = 60
+
+/** For `onFail` of `ViewerFile`: what the element played since its load, without the parts that the user jumped over. */
+export function proofOf({ played }: HTMLMediaElement): 'played' | undefined {
+    let seconds = 0
+    for (let index = 0; index < played.length; index++) {
+        seconds += played.end(index) - played.start(index)
+    }
+    return seconds >= PROOF_SECONDS ? 'played' : undefined
+}
+
 /**
  * Keeps the place, the play state and the settings of the player of a video or an audio when its address fails: an address
  * ends after some time, also in the middle of a film, and the element of the new address starts at 0. For the component

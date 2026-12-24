@@ -4,18 +4,18 @@
 //
 // It belongs to the mounted page, also when a user is signed in: the page of a share uses only the access of its link.
 
-/** The token of each mounted part, in the order of the mounts. Null while a part has no session. */
+/** The token of each mounted part that asks for a session, in the order in which they began. Null until a part has one. */
 const tokens = new Map<symbol, string | null>()
 
 /**
- * `useShareSession` calls it from its mount on, with a symbol of its own. A holder keeps its place, also with null, so a
+ * `useShareSession` calls it from the time when it asks for a session, with a symbol of its own. A holder keeps its place, also with null, so a
  * page that gets its session late does not win over one that opened after it.
  */
 export function setShareToken(holder: symbol, token: string | null): void {
     tokens.set(holder, token)
 }
 
-/** For the unmount. */
+/** For the unmount, and for a part that asks no longer. */
 export function removeShareToken(holder: symbol): void {
     tokens.delete(holder)
 }
