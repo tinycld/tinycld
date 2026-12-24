@@ -1,6 +1,7 @@
 import { defineSeed, type SeedContext, type SeedUserInput } from '@ferrobase/client/seed'
 import { seedAutomation } from '@tinycld/core/server/internal/automation/seed-rows'
 import { seedForms } from '@tinycld/core/server/internal/forms/seed-rows'
+import { seedStorage } from '@tinycld/core/server/internal/quota/seed-rows'
 import { ORG_ROW_ID } from '@tinycld/core/shared/internal/lib/org-row'
 
 // The e2e helpers and the unit tests sign in with these values. They are test data, not secrets.
@@ -60,6 +61,7 @@ export default defineSeed(async ctx => {
     if (ctx.env === 'test-forms') await seedForms(ctx)
     if (ctx.env === 'test-automation') await seedAutomation(ctx)
     if (ctx.env === 'test-avatar') await putAvatars(ctx)
+    if (ctx.env === 'test-storage') await seedStorage(ctx)
 })
 
 /**
@@ -78,7 +80,7 @@ const putAsset = async (ctx: SeedContext, name: string, type: string) => {
 }
 
 // `avatar.png` has four squares of one color each. The crop shows only the one at the top right.
-const TOP_RIGHT = '{"x":1,"y":0,"zoom":2}'
+const TOP_RIGHT = '{"x":1,"y":0,"zoom":2,"aspect":1}'
 
 const putLogo = async (ctx: SeedContext) => ({
     logo: await putAsset(ctx, 'avatar.png', 'image/png'),

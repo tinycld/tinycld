@@ -1,3 +1,4 @@
+import { MoveAnnouncement } from '@tinycld/core/client/internal/components/MoveAnnouncement'
 import { RowAction, type RowActionProps } from '@tinycld/core/client/internal/components/RowAction'
 import type { Direction } from '@tinycld/core/client/internal/lib/row-order'
 import {
@@ -12,10 +13,8 @@ import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react-native'
 import { createContext, type ReactNode, use, useRef } from 'react'
 import {
     type AccessibilityActionEvent,
-    Platform,
     ScrollView,
     type ScrollViewInstance,
-    Text,
     View,
     type ViewInstance,
 } from 'react-native'
@@ -130,20 +129,8 @@ export function SortableList<T>({
                     </SortableItem>
                 ))}
             </ScrollView>
-            <Announcement {...moves.announcement} />
+            <MoveAnnouncement {...moves.announcement} />
         </SortableContainer>
-    )
-}
-
-/** Also with no text: a screen reader can miss a live region that comes with its text in it. */
-function Announcement({ count, text }: { count: number; text: string }) {
-    // On native, `useRowMoves` gives the text to the screen reader itself
-    if (Platform.OS !== 'web') return null
-    return (
-        <Text accessibilityLiveRegion="polite" className="sr-only">
-            {/* A new element for each move: the same text again is no change, and a screen reader is silent */}
-            <Text key={count}>{text}</Text>
-        </Text>
     )
 }
 

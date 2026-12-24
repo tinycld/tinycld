@@ -1,74 +1,41 @@
-import { hooks, reject, type Tx } from 'ferrobase:server'
+import './labels-guard'
+import { cron, jobs, newId } from 'ferrobase:server'
+import { connect } from '@tinycld/core/server/internal/classifier/connection'
+import { END_ATTEMPTS, runEnd } from '@tinycld/core/server/internal/classifier/end'
+import { provideCore } from '@tinycld/core/server/internal/classifier/entries'
 import {
-    CLASSIFIER_ASSIGN_WHEN_MAX,
-    CLASSIFIER_NAME_MAX,
-} from '@tinycld/core/shared/internal/lib/classifier-limits'
+    endLostRequests,
+    LOST_JOB,
+    type LostPayload,
+} from '@tinycld/core/server/internal/classifier/lost'
+import {
+    giveResult,
+    RESULT_ATTEMPTS,
+    RESULT_JOB,
+    type ResultPayload,
+} from '@tinycld/core/server/internal/classifier/result'
+import { runStep, STEP_ATTEMPTS } from '@tinycld/core/server/internal/classifier/run'
+import { FIRST_STEP } from '@tinycld/core/server/internal/classifier/steps'
+import {
+    END_JOB,
+    type EndPayload,
+    STEP_JOB,
+    type StepPayload,
+} from '@tinycld/core/server/internal/classifier/works'
 
-interface Option {
-    id: string
-    app: string
-    name: string
-    label: string
-    assign_when: string
-    user?: string | null
-}
-
-// A text field of the schema has no maximum
-function refuseTooLong({ name, assign_when }: Option) {
-    if (name.length > CLASSIFIER_NAME_MAX) {
-        throw reject('name_too_long', `A name has at most ${CLASSIFIER_NAME_MAX} characters.`, {
-            field: 'name',
-        })
-    }
-    if (assign_when.length > CLASSIFIER_ASSIGN_WHEN_MAX) {
-        throw reject(
-            'assign_when_too_long',
-            `A condition has at most ${CLASSIFIER_ASSIGN_WHEN_MAX} characters.`,
-            { field: 'assign_when' }
-        )
-    }
-}
-
-const scopeOf = ({ user }: Option) => user || 'organization'
-
-// The unique indexes give `conflict`, which no form can show at a field. The write of the database is one at a time,
-// so no other write comes between this check and the save. The rules run first: a user learns only about own rows,
-// or about rows that each user reads.
-async function refuseDuplicate(db: Tx, record: Option) {
-    const same = await db.find('core/classifier_labels', {
-        where: {
-            _and: [
-                { app: { _eq: record.app } },
-                { scope: { _eq: scopeOf(record) } },
-                { _or: [{ label: { _eq: record.label } }, { name: { _eq: record.name } }] },
-                { id: { _neq: record.id } },
-            ],
-        },
-        limit: 1,
-    })
-    if (same.length > 0) {
-        throw reject('duplicate_label', 'This label or name is already in the list.', {
-            field: 'name',
-        })
-    }
-}
-
-hooks.before('core/classifier_labels', 'create', async ({ record, db }) => {
-    refuseTooLong(record)
-    record.scope = scopeOf(record)
-    await refuseDuplicate(db, record)
+// The `jobs` are those of core, also when a package calls the function
+provideCore({
+    isAvailable: async () => (await connect()) !== null,
+    newId,
+    async start(record, requests) {
+        const payload = { ...record, requests, firstOptions: {}, ...FIRST_STEP, step: 0 }
+        await jobs.enqueue(STEP_JOB, payload satisfies StepPayload)
+    },
 })
 
-// The rules let a manager write both kinds, and they cannot compare the old row with the new one
-hooks.before('core/classifier_labels', 'update', async ({ record, old, db }) => {
-    if ((record.user || null) !== (old.user || null)) {
-        throw reject(
-            'classifier_label_scope_fixed',
-            'A row stays with a user or with the organization.',
-            { field: 'user' }
-        )
-    }
-    refuseTooLong(record)
-    record.scope = scopeOf(record)
-    await refuseDuplicate(db, record)
-})
+jobs.define<StepPayload>(STEP_JOB, runStep, { attempts: STEP_ATTEMPTS })
+jobs.define<EndPayload>(END_JOB, runEnd, { attempts: END_ATTEMPTS })
+jobs.define<ResultPayload>(RESULT_JOB, giveResult, { attempts: RESULT_ATTEMPTS })
+jobs.define<LostPayload>(LOST_JOB, endLostRequests)
+// In UTC. A time that a stop of the server missed runs one time
+cron.schedule(LOST_JOB, '57 3 * * *', LOST_JOB, { payload: {} })

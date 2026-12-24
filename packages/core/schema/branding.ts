@@ -1,4 +1,5 @@
 import { and, collection, eq, file, text } from '@ferrobase/client/schema'
+import { AVATAR_THUMBS } from '../shared/internal/lib/avatar-thumbs'
 import { LOGO_MAX_BYTES, LOGO_TYPES } from '../shared/internal/lib/logo-file'
 import { ORG_ROW_ID } from '../shared/internal/lib/org-row'
 import { isOwnerOrAdmin } from './roles'
@@ -13,7 +14,7 @@ export const branding = {
                 public: true,
                 types: [...LOGO_TYPES],
                 maxBytes: LOGO_MAX_BYTES,
-                thumbs: ['256x256'],
+                thumbs: AVATAR_THUMBS,
             }),
             // The form of `avatar_crop` of `users`
             logo_crop: text(),

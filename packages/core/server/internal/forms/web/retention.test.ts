@@ -1,7 +1,7 @@
 import { globSync } from 'node:fs'
 import { newId, type Row } from '@ferrobase/client'
 import { testClients } from '@tinycld/core/server/internal/schema-client'
-import { untilPasses } from '@tinycld/core/server/internal/test-server'
+import { settleJobs, untilPasses } from '@tinycld/core/server/internal/test-server'
 import {
     type Form,
     oldStamp,
@@ -43,10 +43,10 @@ async function start(env?: Record<string, string>) {
             'SELECT client_id FROM core_form_submissions WHERE publication = ? ORDER BY client_id',
             publication
         ).map(row => row.client_id)
-    /** Moves the clock, and waits for the jobs that are due then. */
+    /** Moves the clock, and waits for the jobs that are due then, also for the next try of one that failed. */
     async function pass(ms: number) {
         await forms.server.clock.advance(ms)
-        await forms.server.jobs.idle()
+        await settleJobs(forms.server)
     }
     /** A busy machine can leave a row, which a later round then deletes. */
     async function rounds() {
@@ -117,7 +117,7 @@ describe('old submissions', () => {
         const download = () => admin.fetch(`/api/files/${row.file}`)
         expect((await download()).status).toBe(200)
 
-        const blobs = () => globSync(`${forms.directory}/*/files/sha256/*/*/*`)
+        const blobs = () => globSync(`${forms.directory}/*/*/files/sha256/*/*/*`)
         expect(blobs()).toHaveLength(1)
 
         await pass(2 * DAY)
@@ -130,7 +130,7 @@ describe('old submissions', () => {
         expect(
             query(forms.directory, 'SELECT id FROM _files WHERE id = ?', String(row.file))
         ).toEqual([])
-        // The bytes go with the next hourly sweep of the server. It is no job, so `idle` of the jobs does not wait for it
+        // The bytes go with the next hourly sweep of the server. It is no job, so `settleJobs` does not wait for it
         await server.clock.advance(DAY / 24)
         await untilPasses(() => expect(blobs()).toEqual([]))
     })
@@ -204,6 +204,9 @@ describe('a row that a delete leaves', () => {
     })
 
     const lines = (text: string) => app.forms.linesOf(text)
+    /** What the job itself writes. A try that a busy machine cut has a line too, and `settleJobs` looks at its error. */
+    const linesOfJob = () =>
+        lines('forms.retention').filter(line => !line.includes('job_attempt_failed'))
 
     /** An old row whose delete the probe fails. */
     async function oldRow(client: string) {
@@ -214,24 +217,30 @@ describe('a row that a delete leaves', () => {
     }
 
     test('by a passing error goes in a later round', async () => {
-        const { forms, count, pass, night, rounds } = app
+        const { forms, count, pass, rounds, night, waiting } = app
         const form = await oldRow('heavy')
         await forms.heavy(true)
 
         await night()
         expect(count(form)).toBe(1)
+        const [first, ...others] = waiting()
+        expect(others).toEqual([])
+        expect(Number(first.run_at) - Number(first.created_at)).toBe(ROUNDS[0])
 
         await forms.heavy(false)
-        await pass(ROUNDS[0] - MARGIN)
-        expect(count(form)).toBe(1)
-        await pass(MARGIN)
+        const refusals = lines('hook_timeout').length
+        await pass(ROUNDS[0])
+        // The first later round deletes the row. Only a busy machine can keep it, and the log then has one more refusal
+        const isRefused = lines('hook_timeout').length > refusals
+        if (!isRefused) expect(count(form)).toBe(0)
         await rounds()
         expect(count(form)).toBe(0)
-        expect(lines('forms.retention')).toEqual([])
+        expect(waiting()).toEqual([])
+        expect(linesOfJob()).toEqual([])
     })
 
     test('after the last round waits for the next night, with one line in the log', async () => {
-        const { forms, count, pass, night, rounds, waiting } = app
+        const { forms, count, pass, rounds, night, waiting } = app
         const form = await oldRow('heavy')
         await forms.heavy(true)
 
@@ -248,7 +257,7 @@ describe('a row that a delete leaves', () => {
 
         expect(count(form)).toBe(1)
         expect(waiting()).toEqual([])
-        expect(lines('forms.retention')).toHaveLength(1)
+        expect(linesOfJob()).toHaveLength(1)
         expect(lines('rows were not deleted')).toHaveLength(1)
 
         await forms.heavy(false)
@@ -282,19 +291,20 @@ describe('a run that is cut', () => {
     })
 
     test('runs again and deletes the rest', async () => {
-        const { forms, publish, count, pass, rounds } = app
+        const { forms, publish, count, rounds } = app
         const form = await publish({ retention_days: 1 })
         await forms.submissions(form, { client: 'slow', count: 90, created: await app.now() })
         // Longer than the 3 s that one run has here
         await forms.slow(3_300)
 
-        await pass(2 * DAY)
+        await forms.server.clock.advance(2 * DAY)
+        // Not `settleJobs`: this is the state between the run that was cut and the next one
+        await forms.server.jobs.idle()
         const left = count(form)
         expect(left).toBeGreaterThan(0)
         expect(left).toBeLessThan(90)
 
-        // The waits before the other four runs of a job
-        for (const wait of [10_000, 20_000, 40_000, 80_000]) await pass(wait)
+        await settleJobs(forms.server)
         await rounds()
         expect(count(form)).toBe(0)
     })

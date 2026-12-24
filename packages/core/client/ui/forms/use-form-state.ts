@@ -2,9 +2,18 @@ import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host
 import { applyComputed } from '@tinycld/core/shared/internal/lib/forms/compute'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import { type EvalContext, evaluate, type FormValues } from '@tinycld/core/shared/lib/forms/logic'
-import { buildSchema, type HostSchemas } from '@tinycld/core/shared/lib/forms/values'
+import {
+    buildSchema,
+    type HostSchemas,
+    withoutHiddenWrongNumbers,
+} from '@tinycld/core/shared/lib/forms/values'
 import { useEffect, useMemo, useRef } from 'react'
-import { type Control, type UseFormSetValue, useWatch } from 'react-hook-form'
+import {
+    type Control,
+    type UseFormSetValue,
+    useFormState as useControlState,
+    useWatch,
+} from 'react-hook-form'
 import type { ZodTypeAny } from 'zod'
 
 /** A stable empty default, so the schema memo does not rebuild on every render. */
@@ -28,12 +37,21 @@ export function useFormState(
     /** The host UI's component schemas (`FormHostUi.schemas`); keep it referentially stable. */
     schemas: HostSchemas = NO_SCHEMAS,
     /** The host UI's whole-record schema (`FormHostUi.recordSchema`); keep it referentially stable. */
-    recordSchema?: ZodTypeAny
+    recordSchema?: ZodTypeAny,
+    /** The form edits a stored record; its default values are the stored ones. */
+    isStored = false
 ) {
     const values = useWatch({ control }) as FormValues
-    // Rules and the display read the computed values, so a rule on a total reacts as rows change.
-    const computed = useMemo(() => applyComputed(def, host, values), [def, host, values])
-    const state = useMemo(() => evaluate(def, computed, ctx), [def, computed, ctx])
+    const { defaultValues } = useControlState({ control })
+    // Rules read the computed values, so a rule on a total reacts as rows change.
+    const typed = useMemo(() => applyComputed(def, host, values), [def, host, values])
+    const state = useMemo(() => evaluate(def, typed, ctx), [def, typed, ctx])
+    // The save leaves out a hidden wrong number, so a total on the screen leaves it out too
+    const computed = useMemo(() => {
+        const stored: FormValues = isStored ? { ...defaultValues } : {}
+        const sent = withoutHiddenWrongNumbers(def, host, state, values, stored)
+        return applyComputed(def, host, { ...stored, ...sent })
+    }, [def, host, state, values, isStored, defaultValues])
     const schema = useMemo(
         () => buildSchema(def, host, state, schemas, recordSchema),
         [def, host, state, schemas, recordSchema]

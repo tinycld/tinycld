@@ -6,7 +6,6 @@ import {
     RepositionButton,
     UploadButton,
     type UploadButtonRef,
-    usePictureButtonClass,
     useUploadButton,
 } from '@tinycld/core/client/internal/components/settings/picture/picture-parts'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
@@ -14,6 +13,7 @@ import {
     type LogoEditorProps,
     useLogoEditor,
 } from '@tinycld/core/client/internal/components/settings/use-logo-editor'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useAvatarUrl } from '@tinycld/core/client/lib/use-avatar-url'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'
@@ -75,7 +75,7 @@ interface LogoButtonsProps {
 }
 
 function LogoButtons({ editor, uploadButton }: LogoButtonsProps) {
-    const className = usePictureButtonClass()
+    const className = useTouchTarget()
     /** For a button that goes away with its press. */
     const andFocusUpload = (action: () => void) => () => {
         focusUpload(uploadButton)
@@ -113,7 +113,7 @@ function LogoButtons({ editor, uploadButton }: LogoButtonsProps) {
 
 interface TryAgainButtonProps {
     isVisible: boolean
-    className: string | undefined
+    className: string
     onPress: () => void
 }
 

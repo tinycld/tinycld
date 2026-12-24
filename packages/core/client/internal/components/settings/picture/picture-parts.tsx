@@ -3,7 +3,6 @@ import {
     AvatarCropper,
     type AvatarCropperProps,
 } from '@tinycld/core/client/components/AvatarCropper'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import type {
     FramedPicture,
     PictureEditor,
@@ -34,14 +33,11 @@ export function useUploadButton({ isReading }: Pick<PictureEditor, 'isReading'>)
     return button
 }
 
-/** The class of each button beside the picture: 44 px for a finger. */
-export const usePictureButtonClass = () => (useBreakpoint() === 'mobile' ? 'min-h-11' : undefined)
-
 interface UploadButtonProps {
     buttonRef: UploadButtonRef
     label: string
     isDisabled: boolean
-    className: string | undefined
+    className: string
     onPress: () => void
 }
 
@@ -63,7 +59,7 @@ export function UploadButton({ buttonRef, label, ...props }: UploadButtonProps) 
 interface PictureButtonProps {
     isVisible: boolean
     isDisabled?: boolean
-    className: string | undefined
+    className: string
     onPress: () => void
 }
 

@@ -94,7 +94,7 @@ test('a new logo is in the row only when the server has it', async () => {
     const answer = await fetch('/api/files', { method: 'POST', headers, body: PNG })
     const { id: logo } = (await answer.json()) as { id: string }
     await act(async () => {
-        const saving = result.current.save({ logo, logo_crop: '{"x":0,"y":0,"zoom":1}' })
+        const saving = result.current.save({ logo, logo_crop: '{"x":0,"y":0,"zoom":1,"aspect":1}' })
         expect(result.current.rows.get(ORG_ROW_ID)?.logo).toBeNull()
         await saving
     })

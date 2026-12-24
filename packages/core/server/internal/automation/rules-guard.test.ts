@@ -2,6 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
+import { RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
+import { MAX_PATH } from '@tinycld/core/server/internal/notify/request'
 import {
     insert,
     remove,
@@ -16,7 +18,12 @@ import {
     makeScratchApp,
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
-import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
+import {
+    connectAs,
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
@@ -24,7 +31,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 // package that is not installed. So the server code of core in the copy of the app does these, and registers a
 // fictional package and a check of a rule.
 const PROBE = `
-import { db, hooks, jobs, reject, rpc } from 'ferrobase:server'
+import { db, hooks, jobs, kv, reject, rpc } from 'ferrobase:server'
 import { provideAutomation, provideRuleCheck } from '@tinycld/core/server/automation/registry'
 import { ruleSecret } from '@tinycld/core/server/internal/automation/stored-secret'
 
@@ -93,6 +100,10 @@ provideRuleCheck(async rule => {
 jobs.define('probe-update', async ({ payload, db }) => {
     await db.update('core/rules', payload.id, payload.set)
 })
+jobs.define('probe-refusal', async ({ payload: { id, set }, db }) => {
+    const reason = await db.update('core/rules', id, set).then(() => 'no refusal', error => error.reason ?? String(error))
+    await kv.set('refusal of ' + id, reason)
+})
 
 rpc.define('core.probeRules', async ({ op, id, uid, set }, ctx) => {
     const db = ctx.admin.db
@@ -103,12 +114,17 @@ rpc.define('core.probeRules', async ({ op, id, uid, set }, ctx) => {
     if (op === 'secret') return ruleSecret(db, id, uid)
     if (op === 'admin') await db.update('core/rules', id, set)
     if (op === 'job') await jobs.enqueue('probe-update', { id, set })
+    if (op === 'try') await jobs.enqueue('probe-refusal', { id, set })
+    if (op === 'refusal') return kv.get('refusal of ' + id)
     if (op === 'raw') {
         await db.sql\`UPDATE core_rules SET trigger_ref = \${set.trigger_ref}, actions = \${set.actions} WHERE id = \${id}\`
     }
     return null
 })
 `
+
+/** The limit of the copy of the app: the real one needs writes that a busy machine does not end in time. */
+const MOST_RULES = 3
 
 let app: ScratchApp
 let server: TestServer
@@ -124,7 +140,16 @@ beforeAll(async () => {
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     allowSql(app)
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    const limits = join(app.dir, 'packages/core/server/internal/automation/limits.ts')
+    const text = readFileSync(limits, 'utf8')
+    const start = 'const MOST_RULES = '
+    if (!text.includes(`${start}${RULES_OF_PERSON.count}\n`)) {
+        throw new Error(`${limits} has no '${start}'`)
+    }
+    writeFileSync(limits, text.replace(`${start}${RULES_OF_PERSON.count}`, start + MOST_RULES))
+    server = await startWithJobs(() =>
+        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    )
     clients = testClients(server)
     adminA = await clients.signIn('admin')
     adminB = await clients.signIn('owner')
@@ -192,7 +217,8 @@ async function read(id: string, client = adminA) {
 /** A write with no user. It runs in a job. */
 async function serverChange(id: string, set: Row, seen: Row = set) {
     await probe({ op: 'job', id, set })
-    await untilPasses(async () => expect(await read(id)).toMatchObject(seen))
+    await settleJobs(server)
+    expect(await read(id)).toMatchObject(seen)
 }
 
 const refused = (reason: string, field: string) => ({ code: 'rejected', reason, field })
@@ -464,6 +490,73 @@ describe('the checks', () => {
         await make(adminA, onUser(when('role', 'is', 'admin')))
     })
 
+    const linkTo = (url: string) => ({
+        actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'x', url } }],
+    })
+
+    test.each([
+        'https://example.org/a/widgets',
+        '//example.org/a/widgets',
+        'a/widgets',
+        '/settings',
+        '/api/core/x',
+        '{{name}}',
+        '/{{name}}',
+        '/a{{name}}',
+        '/p',
+        '/p{{name}}/x',
+        '/a/../api/x',
+        '/a/{{name}}/%2e%2E/x',
+        '/a//example.org',
+        '/a\\x',
+        '/a/x%2Fy',
+    ])('refuse the link %s', async url => {
+        await expect(make(adminA, linkTo(url))).rejects.toMatchObject({
+            ...refused('invalid_url', 'actions.0.params.url'),
+            message:
+                'Enter a page of this app, such as /a/settings. A placeholder can only be after /a/ or /p/.',
+        })
+    })
+
+    test.each(['/a/%{{name}}F', '/a/x?q=%2{{name}}'])('refuse the open escape in %s', async url => {
+        await expect(make(adminA, linkTo(url))).rejects.toMatchObject({
+            ...refused('invalid_url', 'actions.0.params.url'),
+            message: 'In a link, write the sign % as %25.',
+        })
+    })
+
+    test('refuse a link that is too long in each run', async () => {
+        const longest = `/a/${'x'.repeat(MAX_PATH - 3)}`
+        const tooLong = {
+            ...refused('invalid_url', 'actions.0.params.url'),
+            message: `A link has at most ${MAX_PATH} characters.`,
+        }
+        // With an empty value, the text of the rule stays
+        for (const url of [`${longest}x`, `${longest}{{name}}x`]) {
+            await expect(make(adminA, linkTo(url))).rejects.toMatchObject(tooLong)
+        }
+        for (const url of [longest, ` ${longest} `, `${longest}{{name}}`]) {
+            await make(adminA, linkTo(url))
+        }
+    })
+
+    test('accept a link to a page of the app, and no link', async () => {
+        for (const url of [
+            '/a',
+            '/a/widgets',
+            ' /a/widgets ',
+            '/a/{{name}}',
+            '/a?q={{name}}',
+            '/a#{{name}}',
+            '/p/form/{{ name }}?q=100%25',
+            '/p/{{name}}',
+            '',
+            ' ',
+        ]) {
+            await make(adminA, linkTo(url))
+        }
+    })
+
     // The forms of the builder: a text, but a number as a number
     test('accept a value of the type of its param, an empty one and a placeholder', async () => {
         const values: Record<string, string | number | boolean>[] = [
@@ -662,6 +755,104 @@ describe('the checks of a package', () => {
         await expect(
             change(adminB, id, { name: 'show the row', actions: [hook('s3cret-two')] })
         ).rejects.toMatchObject({ reason: 'row', message: `${adminB.id} __saved__` })
+    })
+})
+
+describe('the number of rules of a person that are on for one trigger', () => {
+    const count = MOST_RULES
+    const reached = RULES_OF_PERSON.reached.replace(` ${RULES_OF_PERSON.count} `, ` ${count} `)
+    const tooMany = { ...refused('too_many_rules', 'trigger_ref'), message: reached }
+    const personal = { scope: 'personal' }
+    const OTHER = { trigger_ref: 'core:user-added' }
+
+    /** Makes the rules in one write, which is one transaction. */
+    async function makeMany(client: SignedInClient, length: number, values: Row = {}) {
+        const made = Array.from({ length }, () => rule(client.id, { ...personal, ...values }))
+        await client.connection.write(
+            made.map(row => ({ op: 'insert', collection: 'core/rules', row })),
+            { jsonFields: new Set(Object.keys(rule(client.id))) }
+        )
+        return made.map(({ id }) => id)
+    }
+    const countOf = async (client: SignedInClient) =>
+        (await rows(client, 'core/rules')).filter(row => row.owner === client.id).length
+
+    test('has a limit for each write that gives one more', async () => {
+        const person = await clients.signIn('member')
+        const [first = ''] = await makeMany(person, count)
+        await expect(make(person, personal)).rejects.toMatchObject(tooMany)
+        // A rule that is off or of another trigger is not counted, but it cannot become one more
+        const off = await make(person, { ...personal, enabled: false })
+        await expect(change(person, off, { enabled: true })).rejects.toMatchObject(tooMany)
+        const other = await make(person, { ...personal, ...OTHER })
+        await expect(change(person, other, { trigger_ref: 'core:manual' })).rejects.toMatchObject(
+            tooMany
+        )
+        // At the limit, a rule can still change
+        await change(person, first, { name: 'renamed' })
+        await change(person, first, { enabled: false })
+        await change(person, off, { enabled: true })
+        await expect(change(person, first, { enabled: true })).rejects.toMatchObject(tooMany)
+    })
+
+    test('counts what is there after a write of many rules', async () => {
+        const person = await clients.signIn('member')
+        await expect(makeMany(person, count + 1)).rejects.toMatchObject(tooMany)
+        expect(await countOf(person)).toBe(0)
+        const [first = ''] = await makeMany(person, count)
+        const off = await make(person, { ...personal, enabled: false })
+        // The rule that goes on comes first
+        await person.connection.write([
+            { op: 'update', collection: 'core/rules', id: off, set: { enabled: true } },
+            { op: 'update', collection: 'core/rules', id: first, set: { enabled: false } },
+        ])
+        expect((await read(off, person)).enabled).toBe(true)
+    })
+
+    test('two writes at one time do not pass it', async () => {
+        const user = await server.signIn({ role: 'member' })
+        // As the pages of a browser. On one connection, a write that a busy server ends is refused and not sent again
+        // when a later write is stored before it
+        const pages = await Promise.all(
+            Array.from({ length: 4 }, async () => ({
+                ...user,
+                connection: await connectAs(server, user),
+            }))
+        )
+        try {
+            const [first] = pages
+            if (first === undefined) throw new Error('no page is open')
+            await makeMany(first, count - 1)
+            const writes = await Promise.allSettled(pages.map(page => make(page, personal)))
+            const failed = writes.filter(write => write.status === 'rejected')
+            expect(failed.map(({ reason }) => reason)).toMatchObject(Array(3).fill(tooMany))
+            expect(await countOf(first)).toBe(count)
+        } finally {
+            for (const { connection } of pages) connection.close()
+        }
+    })
+
+    test('has no limit in a rule of the organization, and each person has an own number', async () => {
+        const admin = await clients.signIn('admin')
+        const person = await clients.signIn('member')
+        await makeMany(admin, count)
+        await makeMany(admin, count + 1, { scope: 'org' })
+        await make(person, personal)
+    })
+
+    test('holds for a write of server code', async () => {
+        const person = await clients.signIn('member')
+        await makeMany(person, count)
+        const off = await make(person, { ...personal, enabled: false })
+        const another = await make(member, personal)
+        for (const [id, set] of [
+            [off, { enabled: true }],
+            [another, { owner: person.id }],
+        ] as const) {
+            await probe({ op: 'try', id, set })
+            await settleJobs(server)
+            expect(await probe({ op: 'refusal', id })).toBe('too_many_rules')
+        }
     })
 })
 

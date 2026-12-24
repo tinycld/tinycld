@@ -3,6 +3,7 @@
 import { type SeedStart, startServer, type TestServer } from '@ferrobase/client/testing'
 import { test as base } from '@playwright/test'
 import { type NewMember, type NewMemberRole, newMemberOf } from './accounts'
+import { attachFrozenPages, watchFrozenPages } from './frozen-page'
 
 export { expect } from '@playwright/test'
 export type { TestServer }
@@ -48,6 +49,11 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     ],
     baseURL: async ({ server }, use) => {
         await use(server.url)
+    },
+    context: async ({ context }, use, testInfo) => {
+        const frozenPages = watchFrozenPages(context)
+        await use(context)
+        await attachFrozenPages(testInfo, frozenPages)
     },
     newMember: async ({ server }, use) => {
         await use(role => newMemberOf(server, role))

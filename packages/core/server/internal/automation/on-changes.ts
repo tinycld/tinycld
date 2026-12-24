@@ -9,9 +9,14 @@ import {
     type BoundTrigger,
     COLLECTION_OF_SIGN_IN,
 } from '@tinycld/core/server/internal/automation/entries'
+import type { Place } from '@tinycld/core/server/internal/automation/rule-groups'
+import type { Notifications } from '@tinycld/core/server/internal/notify/bind'
 
-/** The objects of `ferrobase:server` of core. The engine gets them, so that a test can give others. */
-export type EngineServer = Pick<typeof import('ferrobase:server'), 'jobs' | 'kv' | 'log'>
+/** The objects of `ferrobase:server` of core, and its delivery. The engine gets them, so that a test can give others. */
+export interface EngineServer
+    extends Pick<typeof import('ferrobase:server'), 'jobs' | 'kv' | 'log'> {
+    notify: Pick<Notifications, 'notifyUsers' | 'notifyAdministrators'>
+}
 
 type Values = Readonly<Record<string, unknown>>
 
@@ -42,6 +47,17 @@ export interface EventChange {
     snapshot: Record<string, unknown> | null
     /** The fields that an update changed. */
     changed: string[]
+    /** The last group of rules that an earlier job took for this change. This job goes on after it. */
+    after?: Place
+    /** The most rules that fit in one transaction, when an earlier job could not write more. */
+    room?: number
+    /** Only when `after` is inside the rules of a person. */
+    cut?: {
+        /** The runs that wait: the actions of a person go in the order of the rules, so one list starts them all. */
+        runIds: string[]
+        /** What the conditions of this person used of `OWNER_TIME`, in ms. */
+        usedTime: number
+    }
 }
 
 export interface DispatchPayload {
@@ -55,6 +71,8 @@ export interface DispatchPayload {
     depth: number
     /** The rule whose action made the change. It does not start itself. */
     sourceRule: string | null
+    /** The first job asked the package only for other changes, and it gave no answer. No third job comes. */
+    isSecond?: true
 }
 
 /** The rule that wrote a record, and the depth of its run. */

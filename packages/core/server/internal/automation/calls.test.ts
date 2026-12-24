@@ -17,9 +17,13 @@ import {
     makeScratchApp,
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import type { DryRunResponse } from '@tinycld/core/shared/internal/lib/automation/api'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 
 // A package cannot import core before G25 closes. So the server code of core in the copy of the app registers fictional
 // packages. `gadgets` has the objects of core. `widgets` is a real package, and gives its own objects through a global,
@@ -75,13 +79,23 @@ provideAutomation(
     }
 )
 
+// Takes 500 ms on the clock of its job, and nobody waits for it. The \`Date\` of the server ignores a new \`now\`, so this
+// puts another \`Date\` in its place
+const useHalfSecond = () => {
+    const before = Date
+    const now = () => before.now() + 500
+    const get = (target, key) => (key === 'now' ? now : target[key])
+    globalThis.Date = new Proxy(before, { get })
+}
+
 globalThis.provideWidgets = server =>
     provideAutomation(
         'widgets',
         {
             triggers: [
                 { id: 'part-added', label: 'A part', collection: 'widgets/parts', on: 'create', fields: ['title', 'pin'] },
-                { id: 'part-shared', label: 'Shared', collection: 'widgets/parts', on: 'create', fields: ['title'] },
+                { id: 'part-shared', label: 'Shared', collection: 'widgets/parts', on: 'create', fields: ['title'], extraFields: [{ key: 'slow', label: 'Slow', type: 'text' }] },
+                { id: 'part-of-all', label: 'Of all', collection: 'widgets/parts', on: 'create', fields: ['title'] },
             ],
         },
         {
@@ -91,7 +105,27 @@ globalThis.provideWidgets = server =>
                 users: { fields: { name: text } },
             },
             triggers: {
-                'part-shared': { ownerFields: ['keeper'], owners: ({ owner, keeper }) => [owner, keeper] },
+                'part-shared': {
+                    ownerFields: ['keeper'],
+                    owners: ({ owner, keeper }) => [owner, keeper],
+                    // A condition asks for the text of the value, so the time goes by during the evaluation. No row can
+                    // hold such a value, so only a rule that does not match may have it
+                    fields({ config }) {
+                        const slow = { toString: () => (useHalfSecond(), 'a text') }
+                        return [{ key: 'slow', label: 'Slow', type: 'text', value: config.form === 'slow' ? slow : 'a text' }]
+                    },
+                },
+                // Each job of an event asks it one time
+                'part-of-all': {
+                    async owners(_record, { db }) {
+                        await kv.set('jobs of all', ((await kv.get('jobs of all')) ?? 0) + 1)
+                        return (await db.find('users')).map(({ id }) => id)
+                    },
+                    wantsRule() {
+                        useHalfSecond()
+                        return true
+                    },
+                },
                 'part-added': {
                     accepts({ title }) {
                         if (title === 'broken') throw new Error('broken')
@@ -117,8 +151,12 @@ rpc.define('core.probeCalls', async ({ op, id, row, values, key, value, request 
     if (op === 'set') return kv.set(key, value)
     if (op === 'get') return kv.get(key)
     if (op === 'delete run') return admin.db.delete('core/rule_runs', id)
-    // Not the rows: the values of all the runs can be more than the memory of a call
-    if (op === 'count') return (await admin.db.sql\`SELECT COUNT(*) AS total FROM core_rule_runs\`)[0].total
+    // Not all runs: the tests before this one have runs too
+    if (op === 'count of records') {
+        const measures = [{ fn: 'count', as: 'total' }]
+        const [all] = await admin.db.aggregate('core/rule_runs', { where: { record_id: { _in: value } }, measures })
+        return all.values.total
+    }
     if (op === 'failures') return admin.db.sql\`UPDATE core_rules SET failed_runs = \${value} WHERE id = \${id}\`
     if (op === 'raw') return admin.db.sql\`UPDATE core_rules SET actions = \${value} WHERE id = \${id}\`
     if (op === 'start, then change') return admin.db.transaction(async tx => {
@@ -128,11 +166,11 @@ rpc.define('core.probeCalls', async ({ op, id, row, values, key, value, request 
 })
 `
 const WIDGETS_SCHEMA = `
-import { and, collection, defineSchema, eq, inList, or, relation, text, user } from '@ferrobase/client/schema'
+import { and, bool, collection, defineSchema, eq, inList, or, relation, text, user } from '@ferrobase/client/schema'
 export default defineSchema({
     parts: collection({
-        fields: { title: text(), pin: text(), owner: relation('users'), keeper: relation('users') },
-        rules: { read: row => or(eq(row.owner, user.id), eq(row.keeper, user.id)), create: () => and(), update: () => and(), delete: () => and() },
+        fields: { title: text(), pin: text(), owner: relation('users'), keeper: relation('users'), of_all: bool() },
+        rules: { read: row => or(eq(row.owner, user.id), eq(row.keeper, user.id), eq(row.of_all, true)), create: () => and(), update: () => and(), delete: () => and() },
         fieldRules: { pin: { read: () => inList(user.role, ['owner', 'admin']), write: () => and() } },
     }),
 })
@@ -155,7 +193,9 @@ beforeAll(async () => {
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     allowSql(app)
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    server = await startWithJobs(() =>
+        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    )
     clients = testClients(server)
     by = {
         owner: await clients.signIn('owner'),
@@ -170,6 +210,9 @@ afterAll(async () => {
     await server?.stop()
     app?.remove()
 })
+
+// A job that waits for its next try would write its runs in the middle of a later test
+afterEach(() => settleJobs(server))
 
 const probe = (args: Row) => by.owner.connection.call('core.probeCalls', args) as Promise<unknown>
 const run = ({ connection }: SignedInClient, ruleId: unknown) =>
@@ -213,8 +256,7 @@ async function runsNow(client: SignedInClient, ruleId: string) {
 }
 /** The runs of the rule when nothing is at work any more. */
 async function runsOf(client: SignedInClient, ruleId: string) {
-    await server.hooks.settled()
-    await server.jobs.idle()
+    await settleJobs(server)
     return runsNow(client, ruleId)
 }
 /** The run that the call starts, at its end. */
@@ -366,8 +408,7 @@ describe('run again', () => {
         const labelOwner = role === 'guest' ? by.member : by[role]
         const ids = await rulesFor(role, ON_LABEL)
         const label = await addLabel(labelOwner)
-        await server.hooks.settled()
-        await server.jobs.idle()
+        await settleJobs(server)
         for (const [index, id] of ids.entries()) {
             expect(await seenOf(retry(by[role], id, label)), String(index)).toEqual(expected[index])
         }
@@ -502,6 +543,14 @@ const SLOW = {
     ],
 }
 
+// For the trigger `part-shared`. The first condition uses the 500 ms of the rule on the clock of the call, and the second
+// one finds that they are used.
+const isSlow = { field: 'fields.slow', op: 'contains', value: 'nothing' }
+const MOVES_THE_CLOCK = {
+    trigger_config: { form: 'slow' },
+    conditions: { match: 'all', groups: [{ match: 'any', conditions: [isSlow, isSlow] }] },
+}
+
 describe('conditions that take too long', () => {
     const TOO_LONG = {
         matched: false,
@@ -509,6 +558,8 @@ describe('conditions that take too long', () => {
         error: 'The conditions of this rule take too long.',
     }
 
+    // The one test with real slow conditions: it shows that a rule stops before Ferrobase ends its job. On a busy machine
+    // the job can still pass a limit, and it then gets its next try
     test('end their own run, and the other rules of the event go on', async () => {
         const member = await clients.signIn('member')
         const ofPart = { trigger_ref: 'widgets:part-added' }
@@ -545,21 +596,21 @@ describe('conditions that take too long', () => {
         expect(now?.failed_runs).toBe(2)
     })
 
-    // With 500 ms for each rule and no more, the job would pass the limit of a call, and no rule would have a run
+    // The clock of the job moves in place of real slow work: that can pass the limits of the job on a busy machine, and
+    // then no rule has a run before the next try
     test('of one person take no time from the organization and from another person', async () => {
         const [member, keeper] = [await clients.signIn('member'), await clients.signIn('member')]
         const shared = { trigger_ref: 'widgets:part-shared' }
+        const ofSlow = { ...shared, ...MOVES_THE_CLOCK, position: 1 }
         const slow: string[] = []
-        for (let made = 0; made < 25; made++) {
-            slow.push(await makeRule(member, { ...shared, conditions: SLOW, position: 1 }))
-        }
-        const normal = { ...shared, conditions: when('title', 'contains', 'a€a') }
+        for (let made = 0; made < 3; made++) slow.push(await makeRule(member, ofSlow))
+        const normal = { ...shared, conditions: when('title', 'contains', 'bolt') }
         const ofOrg = await makeRule(by.admin, { ...normal, scope: 'org' })
         // These come after the slow ones
         const ownNormal = await makeRule(member, { ...normal, position: 2 })
         const ofKeeper = await makeRule(keeper, { ...normal, position: 3 })
 
-        const part = { id: newId(), title: SLOW_TEXT, owner: member.id, keeper: keeper.id }
+        const part = { id: newId(), title: 'a bolt', owner: member.id, keeper: keeper.id }
         await insert(member, 'widgets/parts', part)
         const works = { matched: true, results: [OK], error: null }
         expect(await runsOf(by.admin, ofOrg)).toMatchObject([works])
@@ -582,14 +633,36 @@ describe('conditions that take too long', () => {
     test('end the dry run with a text for the person', async () => {
         const member = await clients.signIn('member')
         for (let made = 0; made < 2; made++) {
-            const part = { id: newId(), title: SLOW_TEXT, owner: member.id }
+            const part = { id: newId(), title: 'a bolt', owner: member.id, keeper: member.id }
             await insert(member, 'widgets/parts', part)
         }
-        const test = { trigger: 'widgets:part-added', conditions: SLOW }
+        // No real slow work: a call has no next try
+        const { trigger_config: triggerConfig, conditions } = MOVES_THE_CLOCK
+        const test = { trigger: 'widgets:part-shared', triggerConfig, conditions }
         await expect(dryRun(member, test, 'widgets.automationDryRun')).rejects.toMatchObject(
             refusal('too_slow', 'This test takes too long. Use fewer conditions.')
         )
     })
+})
+
+// With real slow conditions this takes 13 s, so the clock of the job moves in their place
+test('an event with slow rules of many persons goes on in new jobs, and each rule has one run', async () => {
+    const persons: { member: SignedInClient; ids: string[] }[] = []
+    for (let made = 0; made < 12; made++) {
+        const member = await clients.signIn('member')
+        const ofAll = { trigger_ref: 'widgets:part-of-all' }
+        const ids = [await makeRule(member, ofAll), await makeRule(member, ofAll)]
+        persons.push({ member, ids })
+    }
+    const part = { id: newId(), title: 'a part', owner: by.owner.id, of_all: true }
+    await insert(by.owner, 'widgets/parts', part)
+    await settleJobs(server)
+    // 12 s of rules, and a job starts no more of them after 5 s
+    expect(await probe({ op: 'get', key: 'jobs of all' })).toBeGreaterThanOrEqual(3)
+    const run = { record_id: part.id, matched: true, results: [OK], error: null }
+    for (const { member, ids } of persons) {
+        for (const id of ids) expect(await runsNow(member, id)).toMatchObject([run])
+    }
 })
 
 describe('the dry run', () => {
@@ -601,11 +674,14 @@ describe('the dry run', () => {
             await addLabel(by.member, 'dry good'),
             await addLabel(by.member, 'dry bad'),
         ]
-        await addLabel(by.admin, 'dry good of the admin')
+        const foreign = await addLabel(by.admin, 'dry good of the admin')
         const last = await addLabel(by.member, 'dry good too')
-        await server.hooks.settled()
-        await server.jobs.idle()
-        const runs = await probe({ op: 'count' })
+        const runs = async () => {
+            await settleJobs(server)
+            return probe({ op: 'count of records', value: [good, bad, foreign, last] })
+        }
+        const before = await runs()
+        expect(before).toBeGreaterThan(0)
         const all = await dryRun(by.member, {
             trigger,
             conditions: when('name', 'contains', 'dry'),
@@ -624,8 +700,7 @@ describe('the dry run', () => {
         ])
         const byTotal = { trigger, conditions: when('fields.total', 'gt', 10) }
         expect((await dryRun(by.member, byTotal)).matches).toHaveLength(total)
-        await server.jobs.idle()
-        expect(await probe({ op: 'count' })).toBe(runs)
+        expect(await runs()).toBe(before)
     })
 
     test('asks the functions of the trigger', async () => {

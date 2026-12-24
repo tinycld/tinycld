@@ -1,7 +1,7 @@
 import { normalizeBranding } from '@tinycld/core/shared/internal/lib/branding'
 import { expect, test } from 'vitest'
 
-const CROP = '{"x":0.5,"y":0,"zoom":2}'
+const CROP = '{"x":0.5,"y":0,"zoom":2,"aspect":1.5}'
 
 test('a name has no spaces around it, and an empty one is null', () => {
     expect(normalizeBranding({ name: '  Harbor Dental ' }).name).toBe('Harbor Dental')
@@ -63,7 +63,9 @@ test('a crop stays as it is, and goes with its logo', () => {
 })
 
 test('a crop that the avatar cannot read is refused', () => {
-    for (const logo_crop of ['0,0,1', 'null', '{"x":0,"y":0}', '{"x":"0","y":0,"zoom":1}']) {
+    const noAspect = '{"x":0,"y":0,"zoom":1}'
+    const textInNumber = '{"x":"0","y":0,"zoom":1,"aspect":1}'
+    for (const logo_crop of ['0,0,1', 'null', noAspect, textInNumber]) {
         expect(() => normalizeBranding({ logo: 'file', logo_crop }), logo_crop).toThrow(
             expect.objectContaining({ code: 'crop_invalid', field: 'logo_crop' })
         )

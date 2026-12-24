@@ -1,5 +1,4 @@
 import { acceptProblem } from '@tinycld/core/shared/internal/lib/web-forms/accept'
-import { safeFileName } from '@tinycld/core/shared/internal/lib/web-forms/safe-file-name'
 import { describe, expect, test } from 'vitest'
 
 const UNKNOWN = 'application/octet-stream'
@@ -59,22 +58,5 @@ describe('the accept list of a file field', () => {
     test('reads an extension from the name, in any case', () => {
         expect(problem(['.docx'], 'x/y', 'application/zip', 'CV.DOCX')).toBe(false)
         expect(problem(['.docx'], 'x/y', 'application/zip', 'cv.zip')).toBe(true)
-    })
-})
-
-describe('the name of a file of a visitor', () => {
-    test('has no path and no control character', () => {
-        expect(safeFileName('../../etc/passwd')).toBe('passwd')
-        expect(safeFileName('c:\\temp\\a.txt')).toBe('a.txt')
-        expect(safeFileName('a\u0000b\r\n\u0085.txt')).toBe('ab.txt')
-        for (const none of ['', '  ', '.', '..', 'a/']) expect(safeFileName(none)).toBe('file')
-    })
-
-    test('has at most 255 bytes, on a character boundary, with its extension', () => {
-        expect(safeFileName(`${'a'.repeat(251)}.pdf`)).toBe(`${'a'.repeat(251)}.pdf`)
-        expect(safeFileName(`${'a'.repeat(252)}.pdf`)).toBe(`${'a'.repeat(251)}.pdf`)
-        expect(safeFileName(`${'é'.repeat(200)}.pdf`)).toBe(`${'é'.repeat(125)}.pdf`)
-        // An extension of more than 16 bytes is no extension
-        expect(safeFileName(`a.${'b'.repeat(300)}`)).toBe(`a.${'b'.repeat(253)}`)
     })
 })

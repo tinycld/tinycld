@@ -1,12 +1,22 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
-import { prune } from '@tinycld/core/server/internal/automation/prune'
+import {
+    type PrunePayload,
+    prune,
+    ROUND_WAITS,
+} from '@tinycld/core/server/internal/automation/prune'
 import { type SignedInClient, testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import {
+    isLimitOfTime,
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // No client writes a run or a delivery
 const PROBE = `
@@ -33,6 +43,7 @@ const HOUR = 3_600_000
 const DAY = 24 * HOUR
 
 let app: ScratchApp
+let logs: string
 let server: TestServer
 let clients: ReturnType<typeof testClients>
 
@@ -42,7 +53,12 @@ beforeAll(async () => {
     const entry = join(app.dir, 'packages/core/server/index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    // Beside the app, so `app.remove()` removes the log too
+    logs = join(app.dir, '../logs')
+    mkdirSync(logs)
+    server = await startWithJobs(() =>
+        startWithLog(logs, binary => startServer({ app: app.dir, binary, env: 'test' }))
+    )
     clients = testClients(server)
 })
 
@@ -62,7 +78,28 @@ async function probe(args: Row) {
 
 async function job(name: string, payload: Row) {
     await probe({ op: 'job', name, payload })
-    await server.jobs.idle()
+    await settleJobs(server)
+}
+
+const pruneOnce = () => job('automation-prune', {})
+
+/**
+ * Runs the prune with `start`, and moves the clock to each of its next rounds while a delete passed a limit of time.
+ * `settleJobs` does not wait for a job with a delay.
+ */
+async function pruneAll(start = pruneOnce) {
+    const failures = () => linesOf(logs, 'automation.prune', 'could not be deleted')
+    let known = failures().length
+    await start()
+    for (const wait of ROUND_WAITS) {
+        const added = failures().slice(known)
+        expect(added.filter(line => !isLimitOfTime(line))).toEqual([])
+        if (added.length === 0) return
+        known += added.length
+        await server.clock.advance(wait)
+        await settleJobs(server)
+    }
+    expect(failures().slice(known)).toEqual([])
 }
 
 const add = (collection: string, rows: Row[]) => job('probe-rows', { collection, rows })
@@ -78,7 +115,8 @@ async function addRules(kind: number, total: number) {
     const rows = Array.from({ length: total }, (_, index) => ({
         id: id(kind, index),
         name: 'rule',
-        scope: 'personal',
+        // One person cannot have so many personal rules
+        scope: 'org',
         owner: owner.id,
         trigger_ref: 'core:manual',
         conditions: { match: 'all', groups: [] },
@@ -121,7 +159,7 @@ describe('the prune', () => {
         )
         await add('core/rule_runs', [young])
 
-        await job('automation-prune', {})
+        await pruneAll()
 
         const kept = await find('core/rule_runs', runsOfRule(busy))
         expect(kept.filter(row => row.id !== young.id)).toHaveLength(200)
@@ -137,7 +175,7 @@ describe('the prune', () => {
             run(rule, 8, index, { fired_at: at, finished_at: at })
         )
         await add('core/rule_runs', rows)
-        await job('automation-prune', {})
+        await pruneAll()
         const kept = await find('core/rule_runs', runsOfRule(rule))
         expect(kept.map(row => row.id).sort()).toEqual(rows.slice(3).map(row => row.id))
     })
@@ -152,7 +190,7 @@ describe('the prune', () => {
                 run(last, 2, 1000 + index, { fired_at: at, finished_at: at })
             )
         )
-        await job('automation-prune', {})
+        await pruneAll()
         expect(await count('core/rule_runs', runsOfRule(last))).toBe(200)
     })
 
@@ -172,9 +210,11 @@ describe('the prune', () => {
             delivery('lost', now - 31 * DAY, 'x'),
         ])
         const at = now - (now % DAY) + DAY + 3 * HOUR + 17 * 60_000
-        await server.clock.advance(at - now)
-        boss = undefined
-        await server.jobs.idle()
+        await pruneAll(async () => {
+            await server.clock.advance(at - now)
+            boss = undefined
+            await settleJobs(server)
+        })
         const left = await find('core/webhook_deliveries', { source: { _eq: 'widgets' } })
         expect(left.map(row => row.delivery_id).sort()).toEqual(['waiting', 'young'])
     })
@@ -190,7 +230,7 @@ interface Query {
  * A `db` of rules that each have more runs than stay. A test server has no way to make a delete slow or to fail it.
  * One delete of runs takes `time`, and it takes less than a full batch.
  */
-function fake(ids: string[], { time = 0, failing = '' } = {}) {
+function fake(ids: string[], { time = 0, failing = '', code = '' } = {}) {
     let now = 0
     vi.spyOn(Date, 'now').mockImplementation(() => now)
     const queries: Query[] = []
@@ -205,7 +245,7 @@ function fake(ids: string[], { time = 0, failing = '' } = {}) {
                 return []
             }
             rule = JSON.stringify(query.where).match(/"_eq":"(r\d+)"/)?.[1] ?? ''
-            if (rule === failing) throw new Error('no runs')
+            if (rule === failing) throw Object.assign(new Error('no runs'), code && { code })
             queries.push(query)
             return rows(query.limit === 200 ? 200 : 60)
         },
@@ -220,7 +260,8 @@ function fake(ids: string[], { time = 0, failing = '' } = {}) {
         transaction: (work: (handle: typeof tx) => unknown) => work(tx),
     }
     const server = { jobs: { enqueue: vi.fn() }, log: { error: vi.fn() } }
-    const run = () => prune({}, ...([db, server] as unknown as [never, never]))
+    const run = (payload: PrunePayload = {}) =>
+        prune(payload, ...([db, server] as unknown as [never, never]))
     return { run, server, pruned, queries }
 }
 
@@ -255,6 +296,46 @@ describe('an error in the prune', () => {
             error: 'Error: no deliveries',
         })
         vi.restoreAllMocks()
+    })
+})
+
+describe('a delete that passes a limit of time', () => {
+    const slow = { failing: 'r2', code: 'transaction_closed' }
+
+    afterEach(() => {
+        vi.restoreAllMocks()
+    })
+
+    test('gets a next round with a wait and smaller parts, and the rounds have an end', async () => {
+        const { run, server, queries } = fake(['r1', 'r2'], slow)
+        const sizes: number[] = []
+        let payload: PrunePayload = {}
+        for (const [round, delay] of ROUND_WAITS.entries()) {
+            await run(payload)
+            payload = { round: round + 1 }
+            expect(server.jobs.enqueue).toHaveBeenLastCalledWith('automation-prune', payload, {
+                delay,
+            })
+            sizes.push(queries.at(-1)?.limit ?? 0)
+        }
+        expect(server.jobs.enqueue).toHaveBeenCalledTimes(ROUND_WAITS.length)
+        expect(sizes).toEqual([100, 25, 6, 1])
+        // The job of the next day is the last net
+        await run(payload)
+        expect(server.jobs.enqueue).toHaveBeenCalledTimes(ROUND_WAITS.length)
+    })
+
+    test('is not lost when the rest of the round goes on in a next job', async () => {
+        const { run, server } = fake(['r1', 'r2', 'r3', 'r4'], { ...slow, time: 3_000 })
+        await run()
+        const next = { afterRule: 'r3', hasLeft: true }
+        expect(server.jobs.enqueue).toHaveBeenCalledExactlyOnceWith('automation-prune', next)
+    })
+
+    test('is not another error, which a next round would give again', async () => {
+        const { run, server } = fake(['r1', 'r2'], { failing: 'r2' })
+        await run()
+        expect(server.jobs.enqueue).not.toHaveBeenCalled()
     })
 })
 

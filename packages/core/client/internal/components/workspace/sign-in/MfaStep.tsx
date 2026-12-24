@@ -2,10 +2,13 @@ import { FormMessage } from '@tinycld/core/client/internal/components/connect/Fo
 import { PreAuthCard } from '@tinycld/core/client/internal/components/connect/PreAuthCard'
 import { SubmitButton } from '@tinycld/core/client/internal/components/connect/SubmitButton'
 import { TextLink } from '@tinycld/core/client/internal/components/connect/TextLink'
+import {
+    RecoveryCodeInput,
+    TotpCodeInput,
+} from '@tinycld/core/client/internal/components/workspace/sign-in/CodeInputs'
 import { secondStep } from '@tinycld/core/client/internal/lib/second-step'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useAuth } from '@tinycld/core/client/lib/auth'
-import { TextInput } from '@tinycld/core/client/ui/form'
 import {
     recoveryCodeSchema,
     totpCodeSchema,
@@ -51,18 +54,11 @@ function TotpForm({ isVisible }: { isVisible: boolean }) {
     return (
         <>
             <FormMessage testID="mfa-error" text={error} />
-            <TextInput
+            <TotpCodeInput
                 control={control}
-                name="code"
-                testID="mfa-code"
-                label="Code from your authenticator app"
-                keyboardType="number-pad"
-                autoComplete="one-time-code"
-                textContentType="oneTimeCode"
                 autoFocus
-                maxLength={7}
                 onValueChange={submitWhenComplete}
-                onSubmitEditing={submit}
+                onSubmit={submit}
             />
             <SubmitButton testID="mfa-submit" label="Verify" isBusy={isBusy} onPress={submit} />
         </>
@@ -80,17 +76,7 @@ function RecoveryForm({ isVisible }: { isVisible: boolean }) {
     return (
         <>
             <FormMessage testID="mfa-error" text={error} />
-            <TextInput
-                control={control}
-                name="recoveryCode"
-                testID="mfa-recovery-code"
-                label="Recovery code"
-                hint="Each recovery code works one time."
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoFocus
-                onSubmitEditing={submit}
-            />
+            <RecoveryCodeInput control={control} autoFocus onSubmit={submit} />
             <SubmitButton
                 testID="mfa-recovery-submit"
                 label="Verify"

@@ -1,7 +1,9 @@
+import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
+import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
 import { Minus, Plus } from 'lucide-react-native'
-import { type ReactNode, type Ref, useState } from 'react'
+import { type ReactNode, type Ref, useId, useState } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import {
     Platform,
@@ -13,8 +15,10 @@ import {
     View,
     type ViewProps,
 } from 'react-native'
+import { numberSigns } from './decimal-sign'
+import { FieldError } from './FieldError'
 import { iosInputCenteringStyle } from './ios-input-style'
-import { numberKeyboardType, parseNumberText } from './number-input-text'
+import { numberKeyboardType, parseNumberText, plainNumber } from './number-input-text'
 import { useController } from './use-form'
 
 type NumberInputCommonProps = {
@@ -22,7 +26,10 @@ type NumberInputCommonProps = {
     hint?: string
     /** The caller renders the error itself (a form cell does), so the input only colours its border. */
     hideError?: boolean
+    /** With `hideError`: the id of the element with the error, for a screen reader. */
+    errorId?: string
     increment?: number
+    /** The limits of the steppers. The schema of the form must have them too: a typed number can be outside them. */
     min?: number
     max?: number
     disabled?: boolean
@@ -48,6 +55,7 @@ type NumberInputCommonProps = {
     keepFocusOnSubmit?: boolean
     /** Selects the whole text when the input takes focus, so a typed number replaces it. */
     selectTextOnFocus?: boolean
+    autoFocus?: boolean
     /** `end`: right aligned with tabular figures, for a column of numbers. Centered by default. */
     align?: 'center' | 'end'
     /** The input element, for a caller that moves focus to it (a table after a row action). */
@@ -58,7 +66,7 @@ type NumberInputCommonProps = {
     onBlur?: () => void
 }
 
-/** Bound to a react-hook-form field: the field holds the number (or the partial text). */
+/** Bound to a react-hook-form field: the field holds the number, or the typed text while that is no number. */
 type NumberInputFieldProps<T extends FieldValues> = {
     name: Path<T>
     control: Control<T>
@@ -69,8 +77,10 @@ type NumberInputFieldProps<T extends FieldValues> = {
 
 /**
  * Text mode, for a caller that keeps the text itself (a table cell whose text
- * drives other cells): no form field. `onChangeText` gets each accepted text,
- * with U+2212 read as a minus; `error` colours the border and shows under the
+ * drives other cells): no form field. `onChangeText` gets a number in the form
+ * that `Number` reads ("1.234,5" of a region with a decimal comma as "1234.5").
+ * A text that is no number, such as "12 kg", comes as typed: the caller must
+ * refuse it, and give the `error`. That colours the border and shows under the
  * input unless `hideError`.
  */
 type NumberInputTextProps = {
@@ -139,6 +149,16 @@ function stepped(current: number, delta: number, allowDecimal: boolean): number 
     return allowDecimal ? addPrecisely(current, delta) : current + delta
 }
 
+/** What the user types, and the value that it gave. The input shows it until the blur ("1.", "0.50", "1.234,5"). */
+interface TypedText {
+    raw: string
+    value: number | string
+}
+
+/** Another value came from outside, such as a reset, and the typed text does not belong to it. */
+const shownText = (typed: TypedText | null, value: unknown): string =>
+    typed !== null && typed.value === value ? typed.raw : String(value ?? '')
+
 function FieldNumberInput<T extends FieldValues>(
     props: NumberInputCommonProps & NumberInputFieldProps<T>
 ) {
@@ -149,14 +169,12 @@ function FieldNumberInput<T extends FieldValues>(
         fieldState: { error },
     } = useController({ name, control })
 
-    // What the user is typing, kept while it is not yet the canonical text of a number ("1.", "0.50").
-    const [typed, setTyped] = useState<string | null>(null)
+    const [typed, setTyped] = useState<TypedText | null>(null)
 
     const handleTextChange = (raw: string) => {
-        const parsed = parseNumberText(raw, { allowDecimal, min, max })
-        if (!parsed) return
-        if (allowDecimal) setTyped(parsed.text)
-        field.onChange(parsed.value ?? parsed.text)
+        const { text, value } = parseNumberText(raw, { allowDecimal }, numberSigns())
+        setTyped({ raw, value: value ?? text })
+        field.onChange(value ?? text)
     }
 
     const handleStep = (delta: number) => {
@@ -174,15 +192,11 @@ function FieldNumberInput<T extends FieldValues>(
         props.onBlur?.()
     }
 
-    const isTypedCurrent =
-        typed !== null && (typeof field.value !== 'number' || Number(typed) === field.value)
-    const displayValue = isTypedCurrent
-        ? typed
-        : field.value === '' || field.value === '-'
-          ? field.value
-          : String(field.value ?? '')
-    const canDecrement = !disabled && (min === undefined || field.value > min)
-    const canIncrement = !disabled && (max === undefined || field.value < max)
+    const displayValue = shownText(typed, field.value)
+    // A step from a text that is no number would replace it with a number that nobody typed
+    const canStep = !disabled && (typeof field.value !== 'string' || field.value === '')
+    const canDecrement = canStep && (min === undefined || field.value > min)
+    const canIncrement = canStep && (max === undefined || field.value < max)
     const stepName = props.accessibilityLabel ?? props.label ?? name
     const inputTestID = props.testID ?? name
 
@@ -206,31 +220,39 @@ function FieldNumberInput<T extends FieldValues>(
 function TextNumberInput(props: NumberInputCommonProps & NumberInputTextProps) {
     const { value, onChangeText, min, max, disabled = false } = props
     const allowDecimal = props.allowDecimal ?? false
-    const current = Number(value)
-    const currentNumber = Number.isFinite(current) ? current : 0
+    const current = plainNumber(value, { allowDecimal })
+    const currentNumber = current ?? 0
+    const canStep = !disabled && (current !== null || value === '')
+
+    const [typed, setTyped] = useState<TypedText | null>(null)
 
     const handleTextChange = (raw: string) => {
-        const parsed = parseNumberText(raw, { allowDecimal, min, max })
-        if (parsed) onChangeText(parsed.text)
+        const { text } = parseNumberText(raw, { allowDecimal }, numberSigns())
+        setTyped({ raw, value: text })
+        onChangeText(text)
     }
 
     const handleStep = (delta: number) => {
         const next = stepped(currentNumber, delta, allowDecimal)
         if (delta > 0 && max !== undefined && next > max) return
         if (delta < 0 && min !== undefined && next < min) return
+        setTyped(null)
         onChangeText(String(next))
     }
 
-    const handleBlur = () => props.onBlur?.()
-    const canDecrement = !disabled && (min === undefined || currentNumber > min)
-    const canIncrement = !disabled && (max === undefined || currentNumber < max)
+    const handleBlur = () => {
+        setTyped(null)
+        props.onBlur?.()
+    }
+    const canDecrement = canStep && (min === undefined || currentNumber > min)
+    const canIncrement = canStep && (max === undefined || currentNumber < max)
     const stepName = props.accessibilityLabel ?? props.label ?? 'value'
     const hasError = !!props.error
 
     return (
         <NumberInputView
             {...props}
-            displayValue={value}
+            displayValue={shownText(typed, value)}
             onTextChange={handleTextChange}
             onStep={handleStep}
             onInputBlur={handleBlur}
@@ -261,6 +283,7 @@ function NumberInputView({
     label,
     hint,
     hideError = false,
+    errorId,
     increment = 1,
     min,
     allowDecimal = false,
@@ -273,6 +296,7 @@ function NumberInputView({
     onSubmitEditing,
     keepFocusOnSubmit = false,
     selectTextOnFocus,
+    autoFocus,
     align = 'center',
     inputRef,
     onFocus,
@@ -289,7 +313,7 @@ function NumberInputView({
 }: NumberInputViewProps) {
     const placeholderColor = useThemeColor('field-placeholder')
     const iconColor = useThemeColor('foreground')
-    const { editable } = useCoveredInputProps({ editable: !disabled })
+    const focusProps = useCoveredInputProps({ autoFocus, editable: !disabled })
 
     const stepSize = isCompact ? 'size-8' : 'size-11'
     const rowClass = hideSteppers
@@ -307,7 +331,8 @@ function NumberInputView({
     const submitBehavior = keepFocusOnSubmit ? 'submit' : undefined
     const blurOnSubmit = keepFocusOnSubmit ? false : undefined
     const showHint = !!hint && !hasError
-    const showError = hasError && !hideError
+    const shownError = hasError && !hideError ? errorMessage : undefined
+    const ownErrorId = useId()
     const onDecrement = () => onStep(-increment)
     const onIncrement = () => onStep(increment)
     const keyboardType = numberKeyboardType({ allowDecimal, min }, Platform.OS)
@@ -336,8 +361,10 @@ function NumberInputView({
                     submitBehavior={submitBehavior}
                     blurOnSubmit={blurOnSubmit}
                     selectTextOnFocus={selectTextOnFocus}
-                    editable={editable}
+                    {...focusProps}
+                    dataSet={autoFocusDataSet(focusProps)}
                     accessibilityLabel={accessibilityLabel ?? label}
+                    {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
                     testID={inputTestID}
                     placeholder={placeholder}
                     placeholderTextColor={placeholderColor}
@@ -355,7 +382,7 @@ function NumberInputView({
                 </Stepper>
             </View>
             <HintText isVisible={showHint} text={hint} />
-            <ErrorText isVisible={showError} text={errorMessage} />
+            <FieldError message={shownError} id={ownErrorId} />
         </View>
     )
 }
@@ -363,9 +390,4 @@ function NumberInputView({
 function HintText({ isVisible, text }: { isVisible: boolean; text: string | undefined }) {
     if (!isVisible) return null
     return <Text className="text-xs text-muted-foreground">{text}</Text>
-}
-
-function ErrorText({ isVisible, text }: { isVisible: boolean; text: string | undefined }) {
-    if (!isVisible) return null
-    return <Text className="text-xs text-danger">{text}</Text>
 }

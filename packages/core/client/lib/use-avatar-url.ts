@@ -1,8 +1,6 @@
 import { useFileUrl } from '@tinycld/core/client/lib/use-file-url'
-import { type CropRect, parseCrop } from '@tinycld/core/shared/lib/avatar'
-
-/** The one size that `users.avatar` and the logo of the organization have. It is enough for each circle, on a dense screen too. */
-const THUMB = '256x256'
+import { avatarThumbOf, type CropRect, parseCrop } from '@tinycld/core/shared/lib/avatar'
+import { thumbnailAddress } from '@tinycld/core/shared/lib/thumbnail-address'
 
 export interface AvatarFile {
     /** The id of the stored picture. */
@@ -20,7 +18,7 @@ export interface AvatarPicture {
 }
 
 export interface ResolvedAvatar extends AvatarPicture {
-    /** The whole picture. A dialog that sets the crop needs it: the server cuts `url` to a square. */
+    /** The whole picture. A dialog that sets the crop needs it: `url` is small, and can be cut to a square. */
     sourceUrl: string
 }
 
@@ -29,20 +27,16 @@ export function useAvatarUrl(user: AvatarFile | null | undefined): ResolvedAvata
     const file = user?.avatar
     const { url, renew } = useFileUrl(file)
     if (!file || url === null) return undefined
+    const crop = parseCrop(user.avatar_crop)
     return {
-        url: thumbOf(url),
-        cacheKey: `${file} ${THUMB}`,
+        url: thumbOf(url, crop),
+        cacheKey: `${file} ${avatarThumbOf(crop)}`,
         sourceUrl: url,
-        crop: parseCrop(user.avatar_crop),
+        crop,
         onError: renew,
     }
 }
 
-/**
- * The address of the small picture of a stored file, from the address of the file. The signature of a file is also good
- * for its thumbnails. A public file has none.
- */
-export function thumbOf(url: string): string {
-    // Not `URL`: the one of React Native cannot change a path
-    return url.replace(/(?=\?|$)/, `/thumb/${THUMB}`)
-}
+/** The address of the small picture of an avatar or of the logo, from the address of the file and its crop. */
+export const thumbOf = (url: string, crop: CropRect): string =>
+    thumbnailAddress(url, avatarThumbOf(crop))

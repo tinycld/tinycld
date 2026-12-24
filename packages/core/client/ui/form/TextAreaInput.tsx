@@ -1,10 +1,12 @@
+import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
 import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
-import type { ComponentType } from 'react'
+import { type ComponentType, useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import type { TextInputProps as RNTextInputProps } from 'react-native'
 import { TextInput as RNTextInput, Text, View, type ViewProps } from 'react-native'
+import { FieldError } from './FieldError'
 import { useController } from './use-form'
 
 function LabelRow({
@@ -44,8 +46,12 @@ export type TextAreaInputProps<T extends FieldValues = Record<string, unknown>> 
     hint?: string
     /** The caller renders the error itself (a form cell does), so the input only colours its border. */
     hideError?: boolean
+    /** With `hideError`: the id of the element with the error, for a screen reader. */
+    errorId?: string
     numberOfLines?: number
     wrapperProps?: ViewProps
+    /** Called with the new text after the form has it, as in TextInput. */
+    onValueChange?: (value: string) => void
 }
 
 export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
@@ -56,10 +62,12 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
         labelIcon: LabelIcon,
         hint,
         hideError = false,
+        errorId,
         name,
         control,
         numberOfLines = 4,
         wrapperProps = {},
+        onValueChange,
         testID,
         accessibilityLabel,
         ...inputProps
@@ -73,6 +81,7 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
     const placeholderColor = useThemeColor('field-placeholder')
     const focusProps = useCoveredInputProps(inputProps)
 
+    const ownErrorId = useId()
     const hasError = !!error
 
     return (
@@ -86,9 +95,13 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
                 multiline
                 numberOfLines={numberOfLines}
                 value={field.value || ''}
-                onChangeText={field.onChange}
+                onChangeText={value => {
+                    field.onChange(value)
+                    onValueChange?.(value)
+                }}
                 onBlur={field.onBlur}
                 accessibilityLabel={accessibilityLabel ?? label}
+                {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
                 testID={testID ?? name}
                 placeholderTextColor={placeholderColor}
                 textAlignVertical="top"
@@ -98,9 +111,7 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
-            {hasError && !hideError ? (
-                <Text className="text-xs text-danger">{error.message}</Text>
-            ) : null}
+            <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )
 }

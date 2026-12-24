@@ -219,14 +219,14 @@ address.
   email is skipped. When the function throws, or when the record is gone, the
   email is not sent. A package whose collection has mail that a machine can
   write gives such a function, so that a rule does not answer it.
-- A rule sends at most 20 emails in one hour. All the personal rules of one
-  person together send at most 60. The next one is skipped. A rule that is
-  deleted and made again does not start a new hour for the person. A rule of
+- A rule has a limit of emails for one hour. All the personal rules of one
+  person together have a second limit. The next email is skipped. A rule that
+  is deleted and made again does not start a new hour for the person. A rule of
   the organization has only its own limit.
 - **An email of a rule has no `Auto-Submitted` header until G14 closes,**
   because `mail.send` takes no headers. So the automatic reply of another
   server can answer it, and can start the rule again. Until then, the limit of
-  20 emails is what stops such a loop. `automaticHeaders()` in
+  the rule is what stops such a loop. `automaticHeaders()` in
   `packages/core/server/internal/automation/automatic-headers.ts` has the
   headers for that time.
 
@@ -244,9 +244,12 @@ address.
   relation is an id, and a date is a number: milliseconds since 1970 UTC. An
   extra field of the trigger has its key, `fields.<key>`. A run with no record
   has only `rule`.
-- With a secret, the header `X-TinyCld-Signature-256: sha256=<hex>` has the
-  HMAC of the bytes of the body. The receiver calculates it again and compares.
-  The secret is nowhere else in the request.
+- The post has our own webhook format: see "Receiving webhooks". So a webhook
+  source of another TinyCld server takes it. `X-TinyCld-Delivery` has the id of
+  the delivery, and `X-TinyCld-Timestamp` has the time in seconds since 1970.
+  There is no `X-TinyCld-Event`. With a secret, `X-TinyCld-Signature-256` has the
+  signature. The secret is nowhere else in the request. Without a secret there
+  is no signature. "Check a post of a rule" below has an example with values.
 - The address starts with `https://` or `http://`, and has no user name. A
   placeholder can be in the path, the query or the fragment, and not in the
   host. Each value is escaped with `encodeURIComponent`, so it cannot add a part
@@ -257,9 +260,70 @@ address.
   Each failure of the network has the text "The address did not
   answer.", and a status outside 2xx is an error with its number. The history
   never shows the answer.
-- A rule posts at most 60 times in one hour. All the personal rules of one
-  person together post at most 300 times. The next one is skipped. A rule of the
-  organization has only its own limit.
+- The posts have the same two limits as the emails, with their own numbers.
+
+### Check a post of a rule
+
+A receiver on another server makes the same signature and compares. With the
+secret `a-secret-of-the-rule`, core sends for example these headers and this
+body:
+
+```
+X-TinyCld-Delivery: 0b7f4a52-6c1d-4e9b-9d3a-5f2e8c7a1b60-0
+X-TinyCld-Timestamp: 1767225600
+X-TinyCld-Signature-256: sha256=b9e04be24c4c3f38ddeeddf1b35adde27e12fe06847f55cd21a5f6f757bfe44c
+
+{"collection":"widgets/orders","record":{"title":"A new order"},"rule":{"id":"rule-1","name":"Tell the shop"}}
+```
+
+The signed text has four lines, and then the bytes of the body: `v1`, the id, the
+time and the event. A post of a rule has no event, so the fourth line is empty.
+No line feed comes after the body.
+
+```
+v1
+0b7f4a52-6c1d-4e9b-9d3a-5f2e8c7a1b60-0
+1767225600
+
+{"collection":"widgets/orders","record":{"title":"A new order"},"rule":{"id":"rule-1","name":"Tell the shop"}}
+```
+
+The signature is the HMAC-SHA-256 of this text with the secret as the key, in
+hexadecimal. In JavaScript for Node:
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
+// `body` has the bytes as they came. Do not parse and write the JSON again: one other space changes the signature.
+export function isFromTinyCld(headers, body, secret, now = Date.now()) {
+    const id = headers['x-tinycld-delivery'] ?? ''
+    const time = headers['x-tinycld-timestamp'] ?? ''
+    const event = headers['x-tinycld-event'] ?? ''
+    // An old post that somebody sends again
+    if (!(Math.abs(now / 1000 - Number(time)) <= 300)) return false
+    const hmac = createHmac('sha256', secret)
+    hmac.update(`v1\n${id}\n${time}\n${event}\n`).update(body)
+    const expected = Buffer.from(`sha256=${hmac.digest('hex')}`)
+    const given = Buffer.from(headers['x-tinycld-signature-256'] ?? '')
+    return given.length === expected.length && timingSafeEqual(given, expected)
+}
+```
+
+Keep the id of each post for a time, and ignore a post with an id that you have.
+
+### The limits
+
+**The numbers of these limits are in one file,**
+`packages/core/server/internal/automation/limits.ts`. To change a limit, change
+its number there. The text for the person and the tests use the same number.
+
+**The file also has the number of rules of one person.** It is the number of
+personal rules that are on for one trigger. A save refuses one more with the
+code `too_many_rules`. The person must turn another rule off first. A rule that is
+off is not counted, and a rule of the organization has no such limit. The reason
+is that one transaction writes the runs of all the rules of a person for an
+event. It has 1 s for this. Only after a failure does the server write them in
+smaller parts.
 
 **Each of the two sends one time at most.** When the server stops during the
 send, nobody knows if the message left. So the run shows "The server stopped
@@ -268,6 +332,86 @@ action.
 
 **A demo account must send nothing outside.** The two actions do not check this
 yet. Each one gets the check when G10 closes.
+
+## The action that sends a notification
+
+This section describes the server on Ferrobase.
+
+**`core:notify`** (`title`, `body`, `url`) sends one notification of the type
+`automation` to the owner of the rule, and to no other person.
+
+- The placeholders give only the values that the owner could read at the event.
+  A rule of the organization sees each field that the trigger declares. The
+  step sends nothing when the owner is disabled now, or may not use such a rule
+  any more.
+- A title that is empty after the placeholders have their values is an error of
+  the step. A title or a text that is too long loses its end.
+- The link is optional. It is a page of the app, which starts with `/a/` or
+  `/p/`. A placeholder can only be after that part, and its value is escaped
+  with `encodeURIComponent`. The sign `%` of the rule itself must be `%25`. The
+  save refuses each other text, and a link of more than 1,000 characters without
+  its placeholders. When a value makes the link unsafe, such as `..` or a value
+  with a `/` in the path, or too long, the step is an error.
+- The notification has the record of the event as its subject, so a package that
+  takes the access away can withdraw it. After a delete there is no subject.
+- The step is skipped when the record is gone since the event. For a personal
+  rule, it is also skipped when the owner of the rule cannot read the record
+  now. The package withdrew its notifications before this step, so nothing would
+  take this one away. A rule on a delete and a run with no record do not have
+  this check.
+- The step is done when the notification is in the queue. It is also done for a
+  person who switched this type off, who gets nothing.
+- A step that runs again sends no second notification. So this action has no
+  limit for an hour.
+
+## An event that is slow
+
+This section describes the server on Ferrobase.
+
+One job starts the rules for an event. It has five attempts, in about 150 s.
+
+- **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next
+  job does the rest, and its size grows again when the writes are fast. The
+  rules and their actions keep their order.
+- **A slow record does not stop the others.** After a failure, each record of the
+  job gets a job of its own. This needs one record for which `accepts` and
+  `owners` work. If they fail for each record that the attempts ask for, these
+  records end. The other records of the job get one more job, one time only.
+- **The last attempt evaluates no rule.** It starts the rules that come next.
+  The rule at which the attempts ended gets an error in its history:
+  - "The server could not finish this rule in time." The evaluation of the rule
+    ended the attempts. This counts as a failure of the rule.
+  - "The server was too slow to run this rule. The rule did not cause this." The
+    write of the run ended the attempts. This does not count.
+
+  A rule that went off in this time gets no error, and the other rules go on.
+- **`accepts` and `owners` have 2 s for each call.** The number is `PACKAGE_TIME`
+  in `limits.ts`. A loop with no wait does not see this limit. The server ends
+  it after 1 s.
+- **An error of `accepts` or `owners` is no failure of a rule.** When all the
+  attempts end in one of them, the events of the job end. The rules get the error
+  "The server could not find out if this event is for this rule." It does not
+  count. Each rule gets it one time in an hour at most.
+  - A personal rule gets it only if `owners` works, and if its owner can read the
+    record. If `owners` fails, only the log says it.
+  - The owner and the admins of the organization get a notification of the type
+    `automation_disabled`. It comes one time in a day at most for each trigger.
+    It names the package and the trigger, and no record.
+- **A run that no job can end gets an error after 30 days.** A job of each day
+  does this. It does not count.
+
+## A rule that goes off
+
+This section describes the server on Ferrobase.
+
+A rule that fails 20 times in a row goes off. The server then writes a line in
+the log and sends a notification of the type `automation_disabled` to the owner
+of the rule. The text has the name of the rule and says where to turn it on
+again. It has no value of a record and no text of an error: those are in the
+history of the rule. When a rule of the organization goes off, and its owner is
+disabled or is no owner or admin of the organization any more, each
+administrator gets the notification. A rule that goes off again later tells
+again.
 
 ## Record-level authorization
 
@@ -484,6 +628,47 @@ On Ferrobase, a package receives the webhooks of an outside server with
 Core checks the signature, knows a repeat, limits the deliveries and starts the
 job. It writes no record of a package. The package decides what a delivery
 means, because it has the collections and their rules.
+
+**Our own format** is the default. A sender gives these headers:
+
+| Header | Value |
+|---|---|
+| `X-TinyCld-Delivery` | The id of the delivery |
+| `X-TinyCld-Timestamp` | The time of the send, in seconds since 1970 |
+| `X-TinyCld-Event` | The name of the event. Optional |
+| `X-TinyCld-Signature-256` | `sha256=<hex>`, the HMAC-SHA-256 of the signed text |
+
+The signed text is `v1`, the id, the time and the event, each with a line feed
+after it, and then the bytes of the body. With no event, its line is empty. The
+id and the event have only ASCII characters, and no space at the start or the
+end. To send a delivery from a shell:
+
+```sh
+id='order-1234-closed'
+time=$(date +%s)
+event='order.closed'
+body='{"order":"1234"}'
+signature=$(printf 'v1\n%s\n%s\n%s\n%s' "$id" "$time" "$event" "$body" |
+    openssl dgst -sha256 -hmac "$SECRET" -r | cut -d ' ' -f 1)
+curl "https://<server>/api/core/webhooks/acme-orders" \
+    -H "X-TinyCld-Delivery: $id" \
+    -H "X-TinyCld-Timestamp: $time" \
+    -H "X-TinyCld-Event: $event" \
+    -H "X-TinyCld-Signature-256: sha256=$signature" \
+    --data-binary "$body"
+```
+
+- **To repeat a delivery,** sign it again with the same id and a new time. The
+  answer is then 200 with `duplicate: true`.
+- **The time can differ from the clock of the server by 5 minutes at most.**
+  Core deletes the id of a delivery after 7 days. Without the time, a person who
+  has an old signed request could then send it again as a new one.
+- A wrong signature and a wrong time give the same 403. The log of the server
+  says which one it was.
+
+**The format of an outside sender,** such as GitHub, is for a sender that cannot
+use our own format. The source then has the part `external`. The signature is of
+the body only, so it protects less: see `CONVERSION.md`.
 
 ## Verifying your declarations
 

@@ -1,4 +1,4 @@
-import { cpSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
@@ -12,11 +12,18 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import {
+    isLimitOfTime,
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-// `core:notify` has no function yet, and a package cannot import core before G25 closes. So the server code of core in
-// the copy of the app registers fictional packages. `gadgets` has the objects of core. `widgets` is a real package, and
+// A package cannot import core before G25 closes. So the server code of core in the copy of the app registers fictional
+// packages. `gadgets` has the objects of core. `widgets` is a real package, and
 // gives its own objects through a global, because the packages of an app share the globals.
 const PROBE = `
 import { db, hooks, jobs, kv, newId, reject, rpc } from 'ferrobase:server'
@@ -82,6 +89,7 @@ function makeStub(address, valuesOf) {
             case 'hold': {
                 await kv.set('held', true)
                 while ((await kv.get('released')) === null) signal.throwIfAborted()
+                if (params.text === 'then fail') throw new Error('It failed.')
                 return
             }
             case 'wait': {
@@ -148,7 +156,10 @@ provideAutomation(
             'label-added': {
                 async accepts({ name }) {
                     if (name === 'not accepted') return false
-                    if (name === 'fails one time' && (await kv.set('failed', true, { ifAbsent: true }))) throw new Error('not now')
+                    if (name === 'fails three times') {
+                        await list('failures', name)
+                        if ((await kv.get('failures')).length <= 3) throw new Error('not now')
+                    }
                     return true
                 },
                 wantsRule: ({ form }, record) => {
@@ -310,12 +321,6 @@ jobs.define('probe-write', async ({ payload, db }) => {
     })
 })
 
-jobs.define('probe-many', async ({ payload: { user, count }, db }) => {
-    const record = { name: 'one of many', color: 'red', scope: 'personal', user }
-    const batch = Array.from({ length: count }, () => ({ create: 'core/labels', record }))
-    await kv.set('many', await db.batch(batch).then(() => 'ok', error => String(error)))
-})
-
 jobs.define('probe-update',async ({ payload: { collection, id, set }, db }) => {
     await db.update(collection, id, set)
 })
@@ -334,8 +339,8 @@ jobs.define('probe-overtaken', async ({ payload: { id, ruleId }, db }) => {
     })
 })
 
-rpc.define('core.probeEngine', async ({ op, key, value, names, user, request, collection, id, set }, ctx) => {
-    if (op === 'many') return jobs.enqueue('probe-many', { user, count: value })
+rpc.define('core.probeEngine', async ({ op, key, value, names, user, request, collection, where, id, set }, ctx) => {
+    if (op === 'find') return ctx.admin.db.find(collection, { where })
     if (op === 'update') return jobs.enqueue('probe-update', { collection, id, set })
     if (op === 'again') return jobs.enqueue('probe-again', { id, user, isThere: value })
     if (op === 'held event') return jobs.enqueue('probe-held-event', {})
@@ -386,6 +391,7 @@ hooks.beforeCommit('widgets/parts', ({ changes }) => {
 `
 
 let app: ScratchApp
+let logs: string
 let server: TestServer
 let clients: ReturnType<typeof testClients>
 let boss: SignedInClient
@@ -403,7 +409,12 @@ beforeAll(async () => {
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    // Beside the app, so `app.remove()` removes the log too
+    logs = join(app.dir, '../logs')
+    mkdirSync(logs)
+    server = await startWithJobs(() =>
+        startWithLog(logs, binary => startServer({ app: app.dir, binary, env: 'test' }))
+    )
     clients = testClients(server)
     boss = await clients.signIn('owner')
 })
@@ -457,7 +468,25 @@ type Run = Row & {
     trigger_summary: Row
 }
 
-async function settle() {
+/** The error of a record action that could not write has no cause. The log has it, and it can be a limit of time. */
+function isLimitOfWrite(error: string) {
+    const [action] = error.match(/^\S+(?= could not write)/) ?? []
+    const lines = action === undefined ? [] : linesOf(logs, 'automation.action', action)
+    return isLimitOfTime(lines.at(-1) ?? '')
+}
+
+/** `expected` is a part of the error that the test makes on purpose. */
+const settle = (expected?: string) =>
+    settleJobs(server, {
+        expected: error =>
+            isLimitOfWrite(error) || (expected !== undefined && error.includes(expected)),
+    })
+
+// A job that waits for its next try would work in the middle of a later test
+afterEach(() => settle())
+
+/** Each job had its first try. One that failed waits for the next one, which `settle` gives it. */
+async function firstTries() {
     await server.hooks.settled()
     await server.jobs.idle()
 }
@@ -585,11 +614,22 @@ describe('an event', () => {
 
     test('of 1,000 records in one write is not too much for the hook', async () => {
         const member = await clients.signIn('member')
-        const id = await makeRule(member, { conditions: when('name', 'equals', 'never') })
-        await probe({ op: 'many', user: member.id, value: 1000 })
-        await settle()
-        expect(await probe({ op: 'get', key: 'many' })).toBe('ok')
-        expect(await runsOf(member, id)).toHaveLength(1000)
+        const id = await makeRule(member, {
+            trigger_ref: 'widgets:part-added',
+            conditions: when('title', 'equals', 'never'),
+        })
+        // Not labels: their audit log has the same limit of time, and permits only 200 records in one write
+        await member.connection.write(
+            Array.from({ length: 1000 }, () => ({
+                op: 'insert' as const,
+                collection: 'widgets/parts',
+                row: { id: newId(), title: 'one of many', owner: member.id },
+            }))
+        )
+        // Also when a transaction takes more than its 1 s, and its job runs again, no change may have two runs
+        const runs = await runsOf(member, id)
+        expect(new Set(runs.map(run => run.record_id)).size).toBe(1000)
+        expect(runs).toHaveLength(1000)
     })
 
     test('an update starts a rule only when a watched field changed', async () => {
@@ -728,14 +768,18 @@ describe('the owner of a rule', () => {
     })
 })
 
-/** Adds a label, and calls `during` while the action `hold` of its run waits. */
-async function whileHeld(client: SignedInClient, during: () => Promise<unknown>) {
+/** Adds a label, or what `add` adds, and calls `during` while the action `hold` of its run waits. */
+async function whileHeld(
+    client: SignedInClient,
+    during: (added: { id: string }) => Promise<unknown>,
+    add: (client: SignedInClient) => Promise<{ id: string }> = addLabel
+) {
     await settle()
     await probe({ op: 'delete', key: 'held' })
     await probe({ op: 'delete', key: 'released' })
-    await addLabel(client)
+    const added = await add(client)
     await untilHeld()
-    await during()
+    await during(added)
     await probe({ op: 'set', key: 'released', value: true })
     await settle()
 }
@@ -845,8 +889,7 @@ describe('a run', () => {
             },
             {
                 ref: 'core:notify',
-                status: 'error',
-                message: 'This server cannot run this action.',
+                status: 'ok',
             },
         ])
     })
@@ -874,8 +917,8 @@ describe('a run', () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member, { actions: [stub('hold'), stub('add', 'b')] })
         const next = await makeRule(member, { position: 1 })
+        // No job fails because the rule is gone: `settle` would give its error
         await whileHeld(member, () => remove(member, 'core/rules', id))
-        // At once: the clock did not move, so no job waited for a second attempt
         expect(await runsOf(member, next)).toMatchObject([{ results: [OK] }])
         const names = (await rows(member, 'core/labels')).map(({ name }) => name)
         expect(names).not.toContain('by rule')
@@ -902,10 +945,7 @@ describe('a run', () => {
         })
         const row = await addLabel(member)
         await remove(member, 'core/labels', row.id)
-        for (const seconds of [10, 20, 40, 80]) {
-            await settle()
-            await server.clock.advance(seconds * 1000)
-        }
+        // It gives the job all its tries
         expect(await runsOf(member, id)).toMatchObject([
             { results: [{ status: 'error', message: 'The action did not end.' }, OK] },
         ])
@@ -916,13 +956,17 @@ describe('a run', () => {
     test('is written one time when the job runs again', async () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member)
-        await addLabels(member, ['first', 'fails one time', 'last'])
-        const names = async () =>
-            (await runsOf(member, id)).map(({ trigger_summary }) => trigger_summary.name).sort()
-        // The error of one change does not hold back the others
-        expect(await names()).toEqual(['first', 'last'])
-        await server.clock.advance(10_000)
-        expect(await names()).toEqual(['fails one time', 'first', 'last'])
+        await addLabels(member, ['first', 'fails three times', 'last'])
+        await settle('not now')
+        const runs = (await rows(member, 'core/rule_runs')) as Run[]
+        const names = runs
+            .filter(({ rule }) => rule === id)
+            .sort((a, b) => Number(a.fired_at) - Number(b.fired_at))
+            .map(({ trigger_summary }) => trigger_summary.name)
+        // The error of one change does not hold back the others. A busy machine can give them their runs in the second or
+        // the third try, and only the fourth one gives the run of the change that failed
+        expect(names.slice(0, 2).sort()).toEqual(['first', 'last'])
+        expect(names.slice(2)).toEqual(['fails three times'])
     })
 })
 
@@ -1079,6 +1123,221 @@ describe('the params of an action', () => {
     })
 })
 
+/** The notifications of the user, the oldest one first. */
+async function notificationsOf(client: SignedInClient) {
+    await settle()
+    const all = await rows(client, 'core/notifications')
+    return all.sort((a, b) => Number(a.created_at) - Number(b.created_at))
+}
+
+describe('core:notify', () => {
+    const DONE = { ref: 'core:notify', status: 'ok' }
+    const notify = (params: Record<string, string>) => ({ uid: 'n', ref: 'core:notify', params })
+    const ALL = { title: '{{title}}[{{pin}}]', body: '{{pin}}', url: '/a/parts?q={{pin}}' }
+    const addPart = (client: SignedInClient, values: Row = {}) =>
+        insert(client, 'widgets/parts', {
+            id: newId(),
+            title: 'bolt',
+            pin: '1234',
+            owner: client.id,
+            ...values,
+        })
+    const onPart = (params: Record<string, string>, values: Row = {}) => ({
+        trigger_ref: 'widgets:part-added',
+        actions: [notify(params)],
+        ...values,
+    })
+
+    test('gives the owner of the rule one notification with the values of the record', async () => {
+        const [member, other] = [await clients.signIn('member'), await clients.signIn('member')]
+        const url = '/a/parts/{{title}}?q={{title}}#{{title}}'
+        const params = { title: 'Got {{title}}', body: 'It is new.', url }
+        const id = await makeRule(member, onPart(params))
+        const row = await addPart(member, { title: 'a b&c' })
+        expect(await runsOf(member, id)).toMatchObject([{ results: [DONE] }])
+        expect(await notificationsOf(member)).toMatchObject([
+            {
+                type: 'automation',
+                package: 'core',
+                title: 'Got a b&c',
+                body: 'It is new.',
+                path: '/a/parts/a%20b%26c?q=a%20b%26c#a%20b%26c',
+                record_collection: 'widgets/parts',
+                record_id: row.id,
+                is_read: false,
+            },
+        ])
+        expect(await notificationsOf(other)).toEqual([])
+    })
+
+    test('has no value that the owner of the rule may not see', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, {
+            ...onPart(ALL),
+            actions: [
+                notify(ALL),
+                notify({ title: '{{pin}}' }),
+                notify({ ...ALL, url: '/p/{{pin}}' }),
+            ].map((action, index) => ({ ...action, uid: `n${index}` })),
+        })
+        // Not digits, which a time or an id could have too
+        const pin = 'only-for-admins'
+        await addPart(member, { pin })
+        const runs = await runsOf(member, id)
+        expect(runs).toMatchObject([{ results: [DONE, { status: 'error' }, { status: 'error' }] }])
+        const seen = await notificationsOf(member)
+        expect(seen).toMatchObject([{ title: 'bolt[]', body: null, path: '/a/parts?q=' }])
+        expect(JSON.stringify([seen, runs])).not.toContain(pin)
+
+        // A rule of the organization sees each declared field
+        const org = await makeRule(boss, onPart(ALL, { scope: 'org' }))
+        await addPart(boss, { pin })
+        expect(await runsOf(boss, org)).toMatchObject([{ results: [DONE] }])
+        expect((await notificationsOf(boss)).at(-1)).toMatchObject({
+            title: `bolt[${pin}]`,
+            body: pin,
+            path: `/a/parts?q=${pin}`,
+        })
+        await remove(boss, 'core/rules', org)
+    })
+
+    const NO_TITLE = 'The title of this notification is empty.'
+    test.each<[string, Record<string, string>, string, string]>([
+        ['a title of spaces', { title: '{{title}}' }, ' \n ', NO_TITLE],
+        ['a hidden character as the title', { title: '{{title}}' }, '\u202e', NO_TITLE],
+        ...['..', '.', 'a/b', ''].map((value): [string, Record<string, string>, string, string] => [
+            `the link value '${value}'`,
+            { title: 'x', url: '/p/{{title}}' },
+            value,
+            'The link of this notification is not a page of the app.',
+        ]),
+        [
+            'a long link',
+            { title: 'x', url: '/a/{{title}}' },
+            'x'.repeat(1000),
+            'The link of this notification is too long.',
+        ],
+    ])('ends with an error for %s', async (_what, params, title, message) => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, onPart(params))
+        await addPart(member, { title })
+        expect(await runsOf(member, id)).toMatchObject([
+            { results: [{ ref: 'core:notify', status: 'error', message }] },
+        ])
+        expect(await notificationsOf(member)).toEqual([])
+    })
+
+    test('cuts a long title, and an empty link is no link', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, onPart({ title: '{{title}}', url: ' ' }))
+        await addPart(member, { title: 'long '.repeat(100) })
+        expect(await runsOf(member, id)).toMatchObject([{ results: [DONE] }])
+        const [seen] = await notificationsOf(member)
+        expect(seen).toMatchObject({ title: expect.stringMatching(/^long .*…$/), path: null })
+        expect(String(seen?.title)).toHaveLength(200)
+    })
+
+    test('names no record for a delete or for a run with no record', async () => {
+        const member = await clients.signIn('member')
+        const none = { record_collection: null, record_id: null }
+        const row = await addPart(member)
+        const gone = await makeRule(member, {
+            ...onPart({ title: '{{title}}' }),
+            trigger_ref: 'widgets:part-gone',
+        })
+        await remove(member, 'widgets/parts', row.id)
+        expect(await runsOf(member, gone)).toMatchObject([{ results: [DONE] }])
+        const byHand = await makeRule(member, {
+            ...onPart({ title: 'by hand' }),
+            trigger_ref: 'core:manual',
+        })
+        await probe({ op: 'start', request: { ruleId: byHand, record: null, depth: 0 } })
+        expect(await runsOf(member, byHand)).toMatchObject([{ results: [DONE] }])
+        expect(await notificationsOf(member)).toMatchObject([
+            { title: 'bolt', ...none },
+            { title: 'by hand', ...none },
+        ])
+    })
+
+    test('is done, with no notification, for a person who switched the type off', async () => {
+        const member = await clients.signIn('member')
+        await insert(member, 'core/user_preferences', {
+            id: newId(),
+            app: 'notifications',
+            name: 'preferences',
+            user: member.id,
+            value: { automation: false },
+        })
+        const id = await makeRule(member, onPart({ title: 'x' }))
+        await addPart(member)
+        expect(await runsOf(member, id)).toMatchObject([{ results: [DONE] }])
+        expect(await notificationsOf(member)).toEqual([])
+    })
+
+    describe('in a step that runs later than the event', () => {
+        const HELD = { actions: [stub('hold'), notify({ title: 'Got {{name}}' })] }
+
+        test.each<[string, 'member' | 'admin', string, object]>([
+            ['is disabled', 'member', 'personal', { disabled: true }],
+            ['is a guest', 'member', 'personal', { role: 'guest' }],
+            ['is no admin any more', 'admin', 'org', { role: 'member' }],
+        ])('sends nothing to an owner who %s', async (_what, role, scope, set) => {
+            const person = await clients.signIn(role)
+            const id = await makeRule(person, { ...HELD, scope })
+            await whileHeld(person, () => changeUser(person.id, set))
+            // The person cannot read the rows now
+            const find = (collection: string, where: Row) =>
+                probe({ op: 'find', collection, where })
+            expect(await find('core/rule_runs', { rule: { _eq: id } })).toMatchObject([
+                { results: [OK], error: expect.stringContaining('The author of this rule') },
+            ])
+            expect(await find('core/notifications', { user: { _eq: person.id } })).toEqual([])
+            if (scope === 'org') await remove(boss, 'core/rules', id)
+        })
+
+        const skipped = (message: string) => ({ ref: 'core:notify', status: 'skipped', message })
+
+        // The package withdrew its notifications of the record before this step, so nothing would take this one away
+        test.each<['member' | 'admin', string, string]>([
+            [
+                'member',
+                'personal',
+                'The record of this notification is gone, or the author of this rule may not see it now.',
+            ],
+            ['admin', 'org', 'The record of this notification is gone.'],
+        ])('sends nothing to a %s with a %s rule for a record that is gone', async (role, scope, message) => {
+            const person = await clients.signIn(role)
+            const id = await makeRule(person, { ...HELD, scope })
+            await whileHeld(person, ({ id: added }) => remove(person, 'core/labels', added))
+            expect(await runsOf(person, id)).toMatchObject([{ results: [OK, skipped(message)] }])
+            expect(await notificationsOf(person)).toEqual([])
+            await remove(person, 'core/rules', id)
+        })
+
+        test('needs the access of the owner only for a personal rule', async () => {
+            const [member, admin] = [await clients.signIn('member'), await clients.signIn('admin')]
+            const actions = [stub('hold', 'a', 'widgets'), notify({ title: 'Got {{title}}' })]
+            const held = onPart({}, { actions })
+            const HELD_OK = { ref: 'widgets:stub', status: 'ok' }
+            const personal = await makeRule(member, held)
+            const org = await makeRule(admin, { ...held, scope: 'org' })
+            await whileHeld(
+                member,
+                // Now the part is of another user, and the admin could never read it
+                ({ id }) => update(member, 'widgets/parts', id, { owner: boss.id }),
+                addPart
+            )
+            expect(await runsOf(member, personal)).toMatchObject([
+                { results: [HELD_OK, { ref: 'core:notify', status: 'skipped' }] },
+            ])
+            expect(await notificationsOf(member)).toEqual([])
+            expect(await runsOf(admin, org)).toMatchObject([{ results: [HELD_OK, DONE] }])
+            expect(await notificationsOf(admin)).toMatchObject([{ title: 'Got bolt' }])
+            await remove(admin, 'core/rules', org)
+        })
+    })
+})
+
 describe('a record that a rule names', () => {
     const NOT_USABLE = 'This action cannot use the record that the rule names.'
     const act = (ref: string, params: { label: string }) => ({ uid: 'a', ref, params })
@@ -1224,6 +1483,44 @@ describe('a rule that fails', () => {
         expect(await ruleOf(member, id)).toMatchObject({ enabled: true, failed_runs: 0 })
     })
 
+    test('tells its owner each time that it goes off', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, { name: 'Sorter', actions: [stub('fail')] })
+        await addLabels(member, Array(20).fill('only in the record'))
+        const told = {
+            type: 'automation_disabled',
+            title: 'A rule was turned off',
+            body: '“Sorter” failed 20 times in a row and is now off. To turn it on again, go to Settings, Automation.',
+            path: null,
+        }
+        expect(await notificationsOf(member)).toMatchObject([told])
+        await update(member, 'core/rules', id, { enabled: true })
+        await addLabels(member, Array(20).fill('a'))
+        expect(await notificationsOf(member)).toMatchObject([told, told])
+        // No text of an error, and no value of a record
+        expect(JSON.stringify(await notificationsOf(member))).not.toMatch(/It failed|only in the/)
+    })
+
+    test('tells the administrators when the owner of a rule of the organization lost the role', async () => {
+        const [admin, other] = [await clients.signIn('admin'), await clients.signIn('admin')]
+        const id = await makeRule(admin, { scope: 'org', actions: [stub('fail')] })
+        await addLabels(admin, Array(19).fill('a'))
+        await settle()
+        const holds = { uid: 'a', ref: 'gadgets:stub', params: { do: 'hold', text: 'then fail' } }
+        await update(admin, 'core/rules', id, { actions: [holds] })
+        await whileHeld(admin, () => changeUser(admin.id, { role: 'member' }))
+        const told = { type: 'automation_disabled' }
+        expect(await notificationsOf(other)).toMatchObject([told])
+        expect(
+            await probe({
+                op: 'find',
+                collection: 'core/notifications',
+                where: { user: { _eq: admin.id } },
+            })
+        ).toEqual([])
+        await remove(boss, 'core/rules', id)
+    })
+
     test('a run with only skipped actions is no failure', async () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member, { actions: [stub('fail')] })
@@ -1351,8 +1648,6 @@ describe('the chain', () => {
         })
         for (const [index, avatar_emoji] of ['b', 'c'].entries()) {
             await probe({ op: 'update', collection: 'users', id: member.id, set: { avatar_emoji } })
-            // The job writes, then the hook runs, and only then is there a job of the engine
-            await settle()
             expect(await runsOf(member, id)).toMatchObject(Array(index + 1).fill({ results: [OK] }))
         }
     })
@@ -1402,8 +1697,6 @@ describe('the chain', () => {
             const set = { avatar_emoji: 'new' }
             await probe({ op: 'update', collection: 'users', id: member.id, set })
         }
-        // Each write of `users` starts its jobs only after its commit
-        for (let step = 0; step < 5; step++) await settle()
         for (const id of ids) expect(await runsOf(member, id)).toHaveLength(4)
     })
 
@@ -1468,9 +1761,9 @@ describe('the hook of `users` that runs again', () => {
         await setEmoji(member.id, 'b')
         await settle()
         expect(await runsOf(member, id)).toMatchObject([{ results: [OK] }])
-        expect(await probe({ op: 'get', key: 'held event' })).toMatchObject({
-            record: { avatar_emoji: 'by a rule' },
-        })
+        // The write of the action started one more hook
+        const held = await probe({ op: 'get', key: 'held event' })
+        expect(held).toMatchObject({ record: { avatar_emoji: 'by a rule' } })
         await server.clock.advance(60 * 60 * 1000)
         await probe({ op: 'held event' })
         await settle()
@@ -1718,9 +2011,9 @@ describe('a feature package', () => {
         const part = await addPart(first)
         // The dispatch fails, and runs again when the part has its new owner
         await update(first, 'widgets/parts', part.id, { title: 'fails one time' })
-        await settle()
+        await firstTries()
         await update(first, 'widgets/parts', part.id, { owner: second.id })
-        await server.clock.advance(10_000)
+        await settle('not now')
         expect(await runsOf(second, id)).toEqual([])
         await update(second, 'widgets/parts', part.id, { title: 'new' })
         expect(await runsOf(second, id)).toMatchObject([{ trigger_summary: { title: 'new' } }])
@@ -1732,9 +2025,9 @@ describe('a feature package', () => {
         const part = { id: newId(), title: 'bolt', owner: first.id, keeper: first.id }
         await insert(first, 'widgets/parts', part)
         await update(first, 'widgets/parts', part.id, { title: 'kept, fails one time' })
-        await settle()
+        await firstTries()
         await update(first, 'widgets/parts', part.id, { keeper: second.id })
-        await server.clock.advance(10_000)
+        await settle('not now')
         expect(await runsOf(second, id)).toEqual([])
         await update(first, 'widgets/parts', part.id, { title: 'new' })
         expect(await runsOf(second, id)).toMatchObject([{ trigger_summary: { title: 'new' } }])

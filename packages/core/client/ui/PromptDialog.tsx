@@ -1,7 +1,10 @@
+import { LEFT_FORM_TITLE, showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
 import { Controller, useForm, z, zodResolver } from '@tinycld/core/client/ui/form'
+import { useIsAbandoned } from '@tinycld/core/client/ui/overlay/covered'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
+import { useEffect, useRef } from 'react'
 import { Text, View } from 'react-native'
 
 export type PromptDialogProps = {
@@ -131,7 +134,7 @@ function PromptFormFields({
                         )}
                     />
                 </View>
-                <PromptError message={errorMessage} />
+                <PromptError title={title} message={errorMessage} />
             </Dialog.Body>
             <Dialog.Footer>
                 <Dialog.CancelButton
@@ -152,7 +155,21 @@ function PromptFormFields({
     )
 }
 
-function PromptError({ message }: { message?: string | null }) {
+function PromptError({ title, message }: { title: string; message?: string | null }) {
+    const isAbandoned = useIsAbandoned()
+    const shown = useRef(message)
+    // Nobody sees an error that comes after the user left the page, so it goes to a message on the screen
+    useEffect(() => {
+        const isNew = message !== shown.current
+        shown.current = message
+        if (!message || !isNew || !isAbandoned) return
+        showErrorNotice({
+            title: LEFT_FORM_TITLE,
+            body: `${title}: ${message}`,
+            operation: 'core.prompt',
+        })
+    }, [title, message, isAbandoned])
+
     if (!message) return null
     return (
         <Text className="text-xs text-danger mt-2" accessibilityRole="alert">

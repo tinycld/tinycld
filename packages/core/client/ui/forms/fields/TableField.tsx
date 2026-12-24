@@ -1,3 +1,4 @@
+import { groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import type {
     BuiltinFieldProps,
     FieldMode,
@@ -17,6 +18,7 @@ import {
     Toggle,
     useController,
 } from '@tinycld/core/client/ui/form'
+import { FieldError } from '@tinycld/core/client/ui/form/FieldError'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type { HostTableColumn } from '@tinycld/core/shared/lib/forms/definition'
@@ -24,7 +26,7 @@ import type { HostInsertShortcuts, HostRowKind } from '@tinycld/core/shared/lib/
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { EllipsisVertical, Plus } from 'lucide-react-native'
-import { type ComponentType, type ReactNode, useState } from 'react'
+import { type ComponentType, type ReactNode, useId, useState } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'
 import { type HostInstance, Platform, Pressable, Text, View, type ViewStyle } from 'react-native'
 import { NARROW_BELOW } from '../widths'
@@ -65,6 +67,8 @@ export interface TableFieldProps {
     /** The host's own keys for the insert actions, shown on the row menu only. */
     insertShortcuts?: HostInsertShortcuts
     testID: string
+    /** The id of the error text of the table itself, while there is one. A cell has its own error. */
+    errorId?: string
 }
 
 /** What every part of one table shares. */
@@ -164,11 +168,6 @@ const spanSlotOf = (column: HostTableColumn): GridSlot => ({
 const spanSlots = (base: TableBase, row: TableRow): GridSlot[] =>
     rowColumns(base, row).map(spanSlotOf)
 
-function CellError({ message }: { message?: string }) {
-    if (!message) return null
-    return <Text className="text-xs text-danger mt-1">{message}</Text>
-}
-
 function DateCell({
     control,
     name,
@@ -189,6 +188,7 @@ function DateCell({
     inputRef?: (el: HostInstance | null) => void
 }) {
     const { field, fieldState } = useController({ control, name })
+    const errorId = useId()
     const value = typeof field.value === 'string' ? field.value : null
     return (
         <View>
@@ -202,8 +202,10 @@ function DateCell({
                 inputRef={inputRef}
                 testID={testID}
                 accessibilityLabel={label}
+                isInvalid={fieldState.invalid}
+                errorId={errorId}
             />
-            <CellError message={fieldState.error?.message} />
+            <FieldError message={fieldState.error?.message} id={errorId} className="mt-1" />
         </View>
     )
 }
@@ -243,6 +245,7 @@ function HostCell({
     row,
     index,
 }: CellProps & { Component: ComponentType<BuiltinFieldProps>; label: string }) {
+    const errorId = useId()
     const rowKind = base.rowKinds && typeof row.kind === 'string' ? row.kind : null
     const context: TableCellContext = {
         columnKey: column.key,
@@ -273,8 +276,10 @@ function HostCell({
                         mode={base.mode}
                         disabled={!base.isEditable}
                         table={context}
+                        isInvalid={fieldState.invalid}
+                        errorId={errorId}
                     />
-                    <CellError message={fieldState.error?.message} />
+                    <FieldError message={fieldState.error?.message} id={errorId} className="mt-1" />
                 </View>
             )}
         />
@@ -942,7 +947,7 @@ export function TableField(props: TableFieldProps) {
     const isNarrow = props.containerWidth > 0 && props.containerWidth < NARROW_BELOW
     if (table.isPending) return <PendingRows testID={`${base.ids}-pending`} />
     return (
-        <View testID={props.testID} accessibilityLabel={props.label}>
+        <View testID={props.testID} {...groupA11y(props.label, props.errorId)}>
             <GridHeader base={base} isVisible={!isNarrow} />
             <Rows base={base} table={table} isNarrow={isNarrow} />
             <EmptyRows isVisible={table.rows.length === 0} testID={`${base.ids}-empty`} />

@@ -206,11 +206,16 @@ export async function runStep(
         const step = plannedStep(planned, actor, db, server, async (tx, result) =>
             keep(await finishStep(tx, payload, runId, result, server))
         )
+        const isLast = attempt >= STEP_ATTEMPTS
+        // Before the write: when it fails too, this line is all that says it, until `endLostRuns` ends the run
+        if (isLast) {
+            const ids = { ruleId: rule.id, runId, action: action.ref }
+            server.log.error('automation.step', 'an action did not end', ids)
+        }
         // An action that ends its job each time would keep its values in the row, and hold back the next rules
-        const result: ActionResult =
-            attempt < STEP_ATTEMPTS
-                ? await runAction(step)
-                : { ref: action.ref, status: 'error', message: 'The action did not end.' }
+        const result: ActionResult = isLast
+            ? { ref: action.ref, status: 'error', message: 'The action did not end.' }
+            : await runAction(step)
         await db.transaction(
             async tx => {
                 await step.finish(tx, result)

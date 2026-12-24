@@ -12,8 +12,17 @@ interface Drawing {
     height: number
     type?: 'image/png' | 'image/jpeg' | 'image/webp'
     /** `place`: the color of a point tells where it is, red from left to right and green from top to bottom. */
-    fill?: 'place' | 'nothing' | string
+    /** `bands`: four bands of one color each, across the long side. See `BAND_COLORS`. */
+    fill?: 'place' | 'nothing' | 'bands' | string
 }
+
+/** The colors of `bands`, from the top or from the left. */
+export const BAND_COLORS = [
+    [255, 0, 0],
+    [0, 255, 0],
+    [0, 0, 255],
+    [255, 255, 0],
+] satisfies Color[]
 
 /** Draws a picture in the page, so that the browser can also read it. */
 export async function drawPicture(
@@ -21,7 +30,7 @@ export async function drawPicture(
     { type = 'image/png', fill = 'place', ...size }: Drawing
 ): Promise<PictureFile> {
     const base64 = await page.evaluate(
-        ({ width, height, type, fill }) => {
+        ({ width, height, type, fill, bands }) => {
             const canvas = document.createElement('canvas')
             Object.assign(canvas, { width, height })
             const context = canvas.getContext('2d')
@@ -37,13 +46,21 @@ export async function drawPicture(
                 paint(width, 0, '#f00')
                 context.globalCompositeOperation = 'lighter'
                 paint(0, height, '#0f0')
+            } else if (fill === 'bands') {
+                const isTall = height > width
+                const [bandWidth, bandHeight] = isTall ? [width, height / 4] : [width / 4, height]
+                for (const [at, color] of bands.entries()) {
+                    context.fillStyle = `rgb(${color.join(' ')})`
+                    const place = isTall ? [0, at * bandHeight] : [at * bandWidth, 0]
+                    context.fillRect(place[0], place[1], bandWidth, bandHeight)
+                }
             } else if (fill !== 'nothing') {
                 context.fillStyle = fill
                 context.fillRect(0, 0, width, height)
             }
             return canvas.toDataURL(type, 0.95).split(',')[1]
         },
-        { ...size, type, fill }
+        { ...size, type, fill, bands: BAND_COLORS }
     )
     const name = `photo.${type.split('/')[1]}`
     return { name, mimeType: type, buffer: Buffer.from(base64, 'base64') }
@@ -96,8 +113,8 @@ export async function countKeptPictures(page: Page): Promise<() => Promise<numbe
 
 type Color = [red: number, green: number, blue: number]
 
-// Inside a circle, away from its edge and from the middle
-const POINTS = [
+/** The points of `colorsOf`: inside a circle, and away from its edge. */
+export const POINTS = [
     [0.5, 0.2],
     [0.2, 0.5],
     [0.5, 0.5],

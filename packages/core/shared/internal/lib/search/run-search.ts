@@ -1,3 +1,4 @@
+import { cleanTerms } from '@tinycld/core/shared/internal/lib/search/clean-term'
 import { EXACT_TITLE_FIRST, mergeRows } from '@tinycld/core/shared/internal/lib/search/merge-rows'
 import { createWorkQueue, type WorkQueue } from '@tinycld/core/shared/internal/lib/work-queue'
 import {
@@ -45,7 +46,8 @@ export interface SearchOptions {
     onPart?: (result: SearchResult) => void
     /**
      * Gets the cause for each package in `failed`, for the log: the error of the call, or an error of the search for a
-     * malformed answer and for the time-out. An error of the search has no text of the user and no content of a row.
+     * malformed answer and for the time-out. An error of the search has no text of the user and no content of a row. The
+     * message of an error of a call can contain a value, so log the error with `logFailure`, which leaves it out.
      */
     onFailure?: (name: string, error: unknown) => void
     /**
@@ -88,8 +90,16 @@ function answerOf(name: string, value: unknown): SearchAnswer {
  */
 export function runSearch(options: SearchOptions): Promise<SearchResult> {
     const { call, packages, request, onPart, onFailure, signal } = options
+    // The server cannot read a message with half of a surrogate pair, and then each package would fail
+    const sent: SearchRequest = {
+        include: cleanTerms(request.include),
+        exclude: cleanTerms(request.exclude),
+        limit: request.limit,
+    }
+    const hasTerms = sent.include.length + sent.exclude.length > 0
     return new Promise((resolve, reject) => {
         const answers = new Map<string, SearchAnswer | null>()
+        const called = new Set<string>()
         // Takes the calls that still wait for a place out of both queues
         const ended = new AbortController()
 
@@ -115,8 +125,11 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
             try {
                 for (const { name } of packages) {
                     if (answers.has(name)) continue
-                    const text = `${name}.search did not answer in ${SEARCH_TIMEOUT_MS} ms`
-                    noteFailure(name, new Error(text))
+                    // A package that was not called is not the slow one
+                    const text = called.has(name)
+                        ? `did not answer in ${SEARCH_TIMEOUT_MS} ms`
+                        : `was not called: no place was free in ${SEARCH_TIMEOUT_MS} ms`
+                    noteFailure(name, new Error(`${name}.search ${text}`))
                 }
                 finish()
             } catch (error) {
@@ -126,7 +139,10 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
         // The wait for the package is outside, so that it holds no place of the others
         const callInTurn = (name: string) =>
             queueOf(name)(ended.signal, () =>
-                inTurn(ended.signal, () => call(`${name}.search`, request))
+                inTurn(ended.signal, () => {
+                    called.add(name)
+                    return call(`${name}.search`, sent)
+                })
             )
         async function ask(name: string): Promise<void> {
             const outcome = await callInTurn(name)
@@ -142,7 +158,7 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
         const timer = setTimeout(endAtLimit, SEARCH_TIMEOUT_MS)
         signal?.addEventListener('abort', stop)
         if (signal?.aborted) stop()
-        else if (packages.length === 0) finish()
+        else if (packages.length === 0 || !hasTerms) finish()
         else for (const { name } of packages) ask(name).catch(fail)
     })
 }

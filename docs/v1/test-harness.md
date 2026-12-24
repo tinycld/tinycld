@@ -25,8 +25,9 @@ This document lists each part of the test harness of today and gives its replace
 3. **Fixtures come from seeds.** A row that the UI cannot make goes in the `seed.ts` of the package that owns it, for the environment `test` or for a named environment. This replaces the superuser writes.
 4. **Until G26 closes,** the base lane writes a small Playwright fixture on `startServer` of `@ferrobase/client/testing`. It stays in core, and G26 replaces it.
 5. **The helpers are in `@tinycld/core/e2e-helpers`,** with the same names. The recipe "e2e helper" in `CONVERSION.md` shows how to use them. So a ported spec keeps its imports of the helpers. One import changes in each spec: `test` and `expect` come from the harness (`@tinycld/core/e2e-helpers`; in core, `tests/e2e/harness/test.ts`), not from `@playwright/test`, because only a fixture can give the address of the server of a worker (Plan 1, Task 5). Playwright reads them through Node, not through the Ferrobase build, so G25 does not apply.
-6. **A spec moves time with `server.clock.advance(ms)`,** not with a sleep. The clock never goes back, so a spec that moves it uses a second server. It moves the jobs and the timers, and not the time of sessions, tokens and invites (G75).
+6. **A spec moves time with `server.clock.advance(ms)`,** not with a sleep. The clock never goes back, so a spec that moves it uses a second server. It moves the jobs and the timers, and not the time of sessions, tokens and invites (G75). A server test waits for its jobs with `settleJobs(server)` (`packages/core/server/internal/test-server.ts`), which also moves the clock to the next try of a job that failed (G101).
 7. **A link in a mail has no port,** because the port of a server is not known before its start (`tests/e2e/harness/global-setup.ts`). A spec takes only the part after `#` from it.
+8. **A failed test with a frozen page writes `frozen-page.txt`** in its directory of `test-results/`: the JS stack, or the CPU time of the browser when no JS runs (`tests/e2e/harness/frozen-page.ts`). It covers the pages of the fixture `context`, not those of a context that the spec makes.
 
 ## How the uses were counted
 
@@ -118,7 +119,8 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | `createInvitedUser` as a set-up, `createSecondUser`, `freshMember`, `shareMember` | Replaced by `newMember` |
 | `totp-helpers.ts` | Replaced by `totpCode` and `userWithTotp` |
 | `trackRealtimeClients`, `settleRealtimeReleases`, `realtime-release.ts` and its spec, `auth-key-helpers.ts` | Deleted |
-| `newInvitedUser`, `openMembers`, `sendInvite`, `createInvitedUser` for the invite flow, `openAccountSecurity` | Lane 1a |
+| `newInvitedUser`, `openMembers`, `sendInvite`, `createInvitedUser` for the invite flow | In `@tinycld/core/e2e-helpers`. The path of a link on the screen is `shownInvitePath`, and `acceptInvite` fills the page of the link |
+| `openAccountSecurity` | Lane 1a |
 | `email-log-helpers.ts` | Lane 1a, after G27 |
 | `shownReport`, `inStatement`, `waitForTableFit`, `report-view-helpers.ts`, `reports-helpers.ts` | Lane 1c |
 | `web-forms-helpers.ts` | `tests/e2e/web-forms-helpers.ts` has the helpers of the builder. The helpers for publishing are in `legacy/` (lane 1b) |
@@ -135,15 +137,19 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 |---|---|---|
 | Base, Task 21 | `keyboard-shortcuts`, `shortcut-button`, `leave-guard-replay` | The fixture packages, so G25 and G33 |
 | Base | `password-reset`: the mail goes out, and its link works | G27. `invite-links.spec.ts` covers the link itself, a bad token, and that the form gives the same answer for each address |
-| 1a org | `change-password`, `demo-lead`, `invite-flow`, `member-lifecycle`, `admin-sign-in-help`, `security-mfa`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
-| 1a org | `password-reveal` (the form that changes the password), `login-return-to` (`/a/settings/profile`), `document-title` (the title of a settings screen), `admin-role-access` (what a member sees) | The settings screens |
+| 1a org | `change-password`, `demo-lead`, `member-lifecycle`, `security-mfa`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
+| 1a org | `admin-sign-in-help` is done in `member-drawer.spec.ts`, but a case that reads the mail of the reset link is not | G27 |
+| 1a org | `member-drawer.spec.ts`: a member with read-only access to a package writes, and the server refuses it. `use-package-access.test.ts` has the level that the drawer saves, and `org-pkgaccess.test.ts` has the refusal | The fixture packages, so G25 and G33 |
+| A lane of a package with mailboxes | `invite-flow` is done, but one case went away: a person who accepts an invite gets a mailbox. Write it in the package (old text: `git show origin/main:tests/e2e/invite-flow.spec.ts`) | The package |
+| 1a org | The link in the mail that verifies or changes an email: no old spec. `email-links.spec.ts` covers the two pages with an unknown token, and with an answer of the spec | G27 |
+| 1a org | `password-reveal` (the form that changes the password), `admin-role-access` (what a member sees) | The settings screens |
 | 1b forms | `forms-table`, `web-forms`, `web-forms-phone-layout`, `web-forms-rules`, `web-forms-select`, `web-forms-widths` | The screens of the lane, and the fixture package of the forms |
 | 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
-| 1d automation | `rules`, `menu-pointer-focus`, `ai-classification-admin` | The screens of the lane |
+| 1d automation | `rules`, `menu-pointer-focus` | The screens of the lane |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1f search and sharing | `search-palette` | The search, and its fixture packages |
 | 1g settings and help | `help` (the image of a topic) | The topic `themes`, and G79 |
-| 1g settings and help | `package-terms-owner`, `package-terms-blocked`, `admin`, `document-title` (the name of the organization), `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
+| 1g settings and help | `package-terms-owner`, `package-terms-blocked`, `admin`, `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 
 No plan of a lane named `sheet-swipe-refuse` and `sheet-in-drawer` before. They are in 1c because both use the screens or the stub of the reports.

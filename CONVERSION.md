@@ -295,7 +295,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 | `useRouter()`, `router` of `expo-router` | `router` of `one`: `push`, `replace`, `navigate`, `back` |
 | `usePathname`, `useSegments`, `useGlobalSearchParams` | `useUrl()` of `@tinycld/core/client/lib/use-url`. Lint refuses the hooks of `one` |
 | `useLocalSearchParams` for the parameters of its own route | `useParams` of `one` |
-| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known |
+| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit, and loads a file that did not come again. Do not use `router.replace` in an effect: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed |
 | `<Link asChild>` around a `Pressable` | `PressableLink` of `@tinycld/core/client/components/PressableLink`. With `<Link asChild>`, the browser loads the whole app again |
 | `<Link>` with text | `Link` of `one` |
 | `orgHref('<package>')`, `/a/<package>` as text | `packageHref('<package>')` |
@@ -369,7 +369,7 @@ export default function WidgetsLayout() {
 
 **A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame comes with the fixture packages (G25, G33).
 
-1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back, the check of the role, and the scroll view with its column. The children bring no scroll view: with a second one, the padding is there two times. `help` takes the id of a help topic, and shows an icon beside the title that opens it. Leave it out until the topic exists. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
+1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back, the check of the role, and the scroll view with its column. The children bring no scroll view: with a second one, the padding is there two times. A screen with a long virtual list has `isVirtualList` on the frame, and the list then scrolls itself and has its own padding and column, as `MembersScreen`: in the scroll view of the frame, each row would be in the page. `help` takes the id of a help topic, and shows an icon beside the title that opens it. Leave it out until the topic exists. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
 
 ```tsx
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
@@ -414,7 +414,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 - A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`. It moves the focus to the delete button of the row when a refusal gave the row back, else to the add button.
 - Keep the row of the last dialog in the state after the close. On a phone the dialog is a sheet, which still shows the row and reads `onRestoreFocus` while it slides out.
 - A refusal that says that the server has the result already is a success: `not_found` for a delete, `conflict` for a row that must be there one time. `useStagedMutation` has `isDoneBy` for it.
-- An icon button is 44 px on a phone. `hitSlop` has no effect in a browser.
+- A small button is 44 px for a finger, at each width, and stays small for a mouse. Give a `size="sm"` button the classes of `useTouchTarget` (`client/internal/lib/use-touch-target.ts`). `RowAction` and the buttons of `Dialog.Footer` do it already. Do not use the width of the window for this: a phone on its side and a tablet are wide. `hitSlop` has no effect in a browser.
 - The message of `rule_denied` and `conflict` is a text for a developer. Give the error your own text before you show it (`explained` in `client/internal/lib/refusals.ts`).
 - For a role that can open the screen but may not read the rows, show one sentence in place of the list.
 - When a row has a list of its own, such as the members of a group, a press on the row opens a `Drawer` (`GroupDrawer.tsx` in `packages/core/client/internal/components/settings/groups/`, with the spec `tests/e2e/groups.spec.ts`). Take the row of the drawer from the live query, so that the drawer closes when another user deletes the row. Put the dialogs of the drawer inside its `DrawerContent`: on a phone, the drawer covers a sheet that is outside it. Give `onRestoreFocus` also to the drawer.
@@ -683,7 +683,8 @@ export function useCreateOrder(close: () => void) {
 - Only `onError` in the options of `useMutation` replaces the message. With `mutate(values, { onError })`, or a `catch` of `mutateAsync`, the user sees two messages.
 - Throw a `UserError` (`@tinycld/core/client/lib/user-error`) when your own code has a text for the user. The text of a plain `Error` goes only to the log.
 - After a change of the user, `onSuccess` does not run. Your own `onError` and `onSettled` still run, with the code `other_user`. When they do more than `handleMutationErrorsWithForm`, return first when `isSessionEnd(error)` is true (`@tinycld/core/client/lib/errors`).
-- An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. Call it through `signInStep` of `@tinycld/core/client/lib/auth`, which gives that error a text.
+- An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. For a change of the own account, call it through `useAccountStep()` of `@tinycld/core/client/lib/auth`, which gives that error a text. It also binds the call to the user of the screen. `signInStep` has only the calls that need no signed-in user.
+- A mutation that waits (`scope`, `retry`) never starts after a change of the user. Work that you queue in another way does not have this: keep the `Db` of `useDb()` from the moment of the action, and stop when `db.isClosed` is true, or listen to `db.closed`.
 
 ## Zustand store
 
@@ -723,16 +724,48 @@ resetOnUserChange(useDraftStore)
     - The author of an old record shows by the kept name. Do not add `deleted` to that query.
     - A rule permits roles by name (`owner`, `admin`, `member`). Never write "not `guest`": `''` is not `guest` either.
     - Server code cannot delete a row of `users` (`user_delete_refused`). Use the admin API.
-    - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`, and no hook runs (G78).
+    - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`. No hook runs in the transaction of the delete (G78).
+    - Core sends the user no more notifications, and deletes the unread ones.
+- **What offboard may delete.** The owner decided this (2026-12-23): the row of a deleted user stays, so that all work keeps the name of its person.
+    - Never delete or change a row that says who did something: an author, a creator, an actor of the audit log, a mention, the creator of a label, a past membership in a history. It keeps the id, and the UI reads the name from `users`. So never give such a field to a new owner.
+    - What the user owns (a mailbox, a project, a calendar) goes to a new owner, or stays as it is. Offboard does not delete it. When a row has an owner and an author, give them two fields.
+    - Remove access: sessions, tokens, app passwords, invites, access to a package, and a membership that gives access.
+    - Remove secrets and registered devices.
 - Do your clean-up for a user when the id of the user changes, not only at a press of "Sign out". Another tab can sign the user out, and another user can sign in with no sign-out before.
 - **Other servers.** The user switches with `useSavedServers()`: `servers`, `activeOrigin`, `switchTo(origin)`, `remove(address)`. `connectToServer(address)` saves a typed address and goes to it.
 - On web, a page saves the server that the user came from with no question. The owner decided this (2026-12-22) and accepts the risk: see `acceptServerHandoff` in `packages/core/client/internal/lib/server-handoff.ts`. Do not add a question.
 - A web page cannot send a request to another server: the page policy refuses it. So `probeServer` is only for native.
 - The app refuses plain `http` to another machine. An Android emulator reaches a local server at `http://127.0.0.1:<port>`, after `adb reverse tcp:<port> tcp:<port>`.
 - On Android, a reload from `dev` during the start of the app gives a red screen (`Failed to install Nitro`): close the app and start it again (G81).
-- **Build a new Android binary when your lane takes `patches/react-native-reanimated@4.8.1.patch` (G96).** In a binary from before it, a numeric field on the first page after a start gets no digits, and the delete key does nothing in any field. Run `pnpm install`, stop `dev`, and run `node scripts/native-debug.mjs android --device <serial>`. The patch has only Android code.
-- **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
-- **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
+- **Each lane builds a new Android binary when it takes `v1` with `patches/react-native-reanimated@4.8.1.patch` (G96).** In a binary from before the patch, a numeric field on the first page after a start gets no digits, and the delete key does nothing in any field. Run `pnpm install`, stop `dev`, and run `node scripts/native-debug.mjs android --device <serial>`. The patch has only Android code, so the iOS binary stays.
+- **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password`, `/a/setup`, `/a/verify-email` and `/a/confirm-email`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
+- **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET`, `FERROBASE_AUTH_URLS_SETUP`, `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
+
+**A route that needs a proof.** Some routes of the server refuse a request with `reauth_required` when the last proof of the user (a sign-in, or the password again) is more than some minutes old: a new password, a new email, the second factor, the password link of another user. `useReauth` asks for the password in a dialog, and sends the request one time more:
+
+```tsx
+import { useAccountStep } from '@tinycld/core/client/lib/auth'
+import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useReauth } from '@tinycld/core/client/lib/use-reauth'
+
+const accountStep = useAccountStep()
+const { withProof, dialog } = useReauth()
+const changePassword = useMutation({
+    mutationFn: ({ password }: PasswordValues) =>
+        withProof(() => accountStep(auth => auth.changePassword(password))),
+    onError: handleMutationErrorsWithForm({ setError, getValues }),
+})
+```
+
+- Render `dialog`, else the call waits for ever. When the call comes from a dialog or a drawer, render it inside the content of that one: on native, a dialog that is not inside stays below it.
+- `run` can run two times. Put only the request in it.
+- With `useServerFetch`, `run` returns the `Response`: `withProof(() => serverFetch(path, init))`. `withProof` sees a refusal with the status 403 in it too. Read `response.ok` of the result, after `withProof`.
+- After a change of the user, `run` does not run, and the call rejects with the code `other_user`.
+- When the user closes the dialog, the call rejects with the code `reauth_cancelled`. `handleMutationErrorsWithForm` and the default `onError` show nothing for it. Your own `onError` returns first when `isCancelled(error)` is true.
+- A button that is disabled while the request runs cannot get the focus back. Then give `useReauth({ onRestoreFocus })`.
+- A user who has no password cannot give a proof in the dialog, which says what to do: sign in again.
+- Only the routes of `/api/auth` ask for a proof. A route of a package cannot do it in this pin.
 
 **Persons in a picker.** Do not read `users` for a list that offers persons: a member cannot see there the email of another user, or that the user is disabled. The function `core.persons` gives them:
 
@@ -794,6 +827,8 @@ return author ? <Avatar user={author} size={24} /> : null
 - For a new crop of a stored file, keep the id of the file from the opening of the dialog. When the row has another id at the save, write nothing and tell the user.
 - `prepareAvatarImage(picked)` deletes the file of the picker on a device: it is a copy of the full photo in the cache. Do not use `picked` after it.
 - Keep the crop above the `Dialog`, with `onCropChange`, and give it back as `initialCrop`. When a turn of the phone changes the sheet to a centered dialog, the content of the dialog starts again.
+- A crop has `aspect`, the width of the picture for a height of 1. `AvatarCropper` takes it from the picture, so the frame reaches each part of a tall or a wide photo with no zoom. The limit is 1:10 and 10:1. A text with no `aspect`, such as one of the old app, is no crop: the center shows. Do not write the text by hand, use `serializeCrop`.
+- `thumbOf(url, crop)` gives the thumbnail for the crop: the center square of 256 px for a square, else the whole picture with a short side of 256 px at most. A field for such a picture needs the three sizes of `AVATAR_THUMBS`. A photo of 4:1 gave 388 KB, and a square one 103 KB: the server writes a WebP with no loss.
 - Do not set the height of the content of the dialog: `AvatarCropper` measures the room, and puts the controls beside the frame on a low screen.
 - **Write the id of a new file with `{ optimistic: false }`** when the row then shows a thumbnail. The server gives a thumbnail only when the record has the file. An optimistic row asks for it too early, gets a 404, and shows the initials.
 - An update after an upload needs the row in the store, and the user can leave the screen before that. Hold the row with a live query from the press until the write ends, as `holdUser` of `packages/core/client/internal/lib/hold-user.ts` does.
@@ -871,6 +906,11 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | `return e.Next()` | Nothing. A `guard` or a `before` hook that returns a value fails the write with `server_error`: give an arrow function a body in `{ }` |
 | A map or a mutex in the package | A row, or `kv`. No state in a variable of the module: the next call can run in another runtime |
 
+**An `after` hook must be safe to run again.** At the pin it runs one time, and a run of more than 10 s is lost with a line in the log. A later Ferrobase runs it again until it succeeds. So a second run for the same commit must not make a second entry, notification, message or counter step. Do not move the work to a job for this reason. There are two ways:
+
+- **A key:** give `auditEvent` the `key` `${record.id}:${seq}`, with the `seq` of the context. It is the same in each run for a commit, and no client can choose it. Two events of one hook with the same verb and record need different keys.
+- **A unique index** on a column with such a key. The insert decides, not a read before it, because two runs can be at the same time. Catch only the error with the code `conflict` and the `field` of that column. When the hook also writes other rows, such as a counter, put the insert and those writes in one `db.transaction`, and catch the conflict outside it: a catch inside lets the other writes run again. `auditEvent` protects only its own entry.
+
 **Check stored data in `before`, not in `guard`.** A `guard` runs before the transaction, so another write can change the row after the check. Its `old` is null when the user cannot read the row. It does not run for a write with full authority.
 
 **Who is `user`?** It is the person who caused the write, not the authority of the write:
@@ -918,10 +958,11 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
 - A name in `redact` or `label` that is no field of the collection fails each write of a user with `server_error`. A wrong name from `redactRecord` fails only the writes of the records for which it returns that name. The server log has the name. So test one write of each collection in the log, and one of a record for each name that `redactRecord` can return.
 - When only some records have a secret, use `redactRecord: record => ['value']`. An update hides the fields that it gives for the old or the new record.
 - `label` is the field that names the record, or a list of fields, joined with `:`. Without it, the first of `name`, `title`, `label` and `address` that has a value is used. Give `[]` when that field is a relation: the entry would show an id. The label never shows a redacted field.
-- A write with no user (see the table above) gives no entry. When a person must see it in the log, call `auditEvent` with a `db` of full authority. Use it also for an event that is no change of a record, with a verb of your own:
+- A write with no user (see the table above) gives no entry. When a person must see it in the log, call `auditEvent` with a `db` of full authority. Use it also for an event that is no change of a record, with a verb of your own. `key` is required: a second call with the same key, verb and record writes nothing. In an `after` hook it is `${record.id}:${seq}`, and in a job `job.id`. Never use a value that a client can choose, such as a date field: a client could then stop an entry. Put no secret in it. `null` says that your code does not run again, as in a route or a function:
 
   ```ts
   await auditEvent(db, {
+      key: `${order.id}:${seq}`,
       verb: 'exported',
       resourceType: 'widgets/orders',
       resourceId: order.id,
@@ -931,13 +972,14 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
   })
   ```
 
-- **`auditEvent` in a job** can give two entries when the job runs again. Put it in one `db.transaction` with the change that it tells of, give it the `tx`, and give the transaction a key of its own (see "Jobs" above). Then there is one entry:
+- **`auditEvent` in a job** that also makes the change: put both in one `db.transaction`, give `auditEvent` the `tx`, and give the transaction a key of its own (see "Jobs" above). Then there is no change without its entry, and a run again skips both:
 
   ```ts
   await db.transaction(
       async tx => {
           await tx.update('widgets/orders', order.id, { status: 'closed' })
           await auditEvent(tx, {
+              key: job.id,
               verb: 'closed',
               resourceType: 'widgets/orders',
               resourceId: order.id,
@@ -1351,7 +1393,12 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 - **It stops and goes on.** A run has 10 s. A run that is longer is cut and starts again later, and after 5 runs the job fails. So a job over many rows stops after half of that time and enqueues itself with the place where it stopped. Keep the place as the last row that it looked at (its sort values and its id), not as an offset over rows that the job deletes. A row that fails is then behind the place, so it cannot make the job go on without end.
 - **One row that fails** must not stop the others: catch its error, log it with the name of the job, and go on.
 - **A passing error gets a later round.** `storage`, `hook_timeout` and `server_busy` say that the write did not happen, and that it can succeed later (a busy machine gives them). A busy machine stays busy for some time, so do not try again at once: try each row one time, go on, and keep in the payload that rows are left. At the end, enqueue a new round from the start with a `delay` in milliseconds: `jobs.enqueue(JOB, payload, { delay, key })`. The waits grow (1, 5, 15 and 60 minutes). After 4 more rounds, write one `log.error` with the count, and the rows wait for the next run of the schedule. Give a round and a continuation two different keys, so that one does not swallow the other. Each other error gets its log line at once, and no new round.
-- **Test.** `await server.clock.advance(ms)` past the time of the schedule, then `await server.jobs.idle()`. The clock never goes back, so make the old rows with dates from `server.clock.advance(0)`. `idle` does not wait for a run that is due later, such as a later round, or the second run of a job that failed: advance the clock again. A busy machine can also give a passing error to the delete of an ordinary row, so pass the waits of the rounds before you expect that no row is left.
+- **Test.** `await server.clock.advance(ms)` past the time of the schedule, then `await settleJobs(server)` (see "Tests with jobs"). The clock never goes back, so make the old rows with dates from `server.clock.advance(0)`. `settleJobs` does not wait for a job with a `delay`, such as a later round: advance the clock again. A busy machine can also give a passing error to the delete of an ordinary row, so pass the waits of the rounds before you expect that no row is left. A job with no later rounds writes the error to its log only: then start the job again, as `prune.test.ts` does.
+
+**Tests with jobs.** A busy machine can fail the first try of each job, and `idle` does not wait for the next try. Its rows then come in the middle of a later test.
+
+- Start the server in `startWithJobs(() => startServer(…))`, and wait with `await settleJobs(server)` (`packages/core/server/internal/test-server.ts`). Use `idle` only to see the state between two tries, and say so in a comment.
+- Look only at the rows of your own records, never at a count of all rows of a collection.
 
 ## Registry registration
 
@@ -1370,7 +1417,7 @@ A Go package called a `Register…` function of core. Now it calls a function of
 
 | Form | Core has | Example |
 |---|---|---|
-| (a) A binder: the function binds hooks, jobs or functions to the objects of the package | No list | `auditCollection({ hooks }, 'widgets/orders', { label: 'title' })`: see "The audit log" in "Go hook to TS hook". `registerStorageSources`: see "Storage limit" |
+| (a) A binder: the function binds hooks, jobs or functions to the objects of the package | No list | `auditCollection({ hooks }, 'widgets/orders', { label: 'title' })`: see "The audit log" in "Go hook to TS hook". `registerStorageSources`: see "Storage limit". `defineSearch`: see "Search" |
 | (b) A `provide…` call: it checks the entry, binds its hooks, and adds it to a list of core | A list, which a function of core reads | `provideAutomation`, below |
 
 For client code there is a slot in the manifest: see "Client slot".
@@ -1496,6 +1543,7 @@ provideAutomation('widgets', definitions, {
 - **A check of each rule that a user saves** is `provideRuleCheck((rule, db) => …)` of the same module. An example is a rule that needs proof of work. It runs in the transaction of the write, on the row as it is stored, and it refuses with `reject`. It runs for each write of a user that leaves the rule on, also the one that turns it on. It does not run for a write that leaves the rule off (`enabled` false). It also runs when a user starts a rule that is off with "Run now": one time in the call and one time in the job. Then it gets the rule with `enabled` true. It does not run for a write of a job or of an `after` hook. `db` is the one of core, with full authority. All the checks share the 100 ms of the `beforeCommit` hooks of `core/rules`.
 - **The test of conditions in the rule builder** is the function `<package>.automationDryRun`. `provideAutomation` defines it for each package with a trigger, so do not define it. It reads the newest 50 records with the rules of the caller, then asks `accepts`, `owners`, `wantsRule` and `fields`. There, `db` of the context has the rules of the caller, and the record has no key for a field that the caller may not read. The `db` of `ferrobase:server` throws `unavailable_here` in it, so these four functions read only through the `db` that they get. `dryRunWhere` gives the filter for the config of the rule, as filter JSON: `({ form }) => (form ? { form: { _eq: form } } : null)`. Null reads no record. Without `owners`, the test reads only the records whose owner field is the caller. With `owners`, the newest 50 can all be of other users, and then the test finds none.
 - **What a save refuses** is in `server/internal/automation/rule-checks.ts`. A save checks only the parts that changed, so a rule of a package that is not installed any more can still be renamed or turned off. The conditions have a limit: 20 groups, 100 conditions in all the groups together, and 200 characters in a value. More gives the reason `too_large`, with a text for the user. The conditions of a rule also have 500 ms for one record. All the personal rules of one user have 1 s together for one event. A rule that uses its 500 ms ends with an error, which counts as a failure of the rule. When the 1 s of the user is used, no other personal rule of this user starts for the event. Each of these rules gets a run with the error "Your other rules used the time for this event.", which counts as no failure. The rules of the organization and of other users go on.
+- **The order of the rules of one event:** the rules of the organization by `position`, then the rules of each user, one user after the other. When the rules need more than one job (5 s, or 100 runs), a next job goes on after the last rule of the organization or the last user. The rules of one user are always in one job, so a save refuses too many of them that are on for one trigger (`too_many_rules`, with the number in `server/internal/automation/limits.ts`). That job does not wait for the actions of the part before it. It asks `accepts` and `owners` of the trigger again, so these two give the same answer for the same event.
 - **Each action of a rule has a `uid`.** It names the secret of the action, so a new action never takes the `uid` of another one.
 - **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
 
@@ -1518,30 +1566,161 @@ import { db, secrets } from 'ferrobase:server'
 import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'
 import { z } from 'zod'
 
-const closedOrder = z.object({ order: z.string() })
+const acmeOrder = z.object({ order: z.string(), status: z.enum(['open', 'closed']) })
 
 provideWebhookSource('acme-orders', {
     secret: () => secrets.get('acmeWebhook'),
-    signatureHeader: 'X-Acme-Signature-256',
-    eventHeader: 'X-Acme-Event',
-    deliveryId: headers => headers.get('X-Acme-Delivery'),
-    // Safe to repeat without the `id`: a second run writes the same value
-    async handle({ event, body }) {
-        if (event !== 'order.closed') return
-        const { order } = closedOrder.parse(JSON.parse(body))
-        await db.update('widgets/orders', order, { status: 'closed' })
+    // Acme fixes this format. Without `external`, the source takes our own format
+    external: {
+        signatureHeader: 'X-Acme-Signature-256',
+        eventHeader: 'X-Acme-Event',
+        deliveryId: headers => headers.get('X-Acme-Delivery'),
+    },
+    // Safe to repeat, also with another `id`: a second run writes the same value. The status is from the body, because
+    // the signature does not cover the event
+    async handle({ body }) {
+        const { order, status } = acmeOrder.parse(JSON.parse(body))
+        await db.update('widgets/orders', order, { status })
     },
 })
 ```
 
-- **The signature** is `sha256=<hex>`, the HMAC-SHA-256 of the bytes of the body. A sender that signs in another way, or not at all, cannot use this registry: give it a public route of the package.
+- **A source has one of two forms.** Use our own format when you can choose what the sender does: give only `secret` and `handle`. The signature then covers the id, the time, the event and the body, and a delivery whose time is more than 5 minutes from the clock of the server is refused. `docs/automation.md`, "Receiving webhooks", has the headers and an example of a sender. The action `core:post-webhook` sends this format.
+- **`external` is for a sender that fixes its own format.** The signature is `sha256=<hex>`, the HMAC-SHA-256 of the bytes of the body only. This does not protect the id, the event and the time: a person who has one full signed request can send it again with another id or event, at any time. So `handle` must be safe to repeat for the same body too, also when it comes days later. When an old body can do harm, compare a time or a version that is in the body.
+- **Which sources use `external`:** the old code has one source, for the pull requests of GitHub: `X-Hub-Signature-256`, `X-GitHub-Event` and `X-GitHub-Delivery`. It becomes an `external` source in the lane of its package.
+- **A sender that signs in another way, or not at all,** cannot use this registry: give it a public route of the package.
+- **The mail lane gets its own public route for inbound mail, and does not use a webhook source,** for two reasons: Postmark does not sign its payload, and a mail with attachments can be larger than 1 MiB.
 - **Each delivery needs an id.** The old code took a delivery with none and never knew a repeat. Now the answer is 400.
 - **The sender gets its answer before `handle` runs.** The old code gave a 500 when `Handle` failed, and then took the repeat of the sender as a duplicate, so the delivery was lost. Now the job runs `handle` again, at most 12 times in 3.4 hours. Then core writes one error to the log and deletes the body.
 - **`handle` can run two times for one delivery,** so it must be safe to repeat, with `id` as the key. One run has 8 s. As in each job, give a `db.transaction` that only some runs make a `key` of its own.
 - **An error of `handle`** goes to the log with its name and its `code` only, because its text can have a part of the body.
-- **The answers:** 404 for an unknown source, 413 for a body over 1 MiB, 403 for a bad signature and also for a source with no secret, 429 after 300 signed deliveries of the source in a minute, 400 for no id and for a body that is not UTF-8 text. A repeat gets 200 with `duplicate: true`.
-- **The log has a line for a source with no secret, for a bad signature and for a 429,** each at most one time in an hour for each source.
-- **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
+- **The answers:** 404 for an unknown source, 413 for a body over 1 MiB, 403 for a bad signature, for a wrong time and for a source with no secret, 429 after 300 signed deliveries of the source in a minute, 400 for no id and for a body that is not UTF-8 text. A repeat gets 200 with `duplicate: true`.
+- **The log has a line for a source with no secret, for a bad signature, for a wrong time and for a 429,** each at most one time in an hour for each source.
+- **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a part of `external` that is missing or not in it, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
+
+**The classifier.** Core calls the provider in its own job. A package gives the texts and takes the result through `provideClassification`, a registry of form (b), and asks with `requestClassification`. The manifest of the package names no host and needs no `capabilities` for it. `docs/classifier.md` has the steps, the limits, the cost and the codes.
+
+The example is an order that many users share. `widgets/order_members` has a row for each user of an order (`order_id`, `user`, `label`, `archived`), and the read rule of `widgets/orders` asks it. In `packages/widgets/server/classify.ts`:
+
+```ts
+import { db, hooks } from 'ferrobase:server'
+import {
+    autoActionThreshold,
+    provideClassification,
+    requestClassification,
+} from '@tinycld/core/server/classifier'
+
+provideClassification('widgets', {
+    async options({ id }) {
+        const [settings] = await db.find('widgets/settings', { where: { user: { _eq: id } }, limit: 1 })
+        // The package acts by itself only for a user who chose it
+        return { needsFull: settings?.archives ?? false }
+    },
+
+    async evidence({ collection, recordId, users }, { stage }) {
+        // A package that asks for two collections reads the one that `collection` names
+        if (collection !== 'widgets/orders') return []
+        const readers: string[] = []
+        for (const user of users) {
+            if (await db.as(user).get('widgets/orders', recordId)) readers.push(user.id)
+        }
+        const order = readers.length > 0 && (await db.get('widgets/orders', recordId))
+        if (!order) return []
+        // One group: the texts are the same for each reader, so they share one request
+        return [
+            {
+                users: readers,
+                // `null` is an error here. An empty text is not sent
+                metadata: { from: order.customer ?? '', subject: order.title ?? '' },
+                body: stage === 'full' ? order.notes : null,
+            },
+        ]
+    },
+
+    // It can run two times with one result. The second run writes the same values
+    async onResult({ recordId, user, result, preview }) {
+        if (result.error !== null || preview) return
+        const [mine] = await db.find('widgets/order_members', {
+            where: { order_id: { _eq: recordId }, user: { _eq: user.id } },
+            limit: 1,
+        })
+        if (mine === undefined) return
+        const { option, confidence, argmaxMismatch } = result
+        const [settings] = await db.find('widgets/settings', { where: { user: { _eq: user.id } }, limit: 1 })
+        const isSure = confidence >= (await autoActionThreshold(db)) && !argmaxMismatch
+        const archives = (settings?.archives ?? false) && option.autoAction && isSure
+        await db.as(user).update('widgets/order_members', mine.id, {
+            label: option.label,
+            ...(archives && { archived: true }),
+        })
+        return archives ? 'label_archive' : 'label'
+    },
+})
+
+// In the transaction of the new order: with no order there is no request
+hooks.beforeCommit('widgets/orders', async ({ changes, db: tx }) => {
+    for (const { operation, record } of changes) {
+        if (operation !== 'create' || !record) continue
+        const members = await tx.find('widgets/order_members', { where: { order_id: { _eq: record.id } } })
+        const users = members.map(({ user }) => user)
+        // A call takes 50 users at most
+        for (let start = 0; start < users.length; start += 50) {
+            await requestClassification(tx, {
+                app: 'widgets',
+                collection: 'widgets/orders',
+                recordId: record.id,
+                users: users.slice(start, start + 50),
+            })
+        }
+    }
+})
+```
+
+| Old | New |
+|---|---|
+| `classifier.Available(app)` | `await classifierAvailable()` |
+| `classifier.Classify(ctx, app, req)` in a job of the package | `requestClassification(tx, { app, collection, recordId, users })`. Core has the job |
+| `Request.Labels` | Nothing. Core reads `core/classifier_labels`: the rows of the user, else those of the organization. `options` can choose one of the two with `labels` |
+| `Request.Metadata` | `metadata` of a group of `evidence` |
+| `Request.FullEvidence`, a function | `body` of a group. Core calls `evidence` again with `stage: 'full'` when it needs the text |
+| `Request.NeedsFull`, a function | `needsFull: true` of `options`. Core then does what the function of mail did: it compares the confidence of a label with `autoAction` with the threshold. The default is false |
+| The code after `Classify` | `onResult`, one time for each user |
+| `classifier.ErrorCode(err)` | `error` of the result |
+| `classifier.SaveRow(app, row)` | Nothing. Core saves a row for each user before `onResult`. The old `applied_action` is the text that `onResult` gives |
+| `LoadConfig(app).AutoActionThreshold` | `await autoActionThreshold(db)` |
+| `POST /api/classifier/verify`, `GET /api/classifier/status` | The functions `core.classifierVerify` and `core.classifierStatus` |
+| `classifier.api_key` of the settings | The secret `classifierApiKey` of core. Only the operator sets it, so the form for the key goes away |
+| `classifier.status` of the settings | `state` of `core.classifierStatus`. No client writes it |
+
+- **A shared mailbox (the mail lane).** Give all the members in one call, or in calls of 50 when there are more. Members of one call with the same labels, the same `needsFull` and the same texts share one request, as in the old code. Core compares the bytes of the requests, so no user gets a result from a text that this user may not read. Put the members with the same facts in one group of `evidence`. A fact about one member, such as "is in the contacts", splits the group, and each part costs a request.
+- **The cost of a shared request** counts one time in the budget and in the spend of the month. Each row has an equal part of it in `cost_usd`. The old code gave the full cost to the first row.
+- **A person gets 200 results in an hour and 1,000 in a day.** Each user that a request serves counts one, because an incoming mail has no person who caused it, and nobody must use up the limit of another. A user above the limit gets the error `too_many`, and the others are served. So a backfill of old records must go slowly: `too_many` is not tried again.
+- **`evidence` runs before each request,** so it reads the access of now. A user in no group gets no request and no result. It must not write, and it must not put the texts in a payload, a row or a log.
+- **`onResult` can run two times** for one result, and at most 5 times when it throws. So it must be safe to repeat. An error for one user does not stop the others.
+- **`onResult` must look if the label is still there,** such as before it writes `option.label` in a relation. A person can remove the label while the request waits, and the result still names it.
+- **An automatic action needs four things:** `preview` false, `autoAction` of the label, a confidence from `autoActionThreshold(db)`, and `argmaxMismatch` false. The old field was `ArgmaxMismatch`. When it is true, the answer contradicts itself, and a package must not act by itself.
+- **The functions run in a job of core with the `ferrobase:server` of the package.** `db`, `kv` and `jobs` are those of the package. But a `fetch` in them uses the grant of core, `fetch: ['*']`, which is each public host, and the manifest of the package does not show it. A job of the package uses the grant of the package.
+- **Where to call `requestClassification`:** in a `beforeCommit` hook (as in the example) or a `before` hook with the `db` of the hook, in `db.transaction` of a job or an `after` hook, or in `ctx.admin.db.transaction` of a route. A `before` hook has 100 ms for each record, and the `beforeCommit` hooks of a collection have 100 ms for all the records of a write together. So ask for 20 records at most in one write. For a backfill, use a job with a transaction for each record.
+- **`collection` must be one of the package,** or `requestClassification` throws. Core cannot know which package calls it: `app` is what the caller says. The packages trust each other.
+- **A text of `metadata` must not be `null`.** Give an empty text, which is not sent.
+- **An error of `options` or `evidence` is tried again,** five times in all, in 2.5 minutes. Then the result is `package_failed`, or the first answer in the second stage. An error of `options` is only for its user.
+- **A record that changes while its request waits** is not classified again. A second `requestClassification` for the same record and user starts nothing until the result is there.
+- **The registry of `evidence` stops the load** for a second source of one package, a wrong name, a part that is no function, and a call after the load.
+- **A setting is a JSON number.** The old code also took a number in a text. Now a text gives the default.
+
+The screens of a package that classifies:
+
+| Old | New |
+|---|---|
+| `<TaxonomyEditor>` of `@tinycld/core/components/classifier/TaxonomyEditor` | The same component and props, from `@tinycld/core/client/components/classifier/TaxonomyEditor`. It needs a screen that scrolls |
+| `useTaxonomy(app, scope)` with `save.mutate({ rows })` | `save.mutate({ rows, loaded })`. `loaded` has the rows that the form started from, so the save keeps what another person changed. A row that another person removed comes back only when the user changed it. With a third argument `{ setError, getValues }`, the form gets the refusals |
+| A row `{ name, assignWhen, autoAction }` | It also has `id`. A new row gets `newId()`. A row of a `TaxonomyPreset` has none |
+| `useClassifierAvailable()`, a boolean | `{ available, isKnown }`. Show no state while `isKnown` is false |
+| One label is enough | At least two: the server does not start a classification with one |
+
+- **`app` is the name of the package,** the same text as in `provideClassification` and `requestClassification`.
+- **Show `scope="org"` only to an owner or an admin.** The server refuses each other user, and the editor then shows the refusal only after the save.
+- **A label with the same name is used again,** in the same scope and with any case. A new name of a row does not change the name of its label.
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
@@ -1556,7 +1735,7 @@ provideWebhookSource('acme-orders', {
 
 ## Storage limit
 
-The organization and each user can have a limit of the bytes that they store. The operator sets the limit of the organization (`FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES`), and a manager sets the limit of each user. A package that stores files, or other data that counts, names its collections in its server entry. After G25:
+The organization and each user can have a limit of the bytes that they store. The operator sets the limit of the organization (`FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES`), and a manager sets the limit of each user in **Settings → Storage**, which also shows the use of each user. Two owner decisions: the limit of the organization is a setting of the server and not a row of `settings` (the old `core` / `org_storage_limit_bytes`), and a row of `settings` has no delete, so the value 0 removes the limit of each user. A package that stores files, or other data that counts, names its collections in its server entry. After G25:
 
 ```ts
 import { cron, hooks, jobs, log, reject } from 'ferrobase:server'
@@ -1633,8 +1812,283 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 | No date in a row | `at`, the date that orders the rows, in ms, or null. The rows of all packages go from new to old |
 | `@tinycld/core/lib/use-api-search` | `@tinycld/core/client/lib/use-api-search`, with the same options and the same result |
 | `endpoint: '/api/search'` of `useApiSearch` | There is no route that asks all packages. `endpoint` is a route of the package itself |
+| `search.RegisterSources` in Go, with SQL for the index | `defineSearch` in the server entry of the package, below |
 
 - `useApiSearch` shows the `message` of the error that the route gives, so write it for the user. For another failure it shows a general text.
+
+**The search function of a package.** The app calls the function `<package>.search` of each package. `defineSearch` makes it. The collection needs an index in `schema.ts`: `search: { fields: ['title', 'note'] }`. Then, in `packages/widgets/server/index.ts`:
+
+```ts
+import { log, reject, rpc } from 'ferrobase:server'
+import { defineSearch } from '@tinycld/core/server/search/define-search'
+import { searchText } from '@tinycld/core/shared/lib/search/search-text'
+
+defineSearch({ rpc, log, reject }, 'widgets', async (request, { db }) => {
+    const orders = await db.find('widgets/orders', {
+        search: { text: searchText(request), prefix: true },
+        orderBy: [{ field: 'edited', direction: 'desc' }],
+        limit: request.limit + 1,
+    })
+    return orders.map(({ id, title, edited }) => ({ id, title, at: edited }))
+})
+```
+
+- **Write it after G59.** At the pin `b2088dee`, `find` in server code has no `search`, so this example does not run. The import of core works after G25. Until then, a feature has no search function: put it in the list of open work of its lane. Do not read many rows and filter them in code. Only the tests of core do this, with a few rows.
+- **`db` has the rules of the caller,** also for an owner of the organization. `run` gets no `admin`. Never read for a search with full authority: the title of a hidden record is content.
+- **Ask for `request.limit + 1` rows, the newest first.** The helper cuts the last one and sets `more`. The answer has no number of matches.
+- **`request` is checked.** It has 1 to 16 terms in all, at most 256 bytes in the text of `searchText`, and a limit from 1 to 100 (20 when the client gives none). Another request gets `rejected` with the reason `bad_search`. The terms have no quotes, no hyphen at the start, and none is empty. With no included term the answer is empty, and `run` is not called. The limits and their check, `isInSearchLimits`, are in `@tinycld/core/shared/lib/search/request-limits`, so the client can refuse a text before it asks each package.
+- **`searchText` needs `prefix: true`, and is for the analyzer `words`,** the default. The last included term then also matches the start of a word, when the last word of the term has two or more letters or digits. Each other term is a whole word. A term with white space matches its words side by side, and also as the last term it has only whole words.
+- **With `trigram`,** a term matches a part of a word. The index ignores a term of 1 or 2 characters, so it does not limit the result, and alone it finds nothing.
+- **With `english`,** a term also matches the other forms of a word: `plans` finds `plan`.
+- **A text that finds too much** (the error `too_many_rows` of `run`) gives the caller `rejected` with the reason `too_many_matches`, and no line in the log.
+- **Each other error of `run`, or a malformed row,** gives the caller `rejected` with the reason `search_failed`. The log has the package and the kind of the error. It does not have the text of the error, because that can have the words of the user.
+- **The answer has only the keys of `SourceRow`.** The app adds the name of the package. Put a value that only your package needs in `fields`.
+
+## Share links
+
+A person with no account opens a record with a link. Each package has its own collection of links and its own public routes. Core has the checks. The tests are in `packages/core/server/sharing/`. The import of core works after G25.
+
+Add the collection to the schema of the example:
+
+```ts
+const share_links = collection({
+    fields: {
+        token: text({ required: true }),
+        role: enumOf(['viewer', 'commentor', 'editor'], { required: true }),
+        is_active: bool({ required: true }),
+        expires_at: date(),
+        photo: relation('photos', { required: true, onDelete: 'cascade' }),
+        // The link goes with the person: with no reader of its row, nobody could close it
+        created_by: relation('users', { required: true, onDelete: 'cascade' }),
+        // The counters of `countDownload`. The day is empty before the first download
+        downloads: int({ required: true, default: 0 }),
+        day_downloads: int({ required: true, default: 0 }),
+        download_day: text(),
+    },
+    indexes: [
+        { fields: ['token'], unique: true },
+        { fields: ['photo'] },
+        { fields: ['created_by'] },
+    ],
+    // A person who reads the row has the token, and so the role of the link. No client writes a row: it could choose a
+    // token that others know
+    rules: { read: row => and(notGuest(), eq(row.created_by, user.id)) },
+})
+```
+
+`packages/widgets/server/share.ts`, which `server/index.ts` imports:
+
+```ts
+import { type Db, files, kv, type ReadDb, reject, routes, rpc, tokens } from 'ferrobase:server'
+import { eq } from '@ferrobase/client/filter'
+import { allowRequest, type RateRule, tooManyRequests } from '@tinycld/core/server/rate-limit'
+import {
+    countDownload,
+    downloadLimitReached,
+    SHARE_LIMITS,
+    startsDownload,
+} from '@tinycld/core/server/sharing/downloads'
+import {
+    canEdit,
+    type FindShareLink,
+    newShareToken,
+    resolveShareLink,
+    type ShareLink,
+} from '@tinycld/core/server/sharing/link'
+import { shareRefusal } from '@tinycld/core/server/sharing/refusal'
+import {
+    checkShareSession,
+    openShareSession,
+    shareTokenOf,
+} from '@tinycld/core/server/sharing/session'
+import { sharedFileResponse } from '@tinycld/core/server/sharing/shared-file'
+import { z } from 'zod'
+import { fields } from './ferrobase-fields'
+
+const SCOPE = 'widgets'
+const links = fields['widgets/share_links']
+// How a package gets the limits of the operator is open. 0 is no limit
+const DOWNLOAD_LIMITS = { lifetime: 0, perDay: 0 }
+const notFound = () => new Response('Not found', { status: 404 })
+
+const shareArgs = z.object({ photo: z.string(), role: z.enum(['viewer', 'commentor', 'editor']) })
+
+export const sharePhoto = rpc.define(
+    'widgets.sharePhoto',
+    async (args: z.infer<typeof shareArgs>, ctx) => {
+        const { success, data } = shareArgs.safeParse(args)
+        if (!success) throw reject('bad_arguments', 'This photo cannot be shared.')
+        // In the example, each person who reads a photo may share it with each role. Check the right of your package here
+        const photo = await ctx.db.get('widgets/photos', data.photo)
+        if (photo === null) throw reject('not_found', 'This photo does not exist.')
+        const token = newShareToken()
+        // Full authority, because no client may write a link
+        await ctx.admin.db.create('widgets/share_links', {
+            token,
+            role: data.role,
+            is_active: true,
+            photo: photo.id,
+            created_by: ctx.user.id,
+        })
+        return { token }
+    }
+)
+
+// A visitor has no user, so each read and write below has full authority. The token of the link protects the data
+async function rowOf(db: ReadDb, token: string) {
+    const where = eq(links.token, token)
+    const [row] = await db.find('widgets/share_links', { where, limit: 1 })
+    return row ?? null
+}
+
+const findIn =
+    (db: ReadDb): FindShareLink =>
+    async token => {
+        const row = await rowOf(db, token)
+        if (row === null) return null
+        return {
+            token: row.token,
+            role: row.role,
+            isActive: row.is_active,
+            expiresAt: row.expires_at,
+            target: row.photo,
+        }
+    }
+
+/** Counts one download of the link. False when it has none left. The read and the write are in one transaction. */
+const countOne = (db: Db, token: string) =>
+    db.transaction(async tx => {
+        const row = await rowOf(tx, token)
+        // The link went away after its check. This one request gets 429, and the next one gets 404
+        if (row === null) return false
+        const counters = {
+            count: row.downloads,
+            dayCount: row.day_downloads,
+            day: row.download_day ?? '',
+        }
+        const next = countDownload(counters, DOWNLOAD_LIMITS, Date.now())
+        if (next === null) return false
+        await tx.update('widgets/share_links', row.id, {
+            downloads: next.count,
+            day_downloads: next.dayCount,
+            download_day: next.day,
+        })
+        return true
+    })
+
+/**
+ * Checks the link or the session, then the limit of requests, then runs the route. `check` throws for a wrong token. The
+ * key of the limit is the token of the checked link, so a wrong token gets no entry in `kv`, and a new session gets no
+ * new count.
+ */
+async function guarded<T extends { link: ShareLink }>(
+    db: Db,
+    rule: RateRule,
+    check: () => Promise<T>,
+    run: (checked: T) => Promise<Response>
+): Promise<Response> {
+    try {
+        const checked = await check()
+        const isAllowed = await allowRequest({ db, kv }, rule, checked.link.token)
+        if (!isAllowed) return tooManyRequests(rule.windowMs)
+        return await run(checked)
+    } catch (error) {
+        const refusal = shareRefusal(error)
+        if (refusal === null) throw error
+        return refusal
+    }
+}
+
+/** Null for a body that is not JSON, which zod then refuses. An error here would be a 500, and a line in the error log. */
+const bodyOf = (request: Request): Promise<unknown> => request.json().catch(() => null)
+
+const openArgs = z.object({ token: z.string(), visitorId: z.string().optional() })
+
+// POST, because the token of the link must not be in the URL
+routes.post(
+    '/share/open',
+    async (request, ctx) => {
+        const { db } = ctx.admin
+        const { data } = openArgs.safeParse(await bodyOf(request))
+        const check = async () => ({ link: await resolveShareLink(data?.token ?? '', findIn(db)) })
+        return guarded(db, SHARE_LIMITS.link, check, async ({ link }) => {
+            const photo = await db.get('widgets/photos', link.target)
+            if (photo === null) return notFound()
+            const session = await openShareSession({ tokens }, SCOPE, link, data?.visitorId)
+            return Response.json({ ...session, name: photo.title })
+        })
+    },
+    { public: true }
+)
+
+const titleArgs = z.object({ title: z.string().trim().min(1) })
+
+routes.post(
+    '/share/title',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const session = shareTokenOf(request) ?? ''
+        const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        return guarded(db, SHARE_LIMITS.link, check, async ({ role, link }) => {
+            if (!canEdit(role)) return new Response('Forbidden', { status: 403 })
+            const { data } = titleArgs.safeParse(await bodyOf(request))
+            if (!data) return new Response('Bad request', { status: 400 })
+            await db.update('widgets/photos', link.target, { title: data.title })
+            return new Response(null, { status: 204 })
+        })
+    },
+    { public: true }
+)
+
+routes.get(
+    '/share/file',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const session = shareTokenOf(request) ?? ''
+        const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        // The order: the session, the limit of requests, the count, the bytes
+        return guarded(db, SHARE_LIMITS.attachment, check, async ({ link }) => {
+            const photo = await db.get('widgets/photos', link.target)
+            if (photo === null) return notFound()
+            if (startsDownload(request) && !(await countOne(db, link.token))) {
+                return downloadLimitReached()
+            }
+            return sharedFileResponse({ files }, photo.image, { inline: true, request })
+        })
+    },
+    // Without `stream`, a download that takes more than 10 s is cut
+    { public: true, stream: true }
+)
+```
+
+| Old | New |
+|---|---|
+| `sharelink.ResolveLink` | `resolveShareLink`, with a function of the package that finds the row |
+| `sharelink.MintSession` | `openShareSession` |
+| `sharelink.VerifyAndResolve` | `checkShareSession` |
+| `sharelink.HTTPStatus` | `shareRefusal`: 401 `invalid_token`, 404 `link_not_found`, 410 `link_gone` |
+| `X-Share-Token` with the token of the link | `X-Share-Token` with the `sessionToken` of the session |
+| `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the bytes. At the limit: 429 `download_limit` of `downloadLimitReached()` |
+
+- **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the person who made the link. In `drive` and `boards` it is the owner of the record.
+- **When the person who made the link leaves,** the access that the person gave must not stay with nobody to close it. Today nothing runs at the delete of a user, because the row in `users` stays (G78), and the link stays open to its visitors. With G78, in `hooks.offboard`: at a transfer, set `created_by` to the heir. At a delete with no transfer, delete the link.
+- **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
+- **The order in a route:** the link or the session, the limit of requests, the count of downloads, the bytes. The check of a link is a check of its shape and one indexed read. The count is not in the transaction of `allowRequest`, and `files` does not work in a transaction.
+- **The key of the limit is the token of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count. A wrong token gets the refusal of the link and never writes to `kv`. No limit applies to wrong tokens, but a token of 64 random characters cannot be guessed, so the data is safe.
+- **All visitors of a link share its limits,** until G19 gives the address of the client: 60 requests for each minute for the openings and the changes together, and 600 for the files. In the old app, the limits are for one address.
+- **Each GET of the file counts as a download,** also one with a `Range`, because the answer is always the full file until G63. HEAD does not count. A download that is cut has counted too.
+- **Interim until G63: the app on Android refuses a shared file over 8 MB.** The answer has no ranges, and a large one ends the app there. The user sees "This file is too large to download on this device. Open it on a computer."
+- **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.
+- **The package that opens a session checks it.** Ferrobase signs a token for one package, so another package cannot check it.
+- **No token of a link in a URL of the API or in a log.** The address of the share page has it, and nothing else. The session token contains the token of the link, so the same rule applies to it.
+- **Make the token with `newShareToken()` in a function or a route.** A seed gets the same random values at each run, so each person knows the token that a seed makes. Never use such a link on a real server.
+- **A new token replaces the old one in the same row.** The old token must then find nothing: test it.
+- When a package keeps a deleted record (a trash), `findIn` gives null for it. In the example, the link goes with the photo.
+- For a link to a folder, the request can name a file in it. Prove that this record is below `link.target` before you use it.
+- `sharedFileResponse` takes the `name` of the record. Give it when a user can rename the record, with the extension.
+- An editor (`ShareMountSession`) also needs `mimeType` in the answer of `/share/open`.
+- `<img src>` and `<video src>` send no header, so they cannot use `/share/file`. How the share page shows such a file is open.
+- The share page has the address of its picture from the session. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
 
 ## Seed
 
@@ -2207,10 +2661,46 @@ return <Image url={url} cacheKey={photo.image} onError={renew} className="size-2
 ```
 
 - `url` is null while there is none that works. The hook asks for a new URL before the old one ends.
-- For a thumbnail, put `/thumb/<size>` before the `?` of the URL. The size is one of `thumbs` of the field.
+- For a thumbnail, use `thumbnailAddress(url, size)` of `@tinycld/core/shared/lib/thumbnail-address`. The size is one of `thumbs` of the field.
 - Never put the URL in the log, in a persisted store or in a record. Who has it can read the file.
 - When an image or a download fails, call `renew()`. It asks for one new URL, and then does nothing for a minute. The minute is that of the file: all the places that show it share it, also one that mounts later. Without this limit, a file that never loads asks without end, because each new URL fails too.
 - `expiresAt` is the time of the server, and the calculation uses the clock of the device. With a wrong clock, a URL can fail before its time. `renew()` repairs that.
+
+**The viewer, the download and the save**
+
+```ts
+import { downloadFile } from '@tinycld/core/client/file-viewer/download'
+import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
+
+const source: FilePreviewSource = {
+    fileId: photo.image,
+    displayName: photo.title,
+    mimeType: photo.type,
+    size: photo.size,
+    thumbnailSize: '200x200',
+    record: { collection: 'photos', id: photo.id },
+}
+await downloadFile(source)
+```
+
+| Old | New |
+|---|---|
+| `collectionId`, `recordId`, `fileName` of a source | `fileId`. For an action such as "Open": `record` |
+| `useAuthedFileURL(source)` | `useFileUrl(source.fileId)` |
+| `useAuthedThumbnailURL(source, size)` | `useThumbnailUrl(source)`, with the size in `thumbnailSize`. It gives null when the file has no picture: show an icon |
+| `triggerBlobDownload`, and a save of bytes | `saveFile({ bytes, fileName, mimeType })` of `@tinycld/core/client/lib/save-file`. There is no `uti`: the extension gives the type |
+| `getFileToken()`, and `?token=` in an address | Nothing. For a stored file: `downloadFile`, or `useFileUrl`. For a route of a package that took the file token (`drive`: `lib/item-file-url.ts`, `lib/save-to-drive.ts`): let the route save the last changes and answer with the `fileId`, call it with `useServerFetch()`, then give that `fileId` to `downloadFile`. For bytes that the route makes: `useServerFetch()`, then `saveFile` |
+| `cleanFilename` | Nothing: a download makes a safe name of each `displayName` |
+| `fileNameFromDisposition` of `lib/save-file` (`books` imports it) | The same function, of `@tinycld/core/shared/lib/file-naming`. It gives a safe name, or null |
+| `isImageFilename(name)` | `mimeFromFilename(name).startsWith('image/')`, of `@tinycld/core/shared/lib/file-naming`. For a stored file, use its type |
+| `unregisterPreviewAction` | Nothing: only a test of core called it. An action that is not always there has `isApplicable` |
+| `getFileIcon(category, neutralColor)` | `getFileIcon(category)`. `color` is a token for `useThemeColor` |
+
+- `downloadFile` and `downloadFromUrl` never reject. They show a failure themselves, so do not show one more. `saveFile` rejects, and the mutation of the caller shows the error.
+- For a file that a visitor sees, `url` is the address of the public route. Then nothing asks for a signed URL.
+- On native, a download goes to the disk in parts of 8 MB, and then the share sheet opens. A route that does not know `Range` sends the full file. Then a fast network can put all of it in the memory of the app on iOS, and Android refuses a file over 8 MB.
+- On web, the browser takes the name in the answer of the server, which is the name at the upload, and not `displayName`. The bytes of `saveFile` have no answer, so they keep their name.
+- `registerPreview`, `registerShareEditor` and `registerPreviewAction` are for the top of a client module of a package. When two packages give the same type, the last one wins.
 
 **What the file storage lane must measure and test**
 
@@ -2293,7 +2783,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 - **A page with a field has `KeyboardScrollView` of `@tinycld/core/client/components/KeyboardScrollView` in place of `ScrollView`.** It takes the same props. With a plain `ScrollView`, the keyboard covers the end of the page on both platforms, and the first press on a button only closes the keyboard.
 - On Android it ends at the top of the keyboard. On iOS it uses `automaticallyAdjustKeyboardInsets`. On the web it is a plain `ScrollView`. Add no `KeyboardAvoidingView` and no margin for the keyboard.
 - It fills its parent, so the parent must have a height. Do not put it inside another scroll view.
-- These have it already: `CoreSettingsScreen`, and `FormRenderer` with `scroll`. The screen of a package in `client.settings` brings its own.
+- These have it already: `CoreSettingsScreen` (not with `isVirtualList`), and `FormRenderer` with `scroll`. The screen of a package in `client.settings` brings its own.
 - Not in a sheet or a dialog: use `Sheet.Body` and `Dialog.Body`. A sheet rises above the keyboard itself. In a `Drawer` with a field, use it in place of `DrawerBody`, with `className="mb-6 mt-4 flex-1"`.
 - A screen with an editor has `EditorScrollView`: see "Text editor".
 
@@ -2389,7 +2879,7 @@ onCommit={text => {
 }}
 ```
 
-- **Clear the draft** in `onCommit`, before the save, and in `onCancel`, as above. A cancel does not call `onRelease`, so without `onCancel` the text that the user dropped shows again. Call `dropSurfaceDraft(surfaceId)` only when the record is deleted, and never in `onCommit`: it also removes a text whose save still runs, and a refused text then does not come back. A sign-out drops each draft and each text that is not saved.
+- **Clear the draft** in `onCommit`, before the save, and in `onCancel`, as above. A cancel does not call `onRelease`, so without `onCancel` the text that the user dropped shows again. Call `dropSurfaceDraft(surfaceId)` only when the record is deleted, and never in `onCommit`: it also removes a text whose save still runs, and a refused text then does not come back. An open edit of that surface saves nothing at its end. A sign-out drops each draft and each text that is not saved, also the copies on the device.
 - **Escape** drops what the user typed in this edit. A text that the server refused before stays for the next edit. The open list of a trigger closes first, and so does a dialog around the editor. Return true from `editorOptions.onEscape` to keep the edit open.
 - **The toolbar must not move the text.** When the text moves at the start of the edit, the caret does not go where the user pressed. Put the toolbar below the text, or use `renderHeader` of `useLazyEditor` with a row that has the same height in both states. Give the read view the font size and the line height of the editor: `editorScaleFor`.
 - **`accessibilityLabel`** names the editor and the button that starts the edit.
@@ -2400,6 +2890,18 @@ onCommit={text => {
 | `onCommit` that returns nothing | It returns the promise of `mutateAsync` |
 | `useWarmEditor`, `useEditorSingleton`, `EditorSingletonProvider` | `LazyEditor` or `useLazyEditor`. The root of the app has the provider |
 | The role `button` on the read view | The button `Edit: <name>` beside the text |
+| `header`, `body` and `handle` of `useLazyEditor` | The same, and `draftNotice` for the place below `body` |
+
+**A text that is not saved** comes back after a reload of the page and after a new start of the app. The surface does this itself:
+
+- The device gets a copy 1 s after the last change, 5 s after the first one at the latest, and when the user leaves the page or the app. The copy goes away when the server took the save, when the user cancels, and at a sign-out. After 30 days it goes too.
+- **A record** shows its saved text and, below it, the row "You have text that is not saved." with "Continue" and "Discard". When the saved text changed in the meantime, the row says that, and it stays in the edit with "Use the saved text". `LazyEditor` shows the row. **A caller of `useLazyEditor` must show it:** it is `draftNotice`, and its place is below `body`.
+- **A reply** gets its last text back from `useDraft`, with no row. A row shows for an older version (see below) and for two other texts: a message whose answer did not come ("You have a message that was perhaps not sent."), and a text that Markdown cannot hold. So a reply box needs `draftNotice` too. When the box has a newer text, the message comes back after that text is sent.
+- **When the device does not take the last text,** because it is too long or the storage is full, the older copy stays and gets a mark. The row then says "You have an older version of text that is not saved." with "Continue" and "Discard", also in a reply box and in a surface that is open from the start. In an open surface, "Discard" is a cancel, so it calls `onCancel`. Until the user selects "Continue", types or saves, the surface does not save the older version, also not with `commitOnDisplace`: a leave puts it back with its mark. The next copy that the device takes has no mark. The mark needs no more space, so a full `localStorage` takes it. When the storage takes nothing at all, for example because the disk of a phone is full, the older copy stays with no mark, and it looks like the last text.
+- **The copy belongs to `surfaceId`.** So the id must be the same after a reload. An id from `useId` or `newId()` never finds its text again.
+- A save that the page did not see the end of counts as not saved. A message can then go out two times, if the user sends it again.
+- A shared document (`collab`) has no copy, because the server has each character. A text whose HTML has more than 200 K characters gets no new copy. A copy also has the Markdown and the saved text, so it can be some times longer. All copies of a user on one server together have 2 M characters, all parts counted: the oldest go first. During an impersonation there are none.
+- A test finds the row and its buttons with `editor-draft`, `editor-draft-continue`, `editor-draft-discard` and `editor-draft-use-saved`.
 
 **On native**, the editor is a web view that moves from surface to surface. The code of a surface is the same.
 
@@ -2433,8 +2935,6 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - Read the Markdown with `getEditorMarkdown(editor)` of the same module, and not with `editor.getMarkdown()`: that one changes some texts.
 - An image does not keep a link or a mark around it: `[![a](/b)](/c)` and `**![a](/b)**` load as an image only, and the next save writes `![a](/b)`. The image of core does the same.
 
-**Not there yet:** on the web, a reload of the page drops an open edit.
-
 ## Date and number fields
 
 | Old | New |
@@ -2447,6 +2947,8 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 | `formatTimeAgo(iso, new Date())` | `formatTimeAgo(row.sent_at, Date.now())`. The second value can be left out |
 
 - A date is a number: milliseconds since 1970 UTC. For a day with no time, use a `text` field with `YYYY-MM-DD`.
+- **`NumberInput` keeps each typed text.** A text that is no number, such as `1,2,3`, stays in the field as a text, and a number outside `min` and `max` comes too. So the zod schema of the form must refuse both, with a text for the user: `z.number('Enter a number').min(0, 'Enter 0 or more')`. In the old app, the input dropped a wrong key, and the user could save another number. With `onChangeText` (`books`: `AdjustmentLineCells.tsx`), the caller must refuse a text that is no number and give `error`.
+- A component of a form host (`BuiltinFieldProps`) gets `isInvalid` and `errorId`. Put them on its input for a screen reader: `{...invalidA11y(isInvalid ?? false, errorId)}`, of `@tinycld/core/client/lib/a11y-state`.
 - An empty optional field is null, not `''` or `0`.
 - For a field that `docs/v1/schema-inventory.md` marks `(check)`, read what writes it, then choose `int` or `real`.
 - `min`, `max` and `pattern` have no replacement in the schema. Put them in the zod schema of the form. `required` refuses null, but takes an empty text. To refuse an empty text, use `ne(row.title, '')` in the rule.
@@ -2468,6 +2970,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Item | When, and by whom |
 |---|---|
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
+| `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/shared/lib/emoji/` | After G50 |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on web, with its e2e spec. Today it throws there, so no screen shows it on web, and a help topic is plain text there (`HelpBody.web.tsx`) | The PR that raises the pin to a commit with G79. See "Next pin raise" in `FERROBASE-GAPS.md` |
@@ -2477,14 +2980,14 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | Clean-up of the push registration at a sign-out | Lane 1e |
 | A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
+| An invite of a demo user sends no mail. Today it does. The places are the two calls with `sendMail: true`, in `packages/core/client/lib/members/use-invite-member.ts` and `packages/core/client/internal/components/members/use-invite-link.ts` | Lane 1a, after `isDemoUser` |
 | The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
-| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once. Decided by the owner: an open edit of the editor is kept on the device as a local draft. So an update must never delete that draft, in each of the two ways | Open: the owner decides. The local draft: lane 1e |
 | On Android, a link that comes while the app starts is lost. A link to an open app did nothing for 5 s in three tries, and was not seen again. The steps and the measurements are in "A link that does nothing on Android" in `docs/v1/native-trial.md` | Before the switch |
 | The report of G96 to the Reanimated project. The text is in "The text of the report" in `docs/v1/native-trial.md` | The owner files it |
+| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Only a text of the text editor comes back (see "Text editor"). Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once. Decided by the owner: an update must never delete the local draft of the text editor, in each of the two ways | Open: the owner decides |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
-| The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`packages/core/client/internal/lib/link-token.ts`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |
-| The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It shows only to an owner or an admin (`isAdmin`): `CoreSettingsScreen id="storage"` does this check, so the content needs none. Use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
-| The total storage limit (old `core` / `org_storage_limit_bytes`) is a server setting that the operator sets, not a row of `settings` (owner decision). A `settings` row has no delete (owner decision). | Lane 1f, with `quota` |
+| **Settings → Storage** loads all users and shows a row for each one, with no pages. Above 10,000 users the server refuses the query, and the list shows only an error. Owed: the server sorts and pages the list | Lane 1f, in its third part, before the lane ends |
+| A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
 | The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |
 | Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build. `tests/e2e/source-maps.spec.ts` shows that the maps of a build are right | Before the switch, with the release work |

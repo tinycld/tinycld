@@ -1,0 +1,175 @@
+import { Avatar } from '@tinycld/core/client/components/Avatar'
+import { InviteLinkPanel } from '@tinycld/core/client/components/members/InviteLinkPanel'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { AccountSection } from '@tinycld/core/client/internal/components/settings/members/AccountSection'
+import { StateBadge } from '@tinycld/core/client/internal/components/settings/members/MemberBadges'
+import { MemberGroupsSection } from '@tinycld/core/client/internal/components/settings/members/MemberGroupsSection'
+import { MemberSection } from '@tinycld/core/client/internal/components/settings/members/MemberSection'
+import { PackageAccessSection } from '@tinycld/core/client/internal/components/settings/members/PackageAccessSection'
+import { RoleSection } from '@tinycld/core/client/internal/components/settings/members/RoleSection'
+import { SignInHelpSection } from '@tinycld/core/client/internal/components/settings/members/SignInHelpSection'
+import { useLinkEnds } from '@tinycld/core/client/internal/lib/members/use-account-link'
+import { type Member, memberName } from '@tinycld/core/client/internal/lib/members/use-members'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import {
+    Drawer,
+    DrawerBackdrop,
+    DrawerBody,
+    DrawerCloseButton,
+    DrawerContent,
+    DrawerHeader,
+} from '@tinycld/core/client/ui/drawer'
+import type { MemberActions } from '@tinycld/core/shared/internal/lib/member-actions'
+import { X } from 'lucide-react-native'
+import { Text, View } from 'react-native'
+
+interface MemberDrawerProps {
+    /** The drawer is open while there is a member. */
+    member: Member | undefined
+    /** Null while the server did not tell enough. */
+    actions: MemberActions | null
+    /** The answer of the server about the accounts did not load. */
+    hasFailed: boolean
+    onRetry: () => void
+    onClose: () => void
+}
+
+export function MemberDrawer({ onClose, ...props }: MemberDrawerProps) {
+    const { member } = props
+    const isMobile = useBreakpoint() === 'mobile'
+    return (
+        <Drawer
+            isOpen={member !== undefined}
+            onClose={onClose}
+            anchor="right"
+            size={isMobile ? 'full' : 'md'}
+        >
+            <DrawerBackdrop />
+            <OpenedMember key={member?.id} {...props} />
+        </Drawer>
+    )
+}
+
+type OpenedMemberProps = Omit<MemberDrawerProps, 'onClose'>
+
+function OpenedMember({ member, actions, hasFailed, onRetry }: OpenedMemberProps) {
+    if (member === undefined) return null
+    return (
+        <DrawerContent aria-label={memberName(member)}>
+            <MemberHeader member={member} />
+            <DrawerBody className="flex-1" keyboardShouldPersistTaps="handled">
+                <View className="gap-6">
+                    <ActionsFailure isVisible={hasFailed && actions === null} onRetry={onRetry} />
+                    <RoleSection
+                        member={member}
+                        roles={actions?.roles ?? []}
+                        reason={reasonOf(member, actions)}
+                    />
+                    <InviteSection member={member} isVisible={actions?.canInviteAgain === true} />
+                    <PackageAccessSection member={member} />
+                    <MemberGroupsSection userId={member.id} />
+                    <MemberActionSections member={member} actions={actions} onRetry={onRetry} />
+                </View>
+            </DrawerBody>
+        </DrawerContent>
+    )
+}
+
+/** Why the manager has no action, or null. */
+function reasonOf(member: Member, actions: MemberActions | null): string | null {
+    if (member.isSelf) {
+        return 'This is your account. You cannot change your own role or disable yourself.'
+    }
+    if (actions === null || actions.roles.length > 0) return null
+    if (actions.canSignOut) {
+        return 'This is the last owner. Make another person an owner before you change this role.'
+    }
+    return 'Your role does not permit changes to this account.'
+}
+
+interface MemberActionSectionsProps {
+    member: Member
+    actions: MemberActions | null
+    onRetry: () => void
+}
+
+function MemberActionSections({ member, actions, onRetry }: MemberActionSectionsProps) {
+    if (actions === null) return null
+    return (
+        <>
+            <SignInHelpSection member={member} actions={actions} onRetry={onRetry} />
+            <AccountSection member={member} actions={actions} />
+        </>
+    )
+}
+
+function ActionsFailure({ isVisible, onRetry }: { isVisible: boolean; onRetry: () => void }) {
+    const touchTarget = useTouchTarget()
+    if (!isVisible) return null
+    return (
+        <View testID="member-actions-failure" className="flex-row items-center gap-3">
+            <Text accessibilityRole="alert" className="min-w-0 flex-1 text-sm text-foreground">
+                You cannot change this account now, because its state did not load.
+            </Text>
+            <Button variant="outline" size="sm" className={touchTarget} onPress={onRetry}>
+                <ButtonText>Try again</ButtonText>
+            </Button>
+        </View>
+    )
+}
+
+function MemberHeader({ member }: { member: Member }) {
+    const mutedColor = useThemeColor('muted-foreground')
+    // Beside the avatar, a drawer of a phone has no place for a long name: it would break in a word
+    const isMobile = useBreakpoint() === 'mobile'
+    const name = memberName(member)
+    return (
+        <DrawerHeader className="items-start gap-3">
+            <View className={`min-w-0 flex-1 gap-3 ${isMobile ? '' : 'flex-row'}`}>
+                <Avatar
+                    user={{ ...member, name }}
+                    size={44}
+                    palette="soft"
+                    dimmed={member.state === 'disabled'}
+                />
+                <View className={`min-w-0 gap-0.5 ${isMobile ? '' : 'flex-1'}`}>
+                    <Text className="text-xl font-semibold text-foreground">{name}</Text>
+                    <Email member={member} />
+                    <View className="flex-row pt-1">
+                        <StateBadge state={member.state} />
+                    </View>
+                </View>
+            </View>
+            <DrawerCloseButton
+                aria-label="Close"
+                className="-mr-3 -mt-2 p-3 web:focus-visible:ring-2 web:focus-visible:ring-ring"
+            >
+                <X size={20} color={mutedColor} />
+            </DrawerCloseButton>
+        </DrawerHeader>
+    )
+}
+
+/** With no name, the email is the title. */
+function Email({ member: { name, email } }: { member: Member }) {
+    if (!name || !email) return null
+    return (
+        <Text selectable className="text-sm text-muted-foreground">
+            {email}
+        </Text>
+    )
+}
+
+function InviteSection({ member, isVisible }: { member: Member; isVisible: boolean }) {
+    // Here and not in the panel, which goes away while the account is disabled
+    const linkEnds = useLinkEnds(member)
+    if (!isVisible) return null
+    const { id, name, email } = member
+    return (
+        <MemberSection title="Invite">
+            <InviteLinkPanel person={{ id, name, email: email ?? '' }} linkEnds={linkEnds} />
+        </MemberSection>
+    )
+}

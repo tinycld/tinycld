@@ -1,4 +1,5 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
@@ -12,6 +13,7 @@ import {
 } from '@tinycld/core/client/ui/overlay'
 import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
 import { AbandonedProvider, useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
+import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { useHoldNativeFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
@@ -261,6 +263,7 @@ function DialogLayer({
         onRestoreFocus,
     })
     useHoldNativeFocusOut(isAbandoned, surfaceNode)
+    const frontLayer = useFrontLayer(!isAbandoned, 'root')
 
     return (
         <OverlayPortal>
@@ -268,6 +271,7 @@ function DialogLayer({
                 <View
                     style={[StyleSheet.absoluteFill, place.style, isAbandoned && HIDDEN]}
                     className={`items-center ${place.className}`}
+                    {...frontLayer}
                 >
                     <Animated.View
                         entering={entering}
@@ -413,9 +417,6 @@ function DialogFooter({ children, className }: { children: ReactNode; className?
     )
 }
 
-/** 44 px for a finger, also in a dialog that stays centered on a phone. */
-const useFooterButtonClass = () => (useBreakpoint() === 'mobile' ? 'min-h-11' : undefined)
-
 interface DialogCancelButtonProps {
     onPress: () => void
     label?: string
@@ -430,7 +431,7 @@ function DialogCancelButton({
     isDisabled = false,
     testID,
 }: DialogCancelButtonProps) {
-    const className = useFooterButtonClass()
+    const className = useTouchTarget()
     return (
         <Button
             onPress={onPress}
@@ -496,7 +497,7 @@ function ActionButtonControl({
     testID,
 }: DialogActionButtonProps & { requiresServer: boolean }) {
     const variant = isDestructive ? 'destructive' : 'default'
-    const className = useFooterButtonClass()
+    const className = useTouchTarget()
     if (shortcut) {
         return (
             <ShortcutButton

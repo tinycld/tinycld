@@ -8,8 +8,6 @@ auditCollection({ hooks }, 'core/labels', {
     // Only its user reads a personal label, and each manager reads the log
     redactRecord: ({ scope }) => (scope === 'personal' ? ['name'] : []),
 })
-// Its field `label` holds an id, not a text
-auditCollection({ hooks }, 'core/label_assignments', { label: [] })
 auditCollection({ hooks }, 'core/settings', {
     label: ['app', 'name'],
     redactRecord: ({ app, name }) => (SECRET.test(`${app} ${name}`) ? ['value'] : []),

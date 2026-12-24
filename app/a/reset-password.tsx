@@ -1,15 +1,16 @@
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { ContinueButton } from '@tinycld/core/client/internal/components/connect/ContinueButton'
 import { FormMessage } from '@tinycld/core/client/internal/components/connect/FormMessage'
 import { InvalidLinkCard } from '@tinycld/core/client/internal/components/connect/InvalidLinkCard'
 import { NewPasswordFields } from '@tinycld/core/client/internal/components/connect/NewPasswordFields'
 import { PreAuthCard } from '@tinycld/core/client/internal/components/connect/PreAuthCard'
+import { SignedInNote } from '@tinycld/core/client/internal/components/connect/SignedInNote'
 import { SubmitButton } from '@tinycld/core/client/internal/components/connect/SubmitButton'
 import {
     TokenLinkPage,
     type TokenLinkProps,
 } from '@tinycld/core/client/internal/components/connect/TokenLinkPage'
 import { finishLink } from '@tinycld/core/client/internal/lib/link-token'
-import { shownName } from '@tinycld/core/client/internal/lib/server-text'
 import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
@@ -51,17 +52,8 @@ function openSignIn(): void {
     router.replace('/')
 }
 
-const openApp = () => router.replace('/')
-
-function useSignedInNote(): string | null {
-    const { user } = useAuth({ throwIfAnon: false })
-    if (user === null) return null
-    return `You are signed in as ${shownName(user)}. This link can be for another account.`
-}
-
 function ResetForm({ token, onSaved }: { token: string; onSaved: () => void }) {
     const host = useServerHost()
-    const signedInNote = useSignedInNote()
     const { control, submit, isBusy, error } = useAuthForm({
         schema: newPasswordSchema,
         defaultValues: { password: '', confirmPassword: '' },
@@ -75,7 +67,7 @@ function ResetForm({ token, onSaved }: { token: string; onSaved: () => void }) {
             host={host}
             description="Enter a new password for your account. Then sign in with it."
         >
-            <FormMessage testID="reset-signed-in" tone="info" text={signedInNote} />
+            <SignedInNote testID="reset-signed-in" effect="This link can be for another account." />
             <FormMessage testID="reset-error" text={error} />
             <NewPasswordFields
                 control={control}
@@ -104,7 +96,7 @@ function PasswordSetCard() {
     return (
         <PreAuthCard testID="password-set" title="The new password is set" host={host}>
             <View className="mt-3 gap-3">
-                <ContinueButton name={user === null ? null : shownName(user)} />
+                <ContinueAsUser isVisible={user !== null} />
                 <Button
                     testID="password-set-sign-in"
                     size="lg"
@@ -123,11 +115,6 @@ function PasswordSetCard() {
     )
 }
 
-function ContinueButton({ name }: { name: string | null }) {
-    if (name === null) return null
-    return (
-        <Button testID="password-set-continue" size="lg" className="w-full px-3" onPress={openApp}>
-            <ButtonText numberOfLines={1}>{`Continue as ${name}`}</ButtonText>
-        </Button>
-    )
-}
+// With nobody signed in, the button for the sign-in is there already
+const ContinueAsUser = ({ isVisible }: { isVisible: boolean }) =>
+    isVisible ? <ContinueButton /> : null

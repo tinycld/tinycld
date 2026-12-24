@@ -15,9 +15,8 @@ interface OrgLogoProps {
 /** The mark of the organization, in the shape of the frame in the settings: the logo, or else the initials of the name, also when the logo does not load. */
 export function OrgLogo({ org, size = 36, fallback = null }: OrgLogoProps) {
     if (org === null) return fallback
-    const picture = org.logoUrl
-        ? { url: thumbOf(org.logoUrl), crop: parseCrop(org.logoCrop) }
-        : undefined
+    const crop = parseCrop(org.logoCrop)
+    const picture = org.logoUrl ? { url: thumbOf(org.logoUrl, crop), crop } : undefined
     return (
         <AvatarCircle
             user={{ name: org.name || 'Organization' }}

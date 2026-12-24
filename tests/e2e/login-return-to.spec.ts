@@ -10,6 +10,12 @@ test('signing in from a deep link lands on the attempted route', async ({ page }
     await expect(page).toHaveURL(/\/a\/settings(?:[/?]|$)/)
 })
 
+test('signing in from a deep link to a settings screen lands on that screen', async ({ page }) => {
+    await login(page, { startAt: '/a/settings/profile' })
+    await expect(page.getByTestId('profile-name')).toBeVisible()
+    await expect(page).toHaveURL(/\/a\/settings\/profile(?:[/?]|$)/)
+})
+
 // The page shows the parts of its address, and it opens only after the sign-in
 test('a deep link keeps its parameters through the sign-in', async ({ page }) => {
     await login(page, { startAt: '/a/settings/gizmos/colors' })

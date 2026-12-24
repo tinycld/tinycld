@@ -4,6 +4,7 @@ import { GroupFormDialog } from '@tinycld/core/client/internal/components/settin
 import { GroupList } from '@tinycld/core/client/internal/components/settings/groups/GroupList'
 import { useGroups } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { Plus } from 'lucide-react-native'
 import { type Ref, useRef } from 'react'
@@ -20,6 +21,7 @@ export function GroupsScreen() {
 function GroupManager() {
     const { groups, isReady, isError } = useGroups()
     const { dialog, open, close } = useDialogs<'create' | 'group', string>('create')
+    const touchTarget = useTouchTarget()
     const newButton = useRef<ViewInstance>(null)
     const openedRow = useRef<ViewInstance>(null)
 
@@ -35,7 +37,7 @@ function GroupManager() {
                 // The type of the library says that the ref gets the props, and it gets the view
                 ref={newButton as unknown as Ref<never>}
                 size="sm"
-                className="self-start"
+                className={`self-start ${touchTarget}`}
                 onPress={() => open('create')}
             >
                 <ButtonIcon as={Plus} />

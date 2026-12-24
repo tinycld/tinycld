@@ -1,4 +1,5 @@
 import { IsFocusedContext } from '@react-navigation/native'
+import { isLandingStep } from '@tinycld/core/client/internal/lib/landing-step'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useReadCommittedUrl, useUrl } from '@tinycld/core/client/lib/use-url'
 import { useIsAbandoned } from '@tinycld/core/client/ui/overlay/covered'
@@ -52,10 +53,14 @@ export function useCloseOnNavigate(
 }
 
 /**
- * The path at the open is the one to compare with. It is read from the
+ * The path at the open is the one to compare with. Each path is read from the
  * committed URL, not from the one of the render: an overlay that mounts open as
  * part of a navigation first renders while `useUrl` still answers the page
- * that the user leaves.
+ * that the user leaves. And on the way from `/` to `/a/settings`, one render
+ * gets `/a`.
+ *
+ * A landing page that sends the user on (`useLandingRedirect`) is a step of the
+ * app: the overlay stays open, and has the new path as its own from then on.
  *
  * `onLeave` renders the overlay again, and only then the owner is asked. A path
  * that itself closes the overlay (the open state is in the path) has done it by
@@ -66,43 +71,53 @@ function PathWatcher({ onLeave }: { onLeave: () => void }) {
     const readCommittedUrl = useReadCommittedUrl()
     const openedAt = useRef<string | null>(null)
     useEffect(() => {
-        if (openedAt.current === null) openedAt.current = readCommittedUrl()?.pathname ?? pathname
-        else if (pathname !== openedAt.current) onLeave()
+        const path = readCommittedUrl()?.pathname ?? pathname
+        const isOwn = openedAt.current === null || isLandingStep(openedAt.current, path)
+        if (isOwn) openedAt.current = path
+        else if (path !== openedAt.current) onLeave()
     }, [pathname, readCommittedUrl, onLeave])
     return null
 }
 
-// Fewer than the 50 nested updates at which React throws, and more than a progress bar gives in this time
+// Fewer than the 50 nested updates at which React throws
 const MAX_QUESTIONS = 20
-const QUESTIONS_MS = 200
+const PAUSE_MS = 500
 
-/** Asks after each render while `isAsking`. */
+/**
+ * Asks after each render while `isAsking`. A refusal that sets a new state renders the owner, which gives the next
+ * question, with no end. After `MAX_QUESTIONS` it asks only when the owner did not render for `PAUSE_MS`: this ends the
+ * loop, and an owner that showed the progress of a long save still gets the question after its last render.
+ *
+ * A new `onClose` does not start the count again: most owners give a new function at each render, also in such a loop.
+ */
 function useAskToClose(isAsking: boolean, onClose?: () => void) {
-    const asked = useRef({ count: 0, since: 0, isStopped: false })
+    const asked = useRef({ count: 0, afterPause: 0 })
     // No dependencies: `onClose` can stay the same function and give another answer
     useEffect(() => {
         const questions = asked.current
         if (!isAsking) {
             questions.count = 0
-            questions.isStopped = false
+            questions.afterPause = 0
             return
         }
-        if (questions.isStopped) return
-        const now = Date.now()
-        if (questions.count === 0 || now - questions.since > QUESTIONS_MS) {
-            questions.count = 0
-            questions.since = now
-        }
-        questions.count += 1
-        if (questions.count > MAX_QUESTIONS) {
-            // A refusal that sets a new state gives the next question, with no end
-            questions.isStopped = true
-            log.error(
-                'core.overlay.navigate',
-                new Error('`onClose` of an overlay refuses and changes its state each time')
-            )
+        if (questions.count < MAX_QUESTIONS) {
+            questions.count += 1
+            onClose?.()
             return
         }
-        onClose?.()
+        const pause = setTimeout(() => {
+            questions.afterPause += 1
+            // Not at the first one, which most often comes after the end of a long save. A save that renders its owner
+            // slowly gets here too, so it is no error.
+            if (questions.afterPause === 2) {
+                log.warn(
+                    'core.overlay.navigate',
+                    'the user left an overlay, and its owner still refuses to close it: a long save, or an `onClose` that sets a state when it refuses',
+                    { questions: questions.count + questions.afterPause }
+                )
+            }
+            onClose?.()
+        }, PAUSE_MS)
+        return () => clearTimeout(pause)
     })
 }

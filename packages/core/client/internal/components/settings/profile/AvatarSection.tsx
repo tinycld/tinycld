@@ -1,5 +1,4 @@
 import { Avatar } from '@tinycld/core/client/components/Avatar'
-import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
 import {
     CropDialog,
     focusUpload,
@@ -7,31 +6,21 @@ import {
     RepositionButton,
     UploadButton,
     type UploadButtonRef,
-    usePictureButtonClass,
     useUploadButton,
 } from '@tinycld/core/client/internal/components/settings/picture/picture-parts'
 import { ColorChoice } from '@tinycld/core/client/internal/components/settings/profile/ColorChoice'
-import {
-    type Profile,
-    useAvatarEditor,
-    useProfile,
-} from '@tinycld/core/client/internal/components/settings/profile/use-avatar-editor'
+import { useAvatarEditor } from '@tinycld/core/client/internal/components/settings/profile/use-avatar-editor'
+import type { Profile } from '@tinycld/core/client/internal/components/settings/profile/use-profile'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { EmojiPicker } from '@tinycld/core/client/ui/emoji-picker'
 import { Text, View } from 'react-native'
 
-/** The picture, the emoji and the color of the signed-in user. */
-export function AvatarSection() {
-    const { profile, isReady, isError } = useProfile()
-    if (profile) return <AvatarEditor profile={profile} />
-    if (isReady || isError) return <ListMessage text="Your profile did not load." />
-    return null
-}
-
 type Editor = ReturnType<typeof useAvatarEditor>
 
-function AvatarEditor({ profile }: { profile: Profile }) {
+/** The picture, the emoji and the color of the signed-in user. */
+export function AvatarSection({ profile }: { profile: Profile }) {
     const editor = useAvatarEditor(profile)
     const uploadButton = useUploadButton(editor)
     return (
@@ -70,7 +59,7 @@ interface AvatarButtonsProps {
 }
 
 function AvatarButtons({ editor, uploadButton }: AvatarButtonsProps) {
-    const className = usePictureButtonClass()
+    const className = useTouchTarget()
     const remove = () => {
         // The button goes away with the picture
         focusUpload(uploadButton)

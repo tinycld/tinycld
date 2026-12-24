@@ -32,7 +32,9 @@ const helpIcon = (page: Page) => page.getByRole('button', { name: 'Open help', e
 const drawer = (page: Page, title: string) => page.getByRole('dialog', { name: title, exact: true })
 const search = (page: Page) => page.getByRole('dialog', { name: 'Search help' })
 const searchField = (page: Page) => page.getByRole('combobox', { name: 'Search help' })
-const option = (page: Page, title: string) => search(page).getByRole('option', { name: title })
+/** The name of a result begins with its title. After it comes the summary, which can have the title of another topic. */
+const option = (page: Page, title: string) =>
+    search(page).getByRole('option', { name: new RegExp(`^${title}`) })
 /** With no app, the start page opens the settings. That change of the page closes a search that is open. */
 const startPage = (page: Page) => page.getByTestId('settings-index')
 

@@ -15,7 +15,7 @@ import {
 import type { Entry, findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { countEnd } from '@tinycld/core/server/internal/automation/failed-runs'
-import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
+import type { EngineServer, EventChange } from '@tinycld/core/server/internal/automation/on-changes'
 import { type Actor, ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import type {
     DynamicField,
@@ -62,8 +62,8 @@ export interface Evaluated {
     summary: Record<string, unknown>
     /** Null for a run that ends here. */
     plan: RunPlan | null
-    /** The conditions took too long. It is a failure of the rule: `countSlowRun`. */
-    isTooSlow?: true
+    /** The rule took too long. It is a failure of the rule: `countFailedEvaluation`. */
+    isFailure?: true
 }
 
 const NO_CONDITIONS = { match: 'all', groups: [] }
@@ -80,6 +80,18 @@ export async function storedRow(
     id: string
 ): Promise<Row | null> {
     return await parts.server.db.get(collection as Address, id)
+}
+
+/**
+ * The record with its values at the event, also when another write changed the row since then. Null when they are lost:
+ * the event was too large for the job, and the row is gone.
+ */
+export async function recordAtEvent(
+    entry: Entry,
+    { id, collection, operation, snapshot }: EventChange
+): Promise<Row | null> {
+    const stored = operation === 'delete' ? null : await storedRow(entry, collection, id)
+    return stored === null && snapshot === null ? null : { ...stored, ...snapshot, id }
 }
 
 /**
@@ -153,6 +165,18 @@ export const ended = (values: Partial<Evaluated>): Evaluated => ({
 })
 
 /**
+ * Who runs the rule, and the fields that it may see. Null when the owner of the rule may not hear of the event. Ask it
+ * before the functions of the package: also a run with an error tells the owner about the record.
+ */
+export async function accessOf(rule: Rule, subject: Subject, db: ReadDb) {
+    const isPersonal = rule.scope === 'personal'
+    if (subject.record !== null && isPersonal && !subject.owners.has(rule.owner)) return null
+    const actor = await ruleActor(db, rule)
+    const visible = 'refused' in actor ? [] : await visibleFields(subject, isPersonal, actor)
+    return visible && { actor, visible }
+}
+
+/**
  * What the rule does with the subject. Null when the rule is not about it: then there is no run. `sharedTime` is the
  * time that the rule has together with others.
  */
@@ -163,15 +187,10 @@ export async function evaluate(
     { log }: EngineServer,
     sharedTime?: ConditionTime
 ): Promise<Evaluated | null> {
-    const { trigger, record, owners, depth, evenIfOff } = subject
-    const isPersonal = rule.scope === 'personal'
-    if (record !== null && isPersonal && !owners.has(rule.owner)) return null
-
-    const actor = await ruleActor(db, rule)
-    const isRefused = 'refused' in actor
-    // Before the functions of the package: also a run with an error tells the owner of the rule about the record
-    const visible = isRefused ? [] : await visibleFields(subject, isPersonal, actor)
-    if (visible === null) return null
+    const { trigger, record, depth, evenIfOff } = subject
+    const access = await accessOf(rule, subject, db)
+    if (access === null) return null
+    const { actor, visible } = access
 
     const config = (rule.trigger_config ?? {}) as TriggerConfig
     const wantsRule = trigger.entry.triggerParts.get(trigger.trigger.id)?.wantsRule
@@ -190,7 +209,7 @@ export async function evaluate(
         return failed(error)
     }
 
-    if (isRefused) return ended({ error: actor.refused })
+    if ('refused' in actor) return ended({ error: actor.refused })
 
     const fields = plannedFields(visible, record)
     // Without the dynamic values: the answers of a form go away with the submission, and a copy would stay
@@ -198,7 +217,7 @@ export async function evaluate(
     try {
         if (record !== null) {
             const { db } = trigger.entry.parts.server
-            const ownerId = isPersonal ? rule.owner : null
+            const ownerId = rule.scope === 'personal' ? rule.owner : null
             fields.push(...(await dynamicFields(trigger, { db, ownerId, config, record })))
         }
     } catch (error) {
@@ -221,7 +240,7 @@ export async function evaluate(
         if (!(error instanceof TooSlowError)) throw error
         // No failure of this rule: else the slow rules of a person turn off the other ones too
         if (!isStarted) return ended({ error: NO_TIME_LEFT, summary })
-        return ended({ error: TOO_LONG, summary, isTooSlow: true })
+        return ended({ error: TOO_LONG, summary, isFailure: true })
     }
 
     const actions = ruleActionsSchema.safeParse(rule.actions)
@@ -269,14 +288,14 @@ export async function ownersOf(
     return new Set(typeof owner === 'string' ? [owner] : [])
 }
 
-/** Counts the failure of a rule whose conditions took too long, in the transaction that writes its run. */
-export async function countSlowRun(
+/** Counts the failure of a rule that took too long, in the transaction that writes its run. */
+export async function countFailedEvaluation(
     tx: Tx,
     ruleId: string,
-    { isTooSlow }: Evaluated,
-    server: Pick<EngineServer, 'log'>
+    { isFailure }: Evaluated,
+    server: Pick<EngineServer, 'log' | 'notify'>
 ): Promise<void> {
-    if (!isTooSlow) return
+    if (!isFailure) return
     // The count of now: one job can have many events of the rule
     const rule = await tx.get('core/rules', ruleId)
     if (rule !== null) await countEnd(tx, rule, true, server)
