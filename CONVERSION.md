@@ -1462,6 +1462,8 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 
 - Start the server in `startWithJobs(() => startServer(…))`, and wait with `await settleJobs(server)` (`packages/core/server/internal/test-server.ts`). Use `idle` only to see the state between two tries, and say so in a comment.
 - Look only at the rows of your own records, never at a count of all rows of a collection.
+- **Each step of the clock past a minute also runs `automation-schedules`,** the schedule of core for the rules of automation. Each run loads the server code again, which is about 47 ms of CPU. In `deliver.test.ts` this was 111 of 876 loads. A test with many steps makes fewer steps, or removes that schedule from its copy of the app, as `removeSchedules` in `packages/core/server/internal/notify/deliver.test.ts` does.
+- A test that is near its time limit does too much on the server. Count its runs of jobs and hooks, and prove a pure rule in a unit test. Do not raise the limit.
 
 ## Registry registration
 
