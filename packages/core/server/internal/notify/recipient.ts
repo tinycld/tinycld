@@ -1,31 +1,32 @@
-import type { ReadDb } from 'ferrobase:server'
-import { type Decision, decide, isOff } from '@tinycld/core/server/internal/notify/decide'
+import type { AggregateDb, ReadDb } from 'ferrobase:server'
+import { type Decision, decide } from '@tinycld/core/server/internal/notify/decide'
 import { kindOf } from '@tinycld/core/server/internal/notify/entries'
 import type { NotificationKind, RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 import { activeUsers } from '@tinycld/core/server/internal/notify/people'
+import { offName, SWITCHES_APP } from '@tinycld/core/shared/internal/lib/notify/switches'
 
-/** The stored values by user. A user without one is not in it. At most 100 users. */
-async function preferencesOf(
-    db: Pick<ReadDb, 'find'>,
-    userIds: string[]
-): Promise<Map<string, unknown>> {
-    const rows = await db.find('core/user_preferences', {
+type Reads = Pick<AggregateDb, 'aggregate'>
+
+/**
+ * Those of the users who switched the type off. Ferrobase refuses more than 100 users in the `_in`, so it throws. It reads
+ * no `value`: a user can write a large one, and a group with it would end the job.
+ */
+async function mutedOf(db: Reads, userIds: string[], type: string): Promise<Set<string>> {
+    const groups = await db.aggregate('core/user_preferences', {
         where: {
             user: { _in: userIds },
-            app: { _eq: 'notifications' },
-            name: { _eq: 'preferences' },
+            app: { _eq: SWITCHES_APP },
+            name: { _eq: offName(type) },
         },
+        groupBy: ['user'],
+        measures: [{ fn: 'count', as: 'rows' }],
     })
-    return new Map(rows.map(({ user, value }) => [user, value]))
+    return new Set(groups.map(({ group }) => String(group[0])))
 }
 
 /** Whether the user switched the type off. It says nothing about the access, nor about a kind that has no switch. */
-export async function isMuted(
-    db: Pick<ReadDb, 'find'>,
-    userId: string,
-    type: string
-): Promise<boolean> {
-    return isOff((await preferencesOf(db, [userId])).get(userId), type)
+export async function isMuted(db: Reads, userId: string, type: string): Promise<boolean> {
+    return (await mutedOf(db, [userId], type)).has(userId)
 }
 
 export interface Question {
@@ -37,11 +38,11 @@ export interface Question {
 }
 
 /**
- * `decide` for each of the users, with the stored values of now. At most 100 users: their values come in one read, because
- * a read for each user is slow (docs/v1/notify-speed.md). `db` needs full authority.
+ * `decide` for each of the users, with the switches of now. It throws for more than 100 users: their switches come in one
+ * read (`mutedOf`), because a read for each user is slow (docs/v1/notify-speed.md). `db` needs full authority.
  */
 export async function decideFor(
-    db: ReadDb,
+    db: ReadDb & Reads,
     pkg: string,
     { type, userIds, record, asksRecord = true }: Question
 ): Promise<Map<string, Decision>> {
@@ -50,13 +51,13 @@ export async function decideFor(
         known?.access === 'record' && !asksRecord ? { ...known, access: 'self' } : known
     const readers = await activeUsers(db, { ids: userIds })
     const readerOf = new Map(readers.map(reader => [reader.id, reader]))
-    const preferences = await preferencesOf(db, userIds)
+    const muted = await mutedOf(db, userIds, type)
     const decisions = new Map<string, Decision>()
     for (const userId of userIds) {
         const decision = await decide({
             kind,
             reader: readerOf.get(userId) ?? null,
-            preferences: preferences.get(userId),
+            isOff: muted.has(userId),
             record,
             db,
         })

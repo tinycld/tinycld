@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
+import { buildEditorPages } from './build-editor-page.mjs'
 import { buildApp } from './build-warnings.mjs'
 import { runSteps, shardArgs, shardOutcome, stepsOfJob, typesWithLinks } from './check-run.mjs'
 import { holdOf } from './clone-lock.mjs'
@@ -267,13 +267,14 @@ async function strays() {
 }
 
 export const steps = [
+    // First: core and the features import these files, and a pull can bring a new page
+    ['pages of the native editors', () => buildEditorPages(APP_DIR).then(() => ({ status: 'ok' }))],
     // Before `ferrobase types`, which then writes the files of the app again for the packages that stay
     ['tsc of the fixture packages', fixtureTypes],
     ['ferrobase types', types],
     ['ferrobase package check', () => ferrobase('package', 'check')],
     ['ferrobase ota patch --check', () => ferrobase('ota', 'patch', '--check')],
     ['ferrobase migrate check', () => ferrobase('migrate', 'check')],
-    ['page of the native editor', () => buildEditorPage(CORE_PAGE).then(() => ({ status: 'ok' }))],
     ['files of the PDF viewer', pdfAssets],
     ['tsc --noEmit', () => bin('tsc', ['--noEmit'])],
     ['tsc of the features', featureTypes],
