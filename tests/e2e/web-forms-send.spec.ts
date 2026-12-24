@@ -4,6 +4,7 @@
  */
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
+import { watchSaves } from './held-writes'
 import { openSettingsItem } from './helpers'
 import {
     answerOfSubmit,
@@ -257,6 +258,7 @@ test('the theme of the address wins over that of the browser', async ({ page, br
 test('the theme that a signed-in user chose does not reach the page of a form', async ({
     page,
 }) => {
+    const saves = watchSaves(page)
     const url = await buildAndPublish(page, 'Own theme')
     await openSettingsItem(page, 'Appearance')
     await page.getByTestId('theme-dark').click()
@@ -276,7 +278,9 @@ test('the theme that a signed-in user chose does not reach the page of a form', 
     await expect(nameOf(own)).toBeVisible()
     await expect(own.locator('html')).toHaveClass(/\bdark\b/)
 
-    // The app keeps the choice
+    // The app keeps the choice. The reload shows the copy of the device at once, also when the server got no write
+    for (const choice of ['"dark"', '"forest"'])
+        await expect.poll(() => saves.join()).toContain(choice)
     await page.reload()
     await expect(root).toHaveClass(/\bdark\b/)
     await expect(root).toHaveClass(/\btheme-forest\b/)
