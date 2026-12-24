@@ -14,7 +14,7 @@ import { Sheet } from '@tinycld/core/client/ui/sheet'
 import type { ReactElement, ReactNode } from 'react'
 import { Platform, Text, TextInput } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 import { setOS } from '../../../../../tests/native-os'
 
@@ -40,7 +40,10 @@ afterEach(() => {
     resetLayers()
     act(() => useWorkspaceStore.setState({ isDrawerOpen: false }))
     Platform.OS = webOS
+    vi.restoreAllMocks()
 })
+
+const nextFrame = () => act(() => new Promise<void>(done => requestAnimationFrame(() => done())))
 
 const text = h(Text, null, 'content')
 const field = (testID: string, autoFocus = false) =>
@@ -57,10 +60,11 @@ describe('on android', () => {
         setOS('android')
     })
 
-    test.each(NOT_THE_DRAWER)('a %s with no field holds the focus until it closes', name => {
+    test.each(NOT_THE_DRAWER)('a %s with no field holds the focus until it closes', async name => {
         const { rerender } = render(root(PANELS[name](true, text)))
         expect(document.activeElement).toBe(screen.getByTestId(HOLDER))
         rerender(root(PANELS[name](false, text)))
+        await nextFrame()
         expect(document.activeElement).toBe(document.body)
     })
 
@@ -91,8 +95,43 @@ describe('on android', () => {
         expect(screen.queryByTestId(HOLDER)).toBeNull()
         act(() => useWorkspaceStore.getState().setDrawerOpen(true))
         expect(document.activeElement).toBe(screen.getByTestId(HOLDER))
-        act(() => useWorkspaceStore.getState().setDrawerOpen(false))
+    })
+
+    // Its blur can arrive after a removal in the same commit. React DOM gives the focus back to an element that stays, so
+    // the test looks at the call
+    test.each([
+        'sheet',
+        'dialog as a sheet',
+        'sidebar',
+    ] as const)('the holder of a %s goes one frame after its blur', async name => {
+        const isSidebar = name === 'sidebar'
+        const layer = (isOpen: boolean) =>
+            isSidebar ? h(MobileDrawer, { isVisible: true }, text) : PANELS[name](isOpen, text)
+        const setOpen = (isOpen: boolean) => {
+            act(() => useWorkspaceStore.getState().setDrawerOpen(isSidebar && isOpen))
+            rerender(root(layer(isOpen)))
+        }
+        const { rerender } = render(root(layer(false)))
+        setOpen(true)
+        const holder = screen.getByTestId(HOLDER)
+        const blur = vi.spyOn(TextInput.State, 'blurTextInput')
+        setOpen(false)
+        expect(blur).toHaveBeenCalledWith(holder)
+        expect(screen.getByTestId(HOLDER)).toBe(holder)
+        await nextFrame()
         expect(screen.queryByTestId(HOLDER)).toBeNull()
+        setOpen(true)
+        expect(document.activeElement).toBe(screen.getByTestId(HOLDER))
+    })
+
+    // A `ScrollView` of an older Android takes a focused input for an open keyboard, and the first press only to close it
+    test.each([
+        [29, 0],
+        [30, 1],
+    ])('on API %i there are %i holders', (version, count) => {
+        vi.spyOn(Platform, 'Version', 'get').mockReturnValue(version)
+        render(root(PANELS.dialog(true, text)))
+        expect(screen.queryAllByTestId(HOLDER)).toHaveLength(count)
     })
 })
 

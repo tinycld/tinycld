@@ -4,6 +4,8 @@
 // keyboard stays open. React Native Web does nothing for this by itself, so a blur here comes from the kit.
 import { OverlayProvider as DrawerHost } from '@gluestack-ui/core/overlay/creator'
 import { act, cleanup, render, screen } from '@testing-library/react'
+import { MobileDrawer } from '@tinycld/core/client/internal/components/workspace/MobileDrawer'
+import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { Drawer, DrawerBody, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
@@ -163,6 +165,16 @@ describe.each(['ios', 'android'] as const)('on %s', os => {
         expect(blurred[0]).toBe('inner')
         expect(blurred).not.toContain('gone')
         expect(document.activeElement).not.toBe(screen.getByTestId('page'))
+    })
+
+    test('the sidebar of a phone takes the focus from its field when it closes', () => {
+        const setOpen = (isOpen: boolean) =>
+            act(() => useWorkspaceStore.getState().setDrawerOpen(isOpen))
+        renderOwner(h(MobileDrawer, { isVisible: true }, field('inner')))
+        setOpen(true)
+        focus('inner')
+        setOpen(false)
+        expect(blurred).toEqual(['inner'])
     })
 
     test.each(BESIDE_THE_PAGE)('a %s leaves the focus of a field of the page', name => {

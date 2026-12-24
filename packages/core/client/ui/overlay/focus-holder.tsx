@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Platform, StyleSheet, TextInput, View } from 'react-native'
 import { useIsAbandoned } from './covered'
 
@@ -5,15 +6,35 @@ import { useIsAbandoned } from './covered'
 // the last input until another view has the focus, so the keys of a hardware keyboard go to a field that nobody sees.
 
 /**
+ * Before API 30, a `ScrollView` of React Native does not know if the keyboard is open, and takes each focused input for an
+ * open keyboard: the first press in the layer would only take the focus from the holder. So there is no holder there, and
+ * the keys of a hardware keyboard can go to the hidden field.
+ */
+const canHold = () => Platform.OS === 'android' && !(Number(Platform.Version) < 30)
+
+/** True one frame longer than `isOn`: a view must not go in the commit of its blur (see `useBlurOnClose`). */
+function useOneFrameMore(isOn: boolean): boolean {
+    const [wasOn, setWasOn] = useState(isOn)
+    useEffect(() => {
+        if (isOn === wasOn) return
+        if (isOn) return setWasOn(true)
+        const frame = requestAnimationFrame(() => setWasOn(false))
+        return () => cancelAnimationFrame(frame)
+    }, [isOn, wasOn])
+    return isOn || wasOn
+}
+
+/**
  * Holds the focus in a layer that has no field with `autoFocus`. The first child of the surface: Android attaches the
  * views in their order, so such a field takes the focus after this.
  *
- * A text input, because React Native can focus no other view. It opens no keyboard and keeps no text. `useBlurOnClose`
+ * A text input, because React Native can focus no other view. It asks for no keyboard and keeps no text. `useBlurOnClose`
  * takes the focus from it as from each other field of the layer.
  */
 export function LayerFocusHolder({ isActive = true }: { isActive?: boolean }) {
     const isAbandoned = useIsAbandoned()
-    if (Platform.OS !== 'android' || !isActive || isAbandoned) return null
+    const isShown = useOneFrameMore(canHold() && isActive && !isAbandoned)
+    if (!isShown) return null
     return (
         <View style={styles.hidden} pointerEvents="none" importantForAccessibility="no">
             <TextInput
