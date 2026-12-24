@@ -66,7 +66,7 @@ routes.post('/probe/failing', async (request, ctx) => {
             if (collection !== 'core/form_publications') return real.find(collection, query)
             return real.find(collection, { ...query, where: { _and: [query.where, { id: { _eq: publication } }] } })
         },
-        aggregate: (collection, query) => real.aggregate(collection, query),
+        get: (collection, id) => real.get(collection, id),
         delete: async (collection, id) => {
             const { client_id } = await real.get(collection, id)
             tries[client_id] = (tries[client_id] ?? 0) + 1
@@ -78,25 +78,14 @@ routes.post('/probe/failing', async (request, ctx) => {
 }, { public: true })
 
 routes.post('/probe/submissions', async (request, ctx) => {
-    const { form, publication, client, from, count, created, tableRows = 0, fileCount = 0 } = await request.json()
-    // A table of many short rows takes the most memory for its size: 4,900 rows are some 870 KB
-    const t = Array.from({ length: tableRows }, (_, i) => ({ id: '' + i, a: 'a'.repeat(70), b: 'b'.repeat(70) }))
-    const answers = tableRows ? { t } : { name: 'Ada' }
-    // One large row in each transaction
-    const size = tableRows || fileCount ? 1 : 20
+    const { form, publication, client, from, count, created } = await request.json()
     // In small parts: the \`beforeCommit\` hook of automation gets all rows of one transaction, and has 100 ms
-    for (let start = from; start < from + count; start += size) {
-        const stored = []
-        for (let i = 0; i < fileCount; i++) stored.push(await files.put('a', { name: i + '.txt' }))
+    for (let start = from; start < from + count; start += 20) {
         const write = () => ctx.admin.db.transaction(async tx => {
-            for (let i = start; i < Math.min(start + size, from + count); i++) {
+            for (let i = start; i < Math.min(start + 20, from + count); i++) {
                 const client_id = client + '-' + i
-                const row = { form, publication, client_id, created, answers }
-                const { id: submission } = await tx.create('core/form_submissions', row)
-                for (const { id, size } of stored) {
-                    const file = { submission, field: 'docs', file: id, size, name: 'a.txt' }
-                    await tx.create('core/form_submission_files', file)
-                }
+                const row = { form, publication, client_id, created, answers: { name: 'Ada' } }
+                await tx.create('core/form_submissions', row)
             }
         })
         // A busy machine can pass the 100 ms. Nothing is saved then, so write again, as a client does
@@ -110,21 +99,6 @@ routes.post('/probe/submissions', async (request, ctx) => {
         }
     }
     return Response.json(true)
-}, { public: true })
-
-// One run where each read of the old submissions of one publication fails
-routes.post('/probe/unreadable', async (request, ctx) => {
-    const { now, publication } = await request.json()
-    const real = ctx.admin.db
-    const db = {
-        find: (collection, query) => real.find(collection, query),
-        delete: (collection, id) => real.delete(collection, id),
-        aggregate: (collection, query) => {
-            if (JSON.stringify(query.where).includes(publication)) throw new Error('the probe fails this read')
-            return real.aggregate(collection, query)
-        },
-    }
-    return Response.json(await prune(db, now, null, () => false))
 }, { public: true })
 
 routes.post('/probe/prune', async (request, ctx) => {
@@ -212,8 +186,6 @@ export interface FormsServer {
     prune: (now: number) => Promise<Run>
     /** One run over the form at `now`, where each delete fails with the code that its client id starts with. */
     failing: (form: Form, now: number) => Promise<{ run: Run; tries: Record<string, number> }>
-    /** One run at `now`, where each read of the old submissions of the form fails. */
-    unreadable: (form: Form, now: number) => Promise<Run>
     /** Makes the deletes of the rows with a `slow` client id slow, for `forMs` from the first of them. */
     slow: (forMs: number) => Promise<unknown>
     /** While `on`, the delete of a row with a `heavy` client id gets `hook_timeout`. */
@@ -235,10 +207,6 @@ export interface Submissions {
     client: string
     count: number
     created: number
-    /** The rows of a table in the answers of each one. */
-    tableRows?: number
-    /** The files of each one. */
-    fileCount?: number
 }
 
 /** A server of a copy of the app with the probe. `env` has settings of the server. */
@@ -282,9 +250,8 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
 
     async function submissions({ id, publication }: Form, { count, ...made }: Submissions) {
         // In parts: one call of a route has 10 s
-        const most = made.tableRows || made.fileCount ? 1 : 200
-        for (let from = 0; from < count; from += most) {
-            const part = { form: id, publication, from, count: Math.min(most, count - from) }
+        for (let from = 0; from < count; from += 200) {
+            const part = { form: id, publication, from, count: Math.min(200, count - from) }
             await probe('submissions', { ...part, ...made })
         }
     }
@@ -294,8 +261,6 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
         return run
     }
     const failing = ({ publication }: Form, now: number) => probe('failing', { publication, now })
-    const unreadable = ({ publication }: Form, now: number) =>
-        probe('unreadable', { publication, now })
     const slow = (forMs: number) => probe('set', { key: 'probe:slow', value: { forMs } })
     const heavy = (on: boolean) => probe('set', { key: 'probe:heavy', value: on })
 
@@ -327,7 +292,6 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
         submissions,
         prune,
         failing,
-        unreadable,
         slow,
         heavy,
         linesOf: (...texts: string[]) => linesOf(directory, ...texts),
