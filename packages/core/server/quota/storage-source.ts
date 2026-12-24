@@ -1,5 +1,8 @@
+import type { AggregateDb } from 'ferrobase:server'
+import { idPagesOf } from '@tinycld/core/server/internal/ids'
 import {
     type Correction,
+    OWNERS_PER_READ,
     type RecountDb,
     recountOwners,
     recountTotal,
@@ -29,7 +32,7 @@ export interface StorageServer {
         define(
             name: string,
             run: (context: {
-                readonly db: {
+                readonly db: AggregateDb & {
                     transaction<T>(
                         run: (tx: RecountDb) => Promise<T>,
                         options: { readonly key: string }
@@ -117,14 +120,13 @@ export function registerStorageSources(
                 throw error
             }
         }
-        let after: string | null = ''
-        while (after !== null) {
-            const from: string = after
-            const part = await runPart(`${RECOUNT}-owners-${from}`, tx =>
-                recountOwners(tx, pkg, sources, from)
-            )
-            report(part.corrections)
-            after = part.last
+        // Only the ids, and before the transactions: a user can write a very large text in the own row
+        for await (const ids of idPagesOf(db, 'users', { size: OWNERS_PER_READ })) {
+            // The next run can find other users, and then other pages. With both ends in the key, it skips a page only
+            // when no user of it can be missed: one who came between the two ends has a counter that is right. The key
+            // has at most 64 characters, so it does not have the name of the job.
+            const key = `owners-${ids[0]}-${ids[ids.length - 1]}`
+            report(await runPart(key, tx => recountOwners(tx, pkg, sources, ids)))
         }
         // Last, because it reads each row: when it is too slow, the counters of the users are right
         report(await runPart(`${RECOUNT}-total`, tx => recountTotal(tx, pkg, sources)))
