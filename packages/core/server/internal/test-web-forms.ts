@@ -9,7 +9,7 @@ import { startServer } from '@ferrobase/client/testing'
 import { insert, rows, type SignedInClient } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import { startWithJobs, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { vi } from 'vitest'
 
 // A hook that refuses the row of one file, so that a test can make the transaction of a submit fail. A route that
@@ -203,12 +203,12 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
     writeFileSync(join(app.dir, 'packages/core/server/forms-probe.ts'), PROBE)
     appendFileSync(join(app.dir, 'packages/core/server/index.ts'), "\nimport './forms-probe'\n")
     const directory = mkdtempSync(join(tmpdir(), 'tinycld-forms-'))
-    // The server makes its data directory here
+    // `startWithJobs` makes a directory here, and the server makes its data directory in that one
     vi.stubEnv('TMPDIR', directory)
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
     const { dir } = app
-    const server = await startWithLog(directory, binary =>
-        startServer({ app: dir, binary, env: 'test' })
+    const server = await startWithJobs(() =>
+        startWithLog(directory, binary => startServer({ app: dir, binary, env: 'test' }))
     )
     vi.unstubAllEnvs()
 
@@ -435,9 +435,9 @@ export const submitForm = (
         body: typeof body === 'string' ? body : JSON.stringify(body),
     })
 
-/** Reads the database of a server whose data directory is in `directory`: no route lists files. */
+/** Reads the database of the server of `startFormsServer`, from its `directory`: no route lists files. */
 export function query(directory: string, sql: string, ...values: string[]) {
-    const [path] = globSync(join(directory, '*/db/data.sqlite'))
+    const [path] = globSync(join(directory, '*/*/db/data.sqlite'))
     const database = new DatabaseSync(path, { readOnly: true })
     try {
         return database.prepare(sql).all(...values)
