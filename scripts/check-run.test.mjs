@@ -61,6 +61,24 @@ test('the workflow runs the steps of each job, and `check` is green only when ea
     }
 })
 
+/** The jobs of the workflow that `name` needs, also through another job. */
+function neededBy(jobs, name) {
+    const [, needs = ''] = /^ {4}needs: \[?([\w, -]+)\]?$/m.exec(jobs.get(name)) ?? []
+    const direct = needs.split(', ').filter(Boolean)
+    return new Set([...direct, ...direct.flatMap(job => [...neededBy(jobs, job)])])
+}
+
+// GitHub gives `success` for such a job when it fails, and hides the failure of such a step
+test('no job of the two results has `continue-on-error`', () => {
+    const jobs = jobsOfWorkflow()
+    const results = ['check', 'e2e-result']
+    const needed = new Set(results.flatMap(name => [name, ...neededBy(jobs, name)]))
+    for (const name of [...CI_JOBS, 'e2e', 'ferrobase']) assert.ok(needed.has(name), name)
+    for (const name of needed) {
+        assert.doesNotMatch(jobs.get(name), /^ +(- )?["']?continue-on-error["']?:/m, name)
+    }
+})
+
 /** The shards in the matrix of a job. */
 function shardsOf(job) {
     const [, list = ''] = /^ {8}shard: \[([\d, ]+)\]$/m.exec(job) ?? []
@@ -78,7 +96,8 @@ test('the matrix of each job with shards has each shard one time, up to the tota
     }
 })
 
-// The real list of the test files, with the division that Vitest makes in the CI
+// The real list of the test files, with the division that Vitest makes in the CI. Vitest loads its config for the list, so
+// in a new clone `ferrobase types` must run before this test, as it does in `check`.
 test('the shards of the workflow together have each test file one time', async () => {
     const root = join(import.meta.dirname, '..')
     const list = spawnSync('node_modules/.bin/vitest', ['list', '--filesOnly', '--json'], {

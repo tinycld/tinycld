@@ -197,10 +197,16 @@ function proveImports(mode, file) {
 }
 
 // A step that starts Vitest loads the source of the fixture packages, and stops at one whose `tsconfig.json` extends a file
-// that is not there. The CI runs such a step alone, in a new clone, so it writes the type files itself.
+// that is not there. The CI runs such a step alone, in a new clone, so it writes the type files itself. The step also runs
+// when that failed, so one run shows both problems.
 const withTypes = step => () => {
     const written = types()
-    return written.status === 'failed' ? written : step()
+    const outcome = step()
+    if (written.status !== 'failed') return outcome
+    return {
+        status: 'failed',
+        output: [written.output, outcome.output].filter(Boolean).join('\n'),
+    }
 }
 
 function unitTests() {

@@ -306,7 +306,7 @@ The job `check` needs all four. It passes only when each one, and each shard, ha
 The jobs and the shards of one run can also be on different processors. So **do not divide the time of a step by the time of a step in another job**, for example Vitest by `tsc`. The first step of `.github/actions/ferrobase` prints the processor (`lscpu`, `nproc`).
 
 - **For the unit tests, compare each test file with itself.** The log has the time of each file. For a pair of logs, take the files that are in both and need 0.5 s or more, and divide the two times of each file. The median is the factor of the runners. A file far from the median shows a change of its test or its code. In two pairs of logs of that day, one of them with the same tree, the median was 1.44 and 1.50, and 8 of 10 files were between 1.1 and 1.9: so a small change does not show. Do this for each shard, because each shard has a runner of its own.
-- **For the steps of `check-run`, compare the ratio of two steps of the same job,** for example "biome check" and `tsc --noEmit`. The time of a step is the difference between its line in the log and the line of the step before it.
+- **For the steps of `check-run`, compare the ratio of two steps of the same job,** for example "biome check" divided by `tsc --noEmit`. It was between 0.29 and 0.36 in 22 logs of that day, so a change below about 20 % does not show. The time of a step is the difference between its line in the log and the line of the step before it.
 
 ## Not verified
 
