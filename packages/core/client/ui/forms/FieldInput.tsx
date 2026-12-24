@@ -656,6 +656,8 @@ function KindInput(props: KindProps) {
                     testID={testID}
                     accessibilityLabel={label}
                     onSubmitEditing={props.onSubmitEditing}
+                    // The form moves the focus after a submit. A blur on submit can come after that, and takes it away
+                    blurOnSubmit={!props.onSubmitEditing}
                     // A visitor types their own name and address. In a record of the app, they are another person's
                     autoComplete={props.pendingFiles ? autofillOf(field.key) : undefined}
                 />
