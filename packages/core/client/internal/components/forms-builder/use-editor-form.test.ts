@@ -16,6 +16,7 @@ import {
     draftPath,
     type EditorRow,
     fromDraft,
+    numberIssues,
     SAVE_FAILED,
     toDraft,
     useEditorWithSave,
@@ -488,6 +489,46 @@ describe('dateIssues', () => {
             widgetHost
         )
         expect(issues).toEqual([])
+    })
+})
+
+describe('numberIssues', () => {
+    const amount = newCustomField('number', 'Amount', 'main', new Set())
+    const issuesWith = (op: 'gt' | 'is_empty', ...values: (string | number | undefined)[]) =>
+        numberIssues(
+            {
+                ...plain.definition,
+                fields: [...plain.definition.fields, amount],
+                rules: [
+                    {
+                        key: 'r',
+                        match: 'all' as const,
+                        when: values.map(value => ({
+                            field: amount.key,
+                            op,
+                            value,
+                        })),
+                        actions: [],
+                    },
+                ],
+            },
+            widgetHost
+        )
+    it('flags a text that is no clear number, and not an empty value', () => {
+        expect(issuesWith('gt', '12,5', 3, 'abc', undefined, '0x10', '')).toEqual(
+            [0, 2, 4].map(index => ({
+                path: ['rules', 0, 'when', index, 'value'],
+                message: 'Enter a number',
+            }))
+        )
+    })
+    // Another client of the server can store one, and it compares as the number
+    it('keeps a stored text that is a number', () => {
+        expect(issuesWith('gt', '12.5', '-3')).toEqual([])
+    })
+    // No input shows it, so nobody could correct it
+    it('keeps a stored text of an operator that has no value', () => {
+        expect(issuesWith('is_empty', 'abc')).toEqual([])
     })
 })
 

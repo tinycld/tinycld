@@ -757,7 +757,7 @@ Broken, and corrected:
 - **The link set in the repo was old:** it had no photo picker, so the native build stopped. It has the group `photos` now. The fingerprint of an iOS release binary changes with it.
 - **The copy of the picker stayed in the cache, with the full size of the photo.** The app now deletes it when the picture is ready. After a save, a cancel, a failed save and a leave of the screen, no picture stays.
 - **An open dialog stayed above the next page.** On native, the page below stays mounted. A Dialog and a Sheet now close when the path changes, as a Drawer does.
-- **A turn of the iPhone 17 lost the crop,** because the sheet changes to a centered dialog. Web had the same defect.
+- **A turn of the iPhone 17 lost the crop,** because the sheet changed to a centered dialog. Web had the same defect. Since then, an open dialog keeps its form at a turn: see `docs/overlays.md`.
 - **After a search, the first tap on an emoji only closed the keyboard.**
 - **The swipe that closes a drawer ran on the JS thread,** with a warning of the gesture library. Its callbacks are worklets now.
 
@@ -851,3 +851,24 @@ The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with
 
 - Not run: a drag of a field, a real phone, a tablet, a release bundle.
 - `idb` cannot press on the simulator of Xcode 27.2: it does not find `SimulatorKit`.
+
+## The rule builder
+
+The date of the iOS run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary (fingerprint `ab216b98563a30ac7ac5`) used the bundle of `ferrobase dev`. Maestro pressed. **Android was not run.**
+
+To run it: start `ferrobase dev` with `--seed --env test-rules`, sign in, and open Settings, then Rules.
+
+| Step | iOS | Android |
+|---|---|---|
+| Phone: "New rule" and "Edit" open a sheet. No error | works | owed |
+| Tablet: "New rule" opens a dialog in the center. No error | owed | owed |
+| Type a name, and pick the trigger, the field, the test, the value and the action from their menus | works | owed |
+| Save with an empty part: the errors show at the parts and above the buttons | works | owed |
+| Save a full rule: the sheet closes, and the rule is in the list | works | owed |
+| Turn the device with a typed name: the text stays | works. The page changes to its wide form, and the sheet stays a sheet | owed |
+| With a typed name, open another page with a link: the builder hides with no question. On the way back, it shows with the text | works, with `simctl openurl` | owed |
+| The same with a push | owed | owed |
+| With a typed name, "Cancel", a swipe down, or a swipe back: asks "Discard changes?" | works | owed |
+
+- **A menu that hangs from the top edge above the sheet is not in the accessibility tree on iOS.** Seen for the menus of the field, the test and the value. The menu of the trigger, which rests on the bottom edge, is in the tree. So Maestro pressed these rows by their place on the screen. The cause is not known. VoiceOver was not tried.
+- Not run: a real phone, a release bundle.

@@ -2,6 +2,7 @@ import type { Address, RpcContext, Tx } from 'ferrobase:server'
 import {
     entryProblems,
     type OfCore,
+    ownerFieldOf,
     ownValue,
     partsProblems,
 } from '@tinycld/core/server/internal/automation/checks'
@@ -21,6 +22,7 @@ import { parseRefSafe, qualifyRef } from '@tinycld/core/shared/internal/lib/auto
 import type {
     AutomationDefinitions,
     RecordTriggerDef,
+    TriggerDef,
 } from '@tinycld/core/shared/lib/automation/types'
 
 export interface Entry {
@@ -44,8 +46,10 @@ function checkLoading(what: string) {
     if (isLoaded) throw new Error(`${what}: give the parts while the server code loads`)
 }
 
-// The sign-in system makes a user with no `before` and no `beforeCommit` hook. An event can be lost when the server
-// stops between the commit and the `after` hook, so each other collection has the sure one.
+// The sign-in system makes a user with no `before` and no `beforeCommit` hook, so an event on `users` comes from an
+// `after` hook, and can be lost: when the server stops between the commit and the hook, when the hook reaches its time
+// limit, or when Ferrobase gives up the shared thread that runs it, which a burst of new users can cause (G105). The
+// rule then does not run, and the history has no row. Each other collection has the sure hook.
 export const COLLECTION_OF_SIGN_IN = 'users'
 
 /** A trigger of a changed record, with the entry that defines it. */
@@ -205,6 +209,18 @@ export function findTrigger(ref: string) {
     const entry = allEntries().find(found => found.pkg === pkg)
     const trigger = entry?.definitions.triggers?.find(found => found.id === id)
     return entry && trigger ? { ref, entry, trigger } : undefined
+}
+
+/**
+ * Whether nobody owns a record of the trigger, so that a personal rule never runs for it. Of a trigger that waits for its
+ * parts, this is not known, and the answer is no.
+ */
+export function isOrgOnly({ parts, triggerParts, waiting }: Entry, trigger: TriggerDef): boolean {
+    if ('synthetic' in trigger) return false
+    const given = triggerParts.get(trigger.id)
+    if (given?.owners !== undefined) return false
+    if (given === undefined && waiting.has(trigger.id)) return false
+    return ownerFieldOf(parts.schema, trigger) === undefined
 }
 
 export function findAction(ref: string) {

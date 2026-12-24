@@ -1,6 +1,6 @@
 import type { PushSendOptions, Rec } from 'ferrobase:server'
 import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
-import { safePath } from '@tinycld/core/server/internal/notify/safe-path'
+import { safePath } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 
 type PushedRow = Pick<Rec<'core/notifications'>, 'id' | 'user' | 'title' | 'body' | 'path'>
 
