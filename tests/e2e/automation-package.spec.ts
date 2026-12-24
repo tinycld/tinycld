@@ -157,7 +157,7 @@ test.describe('the rules', () => {
         await param(page, 'owner').getByRole('button').first().click()
         await page.getByRole('menuitem', { name: 'Test User', exact: true }).click()
         await saveRule(page)
-        const sign = 'An app of this rule is turned off. The rule still runs.'
+        const sign = 'An app of this rule is turned off. This does not stop the rule.'
         await expect(page.getByText(sign)).toHaveCount(0)
 
         await pressApp(page, false)

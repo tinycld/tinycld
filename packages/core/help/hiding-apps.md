@@ -25,6 +25,6 @@ The app comes back for each person, at its place in the order of each person.
 
 - The data of the app stays on the server. Nothing is deleted.
 - The access of each person stays as it was.
-- The rules that use the app still run. To stop one, turn it off in **Settings → Rules**. You cannot pick the triggers and actions of the app for a rule any more. See [Automation rules](help://core:rules).
+- To hide an app does not stop the rules that use it. To stop a rule, turn it off in **Settings → Rules**. An owner or an admin can turn off the rules of the organization. Each person turns off their own rules. You cannot pick the triggers and actions of the app for a rule any more. See [Automation rules](help://core:rules).
 
 To hide an app does not protect its data. To take the access of one person away, open **Settings**, then **Members**. See [Members and roles](help://core:organizations).

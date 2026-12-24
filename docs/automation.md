@@ -6,8 +6,8 @@ rule can do) to core. Core does the rest: it shows them in the rule builder,
 finds the rules of an event, runs their actions and keeps the history.
 
 While the app is turned off, or its terms are not accepted, the rule builder does
-not offer its triggers and actions. The rules that use them already stay on and
-run, so your server code must work for an app that is closed.
+not offer its triggers and actions. This does not stop the rules that use them
+already, so your server code must work for an app that is closed.
 
 This document is for the author of a package. "Registry registration" in
 [CONVERSION.md](../CONVERSION.md) has each detail, and the names of the old Go

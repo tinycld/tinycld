@@ -363,7 +363,7 @@ export default function WidgetsLayout() {
   - The app is not in the rail, the tab bar, the start page, the list of the settings or the help.
   - At an address of the app, the user reads "This app is turned off." The pages of the package do not mount, also when the owner hides the app while a page is open. The page then loses text that is not saved.
   - The data stays, and the rules of its collections do not change. Hiding is no access control.
-  - The rule builder does not offer its triggers and actions. The automation rules that use them stay on and run: the server does not look at `hidden_apps`. The same is true for a package whose terms are not accepted.
+  - The rule builder does not offer its triggers and actions. This does not stop the automation rules that use them already: the server does not look at `hidden_apps`. The same is true for a package whose terms are not accepted.
 - **A list of packages in core leaves the closed ones out** with `useOpenPackages(entries, nameOf)` of `client/internal/lib/closed-packages`: for example the sources of a search, or the commands of a palette. For a client slot it depends on the slot:
   - **A slot that is drawn** leaves the closed packages out. `SlotEntries` and `SidebarSlot` do it. An owner that places its entries itself, such as tabs, calls `useOpenPackages(entries, nameOf)` with `const nameOf = (entry: SlotEntry<…>) => entry.package` outside the component. That hook is internal to core: the first feature that needs it asks for a public path.
   - **A slot that core reads as data**, such as `core.issueAddress`, keeps all packages. A package whose terms wait must still give its terms.

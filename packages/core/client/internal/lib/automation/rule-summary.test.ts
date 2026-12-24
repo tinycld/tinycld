@@ -87,11 +87,12 @@ test('the package that is missing, of the trigger or of an action', () => {
     expect(needsPackage(ruleWith([], [], 'no ref'), catalog)).toBeNull()
 })
 
-describe('the text about a closed app of a rule that still runs', () => {
-    const TURNED_OFF = 'An app of this rule is turned off. The rule still runs.'
-    const NOT_ACCEPTED = 'The terms of an app of this rule are not accepted. The rule still runs.'
+describe('the text about a closed app of a rule', () => {
+    const TURNED_OFF = 'An app of this rule is turned off. This does not stop the rule.'
+    const NOT_ACCEPTED =
+        'The terms of an app of this rule are not accepted. This does not stop the rule.'
     const BOTH =
-        'An app of this rule is turned off, and the terms of another one are not accepted. The rule still runs.'
+        'An app of this rule is turned off, and the terms of another one are not accepted. This does not stop the rule.'
     const withParts = { ...catalog, actions: [...catalog.actions, action('parts:mend', 'Mend')] }
     const textOf = (
         gates: Record<string, PackageGate>,

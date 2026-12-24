@@ -40,8 +40,9 @@ function closedCause(gates: ReadonlySet<PackageGate>): string | null {
 }
 
 /**
- * What the list says about a rule that runs for a closed package, or null. A rule that also needs a package that the
- * server does not have does not do all its work, so the list must not say that it still runs.
+ * What the list says about a rule that uses a closed package, or null. It does not say that the rule runs: the server also
+ * refuses a rule because of its person. A rule that is off, or that needs a package that the server does not have, gets no
+ * text, because something else stops it.
  */
 export function closedAppText(
     rule: References & Pick<Rule, 'enabled'>,
@@ -50,7 +51,7 @@ export function closedAppText(
 ): string | null {
     if (!rule.enabled || needsPackage(rule, catalog) !== null) return null
     const cause = closedCause(new Set(refsOf(rule).map(ref => gateOf(parseRefSafe(ref).pkg))))
-    return cause === null ? null : `${cause} The rule still runs.`
+    return cause === null ? null : `${cause} This does not stop the rule.`
 }
 
 interface RuleOwner {
