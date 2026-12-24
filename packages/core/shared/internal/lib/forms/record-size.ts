@@ -67,7 +67,7 @@ function largestField(
     const field = definition.fields.find(f => f.key === key)
     const name = shortName(field?.label ?? key)
     if (field === undefined) {
-        const text = `The most is in "${name}", a field that an earlier form of this record had. Open the record with a form that has this field, and make it smaller there.`
+        const text = `The most is in "${name}", a field that an earlier form of this record had. Open the record with a form that has this field, and make it smaller there. If no form has it, an admin can first add a field with the label "${name}" to a form.`
         return { key, isShown: false, text }
     }
     if (hidden?.has(key)) {

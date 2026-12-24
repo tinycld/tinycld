@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { keyFromLabel } from './builder/key'
 import type { FormDefinition } from './definition-schema'
 import {
     RECORD_FIELDS_MAX_BYTES,
@@ -42,9 +43,11 @@ describe('the size of the custom fields of a record', () => {
             key: 'memo',
             isShown: false,
             message: expect.stringContaining(
-                '"memo", a field that an earlier form of this record had. Open the record with a form that has this field'
+                '"memo", a field that an earlier form of this record had. Open the record with a form that has this field, and make it smaller there. If no form has it, an admin can first add a field with the label "memo" to a form.'
             ),
         })
+        // So the text is right: a new field gets its key from its label
+        for (const key of ['memo', 'memo_2']) expect(keyFromLabel(key)).toBe(key)
     })
 
     test('a stored column above a limit can stay and get smaller, and cannot grow', () => {
