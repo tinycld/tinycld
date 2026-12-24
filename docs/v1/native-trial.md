@@ -668,7 +668,16 @@ G104: the text of a draft is in a file of its own, in the folder `tinycld-drafts
 
 **Android can stop the app before it says that the app goes to the back.** One time, `am force-stop` came directly after the home key, and the log of the system had no `wm_on_paused_called` before the stop. The text since the last write was then lost. The timers make that at most 5 s of typing.
 
-**Owed on iOS:** the order of the files changed after the run on iOS, and the run on Android has the new order. Before, each write made a new file and then deleted the old one. Now a draft keeps its file, and a removal deletes the file before the entry of the index. Unit tests with real files cover the new order. Run these steps again on iOS: a second write of a draft with a stop and a start, "Discard", "A save" and "Sign out".
+**The order of the files changed after the run on iOS of 2026-12-23.** Before, each write made a new file and then deleted the old one. Now a draft keeps its file, and a removal deletes the file before the entry of the index. The run on Android has the new order. On iOS, the steps that the change touches ran again on 2026-12-24, at `254e8a1f`, on the same simulator:
+
+| Step, with the new order | iOS |
+|---|---|
+| Write a draft, type more, stop the process and start the app | the second write is in the same file. "Continue" gives both words back |
+| "Discard" | the file is gone, and none of the two words is in a file |
+| A save, then stop and start the app | the file is gone, the word is in no file, and the record shows the saved text with no row |
+| Sign out with three drafts, one of them in an open edit | the three files and the file of the user are gone, and none of six words is in a file, also after a new start. The file with the id of a user of another server stays |
+
+The other rows of the first table did not run again on iOS.
 
 **A stop of the app during a write** can leave a temporary file with the text. On Android it is in the folder of the drafts, and the next start deletes it. On iOS it is not: from the source of Foundation (`Data+Writing.swift` of `swift-foundation`), an app in the sandbox writes it to a directory that the system gives (`itemReplacementDirectory`). The Foundation of iOS 26.5 can differ from this source. The start of the app does not look there. Nobody saw such a file; a write needs some milliseconds.
 
