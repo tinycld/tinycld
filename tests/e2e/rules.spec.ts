@@ -313,7 +313,8 @@ test.describe('Rules', () => {
         await addAction(page, 'core:notify')
         await param(page, 'title').fill('Hello')
         await addAction(page, 'core:post-webhook')
-        await param(page, 'url').fill('https://example.com/hook')
+        // The notification has a field with the same key
+        await page.getByRole('textbox', { name: 'URL' }).fill('https://example.com/hook')
 
         writes.start()
         await save(page).click()

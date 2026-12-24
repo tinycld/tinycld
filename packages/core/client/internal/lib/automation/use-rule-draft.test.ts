@@ -143,6 +143,26 @@ describe('a save', () => {
     })
 })
 
+// The library writes a late error into the object of the errors before it, and compiled code then draws nothing new
+test('a refusal after the save gives a new object of errors', async () => {
+    const initial = { ...emptyDraft('personal'), name: 'A', trigger: 'core:manual' }
+    initial.actions = [{ uid: 'a', ref: 'gadgets:ping', params: {} }]
+    const formControl = makeDraftControl(initial)
+    const { result } = renderHook(() => useRuleDraft(useDraftValues(formControl), catalog))
+    const sent = vi.fn()
+    await act(() => result.current.handleSubmit(sent)())
+    expect(sent).toHaveBeenCalledTimes(1)
+    const before = result.current.errors
+    expect(before).toEqual({})
+    act(() => formControl.setError('root', { type: 'server', message: 'No' }))
+    expect(result.current.errors).toMatchObject({ root: { message: 'No' } })
+    expect(result.current.errors).not.toBe(before)
+    const second = result.current.errors
+    act(() => formControl.setError('actions.0', { type: 'server', message: 'Not this' }))
+    expect(result.current.errors).toMatchObject({ actions: [{ message: 'Not this' }] })
+    expect(result.current.errors).not.toBe(second)
+})
+
 describe('a change', () => {
     test('of the trigger clears what was made for the old one, but not the same choice again', () => {
         const { result } = renderDraft({ trigger: 'gadgets:created', conditions: CONDITIONS })
