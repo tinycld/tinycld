@@ -5,6 +5,10 @@ package gives **triggers** (the events of its records) and **actions** (what a
 rule can do) to core. Core does the rest: it shows them in the rule builder,
 finds the rules of an event, runs their actions and keeps the history.
 
+While the app is turned off, or its terms are not accepted, the rule builder does
+not offer its triggers and actions. This does not stop the rules that use them
+already, so your server code must work for an app that is closed.
+
 This document is for the author of a package. "Registry registration" in
 [CONVERSION.md](../CONVERSION.md) has each detail, and the names of the old Go
 functions. The help of the user is in `packages/core/help/rules.md`.
@@ -206,6 +210,7 @@ the load of the server code, so you see it at the first start.
 | The conditions of all the personal rules of one person for one event | 1 s |
 | One action | 8 s. Stop when `signal` aborts |
 | One transaction | 1 s, so keep `write` short |
+| The records of one collection in one write, when a rule waits for them | 2,000. Write at most 1,000: see "A large write" in `CONVERSION.md` |
 | The runs in the history of a rule | 200 |
 | Failures in a row before a rule goes off | 20 |
 

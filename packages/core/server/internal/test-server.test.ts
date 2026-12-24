@@ -106,6 +106,11 @@ test('the clock moves only for a next try, and a job with a delay stays', async 
     expect(await runsOf('late')).toBeNull()
     // The time of the system passes in both
     expect(after[1] - before[1]).toBeLessThan(after[0] - before[0] + 1_000)
+
+    await settleJobs(server, { delayed: 'widgets.other' })
+    expect(await runsOf('late')).toBeNull()
+    await settleJobs(server, { delayed: 'widgets.work' })
+    expect(await runsOf('late')).toBe(1)
 })
 
 test('an error that is no limit of time fails the test, but not one that it expects', async () => {

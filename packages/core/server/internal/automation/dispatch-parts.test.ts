@@ -5,9 +5,11 @@ import type { Db } from 'ferrobase:server'
 import type { TriggerParts } from '@tinycld/core/server/automation/registry'
 import type { BrokenTriggerPayload } from '@tinycld/core/server/internal/automation/broken-trigger'
 import type { FailedEventPayload } from '@tinycld/core/server/internal/automation/failed-event'
-import type {
-    DispatchPayload,
-    EngineServer,
+import {
+    type DispatchPayload,
+    type EngineServer,
+    eventsOf,
+    rowsText,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import { type StepPayload, TOO_SLOW } from '@tinycld/core/server/internal/automation/runs'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -258,10 +260,16 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         return attempts
     }
     const addEvents = (records: readonly string[]) => {
-        const event = { collection: 'stub/cards', operation: 'create', changed: [] }
-        const events = records.map(id => ({ id, ...event, snapshot: { title: 'then' } }))
+        const event = { collection: 'stub/cards', operation: 'create' as const }
+        const facts = { ...event, keys: ['title'] }
+        const events = records.map(id => ({
+            id,
+            ...event,
+            snapshot: { title: 'then' },
+            changed: [],
+        }))
         const base = { triggerRef: 'stub:card-added', depth: 0, sourceRule: null }
-        waiting.push({ ...base, changes: JSON.stringify(events) })
+        waiting.push({ ...base, facts, changes: rowsText(events, facts) })
     }
     addEvents(changes)
     const ruleOfRun = (id: string) => runs.find(run => run.id === id)?.rule
@@ -356,10 +364,9 @@ test.each([
     expect(runs).toHaveLength(25)
     expect(started()).toEqual([])
     if (gone === 'record') {
-        const [payload] = waiting
-        const [change] = JSON.parse(payload?.changes ?? '')
-        waiting[0] = { ...(payload as DispatchPayload), changes: '' }
-        waiting[0].changes = JSON.stringify([{ ...change, snapshot: null }])
+        const payload = waiting[0] as DispatchPayload
+        const events = eventsOf(payload).map(event => ({ ...event, snapshot: null }))
+        waiting[0] = { ...payload, changes: rowsText(events, payload.facts) }
         world.card = null
     } else if (gone === 'trigger') {
         waiting[0] = { ...(waiting[0] as DispatchPayload), triggerRef: 'stub:no-trigger' }
@@ -523,9 +530,9 @@ test('the time that the conditions of a person used stays after a rule that fail
     const { world, runJob, waiting } = await start(ofAda(100))
     world.fits = 25
     await runJob()
-    const cutOfNext = () => JSON.parse(waiting[0]?.changes ?? '')[0].cut
+    const cutOfNext = () => eventsOf(waiting[0] as DispatchPayload)[0]?.cut
     const before = cutOfNext()
-    expect(before.usedTime).toBeGreaterThan(0)
+    expect(before?.usedTime).toBeGreaterThan(0)
     world.failing.add('ada-025')
     expect(await runJob()).toBe(ATTEMPTS)
     expect(cutOfNext()).toEqual(before)
