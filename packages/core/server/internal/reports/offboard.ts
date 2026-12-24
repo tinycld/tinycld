@@ -27,14 +27,13 @@ const MOST_MOVED = { count: 3_000, size: 3 * MIB }
 /**
  * The time for the work before the last move and for the moves, when a slow server needs more than the bound expects. The
  * rest of the 5 s is for the other offboard hooks and for the shares. Past the 5 s, Ferrobase ends the hook, and that
- * failure has no reason for the user. G118 makes a move cheap; look at this number again then. One state has no way out
- * before G118: this time ends the move of shipped reports, which nobody can delete, and the drafts are over
- * `MOST_REASSIGNED`.
+ * failure has no reason for the user. G118 makes a move cheap; look at this number again then.
  */
 const MOST_MOVE_MS = 3_500
 /**
  * The most bytes of the definitions of all reports, also the drafts, that go to a new owner. Ferrobase has no limit there,
- * and 20 MiB of small objects cost 3.4 GiB of memory of the server.
+ * and 20 MiB of small objects cost 3.4 GiB of memory of the server. A leaver with a shipped report has no bound: see
+ * `transferOf`.
  */
 const MOST_REASSIGNED = 20 * MIB
 
@@ -137,14 +136,15 @@ const isTooMuchToMove = ({ count, size }: { count: number; size: number }) =>
 /**
  * Whether the reports of `userId` can go to a new owner, and the bytes of their definitions.
  *
- * Nobody can delete a shipped report. So when the shipped ones alone are too much for a delete with no new owner, a new
- * owner is the only way, and it has no bound.
+ * Nobody can delete a shipped report, and on a slow server the move of one can take too long. So with one shipped report a
+ * new owner always works, with no bound. With none, an owner or an admin can delete each published report, and the drafts
+ * stay with the leaver.
  */
 async function transferOf(userId: string, db: Tx) {
     const { size } = await ownedBy(userId, db)
     if (size <= MOST_REASSIGNED) return { isPossible: true, isOverBound: false, size }
-    const isPossible = isTooMuchToMove(await ownedBy(userId, db, SHIPPED))
-    return { isPossible, isOverBound: true, size }
+    const shipped = await ownedBy(userId, db, SHIPPED)
+    return { isPossible: shipped.count > 0, isOverBound: true, size }
 }
 
 const tooMany = (message: string) => reject('too_many_reports', message)
@@ -168,8 +168,7 @@ export async function checkTransfer({ user, to, db }: Pick<Context, 'user' | 'to
 }
 
 /** The refusal of a delete with no new owner. */
-async function tooManyToMove({ user, self, db }: Context) {
-    const { isPossible } = await transferOf(user.id, db)
+function tooManyToMove(self: boolean, isPossible: boolean) {
     if (self) {
         const way = isPossible
             ? 'Ask an owner to remove your account.'
@@ -243,13 +242,15 @@ async function handOver(context: Context, mostMs: number) {
     const heir = await heirOf(context)
     if (heir === null) throw reject('reports_need_owner', self ? OWN_ACCOUNT : OTHER_PERSON)
     // Refused here, before a write: the writes of more reports can pass the time limit, and that failure has no reason
-    if (isTooMuchToMove(toMove)) throw await tooManyToMove(context)
+    // Read before the moves: a shipped report that moved is no more a report of the leaver
+    const { isPossible } = await transferOf(user.id, db)
+    if (isTooMuchToMove(toMove)) throw tooManyToMove(self, isPossible)
     const open = await openReports(user.id, db)
     // One row in each batch: a batch holds its rows in memory, and `Tx` has no update by a filter
     for (const id of open) {
         await db.batch([{ update: 'core/reports', id, set: { owner: heir } }])
         // The refusal takes back each move, because it ends the transaction
-        if (Date.now() - start >= mostMs) throw await tooManyToMove(context)
+        if (Date.now() - start >= mostMs) throw tooManyToMove(self, isPossible)
     }
     return { heir, moved: new Set(open), draftsKept }
 }

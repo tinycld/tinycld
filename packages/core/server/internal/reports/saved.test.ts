@@ -345,6 +345,32 @@ describe('a write of server code', () => {
         expect(await stored(author, id)).toMatchObject({ spec: SPEC, source: SPEC.source })
     })
 
+    test.each([
+        ['title', ' ', 'title_required', 'The report widgets.texts needs a title.'],
+        [
+            'title',
+            'x'.repeat(201),
+            'title_too_long',
+            'The title of the report widgets.texts has at most 200 characters.',
+        ],
+        [
+            'description',
+            'x'.repeat(2_001),
+            'description_too_long',
+            'The description of the report widgets.texts has at most 2,000 characters.',
+        ],
+    ])('a wrong %s fails with the name of the report', async (field, text, reason, message) => {
+        const isRefused = { ...refused(reason, field), message }
+        const shipped = report(publisher, { shipped_key: 'widgets.texts', published: true })
+        const values = { [field]: text }
+        await expect(serverCreate({ ...shipped, ...values })).rejects.toMatchObject(isRefused)
+        await serverCreate(shipped)
+        await expect(serverUpdate(shipped.id, values)).rejects.toMatchObject(isRefused)
+        expect((await stored(boss, shipped.id)).title).toBe('Sales')
+        // The key is unique, and nobody can delete a shipped report
+        await serverUpdate(shipped.id, { shipped_key: null })
+    })
+
     test('a report can get more than 200 shares', async () => {
         const { id } = await make(author)
         const groups = Array.from({ length: 201 }, () => newId())

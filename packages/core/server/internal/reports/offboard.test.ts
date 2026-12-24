@@ -12,7 +12,7 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // Each delete goes through the `hooks.offboard` of core. The probe makes rows that no client can make and reads each
@@ -30,6 +30,20 @@ rpc.define('core.probeReports', async ({ op, collection, record, writes, args, l
 })
 `
 
+// Its hook runs after the `before` hook of core, because the order is that of the names. The delete has no write yet, and
+// the log says how many reports the leaver still has
+const WIDGETS = `
+import { hooks, log } from 'ferrobase:server'
+
+hooks.offboard.before(async ({ user, db }) => {
+    const [all] = await db.aggregate('core/reports', {
+        where: { owner: { _eq: user.id } },
+        measures: [{ fn: 'count', as: 'reports' }],
+    })
+    log.warn('widgets.before', user.id + ' still has ' + all.values.reports + ' reports')
+})
+`
+
 const SELF_REFUSAL =
     'You own published reports, and no admin can take them. Ask an owner to remove your account.'
 const OTHER_REFUSAL = 'This user owns published reports. Choose a person who takes them.'
@@ -41,7 +55,7 @@ const SPEC = { source: 'widgets.orders' }
 let app: ScratchApp
 
 beforeAll(() => {
-    app = makeScratchApp({})
+    app = makeScratchApp({ 'server/index.ts': WIDGETS })
     addPage(app)
     const directory = join(app.dir, 'packages/core/server')
     const entry = join(directory, 'index.ts')
@@ -886,20 +900,39 @@ describe('a user whose reports are too many or too large in all', () => {
         expect(await org.remove(leaver, boss)).toMatchObject(counted(0, 0, 161))
     })
 
-    test('a new owner takes all when the small shipped reports alone are too many', async () => {
+    // Nobody can delete a shipped report, and on a slow server its move can take too long. So a new owner must always work
+    test('a new owner takes too many drafts when the leaver has one shipped report', async () => {
         const leaver = await org.signIn('member')
         await reportsOf(leaver, WITH_OWNER + 100)
-        await fill(leaver, 2_924, { shipped_key: 'widgets.first' })
         await isRefused(KEEPS, leaver, heir)
-        await org.report(leaver, { shipped_key: 'widgets.last' })
-        await isRefused(TAKES, leaver)
-        expect(await org.remove(leaver, boss, heir, true)).toMatchObject({
+        await org.report(leaver, { shipped_key: 'widgets.one' })
+        // The time ends after the move of the shipped report
+        const args = { user: { id: leaver.id }, to: null, actor: { id: boss.id }, self: false }
+        await expect(org.probe({ op: 'offboard', args, limitMs: 0 })).rejects.toMatchObject({
+            reason: 'too_many_reports',
+            message: TAKES,
+        })
+        expect(await org.remove(leaver, boss, heir)).toMatchObject({
             status: 200,
-            body: { reassigned: { 'core/reports.owner': 161 + 2_925 } },
+            body: { reassigned: { 'core/reports.owner': 162 } },
         })
     })
 
-    // Nobody can delete a shipped report, so there is no other way
+    test('a report with an old title over the limit goes with the delete', async () => {
+        const text = 'x'.repeat(5_000)
+        for (const to of [undefined, heir]) {
+            const leaver = await org.signIn('admin')
+            const id = await org.report(leaver, { published: true })
+            withDatabase(database =>
+                database
+                    .prepare('UPDATE core_reports SET title = ?, description = ? WHERE id = ?')
+                    .run(text, text, id)
+            )
+            expect(await org.remove(leaver, boss, to)).toMatchObject({ status: 200 })
+            expect(owners().find(row => row.id === id)?.owner).toBe((to ?? boss).id)
+        }
+    })
+
     test('with too large shipped reports, a new owner takes all, and the log has a warning', async () => {
         const leaver = await org.signIn('member')
         await reportsOf(leaver, WITH_OWNER)
@@ -918,9 +951,16 @@ describe('a user whose reports are too many or too large in all', () => {
             body: { reassigned: { 'core/reports.owner': 160 + shipped } },
         })
 
-        const [warning] = warnings()
-        expect(warning).toBeDefined()
+        const [warning = ''] = warnings()
+        expect(warning).not.toBe('')
         expect(warning).not.toContain(leaver.id)
+        // Before the first write: a server that ends in the delete has the warning in its log
+        const isUnchanged = `${leaver.id} still has ${160 + shipped} reports`
+        // The refused deletes gave this line too
+        const still = linesOf(directory, isUnchanged).at(-1) ?? ''
+        expect(still).not.toBe('')
+        const lines = logOf(directory).split('\n')
+        expect(lines.indexOf(warning)).toBeLessThan(lines.indexOf(still))
     })
 
     // Neither choice of the dialog works at first
