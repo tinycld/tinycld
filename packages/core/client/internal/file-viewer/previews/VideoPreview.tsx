@@ -8,14 +8,17 @@ export function VideoPreview(props: PreviewProps) {
     const { keep, goBack } = useMediaPlace(props.source)
     return (
         <ViewerFile {...props}>
-            {({ url, onFail }) => (
+            {({ url, onLoad, onFail }) => (
                 <View className="flex-1 items-center justify-center">
                     <video
                         src={url}
                         controls
                         playsInline
                         aria-label={props.source.displayName}
-                        onLoadedMetadata={({ currentTarget }) => goBack(currentTarget)}
+                        onLoadedMetadata={({ currentTarget }) => {
+                            goBack(currentTarget)
+                            onLoad()
+                        }}
                         onError={({ currentTarget }) => {
                             keep(currentTarget)
                             onFail()

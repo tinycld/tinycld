@@ -6,9 +6,15 @@
 export type ShareChange = (() => Promise<unknown>) | string
 
 export interface ShareChanges {
-    /** The record goes to a place that the link does not open. */
+    /**
+     * The record goes to a place that the link does not open. Move the record, do not change the link: with another target
+     * in the link, the lookup of the package is not tested.
+     */
     moveOut: ShareChange
-    /** The record goes into the trash, or is deleted. */
+    /**
+     * The record goes into the trash, or is deleted. When a package has folders, run the contract a second time with a
+     * `makeShare` whose `moveOut` and `trash` change the parent folder of the record, and not the record.
+     */
     trash: ShareChange
     /** The record gets another file. */
     replaceFile: ShareChange
@@ -21,7 +27,7 @@ export interface ShareChanges {
 }
 
 export interface ShareUnderTest {
-    /** A shared record with a file. For a link to a folder: a record in that folder. */
+    /** A shared record with a file. For a link to a folder: a record in a subfolder of that folder, not directly in it. */
     record: string
     /**
      * Asks a route of the package for the address of the file of a record, with a session of this link. Null when the
@@ -39,6 +45,8 @@ const REFUSED = [401, 404, 410]
 /**
  * Proves on the routes of a package that a link opens only its own files, and only while it is good. `makeShare` makes a
  * new record and a new link at each call. It rejects with all that is wrong.
+ *
+ * The contract believes `makeShare`: one that changes the wrong thing can pass. So a reviewer must read it.
  *
  *     test('a link opens only its own files', () => proveShareContract(makeShare))
  */

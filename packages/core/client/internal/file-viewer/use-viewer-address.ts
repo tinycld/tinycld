@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 
 interface FileAddress {
     /** Null while there is none that works. */
@@ -14,8 +14,9 @@ interface FileAddress {
 }
 
 /**
- * A broken file fails after some seconds. An address that was on the screen for longer did work, and then came to its end:
- * a film can need many addresses.
+ * An address whose file loaded, and that failed only later than this, did work and came to its end: a film can need many
+ * addresses. The time starts at the load. A slow server can need minutes to fail, and a broken film can load its length and
+ * then fail at its first picture: with a new address for each of the two, the loads would have no end.
  */
 const WORKED_MS = 60_000
 
@@ -38,16 +39,19 @@ export function useViewerAddress({
     const [attempt, setAttempt] = useState(0)
     const [isOver, setIsOver] = useState(false)
     const hasRenewed = useRef(false)
-    const shown = useRef({ key: '', at: 0 })
+    const loaded = useRef<{ key: string; at: number } | null>(null)
 
     const isKeptUsable = kept !== null && !failed.includes(kept)
     if (!isKeptUsable && !isOver && url !== null && !failed.includes(url)) setKept(url)
 
     const usable = isKeptUsable ? kept : null
     const key = `${attempt} ${usable}`
-    useEffect(() => {
-        shown.current = { key, at: Date.now() }
-    }, [key])
+
+    const onLoad = () => {
+        if (loaded.current?.key !== key) loaded.current = { key, at: Date.now() }
+    }
+    const hasWorked = () =>
+        loaded.current?.key === key && Date.now() - loaded.current.at > WORKED_MS
 
     const askForNew = async () => {
         if (renew === undefined || hasRenewed.current) return
@@ -62,7 +66,7 @@ export function useViewerAddress({
     const onFail = () => {
         setFailed([...failed, kept])
         if (isRetryByHand) {
-            if (Date.now() - shown.current.at > WORKED_MS) hasRenewed.current = false
+            if (hasWorked()) hasRenewed.current = false
             if (hasRenewed.current) return setIsOver(true)
         }
         // A newer address can be there already
@@ -83,5 +87,5 @@ export function useViewerAddress({
     // With no network, the wait can have no end, so the user sees the failure and not a spinner
     const isWaiting = !isPaused && (isRenewing || (url === null && !isError))
     const state = usable !== null ? 'ready' : isWaiting ? 'loading' : 'failed'
-    return { state, url: usable, key, onFail, retry }
+    return { state, url: usable, key, onLoad, onFail, retry }
 }

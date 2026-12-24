@@ -8,7 +8,7 @@ import {
 } from '@tinycld/core/client/internal/lib/sharing/share-request'
 import { readVisitorId, saveVisitorId } from '@tinycld/core/client/internal/lib/sharing/visitor-id'
 import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
-import { setShareToken } from '@tinycld/core/client/lib/share-token'
+import { removeShareToken, setShareToken } from '@tinycld/core/client/lib/share-token'
 import { useCallback, useEffect, useState } from 'react'
 import { z } from 'zod'
 
@@ -110,19 +110,20 @@ export function useShareSession({ address, token, enabled = true }: ShareSession
                 headers.set('X-Share-Token', sessionToken)
                 return sendShareRequest(server ?? '', path, { ...init, headers })
             }
-            // The session has the name of the file
-            const check = (response: Response) =>
-                whenLinkIsGone(checkShareAnswer(response), refusal =>
-                    publicQueryClient.setQueryData(query.queryKey, { value: null, refusal })
-                )
-            const used = await current()
-            const first = await send(used)
-            if (first.status !== 401) return check(first)
-            // Another request can have the new session already
-            if ((await current()) === used) {
-                await publicQueryClient.fetchQuery({ ...query, staleTime: 0 })
+            const ask = async () => {
+                const used = await current()
+                const first = await send(used)
+                if (first.status !== 401) return checkShareAnswer(first)
+                // Another request can have the new session already
+                if ((await current()) === used) {
+                    await publicQueryClient.fetchQuery({ ...query, staleTime: 0 })
+                }
+                return checkShareAnswer(await send(await current()))
             }
-            return check(await send(await current()))
+            // The session has the name of the file
+            return whenLinkIsGone(ask(), refusal =>
+                publicQueryClient.setQueryData(query.queryKey, { value: null, refusal })
+            )
         },
         [server, address, token]
     )
@@ -134,5 +135,5 @@ function useCurrentToken(sessionToken: string | null) {
     const [holder] = useState(() => Symbol('share session'))
     useEffect(() => setShareToken(holder, sessionToken), [holder, sessionToken])
     // An effect of its own: with the cleanup in the first one, a new token would lose the place of the holder
-    useEffect(() => () => setShareToken(holder, null), [holder])
+    useEffect(() => () => removeShareToken(holder), [holder])
 }

@@ -1,8 +1,12 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { PublicShareLayout } from '@tinycld/core/client/components/public-share/PublicShareLayout'
-import type { PublicShareMetadata } from '@tinycld/core/client/components/public-share/types'
+import {
+    PublicShareError,
+    type PublicShareMetadata,
+} from '@tinycld/core/client/components/public-share/types'
 import { publicQueryClient } from '@tinycld/core/client/internal/lib/public-query-client'
+import { log } from '@tinycld/core/client/lib/logger'
 import { useShareSession } from '@tinycld/core/client/lib/share-session'
 import { getShareToken } from '@tinycld/core/client/lib/share-token'
 import type { PublicConfig } from '@tinycld/core/shared/internal/lib/public-config'
@@ -38,6 +42,8 @@ const CONFIG: PublicConfig = {
 let shared: Partial<PublicShareMetadata>
 let refusal: number | null
 let asked: { path: string; token: string }[]
+/** An error that `fetchMetadata` of the page makes itself. */
+let ownRefusal: PublicShareError | null
 
 const nameOf = (token: string) => `Sunset ${token[0]}.png`
 
@@ -72,6 +78,7 @@ beforeEach(() => {
     shared = {}
     refusal = null
     asked = []
+    ownRefusal = null
     visibility = 'visible'
     vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => answer(url, init))
@@ -97,7 +104,10 @@ function Page({ token }: { token: string }) {
     const { request } = useShareSession({ address: '/api/widgets/share/open', token })
     return h(PublicShareLayout, {
         queryKey: ['widgets.share', token],
-        fetchMetadata: async () => (await request('/api/widgets/share/photo')).json(),
+        fetchMetadata: async () => {
+            if (ownRefusal !== null) throw ownRefusal
+            return (await request('/api/widgets/share/photo')).json()
+        },
         fetchDownloadUrl: async () => '/file',
     })
 }
@@ -222,6 +232,54 @@ test('a file that never loads keeps its card when the page gets a new address', 
     fireEvent.click(getByText('Try again'))
     await wait()
     expect(media()).not.toBeNull()
+})
+
+test('a slow file that never loads has two loads, and then the card', async () => {
+    shared = { mimeType: 'video/webm' }
+    const { media, fail } = await show()
+    let loads = 0
+    while (media() !== null && loads < 10) {
+        loads += 1
+        await wait(1.2 * MINUTE)
+        await fail({ readyState: 0 })
+        await wait()
+    }
+    expect(loads).toBe(2)
+})
+
+test('a file that loads and then fails at once has two loads too, also after a slow start', async () => {
+    shared = { mimeType: 'video/webm' }
+    const { media, fail } = await show()
+    let loads = 0
+    for (let video = media(); video !== null && loads < 10; video = media()) {
+        loads += 1
+        await wait(1.2 * MINUTE)
+        fireEvent.loadedMetadata(video)
+        await fail({ currentTime: 0, paused: true, readyState: 1 })
+        await wait()
+    }
+    expect(loads).toBe(2)
+})
+
+test('a page that refuses the link with an error of its own leaves a warning with no secret', async () => {
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {})
+    ownRefusal = new PublicShareError(410, `the page knows that ${A} is closed`)
+    const { headings } = await show()
+    expect(headings()).toEqual(['Link expired'])
+    expect(warn).toHaveBeenCalledOnce()
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(A)
+})
+
+test.each([404, 410])('a refusal %s of the server leaves no warning', async status => {
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {})
+    // The first answer that the page gets is the refusal of the session
+    refusal = status
+    await show(A)
+    refusal = null
+    await show(B)
+    refusal = status
+    await wait(9.1 * MINUTE)
+    expect(warn).not.toHaveBeenCalled()
 })
 
 test('while it loads, the page has a title and one heading', async () => {

@@ -49,7 +49,19 @@ export async function whenLinkIsGone<T>(
 }
 
 /** Takes the session away that a refused request used. */
-export const endSession = (refusal: PublicShareError): void => ends.get(refusal)?.()
+export function endSession(refusal: PublicShareError): void {
+    const end = ends.get(refusal)
+    if (end) {
+        end()
+        return
+    }
+    // Without the text of the error: a package wrote it, and it can have the token of the link
+    log.warn(
+        'share.session-stays',
+        'fetchMetadata threw a PublicShareError that is not from `request`, so the session stays in the memory',
+        { status: refusal.status }
+    )
+}
 
 /** What a query of a share keeps. The refusal is an answer too. */
 export type ShareAnswer<T> =

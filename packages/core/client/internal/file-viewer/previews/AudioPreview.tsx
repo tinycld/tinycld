@@ -13,7 +13,7 @@ export function AudioPreview(props: PreviewProps) {
     const { keep, goBack } = useMediaPlace(props.source)
     return (
         <ViewerFile {...props}>
-            {({ url, onFail }) => (
+            {({ url, onLoad, onFail }) => (
                 <View className="flex-1 items-center justify-center gap-6 p-8">
                     <Icon size={80} color={iconColor} />
                     <Text className="text-center text-xl font-semibold text-foreground">
@@ -23,7 +23,10 @@ export function AudioPreview(props: PreviewProps) {
                         src={url}
                         controls
                         aria-label={displayName}
-                        onLoadedMetadata={({ currentTarget }) => goBack(currentTarget)}
+                        onLoadedMetadata={({ currentTarget }) => {
+                            goBack(currentTarget)
+                            onLoad()
+                        }}
                         onError={({ currentTarget }) => {
                             keep(currentTarget)
                             onFail()

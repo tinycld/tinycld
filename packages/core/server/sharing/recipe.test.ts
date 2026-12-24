@@ -301,8 +301,7 @@ async function makeShare(): Promise<ShareUnderTest> {
         },
         open: address => fetch(`${server.url}${address}`),
         changes: {
-            // The recipe has no folder. A link that opens another photo now is the same for this one
-            moveOut: async () => changeRow(link, { photo: await newPhoto() }),
+            moveOut: 'a link opens one photo, there is no folder',
             trash: () => probe('probe/delete', { collection: 'widgets/photos', id: record }),
             replaceFile: () => probe('probe/replace', record),
             close: () => changeRow(link, { is_active: false }),

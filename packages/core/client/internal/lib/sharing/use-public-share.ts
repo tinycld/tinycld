@@ -22,7 +22,10 @@ export interface PublicShareOptions {
      * answer stays in the memory for one minute after the page.
      */
     queryKey: readonly [string, ...unknown[]]
-    /** Asks the server what the page shows, with `request` of `useShareSession`. */
+    /**
+     * Asks the server what the page shows, with `request` of `useShareSession`. Let its `PublicShareError` through: with a
+     * new one, the session and the name of the file stay in the memory for a minute after the page.
+     */
     fetchMetadata: () => Promise<PublicShareMetadata>
     /** Asks for the address of one download. The server counts it then, so it runs only after a press. */
     fetchDownloadUrl: () => Promise<string>

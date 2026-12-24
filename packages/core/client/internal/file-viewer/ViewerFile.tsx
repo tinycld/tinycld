@@ -7,8 +7,11 @@ import { useFileUrl } from '@tinycld/core/client/lib/use-file-url'
 import { Fragment, type ReactNode } from 'react'
 
 interface ViewerFileProps extends Pick<PreviewProps, 'source' | 'onDownload'> {
-    /** Draws the file. It calls `onFail` when `url` does not load. */
-    children: (file: { url: string; onFail: () => void }) => ReactNode
+    /**
+     * Draws the file. It calls `onFail` when `url` does not load. A viewer that reads the file for a long time, such as a
+     * player, calls `onLoad` too: a failure long after it gets a new address each time.
+     */
+    children: (file: { url: string; onLoad: () => void; onFail: () => void }) => ReactNode
 }
 
 type AddressProps = ViewerFileProps & { address: Parameters<typeof useViewerAddress>[0] }
@@ -38,8 +41,8 @@ function StoredFile(props: ViewerFileProps) {
 }
 
 function AddressedFile({ address, children, ...file }: AddressProps) {
-    const { state, url, key, onFail, retry } = useViewerAddress(address)
+    const { state, url, key, onLoad, onFail, retry } = useViewerAddress(address)
     if (state === 'failed') return <PreviewFailure {...file} onRetry={retry} />
     if (url === null) return <LoadingState />
-    return <Fragment key={key}>{children({ url, onFail })}</Fragment>
+    return <Fragment key={key}>{children({ url, onLoad, onFail })}</Fragment>
 }

@@ -12,7 +12,10 @@ const token = 'L'.repeat(64)
 
 /** What the browser sent, and the answer of the server for each path. */
 let sent: { url: string; init: RequestInit }[]
-let answers: { open: () => Response; photo: (session: string | null) => Response }
+let answers: {
+    open: () => Response | Promise<Response>
+    photo: (session: string | null) => Response
+}
 let opened: number
 
 const refusal = (status: number, code: string) =>
@@ -166,6 +169,34 @@ test('of two links, the last one that opened has the token, and then the first o
     expect(getShareToken()).toBe('session-1')
     first.unmount()
     expect(getShareToken()).toBeNull()
+})
+
+test('a page that waited below another one does not take the place of its token', async () => {
+    let answerFirst = (_: Response) => {}
+    answers.open = () =>
+        new Promise<Response>(resolve => {
+            answerFirst = resolve
+        })
+    const first = show()
+    await waitFor(() => expect(openings()).toHaveLength(1))
+    answers.open = newSession
+    const second = await showOpen('M'.repeat(64))
+    expect(getShareToken()).toBe('session-1')
+    await act(async () => answerFirst(newSession()))
+    await waitFor(() => expect(first.result.current.session?.sessionToken).toBe('session-2'))
+    expect(getShareToken()).toBe('session-1')
+    second.unmount()
+    expect(getShareToken()).toBe('session-2')
+})
+
+test('a page that has no session yet does not send the one of the page below it', async () => {
+    await showOpen()
+    answers.open = () => new Promise<Response>(() => {})
+    const second = show('M'.repeat(64))
+    await waitFor(() => expect(openings()).toHaveLength(2))
+    expect(shareTokenHeaders()).toBeUndefined()
+    second.unmount()
+    expect(getShareToken()).toBe('session-1')
 })
 
 test('a session gets a new token after 6 hours, long before its end', async () => {
