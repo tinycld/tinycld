@@ -13,6 +13,7 @@ import { BackHandler, Platform, Text } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
+import { setOS } from '../../../../../tests/native-os'
 
 /**
  * Escape closes only the topmost layer. A Menu or a Sheet opened inside an
@@ -336,7 +337,7 @@ describe('Android back in a layer inside a Drawer', () => {
     const originalOS = Platform.OS
 
     beforeEach(() => {
-        Platform.OS = 'android'
+        setOS('android')
     })
 
     afterEach(() => {
