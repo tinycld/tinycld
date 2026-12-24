@@ -23,6 +23,8 @@ interface RuleRowProps {
     /** Whose rights the rule uses, when this is not clear from the list. */
     runsAs: string | null
     catalog: CatalogResponse
+    /** The owner turned off an app that the rule uses. This does not stop the rule. */
+    usesClosedApp: boolean
     /** Without it, the row only shows the rule. */
     canEdit: boolean
     lastRun: LastRun | undefined
@@ -36,13 +38,14 @@ interface RuleRowProps {
 
 /** One rule of the list, in a row of a `SortableList` when `canEdit`. So it has no hook for data: see there. */
 export function RuleRow(props: RuleRowProps) {
-    const { rule, runsAs, catalog, canEdit, lastRun, isLastRunLoading } = props
+    const { rule, runsAs, catalog, usesClosedApp, canEdit, lastRun, isLastRunLoading } = props
     const isPhone = useBreakpoint() === 'mobile'
     const text = (
         <RuleText
             rule={rule}
             runsAs={runsAs}
             catalog={catalog}
+            usesClosedApp={usesClosedApp}
             lastRun={lastRun}
             isLastRunLoading={isLastRunLoading}
         />
@@ -81,10 +84,11 @@ export function RuleRow(props: RuleRowProps) {
 
 type RuleTextProps = Pick<
     RuleRowProps,
-    'rule' | 'runsAs' | 'catalog' | 'lastRun' | 'isLastRunLoading'
+    'rule' | 'runsAs' | 'catalog' | 'usesClosedApp' | 'lastRun' | 'isLastRunLoading'
 >
 
-function RuleText({ rule, runsAs, catalog, lastRun, isLastRunLoading }: RuleTextProps) {
+function RuleText(props: RuleTextProps) {
+    const { rule, runsAs, catalog, usesClosedApp, lastRun, isLastRunLoading } = props
     return (
         <View className="min-w-0 shrink grow gap-0.5">
             <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
@@ -97,6 +101,7 @@ function RuleText({ rule, runsAs, catalog, lastRun, isLastRunLoading }: RuleText
             <Text className="text-sm text-muted-foreground" numberOfLines={2}>
                 {ruleSummary(rule, catalog)}
             </Text>
+            <ClosedAppLine isVisible={usesClosedApp && rule.enabled === true} />
             <RunsAsLine text={runsAs} />
             <LastRunLine
                 lastRun={lastRun}
@@ -104,6 +109,16 @@ function RuleText({ rule, runsAs, catalog, lastRun, isLastRunLoading }: RuleText
                 failures={rule.failed_runs ?? 0}
             />
         </View>
+    )
+}
+
+/** Else a person who turned the app off could think that its rules stopped too. */
+function ClosedAppLine({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <Text className="text-xs text-muted-foreground">
+            An app of this rule is turned off. The rule still runs.
+        </Text>
     )
 }
 

@@ -13,10 +13,14 @@ import {
 } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import { mergeReorderedSubset } from '@tinycld/core/client/internal/lib/automation/condition-helpers'
 import type { Rule, RuleScope } from '@tinycld/core/client/internal/lib/automation/draft'
-import { runsAsText } from '@tinycld/core/client/internal/lib/automation/rule-summary'
+import { runsAsText, usesPackage } from '@tinycld/core/client/internal/lib/automation/rule-summary'
 import { useAutomationCatalog } from '@tinycld/core/client/internal/lib/automation/use-automation-catalog'
 import { useLastRuns } from '@tinycld/core/client/internal/lib/automation/use-last-runs'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
+import {
+    useAreAppsKnown,
+    useClosedPackages,
+} from '@tinycld/core/client/internal/lib/closed-packages'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { logFailure } from '@tinycld/core/client/lib/errors'
@@ -197,11 +201,15 @@ function RuleRows(props: RuleListProps & { catalog: CatalogResponse }) {
     const { rules, catalog, canEdit, onOpen, menuButton, openedId } = props
     const { lastRuns, isReady: hasLastRuns, isError: hasNoLastRuns } = useLastRuns()
     const { reorder, setEnabled, runNow } = useRuleMutations()
+    const closed = useClosedPackages()
+    // Until then each app counts as closed
+    const areAppsKnown = useAreAppsKnown()
     const rowOf = (rule: ListedRule) => (
         <RuleRow
             rule={rule}
             runsAs={runsAsText(rule, rule.ownerRow)}
             catalog={catalog}
+            usesClosedApp={areAppsKnown && usesPackage(rule, closed)}
             canEdit={canEdit}
             lastRun={lastRuns.get(rule.id)}
             isLastRunLoading={!hasLastRuns && !hasNoLastRuns}

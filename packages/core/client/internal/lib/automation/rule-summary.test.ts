@@ -2,6 +2,7 @@ import {
     needsPackage,
     ruleSummary,
     runsAsText,
+    usesPackage,
 } from '@tinycld/core/client/internal/lib/automation/rule-summary'
 import type { CatalogResponse } from '@tinycld/core/shared/internal/lib/automation/api'
 import { expect, test } from 'vitest'
@@ -83,4 +84,13 @@ test('the package that is missing, of the trigger or of an action', () => {
     expect(needsPackage(ruleWith([], ['gadgets:move'], 'gone:x'), catalog)).toBe('gone')
     expect(needsPackage(ruleWith([], ['parts:mend']), catalog)).toBe('parts')
     expect(needsPackage(ruleWith([], [], 'no ref'), catalog)).toBeNull()
+})
+
+test('a rule uses the packages of its trigger and of each action', () => {
+    const rule = ruleWith([], ['core:apply-label', 'parts:mend'])
+    expect(usesPackage(rule, new Set(['gadgets']))).toBe(true)
+    expect(usesPackage(rule, new Set(['parts']))).toBe(true)
+    expect(usesPackage(rule, new Set(['stock']))).toBe(false)
+    expect(usesPackage(rule, new Set())).toBe(false)
+    expect(usesPackage(ruleWith([], [], 'no ref'), new Set(['gadgets']))).toBe(false)
 })

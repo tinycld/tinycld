@@ -12,13 +12,26 @@ function countConditions(stored: unknown): number {
     return groups.reduce((sum, group) => sum + (group.conditions?.length ?? 0), 0)
 }
 
+type References = Pick<Rule, 'trigger_ref' | 'actions'>
+
+const refsOf = ({ trigger_ref, actions }: References): string[] => [
+    trigger_ref,
+    ...actionsOf(actions).map(({ ref }) => ref),
+]
+
 /** The name of a package that the rule needs and the server does not have, or null. */
-export function needsPackage(rule: Parts, { triggers, actions }: CatalogResponse): string | null {
+export function needsPackage(
+    rule: References,
+    { triggers, actions }: CatalogResponse
+): string | null {
     const known = new Set([...triggers, ...actions].map(({ ref }) => ref))
-    const refs = [rule.trigger_ref, ...actionsOf(rule.actions).map(({ ref }) => ref)]
-    const missing = refs.find(ref => !known.has(ref))
+    const missing = refsOf(rule).find(ref => !known.has(ref))
     return missing === undefined ? null : parseRefSafe(missing).pkg || null
 }
+
+/** Says if the trigger or an action of the rule is from one of these packages. */
+export const usesPackage = (rule: References, names: ReadonlySet<string>): boolean =>
+    refsOf(rule).some(ref => names.has(parseRefSafe(ref).pkg))
 
 interface RuleOwner {
     name: string | null
