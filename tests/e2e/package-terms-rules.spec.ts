@@ -49,6 +49,9 @@ const withStubParts = (rule: RuleRow): RuleRow => ({
  * A server has rules of a closed package when an update of the package brings new terms. No fixture has two versions, and
  * the builder does not offer the parts. So the user makes each rule with the parts of an open package, and they change on
  * the way to the server.
+ *
+ * So no test here covers the update that brings the new terms, or an app that is open since before it and knew the old
+ * acceptance.
  */
 const sendStubParts = (page: Page) =>
     page.routeWebSocket('**/ws', socket => {
@@ -66,15 +69,16 @@ const sendStubParts = (page: Page) =>
 
 const openRules = (page: Page) => openSettingsItem(page, 'Rules')
 
-/** Runs the rule that feeds the stub, and waits until the other rule has `count` runs in its history. */
-async function feed(page: Page, count: number) {
+/** Runs the rule that feeds the stub. The other rule then has a run for each of the `foods`, the newest first. */
+async function feed(page: Page, foods: string[]) {
     await chooseInMenu(page, 'Feed it', 'Run now')
     await expect(ruleRow(page, 'Tell me').getByTestId('rule-last-run')).toContainText('Ran')
     await chooseInMenu(page, 'Tell me', 'Run history')
     const runs = page.getByTestId('run-history').getByTestId('rule-run')
-    await expect(runs).toHaveCount(count)
-    for (const run of await runs.all()) {
-        await expect(run).toContainText('Food: Oats')
+    await expect(runs).toHaveCount(foods.length)
+    for (const [index, food] of foods.entries()) {
+        const run = runs.nth(index)
+        await expect(run).toContainText(`Food: ${food}`)
         await expect(run.getByTestId('run-result-ok')).toContainText('Send me a notification')
     }
     await page.keyboard.press('Escape')
@@ -110,7 +114,7 @@ test('a rule of a package with terms that are not accepted goes on, and a new on
     }
     // The signs say that the app knows the decision. Before that, the menus leave the package out in any case
     await expectOffered(page, FEED, false)
-    await feed(page, 1)
+    await feed(page, ['Oats'])
 
     // The user can still change a rule that has the parts
     await chooseInMenu(page, 'Feed it', 'Edit')
@@ -131,7 +135,7 @@ test('a rule of a package with terms that are not accepted goes on, and a new on
     await expect(ruleRow(page, 'Feed it')).toContainText('Run manually · Feed the stub')
     await expect(page.getByText(SIGN)).toHaveCount(0)
     await expectOffered(page, FEED, true)
-    await feed(page, 2)
+    await feed(page, ['Oats and milk', 'Oats'])
 })
 
 test('a member gets no part of the package for a new rule', async ({ page, newMember }) => {
