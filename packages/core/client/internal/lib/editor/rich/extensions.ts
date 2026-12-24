@@ -12,6 +12,7 @@ import StarterKit from '@tiptap/starter-kit'
 import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 import { LinkShortcut } from './link-shortcut'
+import type { ReportMarkdown } from './markdown-fallback'
 import { MarkdownImage, MarkdownWithImages } from './markdown-images'
 import {
     MarkdownBulletList,
@@ -20,7 +21,14 @@ import {
     MarkdownTaskItem,
     MarkdownTaskList,
 } from './markdown-lists'
-import { CharacterReference, MarkdownCodeBlock, MarkdownTable, MarkTags } from './markdown-readers'
+import {
+    CharacterReference,
+    LiteralHtml,
+    MarkdownCodeBlock,
+    MarkdownTable,
+    MarkTags,
+    UnusedDefinition,
+} from './markdown-readers'
 import { MentionNode, setMentionLabels } from './mention-node'
 import { SubmitShortcut } from './submit-shortcut'
 
@@ -68,6 +76,11 @@ export interface BuildRichEditorExtensionsOptions {
      * and silently not on native. See triggers.ts.
      */
     triggers?: TriggerConfig[]
+    /**
+     * Gets the error when a part of a Markdown shows as plain text, because the editor cannot read it. Without it, the
+     * window gets the error.
+     */
+    onMarkdownError?: ReportMarkdown
 }
 
 /**
@@ -96,6 +109,7 @@ export function buildRichEditorExtensions(
         imageNodeView,
         imageNode = MarkdownImage,
         triggers,
+        onMarkdownError,
     } = options
 
     const extensions: Extensions = [
@@ -137,9 +151,11 @@ export function buildRichEditorExtensions(
         TableCell,
         MarkTags,
         CharacterReference,
+        UnusedDefinition,
+        LiteralHtml,
         imageNodeView ? imageNode.extend({ addNodeView: () => imageNodeView }) : imageNode,
         Placeholder.configure({ placeholder: placeholder ?? '' }),
-        MarkdownWithImages.configure({ markedOptions: { gfm: true } }),
+        MarkdownWithImages.configure(onMarkdownError ? { onError: onMarkdownError } : {}),
     ]
 
     if (typeof characterLimit === 'number') {

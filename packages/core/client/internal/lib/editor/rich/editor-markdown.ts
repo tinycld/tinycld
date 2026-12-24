@@ -19,7 +19,7 @@
  */
 import type { Editor, JSONContent } from '@tiptap/core'
 import { escapeLines, lengthenFences } from './markdown-lines'
-import { separateMarks, withMarkEnds } from './markdown-marks'
+import { movePunctuation, separateMarks, withMarkEnds } from './markdown-marks'
 import { createPlaceholders, type Placeholders } from './markdown-placeholders'
 import {
     longestBacktickRun,
@@ -129,13 +129,18 @@ interface TextPosition {
 const CODE_INDENT = /^ (?=(?: {3}| {0,2}\t).*\S)|^\t(?=.*\S)/
 /** A parser removes the spaces after the marker of a list item or of a heading, and at the start of a cell. */
 const INDENT = /^ (?=[ \t].*\S)|^\t(?=.*\S)/
-const EACH_INDENT = /^[ \t](?=.*\S)/
+/** Here, a space that does not break is content. */
+const EACH_INDENT = /^[ \t](?=.*[^ \t\n])/
 
 function hideText(node: JSONContent, position: TextPosition, indent: RegExp, place: Place) {
     const { placeholderFor } = place
     let text = node.text ?? ''
     if (position.isLineStart) {
-        text = text.replace(indent, space => placeholderFor(space === '\t' ? '&#9;' : '&#32;'))
+        // A text of spaces is an indent too, when a mention or a bold text comes after it
+        const next = position.isLineEnd ? '' : '.'
+        text = (text + next)
+            .replace(indent, space => placeholderFor(space === '\t' ? '&#9;' : '&#32;'))
+            .slice(0, next ? -1 : undefined)
     }
     if (position.isAfterMention) text = text.replace(/^\(/, () => placeholderFor('\\('))
     // The parser removes the backslashes of these brackets in a link, and then finds a second link.
@@ -174,7 +179,7 @@ function withoutLastBreaks(nodes: JSONContent[]): JSONContent[] {
 /** The content of a paragraph or of a heading. */
 function hideInline(parent: JSONContent, place: Place): JSONContent[] {
     const { markers, placeholderFor } = place
-    const nodes = withoutLastBreaks(parent.content ?? [])
+    const nodes = movePunctuation(withoutLastBreaks(parent.content ?? []))
     const isHeading = parent.type === 'heading'
     // The second pair can also be in a code or in an address: the library looks for it in the whole text.
     const hasUnderlineSyntax =
@@ -209,7 +214,8 @@ function hideInline(parent: JSONContent, place: Place): JSONContent[] {
         // A cell holds no blocks, and a marker would change the width of its column.
         if (place.isInTable) return [hidden]
         const newline = isHeading ? ' ' : `\n${nextLine}`
-        const text = hidden.text?.replaceAll('\n', newline)
+        // An empty line in a text would end the paragraph
+        const text = hidden.text?.replace(/\n(?:[ \t]*\n)*/g, newline)
         const line = text === undefined ? hidden : { ...hidden, text }
         if (index === 0) return [{ type: 'text', text: firstLine }, line]
         return isLineStart && !isHeading ? [{ type: 'text', text: nextLine }, line] : [line]

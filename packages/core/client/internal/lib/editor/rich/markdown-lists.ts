@@ -6,7 +6,6 @@
  */
 import type { JSONContent, MarkdownRendererHelpers, MarkdownToken } from '@tiptap/core'
 import { BulletList, ListItem, OrderedList, TaskItem, TaskList } from '@tiptap/extension-list'
-import './markdown-parser'
 
 /** In place of a tokenizer of the library: an extension cannot remove the one of its parent. */
 const noTokenizer = { name: 'none', start: () => -1, tokenize: () => undefined }

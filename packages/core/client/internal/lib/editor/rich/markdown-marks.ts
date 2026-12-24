@@ -43,6 +43,53 @@ const isLetter = (character: string) =>
     character.length > 1 || (/\S/.test(character) && !PUNCTUATION.test(character))
 const isPunctuation = (character: string) => PUNCTUATION.test(character)
 
+/** An emoji can have more than one character, and no mark can start or end between two of them. */
+const EDGE = '(?:(?!\\p{Extended_Pictographic}|\\p{Emoji_Modifier}|\\p{RI})[\\p{P}\\p{S}])+'
+const EDGES = { start: new RegExp(`^${EDGE}`, 'u'), end: new RegExp(`${EDGE}$`, 'u') }
+const LONGEST_EDGE = 100
+/** The marks that a reader finds or not by the characters beside them. */
+const FLANKED = ['bold', 'italic', 'strike']
+const PLAIN = [...FLANKED, 'underline']
+
+const isPlainText = ({ type, text, marks = [] }: JSONContent) =>
+    type === 'text' && Boolean(text) && marks.every(mark => PLAIN.includes(mark.type))
+
+/** Cuts the punctuation at one edge of a text, when a mark ends there and a letter comes directly after it. */
+function cutEdge(node: JSONContent, beside: JSONContent | undefined, edge: 'start' | 'end') {
+    if (!beside || !isPlainText(node) || !isPlainText(beside)) return [node]
+    const { text = '', marks = [] } = node
+    const isOf = (other: JSONContent, { type }: Mark) =>
+        other.marks?.some(mark => mark.type === type) ?? false
+    const kept = marks.filter(mark => !FLANKED.includes(mark.type) || isOf(beside, mark))
+    const isBorder = kept.length < marks.length && (beside.marks ?? []).every(m => isOf(node, m))
+    const letter = Array.from(beside.text ?? '').at(edge === 'end' ? 0 : -1) ?? ''
+    // Only a part: the time of the search grows with the square of the length
+    const part = edge === 'end' ? text.slice(-LONGEST_EDGE) : text.slice(0, LONGEST_EDGE)
+    const cut = isBorder && isLetter(letter) ? (EDGES[edge].exec(part)?.[0].length ?? 0) : 0
+    if (cut === 0 || text.trim().length <= cut) return [node]
+
+    const at = edge === 'end' ? text.length - cut : cut
+    const [first, last] = [text.slice(0, at), text.slice(at)]
+    return edge === 'end'
+        ? [
+              { ...node, text: first },
+              { ...node, text: last, marks: kept },
+          ]
+        : [
+              { ...node, text: first, marks: kept },
+              { ...node, text: last },
+          ]
+}
+
+/**
+ * `**Note:**text` is not bold for a reader: see `separateMarks`. `**Note**:text` is, and a search finds each word in it.
+ * So a punctuation at the end or at the start of a mark goes out of the mark, where a letter is beside it.
+ */
+export function movePunctuation(nodes: JSONContent[]): JSONContent[] {
+    const ended = nodes.flatMap((node, index) => cutEdge(node, nodes[index + 1], 'end'))
+    return ended.flatMap((node, index) => cutEdge(node, ended[index - 1], 'start'))
+}
+
 const referenceOf = (character: string) => `&#${character.codePointAt(0)};`
 
 /** An escaped character, or a run of marks. */
@@ -53,7 +100,8 @@ const marksOf = (run: string) => (run === '~~' || run.length < 3 ? [run] : ['**'
 /**
  * A reader takes `**` as the end of a bold text only if the characters on its two sides permit it: `**Note:**text` is not
  * bold, because a punctuation is before the mark and a letter after it. The reference of the letter (`&#116;`) starts and
- * ends with a punctuation, so with it the mark is correct, and the text is the same.
+ * ends with a punctuation, so with it the mark is correct, and the text is the same. A search in the Markdown does not
+ * find the word, so this is only for what `movePunctuation` cannot correct, such as a bold link.
  *
  * It reads the Markdown of the library before the placeholders are gone. The code and the addresses are placeholders.
  */

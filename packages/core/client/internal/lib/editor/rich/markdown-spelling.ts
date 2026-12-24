@@ -1,14 +1,17 @@
 /** The correct Markdown of a small part of a document, such as a code text or an address. */
-import { readReference } from '@tinycld/core/client/internal/lib/markdown/references'
+import { CHARACTER_REFERENCE, readReference } from '@tinycld/core/shared/lib/markdown-references'
 
 const PUNCTUATION = '!-\\/:-@[-`{-~'
 /** A backslash that a reader takes as the start of an escape, or that would escape what comes after the part. */
 const ESCAPING_BACKSLASH = `\\\\(?=[${PUNCTUATION}]|$)`
 
 const TITLE_ESCAPES = new RegExp(`${ESCAPING_BACKSLASH}|"`, 'g')
-const IMAGE_TEXT_ESCAPES = new RegExp(`${ESCAPING_BACKSLASH}|[[\\]\`]|&(?=#)`, 'g')
+const IMAGE_TEXT_ESCAPES = new RegExp(
+    `${ESCAPING_BACKSLASH}|[[\\]\`]|(?=${CHARACTER_REFERENCE.source})&`,
+    'g'
+)
 const ADDRESS_ESCAPES = new RegExp(ESCAPING_BACKSLASH, 'g')
-const ESCAPED = new RegExp(`\\\\([${PUNCTUATION}])|&#\\d{1,7};`, 'g')
+const ESCAPED = new RegExp(`\\\\([${PUNCTUATION}])|${CHARACTER_REFERENCE.source}`, 'g')
 
 /** Markdown has no newline in these parts, and a newline can cut the block or the table row. */
 const withoutNewlines = (value: string) => value.replace(/\r\n?|\n/g, ' ')

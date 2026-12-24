@@ -4,7 +4,8 @@
  */
 import type { JSONContent } from '@tiptap/core'
 
-const FENCE = /^((?:[\s>]|[-+*]\s|\d+[.)]\s)*)(`{3,}|~{3,})/
+/** With a backtick after them on the line, the backticks are a code in a text. */
+const FENCE = /^((?:[\s>]|[-+*]\s|\d+[.)]\s)*)(`{3,}(?=[^`]*$)|~{3,})/
 
 interface HiddenTabs {
     markdown: string

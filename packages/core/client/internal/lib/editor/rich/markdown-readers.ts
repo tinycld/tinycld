@@ -1,12 +1,17 @@
 /** Corrections of what the parser of `@tiptap/markdown` reads, for the Markdown that `getEditorMarkdown` writes. */
-import {
-    CHARACTER_REFERENCE,
-    readReference,
-} from '@tinycld/core/client/internal/lib/markdown/references'
-import { Extension, type MarkdownToken } from '@tiptap/core'
+import { CHARACTER_REFERENCE, readReference } from '@tinycld/core/shared/lib/markdown-references'
+import { Extension, type MarkdownParseHelpers, type MarkdownToken } from '@tiptap/core'
 import { CodeBlock } from '@tiptap/extension-code-block'
 import { Table } from '@tiptap/extension-table'
 import { readCellCode } from './markdown-spelling'
+
+const REFERENCE_AT_START = new RegExp(`^${CHARACTER_REFERENCE.source}`)
+
+/** For a tokenizer at whose start `marked` ends a text itself, so nobody looks for the next one at each step. */
+const stopsItself = () => -1
+
+const paragraphOf = (text: string, { createNode, createTextNode }: MarkdownParseHelpers) =>
+    createNode('paragraph', {}, [createTextNode(text)])
 
 function withCellCode(token: MarkdownToken): MarkdownToken {
     if (token.type === 'codespan') return { ...token, text: readCellCode(token.text ?? '') }
@@ -23,11 +28,18 @@ const readCell = <Cell extends CellToken>(cell: Cell): Cell => ({
 })
 
 const { markdownTokenizer: tableTokenizer } = Table.config
+const TABLE_START = /^[^\n]*\n[ \t|:]*-[ \t|:-]*(?:\n|$)/
 
 export const MarkdownTable = Table.extend({
-    // `marked` finds the start of a table itself. The library also finds one where there is no table, and `marked` then
-    // cuts the text at each character.
-    markdownTokenizer: tableTokenizer && { ...tableTokenizer, start: () => -1 },
+    markdownTokenizer: tableTokenizer && {
+        ...tableTokenizer,
+        // `marked` finds the start of a table itself. The library also finds one where there is no table, and `marked`
+        // then cuts the text at each character.
+        start: stopsItself,
+        // At each block, the library cuts all the text before the next empty line into lines.
+        tokenize: (source, tokens, lexer) =>
+            TABLE_START.test(source) ? tableTokenizer.tokenize(source, tokens, lexer) : undefined,
+    },
     parseMarkdown: (token, helpers) => {
         const header: CellToken[] = token.header ?? []
         const rows: CellToken[][] = token.rows ?? []
@@ -56,32 +68,83 @@ export const MarkTags = Extension.create({
     markdownTokenizer: {
         name: 'markdownMarkTags',
         level: 'inline',
-        start: source => source.search(/<(?:strong|em)>/),
+        start: stopsItself,
         tokenize: (source, _tokens, lexer) => {
-            const match = /^<(strong|em)>([\s\S]+?)<\/\1>/.exec(source)
-            if (!match) return undefined
-            const [raw, type, text] = match
+            const type = /^<(strong|em)>/.exec(source)?.[1]
+            if (!type) return undefined
+            const open = `<${type}>`
+            const close = `</${type}>`
+            const end = source.indexOf(close, open.length + 1)
+            if (end < 0) return undefined
+            const text = source.slice(open.length, end)
+            const raw = source.slice(0, end + close.length)
             return { type, raw, text, tokens: lexer.inlineTokens(text) }
         },
     },
 })
 
 /**
- * Reads the character references with a number, and `&nbsp;`. CommonMark has them, and the library does not know them. They
- * keep the spaces at the start of a line, and a mark beside a letter (`separateMarks`).
+ * Reads the character references. The library knows only four of them, and the next save would write `&copy;` as
+ * `&amp;copy;`. The editor writes them for the spaces at the start of a line, and for a mark beside a letter
+ * (`separateMarks`).
  */
 export const CharacterReference = Extension.create({
     name: 'markdownCharacterReference',
     markdownTokenizer: {
         name: 'markdownCharacterReference',
         level: 'inline',
-        start: source => source.search(CHARACTER_REFERENCE),
+        start: '&',
         tokenize: (source, tokens) => {
-            const match = CHARACTER_REFERENCE.exec(source)
-            if (match?.index !== 0) return undefined
+            const raw = REFERENCE_AT_START.exec(source)?.[0]
+            if (!raw) return undefined
             // Alone, it is an empty paragraph of the library.
             if (source === '&nbsp;' && tokens.length === 0) return undefined
-            return { type: 'escape', raw: match[0], text: readReference(match[0]) }
+            const text = readReference(raw)
+            return text === raw ? undefined : { type: 'escape', raw, text }
+        },
+    },
+})
+
+/** `[TODO]: fix` is the address of a link, and it shows nothing. With no link to it, it is a text that a user wrote. */
+export const UnusedDefinition = Extension.create({
+    name: 'markdownUnusedDefinition',
+    markdownTokenName: 'def',
+    parseMarkdown: (token, helpers) =>
+        token.isUsed() ? [] : paragraphOf((token.raw ?? '').trim(), helpers),
+})
+
+/** Tags whose content the editor drops, and a comment or an instruction, which has no content. */
+const DROPPED = '(?:head|noscript|object|script|style|title)\\b'
+const DROPPED_HTML = new RegExp(`<(?:[!?]|${DROPPED})`, 'i')
+const DROPPED_TAG = new RegExp(
+    [
+        '^(?:<!--[\\s\\S]*?-->',
+        '<\\?[\\s\\S]*?\\?>',
+        '<!\\[CDATA\\[[\\s\\S]*?\\]\\]>',
+        '<![a-z]+\\s[^>]*>',
+        `<\\/?${DROPPED}[^>]*>)`,
+    ].join('|'),
+    'i'
+)
+
+/** Shows the HTML that the editor drops, such as `<!-- x -->`, as a text. */
+export const LiteralHtml = Extension.create({
+    name: 'markdownLiteralHtml',
+    markdownTokenName: 'html',
+    parseMarkdown: ({ raw = '' }, helpers) =>
+        DROPPED_HTML.test(raw)
+            ? raw
+                  .trim()
+                  .split(/\n\s*\n/)
+                  .map(text => paragraphOf(text.replace(/\s*\n\s*/g, '\n'), helpers))
+            : [],
+    markdownTokenizer: {
+        name: 'markdownLiteralHtml',
+        level: 'inline',
+        start: stopsItself,
+        tokenize: source => {
+            const raw = source.startsWith('<') && DROPPED_TAG.exec(source)?.[0]
+            return raw ? { type: 'escape', raw, text: raw } : undefined
         },
     },
 })

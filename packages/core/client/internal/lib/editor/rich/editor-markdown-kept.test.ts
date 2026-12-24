@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 //
 // Tiptap needs a DOM to mount an editor; core's suite defaults to node.
-import type { JSONContent } from '@tiptap/core'
+import { Extension, type JSONContent } from '@tiptap/core'
+import { MarkdownManager } from '@tiptap/markdown'
 import MarkdownIt from 'markdown-it'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { getEditorMarkdown } from './editor-markdown'
+import { buildRichEditorExtensions } from './extensions'
 import {
     bold,
     code,
@@ -168,6 +170,21 @@ describe('a mark beside a letter', () => {
         ['Note:', '(a)', '"a"', 'a_', '*', 'é!', '€5', 'a'].map(value => ({ look, value }))
     )
 
+    /** Each letter with its marks. The punctuation at the edge of a mark can lose the mark. */
+    const lettersOf = (node: JSONContent): string[] => {
+        const marks = (node.marks ?? []).map(({ type }) => type).sort()
+        const letters = (node.text ?? '').match(/[\p{L}\p{N}]/gu) ?? []
+        const inside = (node.content ?? []).flatMap(lettersOf)
+        return [...letters.map(letter => [letter, ...marks].join(' ')), ...inside]
+    }
+    function expectMarks(source: JSONContent) {
+        const { markdown, before, after, again } = roundTrip(source, mentionExtensions)
+        expect(lettersOf(after), markdown).toEqual(lettersOf(before))
+        expect(makeEditor(after).getText()).toBe(makeEditor(before).getText())
+        expect(again).toBe(markdown)
+        return markdown
+    }
+
     it.each(cases)('stays $look: $value', ({ look, value }) => {
         const marked = looks[look](value)
         for (const line of [
@@ -177,8 +194,10 @@ describe('a mark beside a letter', () => {
             [text('😀'), marked, text('😀')],
             [text('text'), marked, link('l'), marked, text('text')],
         ]) {
-            const markdown = expectRoundTrip(doc(paragraph(...line), heading(...line)))
-            expectRoundTrip(tableOf(paragraph(...line)))
+            const markdown = expectMarks(doc(paragraph(...line), heading(...line)))
+            expectMarks(tableOf(paragraph(...line)))
+            // A search finds each word. Only a mark with no letter in it needs a reference.
+            if (value !== '*') expect(markdown).not.toContain('&#')
             const page = document.createElement('div')
             page.innerHTML = htmlOf(markdown)
             expect(page.textContent).not.toMatch(/\*\*|~~/)
@@ -198,7 +217,7 @@ describe('a mark beside a letter', () => {
 
     it('keeps two marks that overlap', () => {
         const both = { ...text('b_*'), marks: [{ type: 'bold' }, { type: 'italic' }] }
-        expectRoundTrip(doc(paragraph(bold('a '), both, italic('c_*'))))
+        expectMarks(doc(paragraph(bold('a '), both, italic('c_*'))))
         expectRoundTrip(doc(paragraph(bold('a:'), italic('b'))))
         expectRoundTrip(doc(paragraph(italic('a'), bold('(b)'))))
     })
@@ -218,6 +237,18 @@ describe('a mark beside a letter', () => {
         '**\\\\**`a`',
     ])('stays between two codes: %s', markdown => {
         expect(JSON.stringify(expectSame(markdown))).toMatch(/"bold"|"strike"/)
+    })
+
+    it.each([
+        [[bold('Note:'), text('text')], '**Note**:text'],
+        [[text('これは'), bold('「重要」'), text('です')], 'これは「**重要**」です'],
+        [[text('a'), italic('(b)'), text('c')], 'a(*b*)c'],
+        [[bold('a👩‍💻'), text('b')], '**a👩‍💻**&#98;'],
+        [[bold('a:'), text(' b')], '**a:** b'],
+    ])('moves the punctuation out of the mark: %#', (line, markdown) => {
+        const { markdown: written, again } = roundTrip(doc(paragraph(...line)))
+        expect(written).toBe(markdown)
+        expect(again).toBe(markdown)
     })
 
     it('has no reference when Markdown needs none', () => {
@@ -313,6 +344,99 @@ describe('an image with a mark around it', () => {
     })
 })
 
+describe('the marks of an image in a copied HTML', () => {
+    const pasted = (marks: unknown) => {
+        const page = document.createElement('div')
+        page.innerHTML = '<img src="/i" alt="i">'
+        page.querySelector('img')?.setAttribute('data-marks', JSON.stringify(marks))
+        const editor = makeEditor('')
+        editor.commands.setContent(page.innerHTML)
+        return getEditorMarkdown(editor)
+    }
+
+    it('stay when an editor can have them', () => {
+        const linked = { type: 'link', attrs: { href: '/c', title: 't', target: '_blank' } }
+        expect(pasted([linked, { type: 'bold' }])).toBe('[**![i](/i)**](/c "t")')
+    })
+
+    it.each([
+        { type: 'link', attrs: { href: 'javascript:alert(1)' } },
+        { type: 'link', attrs: { href: '/c', title: { a: 1 } } },
+        { type: 'link', attrs: { href: 1 } },
+        { type: 'link' },
+        { type: 'code' },
+        null,
+    ])('go away when none can: %j', mark => {
+        expect(pasted([mark])).toBe('![i](/i)')
+    })
+})
+
+describe('a Markdown that the editor cannot read', () => {
+    /** Reads `%%word` as a node that has no place there. */
+    const Misplaced = Extension.create({
+        name: 'misplaced',
+        markdownTokenName: 'misplaced',
+        markdownTokenizer: {
+            name: 'misplaced',
+            level: 'block',
+            start: () => -1,
+            tokenize: source => {
+                const raw = /^%%.*(?:\n+|$)/.exec(source)?.[0]
+                return raw ? { type: 'misplaced', raw } : undefined
+            },
+        },
+        parseMarkdown: () => ({ type: 'tableRow' }),
+    })
+    function load(markdown: string) {
+        const onMarkdownError = vi.fn()
+        const extensions = [...buildRichEditorExtensions({ onMarkdownError }), Misplaced]
+        return { editor: makeEditor(markdown, extensions), onMarkdownError }
+    }
+
+    it('shows only the bad block as plain text, and tells it with no text of the user', () => {
+        const { editor, onMarkdownError } = load('# h\n\n%%secret *a*\n\n- **b**')
+        expect(getEditorMarkdown(editor)).toBe('# h\n\n%%secret \\*a\\*\n\n- **b**')
+        expect(onMarkdownError).toHaveBeenCalledOnce()
+        const [error, extra] = onMarkdownError.mock.calls[0]
+        expect(`${error} ${JSON.stringify(extra)}`).not.toContain('secret')
+    })
+
+    it.each([200, 10_000])('shows %i quotes in each other as plain text', depth => {
+        const markdown = `${'>'.repeat(depth)}a`
+        const { editor, onMarkdownError } = load(markdown)
+        expect(editor.getText()).toBe(markdown)
+        expect(getEditorMarkdown(editor)).toContain('a')
+        expect(onMarkdownError).toHaveBeenCalledOnce()
+    })
+
+    it.each([
+        ['tags with no end', '<em>a '.repeat(33_000)],
+        ['a backtick and stars', `\` ${'*a '.repeat(66_000)}`],
+        ['stars', '*'.repeat(200_000)],
+    ])('shows a text that would stop the page as plain text: %s', (_, markdown) => {
+        const { editor, onMarkdownError } = load(markdown)
+        expect(editor.getText()).toBe(markdown)
+        expect(onMarkdownError.mock.calls).toEqual([
+            [expect.any(Error), { problems: 'cost', length: markdown.length }],
+        ])
+    })
+})
+
+describe('the parser', () => {
+    it('is one for each editor, and the one of the library does not change', () => {
+        const { instance } = new MarkdownManager()
+        const before = { ...instance.defaults }
+        const [one, other] = [makeEditor('a'), makeEditor('b')]
+        expect(one.markdown?.instance).not.toBe(other.markdown?.instance)
+        expect(instance.defaults).toEqual(before)
+        expect(instance.defaults.extensions).toBeNull()
+        const count = (editor: typeof one) =>
+            editor.markdown?.instance.defaults.extensions?.inline?.length
+        expect(count(one)).toBeGreaterThan(0)
+        expect(count(other)).toBe(count(one))
+    })
+})
+
 describe('the form of a block', () => {
     it('keeps two lists apart', () => {
         const items = [LISTS.bullet(a), LISTS.bullet(b), LISTS.bullet(a)]
@@ -341,6 +465,15 @@ describe('the form of a block', () => {
 describe('a text that the parser changed or lost', () => {
     const words = (markdown: string) => makeEditor(markdown, mentionExtensions()).getText()
 
+    it('reads many blocks with no empty line between them, with no work for all the text at each', () => {
+        const split = vi.spyOn(String.prototype, 'split')
+        const { doc: read } = makeEditor('[a]: /x\n'.repeat(500)).state
+        const ofAll = split.mock.contexts.filter(text => `${text}`.length > 2000)
+        split.mockRestore()
+        expect(read.childCount).toBe(500)
+        expect(ofAll.length).toBeLessThan(10)
+    })
+
     it('reads a code block with spaces before its fence', () => {
         for (const indent of ['', ' ', '   ']) {
             const loaded = makeEditor(`${indent}\`\`\`js\n${indent}abc\n${indent}\`\`\``)
@@ -367,6 +500,8 @@ describe('a text that the parser changed or lost', () => {
         '> - &nbsp;\n    **b** _i_',
         '##\n&nbsp;\n  <div>d</div>\n===',
         '> - <div>d</div>\n    * b\n    &nbsp;',
+        '> - text  \n   &nbsp;',
+        '> a\n\tb\n\t\n===',
     ])('is the same after the second save: %j', markdown => {
         const saved = getEditorMarkdown(makeEditor(markdown))
         expect(getEditorMarkdown(makeEditor(saved))).toBe(saved)
@@ -381,12 +516,56 @@ describe('a text that the parser changed or lost', () => {
 
     it('keeps the spaces of a paragraph after a list', () => {
         expectRoundTrip(doc(quote(LISTS.bullet(a), paragraph(text('  b')))))
+        expectRoundTrip(doc(LISTS.bullet(a), paragraph(text(' '), bold('b'))))
+    })
+
+    it('keeps the first character after a quote with two lists', () => {
+        expect(words('> - - a\n\tb\n> - c\n| - | - |\n# word')).toContain('word')
+        expect(words('> - - a\n\tb\n> - c\n| - | - |\n<!-- x -->')).toContain('<!-- x -->')
     })
 
     it('loads an empty quote', () => {
         const editor = makeEditor('>')
         editor.state.doc.check()
         expectRoundTrip(editor.getJSON())
+    })
+
+    it.each([
+        '[TODO]: fix',
+        'a\n\n[^1]: word',
+        '- [TODO]: fix',
+        '> [TODO]: fix',
+        '<!-- x -->',
+        'a <!-- x --> b',
+        '<!-- x\n\ny -->',
+        '<div>d</div>\n<!-- x -->',
+        '<script>x</script>',
+        'a <title>x</title> b',
+    ])('shows what has no place in the editor as text: %j', markdown => {
+        const loaded = makeEditor(markdown)
+        const shown = (value: string) => value.replace(/\s/g, '')
+        expect(shown(loaded.getText())).toBe(shown(markdown).replace(/^[->]/, ''))
+        expectRoundTrip(loaded.getJSON())
+    })
+
+    it('keeps the address of a link that uses a definition', () => {
+        const loaded = makeEditor('[a] and [b][A]\n\n[a]: /x "t"')
+        expect(getEditorMarkdown(loaded)).toBe('[a](/x "t") and [b](/x "t")')
+        // The second address of a name is not in use
+        expect(makeEditor('[a]\n\n[a]: /x\n[a]: /y').getText()).toContain('/y')
+    })
+
+    it('reads each reference, so that a save writes no other text', () => {
+        expect(words('&copy; &#x27;a&#X27; &mdash;')).toBe("© 'a' —")
+        expect(getEditorMarkdown(makeEditor('a &copy; &none;'))).toBe('a © &amp;none;')
+        const picture = makeEditor('![&copy; &#x27; \\&copy;](/i)')
+        expect(picture.getJSON().content?.[0].attrs?.alt).toBe("© ' &copy;")
+        expectRoundTrip(picture.getJSON())
+    })
+
+    it('takes a code with three backticks as no fence', () => {
+        const loaded = makeEditor('```x```\n\n- a\n\t- b')
+        expect(getEditorMarkdown(loaded)).toBe('`x`\n\n- a\n  - b')
     })
 
     it('makes no more paragraphs of a table with each save', () => {

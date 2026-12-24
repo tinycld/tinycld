@@ -204,6 +204,7 @@ export function useRichEditor(options: UseRichEditorOptions = {}): RichEditorRes
                 ? () => live.options.onSubmitShortcut?.()
                 : undefined,
             onLinkShortcut: linkShortcut.fire,
+            onMarkdownError: (error, extra) => log.error('core.editor.markdown', error, extra),
             // The user and the awareness come later than the document. They are read here, and a change of them does not
             // build the editor again: that would take the caret away.
             collab:

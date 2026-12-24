@@ -4,9 +4,12 @@
  */
 import type { JSONContent, MarkdownToken } from '@tiptap/core'
 import { Image } from '@tiptap/extension-image'
-import { Markdown } from '@tiptap/markdown'
-import type { Node, Schema } from '@tiptap/pm/model'
+import { isAllowedUri } from '@tiptap/extension-link'
+import { Markdown, type MarkdownExtensionOptions } from '@tiptap/markdown'
+import * as z from 'zod/mini'
+import { type ReportMarkdown, readMarkdown, throwLater } from './markdown-fallback'
 import { nestMarks } from './markdown-marks'
+import { createMarked } from './markdown-parser'
 import { readImageText } from './markdown-spelling'
 import { hideCodeTabs } from './markdown-tabs'
 
@@ -25,13 +28,25 @@ function imageText(token: MarkdownToken): string {
 
 const MARK_TYPES = ['link', 'bold', 'italic', 'strike', 'underline']
 
+const address = z.string().check(
+    z.minLength(1),
+    z.refine(value => Boolean(isAllowedUri(value)))
+)
+const marksSchema = z.array(
+    z.union([
+        z.object({
+            type: z.literal('link'),
+            attrs: z.object({ href: address, title: z.nullish(z.string()) }),
+        }),
+        z.object({ type: z.enum(['bold', 'italic', 'strike', 'underline']) }),
+    ])
+)
+
 /** The marks in a copied HTML, which can come from another page. */
 function readMarks(value: string | null): Marks | null {
     if (!value) return null
     try {
-        const marks: unknown = JSON.parse(value)
-        const isValid = Array.isArray(marks) && marks.every(mark => MARK_TYPES.includes(mark?.type))
-        return isValid ? marks : null
+        return marksSchema.safeParse(JSON.parse(value)).data ?? null
     } catch {
         return null
     }
@@ -144,28 +159,16 @@ function putImagesInLines(node: JSONContent): JSONContent {
     return withContent(node, content)
 }
 
-const hasValidContent = (node: Node): boolean =>
-    node.type.validContent(node.content) && node.children.every(hasValidContent)
-
-function isValid(document: JSONContent, schema: Schema): boolean {
-    // The editor makes the empty paragraph of an empty document itself.
-    if (!document.content?.length) return true
-    try {
-        return hasValidContent(schema.nodeFromJSON(document))
-    } catch {
-        return false
-    }
+interface MarkdownWithImagesOptions extends MarkdownExtensionOptions {
+    onError: ReportMarkdown
 }
 
-/** The editor shows nothing for a document that its schema refuses, and the next save would then lose the text. */
-function asPlainText(markdown: string): JSONContent {
-    const lines = markdown.split('\n').filter(line => line.trim() !== '')
-    const content = lines.map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] }))
-    return { type: 'doc', content }
-}
-
-export const MarkdownWithImages = Markdown.extend({
+export const MarkdownWithImages = Markdown.extend<MarkdownWithImagesOptions>({
+    addOptions() {
+        return { ...this.parent?.(), onError: throwLater }
+    },
     onBeforeCreate(event) {
+        this.options.marked = createMarked()
         const { options } = this.editor
         const { content } = options
         const isMarkdown = options.contentType === 'markdown' && typeof content === 'string'
@@ -175,15 +178,22 @@ export const MarkdownWithImages = Markdown.extend({
 
         const { manager } = this.storage
         nestMarks(manager)
-        const placeImages = this.editor.schema.nodes.image?.isInline
-            ? putImagesInLines
-            : separateImages
+        const { schema } = this.editor
+        const { onError } = this.options
+        const placeImages = schema.nodes.image?.isInline ? putImagesInLines : separateImages
         const parse = manager.parse.bind(manager)
-        manager.parse = markdown => {
-            const { markdown: source, restore } = hideCodeTabs(markdown)
-            const document = restore(placeImages(parse(source)))
-            return isValid(document, this.editor.schema) ? document : asPlainText(markdown)
+        const reader = {
+            read: (markdown: string) => {
+                const { markdown: source, restore } = hideCodeTabs(markdown)
+                return restore(placeImages(parse(source)))
+            },
+            // Each empty line at an end would be a paragraph
+            split: (markdown: string) =>
+                manager.instance.lexer(markdown).map(({ raw }) => raw.trimEnd()),
+            schema,
+            onError,
         }
+        manager.parse = markdown => readMarkdown(markdown, reader)
         if (!isMarkdown) return
         const parsed = manager.parse(content)
         // With no content, the editor makes the empty paragraph itself.

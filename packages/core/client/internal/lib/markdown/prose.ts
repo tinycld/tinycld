@@ -1,5 +1,5 @@
 import { translateShortcutGlyphs } from '@ferrobase/client/packages'
-import { readReferences } from '@tinycld/core/client/internal/lib/markdown/references'
+import { readReferences } from '@tinycld/core/shared/lib/markdown-references'
 import type { ReactNode } from 'react'
 
 /**
