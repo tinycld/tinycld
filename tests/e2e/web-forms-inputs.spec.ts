@@ -10,6 +10,7 @@ import {
     publishDraft,
     sendAndWait,
     submissionsNamed,
+    tabTo,
     visitAnonymously,
     visitorErrors,
 } from './public-form-helpers'
@@ -204,6 +205,77 @@ test('a number and a cell that the visitor clears do not stop the send', async (
     await expect(visitor.getByTestId('web-form-confirmation')).toBeVisible()
     const [stored] = await submissionsNamed(server, name)
     expect(stored?.answers).toMatchObject({ extra: null, parts: [{ item: 'Bolt', qty: null }] })
+})
+
+/** Presses Space, and says if the browser then scrolls the page. */
+async function pressSpace(visitor: Page) {
+    const scrolls = visitor.evaluate(
+        () =>
+            new Promise<boolean>(resolve => {
+                const onKey = (event: KeyboardEvent) => resolve(!event.defaultPrevented)
+                window.addEventListener('keydown', onKey, { once: true })
+            })
+    )
+    // The browser runs what a page asked first, so the listener is there now
+    await visitor.evaluate(() => {})
+    await visitor.keyboard.press('Space')
+    return scrolls
+}
+
+test('Space changes a checkbox and chooses a radio', async ({ page, browser, server }) => {
+    await login(page)
+    await openFormsSettings(page)
+    await createForm(page, `Space ${Date.now()}`)
+    const [first] = await pageKeys(page)
+    await addField(page, first, 'text', 'Name')
+    await addField(page, first, 'select', 'Shifts')
+    await propControl(page, 'options.0.label').fill('Nights')
+    await propControl(page, 'options.0.value').fill('nights')
+    await propControl(page, 'multiple').click()
+    await addField(page, first, 'select', 'Level')
+    await propControl(page, 'options.0.label').fill('High')
+    await propControl(page, 'options.0.value').fill('high')
+    await propControl(page, 'display-radio').click()
+    await addField(page, first, 'checklist', 'Tasks')
+    await saveForm(page)
+
+    const visitor = await visitAnonymously(browser, await publishDraft(page))
+    const name = `Space visitor ${Date.now()}`
+    await visitor.getByTestId('form-input-name').fill(name)
+    const nights = visitor.getByRole('checkbox', { name: 'Nights' })
+    await tabTo(visitor, nights)
+    for (const isChecked of [true, false, true]) {
+        expect(await pressSpace(visitor)).toBe(false)
+        await expect(nights).toBeChecked({ checked: isChecked })
+    }
+    // Enter does the same, and does not send the form
+    for (const isChecked of [false, true]) {
+        await visitor.keyboard.press('Enter')
+        await expect(nights).toBeChecked({ checked: isChecked })
+    }
+
+    const high = visitor.getByRole('radio', { name: 'High' })
+    await tabTo(visitor, high)
+    for (let press = 0; press < 2; press++) {
+        expect(await pressSpace(visitor)).toBe(false)
+        await expect(high).toBeChecked()
+    }
+
+    await visitor.getByTestId('form-input-tasks-new').fill('Pack')
+    await visitor.getByTestId('form-input-tasks-new').press('Enter')
+    const pack = visitor.getByRole('checkbox', { name: 'Pack' })
+    await tabTo(visitor, pack)
+    expect(await pressSpace(visitor)).toBe(false)
+    await expect(pack).toBeChecked()
+
+    await sendAndWait(visitor)
+    await expect(visitor.getByTestId('web-form-confirmation')).toBeVisible()
+    const [stored] = await submissionsNamed(server, name)
+    expect(stored?.answers).toMatchObject({
+        shifts: ['nights'],
+        level: 'high',
+        tasks: [{ text: 'Pack', done: true }],
+    })
 })
 
 test('rules and pages hold what the visitor does', async ({ page, browser, server }) => {

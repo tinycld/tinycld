@@ -155,6 +155,14 @@ export async function pickFile(
     await expect(visitor.getByText(file.name, { exact: true })).toBeVisible()
 }
 
+/** Presses Tab until `target` has the focus, as a person with no mouse does. */
+export async function tabTo(page: Page, target: Locator): Promise<void> {
+    await expect(async () => {
+        await page.keyboard.press('Tab')
+        await expect(target).toBeFocused({ timeout: 100 })
+    }).toPass({ intervals: [0] })
+}
+
 /**
  * Sends the form and waits for the answer of the server. The page reads the form, waits its minimum fill time, uploads
  * and submits: on a busy machine that is more than the time of one assertion.

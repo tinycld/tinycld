@@ -21,7 +21,14 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { buildEditorPages } from './build-editor-page.mjs'
 import { buildApp } from './build-warnings.mjs'
-import { runSteps, shardArgs, shardOutcome, stepsOfJob, typesWithLinks } from './check-run.mjs'
+import {
+    runSteps,
+    shardArgs,
+    shardOutcome,
+    stepsOfJob,
+    typesWithLinks,
+    withTypes,
+} from './check-run.mjs'
 import { holdOf } from './clone-lock.mjs'
 import { copyPdfAssets } from './copy-pdf-assets.mjs'
 import { featureNames } from './core-isolation.mjs'
@@ -196,18 +203,7 @@ function proveImports(mode, file) {
     return run(process.execPath, ['scripts/prove-imports.mjs', mode, file], { env })
 }
 
-// A step that starts Vitest loads the source of the fixture packages, and stops at one whose `tsconfig.json` extends a file
-// that is not there. The CI runs such a step alone, in a new clone, so it writes the type files itself. The step also runs
-// when that failed, so one run shows both problems.
-const withTypes = step => () => {
-    const written = types()
-    const outcome = step()
-    if (written.status !== 'failed') return outcome
-    return {
-        status: 'failed',
-        output: [written.output, outcome.output].filter(Boolean).join('\n'),
-    }
-}
+const proveTestingImports = () => proveImports('--testing', 'scripts/import-texts-testing.txt')
 
 function unitTests() {
     const vitestArgs = ['run', ...shardArgs(shard, ciJob), ...scope]
@@ -280,17 +276,14 @@ export const steps = [
     ['tsc of the features', featureTypes],
     ['biome check', biome],
     ['node --test', () => run(process.execPath, ['--test', 'scripts/**/*.test.mjs'])],
-    ['vitest run', withTypes(unitTests)],
+    ['vitest run', () => withTypes(types, unitTests)],
     ['unit tests outside the Vitest directories', strays],
     ['ferrobase build', build],
     ['guards of the package access', () => withFeatures(guards)],
     ['terms of the packages', () => withFeatures(terms)],
     ['one copy of core', () => coreOutcome(sourcesOf(resolve(APP_DIR, outDirsOf(APP_DIR).maps)))],
     ['imports of the features', () => proveImports('--web', 'packages/core/exports')],
-    [
-        'imports of configs and specs',
-        withTypes(() => proveImports('--testing', 'scripts/import-texts-testing.txt')),
-    ],
+    ['imports of configs and specs', () => withTypes(types, proveTestingImports)],
     ['playwright test --list', listSpecs],
     ['layout of core', () => run(process.execPath, ['scripts/core-layout.mjs'])],
     ['core isolation', isolation],

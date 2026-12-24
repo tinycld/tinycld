@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+    cpSync,
+    existsSync,
+    globSync,
+    mkdirSync,
+    readFileSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
@@ -13,6 +21,7 @@ import {
     shardOutcome,
     stepsOfJob,
     typesWithLinks,
+    withTypes,
 } from './check-run.mjs'
 import { LOCK_FILE, takeLock } from './clone-lock.mjs'
 import { DEV_PID_FILE, holdFixtures, linkedFixtures } from './fixture-links.mjs'
@@ -68,15 +77,26 @@ function neededBy(jobs, name) {
     return new Set([...direct, ...direct.flatMap(job => [...neededBy(jobs, job)])])
 }
 
+/** The text of each action of this repo, by its path. */
+function actionsOfRepo() {
+    const cwd = join(import.meta.dirname, '../.github/actions')
+    const paths = globSync('*/action.yml', { cwd })
+    return new Map(paths.map(path => [path, readFileSync(join(cwd, path), 'utf8')]))
+}
+
 // GitHub gives `success` for such a job when it fails, and hides the failure of such a step
-test('no job of the two results has `continue-on-error`', () => {
+test('no job of the two results, and no action, has `continue-on-error`', () => {
+    const isHidden = /^ +(- )?["']?continue-on-error["']?:/m
     const jobs = jobsOfWorkflow()
     const results = ['check', 'e2e-result']
     const needed = new Set(results.flatMap(name => [name, ...neededBy(jobs, name)]))
     for (const name of [...CI_JOBS, 'e2e', 'ferrobase']) assert.ok(needed.has(name), name)
-    for (const name of needed) {
-        assert.doesNotMatch(jobs.get(name), /^ +(- )?["']?continue-on-error["']?:/m, name)
-    }
+    for (const name of needed) assert.doesNotMatch(jobs.get(name), isHidden, name)
+
+    const actions = actionsOfRepo()
+    // The jobs above use these two. A list that found nothing would pass
+    for (const name of ['chromium', 'ferrobase']) assert.ok(actions.has(`${name}/action.yml`), name)
+    for (const [path, action] of actions) assert.doesNotMatch(action, isHidden, path)
 })
 
 /** The shards in the matrix of a job. */
@@ -235,6 +255,22 @@ test('types that fail stop the fixture step, and a migration that fails fails it
         output: 'bad migration',
     })
     assert.deepEqual(migration.ran, ['types', 'migrate', 'compile'])
+})
+
+test('a step that needs the types also runs when they failed, and shows both outputs', () => {
+    const step = { status: 'ok', output: 'a warning', reason: 'shard 1/4' }
+    const stale = { status: 'failed', output: 'commit them' }
+    assert.deepEqual(
+        withTypes(
+            () => stale,
+            () => step
+        ),
+        { status: 'failed', output: 'commit them\na warning' }
+    )
+    assert.equal(
+        withTypes(ok, () => step),
+        step
+    )
 })
 
 test('`check` is refused at its start while a dev server runs, and runs no step', async t => {

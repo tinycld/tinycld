@@ -23,12 +23,14 @@ export function useGroupSummary(groupId: string) {
         isReady,
         isLoadingError,
         isCrashed,
-    } = useLiveQuery(q =>
-        q
-            .from({ group: groups })
-            .where(({ group }) => eq(group.id, groupId))
-            .findOne()
-    )
+    } = useLiveQuery({
+        queryKey: ['group-summary', groupId],
+        query: q =>
+            q
+                .from({ group: groups })
+                .where(({ group }) => eq(group.id, groupId))
+                .findOne(),
+    })
     return {
         name: group?.name ?? '',
         description: group?.description ?? '',
