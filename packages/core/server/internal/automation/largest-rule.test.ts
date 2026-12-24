@@ -22,6 +22,7 @@ import {
     startWithJobs,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
+import { SAVED_SECRET } from '@tinycld/core/shared/internal/lib/automation/api'
 import {
     countOf,
     LARGEST_SIZE,
@@ -45,6 +46,7 @@ import { provideAutomation } from '@tinycld/core/server/automation/registry'
 import { startRun } from '@tinycld/core/server/internal/automation/engine'
 
 const params = ${JSON.stringify(PARAMS)}.map(key => ({ key, type: 'text' }))
+params.push({ key: 'secret', type: 'text', secret: true })
 provideAutomation(
     'gadgets',
     {
@@ -130,7 +132,7 @@ async function stateOf(id: string) {
     const [state] = (await probe({ op: 'state', id })) as {
         owner: string
         is_on: number
-        size: number
+        size: number | null
         _version: number
     }[]
     return state
@@ -157,13 +159,16 @@ async function make(client: SignedInClient, values: Row = {}) {
     return row.id
 }
 
-/** At each of the three limits at one time. */
-function largestActions() {
+/** As long as the mark that the rule holds in place of a secret. */
+const secretOf = (character: string) => character.repeat(SAVED_SECRET.length)
+
+/** At each of the limits at one time, with a secret in each action. */
+function largestActions(secret: string) {
     const { actions: count, values, characters } = RULE_LIMITS
     const actions = Array.from({ length: count }, (_, index) => ({
         uid: `${index}`,
         ref: 'gadgets:note',
-        params: {} as Record<string, string>,
+        params: { secret } as Record<string, string>,
     }))
     const partsOf = (rule: ReturnType<typeof ruleWith>) =>
         [rule.trigger_config, rule.conditions, rule.actions] as const
@@ -177,7 +182,7 @@ function largestActions() {
     if (first) first.params.p0 = 'x'.repeat(characters - length)
     return actions
 }
-const LARGEST = largestActions()
+const LARGEST = largestActions(secretOf('s'))
 
 async function removeUser({ id, connection }: SignedInClient, to?: SignedInClient) {
     // The end of the session is an error of an open connection
@@ -209,16 +214,57 @@ function countOfMarks({ name, trigger_config, conditions, actions }: ReturnType<
 }
 
 describe('the largest rule', () => {
-    test('can be saved, changed, and turned off and on', async () => {
+    const secretsOf = async (id: string) =>
+        (await find('core/rule_secrets', { rule: { _eq: id } })).map(({ value }) => value)
+    const eachHas = (secret: string) => LARGEST.map(() => secret)
+
+    test('can be saved, changed, renamed, and turned off and on', async () => {
         const id = await make(boss, { actions: LARGEST })
         const { size } = await ruleOf(id)
         expect(size).toBe(sizeOfRule(ruleWith('', { actions: LARGEST })))
+        expect(await secretsOf(id)).toEqual(eachHas(secretOf('s')))
         await withLog(server, async () => {
             await update(boss, 'core/rules', id, { enabled: false })
             await update(boss, 'core/rules', id, { enabled: true })
-            await update(boss, 'core/rules', id, { actions: LARGEST.slice(1) })
+            await update(boss, 'core/rules', id, { name: 'q' })
+            await update(boss, 'core/rules', id, { actions: largestActions(secretOf('t')) })
         })
+        expect(await ruleOf(id)).toMatchObject({ name: 'q', enabled: true, size })
+        expect(await secretsOf(id)).toEqual(eachHas(secretOf('t')))
+        const kept = largestActions(SAVED_SECRET).slice(1)
+        await withLog(server, () => update(boss, 'core/rules', id, { actions: kept }))
         expect((await ruleOf(id)).size).toBeLessThan(size as number)
+        expect(await secretsOf(id)).toHaveLength(kept.length)
+    })
+
+    // Else the rule is saved, and the next save of it is refused
+    test('has no secret that is shorter than its mark', async () => {
+        const [first, ...others] = LARGEST
+        const actions = [{ ...first, params: { ...first?.params, secret: 's' } }, ...others]
+        const { name, trigger_config, conditions } = ruleWith('')
+        const free = SAVED_SECRET.length - 1
+        // At the limit with the short secret, and above it with the mark
+        const long = `${name}${'x'.repeat(free)}`
+        expect(problemOfSize({ name: long, trigger_config, conditions, actions })).toBeNull()
+        await expect(
+            insert(boss, 'core/rules', ruleWith(boss.id, { name: long, actions }))
+        ).rejects.toMatchObject({ reason: 'too_large' })
+        const id = await make(boss, { actions })
+        await withLog(server, () => update(boss, 'core/rules', id, { name: 'q' }))
+    })
+
+    test.each<[string, Row]>([
+        ['config', { trigger_config: { cron: '' } }],
+        [
+            'conditions',
+            { conditions: { match: 'all', groups: [{ match: 'all', conditions: [] }] } },
+        ],
+        ['name', { name: 'rr' }],
+    ])('takes no larger %s', async (_what, values) => {
+        const id = await make(boss, { actions: LARGEST })
+        await expect(update(boss, 'core/rules', id, values)).rejects.toMatchObject({
+            reason: 'too_large',
+        })
     })
 
     test('goes off after its owner is deleted', async () => {
@@ -286,25 +332,33 @@ describe('a rule above the limits', () => {
     const DAILY = { trigger_ref: 'core:schedule', trigger_config: { cron: '0 0 1 1 *' } }
     /** So many actions that one write needs more than the time of a hook here. */
     const VERY_MANY = 18_000
-    async function makeAbove(client: SignedInClient, values: Row = {}, count = VERY_MANY) {
+    async function makeAbove(
+        client: SignedInClient,
+        values: Row = {},
+        { count = VERY_MANY, size = SIZE }: { count?: number; size?: number | null } = {}
+    ) {
         const id = await make(client, values)
-        await withLog(server, () => probe({ op: 'fill', id, count, size: SIZE }))
+        await withLog(server, () => probe({ op: 'fill', id, count, size }))
         return id
     }
 
-    test('of a person who is deleted stays as it is, and does not stop the clean-up', async () => {
+    // Raw SQL can leave the size out
+    test.each([
+        SIZE,
+        null,
+    ])('of a person who is deleted stays, and the clean-up ends, with the size %s', async size => {
         const leaver = await clients.signIn('admin')
         const small = [await make(leaver, PERSONAL), await make(leaver, PERSONAL)]
-        const id = await makeAbove(leaver, PERSONAL)
+        const id = await makeAbove(leaver, PERSONAL, { size })
         const before = await stateOf(id)
-        expect(before).toMatchObject({ is_on: 1, size: SIZE })
+        expect(before).toMatchObject({ is_on: 1, size })
         expect(await removeUser(leaver)).toMatchObject({ personalRulesStopped: 3 })
         await settleJobs(server)
         for (const other of small) expect(await ruleOf(other)).toMatchObject({ enabled: false })
         expect(await stateOf(id)).toEqual(before)
         const lines = linesOf(logs, 'automation.deleted_owner', id)
         expect(lines).toHaveLength(1)
-        expect(lines[0]).toContain(String(SIZE))
+        expect(lines[0]).toContain(String(size))
         expect(await probe({ op: 'get', key: `automation.deleted-owner-done:${leaver.id}` })).toBe(
             true
         )
@@ -319,7 +373,7 @@ describe('a rule above the limits', () => {
     ])('never runs after the delete of its owner: %s', async (scope, error) => {
         const leaver = await clients.signIn('admin')
         // So few that a job can read the rule and write its next time: then only `ruleActor` stops it
-        const few = 5 * RULE_LIMITS.actions
+        const few = { count: 5 * RULE_LIMITS.actions }
         const ids = {
             event: await makeAbove(leaver, { scope, ...ON_LABEL }, few),
             schedule: await makeAbove(leaver, { scope, ...DAILY }, few),

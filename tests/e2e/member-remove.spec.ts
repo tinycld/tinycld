@@ -30,7 +30,7 @@ const nameField = (page: Page) => page.getByTestId('member-remove-name')
 const preview = (page: Page) => page.getByTestId('member-remove-preview')
 const guestNote = (page: Page) => page.getByTestId('heir-guest-note')
 const GUEST_NOTE =
-    'A guest cannot own shared links or rules of the organization. The links close, and the rules go off.'
+    'A guest cannot own shared links or rules of the organization. The links close, also those that the new owner has already, and the rules go off.'
 
 async function openRemoval(page: Page, email: string) {
     await openMembers(page)

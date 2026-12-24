@@ -123,8 +123,8 @@ describe('the secret of an action', () => {
             'seed-rows.ts',
             'stored-secret.ts',
         ])
-        // `secrets.ts` asks only if there is a secret
-        expect(readers('ruleSecret(')).toEqual(['secrets.ts', 'stored-secret.ts'])
+        // `secrets.ts` reads the rows itself, and looks only if an action has one
+        expect(readers('ruleSecret(')).toEqual(['stored-secret.ts'])
         expect(readers('secretOfAction(')).toEqual(['run-action.ts', 'stored-secret.ts'])
     })
 })

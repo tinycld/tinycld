@@ -10,17 +10,13 @@ import { type RuleActionItem, SAVED_SECRET } from '@tinycld/core/shared/internal
 
 type Finder = Pick<ReadDb, 'find'>
 
-export async function secretRow(db: Finder, ruleId: string, actionUid: string) {
+/** The secret of an action of a rule, or null. `db` needs full authority. */
+export async function ruleSecret(db: Finder, ruleId: string, actionUid: string) {
     const [row] = await db.find('core/rule_secrets', {
         where: { _and: [{ rule: { _eq: ruleId } }, { action_uid: { _eq: actionUid } }] },
         limit: 1,
     })
-    return row
-}
-
-/** The secret of an action of a rule, or null. `db` needs full authority. */
-export async function ruleSecret(db: Finder, ruleId: string, actionUid: string) {
-    return (await secretRow(db, ruleId, actionUid))?.value ?? null
+    return row?.value ?? null
 }
 
 /** A param that became a secret in an update of its package can still have its text in the rule. */

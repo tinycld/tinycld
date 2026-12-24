@@ -78,7 +78,7 @@ export function problemOfSize(rule: RuleParts): string | null {
     const parts = valuesOf(rule)
     const count = countOf(...parts)
     if (count.values > values) {
-        return `This rule has more than ${withCommas(values)} values in its conditions and actions, which is the most. Remove some, or make a second rule.`
+        return `This rule has more than ${withCommas(values)} values in its trigger, conditions and actions, which is the most. Remove some, or make a second rule.`
     }
     const isTooLong = () => JSON.stringify([rule.name, ...parts]).length > characters
     // The first test is for speed: it needs no JSON of a very long text

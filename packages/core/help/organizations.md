@@ -109,7 +109,8 @@ to a member or a guest, these rules go off. An admin who turns one on again beco
 owner.
 
 A guest also cannot own shared links. When you give the work to a guest, the shared links
-of the person close, and visitors cannot open them any more.
+of the person close, and visitors cannot open them any more. The links that the guest still
+has from an earlier time as a member close too.
 
 You can remove only a person whose role is below your own.
 

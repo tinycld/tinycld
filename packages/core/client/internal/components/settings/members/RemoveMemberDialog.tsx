@@ -258,8 +258,8 @@ function GuestNote({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null
     return (
         <Text testID="heir-guest-note" className="text-sm text-foreground">
-            A guest cannot own shared links or rules of the organization. The links close, and the
-            rules go off.
+            A guest cannot own shared links or rules of the organization. The links close, also
+            those that the new owner has already, and the rules go off.
         </Text>
     )
 }

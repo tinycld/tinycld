@@ -26,7 +26,7 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
-import { RULE_LIMITS } from '@tinycld/core/shared/internal/lib/automation/rule-size'
+import { LARGEST_SIZE, RULE_LIMITS } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // No client reads a secret or the personal rule of another user, and no package can import the engine. So the server code
@@ -95,9 +95,9 @@ jobs.define('probe-give', async ({ payload, db }) => {
 /** Copies of a rule. The first part of an id is of its rule, so no two copies have the same id. */
 async function copyRule(id, count, first, secrets, tx) {
     await tx.sql\`
-        INSERT INTO core_rules (id, name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled)
+        INSERT INTO core_rules (id, name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled, size)
         WITH RECURSIVE copy(n) AS (SELECT \${first} UNION ALL SELECT n + 1 FROM copy WHERE n < \${first + count - 1})
-        SELECT substr(id, 1, 20) || printf('%06d', n), name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled
+        SELECT substr(id, 1, 20) || printf('%06d', n), name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled, size
         FROM core_rules, copy WHERE id = \${id}\`
     await tx.sql\`
         INSERT INTO core_rule_secrets (id, rule, action_uid, value)
@@ -112,7 +112,7 @@ rpc.define('core.probeOffboard', async ({ op, collection, where, id, set, as, ke
     const db = ctx.admin.db
     if (op === 'copy') return db.transaction(tx => copyRule(id, count, first, secrets, tx))
     if (op === 'actions') return void (await db.sql\`
-        UPDATE core_rules SET size = NULL, actions = (
+        UPDATE core_rules SET size = \${value}, actions = (
             WITH RECURSIVE action(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM action WHERE n < \${count})
             SELECT json_group_array(json_object('uid', '' || n, 'ref', 'core:notify', 'params', json_object('title', 'x')))
             FROM action
@@ -562,9 +562,13 @@ describe('many rules', () => {
         ] as const) {
             const id = await make(leaver, kind)
             const areLarge = actions > 1
-            // The job turns off only what a save takes. `largest-rule.test.ts` has a rule above it
-            const size = kind === PERSONAL ? Math.min(actions, RULE_LIMITS.actions) : actions
-            if (areLarge) await withLog(server, () => probe({ op: 'actions', id, count: size }))
+            // The job turns off only what a save takes: `largest-rule.test.ts` has a rule above it. The others stay
+            // above it. The job must not read those that are off, and the delete itself writes those of the organization
+            const given =
+                kind === PERSONAL
+                    ? { count: RULE_LIMITS.actions, value: LARGEST_SIZE }
+                    : { count: actions, value: null }
+            if (areLarge) await withLog(server, () => probe({ op: 'actions', id, ...given }))
             await copy(id, count, { part: areLarge ? 5 : 5000, secrets })
         }
         const before = await numbersOf(leaver)

@@ -15,7 +15,8 @@ interface Part {
             id?: { _gt?: string }
             enabled?: { _eq: boolean }
             rule?: { _in: string[] }
-            size?: { _gt: number }
+            /** The one filter for a rule that is too large. */
+            _or?: readonly unknown[]
         },
         { id: { _gte: string; _lte: string } },
     ]
@@ -54,7 +55,7 @@ function fake(count: number, read: number, { secretOf, tooLarge, isNoticeBroken 
         const [given, part] = where._and
         if (collection === 'core/rules') wheres.push(given)
         const isFound = (id: string) =>
-            (given.size === undefined || (tooLarge !== undefined && id === idOf(tooLarge, 'A'))) &&
+            (given._or === undefined || (tooLarge !== undefined && id === idOf(tooLarge, 'A'))) &&
             id >= part.id._gte &&
             id <= part.id._lte &&
             id > (given.id?._gt ?? '')
@@ -131,19 +132,20 @@ test.each([10, 6_000])('each job does a part, also when each read takes %s ms', 
 test('a secret that cannot go keeps no other secret and no rule', async () => {
     const { rules, secrets, kv, run } = fake(500, 1, { secretOf: 0 })
     await expect(run({ user: 'ada' })).rejects.toThrow('stuck')
-    // Those of the same batch stay with it
-    expect(secrets.size).toBe(100)
+    expect(secrets.size).toBe(1)
     expect(isAnyOn(rules)).toBe(false)
     // So the check tells the administrators
     expect(kv.size).toBe(0)
 })
 
-// A new job starts at the place after the part with the fault, and its end would say that all is done
-test('with a secret that cannot go and no time, the job fails and starts no other job', async () => {
-    const { jobs, kv, run } = fake(500, 6_000, { secretOf: 0 })
-    jobs.length = 0
-    await expect(run({ user: 'ada' })).rejects.toThrow('stuck')
-    expect(jobs).toEqual([])
+test('with a secret that cannot go and more work than one job, the next jobs do the rest', async () => {
+    const { jobs, rules, secrets, kv, run } = fake(500, 6_000, { secretOf: 0 })
+    for (let count = 0; jobs.length > 0; count++) {
+        expect(count).toBeLessThan(300)
+        await run(jobs.shift() as DeletedOwnerPayload)
+    }
+    expect(secrets.size).toBe(1)
+    expect(isAnyOn(rules)).toBe(false)
     expect(kv.size).toBe(0)
 })
 
@@ -159,9 +161,16 @@ test('a rule that is too large to turn off is no part of the work of a job', asy
 })
 
 test('a notice that fails does not stop the work of the check', async () => {
-    const { jobs, rules, secrets, kv, run } = fake(500, 1, { isNoticeBroken: true })
+    const { jobs, rules, secrets, kv, run, log } = fake(500, 1, { isNoticeBroken: true })
     jobs.length = 0
     await run({ user: 'ada', check: 1 })
+    expect(log.error).toHaveBeenCalledWith(
+        'automation.deleted_owner',
+        'the administrators were not told',
+        { user: 'ada', check: 1, error: 'Error' }
+    )
+    // Also the next check is there
+    expect(jobs).toEqual([{ user: 'ada', check: 2 }])
     expect(secrets.size).toBe(0)
     expect(isAnyOn(rules)).toBe(false)
     expect(kv.size).toBe(1)
