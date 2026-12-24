@@ -6,7 +6,7 @@ export interface FirstFrame {
     reducedMotion: boolean
     /** The computed animation-name: set inline, it runs only if its @keyframes are defined. */
     animationName: string
-    /** The animations running on the surface: a CSS animation by its name. */
+    /** The animations running on the surface and in it: a CSS animation by its name. */
     animations: string[]
     opacity: string
     transform: string
@@ -32,7 +32,7 @@ export function watchFirstFrame(page: Page, selector: string) {
                     reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
                     animationName: style.animationName,
                     animations: el
-                        .getAnimations()
+                        .getAnimations({ subtree: true })
                         .map(a =>
                             a instanceof CSSAnimation ? a.animationName : a.constructor.name
                         ),

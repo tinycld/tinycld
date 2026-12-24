@@ -12,7 +12,7 @@ import { CONNECT_HREF } from '@tinycld/core/client/lib/org-routes'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { Plus } from 'lucide-react-native'
 import { router } from 'one'
-import { ScrollView, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 
 // The native app holds the sign-in of each server. A browser keeps them apart, so a web page cannot promise the same.
 const NATIVE_COPY = {
@@ -31,13 +31,9 @@ const screenCopy = () => (canSwitchInPlace() ? NATIVE_COPY : WEB_COPY)
 /** The servers of this device: open one, add one, remove one. */
 export function ServersScreen() {
     return (
-        <CoreSettingsScreen id="account-servers" title="Servers">
-            <ScrollView contentContainerClassName="p-4">
-                <View className="w-full max-w-[640px] gap-6 self-center">
-                    <Servers />
-                    <DisconnectServer />
-                </View>
-            </ScrollView>
+        <CoreSettingsScreen id="account-servers" title="Servers" help="core:servers">
+            <Servers />
+            <DisconnectServer />
         </CoreSettingsScreen>
     )
 }

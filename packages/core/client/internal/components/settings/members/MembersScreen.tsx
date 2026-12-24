@@ -29,7 +29,7 @@ import { Text, View, type ViewInstance } from 'react-native'
 
 export function MembersScreen() {
     return (
-        <CoreSettingsScreen id="members" title="Members" help="core:organizations">
+        <CoreSettingsScreen id="members" title="Members" help="core:organizations" isVirtualList>
             <MemberManager />
         </CoreSettingsScreen>
     )

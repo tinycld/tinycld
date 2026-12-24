@@ -6,7 +6,8 @@ import type { HelpGroup, HelpTopic, HelpTopicId } from '@tinycld/core/client/lib
 // The build makes each id from the name of the package and the name of the file
 const hasTopicId = (topic: PackageHelpTopic): topic is HelpTopic => topic.id.includes(':')
 
-const labelOf = ({ name, nav }: ClientPackageEntry): string =>
+/** The name of a package for the user. */
+export const labelOf = ({ name, nav }: ClientPackageEntry): string =>
     name === 'core' ? (getCoreConfigOptional()?.brandName ?? 'TinyCld') : (nav?.label ?? name)
 
 /**

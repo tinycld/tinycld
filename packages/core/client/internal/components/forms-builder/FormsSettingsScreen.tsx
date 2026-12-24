@@ -2,7 +2,7 @@ import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/set
 import { useFormHosts } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { router, useLocalSearchParams } from 'one'
-import { ScrollView, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { FormsHostList } from './FormsHostList'
 import { FormsList } from './FormsList'
 
@@ -25,14 +25,12 @@ function Body() {
 export function FormsSettingsScreen() {
     return (
         <CoreSettingsScreen id="forms" title="Forms" help="core:forms">
-            <ScrollView contentContainerClassName="p-4">
-                <View className="w-full max-w-[640px] self-center">
-                    <Text className="text-muted-foreground mb-2">
-                        Record types that packages let you customize.
-                    </Text>
-                    <Body />
-                </View>
-            </ScrollView>
+            <View>
+                <Text className="text-muted-foreground mb-2">
+                    Record types that packages let you customize.
+                </Text>
+                <Body />
+            </View>
         </CoreSettingsScreen>
     )
 }

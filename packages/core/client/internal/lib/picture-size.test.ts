@@ -11,3 +11,8 @@ test.each([
 ])('%s', (_name, [width, height], [fittedWidth, fittedHeight]) => {
     expect(fitWithinMaxEdge(width, height)).toEqual({ width: fittedWidth, height: fittedHeight })
 })
+
+test('another longest edge', () => {
+    expect(fitWithinMaxEdge(3000, 1500, 512)).toEqual({ width: 512, height: 256 })
+    expect(fitWithinMaxEdge(400, 300, 512)).toEqual({ width: 400, height: 300 })
+})
