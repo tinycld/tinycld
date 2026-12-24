@@ -18,10 +18,41 @@ const PEOPLE = [
 const namesOf = (search: string, me = 'me') =>
     findCandidates(PEOPLE, search, me).map(({ displayName }) => displayName)
 
-test('finds a part of the name or of the email, in the order of the list', () => {
+test('finds a part of the name or of the email before @, in the order of the list', () => {
     expect(namesOf('AL')).toEqual(['Alan Turing', 'Zoe Álvarez'])
-    expect(namesOf('love')).toEqual(['Ada Lovelace'])
-    expect(namesOf('zoe@ex')).toEqual(['Zoe Álvarez'])
+    expect(namesOf('ada lo')).toEqual(['Ada Lovelace'])
+    expect(namesOf('uring')).toEqual(['Alan Turing'])
+    const [ann] = [person('a.long.address', 'Ann')]
+    expect(findCandidates([ann], 'addr', 'me')).toHaveLength(1)
+})
+
+test('does not find everybody by the domain of the organization', () => {
+    expect(namesOf('example')).toEqual([])
+    expect(namesOf('test')).toEqual([])
+})
+
+test('those with a word that starts with the text are first', () => {
+    const people = [
+        person('1', 'Joanna Park'),
+        person('2', 'Mary Ann Bell'),
+        person('3', 'Hanna Moss'),
+        person('4', 'Anna Reed'),
+        person('5', 'Susanna-Ann Hill'),
+        person('6', 'Bob', { email: 'ann.b@example.test' }),
+    ]
+    const found = findCandidates(people, 'ann', 'me').map(({ userId }) => userId)
+    expect(found).toEqual(['2', '4', '5', '6', '1', '3'])
+})
+
+test('a late person whose name starts with the text is in the list of 20', () => {
+    const crowd = Array.from({ length: 30 }, (_, index) => person(`p${index}`, `Hanna ${index}`))
+    const [first] = findCandidates([...crowd, person('ann', 'Ann')], 'ann', 'me')
+    expect(first.userId).toBe('ann')
+})
+
+test('a name has no marks that turn its direction', () => {
+    const [found] = findCandidates([person('eve', '\u202eEve\u202c')], 'eve', 'me')
+    expect(found.displayName).toBe('Eve')
 })
 
 test('offers no guest and not the user', () => {

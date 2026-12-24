@@ -44,12 +44,23 @@ function placedParts(body: string): PlacedPart[] {
     })
 }
 
+/**
+ * Text with no token in it. The name of a token can have the characters of another token, so one pass is not enough. The
+ * end is sure: a pass takes the two `[` of each token away, and it makes a new `[` only from a `%`. So the text has fewer
+ * of these two characters after each pass.
+ */
+function withoutTokens(text: string): string {
+    let clean = text
+    while (partsOf(clean).some(({ mention }) => mention !== null)) clean = shownText(clean)
+    return clean
+}
+
 /** The body of the pieces. A token in plain text is a text that somebody typed or pasted, and it must not address anybody. */
 function bodyOf(parts: readonly Pick<CommentPart, 'text' | 'mention'>[]): string {
     let body = ''
     let plain = ''
     const addPlain = () => {
-        body += shownText(plain)
+        body += withoutTokens(plain)
         plain = ''
     }
     for (const { text, mention } of parts) {

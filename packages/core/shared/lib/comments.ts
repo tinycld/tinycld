@@ -90,7 +90,8 @@ export function commentProblem(body: string): string | null {
     let length = 0
     for (const { text, mention } of partsOf(body)) {
         const isHiding = mention !== null && mention.userId.length > MAX_ID
-        length += isHiding ? mention.raw.length : text.length
+        // `text` has the name without its extra spaces and marks, and they can be a long text too
+        length += isHiding ? mention.raw.length : Math.max(text.length, mention?.name?.length ?? 0)
     }
     if (body.trim() === '') return 'Write a comment first.'
     if (length > MAX_CHARACTERS) return 'A comment has at most 4,000 characters.'

@@ -59,6 +59,10 @@ describe('commentProblem', () => {
     test('a token cannot hide a long text', () => {
         expect(commentProblem(`[[@${'a'.repeat(5000)}|Ann]]`)).toMatch(/4,000/)
         expect(commentProblem(`[[@${ID}|${'a'.repeat(5000)}]]`)).toMatch(/4,000/)
+        // The reader sees none of these characters
+        for (const hidden of [' ', '\u202e']) {
+            expect(commentProblem(`[[@${ID}|A${hidden.repeat(5000)}]]`)).toMatch(/4,000/)
+        }
     })
 
     test('at most 40 people', () => {

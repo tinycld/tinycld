@@ -3,6 +3,7 @@ import {
     serializeMentionToken,
     TOKEN_PATTERN,
 } from '@tinycld/core/shared/internal/lib/mention-token'
+import { cleanName } from '@tinycld/core/shared/internal/lib/person-name'
 
 export interface Mention {
     userId: string
@@ -25,9 +26,11 @@ const TOKENS = new RegExp(TOKEN_PATTERN, 'g')
 /** What a mention shows when nobody knows the name. */
 export const NO_NAME = 'someone'
 
-/** What a reader sees for a mention. A name with a line break would look like two paragraphs. */
-export const mentionText = (name: string | null | undefined) =>
-    `@${name?.replace(/\s+/g, ' ').trim() || NO_NAME}`
+/** What a reader sees for a mention. */
+export const mentionText = (name: string | null | undefined) => `@${cleanName(name) || NO_NAME}`
+
+/** The same for an id that is no user. With no `@`, because anybody can put a name in such a token. */
+export const unknownPersonText = (name: string | null) => cleanName(name) || NO_NAME
 
 /** The body in its pieces. `text` of a mention is what a reader sees, with the name of the token. */
 export function partsOf(body: string): CommentPart[] {

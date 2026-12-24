@@ -4,6 +4,7 @@ import {
     insertMention,
     shownTextOf,
 } from '@tinycld/core/client/internal/lib/comments/mention-edit'
+import { parseMentions } from '@tinycld/core/shared/lib/comments'
 import { describe, expect, test } from 'vitest'
 
 const ANN = '[[@ann|Ann Lee]]'
@@ -22,6 +23,10 @@ describe('the text on the screen', () => {
         expect(shownTextOf(`Hi ${ANN}, ${BO}!`)).toBe('Hi @Ann Lee, @Bo!')
         expect(shownTextOf('Hi [[@gone]]')).toBe('Hi @someone')
         expect(shownTextOf('[[@x|A%5D%7CB]]')).toBe('@A]|B')
+    })
+
+    test('has no marks that turn the direction of a name', () => {
+        expect(shownTextOf('[[@x|\u202eeoZ\u2066 A\u202c]]')).toBe('@eoZ A')
     })
 })
 
@@ -68,6 +73,15 @@ describe('a change of the text', () => {
         // The last character makes the token
         expect(edit('[[@bo]', '[[@bo]|', '[[@bo]]').body).toBe('@someone')
         expect(edit(`[[@x${BO}`, '[[@x|@Bo', '[[@x]]@Bo').body).toBe(`@someone${BO}`)
+    })
+
+    test('a token in the name of a pasted token is plain text too', () => {
+        expect(edit('', '|', '[[@x|%5B%5B@bob%5D%5D]]').body).toBe('@@someone')
+        const encoded = '[[@x|%255B%255B@y%7C%255B%255B@bob%255D%255D%255D%255D]]'
+        const nested = `${'[[@a|'.repeat(50)}${']]'.repeat(50)}`
+        for (const text of [encoded, nested]) {
+            expect(parseMentions(edit('', '|', text).body)).toEqual([])
+        }
     })
 })
 
