@@ -19,14 +19,15 @@ On the machine of the server, in the directory of TinyCld, run:
 ferrobase package install <package> --data <data directory>
 ```
 
-`<package>` is the path of a directory, such as `/srv/shop`, or a name from npm, such as `@acme/shop`.
+`<package>` is the path of a directory, such as `/srv/shop`, or a name from npm, such as `@acme/shop`. For a name from npm with no `@`, write `npm:shop`.
 
 - To see what the command would do, add `--dry-run`. It then changes nothing.
-- If the package asks for a special right, such as access to the internet, the command stops and names it. To give the right, add `--grant <package>:<right>`, for example `--grant shop:fetch`.
+- If the package asks for a special right, such as access to the internet, the command stops and names it. To give the right, add `--grant <name>:<right>`, for example `--grant shop:fetch`. `<name>` is the short name of the package, which the command shows when it stops. It is not the path or the name from npm.
 - The server can run during the command. If it does not run, the app shows after the next start.
 - A server that you start with `--prebuilt` refuses the command.
+- The app loads again for each person who uses it, and text that is not saved is lost. Tell them first.
 
-To see the installed packages, run `ferrobase package list --data <data directory>`.
+To see the installed packages with their short names, run `ferrobase package list --data <data directory>`.
 
 ## What the other people see
 
@@ -39,4 +40,4 @@ To see the installed packages and their versions, open **Settings**, then **Abou
 ## To take an app away
 
 - To turn an app off and keep its data, hide it. An owner does this in the app: see [Hiding apps](help://core:hiding-apps).
-- To remove an app **and all its data**, run `ferrobase package uninstall <name> --data <data directory>`. The command makes a backup first.
+- To remove an app **and all its data**, run `ferrobase package uninstall <name> --data <data directory>`. `<name>` is the short name that `ferrobase package list` shows. The command makes a backup first. It can refuse, for example when another package needs this one, and then it tells you why.

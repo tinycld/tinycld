@@ -31,7 +31,7 @@ If you see **Your new logo is not saved.**, select **Try again**. You do not cho
 
 - To change the part that shows, select **Reposition**. You do not choose the picture again.
 - To use another picture, select **Upload logo** again.
-- To go back to the initials, select **Remove**.
+- To have no logo, select **Remove**.
 
 ## To set the brand color
 

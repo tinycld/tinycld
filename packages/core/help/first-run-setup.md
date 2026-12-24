@@ -11,7 +11,7 @@ A new server has no user. The first person to set it up becomes the owner.
 
 1. Start the server. It writes one line with a setup link to its log.
 2. Open the link, then select **Continue in the browser**. If you have the mobile app on this device, you can select **Open in the app**.
-3. Type your name, your email and a password with 12 characters or more. You sign in with this email later.
+3. Type your name, your email and a password with 12 characters or more, then type the password again. The server refuses a password that many people use. You sign in with this email later.
 4. Select **Create the owner**.
 
 You are then signed in as the owner.
