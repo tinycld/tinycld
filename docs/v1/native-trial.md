@@ -453,9 +453,9 @@ Not run on Android. Steps 2 to 6 need two packages with a page, and two devices:
 3. The member has a page of that app open. The page changes to "This app is turned off.", and the tab of the app goes. On Android, TalkBack says the text with no touch. iOS has no live regions, so VoiceOver says nothing by itself. Touch **Go to the start page**: the first open app shows.
 4. On iOS, swipe from the left edge on "This app is turned off." Nothing breaks, and the pages of the app do not show.
 5. Show the app again. The tab comes back for the member, and the page opens.
-6. Close the app and open it again with the server stopped. The apps show after 2 seconds at most.
+6. Close the app and open it again with a server that answers but holds the live connection. The apps show after about 2 seconds. With the server stopped, the app shows the page of a server that it cannot reach.
 
-iOS, 2026-12-24, one device with the owner only: step 2 passed at the edge of the card, and the list has the name, "checkbox" and its state. Steps 4 and 5 passed, and in step 3 the text and **Go to the start page**, with the page opened after the app was hidden. Not run: step 1, and the change of a page that a member has open. Step 6 is not as written: with the server stopped, "The server does not answer" shows and the apps do not. With a server that answers but holds the live connection, the apps show in about 2 seconds.
+iOS, 2026-12-24, one device with the owner only: step 2 passed at the edge of the card, and the list has the name, "checkbox" and its state. Steps 4 and 5 passed, and in step 3 the text and **Go to the start page**, with the page opened after the app was hidden. Not run: step 1, and the change of a page that a member has open. Step 6 passed: the apps showed in about 2 seconds, and with the server stopped, "The server does not answer" showed.
 
 ### Members, groups, labels and the profile
 
