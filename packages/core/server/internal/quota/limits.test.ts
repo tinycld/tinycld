@@ -141,6 +141,7 @@ describe('a rename into the storage limit', () => {
 const PROBE = `
 import { routes } from 'ferrobase:server'
 import { orgStorageLimit, readUserStorageLimit, serverLimit } from './internal/quota/limits'
+import { shareDownloadLimits } from './internal/sharing/download-limits'
 
 routes.get(
     '/limits-probe',
@@ -149,8 +150,7 @@ routes.get(
             perOrg: orgStorageLimit(),
             perUser: await readUserStorageLimit(ctx.admin.db),
             maxUsers: serverLimit('maxUsers'),
-            perLink: serverLimit('shareDownloadsPerLink'),
-            perLinkPerDay: serverLimit('shareDownloadsPerLinkPerDay'),
+            downloads: shareDownloadLimits(),
         }),
     { public: true }
 )
@@ -214,7 +214,8 @@ describe('the limits that the server reads', () => {
         rmSync(directory, { recursive: true, force: true })
     })
 
-    const fromConfig = { perOrg: ABOVE_32_BITS, maxUsers: 0, perLink: 12, perLinkPerDay: 7 }
+    const downloads = { lifetime: 12, perDay: 7 }
+    const fromConfig = { perOrg: ABOVE_32_BITS, maxUsers: 0, downloads }
 
     test('are those of the operator, and 0 is the limit of a user with no row', async () => {
         expect(await limits()).toEqual({ ...fromConfig, perUser: 0 })

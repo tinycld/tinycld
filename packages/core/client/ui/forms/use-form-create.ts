@@ -18,6 +18,7 @@ import {
     splitValues,
     type TableRow,
     tableColumnsOf,
+    withoutHiddenWrongNumbers,
 } from '@tinycld/core/shared/lib/forms/values'
 import { useEffect, useRef, useState } from 'react'
 import type { ZodTypeAny } from 'zod'
@@ -26,6 +27,7 @@ import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
+import { useTableErrors } from './use-table-errors'
 
 /** A new record's starting values: no rows in each table, then the defaults, then the caller's. */
 function startingValues(
@@ -91,6 +93,7 @@ export function useCreateFromChoices(
         defaultValues: definition ? startingValues(definition, host, context, initial.current) : {},
         mode: 'onSubmit',
     })
+    useTableErrors(form, definition, host)
 
     // The one effect here: the live query can resolve after first render, when
     // defaultValues were already taken, so seed once per form id as it arrives.
@@ -124,16 +127,13 @@ export function useCreateFromChoices(
 
     const submit = async (): Promise<SplitValues | null> => {
         if (!definition) return null
-        schemaRef.current = buildSchema(
-            definition,
-            host,
-            evaluate(definition, prepareValues(definition, host, form.getValues()), context),
-            schemas,
-            recordSchema
-        )
+        const current = prepareValues(definition, host, form.getValues())
+        const state = evaluate(definition, current, context)
+        schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
         let out: SplitValues | null = null
         await form.handleSubmit(values => {
-            const split = splitValues(host, definition, prepareValues(definition, host, values))
+            const sent = withoutHiddenWrongNumbers(definition, host, state, values)
+            const split = splitValues(host, definition, prepareValues(definition, host, sent))
             out = withoutComputedColumns(host, split)
         })()
         return out

@@ -1,5 +1,8 @@
+import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import { useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
+import { FieldError } from './FieldError'
 import { useController } from './use-form'
 
 export type SelectOption = {
@@ -28,6 +31,8 @@ export type ButtonGroupProps<T extends FieldValues = Record<string, unknown>> = 
     hint?: string
     /** The caller renders the error itself (a form cell does), so the input only colours its border. */
     hideError?: boolean
+    /** With `hideError`: the id of the element with the error, for a screen reader. */
+    errorId?: string
     horizontal?: boolean
     disabled?: boolean
     /**
@@ -57,6 +62,7 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
     options,
     hint,
     hideError = false,
+    errorId,
     horizontal = false,
     disabled = false,
     size = 'md',
@@ -70,6 +76,7 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
         fieldState: { error },
     } = useController({ name, control })
 
+    const ownErrorId = useId()
     const hasError = !!error
     const sizeClasses = SIZE_CLASSES[size]
 
@@ -87,6 +94,7 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
             <View
                 accessibilityRole="radiogroup"
                 accessibilityLabel={label}
+                {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
                 className={horizontal ? 'flex-row gap-2 flex-wrap' : 'flex-col gap-1'}
             >
                 {options.map(option => {
@@ -123,9 +131,7 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
-            {hasError && !hideError ? (
-                <Text className="text-xs text-danger">{error.message}</Text>
-            ) : null}
+            <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )
 }
