@@ -56,7 +56,7 @@ export function isSetupStepModule(module: unknown): module is SetupStepModule {
 
 // The type check of a package can be skipped, so the value can have any form
 const stepSchema = z.object({
-    // The address of a step has a `.` between the package and the id
+    // The address of a step has a `~` between the package and the id
     id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
     label: z.string().trim().min(1),
     order: z.string().refine(isValidOrderKey).optional(),

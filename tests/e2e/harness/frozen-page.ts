@@ -2,12 +2,15 @@
 // timed out. A freeze can end by itself in some seconds, so the harness looks during the test and not after it.
 import { existsSync } from 'node:fs'
 import { appendFile, writeFile } from 'node:fs/promises'
+import { basename } from 'node:path'
 import type { BrowserContext, CDPSession, Page, TestInfo } from '@playwright/test'
+import { ANSWER_MS, answerOf, pause } from './answer'
+import { traceFrames } from './frame-trace'
 import {
     type BrowserProcess,
     browserProcesses,
     describeMachine,
-    takeThreadTurn,
+    type TakeTurn,
     threadsOf,
 } from './process-state'
 
@@ -17,24 +20,20 @@ const ASK_EACH_MS = 500
 const LIMIT_TURN_MS = 500
 const LIMIT_TURNS = 3
 const LIMIT_MS = LIMIT_TURNS * LIMIT_TURN_MS
-const ANSWER_MS = 2000
 const CLOSE_MS = 200
 const CPU_SAMPLE_MS = 500
 /** A stack can come before this one is run. The code of its frame then shows this text. */
 const QUESTION = "'the question of the harness'"
 const STACKS = 2
+/** A trace is large, and a test can have many freezes. */
+const TRACE_FILES = 3
 const MAX_FRAMES = 30
 const CODE_AROUND = 100
 const CPU_NOT_KNOWN = 'The CPU use is not known.'
 /** The processes that can hold a page. */
 const SAMPLED = ['renderer', 'browser', 'gpu-process']
 
-const pause = (ms: number) => new Promise<undefined>(resolve => setTimeout(resolve, ms))
 const clock = (time: number) => new Date(time).toISOString()
-
-/** The value, or `undefined` when it does not come in time or the page is gone. */
-const answerOf = <T>(value: Promise<T>, ms = ANSWER_MS): Promise<T | undefined> =>
-    Promise.race([value.catch(() => undefined), pause(ms)])
 
 /** Puts the time of a look before its text, and says so when the freeze ended before the look did. */
 type Timed = (look: () => Promise<string>) => Promise<string>
@@ -45,13 +44,16 @@ interface FreezeRecord {
     write: (text: string) => Promise<void>
     /**
      * Starts a file with the threads of each process. They can end after the freeze, and nothing waits for them before
-     * `finish`. False when there is no turn for them, or when the files of another freeze that still lasts have them.
+     * `finish`. Gives the reason when it makes no files: there is no turn for them, or the files of another freeze that
+     * still lasts have them.
      */
     addThreads: (
         processes: BrowserProcess[],
         timed: Timed,
         ended: Promise<unknown>
-    ) => Promise<boolean>
+    ) => Promise<string | undefined>
+    /** Keeps the events of a trace for a person, and gives the line that says where they are, or why there is no file. */
+    addTrace: (events: unknown[]) => Promise<string>
     say: (line: string) => void
 }
 
@@ -59,7 +61,7 @@ interface FreezeRecord {
 export function freezeRecords(
     pathOf: (name: string) => string,
     say: (line: string) => void,
-    takeTurn = takeThreadTurn
+    takeTurn: TakeTurn
 ) {
     const files: string[] = []
     const threads: Promise<void>[] = []
@@ -79,15 +81,21 @@ export function freezeRecords(
         say,
         newRecord(): FreezeRecord {
             count += 1
-            const name = `frozen-page-${count}`
+            const number = count
+            const name = `frozen-page-${number}`
             const path = pathOf(`${name}.txt`)
             files.push(path)
             return {
                 write: text => appendFile(path, text),
                 addThreads: async (processes, timed, ended) => {
-                    const endTurn = hasThreads ? undefined : await takeTurn()
-                    if (endTurn === undefined) return false
+                    if (hasThreads) return 'another freeze of this test has the turn'
+                    // Before the wait for the turn: two pages can freeze together
                     hasThreads = true
+                    const turn = await takeTurn()
+                    if (turn.end === undefined) {
+                        hasThreads = false
+                        return turn.refusal
+                    }
                     ended.then(() => {
                         hasThreads = false
                     })
@@ -98,8 +106,19 @@ export function freezeRecords(
                             timed
                         )
                     )
-                    threads.push(Promise.all(writing).then(endTurn))
-                    return true
+                    threads.push(Promise.all(writing).then(turn.end))
+                    return undefined
+                },
+                addTrace: async events => {
+                    if (number > TRACE_FILES) {
+                        return `The trace has no file: a test keeps those of its first ${TRACE_FILES} freezes.`
+                    }
+                    const tracePath = pathOf(`${name}.trace.json`)
+                    files.push(tracePath)
+                    return writeFile(tracePath, JSON.stringify({ traceEvents: events })).then(
+                        () => `The trace: ${basename(tracePath)}`,
+                        error => `The trace has no file: ${error}`
+                    )
                 },
                 say: line => say(`${line} See ${path}`),
             }
@@ -159,7 +178,8 @@ export async function attachFreezes(
     { finish }: Pick<FreezeRecords, 'finish'>
 ): Promise<void> {
     for (const path of await finish()) {
-        await testInfo.attach('frozen-page', { path, contentType: 'text/plain' })
+        const contentType = path.endsWith('.json') ? 'application/json' : 'text/plain'
+        await testInfo.attach('frozen-page', { path, contentType })
     }
 }
 
@@ -299,11 +319,14 @@ async function openPage(
     session.on('Page.frameStoppedLoading', ({ frameId }) => navigating.delete(frameId))
     // The first commit can come before the answer to `Page.enable`, and the session then gets no event of it. The answer
     // to `Page.getFrameTree` names that document, but a freeze in its first script can keep the answer back. Playwright
-    // sees the commit. It also tells of a change of only the address, which needs no answer from the server.
+    // sees the commit. It also tells of a change of only the address, which needs no answer from the server. A first
+    // document with no HTTP response (`data:`, `about:blank`, `blob:`) has no such answer, so a freeze in its first script
+    // can give no record.
     let hasFirstAnswer = false
     page.on('response', response => {
         const request = response.request()
-        const isRedirect = response.status() >= 300 && response.status() < 400
+        const status = response.status()
+        const isRedirect = status >= 300 && status < 400 && status !== 304
         if (isRedirect || !request.isNavigationRequest()) return
         if (request.frame() === page.mainFrame()) hasFirstAnswer = true
     })
@@ -406,9 +429,6 @@ interface Freeze {
     lastAnswer: number
 }
 
-const NO_THREADS =
-    'This record has no files of the threads: another freeze has the turn, perhaps in another worker, or this worker made all that it can make.'
-
 const NOTES: Partial<Record<FreezeEnd, string>> = {
     answered:
         'The page answered during this look, so the facts can be of the time after the freeze.',
@@ -448,15 +468,18 @@ async function recordFreeze(
 The last answer was at ${clock(lastAnswer)}, and the question with no answer at ${clock(asked)}.
 The timers of the test process were ${lateMs} ms late in this time.`
     )
+    const hasEnded = () => ended !== undefined
     // All at one time: each fact is of the freeze only while it lasts
     await Promise.all([
         header,
-        writeStacks(opened, backOrEnding, () => ended !== undefined, writeLook),
-        writeLook(() => describeBrowser(context)),
+        writeStacks(opened, backOrEnding, hasEnded, writeLook),
+        writeBrowser(context, hasEnded, writeLook, record.addTrace),
         browserProcesses().then(async processes => {
             const sampled = processes.filter(({ type }) => SAMPLED.includes(type))
-            const hasThreads = await record.addThreads(sampled, timed, backOrEnding)
-            if (!hasThreads) await writePart(NO_THREADS)
+            const refusal = await record.addThreads(sampled, timed, backOrEnding)
+            if (refusal !== undefined) {
+                await writePart(`This record has no files of the threads: ${refusal}.`)
+            }
             await writeLook(() => describeMachine(processes))
         }),
     ])
@@ -515,19 +538,32 @@ async function writeStacks(
     }
 }
 
-/**
- * If the browser process answers, and the CPU time of each process: one that uses the CPU is in a loop, and one that uses
- * none waits for another thread or process. The browser can be what hangs, so each call has a bound.
- */
-async function describeBrowser(context: BrowserContext): Promise<string> {
+/** What the browser process says. It can be what hangs, so each call has a bound. */
+async function writeBrowser(
+    context: BrowserContext,
+    hasEnded: () => boolean,
+    writeLook: WriteLook,
+    addTrace: FreezeRecord['addTrace']
+): Promise<void> {
     const opening = context.browser()?.newBrowserCDPSession()
-    if (opening === undefined) return CPU_NOT_KNOWN
-    const text = await describeProcesses(opening)
+    if (opening === undefined) return writeLook(async () => CPU_NOT_KNOWN)
+    await writeLook(() => describeProcesses(opening))
+    // After the CPU time, so that time has no part of the trace. The session had its time to open.
+    const session = await answerOf(opening, 0)
+    if (session !== undefined && !hasEnded()) {
+        await writeLook(async () => {
+            const { events, text } = await traceFrames(session)
+            return events === undefined ? text : `${text}\n${await addTrace(events)}`
+        })
+    }
     // Also a session that came after the limit
     opening.then(session => session.detach()).catch(() => undefined)
-    return text
 }
 
+/**
+ * If the browser process answers, and the CPU time of each process: one that uses the CPU is in a loop, and one that uses
+ * none waits for another thread or process.
+ */
 async function describeProcesses(opening: Promise<CDPSession>): Promise<string> {
     const start = performance.now()
     const session = await answerOf(opening)
