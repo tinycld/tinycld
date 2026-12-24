@@ -1,9 +1,16 @@
 import { groupByPackage } from '@tinycld/core/client/internal/lib/automation/condition-helpers'
+import { useOpenPackages } from '@tinycld/core/client/internal/lib/closed-packages'
 import { useSortedPackages } from '@tinycld/core/client/lib/packages'
 import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 
-/** The groups of a menu: those of core first, then in the order in which the user has the packages in the rail. */
-export function usePackageGroups<T extends { pkg: string }>(items: readonly T[]) {
+const nameOf = ({ pkg }: { pkg: string }) => pkg
+
+/**
+ * The groups of a menu: those of core first, then in the order in which the user has the packages in the rail. An app that
+ * is turned off gives no choice. Until the hidden apps are known, for 2 seconds at most, the menu has the choices of core.
+ */
+export function usePackageGroups<T extends { pkg: string }>(all: readonly T[]) {
+    const items = useOpenPackages(all, nameOf)
     const sorted = useSortedPackages()
     const labels = new Map(sorted.map(entry => [entry.package, entry.label]))
     labels.set(CORE_PKG_SLUG, 'General')

@@ -5,7 +5,15 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
-import { login, loginAs, openSettingsItem, PHONE, settingsLink } from './helpers'
+import {
+    login,
+    loginAs,
+    openSettingsItem,
+    PHONE,
+    settingsLink,
+    TEST_USER_EMAIL,
+    TEST_USER_PASSWORD,
+} from './helpers'
 
 const LABELS = ['Gizmo labels', 'automationstub'] as const
 
@@ -73,7 +81,120 @@ async function openSecondDevice(page: Page, account: Account) {
     return { page: other, close: () => context.close() }
 }
 
+const ruleRow = (page: Page, name: string) =>
+    page.getByTestId('rule-row').filter({ has: page.getByText(name, { exact: true }) })
+const triggerGroup = (page: Page) => page.getByTestId('trigger-group-automationstub')
+const actionOption = (page: Page, ref: string) => page.getByTestId(`action-option-${ref}`)
+const param = (page: Page, key: string) => page.getByTestId(`rule-param-${key}`)
+
+async function newRule(page: Page, name: string, triggerRef: string) {
+    await page.getByTestId('rule-new').click()
+    await page.getByTestId('rule-name').fill(name)
+    await button(page, /^Trigger: /).click()
+    await page.getByTestId(`trigger-option-${triggerRef}`).click()
+}
+
+async function addAction(page: Page, ref: string) {
+    await button(page, 'add action').click()
+    await actionOption(page, ref).click()
+}
+
+async function saveRule(page: Page) {
+    await page.getByTestId('rule-builder-save').click()
+    await expect(page.getByTestId('rule-builder')).toHaveCount(0)
+}
+
+async function chooseInMenu(page: Page, name: string, item: string) {
+    await ruleRow(page, name).getByTestId('rule-row-menu').click()
+    await page.getByRole('menuitem', { name: item, exact: true }).click()
+}
+
+/** The owner turns the app off, or on again, in Settings → Apps. */
+async function pressApp(page: Page, isShown: boolean) {
+    await openSettingsItem(page, 'Apps')
+    const card = page.getByRole('checkbox', { name: 'Automation Stub', exact: true })
+    await expect(card).toBeChecked({ checked: !isShown })
+    await card.click()
+    await expect(card).toBeChecked({ checked: isShown })
+    await expect(page.getByTestId('nav-automationstub')).toHaveCount(isShown ? 1 : 0)
+}
+
+/** Opens the two menus of a new rule that starts by hand, looks at them, and drops the rule. */
+async function expectOffered(page: Page, isOffered: boolean) {
+    const count = isOffered ? 1 : 0
+    await page.getByTestId('rule-new').click()
+    await button(page, /^Trigger: /).click()
+    await expect(page.getByTestId('trigger-option-core:manual')).toBeVisible()
+    await expect(triggerGroup(page)).toHaveCount(count)
+    await page.getByTestId('trigger-option-core:manual').click()
+    await button(page, 'add action').click()
+    await expect(actionOption(page, 'core:notify')).toBeVisible()
+    await expect(actionOption(page, 'automationstub:add-gizmo')).toHaveCount(count)
+    await page.keyboard.press('Escape')
+    await button(page.getByTestId('rule-builder'), 'Cancel').click()
+    await button(page.getByRole('dialog', { name: 'Discard changes?' }), 'Discard').click()
+    await expect(page.getByTestId('rule-builder')).toHaveCount(0)
+}
+
 test.describe('the rules', () => {
+    // A phone uses the same menus and the same list
+    test('an app that is turned off gives nothing to a new rule, and its old rules still run', async ({
+        page,
+        startSecondServer,
+    }) => {
+        // A server of its own: the other specs need the app
+        const { url } = await startSecondServer()
+        await loginAs(page, TEST_USER_EMAIL, TEST_USER_PASSWORD, { startAt: url })
+        await openSettingsItem(page, 'Rules')
+        await newRule(page, 'On a gizmo', 'automationstub:gizmo-added')
+        await addAction(page, 'automationstub:rename-gizmo')
+        await param(page, 'title').getByRole('textbox').fill('Seen')
+        await saveRule(page)
+        // The only way to add a gizmo while the settings of the app are closed too
+        await newRule(page, 'Make a gizmo', 'core:manual')
+        await addAction(page, 'automationstub:add-gizmo')
+        await param(page, 'title').getByRole('textbox').fill('Raw')
+        await param(page, 'owner').getByRole('button').first().click()
+        await page.getByRole('menuitem', { name: 'Test User', exact: true }).click()
+        await saveRule(page)
+        const sign = 'An app of this rule is turned off. The rule still runs.'
+        await expect(page.getByText(sign)).toHaveCount(0)
+
+        await pressApp(page, false)
+        await openSettingsItem(page, 'Rules')
+        const old = ruleRow(page, 'On a gizmo')
+        await expect(old).toContainText('A gizmo is added · Rename the gizmo')
+        await expect(old).toContainText(sign)
+        await expect(ruleRow(page, 'Make a gizmo')).toContainText(sign)
+        await expectOffered(page, false)
+
+        await chooseInMenu(page, 'On a gizmo', 'Edit')
+        const builder = page.getByTestId('rule-builder')
+        await expect(builder).toContainText('A gizmo is added (automationstub)')
+        await expect(builder).toContainText('Rename the gizmo')
+        await expect(param(page, 'title').getByRole('textbox')).toHaveValue('Seen')
+        await param(page, 'title').getByRole('textbox').fill('Seen again')
+        await page.getByTestId('rule-name').fill('Changed later')
+        await saveRule(page)
+
+        await chooseInMenu(page, 'Make a gizmo', 'Run now')
+        await expect(ruleRow(page, 'Changed later').getByTestId('rule-last-run')).toContainText(
+            'Ran'
+        )
+        await chooseInMenu(page, 'Changed later', 'Run history')
+        const run = page.getByTestId('run-history').getByTestId('rule-run')
+        await expect(run).toContainText('Title: Raw')
+        await expect(run.getByTestId('run-result-ok')).toContainText('Rename the gizmo')
+        await page.keyboard.press('Escape')
+        await expect(page.getByTestId('run-history')).toHaveCount(0)
+
+        await pressApp(page, true)
+        await openSettingsItem(page, 'Rules')
+        await expect(ruleRow(page, 'Changed later')).toBeVisible()
+        await expect(page.getByText(sign)).toHaveCount(0)
+        await expectOffered(page, true)
+    })
+
     test('the menus have a group for the package, after the one of core', async ({ page }) => {
         await login(page)
         await openSettingsItem(page, 'Rules')

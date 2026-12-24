@@ -36,7 +36,7 @@ If you pick another trigger, the conditions and the actions go away, because the
 
 ## What you can always use
 
-Each app that is installed can add triggers and actions. These are always there:
+Each app that is installed can add triggers and actions. When an owner turns an app off, you cannot pick its triggers and actions for a rule any more, but the rules that use them still run. These are always there:
 
 - **A user joins:** starts when a person joins the organization. Only a rule of the organization can use it, because nobody owns a new user. You cannot save a personal rule with it.
 - **A web form is sent:** starts for each answer to one form. See [Forms](help://core:forms).

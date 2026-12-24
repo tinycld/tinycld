@@ -5,6 +5,10 @@ package gives **triggers** (the events of its records) and **actions** (what a
 rule can do) to core. Core does the rest: it shows them in the rule builder,
 finds the rules of an event, runs their actions and keeps the history.
 
+When the owner turns the app off, the rule builder does not offer its triggers and
+actions. The rules that use them already stay on and run, so your server code
+must work for an app that is turned off.
+
 This document is for the author of a package. "Registry registration" in
 [CONVERSION.md](../CONVERSION.md) has each detail, and the names of the old Go
 functions. The help of the user is in `packages/core/help/rules.md`.
