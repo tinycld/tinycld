@@ -1245,42 +1245,113 @@ hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
 
 `tables` holds the rows from your live query with their stored positions, through `storedRowsOf(lines, lineMapper)`. Leave a table out until its rows have loaded. The argument before it holds the same for each checklist with `storage: 'rows'`: its mapper gives `text` and `done`.
 
-```tsx
-const checklists = { steps: storedRowsOf(steps, stepMapper) }
-const tables = isReady ? { lines: storedRowsOf(lines, lineMapper) } : {}
-const edit = useFormEdit(host, order, context, checklists, tables)
-const save = useMutation({
-    mutationFn: (result: PatchResult) =>
+The host of the example has the column `title` and the table `lines`, with the number column `qty`.
+
+`packages/widgets/schema.ts`:
+
+```ts
+import { and, collection, defineSchema, int, json, relation, text } from '@ferrobase/client/schema'
+
+const signedIn = { read: () => and(), create: () => and(), update: () => and(), delete: () => and() }
+
+export default defineSchema({
+    orders: collection({
+        fields: { title: text({ required: true }), form: text(), fields: json() },
+        rules: signedIn,
+    }),
+    order_lines: collection({
+        fields: {
+            parent: relation('orders', { required: true, onDelete: 'cascade' }),
+            qty: int({ required: true, default: 0 }),
+            position: int({ required: true, default: 0 }),
+        },
+        rules: signedIn,
+    }),
+})
+```
+
+`packages/widgets/client/use-order-edit.ts`:
+
+```ts
+import type { FerrobaseRow } from '@ferrobase/client'
+import { usePackage } from '@ferrobase/client/react'
+import { useAuth } from '@tinycld/core/client/lib/auth'
+import type { FormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
+import { atomic, useMutation } from '@tinycld/core/client/lib/mutations'
+import { type PatchResult, useFormEdit } from '@tinycld/core/client/ui/forms'
+import { toDateString } from '@tinycld/core/shared/lib/dates'
+import {
+    type StoredRows,
+    storedRowsOf,
+    type TableRowMapper,
+    updatedFieldsOf,
+} from '@tinycld/core/shared/lib/forms/table-rows'
+import schema from '../schema'
+
+type Order = FerrobaseRow<typeof schema.orders>
+type Line = FerrobaseRow<typeof schema.order_lines>
+type LineFields = Pick<Line, 'qty' | 'position'>
+
+const lineMapper: TableRowMapper<Line, LineFields> = {
+    toRow: line => ({ qty: line.qty }),
+    positionOf: line => line.position,
+    toRecord: (row, position) => ({ qty: Number(row.qty ?? 0), position }),
+}
+
+/** The id is that of the record of the patch: the form can have another record when the write starts. */
+type OrderPatch = Omit<PatchResult, 'written'> & { id: string }
+
+/** `lines` is `undefined` until its live query has loaded. */
+function useOrderForm(host: FormHost, order: Order, lines: Line[] | undefined) {
+    const { user } = useAuth()
+    const orders = usePackage('widgets').collection(schema.orders)
+    const orderLines = usePackage('widgets').collection(schema.order_lines)
+    const tables: Record<string, StoredRows> = lines
+        ? { lines: storedRowsOf(lines, lineMapper) }
+        : {}
+    const context = { today: toDateString(new Date()), userId: user.id }
+    const edit = useFormEdit(host, order, context, {}, tables)
+
+    const write = ({ id, columns, fields, tableWrites }: OrderPatch) =>
         atomic(() => {
-            const { columns, fields, tableWrites } = result
             const custom = Object.keys(fields).length > 0 ? { fields } : {}
             const changes = { ...columns, ...custom }
             if (Object.keys(changes).length > 0)
-                orders.update(order.id, draft => {
+                orders.update(id, draft => {
                     Object.assign(draft, changes)
                 })
             const plan = tableWrites.lines
             if (!plan) return
             for (const { row, position } of plan.insert)
-                orderLines.insert({ id: row.id, parent: order.id, ...lineMapper.toRecord(row, position) })
+                orderLines.insert({ id: row.id, parent: id, ...lineMapper.toRecord(row, position) })
             for (const update of plan.update)
                 orderLines.update(update.id, draft => {
                     Object.assign(draft, updatedFieldsOf(lineMapper, update))
                 })
-            for (const id of plan.remove) orderLines.delete(id)
-        }),
-    onSuccess: (_saved, result) => edit.markSaved(result.written),
-    onError: edit.onError,
-})
-const onSave = async () => {
-    const result = await edit.patch()
-    if (result) save.mutate(result)
+            for (const lineId of plan.remove) orderLines.delete(lineId)
+        })
+    return { edit, write }
+}
+
+/** A screen with a Save button. */
+export function useOrderEdit(host: FormHost, order: Order, lines: Line[] | undefined) {
+    const { edit, write } = useOrderForm(host, order, lines)
+    const save = useMutation({
+        mutationFn: (result: PatchResult & { id: string }) => write(result),
+        onSuccess: (_saved, result) => edit.markSaved(result.written),
+        onError: edit.onError,
+    })
+    const onSave = async () => {
+        const result = await edit.patch()
+        if (result) save.mutate({ ...result, id: order.id })
+    }
+    return { edit, onSave, isSaving: save.isPending }
 }
 ```
 
 - **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written)`. `useAutoPatch` does this for you. The answer is necessary. With no answer, the form waits five minutes. In that time, the next save sends the changed cells again, but it does not insert a new row again. So when the save was refused and nobody told the form, the user loses that new row if they leave the form before the five minutes are over. A refusal after the five minutes still counts: the edits come back.
 - Give back the same `written` object. It names the save and its record. The form ignores an object that it does not know, a copy also.
-- The variables of the mutation are the result of `patch()`. `edit.onError` gets them from TanStack Query, and finds the save by them. Without them, it takes each open save of the record as refused.
+- The variables of the mutation are the result of `patch()`, with the id of its record. `edit.onError` gets them from TanStack Query, and finds the save by them. Without them, it takes each open save of the record as refused.
 - **Another record in the same form:** the form drops the edits that nobody sent. `useAutoPatch` sends a change that waits to the `save` of its own record. A screen with a Save button asks the user first. An answer for the record before changes nothing in the new one, and its error is a message.
 - **`useAutoPatch(edit, save)`** runs one save at a time for a record, also when the user leaves the record and comes back, or closes the screen and opens it again. The form then starts with the changes that still wait. So `save` must always end.
 - **A refused save after the user left the record:** no form is there to show it, and the edits are gone. So `save` itself tells the user. Give it the `mutateAsync` of a `useMutation` with no `onError`: that shows a message.
