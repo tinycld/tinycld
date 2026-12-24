@@ -370,10 +370,12 @@ test.describe('on a phone', () => {
         await button(page, 'Star').tap()
         const more = button(page, 'More actions')
         const row = page.getByRole('menuitem', { name: 'Make a copy' })
-        const sheet = page.getByRole('dialog').filter({ has: row })
+        const sheet = page.getByRole('dialog', { name: 'More actions' })
+        const hasFocus = () => sheet.evaluate(node => node.contains(document.activeElement))
         const openSheet = async () => {
             await more.tap()
             await expect(sheet).toBeInViewport({ ratio: 1 })
+            await expect.poll(hasFocus).toBe(true)
         }
         const expectOnlyViewer = async () => {
             await expect(sheet).toHaveCount(0)
@@ -402,5 +404,27 @@ test.describe('on a phone', () => {
         // The arrow is for the viewer again
         await page.keyboard.press('ArrowRight')
         await expect(viewer(page).getByText('The second file')).toBeVisible()
+    })
+
+    test('the focus stays in the viewer when a wider screen takes the actions out of the sheet', async ({
+        page,
+    }) => {
+        await openFiles(page, [textFile('one.txt', 'text/plain', 'The first file')])
+        await button(page, 'Star').tap()
+        const sheet = page.getByRole('dialog', { name: 'More actions' })
+        const row = (name: string) => page.getByRole('menuitem', { name })
+        await button(page, 'More actions').tap()
+        await row('Move to folder').focus()
+        await page.setViewportSize({ width: 844, height: PHONE.width })
+        await expect(row('Move to folder')).toHaveCount(0)
+        await expect(row('Remove star')).toBeVisible()
+        expect(await sheet.evaluate(node => node.contains(document.activeElement))).toBe(true)
+
+        // A press on the handle gives the focus to the sheet itself
+        await sheet.getByTestId('sheet-handle').click()
+        await expect(sheet).toBeFocused()
+        await page.setViewportSize({ width: 1400, height: PHONE.height })
+        await expect(sheet).toHaveCount(0)
+        await expect(button(page, 'Star')).toBeFocused()
     })
 })

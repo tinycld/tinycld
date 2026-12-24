@@ -10,6 +10,7 @@ import {
 } from '@tinycld/core/client/internal/file-viewer/previews-store'
 import { ToolbarButton } from '@tinycld/core/client/internal/file-viewer/ToolbarButton'
 import { Menu } from '@tinycld/core/client/ui/menu'
+import { moveFocusIn } from '@tinycld/core/client/ui/overlay/focus'
 import { plainMimeType } from '@tinycld/core/shared/internal/lib/mime-type'
 import { MoreHorizontal } from 'lucide-react-native'
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
@@ -42,7 +43,7 @@ export function PreviewActions({ source, onClose, ownActions = [] }: PreviewActi
     }))
     const shown = all.length > places ? all.slice(0, places - 1) : all
     const hasMenu = all.length > shown.length
-    const { firstButton, onFocusLost } = useFocusAfterMenu(hasMenu)
+    const { firstButton, noteFocus } = useFocusAfterMenu(hasMenu)
     // A disabled button takes no focus
     const firstEnabled = shown.find(({ isDisabled }) => !isDisabled)
     const buttons = shown.map(action => {
@@ -50,68 +51,67 @@ export function PreviewActions({ source, onClose, ownActions = [] }: PreviewActi
         const ref = action === firstEnabled ? firstButton : undefined
         return <ToolbarButton key={key} {...button} ref={ref} hasText onPress={run} />
     })
-    const rows = all
-        .slice(shown.length)
-        .map(({ key, run, ...row }) => <Menu.Item key={key} {...row} onSelect={run} />)
+    const inMenu = all.slice(shown.length)
+    const rows = inMenu.map(({ key, run, ...row }) => (
+        <Menu.Item key={key} {...row} onSelect={run} />
+    ))
+    const marks = inMenu.map(({ key }) => <LeavesMenu key={key} onLeave={noteFocus} />)
     return (
         <>
             {hooks}
             {buttons}
-            <MoreActions isVisible={hasMenu} onFocusLost={onFocusLost}>
-                {rows}
-            </MoreActions>
+            {/* Before the menu: React then calls `onLeave` while the row and the menu are still on the page */}
+            {marks}
+            <MoreActions isVisible={hasMenu}>{rows}</MoreActions>
         </>
     )
 }
 
+interface NotedFocus {
+    element: Element
+    /** The menu or the sheet around it. */
+    surface: HTMLElement | null
+}
+
 /**
- * The menu goes away when all actions fit, for example after an action of the menu. When it had the focus, the first button
- * gets it: with no focus in the dialog, the keyboard is on the page behind it.
+ * An action can leave the menu, and with the last one the menu goes away. When the focus goes with it, another row gets it,
+ * or the first button when there is no menu: with no focus in the dialog, the keyboard is on the page behind it. Only on the
+ * web.
  */
 function useFocusAfterMenu(hasMenu: boolean) {
     const firstButton = useRef<ViewInstance>(null)
-    const isFocusLost = useRef(false)
-    // After the cleanup of the menu, which is a part of the same commit
-    useLayoutEffect(() => {
-        if (isFocusLost.current && !hasMenu) firstButton.current?.focus()
-        isFocusLost.current = false
-    }, [hasMenu])
-    const onFocusLost = useCallback(() => {
-        isFocusLost.current = true
+    const noted = useRef<NotedFocus | null>(null)
+    const noteFocus = useCallback(() => {
+        const element = Platform.OS === 'web' ? document.activeElement : null
+        if (element === null) return
+        const surface = element.closest<HTMLElement>('[role="menu"], [role="dialog"]')
+        noted.current = { element, surface }
     }, [])
-    return { firstButton, onFocusLost }
-}
-
-interface MoreActionsProps {
-    isVisible: boolean
-    /** Runs when the menu goes away with the focus in it, or on its button. Only on the web. */
-    onFocusLost: () => void
-    children: React.ReactNode
-}
-
-function MoreActions({ isVisible, ...menu }: MoreActionsProps) {
-    if (!isVisible) return null
-    return <MoreMenu {...menu} />
-}
-
-function MoreMenu({ onFocusLost, children }: Omit<MoreActionsProps, 'isVisible'>) {
-    const button = useRef<ViewInstance>(null)
+    // In each commit, after `noteFocus` in the same one
     useLayoutEffect(() => {
-        if (Platform.OS !== 'web') return
-        const trigger = button.current as unknown as HTMLElement | null
-        // The elements are still on the page here
-        return () => {
-            const active = document.activeElement
-            // In the sheet of a phone, the rows have no element with the role of a menu around them
-            if (active === trigger || active?.closest('[role="menu"], [role="menuitem"]')) {
-                onFocusLost()
-            }
-        }
-    }, [onFocusLost])
+        const focus = noted.current
+        noted.current = null
+        if (focus === null || focus.element.isConnected) return
+        if (!hasMenu) firstButton.current?.focus()
+        else if (focus.surface?.isConnected) moveFocusIn(focus.surface)
+    })
+    return { firstButton, noteFocus }
+}
+
+/** Draws nothing. It is there while an action is in the menu, open or not, so it goes away only when the action leaves. */
+function LeavesMenu({ onLeave }: { onLeave: () => void }) {
+    useLayoutEffect(() => onLeave, [onLeave])
+    return null
+}
+
+function MoreActions({ isVisible, children }: { isVisible: boolean; children: React.ReactNode }) {
+    if (!isVisible) return null
     return (
         <Menu
-            trigger={<ToolbarButton ref={button} icon={MoreHorizontal} label="More actions" />}
+            trigger={<ToolbarButton icon={MoreHorizontal} label="More actions" />}
             placement="bottom-end"
+            // The name of the sheet on a phone
+            title="More actions"
         >
             {children}
         </Menu>
