@@ -208,6 +208,9 @@ test('a list of more than one page, of persons with the longest texts, has each 
     database.exec("UPDATE copy SET email = NULL, username = NULL, role = 'member'")
     const change = database.prepare('UPDATE copy SET id = @id, name = @name')
     const add = database.prepare('INSERT INTO users SELECT * FROM copy')
+    // The most that `metadata` can have, with a text that is not Latin
+    const metadata = JSON.stringify({ text: `€${'x'.repeat(16 * 1024 - 14)}` })
+    database.prepare('UPDATE copy SET metadata = ?').run(metadata)
     const store = database.prepare(STORE)
     const remove = database.prepare('DELETE FROM users WHERE id = ?')
     const ids = Array.from({ length: 1_001 }, () => newId())

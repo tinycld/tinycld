@@ -1,4 +1,5 @@
 import { hooks, reject } from 'ferrobase:server'
+import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { type AvatarTextField, isAvatarText } from '@tinycld/core/shared/lib/avatar'
 
 // Server code can read only whole rows of `users`. So one user with very large texts would stop each read that has their
@@ -23,8 +24,28 @@ function checkTexts(record: AvatarTexts, old?: AvatarTexts): void {
     }
 }
 
-hooks.before('users', 'create', ({ record }) => checkTexts(record))
-hooks.before('users', 'update', ({ record, old }) => checkTexts(record, old))
+/** For the JSON of `metadata`, which the server code of all packages shares. */
+const METADATA_BYTES = 16 * 1024
+
+const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength
+
+/** The comparison comes last: only a value that is too large needs it. The refusal is for the developer of a package. */
+function checkMetadata(metadata: unknown, old?: unknown): void {
+    if (metadata === null || metadata === undefined) return
+    const bytes = bytesOf(metadata)
+    if (bytes <= METADATA_BYTES || isSame(metadata, old)) return
+    const message = `The metadata of a user has ${METADATA_BYTES} bytes of JSON at most, and this value has ${bytes}.`
+    throw reject('metadata_too_large', message, { field: 'metadata' })
+}
+
+hooks.before('users', 'create', ({ record }) => {
+    checkTexts(record)
+    checkMetadata(record.metadata)
+})
+hooks.before('users', 'update', ({ record, old }) => {
+    checkTexts(record, old)
+    checkMetadata(record.metadata, old.metadata)
+})
 
 /** The longest name of a package that Ferrobase permits. */
 const PACKAGE_NAME_LENGTH = 32
