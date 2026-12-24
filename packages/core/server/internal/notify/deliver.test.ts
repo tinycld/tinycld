@@ -29,6 +29,7 @@ const CROWD_DEVICES = 20
 /** The most that a user can have. */
 const MOST_DEVICES = 20
 const PUSH = 'widgets.notify.push'
+const DELIVER = 'widgets.notify.deliver'
 const MINUTE = 60_000
 
 /**
@@ -195,7 +196,11 @@ const countedJobs = {
         enqueued += 1
         // As when the writer is busy for too long
         const refused = await kv.get('refused-jobs')
-        if (refused === args[0] || (refused === 'later' && args[2]?.delay > 0)) throw new Error('no job now')
+        const isRefused = {
+            later: args[2]?.delay > 0,
+            groups: args[0] === 'widgets.notify.deliver' && args[1].userIds.length <= 40,
+        }
+        if (refused === args[0] || isRefused[refused]) throw new Error('no job now')
         if (endSlow) {
             endSlow()
             // The time in which core could still send
@@ -267,7 +272,12 @@ post('/muted', async ({ user, type }, db) => ({ isMuted: await isMuted(db, user,
 post('/mode', async ({ mode }) => void (mode === null ? await kv.delete('mode') : await kv.set('mode', mode)))
 post('/no-more-time', async ({ isOver }) => void (await kv.set('no-more-time', isOver)))
 post('/refused-jobs', async ({ jobs }) => void (await kv.set('refused-jobs', jobs)))
-post('/sends', async ({ id }) => (await kv.list({ prefix: 'sends:' + id + ':' })).length)
+post('/reset', async () => {
+    await kv.delete('mode')
+    await kv.delete('refused-jobs')
+    await kv.set('no-more-time', true)
+})
+post('/sends', ({ ids }) => Promise.all(ids.map(async id => (await kv.list({ prefix: 'sends:' + id + ':' })).length)))
 post('/note-that-fails', (record, db) => db.transaction(async tx => {
     await tx.create('widgets/notes', record)
     throw new Error('rolled back')
@@ -489,12 +499,17 @@ function pushes(): Push[] {
 /** The pushes that a device got for this notification. */
 const pushesOf = ({ id }: { id: string }) =>
     pushes().filter(({ payload }) => payload.data.notification_id === id)
-async function stateOf({ id }: { id: string }) {
-    const [row] = await post<Notification[]>('widgets/rows', { where: { id: { _eq: id } } })
-    return row.push_state
+/** In the order of `rows`. One call, because each call starts the server code again. */
+async function statesOf(rows: { id: string }[]) {
+    const where = { id: { _in: rows.map(({ id }) => id) } }
+    const found = await post<Notification[]>('widgets/rows', { where })
+    return rows.map(({ id }) => found.find(row => row.id === id)?.push_state)
 }
-/** The sends of core for this notification, also those that the service refused. */
-const sendsOf = ({ id }: { id: string }) => post<number>('widgets/sends', { id })
+const stateOf = async (row: { id: string }) => (await statesOf([row]))[0]
+/** The sends of core for each of these notifications, also those that the service refused. */
+const allSendsOf = (rows: { id: string }[]) =>
+    post<number[]>('widgets/sends', { ids: rows.map(({ id }) => id) })
+const sendsOf = async (row: { id: string }) => (await allSendsOf([row]))[0]
 
 const makeNote = (title: string, user: User | null) =>
     post<{ id: string; title: string }>('widgets/create', {
@@ -511,7 +526,7 @@ const send = (users: string[], request: object, options?: object) =>
     post('widgets/notify', { users, request, options })
 const enqueue = (name: string, payload: object) => post('widgets/enqueue', { name, payload })
 const setMode = (mode: string | null) => post('widgets/mode', { mode })
-/** `enqueue` fails for these jobs: those with a delay for `later`, or those with this name. */
+/** `enqueue` fails for these jobs: those with a delay for `later`, the groups of a delivery for `groups`, or this name. */
 const refuseJobs = (jobs: string | null) => post('widgets/refused-jobs', { jobs })
 /** For the mode `silent`. */
 const setNoMoreTime = (isOver: boolean) => post('widgets/no-more-time', { isOver })
@@ -545,10 +560,20 @@ async function start(limits: Partial<typeof NO_LIMITS> = {}) {
     copyDevices([reader, stranger], 1)
 }
 
+/** This schedule runs each minute, so each step of the clock would start one more job. No delivery needs it. */
+function removeSchedules({ dir }: ScratchApp) {
+    const file = join(dir, 'packages/core/server/internal/automation/engine.ts')
+    const text = readFileSync(file, 'utf8')
+    const line = /^cron\.schedule\(SCHEDULES_JOB, .*\n/m
+    if (!line.test(text)) throw new Error(`${file} has no schedule for each minute`)
+    writeFileSync(file, text.replace(line, ''))
+}
+
 beforeAll(async () => {
     directory = mkdtempSync(join(tmpdir(), 'tinycld-notify-'))
     app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
     addPage(app)
+    removeSchedules(app)
     const core = join(app.dir, 'packages/core')
     writeFileSync(join(core, 'seed.ts'), SEED)
     writeFileSync(join(core, 'server/internal/notify/probe.ts'), PROBE)
@@ -569,9 +594,7 @@ aroundEach((runTest, { signal }) => timeOf.run(signal, runTest))
 // due end here, and those that wait for a later time or have no more tries go away.
 beforeEach(async () => {
     await Promise.allSettled(openRequests)
-    await setMode(null)
-    await refuseJobs(null)
-    await setNoMoreTime(true)
+    await post('widgets/reset')
     let removed: number | bigint
     do {
         await idle()
@@ -707,9 +730,11 @@ describe('the access', () => {
         expect(await titled('For nobody', unknown)).toEqual([])
     })
 
-    test('a deleted user gets nothing more, and a mention keeps the person', async () => {
+    /** A member with a device, and an owner who can change and delete that member. */
+    async function makeLeaver() {
         const manager = await ask(() => server.signIn({ role: 'owner' }))
         const leaver = await ask(() => server.signIn({ role: 'member' }))
+        copyDevices([leaver], 1)
         const change = async (request: { method: string; body?: string }) => {
             const answer = await ask(() =>
                 manager.fetch(`/api/auth/admin/users/${leaver.id}`, {
@@ -719,20 +744,45 @@ describe('the access', () => {
             )
             expect(answer.ok, await answer.text()).toBe(true)
         }
-        const find = (address: string, where: object) =>
-            post<object[]>('widgets/find', { address, where })
         const pushesToLeaver = () => pushes().filter(({ user }) => user === leaver.id)
-        await change({ method: 'PATCH', body: JSON.stringify({ name: 'Ann Leaver' }) })
-        copyDevices([leaver], 1)
+        return { leaver, change, pushesToLeaver }
+    }
+
+    test('a deleted user gets nothing more', async () => {
+        const { leaver, change, pushesToLeaver } = await makeLeaver()
         await send([leaver.id], ready('Not read'))
         await send([leaver.id], ready('Read'))
         await jobsDone()
         const [read] = await titled('Read', leaver)
-        await post('widgets/update', {
-            address: 'core/notifications',
-            id: read.id,
-            set: { is_read: true },
-        })
+        await setNotification(read.id, { is_read: true })
+        expect(pushesToLeaver()).toHaveLength(2)
+
+        await change({ method: 'DELETE' })
+        await send([leaver.id], ready('Too late'))
+        await jobsDone()
+        expect((await rowsOf(leaver)).map(({ title }) => title)).toEqual(['Read'])
+        expect(pushesToLeaver()).toHaveLength(2)
+    })
+
+    test('a mention keeps the deleted person, also when the hook runs again', async () => {
+        const { leaver, change, pushesToLeaver } = await makeLeaver()
+        const find = (address: string, where: object) =>
+            post<object[]>('widgets/find', { address, where })
+        const makeRow = (title: string, is_read: boolean) =>
+            post('widgets/create', {
+                address: 'core/notifications',
+                record: {
+                    user: leaver.id,
+                    package: 'widgets',
+                    type: 'widgets_ready',
+                    title,
+                    is_read,
+                    is_dismissed: false,
+                    created_at: Date.now(),
+                },
+            })
+        await change({ method: 'PATCH', body: JSON.stringify({ name: 'Ann Leaver' }) })
+        await makeRow('Read', true)
         await post('widgets/create', {
             address: 'core/comment_mentions',
             record: {
@@ -744,43 +794,25 @@ describe('the access', () => {
                 created_at: Date.now(),
             },
         })
-        expect(pushesToLeaver()).toHaveLength(2)
-
-        await change({ method: 'DELETE' })
-        await send([leaver.id], ready('Too late'))
-        await jobsDone()
         const before = await rowsOf(leaver)
         expect(before.map(({ title }) => title)).toEqual(['Read'])
-        expect(pushesToLeaver()).toHaveLength(2)
+        await change({ method: 'DELETE' })
+        await jobsDone()
+
+        // The hook runs again for the same row. The late row shows that it did
+        await makeRow('Late', false)
+        for (const avatar_emoji of ['a', 'b']) {
+            await post('widgets/update', { address: 'users', id: leaver.id, set: { avatar_emoji } })
+        }
+        await jobsDone()
+        expect(await rowsOf(leaver)).toEqual(before)
+        expect(pushesToLeaver()).toEqual([])
         expect(await find('core/comment_mentions', { mentioned_user: { _eq: leaver.id } })).toEqual(
             [expect.objectContaining({ comment_id: 'c1' })]
         )
         expect(await find('users', { id: { _eq: leaver.id } })).toEqual([
             expect.objectContaining({ name: 'Ann Leaver', deleted: true }),
         ])
-
-        // The hook runs again for the same row. The late row shows that it did
-        await post('widgets/create', {
-            address: 'core/notifications',
-            record: {
-                user: leaver.id,
-                package: 'widgets',
-                type: 'widgets_ready',
-                title: 'Late',
-                is_read: false,
-                is_dismissed: false,
-                created_at: Date.now(),
-            },
-        })
-        for (const avatar_emoji of ['a', 'b']) {
-            await post('widgets/update', { address: 'users', id: leaver.id, set: { avatar_emoji } })
-        }
-        await jobsDone()
-        expect(await rowsOf(leaver)).toEqual(before)
-        expect(pushesToLeaver()).toHaveLength(2)
-        expect(
-            await find('core/comment_mentions', { mentioned_user: { _eq: leaver.id } })
-        ).toHaveLength(1)
     })
 
     test('the push asks for the access again', async () => {
@@ -901,12 +933,22 @@ describe('the transaction of the caller', () => {
         expect(await titled('admins of a create', member)).toEqual([])
     })
 
+    // Only the one job of the hook. `groups.test.ts` has the groups of 1,001 users, and "each user of a crowd" delivers to 90.
+    // The server refuses the first group here, so the job fails and waits for its next try, and the test can read it
     test('a hook sends to 1,001 users', async () => {
+        await refuseJobs('groups')
         await makeNote('crowd of a create', reader)
-        await jobsDone()
-        expect(await titled('crowd of a create', reader)).toHaveLength(1)
+        await idle()
+        // It tried to make groups, and not to deliver to all of them
+        expect(failedRuns()).toEqual([expect.stringContaining('no job now')])
         // All hooks have 100 ms together. With one job, a caller that stops leaves nobody out
         expect(testLog()).toContain('the jobs of the hook: 1 for crowd of a create')
+        const [job, ...others] = waitingJobs()
+        expect(others).toEqual([])
+        expect(job.name).toBe(DELIVER)
+        const { userIds } = JSON.parse(job.payload)
+        expect(new Set(userIds).size).toBe(1001)
+        expect(userIds).toContain(reader.id)
     })
 
     test('a write that rolls back sends nothing', async () => {
@@ -976,12 +1018,16 @@ test('each user of a crowd gets one row and one push', async () => {
     const [first, last] = [guests.slice(0, CROWD_DEVICES), guests.slice(-1)]
     copyDevices([...first, ...last], 1)
     const ids = guests.map(({ id }) => id)
-    await send(ids, ready('For all'))
+    const key = newId()
+    await send(ids, ready('For all'), { key })
     await settle()
     const rows = await post<Notification[]>('widgets/rows', {
         where: { title: { _eq: 'For all' } },
     })
     expect(rows.map(({ user }) => user).sort()).toEqual([...ids].sort())
+    // Each group has the key of the call. With another one, a second call with this key would give a second row
+    const ofKey = ids.map(user => notificationId('widgets', key, 'widgets_ready', user))
+    expect(rows.map(({ id }) => id).sort()).toEqual((await Promise.all(ofKey)).sort())
     const pushed = rows.flatMap(pushesOf).map(({ user }) => user)
     expect(pushed.sort()).toEqual([...first, ...last].map(({ id }) => id).sort())
     const withDevice = rows.filter(({ push_state }) => push_state === 'sent')
@@ -1088,8 +1134,7 @@ describe('a push that fails', () => {
         )
         const pushed = (rows: { id: string }[]) => rows.map(row => pushesOf(row).length)
         await vi.waitUntil(() => pushed(good).every(count => count === 1), { timeout: MINUTE })
-        const isKnown = async () =>
-            (await Promise.all(good.map(stateOf))).every(state => state === 'sent')
+        const isKnown = async () => (await statesOf(good)).every(state => state === 'sent')
         await vi.waitUntil(isKnown, { timeout: MINUTE })
 
         for (const count of [1, 2, 3, 4, 5]) {
@@ -1107,12 +1152,12 @@ describe('a push that fails', () => {
             if (count < 5) await advance(next - (await advance(0)))
         }
         await settle(NO_ANSWER)
+        expect(await statesOf(silent)).toEqual(Array(8).fill('no_answer'))
         for (const row of silent) {
-            expect(await stateOf(row)).toBe('no_answer')
             expect(linesOf(directory, row.id, 'core does not try again')).toHaveLength(1)
         }
         expect(pushed(good)).toEqual([1, 1, 1, 1])
-        expect(await Promise.all(good.map(sendsOf))).toEqual([1, 1, 1, 1])
+        expect(await allSendsOf(good)).toEqual([1, 1, 1, 1])
     })
 
     test('a push that fails keeps its tries when another one waits for its turn', async () => {
@@ -1297,7 +1342,11 @@ describe('a push that fails', () => {
         expect(rows).toHaveLength(1)
         expect(rows.flatMap(pushesOf)).toHaveLength(1)
         // With no text: see "a delivery that fails at each try"
-        expect(await titled('Breaks', stranger)).toEqual([])
+        const ofStranger = await rowsOf(stranger)
+        expect(ofStranger.filter(({ title }) => title === 'Breaks')).toEqual([])
+        expect(ofStranger.filter(({ push_state }) => push_state === 'not_delivered')).toHaveLength(
+            1
+        )
     })
 
     // Also when the push of another user of the job fails, and the job runs again
@@ -1394,12 +1443,10 @@ describe('a delivery that fails at each try', () => {
         (await rowsOf(user)).filter(({ push_state }) => push_state === 'not_delivered')
     const LOST = 'core.notification.delivery_failed'
 
-    test('the user gets an empty row, and the administrators one notification for all', async () => {
-        const [first, second, quiet] = [
-            await ask(() => server.signIn({ role: 'member' })),
-            ...copyUsers('member', 2),
-        ]
-        copyDevices([first, second], 1)
+    // The others of a group get their rows: see "no answer about the access of one user"
+    test('the user gets an empty row', async () => {
+        const [loser, quiet] = copyUsers('member', 2)
+        copyDevices([loser], 1)
         await post('widgets/create', {
             address: 'core/user_preferences',
             record: {
@@ -1409,52 +1456,71 @@ describe('a delivery that fails at each try', () => {
                 value: { widgets_breaks: false },
             },
         })
+        for (const user of [loser, quiet]) await send([user.id], breaks('Lost', user))
+        await jobsDone('no answer')
+
+        expect(await rowsOf(loser)).toEqual([
+            expect.objectContaining({
+                type: 'widgets_breaks',
+                title: '',
+                body: null,
+                path: null,
+                record_collection: null,
+                record_id: null,
+                details: null,
+                push_state: 'not_delivered',
+            }),
+        ])
+        expect(linesOf(directory, loser.id, 'core does not try again')).toHaveLength(1)
+        expect(pushes().filter(({ user }) => user === loser.id)).toEqual([])
+        // That user would get no notification of this type
+        expect(await rowsOf(quiet)).toEqual([])
+        expect(testLog()).not.toContain('The secret text')
+    })
+
+    test('the administrators get one notification for all losses of an hour', async () => {
+        const losers = copyUsers('member', 2)
         const noticesOf = async (user: User) =>
             (await rowsOf(user)).filter(({ type }) => type === LOST)
         const before = (await noticesOf(admin)).length
         // The notice is one for each hour of the clock. The five tries need 31 minutes here
         await advance(60 * MINUTE - ((await advance(0)) % (60 * MINUTE)))
-        for (const user of [first, second, quiet]) {
-            await send([reader.id, user.id], breaks('Lost', user))
-        }
+        for (const user of losers) await send([user.id], breaks('Lost for the notice', user))
         await jobsDone('no answer')
 
-        expect(await titled('Lost', reader)).toHaveLength(3)
-        for (const user of [first, second]) {
-            expect(await rowsOf(user)).toEqual([
-                expect.objectContaining({
-                    type: 'widgets_breaks',
-                    title: '',
-                    body: null,
-                    path: null,
-                    record_collection: null,
-                    record_id: null,
-                    details: null,
-                    push_state: 'not_delivered',
-                }),
-            ])
-            expect(linesOf(directory, user.id, 'core does not try again')).toHaveLength(1)
-        }
-        expect(pushes().filter(({ user }) => user === first.id || user === second.id)).toEqual([])
-        // That user would get no notification of this type
-        expect(await rowsOf(quiet)).toEqual([])
-
+        for (const user of losers) expect(await lostOf(user)).toHaveLength(1)
         const notices = await noticesOf(admin)
         expect(notices).toHaveLength(before + 1)
         expect(await noticesOf(owner)).toHaveLength(notices.length)
         expect(JSON.stringify(notices)).toContain('widgets_breaks')
         expect(JSON.stringify(notices)).not.toContain('The secret text')
         expect(testLog()).not.toContain('The secret text')
+    })
 
-        const [row] = await rowsOf(first)
-        // The clock moved past the end of the first session
-        const again = await ask(() => server.signInAs(`${first.id.toLowerCase()}@example.test`))
-        const client = { id: first.id, connection: await connectAs(server, again) }
+    // A user cannot save another row with no title. This one is as `the user gets an empty row` finds it
+    test('the user can dismiss the empty row, and not say that the push went out', async () => {
+        const user = await ask(() => server.signIn({ role: 'member' }))
+        const row = await post<{ id: string }>('widgets/create', {
+            address: 'core/notifications',
+            record: {
+                user: user.id,
+                package: 'widgets',
+                type: 'widgets_breaks',
+                title: '',
+                push_state: 'not_delivered',
+                is_read: false,
+                is_dismissed: false,
+                created_at: Date.now(),
+            },
+        })
+        const client = { id: user.id, connection: await connectAs(server, user) }
         try {
             await update(client, 'core/notifications', row.id, { is_dismissed: true })
-            await expect(
-                update(client, 'core/notifications', row.id, { push_state: 'sent' })
-            ).rejects.toMatchObject(denied)
+            // With a title, so that only the rule of the state refuses it
+            const sent = { title: 'Sent', push_state: 'sent' }
+            await expect(update(client, 'core/notifications', row.id, sent)).rejects.toMatchObject(
+                denied
+            )
         } finally {
             client.connection.close()
         }
@@ -1483,11 +1549,9 @@ describe('a delivery that fails at each try', () => {
         expect(linesOf(directory, loser.id, 'core does not try again')).toHaveLength(1)
     })
 
-    // A busy server makes a group fail too, and a job for each user would give it much more work
+    // The halves of a group of 40 are in `groups.test.ts`. With 4 users, a job for each user would give 3 rows at once
     test('a group that fails makes two jobs, and one user does not stop the others', async () => {
-        const group = copyUsers('member', 40)
-        const DELIVER = 'widgets.notify.deliver'
-        // One read of the database, because a call for each of the 40 users at each step is slow
+        const group = copyUsers('member', 4)
         const delivered = () =>
             withDatabase(
                 database =>
@@ -1505,14 +1569,36 @@ describe('a delivery that fails at each try', () => {
         )
         await idle()
         expect(delivered()).toBe(0)
-        for (const count of [20, 30, 35, 37, 38, 39]) {
+        for (const count of [2, 3]) {
             await nextTry()
             expect(delivered()).toBe(count)
             expect(waitingJobs().filter(({ name }) => name === DELIVER)).toHaveLength(1)
         }
-        await jobsDone('no answer')
-        expect(delivered()).toBe(39)
-        expect(await lostOf(group[0])).toHaveLength(1)
+        // What becomes of the one who is alone now: see "no answer about the access of one user"
+    })
+
+    // More users than one group has, so the loss needs two transactions
+    test('each user of a job that could never make its groups gets the empty row', async () => {
+        const users = copyUsers('member', 41)
+        const ids = users.map(({ id }) => id)
+        await refuseJobs('groups')
+        await send(ids, ready('Never in groups'))
+        await idle()
+        for (let run = 2; run <= 5; run += 1) {
+            await advance((nextRun() ?? 0) - (await advance(0)))
+            await idle()
+        }
+        expect(failedRuns()).toEqual(Array(5).fill(expect.stringContaining('no job now')))
+        // The next run only writes the loss. The delivery to the administrators is a small group too
+        await refuseJobs(null)
+        await jobsDone('no job now')
+        const rows = await post<Notification[]>('widgets/rows', { where: { user: { _in: ids } } })
+        expect(rows.map(({ user }) => user).sort()).toEqual([...ids].sort())
+        expect(new Set(rows.map(({ push_state }) => push_state))).toEqual(
+            new Set(['not_delivered'])
+        )
+        const lines = linesOf(directory, 'core does not try again')
+        for (const id of ids) expect(lines.filter(line => line.includes(id))).toHaveLength(1)
     })
 
     test('a user who is disabled in the meantime gets no row', async () => {
