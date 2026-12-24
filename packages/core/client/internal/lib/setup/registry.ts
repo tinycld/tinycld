@@ -32,6 +32,13 @@ export const setupStepEntries: readonly SetupStepEntry[] = [
         order: 'a1',
         load: () => import('@tinycld/core/client/internal/components/setup/steps/AppsStep'),
     },
+    {
+        id: CORE_STEP_IDS.team,
+        package: 'core',
+        label: 'Team',
+        order: 'a3',
+        load: () => import('@tinycld/core/client/internal/components/setup/steps/TeamStep'),
+    },
 ]
 
 /** The entries of the packages, also of the closed ones. The id and the place of a step are known only after its load. */

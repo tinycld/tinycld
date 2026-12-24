@@ -203,8 +203,12 @@ describe.each([
         expect(below()).toBe('21px')
     })
 
-    test('in the full-screen search, only the dialog makes room for the keyboard', async () => {
-        useWindowSizeStore.setState({ width: 390 })
+    // The room is a padding of the dialog on a phone, and of the box around it on a tablet
+    test.each([
+        ['phone', 390],
+        ['tablet', 1024],
+    ])('in the full-screen search on a %s, only one box makes room for the keyboard', async (device, width) => {
+        useWindowSizeStore.setState({ width })
         openDialog({ size: 'full', header: null, children: h(FullSearch) })
         expect(screen.getByLabelText('Results')).not.toBeNull()
         await moveKeyboard(shows, KEYBOARD_TOP)
@@ -212,7 +216,8 @@ describe.each([
         const padded = [...document.querySelectorAll<HTMLElement>('*')].filter(
             element => element.style.paddingBottom === room
         )
-        expect(padded).toEqual([screen.getByTestId('dialog')])
+        const dialog = screen.getByTestId('dialog')
+        expect(padded).toEqual([device === 'phone' ? dialog : dialog.parentElement])
     })
 
     // The title row is away in a tiny room, and its button "Close" with it

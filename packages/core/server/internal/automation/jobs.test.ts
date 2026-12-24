@@ -7,6 +7,7 @@ import {
     rowsText,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import { MAX_RUNS } from '@tinycld/core/server/internal/automation/runs'
+import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 const RULE = {
@@ -30,7 +31,7 @@ function eventsIn(events: readonly EventChange[]) {
 async function prepare(
     parts: TriggerParts = {},
     stored: object | null = null,
-    rules: readonly object[] = [RULE],
+    rules: readonly { owner: string }[] = [RULE],
     ofRun: object = {}
 ) {
     vi.resetModules()
@@ -66,8 +67,8 @@ async function prepare(
     const update = vi.fn()
     const create = vi.fn(async (_collection: string, _values: object) => run)
     const tx = {
-        async get(collection: string, id: string) {
-            if (collection === 'users') return { id, role: 'admin' }
+        aggregate: aggregateUsers(() => rules.map(({ owner }) => ({ id: owner, role: 'admin' }))),
+        async get(collection: string) {
             if (collection === 'core/rules') return RULE
             return { ...run, finished_at: null, run_plan: null }
         },

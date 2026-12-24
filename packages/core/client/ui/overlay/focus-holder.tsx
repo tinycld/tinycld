@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Platform, StyleSheet, TextInput, View } from 'react-native'
 import { useIsAbandoned } from './covered'
 import { afterBlur } from './hold-native-focus'
+import { markAsNoUserField } from './user-field'
 
 // Two places for the focus of Android that do no harm. On Android, a blur is not the end: the keyboard goes on to serve
 // the last input until another view has the focus, so the keys of a hardware keyboard go to a field that nobody sees.
@@ -28,8 +29,8 @@ function useOnUntilBlur(isOn: boolean): boolean {
  * Holds the focus in a layer that has no field with `autoFocus`. The first child of the surface: Android attaches the
  * views in their order, so such a field takes the focus after this.
  *
- * A text input, because React Native can focus no other view. It asks for no keyboard and keeps no text. `useBlurOnClose`
- * takes the focus from it as from each other field of the layer.
+ * A text input by choice: `useBlurOnClose` takes the focus from it as from each other field of the layer. A `View` with
+ * `hasTVPreferredFocus` could take the focus too. The input asks for no keyboard and keeps no text.
  */
 export function LayerFocusHolder({ isActive = true }: { isActive?: boolean }) {
     const isAbandoned = useIsAbandoned()
@@ -38,6 +39,8 @@ export function LayerFocusHolder({ isActive = true }: { isActive?: boolean }) {
     return (
         <View style={styles.hidden} pointerEvents="none" importantForAccessibility="no">
             <TextInput
+                // It takes the focus before the field with `autoFocus`, and must not take the place of that field
+                ref={markAsNoUserField}
                 testID="layer-focus-holder"
                 autoFocus
                 showSoftInputOnFocus={false}
@@ -58,7 +61,7 @@ export function LayerFocusHolder({ isActive = true }: { isActive?: boolean }) {
  * the view with the focus goes away, or at the first key when no view has it. Without this it is a button or a field of
  * the page, and Space or Enter would press it. This one does nothing for a key.
  *
- * Not a text input: after a touch, only an input can take the focus, and the keyboard must then close.
+ * Not a text input: that would take the focus after a touch too, and the keyboard must then close.
  */
 export function FocusPark() {
     if (Platform.OS !== 'android') return null

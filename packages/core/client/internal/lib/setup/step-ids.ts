@@ -15,8 +15,6 @@ export const SETUP_CONTINUE_TEST_ID = 'setup-continue'
 export const SETUP_SKIP_TEST_ID = 'setup-skip'
 
 export const SETUP_WORKSPACE_NAME_TEST_ID = 'setup-workspace-name'
-export const SETUP_INVITE_USERNAME_TEST_ID = 'setup-invite-username'
-export const SETUP_INVITE_EMAIL_TEST_ID = 'setup-invite-email'
 export const SETUP_INVITE_SEND_TEST_ID = 'setup-invite-send'
 // The last screen is no step, so it has no container of a step
 export const SETUP_DONE_TEST_ID = 'setup-done'
