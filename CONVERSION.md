@@ -707,6 +707,7 @@ resetOnUserChange(useDraftStore)
     - What the user owns (a mailbox, a project, a calendar) goes to a new owner, or stays as it is. Offboard does not delete it. When a row has an owner and an author, give them two fields.
     - Remove access: sessions, tokens, app passwords, invites, access to a package, and a membership that gives access.
     - Remove secrets and registered devices.
+    - The avatar stays: the UI shows it beside the work of the person. The `metadata` of the row in `users` is cleared (owner, 2026-12-23). So never put a value there that the UI needs to show who did something.
 - Do your clean-up for a user when the id of the user changes, not only at a press of "Sign out". Another tab can sign the user out, and another user can sign in with no sign-out before.
 - **Other servers.** The user switches with `useSavedServers()`: `servers`, `activeOrigin`, `switchTo(origin)`, `remove(address)`. `connectToServer(address)` saves a typed address and goes to it.
 - On web, a page saves the server that the user came from with no question. The owner decided this (2026-12-22) and accepts the risk: see `acceptServerHandoff` in `packages/core/client/internal/lib/server-handoff.ts`. Do not add a question.
