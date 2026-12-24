@@ -2565,13 +2565,43 @@ await downloadFile(source)
 | `isImageFilename(name)` | `mimeFromFilename(name).startsWith('image/')`, of `@tinycld/core/shared/lib/file-naming`. For a stored file, use its type |
 | `unregisterPreviewAction` | Nothing: only a test of core called it. An action that is not always there has `isApplicable` |
 | `getFileIcon(category, neutralColor)` | `getFileIcon(category)`. `color` is a token for `useThemeColor` |
-| `getPreviewEntry(type)`, `getShareEditor(type)` | `usePreviews()` of `@tinycld/core/client/file-viewer/use-previews`. It is null until the packages gave their parts: show `LoadingState`. Then `previews.previewFor(type)` and `previews.shareEditorFor(type)` |
+| `getPreviewEntry(type)`, `getShareEditor(type)` | `usePreviews()` of `@tinycld/core/client/file-viewer/use-previews`. It is null until the packages gave their parts: show `LoadingState`. Then `previews.previewFor(type)` and `previews.shareEditorFor(type)`. Keep the result until the file changes, for example with `useState(() => …)` in a component with the file as its `key`: an entry that loads late gives another one, which would take the place of an open viewer or editor |
 | `getPreviewActionFactories().map(factory => factory())` | Nothing: the preview calls the hooks and shows the buttons |
+| `<PdfCanvasViewer url={…} />` of `file-viewer/previews/PdfCanvasViewer` | `<PdfCanvasViewer file={…} />` of `@tinycld/core/client/file-viewer/PdfCanvasViewer`. `file` is an address or a `Blob`. With the bytes in memory, give the `Blob`: the page policy refuses its `blob:` address |
 
 - `downloadFile` and `downloadFromUrl` never reject. They show a failure themselves, so do not show one more. `saveFile` rejects, and the mutation of the caller shows the error.
 - For a file that a visitor sees, `url` is the address of the public route. Then nothing asks for a signed URL.
 - On native, a download goes to the disk in parts of 8 MB, and then the share sheet opens. A route that does not know `Range` sends the full file. Then a fast network can put all of it in the memory of the app on iOS, and Android refuses a file over 8 MB.
 - On web, the browser takes the name in the answer of the server, which is the name at the upload, and not `displayName`. The bytes of `saveFile` have no answer, so they keep their name.
+
+**The viewer.** `PreviewModal` shows a file above the page:
+
+```tsx
+import { PreviewModal } from '@tinycld/core/client/file-viewer/PreviewModal'
+
+<PreviewModal
+    isVisible={isOpen}
+    source={source}
+    onClose={close}
+    onPrevious={previous}
+    onNext={next}
+/>
+```
+
+| File | Web | iOS and Android |
+|---|---|---|
+| Image | Yes | Yes |
+| SVG | As an image | As a text |
+| Text, HTML, CSV, JSON, XML | The first 100,000 bytes, as a text. HTML never runs | The same |
+| PDF | Yes | The card with the download (G38) |
+| Video, audio | Yes | The card with the download |
+| Other | The card with the download | The same |
+
+- The download button is always there, so remove a handler that only calls `downloadFile`. `onDownload` takes its place when the caller does something else. Give the promise back: the button is disabled until it ends. A download of the caller shows its own failure.
+- The buttons of `actions` show only in this place. An action that belongs to each file of a type goes in the slot, below.
+- With no `onPrevious` at the first file, the button stays and is disabled. The left and right arrow keys do the same as the buttons. They do not while a video has the focus or a text is selected.
+- A file that does not load asks one time for a new address. Then the viewer says it, with "Try again" and the download. An open file keeps its address, so a video does not start again when a new one comes.
+- With `files.s3.redirect`, the browser loads each file from the address of the bucket. The page policy refuses that until the operator adds the bucket to `http.csp`: `img-src`, `media-src` and `connect-src`.
 
 **A thumbnail.** `<Thumbnail source={source} size={40} />` of `@tinycld/core/client/file-viewer/Thumbnail` is a square with the small picture, or with the icon of the type. It asks one time for a new address when the picture does not load. A screen reader skips it, so show the name of the file beside it. A `source` with a `url` always has the icon.
 

@@ -4,6 +4,29 @@ import { act, renderHook } from '@testing-library/react'
 import { useDownload } from '@tinycld/core/client/internal/file-viewer/use-download'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+/** The signed-in user. A real one needs a server: `lib/data.test.ts` has the change of the user with it. */
+const users = vi.hoisted(() => {
+    const listeners = new Set<() => void>()
+    let userId: string | null = null
+    return {
+        current: () => (userId === null ? null : { url: 'https://files.test', userId }),
+        subscribe: (listener: () => void) => {
+            listeners.add(listener)
+            return () => listeners.delete(listener)
+        },
+        change: (id: string) => {
+            userId = id
+            for (const listener of listeners) listener()
+        },
+    }
+})
+
+vi.mock('@tinycld/core/client/lib/data', async importOriginal => ({
+    ...(await importOriginal<object>()),
+    currentDb: users.current,
+    subscribeDb: users.subscribe,
+}))
+
 const fileOf = (name: string) => ({
     fileId: '',
     displayName: name,
@@ -56,4 +79,38 @@ it('knows the running download by its file, in each place that shows the file', 
     })
     expect(taken.sort()).toEqual(['https://files.test/b.txt', 'https://files.test/c.txt'])
     expect(toolbar.result.current.isDownloading).toBe(false)
+})
+
+/** A download that ends with the call of `end`. */
+function heldDownload(name: string) {
+    let end = () => {}
+    const onDownload = vi.fn(
+        () =>
+            new Promise<void>(resolve => {
+                end = resolve
+            })
+    )
+    const view = renderHook(() => useDownload(fileOf(name), onDownload))
+    return { ...view, onDownload, end: () => act(async () => end()) }
+}
+
+it('runs the download of the caller in the place of the one of core', async () => {
+    const { result, onDownload, end } = heldDownload('d.txt')
+    act(() => void result.current.download())
+    act(() => void result.current.download())
+    expect(onDownload).toHaveBeenCalledTimes(1)
+    expect(result.current.isDownloading).toBe(true)
+    await end()
+    expect(result.current.isDownloading).toBe(false)
+    expect(taken).toEqual([])
+})
+
+it('knows no running download of the user before', async () => {
+    const { result, end } = heldDownload('e.txt')
+    act(() => users.change('first'))
+    act(() => void result.current.download())
+    expect(result.current.isDownloading).toBe(true)
+    act(() => users.change('second'))
+    expect(result.current.isDownloading).toBe(false)
+    await end()
 })

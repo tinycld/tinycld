@@ -11,7 +11,11 @@ import { useEffect } from 'react'
  *
  *     const previews = usePreviews()
  *     if (previews === null) return <LoadingState />
- *     const editor = previews.shareEditorFor(mimeType)
+ *     return <SharedFile key={fileId} previews={previews} mimeType={mimeType} />
+ *
+ * `SharedFile` keeps the result until the file changes, because an entry that loads late gives another one:
+ *
+ *     const [editor] = useState(() => previews.shareEditorFor(mimeType))
  */
 export function usePreviews(): Previews | null {
     const { isReady, previews } = usePreviewsStore()

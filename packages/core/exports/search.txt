@@ -1,4 +1,6 @@
 # The public modules of lane 1f (search, quota and sharing). The format is that of base.txt.
+@tinycld/core/client/file-viewer/PdfCanvasViewer @tinycld/core/file-viewer/previews/PdfCanvasViewer
+@tinycld/core/client/file-viewer/PreviewModal
 @tinycld/core/client/file-viewer/Thumbnail
 @tinycld/core/client/file-viewer/download @tinycld/core/file-viewer/file-url
 @tinycld/core/client/file-viewer/file-icons

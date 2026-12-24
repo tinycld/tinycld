@@ -94,7 +94,7 @@ it('waits for the entries, and then shows the viewer of the package', async () =
 })
 
 it('does not wait when no package gives an entry', async () => {
-    const { container } = (await start()).show()
+    const { container } = (await start()).show('application/x-other')
     expect(container.textContent).toContain('a.csv')
 })
 
@@ -210,6 +210,25 @@ it('takes only the first answer of an entry that loads two times', async () => {
     answer()
     await new Promise(setImmediate)
     expect(previews().previewFor('text/csv')).toBe(first)
+})
+
+it('does not report a slow second load when the first one answered', async () => {
+    const slow = csvOf('cogs')
+    const answer = holdFirstLoad(slow)
+    const { loadGivenPreviews } = await start(slow)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const first = loadGivenPreviews()
+    await vi.advanceTimersByTimeAsync(10_000)
+    await first
+    expect(reportOf('cogs')).toHaveLength(1)
+
+    holdFirstLoad(slow)
+    const second = loadGivenPreviews()
+    answer()
+    await vi.advanceTimersByTimeAsync(10_000)
+    await second
+    expect(slow.load).toHaveBeenCalledTimes(2)
+    expect(reportOf('cogs')).toHaveLength(1)
 })
 
 /** An action as a hook with a state, so that a call in another order breaks it. */

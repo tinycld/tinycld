@@ -31,6 +31,7 @@
             "!tmp",
             "!packages/**/tmp",
             "!**/*.tmp.js",
+            "!public/pdf-viewer",
             "!app/import-proof.tsx",
             "!import-proof-*.vitest.config.ts",
             "!import-proof-*.playwright.config.ts",
@@ -295,6 +296,7 @@
                 "**/core/client/lib/server-fetch.ts",
                 "**/core/client/lib/server-address.ts",
                 "**/core/client/internal/lib/download-to-file.native.ts",
+                "**/core/client/internal/lib/fetch-with-no-user.ts",
                 "**/core/client/internal/lib/progress-fetch.ts",
                 "**/core/client/internal/lib/progress-fetch.native.ts",
                 "**/core/client/internal/lib/public-config.ts"

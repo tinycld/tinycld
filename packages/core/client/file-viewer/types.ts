@@ -24,6 +24,8 @@ export interface PreviewProps {
     onClose: () => void
     onNext?: () => void
     onPrevious?: () => void
+    /** In the place of `downloadFile`, for a viewer that has a download button of its own. */
+    onDownload?: () => void | Promise<void>
 }
 
 export interface ThumbnailProps {
@@ -50,6 +52,10 @@ export interface Previews {
      * another one.
      */
     previewFor: (mimeType: string) => PreviewRegistryEntry
+    /**
+     * The editor of a type, or undefined. A place keeps it until the file changes, as with `previewFor`: another editor
+     * would throw away what the user types.
+     */
     shareEditorFor: (mimeType: string) => ShareEditorEntry | undefined
 }
 

@@ -8,6 +8,8 @@ interface ToolbarButtonProps {
     icon: LucideIcon
     /** The name for a screen reader, and the tooltip of a button with no text. */
     label: string
+    /** A shorter tooltip, for the button at the edge: the dialog cuts off a long one. */
+    tooltip?: string
     /** Shows the label beside the icon, but not on a phone: the name of the file needs the place. */
     hasText?: boolean
     isDisabled?: boolean
@@ -15,12 +17,19 @@ interface ToolbarButtonProps {
 }
 
 /** A button in the toolbar of the preview. */
-export function ToolbarButton({ icon, label, hasText, isDisabled, onPress }: ToolbarButtonProps) {
+export function ToolbarButton({
+    icon,
+    label,
+    tooltip = label,
+    hasText,
+    isDisabled,
+    onPress,
+}: ToolbarButtonProps) {
     const touchTarget = useTouchTarget()
     const isTextShown = useBreakpoint() !== 'mobile' && hasText === true
     return (
         // Below: the toolbar is at the top edge of the dialog, which cuts what is above it
-        <Tooltip label={label} position="below" isVisible={!isTextShown}>
+        <Tooltip label={tooltip} position="below" isVisible={!isTextShown}>
             <Button
                 variant={isTextShown ? 'outline' : 'ghost'}
                 size={isTextShown ? 'sm' : 'icon'}

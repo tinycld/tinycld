@@ -31,7 +31,7 @@ function takeRenewal(queryClient: QueryClient, id: string): boolean {
  * there is none that works, and with no `id`. Call `renew` for each `url` that fails to load, because the clock of the
  * device can be wrong: `Image` does it with `onError={renew}`. A file that never loads fails at each new URL too, so
  * `renew` asks for one new URL and then does nothing for a minute. The minute is that of the file: all the places that
- * show it share it, also one that mounts later.
+ * show it share it, also one that mounts later. It gives the URL that came, or null when it did not ask.
  *
  * Never put the URL in the log, in a persisted store or in a record: who has it can read the file. It works only below
  * `DataProvider`.
@@ -54,9 +54,12 @@ export function useFileUrl(id: string | null | undefined) {
     // A URL that was old when it came shows only that the clock of the device is ahead: it works
     const isExpired = expiresAt <= Date.now() && expiresAt > dataUpdatedAt
 
-    const renew = () => {
+    const renew = async (): Promise<string | null> => {
+        // With no URL at all, no place can fail and ask again and again, so the limit is only for the ones that come
+        if (!id || (data !== undefined && !takeRenewal(queryClient, id))) return null
         // A request that runs already gives a new URL
-        if (id && takeRenewal(queryClient, id)) refetch({ cancelRefetch: false })
+        const { data: renewed } = await refetch({ cancelRefetch: false })
+        return renewed?.url ?? null
     }
     return { url: data && !isExpired ? data.url : null, renew, isError }
 }

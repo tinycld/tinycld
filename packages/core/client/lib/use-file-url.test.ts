@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FerrobaseError } from '@ferrobase/client'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { createQueryClient } from '@tinycld/core/client/internal/lib/query-client'
 import type { Db } from '@tinycld/core/client/lib/data'
@@ -53,8 +54,14 @@ async function show({ db }: { db: Db }, id: string) {
     await after(100)
     expect(view.result.current.url).toContain(`/api/files/${id}?`)
     const renew = async () => {
-        act(() => view.result.current.renew())
+        let given: string | null | undefined
+        act(() => {
+            view.result.current.renew().then(url => {
+                given = url
+            })
+        })
         await after(0)
+        return given
     }
     return { ...view, renew }
 }
@@ -79,6 +86,37 @@ test('a second renewal waits for the end of the minute, and another file does no
     await after(100)
     await renew()
     expect(user.asked).toEqual(['a', 'a', 'a', 'b', 'b'])
+})
+
+test('a renewal gives the new URL, or null when it does not ask', async () => {
+    const { renew } = await show(makeUser(), 'a')
+    expect(await renew()).toContain('sig=2')
+    expect(await renew()).toBeNull()
+})
+
+test('with no URL, each renewal asks: only a person starts it then', async () => {
+    const user = makeUser()
+    let isBroken = true
+    const fetch: ServerFetch = async (path, init) => {
+        if (!isBroken) return user.db.fetch(path, init)
+        user.asked.push('failed')
+        throw new FerrobaseError('not_found', 'no file')
+    }
+    const db: Db = { ...user.db, fetch }
+    const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(DbProvider, { db }, children)
+    const { result } = renderHook(() => useFileUrl('a'), { wrapper })
+    // The query has its own tries
+    await after(60_000)
+    expect(result.current).toMatchObject({ url: null, isError: true })
+    for (const isLast of [false, true]) {
+        isBroken = !isLast
+        const count = user.asked.length
+        act(() => void result.current.renew())
+        await after(60_000 / 2)
+        expect(user.asked.length).toBeGreaterThan(count)
+    }
+    expect(result.current.url).toContain('/api/files/a?')
 })
 
 test('each place that shows a file shares its minute, also one that mounts later', async () => {

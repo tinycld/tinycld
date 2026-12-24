@@ -94,6 +94,8 @@ async function loadEntry(entry: Entry): Promise<void> {
         // The limit ends only the wait: an answer that comes later is still taken, for the next file that opens
         await inTime(take(entry), LOAD_LIMIT_MS, () => new Error('The entry did not load in time'))
     } catch (error) {
+        // The load of an earlier try answered in the time of this one
+        if (given.has(entry)) return
         log.error('core.slot', error, { slot: entry.slot, package: entry.package })
     }
 }

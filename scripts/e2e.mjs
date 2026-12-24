@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
 import { buildApp } from './build-warnings.mjs'
+import { copyPdfAssets } from './copy-pdf-assets.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -24,6 +25,7 @@ const playwrightArgs = args.filter(arg => arg !== '--' && arg !== SKIP_BUILD)
 
 if (!args.includes(SKIP_BUILD)) {
     await buildEditorPage(CORE_PAGE)
+    copyPdfAssets()
     const { status, output } = buildApp(APP_DIR)
     if (status === 'failed') {
         console.error(output)

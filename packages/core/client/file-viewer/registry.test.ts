@@ -30,10 +30,10 @@ test('the last call for a type wins', () => {
 
 test('the editors of shared documents are a list of their own', () => {
     const component = () => null
-    registerShareEditor('text/x-shared', { component })
-    expect(previews().shareEditorFor('text/x-shared')?.component).toBe(component)
-    expect(previews().shareEditorFor('text/x-other')).toBeUndefined()
-    expect(previews().previewFor('text/x-shared').preview).toBe(GenericPreview)
+    registerShareEditor('application/x-shared', { component })
+    expect(previews().shareEditorFor('application/x-shared')?.component).toBe(component)
+    expect(previews().shareEditorFor('application/x-other')).toBeUndefined()
+    expect(previews().previewFor('application/x-shared').preview).toBe(GenericPreview)
 })
 
 test('the card of a file with no type shows only its size', () => {
