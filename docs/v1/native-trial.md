@@ -382,7 +382,7 @@ In three tries of an earlier run, a link to an app that was already open did not
 
 ## The settings and the organization
 
-- **Date:** 2026-12-23. The binary, the simulator and the temporary packages of "The updates of the app". Seeds: `test-branding` on one server and `test` on the other. **Android:** emulator with API 37, debug binary, the bundle of `ferrobase dev`, one server with the seed `test-branding`, a phone only.
+- **Date:** 2026-12-23. The binary, the simulator and the temporary packages of "The updates of the app". Seeds: `test-branding` on one server and `test` on the other. **iOS again**, where a cell or a text names 2026-12-24: simulator iPhone 17, iOS 26.5, debug binary, the bundle of `ferrobase dev`. **Android:** emulator with API 37, debug binary, the bundle of `ferrobase dev`, one server with the seed `test-branding`, a phone only.
 
 | Step | iOS | Android |
 |---|---|---|
@@ -390,14 +390,15 @@ In three tries of an earlier run, a link to an app that was already open did not
 | The sign-in page and the More drawer show the logo and the name of the organization, and the initials when there is no logo | works | works with the logo. The initials did not run |
 | A second server with another name: each sign-in page shows its own name | works | not run |
 | The start with the server away, then the app to the back and to the front with the server there: the name shows | works | not run |
-| Branding: the saved values; the return key saves the name, and the drawer shows it | works | the saved values show, and a text and the delete key work in the name. The save did not run |
+| Branding: the saved values; the return key saves the name, and the drawer shows it | works. On 2026-12-24 also the name and the color with one press on "Save", with the keyboard open | the saved values show, and a text and the delete key work in the name. The save did not run |
 | Branding with the keyboard open: one press on a color or on "Save" | works, after a repair | works, after a repair: see below. The page scrolls to its last row of colors |
 | A member has no row "Branding" | works | not run |
 | About: `Bundle`, `App build`, the packages, and the two links open in the browser | works | `App build` and the packages show. A debug app has no `Bundle`. The first link opens Chrome. The second did not run |
-| Servers: add, switch, remove (with a question) the other and the current one, disconnect. The other server stays signed in | works | the list and the question of remove show. The rest did not run |
+| Servers: add, switch, remove (with a question) the other and the current one, disconnect. The other server stays signed in | works. On 2026-12-24, the change from the drawer wrote `Live Query Error` in the log. Repaired, and it works on the simulator: see "Two corrections after the run on iOS" | the list and the question of remove show. The rest did not run |
 | Appearance: theme, accent color | works | works: dark, and another accent |
 | Appearance: the drag of an app in a page that scrolls. The page stays, and the tab bar follows | works | works. After the drag, an arrow of the same row moves it from its new place |
-| Appearance: the arrow of a row | not in this run | works: the list, the disabled arrows and the tab bar agree |
+| Appearance: the arrow of a row | works (2026-12-24): the list, the arrows that are off, and the tab bar agree | works: the list, the disabled arrows and the tab bar agree |
+| The close control of a notice | works (2026-12-24). Its target was 32 pt. Now it is 44 pt, and a press at its edge closes the notice. The action of a notice works too. Its target was 15 pt, and is 44 pt now: that size was not run on a device | not run |
 | The saved order of the apps arrives after 2 s | The first app of the default order is open. Then only the tab bar changes | not run |
 | The labels: "Drag to move Shop", the name of the organization one time | read from the list of the accessibility elements, not with VoiceOver | the same, not with TalkBack |
 
@@ -424,13 +425,13 @@ After the keyboard closed, the pages had their height from before, with no empty
 
 Not run: landscape, a tablet, another keyboard than Gboard, and a keyboard that changes its height while it is open. By its source, React Native 0.88 sends `keyboardDidShow` again for a new height.
 
-**On Android, the keyboard stays open after a sheet or a dialog with a field closes (open, lane 1a).** Steps: **Settings**, **Groups**, **New group**, then **Cancel**. After 4 s the keyboard still shows, with no field on the screen. `dumpsys input_method` names the input of the closed sheet as `mServedView`. The same occurs after "Save", and after a press on a topic in the search of the help: the keyboard then covers the end of the help drawer. The back button closes it. `Keyboard.dismiss()` before the close of the search did not repair it. The cause is not known.
+**On Android, the keyboard stays open after a sheet or a dialog with a field closes (a correction is there, not run on Android after it: see "Keyboard and overlays").** Steps: **Settings**, **Groups**, **New group**, then **Cancel**. After 4 s the keyboard still shows, with no field on the screen. `dumpsys input_method` names the input of the closed sheet as `mServedView`. The same occurs after "Save", and after a press on a topic in the search of the help: the keyboard then covers the end of the help drawer. The back button closes it. `Keyboard.dismiss()` before the close of the search did not repair it.
 
 Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
 **By hand on Android:** each part of the table that did not run.
 
-**On native, only a small part of the logo ran.** On Android, in dark: **Upload logo** offers the photo library and the documents and no camera, and **Reposition** opens "Frame your logo" with round corners. No picture was chosen or saved. The e2e spec `tests/e2e/org-branding.spec.ts` covers the web at both sizes. The dialog is the one of "The avatar", so its gestures ran there on iOS. By hand on iOS and Android, as an owner or an admin, in light and dark:
+**On Android, only a small part of the logo ran.** There, in dark: **Upload logo** offers the photo library and the documents and no camera, and **Reposition** opens "Frame your logo" with round corners. No picture was chosen or saved. The e2e spec `tests/e2e/org-branding.spec.ts` covers the web at both sizes. The dialog is the one of "The avatar", so its gestures ran there on iOS. By hand on iOS and Android, as an owner or an admin, in light and dark:
 
 1. Open **Settings**, **Branding**, and touch **Upload logo**. Does the sheet offer the photo library and the documents, and no camera? Cancel each of the two. Nothing changes.
 2. Choose a PNG with transparent parts from the documents. The dialog "Frame your logo" opens, and its frame has round corners and is no circle. Zoom and drag, then **Save**. Does the same part show in the section and in the More drawer, with the neutral surface of the frame behind it and not the color of the initials? On a tablet, also in the bar at the left.
@@ -444,6 +445,22 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 10. Choose a photo of a wide-color camera that is a PNG (16 bits for a color). Does the logo go to the server? If it has more than 2 MB, the message "This logo is larger than 2 MB." shows before the dialog.
 11. In light, look at the logo in the drawer and in the rail of a tablet while the server does not give the picture. The initials show, with no light edge around their color.
 
+**iOS**, 2026-12-24. Step 1: the sheet is correct, the two cancels did not run. Step 2 ran with a JPEG of the photo library, not with a PNG. Step 3 works. Step 4 works, without the turn of the phone. In step 7, **Save** is off while the server does not answer. Steps 5, 6 and 8 to 11 did not run.
+
+### Two corrections after the run on iOS
+
+**Run on iOS after the correction** (2026-12-24, `3d7bfe72`, simulator iPhone 17, iOS 26.5, debug binary). Step 1 works: three changes from the open drawer, one from **App terms** and two from the page of an app, and no `Live Query Error`. Step 2 works with eight servers. **Not run:** Android, and the keyboard point of step 2 on iOS. The steps:
+
+1. Install a package that has terms: see "The terms of a package" in `CONVERSION.md`. Sign in to two servers. Open **Settings**, **App terms**, then **More**, and touch the other server. The other server opens, and the log has no line with `Live Query Error`. Do the same from the page of an app, and back to the first server. The cause: the host of the sheets of the new server drew the open sheet of the old one again, and its reads started on the closed connection. `change-of-user.test.ts` proves it with a small sheet and the code for native, in a browser document. That the five lines of the log are the five reads of the drawer is from the code.
+2. Save about ten servers. Open **Change server**, and scroll, in light and in dark. No text and no card shows behind the clock, and the area behind the clock has the color of the page. Touch the field: "Connect" still comes above the keyboard. Do the last point on Android too.
+
+### The setup steps
+
+`tests/e2e/setup-steps.spec.ts` covers the web. **iOS** (2026-12-24, `3d7bfe72`, the same simulator): step 1 works. In step 2, the list of the accessibility elements is correct for "present step", "done" and "not done". The terms and a hidden app in the step **Apps**, the end page and a new start of the app work too. After this run, the moves between the steps changed to `openPage`, and the address of a step changed. **Not run:** Android, VoiceOver, the state "skipped", and these changes on a device. Use a new server, as its owner:
+
+1. In the first step, touch the field for the name. The keyboard opens. Can you scroll to **Continue**, and does one touch on it save the name and open the next step while the keyboard is open?
+2. Read the list of the steps with VoiceOver and with TalkBack, or in the list of the accessibility elements. The present step is one element, with its name and "present step". Each other step has its name and "done", "skipped" or "not done".
+
 ### Hidden apps
 
 Not run on Android. Steps 2 to 6 need two packages with a page, and two devices: the owner on one, a member on the other. The result of iOS is below the steps.
@@ -453,9 +470,15 @@ Not run on Android. Steps 2 to 6 need two packages with a page, and two devices:
 3. The member has a page of that app open. The page changes to "This app is turned off.", and the tab of the app goes. On Android, TalkBack says the text with no touch. iOS has no live regions, so VoiceOver says nothing by itself. Touch **Go to the start page**: the first open app shows.
 4. On iOS, swipe from the left edge on "This app is turned off." Nothing breaks, and the pages of the app do not show.
 5. Show the app again. The tab comes back for the member, and the page opens.
-6. Close the app and open it again with a server that answers but holds the live connection. The apps show after about 2 seconds. With the server stopped, the app shows the page of a server that it cannot reach.
+6. Close the app and open it again with a server that answers but holds the live connection. The apps show after about 2 seconds. With the server stopped, "The server does not answer" shows. Start the server: the app goes on by itself.
 
-iOS, 2026-12-24, one device with the owner only: step 2 passed at the edge of the card, and the list has the name, "checkbox" and its state. Steps 4 and 5 passed, and in step 3 the text and **Go to the start page**, with the page opened after the app was hidden. Not run: step 1, and the change of a page that a member has open. Step 6 passed: the apps showed in about 2 seconds, and with the server stopped, "The server does not answer" showed.
+iOS, 2026-12-24, the member on the phone and the owner on the web, and the owner on the phone: steps 1 (as the owner, with apps), 2, 3, 4 and 5 work, and step 6 with the server stopped. A closed page that is open comes back by itself. VoiceOver did not run.
+
+iOS, 2026-12-24, a second run, one device with the owner only: step 2 passed at the edge of the card, and the list has the name, "checkbox" and its state. Steps 4 and 5 passed, and in step 3 the text and **Go to the start page**, with the page opened after the app was hidden. Not run: step 1, and the change of a page that a member has open. Step 6 passed: the apps showed in about 2 seconds, and with the server stopped, "The server does not answer" showed.
+
+### The terms of a package
+
+**iOS**, 2026-12-24, two temporary packages: the prompt one time for each start, the review and the dialog with their buttons, `Not now`, `Decline`, `Agree`, long terms, a link that opens Safari, the waiting text of a member, an acceptance on the web that opens the page of the member with no reload, a new start after a decline, and new terms after a new start. All work, in light or in dark. Not run: `Decline` in the dialog, terms that the app cannot read, VoiceOver, a release binary. **Android:** not run.
 
 ### Members, groups, labels and the profile
 
@@ -573,8 +596,8 @@ Three repairs were necessary:
 | A link in italic text, and an italic text in a link | italic | italic |
 | A text of 15 KB with 5000 open `*` | shows at once, as plain text | shows as plain text, in light. The time was not looked at |
 | A new text with the same image first, and a new function for `onLinkPress` | the image does not load again, and a new function does not parse the text again | not run |
-| A link to a path below `/api/`, and one with `#token=` | Safari opens the address of the server | not run |
-| A code block with a long line | shows, and its end is out of sight. The scroll sideways was not run | the same |
+| A link to a path below `/api/`, and one with `#token=` | Safari opens the address of the server. It works again on 2026-12-24 | not run |
+| A code block with a long line | the scroll sideways works, and the page stays (2026-12-24) | shows, and its end is out of sight. The scroll sideways was not run |
 | An image of the topic, with its dark version in dark. An image in a comment with a largest height | works | the images show, and the largest height works (in light). Both versions were the same picture, so the choice of the dark one is not tested |
 | The app is dark and the device is light | works: each color is from the theme of the app | works |
 | A link to a topic, to a page of the app and to a web address. An image that is a link | works: the topic is in the store of the help, the page opens, and Safari opens | the three links work, with Chrome. The image did not run |
@@ -585,15 +608,18 @@ Three repairs were necessary:
 - The image of `react-native-marked` asks for the size of the picture again after each answer, with no end. Core draws its own. An SVG picture with no largest height still uses the component of the library, and did not run.
 - **By hand on Android:** each part of the table that did not run. Also check with TalkBack that it reads each link in a paragraph.
 - **On web it works since `2e5c2431` (G79),** and the help shows it. `tests/e2e/help-markdown.spec.ts` covers it. On 2026-12-23, the page and the drawer were looked at in Chromium, in light and in dark, at 1280 and at 390 px.
-- **By hand on iOS and Android, because it changed after the run above:**
-  - A picture of another server does not load, and its text shows in its place. With no text, nothing shows. When the picture is a link, its text is the link.
-  - The pictures of a topic still show, in a release binary too.
+- **On iOS, seen on 2026-12-24 in light and dark** (simulator iPhone 17, iOS 26.5, debug binary, the bundle of `ferrobase dev`), because it changed after the run above:
+  - A picture of another server does not load, and its text shows in its place. A server that logs each request got none. With no text, nothing shows. When the picture is a link, its text is the link.
+  - The pictures of a topic show.
   - A heading of the first two levels has one line below it, also with a link in the heading.
-  - A table and a code block have a space above them. A quote is not paler than the text around it.
+  - A table and a code block have a space above them. A quote has the color of the text around it.
+- **By hand on Android:** the same points. **On both platforms:** the pictures of a topic in a release binary, which did not run.
 
 ## The help
 
-The screens of the help did not run on iOS. The e2e spec `tests/e2e/help.spec.ts` covers the web at both sizes.
+The e2e spec `tests/e2e/help.spec.ts` covers the web at both sizes.
+
+**iOS**, 2026-12-24, simulator iPhone 17, iOS 26.5, debug binary, the bundle of `ferrobase dev`, a phone in dark: steps 1, 2 and 3 below work. Step 4 works with the X and with a swipe to the right. Step 5: a link to a topic opens the drawer from a help page, and a link to a page opens the page. A link in the drawer itself did not run. Steps 6 to 9 did not run.
 
 **Android**, 2026-12-23, emulator with API 37, a phone in dark, debug binary:
 
@@ -693,7 +719,7 @@ In the second and third case, the document can have links that work in the time 
 - **Drag and drop works on the web since `27adc964` (G52).** The web build runs the worklets transform, as the native build does. An app with Reanimated must have `react-native-worklets` in `package.json`, or the build stops with `web_transform`.
 - **Date:** 2026-12-22. The screen: a `SortableList` with four rows and `SortableDragHandle`, below `GestureHandlerRootView` and `DraxProvider`, in Chromium at 1280 and at 390 px. The mouse took row one by its handle and moved it 135 px down.
 - The result is the same in `ferrobase dev` and in `ferrobase build`, at both widths. The copy of the row follows the pointer, and rows two and three move up. After the release, the order is two, three, one, four, and each row is at its place.
-- There is no e2e test. The one screen with a `SortableList`, the order of the apps, shows only with two or more apps, so the test waits for the fixture packages.
+- The e2e test is `tests/e2e/app-order.spec.ts`: the order of the apps, with the fixture packages.
 
 ## Underlined text on Android
 
@@ -1375,7 +1401,7 @@ Faults that this run found:
 
 1. **After a turn with the keyboard open, the focused field is cut or out of view** until the user types or scrolls. iOS scrolls to a field when it gets the focus, and nothing in the body of a sheet does it after a change of the size. Open: see "Open items" in `CONVERSION.md`.
 2. **The preview of a web form, turned from landscape to portrait, is below the status bar.** Its title is behind the clock, and a press on its close button does nothing. "Done" closes it. The dialog stays a dialog after the turn, and a `full` dialog filled the window with no safe area. Corrected in the code: the dialog now keeps its content in the safe area. The test found a second fault: with a selected field, the turn opened the sheet of that field above the preview, and its backdrop took the press on the close button. The sheet now waits until the preview closes. `web-form-builder-fields.spec.ts` tests both in Chromium. Both work on the simulator at `7e7ab59c`: see the third run.
-3. **In landscape, the rail stays in the accessibility tree beside an open sheet.** `PackageRail` does not call `useBehindLayer`, as `MobileTabBar` does. Open: lane 1a corrects it.
+3. **In landscape, the rail stays in the accessibility tree beside an open sheet.** `PackageRail` did not call `useBehindLayer`, as `MobileTabBar` does. Repaired with `FrameBar` around the rail (`WorkspaceLayout.tsx`), not run on a device after that.
 4. **A save that gets no answer in time showed a text for developers** ("the write may or may not be stored"). Each new save of a new rule also made a new id, so a second save after a lost answer made a second rule. Corrected: the draft has one id, and `rules.spec.ts` tests it. It works on the simulator at `7e7ab59c`: see the third run.
 
 - Not run: VoiceOver, a tablet, a real push, a real phone, a release bundle.

@@ -1,7 +1,7 @@
 // What the processes of the browser and the machine do now, for the record of a frozen page. No part of it needs root,
 // and none waits for the browser: it can be what hangs. A fact that the system does not give is only absent.
 import { execFile } from 'node:child_process'
-import { mkdir, readdir, readFile, rmdir } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { availableParallelism, freemem, loadavg, tmpdir, totalmem } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -113,21 +113,60 @@ export async function threadsOf({ id }: BrowserProcess, path: string): Promise<s
     return `The stacks are of 1 s in this time, and not always of its start. The names of the functions of Chromium are wrong: compare the depth and the offsets with those of an idle page.\n${stacks}\n`
 }
 
-/** Gives a turn for the threads of one freeze, as the function that ends it, or `undefined` when there is none. */
-export type TakeTurn = () => Promise<(() => Promise<void>) | undefined>
+/** A turn for the threads of one freeze, as the function that ends it, or why there is none. */
+export type Turn =
+    | { end: () => Promise<void>; refusal?: undefined }
+    | { end?: undefined; refusal: string }
 
-/** One turn at a time for all who use the same lock, a directory, and at most `limit` turns here. */
+export type TakeTurn = () => Promise<Turn>
+
+const errorCode = (error: unknown) =>
+    error instanceof Error && 'code' in error ? error.code : undefined
+
+function isRunning(id: number): boolean {
+    try {
+        process.kill(id, 0)
+        return true
+    } catch (error) {
+        return errorCode(error) !== 'ESRCH'
+    }
+}
+
+/** Makes the lock with the process that has it, or says why not. */
+async function takeLock(lock: string): Promise<string | undefined> {
+    try {
+        await writeFile(lock, String(process.pid), { flag: 'wx' })
+        return undefined
+    } catch (error) {
+        if (errorCode(error) !== 'EEXIST') return `the lock has no file (${error})`
+    }
+    // Empty when the owner did not write yet, or just ended
+    const owner = Number(await textOf(lock))
+    if (owner === 0) return 'another freeze has the turn'
+    if (isRunning(owner)) {
+        return `another freeze has the turn, in the worker with process ${owner}`
+    }
+    // Only one process can make this directory, so two workers do not both remove the lock of an owner that is gone. One
+    // rare order stays: after the read above, the owner removes its lock and ends, and a third worker takes the lock
+    // before the `rm` below. That costs two `sample` runs at one time.
+    const isMine = await mkdir(`${lock}-of-${owner}`).then(
+        () => true,
+        () => false
+    )
+    if (!isMine) return `another worker takes the turn of process ${owner}, which is gone`
+    await rm(lock, { force: true })
+    return takeLock(lock)
+}
+
+/** One turn at a time for all who use the same lock, a file, and at most `limit` turns here. */
 export function threadTurns(lock: string, limit: number): TakeTurn {
     let taken = 0
     return async () => {
-        if (taken >= limit) return undefined
-        const isFree = await mkdir(lock).then(
-            () => true,
-            () => false
-        )
-        if (!isFree) return undefined
+        if (taken >= limit) return { refusal: `this worker already had its ${limit} turns` }
+        const refusal = await takeLock(lock)
+        if (refusal !== undefined) return { refusal }
         taken += 1
-        return () => rmdir(lock).catch(() => undefined)
+        return { end: () => rm(lock, { force: true }).catch(() => undefined) }
     }
 }
 
@@ -140,7 +179,7 @@ const TURNS_OF_WORKER = 2
 export const takeThreadTurn: TakeTurn =
     process.platform === 'darwin'
         ? threadTurns(join(tmpdir(), `frozen-page-threads-${process.ppid}`), TURNS_OF_WORKER)
-        : async () => async () => undefined
+        : async () => ({ end: async () => undefined })
 
 const PRESSURES = ['cpu', 'memory', 'io']
 

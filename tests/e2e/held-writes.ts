@@ -30,6 +30,7 @@ const NO_ANSWER: Refusal = {
 export async function holdWrites(page: Page) {
     const held: Held[] = []
     let isHolding = false
+    let count = 0
     await page.routeWebSocket('**/ws', socket => {
         const server = socket.connectToServer()
         /** The writes whose answer the page must not get. */
@@ -53,6 +54,7 @@ export async function holdWrites(page: Page) {
                 server.send(message)
                 return
             }
+            count += 1
             held.push({
                 accept: () => server.send(message),
                 refuse: refusal => refuseWrite(id, refusal),
@@ -74,6 +76,8 @@ export async function holdWrites(page: Page) {
         },
         /** Waits until the page sent a write. */
         arrived,
+        /** How many writes the page sent since `start`, also those with an answer. */
+        count: () => count,
         async refuse(refusal: string | Refusal) {
             await arrived()
             held.pop()?.refuse(typeof refusal === 'string' ? { code: refusal } : refusal)
