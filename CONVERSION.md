@@ -1873,7 +1873,7 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 - **After the fifth failure** the job is `failed`, and the log has the error `job_failed`. When the server stops during the fifth run, the job is also `failed`, but the log has only an `info` line. The counters that no part corrected stay as the writes made them, until the recount of the next day.
 - **To see each failure**, use the level `warn`: `ferrobase logs --data <dir> --level warn --grep recount`. It finds the lines of the job and those of the server.
 
-- **The list of Settings → Storage** comes from the function `core.storageUseByUser`, in pages of 50 users. The place of the last user (bytes, name, id) starts the next page. The answer is not live. One queue in the hook starts each read, so a next page and a change never stop each other. The open pages are read again when the total of a package changes, when a user changes, and when the screen gets the focus. At least 2 s are between two reads after such changes. A new owner of a file changes no total, so it shows only after the focus. Until the next pin raise, each call reads all counters and all users: with short names, 0.2 s with 10,000 users and 30,000 counters, and 0.5 s with 20,000 users and 100,000 counters, on a busy development machine. With names of 200 characters and 95,000 counters, a call took 1.0 to 1.7 s, and 4 to 5 s with ten calls at one time. Above 20,000 users or 100,000 counters it refuses with `too_many_users`, and the screen says so.
+- **The list of Settings → Storage** comes from the function `core.storageUseByUser`, in pages of 50 users. The place of the last user (bytes, name, id) starts the next page. The answer is not live. One queue in the hook starts each read, so a next page and a change never stop each other. The open pages are read again when the total of a package changes, when a user changes, and when the screen gets the focus. At least 2 s are between two reads after such changes. A new owner of a file changes no total, so it shows only after the focus. Each call is one SQL read with the rules of the caller. It reads all counters and all users, and only the page goes to JavaScript, so the number of users has no limit of its own. A call has 10 s. With 3 counters for each user, on a busy development machine, the median of 20 calls was 48 ms with 10,000 users, 61 ms with 20,000 and 149 ms with 100,000. The slowest call took 192 ms. A late page costs the same as the first one. Ten calls at one time with 100,000 users took 1.3 s.
 - **A test that sends writes in parallel** waits for each one, also after a refusal (`Promise.allSettled`). `Promise.all` ends at the first refusal, and the other writes then land in the next test.
 
 ## Search
@@ -2982,7 +2982,7 @@ For the crop of a photo or a logo, see "Avatar".
 
 ## Available at this pin
 
-The pin `6fcd7676` has these, and no code of core uses them yet. The lane that needs one uses it, and moves the text to a recipe. The full text is in the `README.md` of Ferrobase, in the section that each part names.
+The pin `6fcd7676` has these. No code of core uses them yet, but for the SQL read: `packages/core/server/internal/quota/use-by-user.ts` is an example of it. The lane that needs one uses it, and moves the text to a recipe. The full text is in the `README.md` of Ferrobase, in the section that each part names.
 
 **In each clone, one time after the merge that brings this pin:**
 
@@ -3080,6 +3080,9 @@ routes.get('/orders/report', async (request, ctx) => {
 - For a long list of ids, write `IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`.
 - `read.explain(query)` gives the plan of the query.
 - A field that the user may not read is null. The columns are `id` and the fields: there is no `_version`.
+- A row that a rule hides is not there, and no error says so. So a sum or a list for a manager needs a check of the role first, and a test that this role reads each row.
+- A `bool` field is 0 or 1 in the result.
+- For an order or a comparison with no difference for a capital, use `fold(text)`. `NOCASE` knows only A to Z.
 
 ### Offboard
 
