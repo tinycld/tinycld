@@ -1,0 +1,76 @@
+// The job of core that gives a saved result to its package, for one user.
+
+import { type Db, type JobContext, log } from 'ferrobase:server'
+import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { PACKAGE_LIMIT_MS } from '@tinycld/core/server/internal/classifier/call-package'
+import { type ClassifiedRecord, findSource } from '@tinycld/core/server/internal/classifier/entries'
+import { activeUsers } from '@tinycld/core/server/internal/classifier/members'
+import type { UserResult } from '@tinycld/core/server/internal/classifier/save'
+import { withinTime } from '@tinycld/core/server/internal/time-limit'
+
+export const RESULT_JOB = 'classifier-result'
+export const RESULT_ATTEMPTS = 5
+
+export interface ResultPayload extends ClassifiedRecord, UserResult {
+    app: string
+    /** The time of the saved row. */
+    created: number
+}
+
+/** The user reads it in the row, so it is no free text. */
+const ACTION_NAME = /^[\w.:-]{1,64}$/
+
+/** The saved row of the payload, or null when a newer result took its place: the package then hears of that one only. */
+async function savedRow(db: Pick<Db, 'find'>, payload: ResultPayload) {
+    const { collection, recordId, user, created } = payload
+    const [row] = await db.find('core/classifications', {
+        where: {
+            collection: { _eq: collection },
+            record_id: { _eq: recordId },
+            user: { _eq: user },
+        },
+        limit: 1,
+    })
+    return row?.created === created ? row : null
+}
+
+export async function giveResult({ payload, job, db }: JobContext<ResultPayload>): Promise<void> {
+    const { app, collection, recordId, result, preview } = payload
+    const source = findSource(app)
+    if (source === undefined) {
+        if (result.error === 'package_gone') return
+        log.warn('classifier.result', 'the package of a result is gone', { app })
+        return
+    }
+    const [user] = await activeUsers(db, [payload.user])
+    if (user === undefined || (await savedRow(db, payload)) === null) return
+
+    let action: unknown
+    try {
+        action = await withinTime<unknown>(PACKAGE_LIMIT_MS, () =>
+            source.onResult({ collection, recordId, user, result, preview })
+        )
+    } catch (error) {
+        const kind = kindOfError(error)
+        if (job.attempt < RESULT_ATTEMPTS) {
+            // Not the error itself: the server writes its text to the log, and it can have a text of the record
+            throw new Error(`onResult of ${app} failed: ${Object.values(kind).join(' ')}`)
+        }
+        log.error('classifier.result', 'a package could not use a result', { app, ...kind })
+        return
+    }
+    // A later run can have nothing more to do, and the action of the first one stays
+    if (action === undefined || action === null) return
+    if (typeof action !== 'string' || !ACTION_NAME.test(action)) {
+        log.warn('classifier.result', 'the name of an action has a wrong form', { app })
+        return
+    }
+    await db.transaction(
+        async tx => {
+            const row = await savedRow(tx, payload)
+            if (row) await tx.update('core/classifications', row.id, { applied_action: action })
+        },
+        // An own key, so that the writes of the package keep their numbers
+        { key: 'classifier-applied-action' }
+    )
+}
