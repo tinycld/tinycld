@@ -50,7 +50,8 @@ interface WorkerFixtures {
 const start = (env: string) =>
     startServer({
         app: '.',
-        prebuilt: '../build',
+        // Relative too: `global-setup.ts`
+        prebuilt: process.env.TINYCLD_E2E_BUILD,
         env,
         binary: process.env.FERROBASE_BIN,
         trustProxy: true,

@@ -1,5 +1,6 @@
 import { FlashList } from '@shopify/flash-list'
 import { Avatar } from '@tinycld/core/client/components/Avatar'
+import { ListColumn } from '@tinycld/core/client/internal/components/settings/list-parts'
 import {
     roleLabel,
     StateBadge,
@@ -29,16 +30,16 @@ export function MemberList({ members, onOpen, header, empty, footer }: MemberLis
             data={members}
             keyExtractor={({ id }) => id}
             renderItem={({ item, index }) => (
-                <Column>
+                <ListColumn>
                     <MemberRow
                         member={item}
                         isFirst={index === 0}
                         isLast={index === last}
                         onOpen={() => onOpen(item)}
                     />
-                </Column>
+                </ListColumn>
             )}
-            ListHeaderComponent={<Column>{header}</Column>}
+            ListHeaderComponent={<ListColumn>{header}</ListColumn>}
             ListEmptyComponent={empty}
             ListFooterComponent={footer}
             contentContainerStyle={{ padding: 16 }}
@@ -49,10 +50,6 @@ export function MemberList({ members, onOpen, header, empty, footer }: MemberLis
         />
     )
 }
-
-const Column = ({ children }: { children: ReactElement }) => (
-    <View className="w-full max-w-[640px] self-center">{children}</View>
-)
 
 interface MemberRowProps {
     member: Member

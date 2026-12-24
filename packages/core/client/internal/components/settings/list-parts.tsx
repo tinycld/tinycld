@@ -3,12 +3,24 @@ import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { FormErrorSummary } from '@tinycld/core/client/ui/form'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { Search } from 'lucide-react-native'
-import type { Ref } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { Text, type TextInputInstance, View } from 'react-native'
 
+/** The width of a settings page, for each part of a `FlashList`. */
+export const ListColumn = ({ children }: { children: ReactNode }) => (
+    <View className="w-full max-w-[640px] self-center">{children}</View>
+)
+
 /** The one sentence that shows in place of a list. */
-export function ListMessage({ text }: { text: string }) {
-    return <Text className="py-6 text-center text-base text-muted-foreground">{text}</Text>
+export function ListMessage({ text, isAlert }: { text: string; isAlert?: boolean }) {
+    return (
+        <Text
+            accessibilityRole={isAlert ? 'alert' : undefined}
+            className="py-6 text-center text-base text-muted-foreground"
+        >
+            {text}
+        </Text>
+    )
 }
 
 /** In the row of a user who cannot sign in. */

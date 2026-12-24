@@ -1,7 +1,6 @@
-import { globSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { newId } from '@ferrobase/client'
 import type { Rpc } from '@tinycld/core/ferrobase-rpc'
 import {
@@ -11,6 +10,7 @@ import {
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import { testRows } from '@tinycld/core/server/internal/test-storage-rows'
 import { usesSeat } from '@tinycld/core/shared/internal/lib/quota/seat'
 import { STORAGE_LIMIT } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -49,30 +49,10 @@ function serverWith(limits: { orgBytes?: number; maxUsers?: number }) {
         rmSync(directory, { recursive: true, force: true })
     })
 
-    /** Core has no package that stores files, so the counters are written with no hook. */
-    function withDatabase(run: (database: DatabaseSync) => void) {
-        const [path] = globSync(join(directory, '*/db/data.sqlite'))
-        const database = new DatabaseSync(path)
-        try {
-            database.exec('PRAGMA busy_timeout = 5000')
-            run(database)
-        } finally {
-            database.close()
-        }
-    }
-
-    /** The counter of one package: of a user, or with null of the organization. */
-    const count = (bytes: number, user: string | null, pkg = 'widgets') =>
-        withDatabase(database => {
-            const sql = `INSERT INTO core_storage_usage (id, entry, package, user, bytes, _version, _seq)
-                VALUES (?, ?, ?, ?, ?, 1, 1)`
-            database.prepare(sql).run(newId(), `${pkg}:${user ?? ''}`, pkg, user, bytes)
-        })
+    const { run, count } = testRows(directory)
 
     beforeEach(() =>
-        withDatabase(database =>
-            database.exec('DELETE FROM core_storage_usage; DELETE FROM core_settings;')
-        )
+        run(database => database.exec('DELETE FROM core_storage_usage; DELETE FROM core_settings;'))
     )
 
     return {

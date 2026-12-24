@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { endSessionsOf } from './harness/accounts'
 import { expect, test } from './harness/test'
-import { appShell, loginAs, shellUser, signInWith } from './helpers'
+import { appShell, expectSignedInAs, loginAs, signInWith } from './helpers'
 
 // The browser keeps the id of the last user in its storage, so a dead session must not look like a signed-in one: such
 // a page has a frame, no rows, and refuses each write.
@@ -21,7 +21,7 @@ async function expectSignInForm(page: Page, { email, password }: Account) {
     await expect(page.getByTestId('identifier')).toBeVisible()
 
     await signInWith(page, email, password)
-    await expect(shellUser(page)).toHaveText(email)
+    await expectSignedInAs(page, email)
 }
 
 test('a session whose cookie is gone leads to the sign-in form', async ({ page, newMember }) => {

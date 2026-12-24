@@ -2,14 +2,14 @@ import type { NotificationKind } from '@tinycld/core/server/notify/registry'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const self = {
-    type: 'notestub_ready',
-    package: 'notestub',
+    type: 'widgets_ready',
+    package: 'widgets',
     access: 'self',
     isMutable: true,
 } as const
 const shared: NotificationKind = {
     ...self,
-    type: 'notestub_shared',
+    type: 'widgets_shared',
     access: 'record',
     canRead: async () => true,
 }
@@ -32,16 +32,16 @@ beforeEach(async () => {
     }
 })
 
-const provide = (kinds: readonly NotificationKind[], pkg = 'notestub') =>
+const provide = (kinds: readonly NotificationKind[], pkg = 'widgets') =>
     registry.provideNotificationKinds(pkg, kinds)
 
 test('the kinds of a package are found by the package and the type', () => {
     provide([self, shared])
-    expect(registry.kindOf('notestub', 'notestub_ready')).toBe(self)
-    expect(registry.kindOf('notestub', 'notestub_shared')).toBe(shared)
-    expect(registry.kindOf('notestub', 'notestub_gone')).toBeUndefined()
-    expect(registry.kindOf('notestub', 'constructor')).toBeUndefined()
-    expect(registry.kindOf('other', 'notestub_ready')).toBeUndefined()
+    expect(registry.kindOf('widgets', 'widgets_ready')).toBe(self)
+    expect(registry.kindOf('widgets', 'widgets_shared')).toBe(shared)
+    expect(registry.kindOf('widgets', 'widgets_gone')).toBeUndefined()
+    expect(registry.kindOf('widgets', 'constructor')).toBeUndefined()
+    expect(registry.kindOf('other', 'widgets_ready')).toBeUndefined()
 })
 
 test('the kinds of core are there without a call', () => {
@@ -53,18 +53,18 @@ test('the kinds of core are there without a call', () => {
 })
 
 test('each package gives the shared type with its own answer', () => {
-    const ofNotes = mention('notestub')
+    const ofNotes = mention('widgets')
     const ofCards = mention('cards')
     provide([ofNotes])
     provide([ofCards], 'cards')
-    expect(registry.kindOf('notestub', 'comment_mention')).toBe(ofNotes)
+    expect(registry.kindOf('widgets', 'comment_mention')).toBe(ofNotes)
     expect(registry.kindOf('cards', 'comment_mention')).toBe(ofCards)
 })
 
 describe('an error stops the load', () => {
     test('a package cannot take a type of core', () => {
         const ofCore = { ...self, type: 'automation' }
-        expect(() => provide([ofCore])).toThrow(/^notestub: .*'automation'/)
+        expect(() => provide([ofCore])).toThrow(/^widgets: .*'automation'/)
     })
 
     // The prefix alone does not find this one
@@ -76,19 +76,19 @@ describe('an error stops the load', () => {
     })
 
     test.each([
-        ['a type of another package', { ...self, type: 'cards_ready' }, /'cards_ready'.*notestub_/],
-        ['a type that is only the prefix', { ...self, type: 'notestub_' }, /'notestub_'/],
+        ['a type of another package', { ...self, type: 'cards_ready' }, /'cards_ready'.*widgets_/],
+        ['a type that is only the prefix', { ...self, type: 'widgets_' }, /'widgets_'/],
         ['a kind of another package', { ...self, package: 'cards' }, /'cards'/],
         ['the shared type with no record', { ...self, type: 'comment_mention' }, /comment_mention/],
         [
             'an unknown access',
             { ...self, access: 'all' } as unknown as NotificationKind,
-            /'notestub_ready'.*'all'/,
+            /'widgets_ready'.*'all'/,
         ],
         [
             'a record kind with no answer',
             { ...shared, canRead: undefined } as unknown as NotificationKind,
-            /'notestub_shared'.*canRead/,
+            /'widgets_shared'.*canRead/,
         ],
     ])('%s', (_name, kind, message) => {
         expect(() => provide([kind])).toThrow(message)
@@ -96,7 +96,7 @@ describe('an error stops the load', () => {
 
     test('two kinds with one type', () => {
         expect(() => provide([self, { ...self, isMutable: false }])).toThrow(
-            "notestub: two kinds have the type 'notestub_ready'"
+            "widgets: two kinds have the type 'widgets_ready'"
         )
     })
 
@@ -107,13 +107,13 @@ describe('an error stops the load', () => {
 
     test('a second call of one package, and a call in the name of core', () => {
         provide([self])
-        expect(() => provide([shared])).toThrow('notestub is registered')
+        expect(() => provide([shared])).toThrow('widgets is registered')
         expect(() => provide([], 'core')).toThrow('core is registered')
     })
 
     test('a call after the first read', () => {
-        registry.kindOf('notestub', 'notestub_ready')
-        expect(() => provide([self])).toThrow(/^notestub: .*while the server code loads/)
+        registry.kindOf('widgets', 'widgets_ready')
+        expect(() => provide([self])).toThrow(/^widgets: .*while the server code loads/)
     })
 
     test('the error names each problem, and nothing is added', () => {
@@ -122,6 +122,6 @@ describe('an error stops the load', () => {
             /cards_ready[\s\S]*'cards'/
         )
         provide([self])
-        expect(registry.kindOf('notestub', 'cards_ready')).toBeUndefined()
+        expect(registry.kindOf('widgets', 'cards_ready')).toBeUndefined()
     })
 })

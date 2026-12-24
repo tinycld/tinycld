@@ -1,12 +1,11 @@
 import type { Page } from '@playwright/test'
 import { expect, type TestServer, test } from './harness/test'
 import {
-    appShell,
+    expectSignedInAs,
     login,
     loginAs,
     openUserMenu,
     PHONE,
-    shellUser,
     signInWith,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_PASSWORD,
@@ -35,7 +34,7 @@ async function addServer(page: Page, other: string) {
     await page.getByTestId('connect-submit').click()
     await expect(page).toHaveURL(`${other}/`)
     await signInWith(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)
-    await expect(shellUser(page)).toHaveText(TEST_COLLABORATOR_EMAIL)
+    await expectSignedInAs(page, TEST_COLLABORATOR_EMAIL)
 }
 
 const menuRow = (page: Page, url: string) =>
@@ -53,7 +52,7 @@ test('a sign-in on one server is no sign-in on the other, and ends none', async 
     await loginAs(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD, { startAt: other })
     // The first load of the first server again, as from a bookmark
     await page.goto('/')
-    await expect(shellUser(page)).toHaveText(TEST_USER_EMAIL)
+    await expectSignedInAs(page, TEST_USER_EMAIL)
 })
 
 test.describe('in the User menu', () => {
@@ -81,7 +80,7 @@ test.describe('in the User menu', () => {
         await expect(menuRow(page, server.url).locator('svg')).toHaveCount(1)
         await menuRow(page, server.url).click()
 
-        await expect(shellUser(page)).toHaveText(TEST_USER_EMAIL)
+        await expectSignedInAs(page, TEST_USER_EMAIL)
         await expect(page).not.toHaveURL(/from-server/)
         expect(new URL(page.url()).host).toBe(hostOf(server.url))
         await openUserMenu(page)
@@ -99,7 +98,7 @@ test.describe('in the User menu', () => {
         await addServer(page, other)
         await openUserMenu(page)
         await menuRow(page, server.url).click()
-        await expect(shellUser(page)).toHaveText(TEST_USER_EMAIL)
+        await expectSignedInAs(page, TEST_USER_EMAIL)
 
         await openUserMenu(page)
         await page.getByRole('menuitem', { name: 'Remove server' }).click()
@@ -161,8 +160,7 @@ test.describe('in the More drawer of a phone', () => {
         await expect(drawer).not.toContainText(/sign you out of the others/i)
 
         await drawerRow(page, server.url).click()
-        await expect(shellUser(page)).toHaveText(TEST_USER_EMAIL)
+        await expectSignedInAs(page, TEST_USER_EMAIL)
         expect(new URL(page.url()).host).toBe(hostOf(server.url))
-        await expect(appShell(page)).toBeVisible()
     })
 })

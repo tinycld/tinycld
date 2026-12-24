@@ -16,6 +16,8 @@ test('an image shows a size of its field, and no list loads the full image', () 
         id: 'big',
         size: '200x200',
     })
+    const parameters = { ...image, mimeType: 'Image/PNG; a=1', thumbnailSize: '200x200' }
+    expect(thumbnailFileOf(parameters)?.id).toBe('big')
     expect(thumbnailFileOf(image)).toBeNull()
 })
 

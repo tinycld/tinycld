@@ -1,6 +1,6 @@
 // The drawer of a member: what a manager does with the account of another person. `org-roles.test.ts` covers which roles the
 // server permits, `members.spec.ts` the list, and `invite-flow.spec.ts` the invites. The mail of a reset link waits for G27.
-// The access to a package waits for a fixture package: `use-package-access.test.ts` has its data.
+// A change of the access to a package has no case here yet: `use-package-access.test.ts` has its data.
 import type { Browser, Page } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
 import {
@@ -18,13 +18,13 @@ import { reactStatesWith, readableStores, recordPage } from './harness/readable'
 import { expect, type TestServer, test } from './harness/test'
 import {
     appShell,
+    expectSignedInAs,
     login,
     loginAs,
     openMembers,
     openSettings,
     openSettingsItem,
     PHONE,
-    shellUser,
     signInWith,
     TEST_USER_EMAIL,
     TEST_USER_NAME,
@@ -180,7 +180,7 @@ test('a disabled member cannot sign in, an enabled one can', async ({
     await expect(page.getByTestId('member-disable')).toBeVisible()
     await expect(page.getByTestId('member-send-reset')).toBeVisible()
     await signInWith(member.page, account.email, account.password)
-    await expect(shellUser(member.page)).toHaveText(account.email)
+    await expectSignedInAs(member.page, account.email)
     await member.close()
 })
 
@@ -260,7 +260,7 @@ test('the reset of two-step verification signs the member out, and the next sign
     await expect(page.getByTestId('member-send-reset')).toBeFocused()
 
     const member = await openAs(browser, account)
-    await expect(shellUser(member.page)).toHaveText(account.email)
+    await expectSignedInAs(member.page, account.email)
     await member.close()
 })
 
@@ -667,7 +667,7 @@ test('with no free seat, the server refuses a member role for a guest, and an en
     await context.close()
 })
 
-test('the drawer shows the groups of the member, and says that no app is installed', async ({
+test('the drawer shows the groups of the member, and the access to each app', async ({
     page,
     newMember,
 }) => {
@@ -676,7 +676,8 @@ test('the drawer shows the groups of the member, and says that no app is install
     await login(page)
     await openMembers(page)
     const drawer = await openMember(page, account.email)
-    await expect(drawer).toContainText('No apps are installed.')
+    // The apps of an e2e run are the fixture packages
+    await expect(drawer.getByRole('radiogroup', { name: 'Access to Shortcut Stub' })).toBeVisible()
     await expect(drawer).not.toContainText('Groups')
     await page.keyboard.press('Escape')
 
