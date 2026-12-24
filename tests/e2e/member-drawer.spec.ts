@@ -9,9 +9,11 @@ import {
     type Invite,
     inviteAsOwner,
     type NewMember,
+    newMemberOf,
     ownerOf,
     setPassword,
 } from './harness/accounts'
+import { withSettings } from './harness/operator-settings'
 import { reactStatesWith, readableStores, recordPage } from './harness/readable'
 import { expect, type TestServer, test } from './harness/test'
 import {
@@ -610,6 +612,51 @@ test('a refused change shows why, and the role stays', async ({ page, newMember 
     await expect(toast(page)).toContainText('Your role does not permit this change.')
     await expect(role(page, 'member')).toBeChecked()
     await expect(role(page, 'admin')).toBeEnabled()
+})
+
+test('with no free seat, the server refuses a member role for a guest, and an enable', async ({
+    browser,
+    startSecondServer,
+}) => {
+    // The seed has three persons
+    const server = await withSettings({ FERROBASE_PKG_CORE_MAX_USERS: '4' }, () =>
+        startSecondServer()
+    )
+    const guest = await newMemberOf(server, 'guest')
+    const disabled = await newMemberOf(server)
+    await disableUser(server, disabled.id)
+    await newMemberOf(server)
+    const context = await browser.newContext({ baseURL: server.url })
+    const page = await context.newPage()
+    await login(page)
+    await openMembers(page)
+    await openMember(page, guest.email)
+    await role(page, 'member').click()
+    await expect(toast(page)).toContainText(
+        'No seat is free: 4 of 4 are in use. To free a seat, disable or remove a person. A guest uses no seat.'
+    )
+    await expect(role(page, 'guest')).toBeChecked()
+
+    await page.keyboard.press('Escape')
+    await openMember(page, disabled.email)
+    await page.getByTestId('member-enable').click()
+    await expect(toast(page).filter({ hasText: 'No seat is free' }).last()).toBeVisible()
+    await expect(page.getByTestId('member-enable')).toBeVisible()
+
+    // Nothing makes the check of the server itself fail in a test, so this answer is not real
+    await page.route('**/api/auth/admin/users/*', route =>
+        route.request().method() === 'PATCH'
+            ? route.fulfill({
+                  status: 503,
+                  json: { error: { code: 'seat_check_failed', message: 'text of the server' } },
+              })
+            : route.fallback()
+    )
+    await page.getByTestId('member-enable').click()
+    await expect(
+        toast(page).filter({ hasText: 'The server could not check if a seat is free.' })
+    ).toBeVisible()
+    await context.close()
 })
 
 test('the drawer shows the groups of the member, and says that no app is installed', async ({

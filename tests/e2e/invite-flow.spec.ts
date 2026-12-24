@@ -2,6 +2,7 @@
 // a link, and `org-invite-mail.test.ts` the mail: a spec cannot read a mail of the server (G27).
 import type { Browser, Page } from '@playwright/test'
 import { acceptInvite, newMemberOf } from './harness/accounts'
+import { withSettings } from './harness/operator-settings'
 import { reactStatesWith, readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
 import {
@@ -313,6 +314,9 @@ test('the link goes to the clipboard, and a browser that refuses it gives a mess
     await expect(button(page, 'Copy link')).toBeVisible()
 })
 
+/** The seed has three persons, so one seat is free. */
+const FOUR_SEATS = { FERROBASE_PKG_CORE_MAX_USERS: '4' }
+
 /** Holds the request that makes an invite, before it goes to the server. */
 async function holdInvite(page: Page) {
     const arrived = Promise.withResolvers<void>()
@@ -380,17 +384,45 @@ test('an admin gives only the roles below its own', async ({ page, newMember }) 
     await expect(page.getByRole('radio')).toHaveCount(2)
 })
 
+test('the server refuses the seat that another manager took, and the form tells what to do', async ({
+    browser,
+    startSecondServer,
+}) => {
+    const server = await withSettings(FOUR_SEATS, () => startSecondServer())
+    const context = await browser.newContext({ baseURL: server.url })
+    const page = await context.newPage()
+    const invite = await holdInvite(page)
+    await login(page)
+    await openMembers(page)
+    const user = newInvitedUser('Late')
+    await page.getByTestId('members-invite').click()
+    await page.getByTestId('invite-email').fill(user.email)
+    // The form sees a free seat, so it sends the invite
+    await page.getByTestId('invite-send').click()
+    await invite.arrived
+    await newMemberOf(server)
+    invite.release()
+    const form = dialog(page, 'Invite a person')
+    await expect(form).toContainText(
+        'No seat is free: 4 of 4 are in use. To free a seat, disable or remove a person. A guest uses no seat.'
+    )
+    await expect(page.getByTestId('invite-email')).toHaveValue(user.email)
+
+    // The way out that the text gives
+    await page.getByRole('radio', { name: 'Guest', exact: true }).click()
+    await page.getByTestId('invite-send').click()
+    await expect(page.getByTestId('invite-link-url')).toBeVisible()
+    await button(page, 'Done').click()
+    await expect(row(page, user)).toContainText('Guest')
+    await context.close()
+})
+
 test('with no free seat, only a guest gets an invite', async ({ browser, startSecondServer }) => {
-    // The test server takes the environment of this process. `core/server/quota` reads the setting
-    process.env.FERROBASE_PKG_CORE_MAX_USERS = '4'
-    const server = await startSecondServer().finally(() => {
-        delete process.env.FERROBASE_PKG_CORE_MAX_USERS
-    })
+    const server = await withSettings(FOUR_SEATS, () => startSecondServer())
     const context = await browser.newContext({ baseURL: server.url })
     const page = await context.newPage()
     await login(page)
     await openMembers(page)
-    // The seed has three persons, so one seat is free
     await expect(page.getByTestId('member-row-admin@tinycld.org')).toBeVisible()
     await expect(page.getByTestId('members-limit-reached')).toHaveCount(0)
     await page.getByTestId('members-invite').click()

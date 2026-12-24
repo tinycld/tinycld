@@ -2807,23 +2807,15 @@ The pin `6fcd7676` has these, and no code of core uses them yet. The lane that n
 
 ### Seats
 
-For lane 1a. "The seat rule" in the README. The app decides if a user may take a seat, in one hook. The numbers and the write are in one transaction, so two invites at the same time cannot take the last seat together:
+"The seat rule" in the README. Core has the one hook of the app, in `packages/core/server/internal/quota/seats.ts`. A package adds no second one. The numbers and the write are in one transaction, so two invites at the same time cannot take the last seat together.
 
-```ts
-import { config, hooks, reject } from 'ferrobase:server'
-
-hooks.beforeSeat(({ kind, user, seats }) => {
-    if (user.role === 'guest') return
-    const cap = config.get('cap')
-    if (typeof cap !== 'number') throw new Error('the setting cap is not a number')
-    const taken = seats.live - (seats.byRole.guest ?? 0)
-    if (taken >= cap) throw reject('seat_cap', `There is no free seat for this ${kind}.`)
-})
-```
-
+- The limit is the setting `maxUsers` of core. 0 and a negative number are "no limit". The server does not start with a value that is not a whole number.
+- `packages/core/shared/internal/lib/quota/seat.ts` says which role takes a seat, for the hook and for the client. An owner, an admin and a member take one. A guest takes none. A new role takes one until this file says that it is free.
+- The hook refuses only a write that takes one more seat. With more seats in use than the limit, a member can still become an admin. A seed and the first setup need no free seat.
 - `kind` is `invite`, `create`, `setup`, `seed`, `enable`, `role` or `superuser`. `seats` is `{ live, superusers, byRole }`, without the row of this user. The context has no `db`: the hook can read only `config`, and write to `log`.
 - The accept of an invite, a new name, a disable and a delete do not call it.
-- The client gets `seat_refused` (402) with your message. Test it with `isSeatRefused(error)` of `@ferrobase/client/auth`. Each other `throw` gives `seat_check_failed` (503).
+- The client gets `seat_refused` (402) with the message of the hook, which the invite form and the drawer of a member show. Below `useAccountStep`, the error is a `SignInError` with the same `code`, so `isSeatRefused` of Ferrobase does not know it: compare `code`. Each other `throw` gives `seat_check_failed` (503).
+- Server code that makes or enables a user gets the same refusal, as an error with the code `seat_refused`.
 - Raw SQL, a migration and a command on a server that is off are not checked.
 
 ### The native audit of records

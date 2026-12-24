@@ -5,6 +5,7 @@ import {
     STORAGE_LIMIT,
 } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
 import './check-usage'
+import './seats'
 
 interface SettingRow {
     app: string

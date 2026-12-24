@@ -83,6 +83,8 @@ const REFUSALS: Partial<Record<string, Partial<Refusal>>> = {
     invalid_email: { text: 'Enter a valid email address.', field: 'email' },
     // Another account has the value. The caller knows which field it is.
     conflict: {},
+    // The text of the server tells how to free a seat
+    seat_refused: {},
 }
 
 /** A step of a sign-in that failed, with a text for the user. A form takes it in `handleMutationErrorsWithForm`. */
