@@ -296,7 +296,8 @@ describe('the size of what a client stores', () => {
                 { jsonFields: new Set(['value']) }
             )
         const ends = await Promise.allSettled([insertMany('a'), insertMany('b')])
-        expect(ends.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
+        const refused = ends.filter(end => end.status === 'rejected')
+        expect(refused).toMatchObject([{ reason: refusal('too_many_preferences', 'name') }])
         expect(await rows(client, address)).toHaveLength(101)
     })
 })
