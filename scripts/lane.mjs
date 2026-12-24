@@ -16,7 +16,8 @@ import {
 } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { stopIfSignalled, withLock } from './clone-lock.mjs'
+import { stopIfSignalled, throughSignals } from './clone-lock.mjs'
+import { holdFixtures } from './fixture-links.mjs'
 import { startProjects } from './type-files.mjs'
 
 const REMOTE_BASE = 'git@github.com:tinycld/'
@@ -97,8 +98,10 @@ function fillLane({ laneDir, repos, remoteBase, run }) {
 export async function addRepo({ repo, appDir, remoteBase = REMOTE_BASE, run = execute }) {
     checkRepo(repo)
     const dir = `packages/${packageDirFor(repo)}`
-    // It changes packages/, which a build or an e2e run of this app reads
-    await withLock(appDir, async stopped => {
+    // It changes packages/, which a build or an e2e run of this app reads. The hold also removes the links of a killed
+    // run, which `pnpm install` and `ferrobase types` would else take for features.
+    await throughSignals(async stopped => {
+        const hold = holdFixtures(appDir)
         try {
             // A clone from a run that failed later stays, so that the same command can finish the work
             if (!existsSync(join(appDir, dir, '.git'))) clonePackage(run, remoteBase, repo, appDir)
@@ -109,6 +112,8 @@ export async function addRepo({ repo, appDir, remoteBase = REMOTE_BASE, run = ex
                 `${error.message}\nRun "node scripts/lane.mjs add ${repo}" again. It keeps a clone in ${dir}; delete that directory first only if the clone is not complete.`,
                 { cause: error }
             )
+        } finally {
+            hold.release()
         }
     })
 }
@@ -216,6 +221,12 @@ function checkRepo(repo) {
     checkName('repo', repo)
     if (repo === 'core' || repo === 'tinycld') {
         throw new Error(`${repo} is a part of the app. Give only feature repos.`)
+    }
+    // pnpm-workspace.yaml leaves out each `packages/*stub`, so pnpm would install nothing of it and say nothing
+    if (packageDirFor(repo).endsWith('stub')) {
+        throw new Error(
+            `"${repo}" cannot be a feature: a package whose name ends with \`stub\` is a fixture of the tests.`
+        )
     }
 }
 

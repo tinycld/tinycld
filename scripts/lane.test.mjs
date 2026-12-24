@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import {
     existsSync,
+    lstatSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -135,6 +136,26 @@ after(() => rmSync(root, { recursive: true, force: true }))
 test('the package directory is the repo name, but for the takeout importer', () => {
     assert.equal(packageDirFor('google-takeout-import'), 'gtakeout')
     assert.equal(packageDirFor('mail'), 'mail')
+})
+
+// `pnpm-workspace.yaml` leaves out each `packages/*stub`, so such a feature would get no install and no message
+test('a repo whose name ends with `stub` is refused', async () => {
+    const refused = /"mailstub".*ends with `stub`/
+    await assert.rejects(
+        makeLane({ lane: 'stubs', repos: ['mailstub'], parent, remoteBase, run }),
+        refused
+    )
+    assert.ok(!existsSync(join(parent, 'tinycld-v1-stubs')))
+    await assert.rejects(addRepo({ repo: 'mailstub', appDir: parent, remoteBase, run }), refused)
+    assert.deepEqual(calls, [])
+})
+
+test('add removes the links of a run that was killed', async () => {
+    const appDir = join(await laneWith({}), 'tinycld')
+    mkdirSync(join(appDir, 'packages'), { recursive: true })
+    symlinkSync('../tests/fixtures/packages/notestub', join(appDir, 'packages/notestub'))
+    await addRepo({ repo: 'mail', appDir, remoteBase, run })
+    assert.equal(lstatSync(join(appDir, 'packages/notestub'), { throwIfNoEntry: false }), undefined)
 })
 
 test('make clones the repos and then runs the first commands in order', async () => {

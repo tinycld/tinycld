@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
 import { buildApp, MAPS_DIR } from './build-warnings.mjs'
-import { runSteps } from './check-run.mjs'
+import { runSteps, typesWithLinks } from './check-run.mjs'
 import { holdOf } from './clone-lock.mjs'
 import { featureNames } from './core-isolation.mjs'
 import { fixtureNames, withFixtures } from './fixture-links.mjs'
@@ -96,11 +96,12 @@ function featureTypes() {
 // The fixture packages are features for this step: it links them, so their types are those that a feature gets
 async function fixtureTypes() {
     if (only !== undefined) return skipped('--package names one feature')
-    const links = () => {
-        startProjects(APP_DIR)
-        const written = ferrobase('types')
-        return written.status === 'failed' ? written : typesOf(fixtureNames(APP_DIR))
-    }
+    const links = () =>
+        typesWithLinks({
+            types,
+            migrate: () => ferrobase('migrate', 'check'),
+            compile: () => typesOf(fixtureNames(APP_DIR)),
+        })
     // `runSteps` holds the lock
     return withFixtures(APP_DIR, links, { isLocked: true })
 }

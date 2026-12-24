@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
-import { runSteps } from './check-run.mjs'
+import { runSteps, typesWithLinks } from './check-run.mjs'
 import { LOCK_FILE, takeLock } from './clone-lock.mjs'
 import { DEV_PID_FILE, holdFixtures, linkedFixtures } from './fixture-links.mjs'
 import { tempApp } from './temp-app.mjs'
@@ -63,6 +63,35 @@ test('removes the links of a run that was killed, before the first step', async 
     }
     await runSteps(app, [['types', step]], quiet)
     assert.deepEqual(seen, [])
+})
+
+const recorded = results => {
+    const ran = []
+    const step = name => () => {
+        ran.push(name)
+        return results[name] ?? { status: 'ok' }
+    }
+    const steps = { types: step('types'), migrate: step('migrate'), compile: step('compile') }
+    return { ran, steps }
+}
+
+test('with the fixtures linked, `check` writes the types, checks the migrations and compiles', () => {
+    const { ran, steps } = recorded({})
+    assert.deepEqual(typesWithLinks(steps), { status: 'ok', output: undefined })
+    assert.deepEqual(ran, ['types', 'migrate', 'compile'])
+})
+
+test('types that fail stop the fixture step, and a migration that fails fails it', () => {
+    const stale = recorded({ types: { status: 'failed', output: 'commit them' } })
+    assert.deepEqual(typesWithLinks(stale.steps), { status: 'failed', output: 'commit them' })
+    assert.deepEqual(stale.ran, ['types'])
+
+    const migration = recorded({ migrate: { status: 'failed', output: 'bad migration' } })
+    assert.deepEqual(typesWithLinks(migration.steps), {
+        status: 'failed',
+        output: 'bad migration',
+    })
+    assert.deepEqual(migration.ran, ['types', 'migrate', 'compile'])
 })
 
 test('`check` is refused at its start while a dev server runs, and runs no step', async t => {

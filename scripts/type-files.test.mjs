@@ -53,6 +53,30 @@ test('a linked package gets the empty file too', t => {
     assert.equal(readFileSync(join(real, 'tsconfig.ferrobase.json'), 'utf8'), '{}\n')
 })
 
+// A test can import the source of a fixture while it is not linked
+test('a fixture package gets the empty file in its own directory', t => {
+    const app = mkdtempSync(join(tmpdir(), 'tinycld-type-files-'))
+    t.after(() => rmSync(app, { recursive: true, force: true }))
+    const fixture = join(app, 'tests/fixtures/packages/fruit')
+    mkdirSync(fixture, { recursive: true })
+    writeFileSync(join(fixture, 'tsconfig.json'), '{ "extends": "./tsconfig.ferrobase.json" }')
+    startProjects(app)
+    assert.equal(readFileSync(join(fixture, 'tsconfig.ferrobase.json'), 'utf8'), '{}\n')
+})
+
+// The fixture step of `check` reads the files of a fixture through its link
+test('a file of a linked package that git keeps must be current', t => {
+    const app = mkdtempSync(join(tmpdir(), 'tinycld-type-files-'))
+    t.after(() => rmSync(app, { recursive: true, force: true }))
+    execFileSync('git', ['init', '-q', app])
+    writeFileSync(join(app, '.gitignore'), 'env.d.ts\n')
+    mkdirSync(join(app, 'tests/fixtures/packages/fruit'), { recursive: true })
+    mkdirSync(join(app, 'packages'))
+    symlinkSync('../tests/fixtures/packages/fruit', join(app, 'packages/fruit'))
+    const printed = ['packages/fruit/ferrobase-rpc.ts', 'packages/fruit/env.d.ts'].join('\n')
+    assert.deepEqual(writtenAgain(app, printed), ['packages/fruit/ferrobase-rpc.ts'])
+})
+
 // `ferrobase types` prints the path of each file that it wrote
 test('a file that git keeps must be current, and one that git ignores must not', t => {
     const app = mkdtempSync(join(tmpdir(), 'tinycld-type-files-'))

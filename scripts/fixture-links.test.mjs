@@ -271,10 +271,31 @@ test('each fixture package has the tsconfig.json of "Types of a feature"', () =>
     }
 })
 
+// The specs and the tests of core can name a fixture. Its code that runs cannot.
+const isTest = path => path.startsWith('tests/') || /\.test\.tsx?$/.test(path)
+
 // `core-isolation.mjs` knows the packages that are in packages/: in a check it does not know the fixtures
-test('only the specs name a fixture package', () => {
+test('only the specs and the tests name a fixture package', () => {
     const packages = fixtureNames(APP_DIR).map(name => ({ name, collections: [] }))
     assert.ok(packages.length > 1)
-    const files = trackedFiles().filter(({ path }) => !path.startsWith('tests/'))
+    const files = trackedFiles().filter(({ path }) => !isTest(path))
     assert.deepEqual(findReferences({ files, packages }), [])
+    assert.ok(isTest('packages/core/server/automation/package-entry.test.ts'))
+    assert.ok(!isTest('packages/core/server/automation/package-entry.ts'))
+})
+
+// The fixture step of `check` compiles a fixture as a feature. The `tsc` of core would read it with the paths of core.
+test('the `tsc` of the app leaves the fixtures out', () => {
+    const text = readFileSync(join(APP_DIR, 'tsconfig.json'), 'utf8')
+    assert.match(text, /"exclude": \[[^\]]*"tests\/fixtures"/)
+})
+
+test('Biome leaves out each generated file of a fixture that it leaves out of a feature', () => {
+    const { includes } = JSON.parse(readFileSync(join(APP_DIR, 'biome.json'), 'utf8')).files
+    const ofFeature = includes.filter(entry => entry.startsWith('!packages/*/'))
+    assert.ok(ofFeature.length > 1)
+    const missing = ofFeature
+        .map(entry => entry.replace('!packages/*/', '!tests/fixtures/packages/*/'))
+        .filter(entry => !includes.includes(entry))
+    assert.deepEqual(missing, [])
 })

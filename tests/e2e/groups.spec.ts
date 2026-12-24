@@ -333,8 +333,10 @@ for (const role of ['member', 'guest'] as const) {
         await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
         await expect(button(page, 'New group')).toHaveCount(0)
         await openSettings(page)
-        const links = page.getByTestId('settings-index').getByRole('link')
-        await expect(links.filter({ hasText: 'Labels' })).toBeVisible()
+        const index = page.getByTestId('settings-index')
+        const links = index.getByRole('link')
+        // By id: a package can have a link whose text holds "Labels" too
+        await expect(index.getByTestId('settings-link-account-labels')).toBeVisible()
         await expect(links.filter({ hasText: 'Groups' })).toHaveCount(0)
     })
 }

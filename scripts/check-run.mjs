@@ -13,6 +13,19 @@ async function outcome(step) {
 }
 
 /**
+ * The fixture step of `check`, while the fixtures are linked. The later `ferrobase types` and `migrate check` of
+ * `check` do not see a fixture, so both run here: `types` also fails for a tracked file that it wrote again.
+ */
+export function typesWithLinks({ types, migrate, compile }) {
+    const written = types()
+    if (written.status === 'failed') return written
+    const outcomes = [written, migrate(), compile()]
+    const output = outcomes.flatMap(outcome => outcome.output ?? []).join('\n')
+    const isFailed = outcomes.some(({ status }) => status === 'failed')
+    return { status: isFailed ? 'failed' : 'ok', output: output || undefined }
+}
+
+/**
  * Runs each `[name, step]`, and gives true when a step failed. It throws, before the first step, when another run holds
  * the clone or a dev server runs on it. It starts with no link of a fixture: those of a killed run go.
  */

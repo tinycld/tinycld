@@ -49,6 +49,7 @@
             "!packages/*/tsconfig.ferrobase.json",
             "!packages/*/server/ferrobase-*",
             "!packages/*/server/tsconfig.json",
+            "!tests/fixtures/packages/*/ferrobase-rpc.ts",
             "!tests/fixtures/packages/*/ferrobase-slots.ts",
             "!tests/fixtures/packages/*/ferrobase-optional.d.ts",
             "!tests/fixtures/packages/*/tsconfig.ferrobase.json",

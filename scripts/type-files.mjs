@@ -10,15 +10,18 @@ const GENERATED_PROJECT = 'tsconfig.ferrobase.json'
  * but in a new clone it stops because the file is not there. So it starts from an empty one.
  */
 export function startProjects(appDir) {
-    const packagesDir = join(appDir, 'packages')
-    if (!existsSync(packagesDir)) return
-    // Not a glob: it does not go through a link, and the e2e run links the fixture packages
-    for (const name of readdirSync(packagesDir)) {
-        const config = join(packagesDir, name, 'tsconfig.json')
-        if (!existsSync(config)) continue
-        const file = join(packagesDir, name, GENERATED_PROJECT)
-        const isUsed = readFileSync(config, 'utf8').includes(GENERATED_PROJECT)
-        if (isUsed && !existsSync(file)) writeFileSync(file, '{}\n')
+    // Also the fixtures with no link: a test can import their source
+    for (const directory of ['packages', 'tests/fixtures/packages']) {
+        const packagesDir = join(appDir, directory)
+        if (!existsSync(packagesDir)) continue
+        // Not a glob: it does not go through a link, and the e2e run links the fixture packages
+        for (const name of readdirSync(packagesDir)) {
+            const config = join(packagesDir, name, 'tsconfig.json')
+            if (!existsSync(config)) continue
+            const file = join(packagesDir, name, GENERATED_PROJECT)
+            const isUsed = readFileSync(config, 'utf8').includes(GENERATED_PROJECT)
+            if (isUsed && !existsSync(file)) writeFileSync(file, '{}\n')
+        }
     }
 }
 
