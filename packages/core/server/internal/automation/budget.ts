@@ -3,6 +3,7 @@
 
 import { SkippedAction } from '@tinycld/core/server/internal/automation/action-params'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
+import { runActor } from '@tinycld/core/server/internal/automation/owner'
 import type { PlannedStep } from '@tinycld/core/server/internal/automation/run-action'
 
 type Kv = EngineServer['kv']
@@ -86,7 +87,8 @@ type Outcome = { is: 'free' | 'ended' | 'claimed' } | { is: 'over'; reached: str
 
 /**
  * Sends one time at most. The claim and the places in the hours are one transaction before the send. So an attempt that
- * finds the claim, and no result, does not know if the message left, and it does not send again.
+ * finds the claim, and no result, does not know if the message left, and it does not send again. A send for an owner who
+ * may not run the rule any more does not start, and takes no place.
  */
 export async function sendOnce(
     step: PlannedStep,
@@ -102,6 +104,9 @@ export async function sendOnce(
         async (tx): Promise<Outcome> => {
             if (!(await step.isOpen(tx))) return { is: 'ended' }
             if ((await kv.get(claimKey(step))) !== null) return { is: 'claimed' }
+            // What comes before a send can take some seconds
+            const actor = await runActor(tx, step.rule, step.owner.id)
+            if ('refused' in actor) throw new Error(actor.refused)
             const reached = await takePlaces(kv, hours, now)
             if (reached !== null) return { is: 'over', reached }
             await kv.set(claimKey(step), true, { ttl: CLAIM_TTL_MS })
