@@ -844,12 +844,13 @@ With `count(*)`, SQLite can leave out work, because nobody reads the columns. So
 | Go | Go, as it was | v1 | 868, 841 |
 | Go | Go, with `ANALYZE` | v1 | 588, 602 |
 | Go | v1 | v1 | 474, 502 |
+| Go | v1, with no statistics | v1 | 759, 782 |
 | C | Go, as it was | v1 | 476, 482 |
 | C | Go, with `ANALYZE` | v1 | 285, 313 |
 | C | v1 | v1 | 293, 210 |
 | C | v1, with no statistics | v1 | 359, 326 |
 
-1. **Statistics of the planner.** The database of Go had none for these tables. With them, the statement of Go takes about 0.65 s and not 1.13 s. In the database of v1 they save less, 66 to 116 ms.
+1. **Statistics of the planner.** The database of Go had none for these tables. With them, the statement of Go takes about 0.65 s and not 1.13 s. In the database of v1 they save less: about 280 ms in the SQLite of Go, and 66 to 116 ms in C.
 2. **SQLite in C** is 1.6 to 2.4 times faster for this statement than SQLite translated to Go.
 3. **The new text of the statement** (no rule filter in each part, plain SQL and no Go functions) saves about 270 ms without statistics, and about 50 ms with them.
 4. **The database of v1** (smaller tables, other indexes) saves about 100 ms in the SQLite of Go. The covering indexes alone save 31 ms in the window (363 against 332).

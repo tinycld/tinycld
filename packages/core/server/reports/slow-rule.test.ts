@@ -1,6 +1,7 @@
 // The check reads the compiled rule. Here the plans of a real server prove that it is right for each form of a rule.
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { ferrobaseSchema } from '@ferrobase/client/schema'
 import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
 import schema from '@tinycld/core/server/internal/reports/testing/rule-forms'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
@@ -13,17 +14,21 @@ const SERVER = `
 import { routes } from 'ferrobase:server'
 
 routes.get('/plan/:collection', async (request, ctx) => {
-    const table = 'widgets/' + ctx.params.collection
+    const { collection } = ctx.params
+    const table = collection === 'audit' ? collection : 'widgets/' + collection
     const plan = await ctx.db.read(read =>
         read.explain(read.sql\`SELECT count(*) FROM \${read.table(table)}\`))
-    return Response.json(plan.some(step => step.detail.includes('CORRELATED')))
+    return Response.json(plan.map(step => step.detail))
 })
-routes.post('/grants', async (request, ctx) => {
+routes.post('/grants/:count', async (request, ctx) => {
     const { db } = ctx.admin
     const user = ctx.user.id
     const team = await db.create('widgets/teams', { company: 'c0', branch: 'b0' })
     await db.create('widgets/team_members', { team: team.id, user, branch: 'b0' })
-    await db.create('widgets/grants', { user, company: 'c0', branch: 'b0', year: 2025, rate: 1.5 })
+    await db.batch(Array.from({ length: Number(ctx.params.count) }, (_, i) => ({
+        create: 'widgets/grants',
+        record: { user, company: 'c' + i, branch: 'b' + i, year: 2000 + i, rate: i + 0.5 },
+    })))
     return new Response(null, { status: 204 })
 })
 `
@@ -49,8 +54,12 @@ beforeAll(async () => {
     none = await server.signIn({ role: 'member' })
     member = await server.signIn({ role: 'member' })
     admin = await server.signIn({ role: 'admin' })
-    for (const user of [member, admin]) {
-        const answer = await user.fetch('/api/widgets/grants', { method: 'POST' })
+    // The server lists 64 grants in the statement, and reads a longer list from JSON
+    for (const [user, count] of [
+        [member, 65],
+        [admin, 1],
+    ] as const) {
+        const answer = await user.fetch(`/api/widgets/grants/${count}`, { method: 'POST' })
         expect(answer.status).toBe(204)
     }
 })
@@ -60,12 +69,15 @@ afterAll(async () => {
     app?.remove()
 })
 
-/** True when the plan of the server has a subquery for each row. */
-async function isSlowFor(user: SignedIn, collection: string) {
+async function planFor(user: SignedIn, collection: string): Promise<string> {
     const answer = await user.fetch(`/api/widgets/plan/${collection}`)
     expect(answer.status).toBe(200)
-    return answer.json()
+    return (await answer.json()).join('\n')
 }
+
+/** True when the plan of the server has a subquery for each row. */
+const isSlowFor = async (user: SignedIn, collection: string) =>
+    (await planFor(user, collection)).includes('CORRELATED')
 
 test('the check and the plans agree on each slow rule', async () => {
     expect(slow).toHaveLength(10)
@@ -83,6 +95,19 @@ test('the check and the plans agree on each fast rule', async () => {
         const plans = [await isSlowFor(member, name), await isSlowFor(admin, name)]
         expect(plans, name).toEqual([false, false])
     }
+})
+
+test('a fast rule stays fast for a short and for a long list of grants', async () => {
+    expect(await planFor(admin, 'fast_one_field')).not.toContain('json_each')
+    expect(await planFor(member, 'fast_one_field')).toContain('json_each')
+    expect(await isSlowFor(member, 'fast_one_field')).toBe(false)
+})
+
+test('the rule of the built-in audit collection is slow', async () => {
+    // This app registers no collection for the audit, so only the barrier shows, and not a subquery for each row
+    expect(await planFor(member, 'fast_one_field')).not.toContain('CO-ROUTINE')
+    expect(await planFor(member, 'audit')).toMatch(/CO-ROUTINE.*\nSCAN r$/m)
+    expect(slowRuleOf(ferrobaseSchema, 'audit')).toContain('"audit"')
 })
 
 test('a plan hides a slow rule from some readers, so the check does not use a plan', async () => {

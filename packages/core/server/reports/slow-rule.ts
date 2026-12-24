@@ -45,6 +45,9 @@ export function slowRuleOf(
 ) {
     const own = compiled.collections[collection]
     if (!own) throw new Error(`The schema has no collection "${collection}"`)
+    // Only the built-in collection `audit` can have this rule. It reads the rule of the record that a row is about
+    if (own.rules.read && '_auditTarget' in own.rules.read)
+        return `The read rule of "${collection}" reads the record of each row`
     for (const { _collection, _on, _through } of existsIn(own.rules.read)) {
         const start = `The read rule of "${collection}" has an exists on "${_collection}"`
         const pairs = rowPairs(_on)
