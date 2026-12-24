@@ -1,6 +1,7 @@
 import { log } from '@tinycld/core/client/lib/logger'
 import { type RefObject, useEffect, useInsertionEffect, useRef } from 'react'
 import { Platform } from 'react-native'
+import { useBlurOnOpen } from './hold-native-focus'
 
 const FOCUSABLE =
     'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), ' +
@@ -50,6 +51,11 @@ interface UseFocusTrapOptions {
      * (`core.overlay.focus`) and goes no further.
      */
     onRestoreFocus?: () => void
+    /**
+     * Native: the field that has the focus keeps it when the layer opens. For a layer that only shows something while the
+     * user types on, such as a tooltip.
+     */
+    leavesFocus?: boolean
 }
 
 const nextFrame = (cb: () => void) => {
@@ -124,8 +130,10 @@ function whenVisible(container: HTMLElement, run: () => void): () => void {
 
 /**
  * Focus for a layer on web: move it in on open, keep it in while open, hand
- * it back on close. Native has no focus ring to manage. An input in the layer
- * that has `autoFocus` gets the focus, so no layer needs a timer for it.
+ * it back on close. Native has no focus ring to manage: there an open only
+ * takes the focus from the field that has it (`useBlurOnOpen`), and a close
+ * gives it to nothing. An input in the layer that has `autoFocus` gets the
+ * focus, so no layer needs a timer for it.
  */
 export function useLayerFocus({
     isActive,
@@ -134,7 +142,9 @@ export function useLayerFocus({
     trap = true,
     restore = true,
     onRestoreFocus,
+    leavesFocus = false,
 }: UseFocusTrapOptions) {
+    useBlurOnOpen(isActive && !leavesFocus)
     // The latest options, read at close. The restore belongs to the close
     // alone: an effect keyed on them would run its cleanup, and so restore
     // the focus, whenever one changed while the layer stayed open (an inline

@@ -570,6 +570,7 @@ function OpenPopoverLayer({
         isActive: true,
         container: surfaceNode as unknown as HTMLElement | null,
         trap: focus === 'trap',
+        leavesFocus: pointerTransparent,
     })
     // For a sheet that opens above it. On native it has a window of its own, which is above all hosts and hides the rest
     // from a screen reader by itself.
