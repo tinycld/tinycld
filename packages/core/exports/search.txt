@@ -24,6 +24,7 @@
 @tinycld/core/server/quota/storage-source
 @tinycld/core/server/search/define-search
 @tinycld/core/server/sharing/downloads
+@tinycld/core/server/sharing/file-ticket
 @tinycld/core/server/sharing/link
 @tinycld/core/server/sharing/refusal
 @tinycld/core/server/sharing/request

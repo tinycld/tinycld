@@ -2019,8 +2019,12 @@ import {
     countDownload,
     downloadLimitReached,
     SHARE_LIMITS,
-    startsDownload,
 } from '@tinycld/core/server/sharing/downloads'
+import {
+    checkShareFile,
+    type FindSharedFile,
+    signShareFiles,
+} from '@tinycld/core/server/sharing/file-ticket'
 import {
     canEdit,
     type FindShareLink,
@@ -2028,7 +2032,7 @@ import {
     resolveShareLink,
     type ShareLinkKey,
 } from '@tinycld/core/server/sharing/link'
-import { answerShareRequest } from '@tinycld/core/server/sharing/request'
+import { answerShareRequest, answerTicketRequest } from '@tinycld/core/server/sharing/request'
 import {
     checkShareSession,
     openShareSession,
@@ -2088,6 +2092,18 @@ const findIn =
             expiresAt: row.expires_at,
             target: row.photo,
         }
+    }
+
+/**
+ * The file that a record of the link has now. Here the one record is the target. A link to a folder proves here that the
+ * record is below `link.target`, and is not in the trash.
+ */
+const findFileIn =
+    (db: ReadDb): FindSharedFile =>
+    async (link, record) => {
+        if (record !== link.target) return null
+        const photo = await db.get('widgets/photos', record)
+        return photo === null ? null : { id: photo.image }
     }
 
 /** Counts one download of the link. False when it has none left. The read and the write are in one transaction. */
@@ -2158,22 +2174,70 @@ routes.post(
     { public: true }
 )
 
+// What the page shows. It reads this again, so it also gets a new address of the file before the old one ends
 routes.get(
-    '/share/file',
+    '/share/photo',
     (request, ctx) => {
         const { db } = ctx.admin
         const session = shareTokenOf(request) ?? ''
         const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
         const server = { db, kv, client: ctx.client }
-        // The order: the limits and the session, the count, the bytes
-        return answerShareRequest(server, SHARE_LIMITS.attachment, check, async ({ link }) => {
+        return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link }) => {
             const photo = await db.get('widgets/photos', link.target)
-            if (photo === null) return notFound()
-            if (startsDownload(request) && !(await countOne(db, link.id))) {
-                return downloadLimitReached()
-            }
-            return sharedFileResponse({ files }, photo.image, { inline: true, request })
+            const what = { records: [link.target], use: 'view' as const }
+            const [signed] = await signShareFiles({ tokens }, SCOPE, link, what, findFileIn(db))
+            if (photo === null || !signed) return notFound()
+            const { file, body } = await files.get(photo.image)
+            await body.cancel()
+            return Response.json({
+                name: photo.title,
+                mimeType: file.type,
+                size: file.size,
+                fileUrl: fileUrlOf(signed.fileToken),
+                fileUrlEndsAt: signed.endsAt,
+                expiresAt: link.expiresAt,
+            })
         })
+    },
+    { public: true }
+)
+
+// The visitor asked for the download, so it counts here, and not at the GET of the address
+routes.post(
+    '/share/download',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const session = shareTokenOf(request) ?? ''
+        const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        const server = { db, kv, client: ctx.client }
+        return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link }) => {
+            const what = { records: [link.target], use: 'download' as const }
+            const [signed] = await signShareFiles({ tokens }, SCOPE, link, what, findFileIn(db))
+            if (!signed) return notFound()
+            if (!(await countOne(db, link.id))) return downloadLimitReached()
+            return Response.json({ fileUrl: fileUrlOf(signed.fileToken) })
+        })
+    },
+    { public: true }
+)
+
+const fileUrlOf = (fileToken: string) => `/api/${SCOPE}/share/file?fileToken=${fileToken}`
+
+// The address of `<img>` and of a download, which send no session
+routes.get(
+    '/share/file',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const check = () =>
+            checkShareFile({ tokens }, SCOPE, request, findIn(db), findFileIn(db))
+        const server = { db, kv, client: ctx.client }
+        return answerTicketRequest(server, SHARE_LIMITS.ticket, check, async ({ file, use }) =>
+            sharedFileResponse({ files }, file.id, {
+                inline: use === 'view',
+                name: file.name,
+                request,
+            })
+        )
     },
     // Without `stream`, a download that takes more than 10 s is cut
     { public: true, stream: true }
@@ -2188,7 +2252,8 @@ routes.get(
 | `sharelink.HTTPStatus` | `answerShareRequest` gives the answer: 401 `invalid_token`, 404 `link_not_found`, 410 `link_gone`. A route that does not use it calls `shareRefusal` |
 | The limits for one address | `SHARE_LIMITS` in `answerShareRequest`, for each network: see below |
 | `X-Share-Token` with the token of the link | `X-Share-Token` with the `sessionToken` of the session |
-| `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the bytes. At the limit: 429 `download_limit` of `downloadLimitReached()` |
+| `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the ticket of a download goes out. At the limit: 429 `download_limit` of `downloadLimitReached()` |
+| `?token=` with the token of the link in the address of a file | `?fileToken=` with a ticket of `signShareFiles`: see "The address of a file" below |
 
 - **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the `owner` of the link: first the person who made it. In `drive` and `boards` it is the owner of the record.
 - **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
@@ -2214,14 +2279,15 @@ hooks.offboard(async ({ user, to, db }) => {
   - `find` with no `limit` gives every row. It never gives a part: above 10,000 open links it throws `too_many_rows`, and then the delete fails with `offboard_failed`. The transfer has no such limit.
 
 - **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
-- **The order in a route:** the limit of the network, the link or the session, the limit of the network on this link, the count of downloads, the bytes. `answerShareRequest` does the first three. The check of a link is a check of its shape and one indexed read. `files` does not work in a transaction.
+- **The order in a route:** the limit of the network, the link or the session, the limit of the network on this link, the work of the route. `answerShareRequest` does the first three. The check of a link is a check of its shape and one indexed read. A route that takes a ticket uses `answerTicketRequest`: the ticket, the link and the file, the limit of the good tickets, the bytes. `files` does not work in a transaction.
 - **The limits of one minute,** from `SHARE_LIMITS`. The network is one IPv4 address, or a /64 of IPv6 (`ctx.client.network`):
 
-| Limit | Openings and changes together (`link`) | Files (`attachment`) |
+| Limit | Openings, reads and changes together (`link`) | Files (`ticket`) |
 |---|---|---|
-| One network, over all links of the package, before the check of the link | 120 | 1,200 |
-| One network on one link | 60 | 600 |
+| One network, over all links of the package | 120, before the check of the link | The same 120, but only a wrong or ended ticket counts |
+| One network on one link | 60 | 3,000 |
 
+- The good tickets of a link or a file that went away have a limit of 3,000 too, for one network. They take nothing of the 120, so the page can still ask what happened to its link.
 - The first limit stops a flood of wrong tokens from one network, also of tokens that find nothing. The second one stops a flood on one link. No network takes anything of the limits of another one, so one visitor cannot lock out the others.
 - **What the limits do not stop:** many networks together can load the server. A link has no limit over all networks, because a few networks could then close it for each other visitor. One customer of a provider can have a /56, which is 256 networks.
 - **People behind one address share both limits,** such as an office. The 61st opening or change of one link in a minute gets 429, no matter who sends it.
@@ -2229,7 +2295,7 @@ hooks.offboard(async ({ user, to, db }) => {
 - **Keep no address.** Write the network of a visitor to no log and no row. It is only in the keys of `kv.limit`, and it stays there longer than the window: about an hour, and longer on a server with no writes. The server deletes ended windows at most one time an hour, and only before a write.
 - **The key has the id of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count.
 - **A code by email** has the limit `SHARE_LIMITS.code`, with the email as the key of `allowRequest`. Call it in a route that `answerShareRequest` runs with `SHARE_LIMITS.link`, so that the two limits of the network apply too.
-- **Each GET of the file counts as a download,** also one with a `Range`, because the answer is always the full file until G63. HEAD does not count. A download that is cut has counted too.
+- **A download counts when the visitor asks for it,** in the route that signs a ticket with the use `download`. A GET of an address never counts, so a copied address cannot use up the limit of a link. A file that the page shows (`view`) does not count, and the visitor can save it: the limit is for the button "Download", and it does not keep a file secret.
 - **Interim until G63: the app on Android refuses a shared file over 8 MB.** The answer has no ranges, and a large one ends the app there. The user sees "This file is too large to download on this device. Open it on a computer."
 - **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.
 - **The package that opens a session checks it.** Ferrobase signs a token for one package, so another package cannot check it.
@@ -2239,11 +2305,25 @@ hooks.offboard(async ({ user, to, db }) => {
 - **Make the token with `newShareToken()` in a function or a route.** A seed gets the same random values at each run, so each person knows the token that a seed makes. Never use such a link on a real server.
 - **A new token replaces the old one in the same row.** The old token must then find nothing, and an open session of the old token gets 404 `link_not_found`: test it.
 - When a package keeps a deleted record (a trash), `findIn` gives null for it. In the example, the link goes with the photo.
-- For a link to a folder, the request can name a file in it. Prove that this record is below `link.target` before you use it.
-- `sharedFileResponse` takes the `name` of the record. Give it when a user can rename the record, with the extension.
+- For a link to a folder, the request can name a file in it. `findFileIn` proves that this record is below `link.target`, for each signature and for each GET.
+- `findFileIn` can also give the `name` of the record. Give it when a user can rename the record, with the extension.
 - An editor (`ShareMountSession`) also needs `mimeType` in the answer of `/share/open`.
-- `<img src>` and `<video src>` send no header, so they cannot use `/share/file`. How the share page shows such a file is open.
-- The share page has the address of its picture from the session. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
+- The share page has the address of its file from its own route. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
+
+### The address of a file
+
+`<img src>`, `<video src>` and a download send no header, so the address itself opens the file. It has a ticket in the parameter `fileToken`, which `signShareFiles` makes and `checkShareFile` checks.
+
+- **What a person with a copied address can do:** read that one file for at most 10 minutes, and only while the link is good. A request can start for 10 minutes. An answer that runs then can go on for up to 10 minutes more, also after the link is closed. A copy that a person made stays with that person.
+- **Each request reads the link and the record again.** The address ends when the link is revoked, ends or gets a new token, and when the record leaves the link or gets another file.
+- **The holder can read the ticket.** It has the ids of the link, the record and the file, and a digest of the token of the link. So a person can see that two addresses are of one link. No access comes from that.
+- **A ticket is no session, and a session is no ticket.** A ticket works only for GET and HEAD, and only in the URL.
+- **The answers:** 401 `invalid_token` for each wrong, changed or ended ticket. 404 or 410 for a link that is gone, as in each other route. 404 for a file that is not in the link any more.
+- **Never use `files.url` for a shared file.** Nobody can revoke that address before its end.
+- **The name of the parameter is always `fileToken`.** The scrubber of the error reports removes it. Write the address to no log.
+- **A page with many files** gets the tickets with its list. Give it also a route that signs new ones, for at most 100 files in one call (`MOST_SHARE_FILES`).
+- **Thumbnails:** a route can read only the original file, so a list shows an icon, and not the full file.
+- **Video and sound, until G63:** the answer has no ranges. Safari and iOS usually refuse such a video, and the page then shows "Download". In the other browsers a seek can read the file from its start. All `stream` routes of the server share a quarter of the route places, which is 16 with one shared thread, and one slow answer can hold a place for up to 10 minutes. So a few visitors with slow connections can stop the files of all links for that time.
 
 ## Seed
 

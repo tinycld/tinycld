@@ -96,10 +96,11 @@ async function share(user: SignedInClient) {
         token,
         open: () => post('share/open', { token }),
         change: () => post('share/title', { title: 'Sunrise' }, sessionToken),
-        download: () =>
-            fetch(`${server.url}/api/widgets/share/file`, {
+        show: () =>
+            fetch(`${server.url}/api/widgets/share/photo`, {
                 headers: { 'X-Share-Token': sessionToken },
             }),
+        download: () => post('share/download', {}, sessionToken),
         read: async (): Promise<Row | undefined> => {
             const links: Row[] = await (await fetch(`${server.url}/api/widgets/probe/links`)).json()
             return links.find(link => link.token === token)
@@ -135,15 +136,57 @@ test('the recipe has correct types', () => {
     expect(lines.filter(line => line.includes('error'))).toEqual([])
 })
 
-test('a visitor gets the bytes of the file, and the link counts one download', async () => {
-    const link = await share(await clients.signIn('member'))
-    expect(await link.read()).toMatchObject({ downloads: 0, day_downloads: 0 })
+/** The address in the answer of a route. It needs no header. */
+async function fileUrlOf(response: Response) {
+    expect(response.status, await response.clone().text()).toBe(200)
+    const { fileUrl } = await response.json()
+    return `${server.url}${fileUrl}`
+}
 
-    const response = await link.download()
-    expect(response.status).toBe(200)
-    expect(response.headers.get('Content-Type')).toBe('image/png')
-    expect(await response.text()).toBe('png')
+const kindOf = (response: Response) => response.headers.get('Content-Disposition')?.split(';')[0]
+
+test('the page shows the file from its address, which counts no download', async () => {
+    const link = await share(await clients.signIn('member'))
+    const shown = await link.show()
+    expect(await shown.clone().json()).toMatchObject({
+        mimeType: 'image/png',
+        size: 3,
+        expiresAt: null,
+    })
+    const url = await fileUrlOf(shown)
+    for (let count = 0; count < 2; count++) {
+        const response = await fetch(url)
+        expect(response.status).toBe(200)
+        expect(response.headers.get('Content-Type')).toBe('image/png')
+        expect(kindOf(response)).toBe('inline')
+        expect(await response.text()).toBe('png')
+    }
+    expect(await link.read()).toMatchObject({ downloads: 0, day_downloads: 0 })
+})
+
+test('the request for a download counts, and the GETs of its address do not', async () => {
+    const link = await share(await clients.signIn('member'))
+    const url = await fileUrlOf(await link.download())
     expect(await link.read()).toMatchObject({ downloads: 1, day_downloads: 1 })
+    for (let count = 0; count < 2; count++) {
+        const response = await fetch(url)
+        expect(kindOf(response)).toBe('attachment')
+        expect(await response.text()).toBe('png')
+    }
+    expect(await link.read()).toMatchObject({ downloads: 1, day_downloads: 1 })
+})
+
+test('the address of a file ends with its link, and is no session', async () => {
+    const link = await share(await clients.signIn('member'))
+    const url = await fileUrlOf(await link.show())
+    const fileToken = new URL(url).searchParams.get('fileToken') ?? ''
+    const asSession = await post('share/title', { title: 'Stolen' }, fileToken)
+    expect(await refusalOf(asSession)).toEqual([401, 'invalid_token'])
+    await changeRow(link, { is_active: false })
+    expect(await refusalOf(await fetch(url))).toEqual([410, 'link_gone'])
+    // The control: the address was good
+    await changeRow(link, { is_active: true })
+    expect((await fetch(url)).status).toBe(200)
 })
 
 test('a body that is not JSON opens no link', async () => {

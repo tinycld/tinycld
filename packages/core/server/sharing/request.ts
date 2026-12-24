@@ -37,25 +37,57 @@ interface ShareServer {
  * and no row.
  */
 export async function answerShareRequest<T extends { link: CheckedShareLink }>(
-    { db, kv, client }: ShareServer,
-    { network, visitor }: ShareLimits,
+    server: ShareServer,
+    limits: ShareLimits,
     check: () => Promise<T>,
     run: (checked: T) => Promise<Response>
 ): Promise<Response> {
-    const isAllowed = (rule: RateRule, key: string) => allowRequest({ db, kv }, rule, key)
-    try {
-        if (client !== null && !(await isAllowed(network, client.network))) {
-            return tooManyRequests(network.windowMs)
+    const { client } = server
+    return orRefusal(async () => {
+        if (client !== null && !(await allowRequest(server, limits.network, client.network))) {
+            return tooManyRequests(limits.network.windowMs)
         }
-        const checked = await check()
-        const { id } = checked.link
-        if (!(await isAllowed(visitor, client === null ? id : `${id} ${client.network}`))) {
-            return tooManyRequests(visitor.windowMs)
-        }
-        return await run(checked)
-    } catch (error) {
-        const refusal = shareRefusal(error)
-        if (refusal === null) throw error
-        return refusal
+        return runAllowed(server, limits.visitor, await check(), run)
+    })
+}
+
+/**
+ * The same way for the address of a file: `check` calls `checkShareFile`. A page can show hundreds of files, so a good
+ * ticket does not count for the network. A wrong or ended one does, after its check: it takes from the limit of the
+ * guesses. A good ticket of a link or a file that went away is no guess. It counts with the good ones, so that a page
+ * that meets it can still ask what happened to its link.
+ */
+export async function answerTicketRequest<T extends { link: CheckedShareLink }>(
+    server: ShareServer,
+    limits: ShareLimits,
+    check: () => Promise<T>,
+    run: (checked: T) => Promise<Response>
+): Promise<Response> {
+    const { client } = server
+    const checked = await check().catch((error: unknown) => refusalOf(error))
+    if (!(checked instanceof Response)) {
+        return orRefusal(() => runAllowed(server, limits.visitor, checked, run))
     }
+    const rule = checked.status === 401 ? limits.network : limits.visitor
+    const isAllowed = client === null || (await allowRequest(server, rule, client.network))
+    return isAllowed ? checked : tooManyRequests(rule.windowMs)
+}
+
+async function runAllowed<T extends { link: CheckedShareLink }>(
+    server: ShareServer,
+    rule: RateRule,
+    checked: T,
+    run: (checked: T) => Promise<Response>
+): Promise<Response> {
+    const { id } = checked.link
+    const key = server.client === null ? id : `${id} ${server.client.network}`
+    return (await allowRequest(server, rule, key)) ? run(checked) : tooManyRequests(rule.windowMs)
+}
+
+const orRefusal = (answer: () => Promise<Response>): Promise<Response> => answer().catch(refusalOf)
+
+function refusalOf(error: unknown): Response {
+    const refusal = shareRefusal(error)
+    if (refusal === null) throw error
+    return refusal
 }

@@ -251,6 +251,18 @@ describe('scrub', () => {
         expect(scrub('refused code=not_found')).toBe('refused code=not_found')
     })
 
+    it('removes the ticket of a shared file from its address', () => {
+        const ticket = 'fb1.eyJwIjoic2hhcmUtZmlsZTp3In0.aB-c_d'
+        const path = '/api/widgets/share/file?fileToken='
+        for (const address of [path, `https://x.test${path}`]) {
+            expect(scrub(`${address}${ticket}`)).toBe(`${address}[Filtered]`)
+            expect(scrub(`no image from ${address}${ticket} today`)).toBe(
+                `no image from ${address}[Filtered] today`
+            )
+        }
+        expect(scrub({ fileToken: ticket })).toEqual({ fileToken: '[Filtered]' })
+    })
+
     it('removes an escaped email address', () => {
         expect(scrub('to ada%2Bwork%40example.com')).toBe('to [Filtered]')
         expect(scrub('to ada%252Bwork%2540example.com')).toBe('to [Filtered]')
