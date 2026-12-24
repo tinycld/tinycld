@@ -233,16 +233,25 @@ async function handOver(context: Context, mostMs: number) {
     if (toMove.count === 0) return { heir: null, moved: new Set<string>(), draftsKept }
     const heir = await heirOf(context)
     if (heir === null) throw reject('reports_need_owner', self ? OWN_ACCOUNT : OTHER_PERSON)
-    // Refused here, before a write: the writes of more reports can pass the time limit, and that failure has no reason
     // Read before the moves: a shipped report that moved is no more a report of the leaver
     const { isPossible } = await transferOf(user.id, db)
+    // Refused here, before a write: the writes of more reports can pass the time limit, and that failure has no reason
     if (isTooMuchToMove(toMove)) throw tooManyToMove(self, isPossible)
     const open = await openReports(user.id, db)
     // One row in each batch: a batch holds its rows in memory, and `Tx` has no update by a filter
-    for (const id of open) {
+    for (const [index, id] of open.entries()) {
         await db.batch([{ update: 'core/reports', id, set: { owner: heir } }])
-        // The refusal takes back each move, because it ends the transaction
-        if (Date.now() - start >= mostMs) throw tooManyToMove(self, isPossible)
+        const elapsedMs = Date.now() - start
+        if (elapsedMs >= mostMs) {
+            // The user sees the same refusal as for too many reports, so only this line says that the server was slow
+            log.warn('reports.offboard', 'the reports did not move in time', {
+                elapsedMs,
+                moved: index + 1,
+                reports: open.length,
+            })
+            // The refusal takes back each move, because it ends the transaction
+            throw tooManyToMove(self, isPossible)
+        }
     }
     return { heir, moved: new Set(open), draftsKept }
 }

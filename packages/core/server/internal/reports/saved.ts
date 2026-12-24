@@ -2,7 +2,11 @@
 
 import { hooks, type Rec, reject } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
-import { MOST_DEFINITION_BYTES } from '@tinycld/core/shared/internal/reports/limits'
+import {
+    hasTooManyParts,
+    MOST_DEFINITION_BYTES,
+    MOST_DEFINITION_PARTS,
+} from '@tinycld/core/shared/internal/reports/limits'
 
 const MOST_TITLE = 200
 const MOST_DESCRIPTION = 2_000
@@ -35,6 +39,11 @@ function takeSpec(record: Report, text: string, isOfPerson: boolean) {
     // First, because the other work costs time for a large definition. A text has at least as many bytes as characters
     if (text.length > MOST_DEFINITION_BYTES || bytesOf(text) > MOST_DEFINITION_BYTES) {
         const message = `The definition of ${name} has at most ${MOST_DEFINITION_BYTES / 1024} KiB.`
+        throw reject('spec_too_large', message, { field: 'spec' })
+    }
+    if (hasTooManyParts(record.spec)) {
+        // `toLocaleString` has no groups of digits in the server runtime
+        const message = `The definition of ${name} has at most ${MOST_DEFINITION_PARTS / 1000},000 parts.`
         throw reject('spec_too_large', message, { field: 'spec' })
     }
     const source = sourceOf(record.spec)

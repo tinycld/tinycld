@@ -680,8 +680,8 @@ describe('more rows than one query gives', () => {
 // quarter of the real one: so fewer reports prove the same, and a slow machine stays below the time limits
 describe('a user with large reports', () => {
     const TEXT = { source: 'widgets.orders', text: 'x'.repeat(120_000) }
-    // 48 KB of small objects, which need much more memory and time for each byte than a text
-    const OBJECTS = { ...SPEC, rows: Array.from({ length: 16_000 }, () => ({})) }
+    // Nearly as many small objects as one report can have. They need much more memory and time for each byte than a text
+    const OBJECTS = { ...SPEC, rows: Array.from({ length: 15_900 }, () => ({})) }
     let org: Awaited<ReturnType<typeof start>>
     let boss: SignedInClient
     let directory: string
@@ -807,6 +807,25 @@ describe('a user whose reports are too many or too large in all', () => {
         const leaver = await org.signIn('admin')
         await fill(leaver, count, { spec, published: true })
         await isRefused(TAKES, leaver)
+        // The bound refused it, and not the time: see the next test
+        expect(linesOf(directory, 'did not move in time', `:${count}}`)).toEqual([])
+    })
+
+    test('a refusal because of the time gives a line in the log', async () => {
+        const leaver = await org.signIn('admin')
+        await fill(leaver, 3, { published: true })
+        const args = { user: { id: leaver.id }, to: null, actor: { id: boss.id }, self: false }
+        const text = 'the reports did not move in time'
+        const lines = () => linesOf(directory, 'reports.offboard', text)
+        const before = lines().length
+        await expect(org.probe({ op: 'offboard', args, limitMs: 0 })).rejects.toMatchObject({
+            reason: 'too_many_reports',
+        })
+        const [line, ...others] = lines().slice(before)
+        expect(others).toEqual([])
+        expect(line).toMatch(/elapsedMs\D+\d+/)
+        expect(line).toMatch(/moved\D+1\b/)
+        expect(line).toMatch(/reports\D+3\b/)
     })
 
     test('few large reports go with no new owner, and with one byte more they do not', async () => {
