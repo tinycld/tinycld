@@ -1,5 +1,14 @@
 import type { CoreSettingsLink } from '@tinycld/core/client/internal/components/settings/links/link'
-import { Building2, CircleUserRound, Tag, UserRoundPlus, UsersRound } from 'lucide-react-native'
+import {
+    Building2,
+    CircleUserRound,
+    LockKeyhole,
+    ShieldCheck,
+    Tag,
+    UserRoundPlus,
+    UserRoundX,
+    UsersRound,
+} from 'lucide-react-native'
 
 export const orgSettingsLinks: readonly CoreSettingsLink[] = [
     {
@@ -9,7 +18,21 @@ export const orgSettingsLinks: readonly CoreSettingsLink[] = [
         icon: CircleUserRound,
         group: 'Account',
     },
+    {
+        id: 'account-security',
+        path: 'security',
+        label: 'Security',
+        icon: ShieldCheck,
+        group: 'Account',
+    },
     { id: 'account-labels', path: 'labels', label: 'Labels', icon: Tag, group: 'Account' },
+    {
+        id: 'account-access',
+        path: 'account-access',
+        label: 'Account access',
+        icon: UserRoundX,
+        group: 'Account',
+    },
     {
         id: 'org-branding',
         path: 'organization',
@@ -25,4 +48,12 @@ export const orgSettingsLinks: readonly CoreSettingsLink[] = [
         group: 'Organization',
     },
     { id: 'groups', path: 'groups', label: 'Groups', icon: UsersRound, group: 'Organization' },
+    {
+        id: 'system-sign-in-security',
+        path: 'sign-in-security',
+        label: 'Sign-in security',
+        icon: LockKeyhole,
+        group: 'System',
+        isForSuperusers: true,
+    },
 ]

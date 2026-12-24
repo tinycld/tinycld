@@ -53,12 +53,7 @@ export function GroupDrawer({ group, onClose, onRestoreFocus }: GroupDrawerProps
             onRestoreFocus={onRestoreFocus}
         >
             <DrawerBackdrop />
-            <OpenedGroup
-                key={group?.id}
-                group={group}
-                onDelete={onDelete}
-                focusAfterDelete={onRestoreFocus}
-            />
+            <OpenedGroup key={group?.id} group={group} onDelete={onDelete} />
         </Drawer>
     )
 }
@@ -68,16 +63,14 @@ type DialogKind = 'edit' | 'remove' | 'delete'
 interface OpenedGroupProps {
     group: Group | undefined
     onDelete: (groupId: string) => void
-    focusAfterDelete: () => void
 }
 
-function OpenedGroup({ group, onDelete, focusAfterDelete }: OpenedGroupProps) {
+function OpenedGroup({ group, onDelete }: OpenedGroupProps) {
     const { dialog, open, close } = useDialogs<DialogKind, Removal>('edit')
     const closeButton = useRef<ViewInstance>(null)
     const searchInput = useRef<TextInputInstance>(null)
     const removeButton = useRef<ViewInstance>(null)
     const nextButton = useRef<ViewInstance>(null)
-    const deleteButton = useRef<ViewInstance>(null)
     const isMobile = useBreakpoint() === 'mobile'
     if (group === undefined) return null
     // On a phone, the focus in the search opens the keyboard, which covers the members
@@ -98,18 +91,12 @@ function OpenedGroup({ group, onDelete, focusAfterDelete }: OpenedGroupProps) {
         const target = removeButton.current ?? whenGone
         target?.focus()
     }
-    const restoreFocus = () => {
-        if (dialog.kind === 'remove') focusAfterRemoval()
-        // The drawer goes away in the same moment as the dialog, and the focus is in the dialog until then
-        else if (deleteButton.current === null) focusAfterDelete()
-        else deleteButton.current.focus()
-    }
     // The dialogs are inside the drawer, which draws above each sheet that is not
     return (
         <DrawerContent aria-label={group.name}>
             <GroupHeader name={group.name} closeButton={closeButton} />
             {/* Not `DrawerBody`: the keyboard of Android would cover the persons that the search finds */}
-            <KeyboardScrollView className="mb-6 mt-4 flex-1">
+            <KeyboardScrollView className="mt-4 flex-1">
                 <Description text={group.description} />
                 <GroupMembers
                     group={group}
@@ -121,18 +108,14 @@ function OpenedGroup({ group, onDelete, focusAfterDelete }: OpenedGroupProps) {
                     nextButton={nextButton}
                 />
             </KeyboardScrollView>
-            <GroupActions
-                onEdit={() => open('edit')}
-                onDelete={() => open('delete')}
-                deleteButton={deleteButton}
-            />
+            <GroupActions onEdit={() => open('edit')} onDelete={() => open('delete')} />
             <GroupDialog
                 key={dialog.id}
                 dialog={dialog}
                 group={group}
                 onClose={close}
                 onDelete={() => onDelete(group.id)}
-                restoreFocus={restoreFocus}
+                focusAfterRemoval={focusAfterRemoval}
             />
         </DrawerContent>
     )
@@ -163,10 +146,9 @@ function Description({ text }: { text: string | null }) {
 interface GroupActionsProps {
     onEdit: () => void
     onDelete: () => void
-    deleteButton: Ref<ViewInstance>
 }
 
-function GroupActions({ onEdit, onDelete, deleteButton }: GroupActionsProps) {
+function GroupActions({ onEdit, onDelete }: GroupActionsProps) {
     const touchTarget = useTouchTarget()
     return (
         <DrawerFooter className="flex-row flex-wrap justify-between border-t border-border sm:justify-between">
@@ -174,14 +156,7 @@ function GroupActions({ onEdit, onDelete, deleteButton }: GroupActionsProps) {
                 <ButtonIcon as={Pencil} />
                 <ButtonText>Edit group</ButtonText>
             </Button>
-            <Button
-                // The type of the library says that the ref gets the props, and it gets the view
-                ref={deleteButton as unknown as Ref<never>}
-                variant="ghost"
-                size="sm"
-                className={touchTarget}
-                onPress={onDelete}
-            >
+            <Button variant="ghost" size="sm" className={touchTarget} onPress={onDelete}>
                 <ButtonIcon as={Trash2} className="text-danger" />
                 <ButtonText className="text-danger">Delete group</ButtonText>
             </Button>
@@ -194,11 +169,11 @@ interface GroupDialogProps {
     group: Group
     onClose: () => void
     onDelete: () => void
-    /** For the two dialogs that can take away the button that opened them. */
-    restoreFocus: () => void
+    /** The removal takes away the button that opened its dialog. */
+    focusAfterRemoval: () => void
 }
 
-function GroupDialog({ dialog, group, onClose, onDelete, restoreFocus }: GroupDialogProps) {
+function GroupDialog({ dialog, group, onClose, onDelete, focusAfterRemoval }: GroupDialogProps) {
     const { isOpen, kind, row: removal } = dialog
     if (kind === 'remove' && removal) {
         return (
@@ -206,7 +181,7 @@ function GroupDialog({ dialog, group, onClose, onDelete, restoreFocus }: GroupDi
                 isOpen={isOpen}
                 member={removal.member}
                 onClose={onClose}
-                onRestoreFocus={restoreFocus}
+                onRestoreFocus={focusAfterRemoval}
             />
         )
     }
@@ -220,7 +195,6 @@ function GroupDialog({ dialog, group, onClose, onDelete, restoreFocus }: GroupDi
                 message={deleteMessage(group.name)}
                 confirmLabel="Delete"
                 isDestructive
-                onRestoreFocus={restoreFocus}
             />
         )
     }

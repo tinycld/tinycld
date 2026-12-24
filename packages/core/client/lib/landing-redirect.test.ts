@@ -386,9 +386,9 @@ it('says that the move is of the app, only from the move until the next visit', 
     expect(isStep()).toBe(false)
 })
 
-it('knows the end of its move while the router has only a part of the path', () => {
+it('knows the end of its move while One has only a part of the path', () => {
     land('/widgets/one/home' as Href)
-    // The router tells the new state before it has it
+    // One tells the new state before it has it
     tell('/gizmos')
     tell('/widgets')
     expect(landingPathOf('/widgets')).toBe('/widgets/one/home')

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react'
+import { useEffect, useInsertionEffect, useLayoutEffect } from 'react'
 import { Keyboard, Platform, TextInput, type ViewInstance } from 'react-native'
 
 /** What `holdFocusOut` reads and does, so the rule runs without a device. */
@@ -67,11 +67,28 @@ export function blurNativeInside(container: ViewInstance): void {
 }
 
 /**
+ * Native: takes the focus from the focused input when a layer opens. A press on a button leaves the focus in the field of
+ * the page, and the keys would go to that hidden field.
+ *
+ * In an insertion effect, which runs before React Native gets the content of the layer. A field in it with `autoFocus`
+ * takes the focus after this. The other order is a fault on Android: a blur closes the keyboard, also when another field
+ * has the focus by then.
+ */
+export function useBlurOnOpen(isOpen: boolean): void {
+    useInsertionEffect(() => {
+        if (Platform.OS === 'web' || !isOpen) return
+        const focused = TextInput.State.currentlyFocusedInput()
+        if (focused != null) TextInput.State.blurTextInput(focused)
+    }, [isOpen])
+}
+
+/**
  * Native: takes the focus from an input inside an overlay when the overlay starts to close, also when its owner goes
  * away. A press on a button leaves the focus in the field, and React Native takes it only when the field unmounts: on
  * Android the keyboard stayed open. The cleanup of a layout effect runs before the field goes.
  *
- * Not proven on a device: that this closes the keyboard. The steps are in `docs/v1/native-trial.md`.
+ * The iOS simulator (iOS 26.5) shows that this closes the keyboard. The run on Android is not done: the steps are in
+ * `docs/v1/native-trial.md`.
  *
  * An inline Drawer does not have this: it is not a layer, and it gives no container.
  */
