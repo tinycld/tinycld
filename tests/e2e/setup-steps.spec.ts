@@ -1,13 +1,23 @@
-// The setup steps in an app with packages: the Apps step, the setup of an owner that an admin goes through, and a server
-// that needs no setup. `core-alone/setup-wizard.spec.ts` has the setup with no app to choose.
+// The setup steps in an app with packages: the Apps step, a step of a package, the setup of an owner that an admin goes
+// through, and a server that needs no setup. `core-alone/setup-wizard.spec.ts` has the setup with no app to choose.
 import type { Page } from '@playwright/test'
 import { newMemberOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
 import { watchSaves } from './held-writes'
-import { appShell, clearSession, login, loginAs } from './helpers'
+import {
+    appShell,
+    clearSession,
+    login,
+    loginAs,
+    PHONE,
+    packageScreen,
+    signInAsCollaborator,
+} from './helpers'
+import { stubNav, TERMS_STUB, termsDialog, termsList } from './package-terms-helpers'
 import {
     anySetupStep,
     CORE_STEP_IDS,
+    completeSetupBySkipping,
     continueSetupStep,
     expectSetupStep,
     openAppFromSetup,
@@ -20,6 +30,17 @@ import {
 test.use({ seedEnv: 'test-setup' })
 
 const { workspace: WORKSPACE, apps: APPS } = CORE_STEP_IDS
+/** The step of `termsstub`, whose terms nobody accepted yet. */
+const FEEDING = 'termsstub:feeding'
+/** The step of `stepstub`. */
+const BAD = 'stepstub:bad'
+
+/** Tells `stepstub` what goes wrong in its step, which does not show without this. */
+const breakStep = (page: Page, fault: 'screen' | 'hook' | 'silent') =>
+    page.addInitScript(value => localStorage.setItem('stepstub', value), fault)
+
+/** The step in the list beside the page. */
+const stepLink = (page: Page, stepId: string) => page.getByTestId(`setup-step-link-${stepId}`)
 
 const openSetup = (page: Page, server: TestServer, landed: string = WORKSPACE) =>
     login(page, { startAt: `${server.url}/`, landed: setupStep(page, landed) })
@@ -45,6 +66,147 @@ test('the owner hides an app in the Apps step', async ({ page, startSecondServer
     await openAppFromSetup(page)
     await expect(page.getByTestId('nav-shortcutstub')).toBeVisible()
     await expect(page.getByTestId('nav-notestub')).toHaveCount(0)
+})
+
+test('an app that the owner hides in the setup goes for a member with no new load', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await openSetup(page, server)
+    const member = await signInAsCollaborator(page, { startAt: `${server.url}/notestub` })
+    await expect(member.page.getByTestId('notestub-landing')).toBeVisible()
+    await skipSetupStep(page, WORKSPACE)
+    const note = page.getByRole('checkbox', { name: 'Note Stub', exact: true })
+    await note.click()
+    await expect(note).not.toBeChecked()
+
+    await expect(member.page.getByTestId('app-turned-off')).toBeVisible()
+    await expect(member.page.getByTestId('nav-notestub')).toHaveCount(0)
+    await member.page.reload()
+    await expect(member.page.getByTestId('app-turned-off')).toBeVisible()
+    await expect(member.page.getByTestId('nav-shortcutstub')).toBeVisible()
+    await expect(member.page.getByTestId('nav-notestub')).toHaveCount(0)
+    await member.close()
+})
+
+for (const { layout, options } of [
+    { layout: 'in a wide window', options: {} },
+    { layout: 'on a phone', options: { viewport: PHONE } },
+]) {
+    test.describe(layout, () => {
+        test.use(options)
+
+        test('the owner agrees to the terms in the Apps step, which also shows an app that was hidden', async ({
+            page,
+            startSecondServer,
+        }) => {
+            const server = await startSecondServer()
+            const saves = watchSaves(page)
+            await openSetup(page, server)
+            const card = page.getByRole('checkbox', { name: 'Terms Stub', exact: true })
+            // The Apps step opens the terms of such an app and does not hide it. The settings do.
+            await page.goto(`${server.url}/a/settings/apps`)
+            await card.click()
+            await expect(card).not.toBeChecked()
+            await expect.poll(() => saves).toHaveLength(1)
+            await page.goto(`${server.url}/`)
+            await skipSetupStep(page, WORKSPACE)
+            await expectSetupStep(page, APPS)
+            await expect(card).not.toBeChecked()
+            await expect(card).toContainText('This app has terms. Press to read them.')
+
+            await card.click()
+            const dialog = termsDialog(page)
+            await expect(dialog.getByTestId('pkg-terms-body')).toContainText(TERMS_STUB.sentence)
+            await dialog.getByTestId('pkg-terms-dialog-close').click()
+            await expect(dialog).toHaveCount(0)
+            await expect(card).not.toBeChecked()
+            await expect(card).toContainText('This app has terms.')
+
+            await card.click()
+            await dialog.getByTestId('pkg-terms-dialog-agree').click()
+            await expect(dialog).toHaveCount(0)
+            await expect(card).toBeChecked()
+            await expect(card).not.toContainText('This app has terms.')
+
+            // The step of the package is there from now on
+            await continueSetupStep(page, APPS)
+            await expectSetupStep(page, FEEDING)
+            await continueSetupStep(page, FEEDING)
+            await openAppFromSetup(page)
+            await expect(packageScreen(page, 'shortcutstub')).toBeVisible()
+            await expect(stubNav(page)).toBeVisible()
+        })
+    })
+}
+
+test('the start does not ask about terms that the owner saw in the setup, until the next load', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const saves = watchSaves(page)
+    await openSetup(page, server)
+    await expect(stepLink(page, APPS)).toBeVisible()
+    // The package is closed, so its step is too
+    await expect(stepLink(page, FEEDING)).toHaveCount(0)
+    await completeSetupBySkipping(page)
+    await expect(packageScreen(page, 'shortcutstub')).toBeVisible()
+    await expect.poll(() => saves.at(-1)).toContain('completedAt')
+    await page.goto(`${server.url}/`)
+    await expect(termsList(page)).toBeVisible()
+})
+
+test('a step whose screen throws can be skipped', async ({ page, startSecondServer }) => {
+    const server = await startSecondServer()
+    await breakStep(page, 'screen')
+    await openSetup(page, server)
+    await skipSetupStep(page, WORKSPACE)
+    await expectSetupStep(page, BAD)
+    const failure = page.getByTestId('setup-step-failure')
+    await expect(failure).toContainText('This step had an unexpected error. Try again, or skip it.')
+    const heading = page.getByRole('heading', { level: 1 })
+    await expect(heading).toHaveText('Bad step')
+    await expect(heading).toBeFocused()
+    await skipSetupStep(page, BAD)
+    await expectSetupStep(page, APPS)
+    await expect(failure).toHaveCount(0)
+})
+
+test('a step whose hook throws does not show, and the others do', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await breakStep(page, 'hook')
+    await openSetup(page, server)
+    await expect(stepLink(page, APPS)).toBeVisible()
+    await expect(stepLink(page, BAD)).toHaveCount(0)
+    await skipSetupStep(page, WORKSPACE)
+    await expectSetupStep(page, APPS)
+})
+
+test('the setup goes on without a step that gives no answer in 10 seconds', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await breakStep(page, 'silent')
+    // The test does not wait the real time
+    await page.clock.install()
+    await login(page, { startAt: `${server.url}/`, landed: page.getByRole('progressbar').first() })
+    const first = setupStep(page, WORKSPACE)
+    let waited = 0
+    await expect(async () => {
+        await page.clock.fastForward(1_000)
+        waited += 1
+        await expect(first).toBeVisible({ timeout: 100 })
+    }).toPass({ intervals: [50] })
+    // Not at once: the answer could still come
+    expect(waited).toBeGreaterThanOrEqual(10)
+    await expect(stepLink(page, APPS)).toBeVisible()
+    await expect(stepLink(page, BAD)).toHaveCount(0)
 })
 
 test('an admin does steps of the setup, and the owner still gets the next one', async ({
