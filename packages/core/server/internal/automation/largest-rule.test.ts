@@ -162,11 +162,11 @@ async function make(client: SignedInClient, values: Row = {}) {
 /** As long as the mark that the rule holds in place of a secret. */
 const secretOf = (character: string) => character.repeat(SAVED_SECRET.length)
 
-/** At each of the limits at one time, with a secret in each action. */
-function largestActions(secret: string) {
+/** At each of the limits at one time, with a secret in each action. Another `mark` gives each action another uid. */
+function largestActions(secret: string, mark = 'u') {
     const { actions: count, values, characters } = RULE_LIMITS
     const actions = Array.from({ length: count }, (_, index) => ({
-        uid: `${index}`,
+        uid: `${mark}${index}`,
         ref: 'gadgets:note',
         params: { secret } as Record<string, string>,
     }))
@@ -235,6 +235,16 @@ describe('the largest rule', () => {
         await withLog(server, () => update(boss, 'core/rules', id, { actions: kept }))
         expect((await ruleOf(id)).size).toBeLessThan(size as number)
         expect(await secretsOf(id)).toHaveLength(kept.length)
+    })
+
+    // Each action then loses its stored secret and gets another row: the most writes that one save can make
+    test('can get a new uid in each action, six times', async () => {
+        const id = await make(boss, { actions: LARGEST })
+        for (const mark of ['a', 'b', 'c', 'd', 'e', 'f']) {
+            const actions = largestActions(secretOf(mark), mark)
+            await withLog(server, () => update(boss, 'core/rules', id, { actions }))
+            expect(await secretsOf(id)).toEqual(eachHas(secretOf(mark)))
+        }
     })
 
     // Else the rule is saved, and the next save of it is refused

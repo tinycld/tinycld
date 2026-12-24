@@ -5,6 +5,7 @@
 // a small part. The tests delete a person with 20,001 rules that are off, and one with nine rules of 950,000 characters.
 
 import type { AggregateDb, Db, Tx } from 'ferrobase:server'
+import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
@@ -35,6 +36,8 @@ interface Place {
     after?: string
 }
 
+const FIRST: Place = { enabled: true }
+
 export interface DeletedOwnerPayload {
     user: string
     /** The place up to which no rule has a secret any more. */
@@ -64,7 +67,7 @@ interface Secrets {
  */
 async function deleteSecrets(
     db: AggregateDb,
-    { user, done: before = { enabled: true }, isLate, remove }: Secrets
+    { user, done: before = FIRST, isLate, remove }: Secrets
 ): Promise<{ isDone: boolean; done: Place }> {
     let done = before
     for (const enabled of before.enabled ? [true, false] : [false]) {
@@ -212,14 +215,17 @@ export async function cleanUp(
             key: 'deleted-owner-next-job',
         })
 
+    let removed = 0
     const secrets = await deleteSecrets(db, {
         user,
         done,
         isLate,
         async remove(ids) {
             // With its own key: a job that runs again finds other secrets
-            const removeSome = (key: string, some: string[]) =>
-                db.transaction(async tx => void (await tx.batch(deleteAll(some))), { key })
+            const removeSome = async (key: string, some: string[]) => {
+                await db.transaction(async tx => void (await tx.batch(deleteAll(some))), { key })
+                removed += some.length
+            }
             try {
                 return await removeSome(`secrets-from-${ids[0]}`, ids)
             } catch {
@@ -245,7 +251,11 @@ export async function cleanUp(
     const hasFault = failure !== undefined || hadFault === true
     if (!secrets.isDone) {
         if (failedNotice !== undefined) throw failedNotice.error
-        // The next job goes on after the fault, so the rules are always reached. It has an end, because its place moves
+        // In the middle of a part the place does not move. With no secret deleted, the next job would then be this one again,
+        // for ever
+        const hasMoved = !isSame(secrets.done, done ?? FIRST)
+        if (failure !== undefined && removed === 0 && !hasMoved) throw failure.error
+        // The next job has less work, because its place moved or a secret is gone. So the jobs have an end
         return void (await goOn({ user, done: secrets.done, hadFault: hasFault }))
     }
 

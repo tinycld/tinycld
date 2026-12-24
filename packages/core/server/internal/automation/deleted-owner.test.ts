@@ -31,13 +31,20 @@ interface Aggregate {
 interface Faults {
     /** The delete of the secret of this rule always fails. */
     secretOf?: number
+    /** The delete of each secret fails. */
+    areAllStuck?: boolean
+    secretsOfRule?: number
     /** This rule is above the limits of a save. */
     tooLarge?: number
     isNoticeBroken?: boolean
 }
 
 /** A deleted user with `count` personal rules, each second one off, and a secret for each. Each read takes `read` ms. */
-function fake(count: number, read: number, { secretOf, tooLarge, isNoticeBroken }: Faults = {}) {
+function fake(
+    count: number,
+    read: number,
+    { secretOf, areAllStuck, secretsOfRule = 1, tooLarge, isNoticeBroken }: Faults = {}
+) {
     let now = 0
     vi.spyOn(Date, 'now').mockImplementation(() => now)
     const idOf = (index: number, kind: string) => `${String(index).padStart(25, '0')}${kind}`
@@ -46,7 +53,8 @@ function fake(count: number, read: number, { secretOf, tooLarge, isNoticeBroken 
     for (let index = 0; index < count; index++) {
         const id = idOf(index, 'A')
         rules.set(id, index % 2 === 0)
-        secrets.set(idOf(index, 'B'), id)
+        for (const kind of ['B', 'C', 'D'].slice(0, secretsOfRule))
+            secrets.set(idOf(index, kind), id)
     }
     const wheres: Part['_and'][0][] = []
     const user = aggregateUsers(() => [{ id: 'ada', name: 'Ada', deleted: true }])
@@ -76,7 +84,7 @@ function fake(count: number, read: number, { secretOf, tooLarge, isNoticeBroken 
     const tx = {
         batch: async (parts: { id: string }[]) => {
             const isStuck = ({ id }: { id: string }) => id === idOf(secretOf ?? -1, 'B')
-            if (parts.some(isStuck)) throw new Error('stuck')
+            if (areAllStuck || parts.some(isStuck)) throw new Error('stuck')
             for (const { id } of parts) secrets.delete(id)
         },
         update: async (_collection: string, id: string) => void rules.set(id, false),
@@ -143,6 +151,37 @@ test('a secret that cannot go keeps no other secret and no rule', async () => {
 
 test('with a secret that cannot go and more work than one job, the next jobs do the rest', async () => {
     const { jobs, rules, secrets, kv, run } = fake(500, 6_000, { secretOf: 0 })
+    for (let count = 0; jobs.length > 0; count++) {
+        expect(count).toBeLessThan(300)
+        await run(jobs.shift() as DeletedOwnerPayload)
+    }
+    expect(secrets.size).toBe(1)
+    expect(isAnyOn(rules)).toBe(false)
+    expect(kv.size).toBe(0)
+})
+
+// The place is only after a full part of the rules. With three secrets for each rule, the time ends in such a part
+test('a job that could delete nothing fails, and starts no other job with the same place', async () => {
+    const { jobs, secrets, kv, run } = fake(500, 6_000, { areAllStuck: true, secretsOfRule: 3 })
+    await expect(run(jobs.shift() as DeletedOwnerPayload)).rejects.toThrow('stuck')
+    expect(jobs).toEqual([])
+    expect(secrets.size).toBe(1_500)
+    expect(kv.size).toBe(0)
+})
+
+test('a job that could delete nothing but came to the end of a part starts the next one', async () => {
+    const { jobs, rules, secrets, kv, run } = fake(500, 6_000, { areAllStuck: true })
+    for (let count = 0; jobs.length > 0; count++) {
+        expect(count).toBeLessThan(300)
+        await run(jobs.shift() as DeletedOwnerPayload)
+    }
+    expect(secrets.size).toBe(500)
+    expect(isAnyOn(rules)).toBe(false)
+    expect(kv.size).toBe(0)
+})
+
+test('with one stuck secret in a part that needs more than one job, the next jobs do the rest', async () => {
+    const { jobs, rules, secrets, kv, run } = fake(500, 6_000, { secretOf: 0, secretsOfRule: 3 })
     for (let count = 0; jobs.length > 0; count++) {
         expect(count).toBeLessThan(300)
         await run(jobs.shift() as DeletedOwnerPayload)

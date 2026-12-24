@@ -349,6 +349,8 @@ describe('a delete that does not end', () => {
     test('nobody but a live user who stays can get the work', async () => {
         const leaver = await makeLeaver()
         const disabled = await clients.signIn('member')
+        // As in `removeUser`: the server ends the session of a user who is disabled
+        disabled.connection.close()
         const set = await boss.fetch(`/api/auth/admin/users/${disabled.id}`, {
             method: 'PATCH',
             headers: { 'content-type': 'application/json' },
