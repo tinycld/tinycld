@@ -9,6 +9,7 @@ import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import {
     checkAction,
     checkConditions,
+    checkOwners,
     checkTrigger,
     parsed,
 } from '@tinycld/core/server/internal/automation/rule-checks'
@@ -74,9 +75,12 @@ function checkParts(record: Rule, old: Rule | null) {
     }
     record.trigger_config = config
 
+    const isNewTrigger = !old || record.trigger_ref !== old.trigger_ref
+    const goesOn = record.enabled && !old?.enabled
+    if (record.scope === 'personal' && (isNewTrigger || goesOn)) checkOwners(record.trigger_ref)
+
     let conditions = conditionsOf(record)
     // Another trigger has other fields
-    const isNewTrigger = !old || record.trigger_ref !== old.trigger_ref
     if (isNewTrigger || !isSame(conditions, conditionsOf(old))) {
         const ast = parsed(conditionsAstSchema, conditions, 'conditions')
         checkConditions(record.trigger_ref, ast)

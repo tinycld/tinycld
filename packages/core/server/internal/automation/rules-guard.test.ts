@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
-import { MAX_PATH } from '@tinycld/core/server/internal/notify/request'
 import {
     insert,
     remove,
@@ -25,6 +24,7 @@ import {
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
+import { MAX_PATH } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // No client reads a secret, no package can import what reads it, and only raw SQL makes a rule of a package that is not
@@ -608,6 +608,26 @@ describe('the checks', () => {
         ).rejects.toMatchObject(refused('unknown_trigger', 'trigger_ref'))
     })
 
+    test.each([
+        'core:user-added',
+        'gadgets:gadget-added',
+    ])('refuse a personal rule for %s, whose records belong to nobody', async trigger_ref => {
+        const never = refused('trigger_org_only', 'trigger_ref')
+        const personal = { scope: 'personal' }
+        await expect(make(member, { ...personal, trigger_ref })).rejects.toMatchObject(never)
+        const off = { ...personal, trigger_ref, enabled: false }
+        await expect(make(member, off)).rejects.toMatchObject(never)
+        const id = await make(member, personal)
+        await expect(change(member, id, { trigger_ref })).rejects.toMatchObject(never)
+
+        // An update of a package can take the owner away from a trigger that a rule already has
+        await probe({ op: 'raw', id, set: { trigger_ref, actions: '[]' } })
+        await change(member, id, { name: 'renamed', enabled: false })
+        await expect(change(member, id, { enabled: true })).rejects.toMatchObject(never)
+        await remove(member, 'core/rules', id)
+        await make(adminA, { trigger_ref })
+    })
+
     test('a param that the definition lost stays with its action', async () => {
         const id = await make(adminA)
         const stored = [{ uid: 'a', ref: 'core:notify', params: { title: 'x', gone: 'y' } }]
@@ -762,7 +782,7 @@ describe('the number of rules of a person that are on for one trigger', () => {
     const reached = RULES_OF_PERSON.reached.replace(` ${RULES_OF_PERSON.count} `, ` ${count} `)
     const tooMany = { ...refused('too_many_rules', 'trigger_ref'), message: reached }
     const personal = { scope: 'personal' }
-    const OTHER = { trigger_ref: 'core:user-added' }
+    const OTHER = schedule('0 0 1 1 *')
 
     /** Makes the rules in one write, which is one transaction. */
     async function makeMany(client: SignedInClient, length: number, values: Row = {}) {

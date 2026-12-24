@@ -1,4 +1,9 @@
-import { emailAddress, webhookAddress } from '@tinycld/core/shared/internal/lib/automation/outgoing'
+import {
+    emailAddress,
+    pageLink,
+    webhookAddress,
+} from '@tinycld/core/shared/internal/lib/automation/outgoing'
+import { MAX_PATH } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 import type { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import { describe, expect, test } from 'vitest'
 
@@ -26,6 +31,29 @@ describe('emailAddress', () => {
         ['too long', `${'a'.repeat(250)}@x.test`],
     ])('refuses %s', (_name, value) => {
         expect(accepts(emailAddress, value)).toBe(false)
+    })
+})
+
+describe('pageLink', () => {
+    test.each([
+        '',
+        '/a/settings',
+        ' /a/settings ',
+        '/a/{{name}}',
+        '/a/x?next=%25{{name}}',
+        `/a/${'x'.repeat(MAX_PATH - 3)}{{name}}`,
+    ])('takes %j', value => {
+        expect(accepts(pageLink, value)).toBe(true)
+    })
+
+    test.each([
+        ['another site', 'https://example.test/a/'],
+        ['a page that a value chooses', '/{{name}}'],
+        ['a way out of the pages', '/a/../api'],
+        ['a % before a placeholder', '/a/%{{name}}'],
+        ['a link that is too long', `/a/${'x'.repeat(MAX_PATH)}`],
+    ])('refuses %s', (_name, value) => {
+        expect(accepts(pageLink, value)).toBe(false)
     })
 })
 

@@ -12,11 +12,14 @@ import { useLeaveGuard } from '@tinycld/core/client/lib/use-leave-guard'
 import { useNavigateBack } from '@tinycld/core/client/lib/use-navigate-back'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
+import { useFormErrors } from '@tinycld/core/client/ui/form'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
+import type { DraftDefinition } from '@tinycld/core/shared/internal/lib/forms/builder'
 import { toDateString } from '@tinycld/core/shared/lib/dates'
 import type { EvalContext } from '@tinycld/core/shared/lib/forms/logic'
 import { ArrowLeft } from 'lucide-react-native'
 import { useState } from 'react'
+import type { FieldErrors } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
 import { Canvas, useEditorCanvasDrag } from './Canvas'
 import { DragGhost } from './DragGhost'
@@ -99,9 +102,9 @@ function ChangedElsewhere({ isVisible, onReload }: { isVisible: boolean; onReloa
     )
 }
 
-function errorLines(editor: Editor) {
+function errorLines(editor: Editor, errors: FieldErrors<DraftDefinition>) {
     const draft = editor.form.getValues()
-    return errorLeaves(editor.form.formState.errors).map(leaf => {
+    return errorLeaves(errors).map(leaf => {
         const where = describePath(leaf.path, draft)
         return {
             id: `${leaf.path}:${leaf.message}`,
@@ -112,7 +115,7 @@ function errorLines(editor: Editor) {
 
 /** The editor's errors, each named the way the admin sees it rather than by its path. */
 function EditorErrors({ editor }: { editor: Editor }) {
-    const lines = errorLines(editor)
+    const lines = errorLines(editor, useFormErrors({ control: editor.form.control }))
     if (!lines.length) return null
     const items = lines.map(line => (
         <Text key={line.id} className="text-xs text-danger mb-1">
@@ -287,6 +290,8 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                 <ConfirmDialog
                     isOpen={s.isConfirmingLeave}
                     onClose={s.cancelLeave}
+                    // The move that waits for the answer can come while another page is above this one
+                    closesOnNavigate={false}
                     onConfirm={s.discard}
                     title="Discard changes?"
                     message="This form has changes that are not saved."

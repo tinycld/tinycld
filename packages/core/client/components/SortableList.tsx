@@ -42,6 +42,11 @@ interface SortableListProps<T> {
      * buttons that move the row with a keyboard or a screen reader. While a row
      * is being dragged Drax hides it and shows a floating hover copy, so the
      * row itself never needs to render an "active" state of its own.
+     *
+     * The hover copy is drawn above the providers of the data, so a component
+     * of the row must not call `usePackage`, a live query or a mutation hook:
+     * the drag would end the app. Call them in the list, and give the row its
+     * values and functions as props.
      */
     renderItem: (params: { item: T; index: number }) => ReactNode
     /**

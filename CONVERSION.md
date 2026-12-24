@@ -822,7 +822,7 @@ return author ? <Avatar user={author} size={24} /> : null
 - A large photo needs some seconds. `pickAvatarImage(onPicked)` calls `onPicked` when the user chose the file: show a text from then on, and disable the button.
 - For a new crop of a stored file, keep the id of the file from the opening of the dialog. When the row has another id at the save, write nothing and tell the user.
 - `prepareAvatarImage(picked)` deletes the file of the picker on a device: it is a copy of the full photo in the cache. Do not use `picked` after it.
-- Keep the crop above the `Dialog`, with `onCropChange`, and give it back as `initialCrop`. When a turn of the phone changes the sheet to a centered dialog, the content of the dialog starts again.
+- Keep the crop above the `Dialog`, with `onCropChange`, and give it back as `initialCrop`. The frame then stays if the content of the dialog mounts again. A turn of the phone does not do that: an open dialog keeps its form, so a sheet stays a sheet until it closes.
 - A crop has `aspect`, the width of the picture for a height of 1. `AvatarCropper` takes it from the picture, so the frame reaches each part of a tall or a wide photo with no zoom. The limit is 1:10 and 10:1. A text with no `aspect`, such as one of the old app, is no crop: the center shows. Do not write the text by hand, use `serializeCrop`.
 - `thumbOf(url, crop)` gives the thumbnail for the crop: the center square of 256 px for a square, else the whole picture with a short side of 256 px at most. A field for such a picture needs the three sizes of `AVATAR_THUMBS`. A photo of 4:1 gave 388 KB, and a square one 103 KB: the server writes a WebP with no loss.
 - Do not set the height of the content of the dialog: `AvatarCropper` measures the room, and puts the controls beside the frame on a low screen.
@@ -1594,7 +1594,7 @@ provideAutomation('widgets', definitions, {
 - **A param with a secret** has `secret: true`. An action has one at most. The catalog tells the client, which does not show the value again. It takes no placeholders, because a key can contain `{{`. The rule holds `SAVED_SECRET` in place of the value, and the value is in `core/rule_secrets`, which no client reads. The action gets the secret of now in its `params`. When the action of the rule changed since the event, it does not run. The engine takes the secret out of the text of an error and of the log, but it cannot find a part of it. So put no secret in an error.
 - **A check of each rule that a user saves** is `provideRuleCheck((rule, db) => …)` of the same module. An example is a rule that needs proof of work. It runs in the transaction of the write, on the row as it is stored, and it refuses with `reject`. It runs for each write of a user that leaves the rule on, also the one that turns it on. It does not run for a write that leaves the rule off (`enabled` false). It also runs when a user starts a rule that is off with "Run now": one time in the call and one time in the job. Then it gets the rule with `enabled` true. It does not run for a write of a job or of an `after` hook. `db` is the one of core, with full authority. All the checks share the 100 ms of the `beforeCommit` hooks of `core/rules`.
 - **The test of conditions in the rule builder** is the function `<package>.automationDryRun`. `provideAutomation` defines it for each package with a trigger, so do not define it. It reads the newest 50 records with the rules of the caller, then asks `accepts`, `owners`, `wantsRule` and `fields`. There, `db` of the context has the rules of the caller, and the record has no key for a field that the caller may not read. The `db` of `ferrobase:server` throws `unavailable_here` in it, so these four functions read only through the `db` that they get. `dryRunWhere` gives the filter for the config of the rule, as filter JSON: `({ form }) => (form ? { form: { _eq: form } } : null)`. Null reads no record. Without `owners`, the test reads only the records whose owner field is the caller. With `owners`, the newest 50 can all be of other users, and then the test finds none.
-- **What a save refuses** is in `server/internal/automation/rule-checks.ts`. A save checks only the parts that changed, so a rule of a package that is not installed any more can still be renamed or turned off. The conditions have a limit: 20 groups, 100 conditions in all the groups together, and 200 characters in a value. More gives the reason `too_large`, with a text for the user. The conditions of a rule also have 500 ms for one record. All the personal rules of one user have 1 s together for one event. A rule that uses its 500 ms ends with an error, which counts as a failure of the rule. When the 1 s of the user is used, no other personal rule of this user starts for the event. Each of these rules gets a run with the error "Your other rules used the time for this event.", which counts as no failure. The rules of the organization and of other users go on.
+- **What a save refuses** is in `server/internal/automation/rule-checks.ts`. A save checks only the parts that changed, so a rule of a package that is not installed any more can still be renamed or turned off. A personal rule with a trigger whose records nobody owns is refused (`trigger_org_only`), also in a seed. The conditions have a limit: 20 groups, 100 conditions in all the groups together, and 200 characters in a value. More gives the reason `too_large`, with a text for the user. The conditions of a rule also have 500 ms for one record. All the personal rules of one user have 1 s together for one event. A rule that uses its 500 ms ends with an error, which counts as a failure of the rule. When the 1 s of the user is used, no other personal rule of this user starts for the event. Each of these rules gets a run with the error "Your other rules used the time for this event.", which counts as no failure. The rules of the organization and of other users go on.
 - **The order of the rules of one event:** the rules of the organization by `position`, then the rules of each user, one user after the other. When the rules need more than one job (5 s, or 100 runs), a next job goes on after the last rule of the organization or the last user. The rules of one user are always in one job, so a save refuses too many of them that are on for one trigger (`too_many_rules`, with the number in `server/internal/automation/limits.ts`). That job does not wait for the actions of the part before it. It asks `accepts` and `owners` of the trigger again, so these two give the same answer for the same event.
 - **Each action of a rule has a `uid`.** It names the secret of the action, so a new action never takes the `uid` of another one.
 - **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
@@ -1773,6 +1773,19 @@ The screens of a package that classifies:
 - **`app` is the name of the package,** the same text as in `provideClassification` and `requestClassification`.
 - **Show `scope="org"` only to an owner or an admin.** The server refuses each other user, and the editor then shows the refusal only after the save.
 - **A label with the same name is used again,** in the same scope and with any case. A new name of a row does not change the name of its label.
+
+The screens of a package with rules of its own:
+
+| Old | New |
+|---|---|
+| `<RulesPanel>` of `@tinycld/core/components/rules/RulesPanel` | The same component and props (`scope`, `pkgFilter`, `canEdit`), from `@tinycld/core/client/components/rules/RulesPanel`. It holds its dialogs itself |
+| `useRulesUiStore`, `openCreate(scope, nextOrder, presetPkg, preset)` | Gone. Render `<RuleBuilder isOpen onClose scope presetPkg preset />` of `@tinycld/core/client/components/rules/RuleBuilder`. With `ruleId`, it opens a rule. The save gives the position, so there is no `nextOrder` |
+| `FORM_SUBMITTED_TRIGGER` | `@tinycld/core/client/lib/automation/form-trigger` |
+| `use-labelled-records` | Gone. A live query cannot search in a text. `record-choices.ts` of core loads the records that the picker shows, and the picker searches in them |
+
+- **Give `canEdit` for `scope="org"` only to an owner or an admin.** The server refuses each other user.
+- **Mount `RulesPanel` in a screen that scrolls.** The list does not scroll by itself.
+- **A row of a `SortableList` has no hook for data.** Its copy during a drag is above the providers, so `usePackage`, a live query or a mutation hook in the row ends the app at the first drag. Call the hooks in the list, and give the row props.
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
@@ -3116,7 +3129,8 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `useThemePreference()` | It gives `{ preference, resolved, setPreference }`, and works only below `DataProvider`. Before the sign-in, use `useResolvedTheme('system')` |
 | `NavigationThemeProvider` | It needs the prop `resolved` |
 | `SidebarSlot` | The same component with the prop `name`: see "Client slot" |
-| `FileField`, `RelationRecordPicker`, `use-labelled-records` | Not moved. Lane 1b moves them. The names of collections that they need are there: see `useCollectionByName` |
+| `FileField` | Not moved. Lane 1b moves it. The names of collections that it needs are there: see `useCollectionByName` |
+| `RelationRecordPicker` | Internal to core. It shows labels and members. For the records of a package it shows an input for the id, until core has a slot in which a package names its records (G32) |
 
 **Pictures**
 
@@ -3171,10 +3185,10 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `Image` with `fallback` on the web | Base lane, Task 20. Done: `tests/e2e/avatar.spec.ts` |
 | `AvatarStack`: the `+N` badge, the overlap and the empty list | The first lane that shows it |
 | `ResponsiveToolbar`, emoji picker, reaction chip and names of the reactors | Lane 1e |
-| `PickMenu` | Lane 1d |
+| `PickMenu` | Lane 1d. Done: `tests/e2e/rules.spec.ts`, but not for a menu that is open when its button goes off |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
-| `SortableList` in a browser: the drag, and the steps by keyboard | Lane 1g, with the fixture packages. `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
+| `SortableList` in a browser: the steps by keyboard | Lane 1g, with the fixture packages. The drag is in `tests/e2e/rules.spec.ts`. `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
 | The form inputs of `@tinycld/core/client/ui/form` | Lane 1b, with the e2e of the public form page, which is the first screen with all inputs. The form kit (`client/ui/forms`) has unit tests of its hooks only |
 
 ## Text editor

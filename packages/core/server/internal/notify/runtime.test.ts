@@ -22,7 +22,7 @@ import { routes } from 'ferrobase:server'
 import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
 import { FIT_TEXT_CASES } from '@tinycld/core/server/internal/notify/fit-text-cases'
 import { activeUsers } from '@tinycld/core/server/internal/notify/people'
-import { safePath } from '@tinycld/core/server/internal/notify/safe-path'
+import { safePath } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 
 routes.get('/probe-texts', () => Response.json(
     FIT_TEXT_CASES.map(([, text, limits]) => fitText(text, limits))

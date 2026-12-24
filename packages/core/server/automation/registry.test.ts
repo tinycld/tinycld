@@ -699,6 +699,19 @@ describe('the list', () => {
         ])
     })
 
+    test('a trigger whose records belong to nobody is only for the rules of the organization', () => {
+        const ofBoards = { collection: 'stub/boards' }
+        provide(triggers({ id: 'a' }, { ...ofBoards, id: 'b' }, { ...ofBoards, id: 'c' }), {
+            ...parts,
+            triggers: { c: { owners: async () => [] } },
+        })
+        expect(registry.catalog().triggers.map(({ ref, orgOnly }) => [ref, orgOnly])).toEqual([
+            ['stub:a', undefined],
+            ['stub:b', true],
+            ['stub:c', undefined],
+        ])
+    })
+
     test('recipientParams names the params that say who gets the message', () => {
         provide({ actions: [send] }, { ...parts, actions: { send: { run } } })
         expect(registry.recipientParams('stub:send')).toEqual(['to', 'copy_to'])

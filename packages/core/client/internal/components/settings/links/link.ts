@@ -12,4 +12,6 @@ export interface CoreSettingsLink {
     group: 'Account' | 'This device' | 'Organization' | 'System' | 'About'
     /** For a screen that is not there on each platform or server. It is no hook. */
     isVisible?: () => boolean
+    /** False hides an `account-…` screen from a guest, and while the role is not known. The screen still refuses one. */
+    isForGuests?: boolean
 }
