@@ -8,8 +8,8 @@ import type { AggregateDb, Db, Tx } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
+import { idPartsOf, idsOf } from '@tinycld/core/server/internal/ids'
 import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
-import { idPartsOf, idsOf } from '@tinycld/core/server/internal/offboard/ids'
 
 export const DELETED_OWNER_JOB = 'automation-deleted-owner'
 const HOUR = 60 * 60 * 1000

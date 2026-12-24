@@ -4,7 +4,7 @@ import { jobs, type OffboardContext, reject, type Tx } from 'ferrobase:server'
 import { startCleanUp } from '@tinycld/core/server/internal/automation/deleted-owner'
 import { OFFBOARD_LIMITS } from '@tinycld/core/server/internal/automation/limits'
 import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
-import { idsOf } from '@tinycld/core/server/internal/offboard/ids'
+import { idsOf } from '@tinycld/core/server/internal/ids'
 
 type Context = Pick<OffboardContext, 'user' | 'to' | 'self' | 'db'>
 
