@@ -27,6 +27,10 @@ for (const { layout, viewport } of SIZES) {
             await expect(page.getByTestId('settings-role-loading')).toHaveCount(0)
             await expect(heading('Organization')).toHaveCount(role === 'owner' ? 1 : 0)
             await expect(heading('System')).toHaveCount(role === 'owner' ? 1 : 0)
+            // The server gives a guest no rule
+            await expect(page.getByTestId('settings-link-account-rules')).toHaveCount(
+                role === 'guest' ? 0 : 1
+            )
 
             await page.getByTestId('settings-link-account-about').click()
             await expect(page.getByRole('heading', { name: 'About' })).toBeVisible()

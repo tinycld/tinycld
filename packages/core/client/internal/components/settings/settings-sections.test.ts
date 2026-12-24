@@ -1,3 +1,4 @@
+import { automationSettingsLinks } from '@tinycld/core/client/internal/components/settings/links/automation'
 import { settingsSections } from '@tinycld/core/client/internal/components/settings/settings-sections'
 import { Box } from 'lucide-react-native'
 import { describe, expect, test } from 'vitest'
@@ -76,6 +77,21 @@ describe('settingsSections', () => {
             'Shop: settings-account-shop-account-cart',
             ABOUT,
         ])
+    })
+
+    test('a guest does not see a row of the account that is not for guests', () => {
+        const all = [...links, { ...link('account-robots', 'Account'), isForGuests: false }]
+        const idsOf = (role: string | null) =>
+            settingsSections(role, all, [])
+                .flatMap(({ rows }) => rows)
+                .map(({ path }) => path)
+        // Of a role that is not known yet, the row would go away again
+        for (const role of ['guest', null]) expect(idsOf(role)).not.toContain('account-robots')
+        for (const role of ['member', 'admin', 'owner']) {
+            expect(idsOf(role)).toContain('account-robots')
+        }
+        const rules = automationSettingsLinks.find(({ path }) => path === 'rules')
+        expect(rules?.isForGuests).toBe(false)
     })
 
     test('a row has the address below the settings page', () => {

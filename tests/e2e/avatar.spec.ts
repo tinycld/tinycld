@@ -165,6 +165,52 @@ async function drag(page: Page, x: number, y: number): Promise<void> {
     await page.mouse.up()
 }
 
+/** All of the cropper is on the screen, no part covers another one, and a pointer reaches each control. */
+async function expectWholeCropper(page: Page): Promise<void> {
+    const controls = [
+        frame(page),
+        zoom(page),
+        save(page),
+        page.getByTestId('avatar-cropper-cancel'),
+    ]
+    const title = cropper(page).getByText('Frame your photo')
+    // The frame gets its size from the layout, so it can change one time more after a turn
+    await expect(async () => {
+        const parts = [...controls, cropper(page), title]
+        for (const part of parts) await expect(part).toBeInViewport({ ratio: 1, timeout: 500 })
+        const [frameBox, zoomBox, saveBox, cancelBox, dialogBox] = await Promise.all(
+            parts.slice(0, 5).map(async part => {
+                const box = await part.boundingBox()
+                if (box === null) throw new Error('not on the screen')
+                return { ...box, bottom: box.y + box.height, right: box.x + box.width }
+            })
+        )
+        // Not too small to use
+        expect(frameBox.width).toBeGreaterThanOrEqual(64)
+        for (const footerBox of [saveBox, cancelBox]) {
+            expect(frameBox.bottom).toBeLessThanOrEqual(footerBox.y)
+            expect(zoomBox.bottom).toBeLessThanOrEqual(footerBox.y)
+        }
+        expect(cancelBox.right).toBeLessThanOrEqual(saveBox.x)
+        expect(zoomBox.y >= frameBox.bottom || zoomBox.x >= frameBox.right).toBe(true)
+        // The content is not larger than its sheet, which ends above the tab bar
+        expect(saveBox.bottom).toBeLessThanOrEqual(dialogBox.bottom)
+    }).toPass()
+    for (const control of controls) await control.click({ trial: true })
+}
+
+/** The zoom and the drag work. Gives the colors in the frame after the drag. The zoom is 3 before and after. */
+async function moveInCropper(page: Page) {
+    await zoom(page).fill('2')
+    await expect(zoom(page)).toHaveValue('2')
+    await zoom(page).fill('3')
+    const [before] = await colorsOf(frame(page))
+    await drag(page, 0, -60)
+    const after = await colorsOf(frame(page))
+    expect(after[0][1]).toBeGreaterThan(before[1] + 5)
+    return after
+}
+
 /** Holds each upload of the page until `end` or `refuse`. */
 async function holdUploads(page: Page) {
     let answer = (_isRefused: boolean) => {}
@@ -600,30 +646,8 @@ test.describe('on a small touch screen', () => {
             await page.setViewportSize(viewport)
             await openProfile(page, newMember)
             await pickFile(uploadButton(page), await drawPicture(page, { width: 400, height: 400 }))
-            const parts = [
-                frame(page),
-                zoom(page),
-                save(page),
-                cropper(page),
-                cropper(page).getByText('Frame your photo'),
-                page.getByTestId('avatar-cropper-cancel'),
-            ]
-            for (const part of parts) await expect(part).toBeInViewport({ ratio: 1 })
-            const [frameBox, zoomBox, saveBox, dialogBox] = await Promise.all(
-                parts.map(async part => {
-                    const box = await part.boundingBox()
-                    if (box === null) throw new Error('not on the screen')
-                    return { ...box, bottom: box.y + box.height, right: box.x + box.width }
-                })
-            )
-            // No part covers another one, and the frame is not too small to use
-            expect(frameBox.width).toBeGreaterThanOrEqual(64)
-            expect(frameBox.bottom).toBeLessThanOrEqual(saveBox.y)
-            expect(zoomBox.bottom).toBeLessThanOrEqual(saveBox.y)
-            expect(zoomBox.y >= frameBox.bottom || zoomBox.x >= frameBox.right).toBe(true)
+            await expectWholeCropper(page)
             expect((await layoutSizeOf(save(page))).height).toBeGreaterThanOrEqual(44)
-            // The content is not larger than its sheet, which ends above the tab bar
-            expect(saveBox.bottom).toBeLessThanOrEqual(dialogBox.bottom)
             await save(page).click()
             await expect(cropper(page)).toHaveCount(0)
             await expect(storedPicture(page)).toBeVisible()
@@ -631,24 +655,58 @@ test.describe('on a small touch screen', () => {
     }
 })
 
-// On its side, a large phone is wide enough for a centered dialog in place of the sheet
+const PHONE_ON_ITS_SIDE = { width: PHONE.height, height: PHONE.width }
+
+// On its side, a large phone is wide enough for a centered dialog. But an open dialog keeps the form that it opened
+// with, because another form would mount the content again. So the sheet stays a sheet, until the next open.
 test('a turn of the phone keeps the frame', async ({ page, newMember }) => {
     await page.setViewportSize(PHONE)
     await openProfile(page, newMember)
     const sheetHandle = page.getByTestId('sheet-handle')
-    await pickFile(uploadButton(page), await drawPicture(page, { width: 400, height: 400 }))
+    const photo = await drawPicture(page, { width: 400, height: 400 })
+    await pickFile(uploadButton(page), photo)
     await zoom(page).fill('3')
     await drag(page, 0, 120)
-    const inFrame = await colorsOf(frame(page))
+    const atOpen = await colorsOf(frame(page))
     await expect(sheetHandle).toBeVisible()
-    await page.setViewportSize({ width: PHONE.height, height: PHONE.width })
-    await expect(sheetHandle).toHaveCount(0)
-    await expect(save(page)).toBeInViewport({ ratio: 1 })
+    await page.setViewportSize(PHONE_ON_ITS_SIDE)
+    await expectWholeCropper(page)
+    await expect(sheetHandle).toBeVisible()
     await expect(zoom(page)).toHaveValue('3')
+    await expectColors(frame(page), atOpen)
+    const inFrame = await moveInCropper(page)
     await page.setViewportSize(PHONE)
+    await expectWholeCropper(page)
     await expect(sheetHandle).toBeVisible()
     await expect(zoom(page)).toHaveValue('3')
     await expectColors(frame(page), inFrame)
+    await save(page).click()
+    await expect(storedPicture(page)).toBeVisible()
+    await expectColors(preview(page), inFrame)
+    await expect(cropper(page)).toHaveCount(0)
+
+    // The next open takes the form of its size
+    await page.setViewportSize(PHONE_ON_ITS_SIDE)
+    await pickFile(uploadButton(page), photo)
+    await expectWholeCropper(page)
+    await expect(sheetHandle).toHaveCount(0)
+})
+
+test('a turn of a phone on its side keeps the frame', async ({ page, newMember }) => {
+    await page.setViewportSize(PHONE_ON_ITS_SIDE)
+    await openProfile(page, newMember)
+    const sheetHandle = page.getByTestId('sheet-handle')
+    await pickFile(uploadButton(page), await drawPicture(page, { width: 400, height: 400 }))
+    await zoom(page).fill('3')
+    await drag(page, 0, 60)
+    const atOpen = await colorsOf(frame(page))
+    await expect(sheetHandle).toHaveCount(0)
+    await page.setViewportSize(PHONE)
+    await expectWholeCropper(page)
+    await expect(sheetHandle).toHaveCount(0)
+    await expect(zoom(page)).toHaveValue('3')
+    await expectColors(frame(page), atOpen)
+    const inFrame = await moveInCropper(page)
     await save(page).click()
     await expect(storedPicture(page)).toBeVisible()
     await expectColors(preview(page), inFrame)

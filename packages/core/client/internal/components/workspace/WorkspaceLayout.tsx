@@ -10,7 +10,7 @@ import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-p
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useUrl } from '@tinycld/core/client/lib/use-url'
-import { OverlayHost } from '@tinycld/core/client/ui/overlay'
+import { OverlayHost, useIsSheetHostInUse } from '@tinycld/core/client/ui/overlay'
 import { type LayerPlace, useBehindLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { type ReactNode, useEffect } from 'react'
 import { View } from 'react-native'
@@ -51,7 +51,8 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
                     <View testID={pageId} className="min-h-0 flex-1" {...behindLayer}>
                         <PageGate>{children}</PageGate>
                     </View>
-                    <MobileOverlays isVisible={isMobile} />
+                    <SheetHost isMobile={isMobile} />
+                    <PhoneDrawer isVisible={isMobile} />
                 </View>
                 <MobileTabBar isVisible={isMobile} />
             </View>
@@ -61,15 +62,19 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
     )
 }
 
-/** Inside the content box: a sheet rests on the bottom edge of its host, so here it ends at the tab bar. */
-function MobileOverlays({ isVisible }: { isVisible: boolean }) {
+/**
+ * Inside the content box: a sheet rests on the bottom edge of its host, so here it ends at the tab bar. A turn of the
+ * phone makes the window wide. An open sheet stays until it closes, and keeps its typed text.
+ */
+function SheetHost({ isMobile }: { isMobile: boolean }) {
+    const isInUse = useIsSheetHostInUse()
+    if (!isMobile && !isInUse) return null
+    return <OverlayHost name="sheet" />
+}
+
+function PhoneDrawer({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null
-    return (
-        <>
-            <OverlayHost name="sheet" />
-            <MoreDrawer />
-        </>
-    )
+    return <MoreDrawer />
 }
 
 /** Keeps the page of each package, so that the rail and the tab bar open it again. A new page closes the drawer. */
