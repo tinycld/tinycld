@@ -1243,7 +1243,7 @@ notify.emit({ event: 'widgets.import_done', title: 'Import done', path: '/a/widg
 ```
 
 - The name of an event starts with the name of the package and a dot. Core leaves out a file with another name, with an error in the log.
-- `type` is a kind of point 1, and it is necessary with the channel `bell`. The kind says who can get the row, and the user can switch it off. The message shows also then.
+- `type` is a kind of point 1, and it is necessary with the channel `bell`. Its access is `self` or `administrators`. An event has no record, so the server refuses a kind with the access `record` (`bad_notification`): no row comes, and the log has the error. The user can switch the kind off, and the message shows also then.
 - `data` has only plain values, because the row keeps it as `details`.
 - `emit` never throws and waits for nothing. A refusal of the server is only in the log (`core.notify`), and with no network no row comes. For something that the user must find later, call `notifyUsers` on the server.
 - `mutation.error` is the one event of core: a message with the variant `error`. Most failures need none, because `useMutation` shows them.
