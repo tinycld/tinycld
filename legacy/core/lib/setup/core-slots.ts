@@ -8,7 +8,6 @@
  */
 export const CORE_SLOT_TARGET = 'core'
 export const CORE_SLOTS = [
-    'setup-team',
     'group-member-removal',
     'member-drawer',
     'group-drawer',

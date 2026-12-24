@@ -1,4 +1,4 @@
-import { MoveAnnouncement } from '@tinycld/core/client/internal/components/MoveAnnouncement'
+import { Announcement } from '@tinycld/core/client/internal/components/Announcement'
 import { RowAction, type RowActionProps } from '@tinycld/core/client/internal/components/RowAction'
 import type { Direction } from '@tinycld/core/client/internal/lib/row-order'
 import {
@@ -134,7 +134,7 @@ export function SortableList<T>({
                     </SortableItem>
                 ))}
             </ScrollView>
-            <MoveAnnouncement {...moves.announcement} />
+            <Announcement {...moves.announcement} />
         </SortableContainer>
     )
 }

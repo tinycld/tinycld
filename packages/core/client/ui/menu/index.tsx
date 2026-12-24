@@ -1,6 +1,7 @@
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useSurfaceShadow } from '@tinycld/core/client/ui/overlay/surface-shadow'
 import {
     type Placement,
@@ -866,6 +867,7 @@ function SubSurface({
     const { surfaceRect, subSlot } = usePopoverContext()
     const viewportWidth = useWindowSizeStore(s => s.width)
     const viewportHeight = useWindowSizeStore(s => s.height)
+    const insets = useDeviceInsets()
     const [size, setSize] = useState<Size | null>(null)
     const shadow = useSurfaceShadow(24)
 
@@ -921,6 +923,7 @@ function SubSurface({
                       row: rowRect,
                       size,
                       viewport: { width: viewportWidth, height: viewportHeight },
+                      insets,
                   })
                   return {
                       top: top - surfaceRect.y - 1,

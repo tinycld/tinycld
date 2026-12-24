@@ -28,6 +28,7 @@ export default defineManifest({
             previews: 'client/file-viewer/types#PreviewContribution',
             search: 'shared/lib/search/types#SearchContribution',
             setupSteps: 'client/lib/setup/types#SetupStep',
+            setupTeam: 'client/lib/setup/types#SetupTeamPart',
             terms: 'shared/lib/terms#PackageTerms',
         },
     },

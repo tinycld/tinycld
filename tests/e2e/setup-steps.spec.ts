@@ -171,6 +171,9 @@ for (const { layout, options, isPhone } of [
             // The step of the package is there from now on
             await continueSetupStep(page, APPS)
             await expectSetupStep(page, FEEDING)
+            // Its key is between those of two steps of core
+            const names = page.getByRole('list', { name: 'Steps' }).getByRole('listitem')
+            await expect(names).toHaveText(['Organization', 'Apps', 'Feeding', 'Team'])
             await continueSetupStep(page, FEEDING)
             await openAppFromSetup(page)
             await expect(packageScreen(page, 'shortcutstub')).toBeVisible()

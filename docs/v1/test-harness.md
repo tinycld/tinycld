@@ -103,7 +103,7 @@ rg -oP "(?<!function )(?<![\w.])<name>\(" <dirs> --glob '*.spec.ts' --no-filenam
 | `completeSetupBySkipping` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
 | `setupWorkspaceName` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
 | `attachSetupLogo` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
-| `inviteFromSetup` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
+| `inviteFromSetup` | `core/e2e-setup-helpers.ts` | 0 | Keep, with `{ email, name? }` in place of `{ username, email? }` | - |
 | `setupDone` | `core/e2e-setup-helpers.ts` | 0; helpers only | Keep, as above | - |
 | `trackRealtimeClients` | `tests/e2e/realtime-release.ts` | 15 files, 31 calls | Remove. It works around the kept clients of the PocketBase fork. A Ferrobase client resumes with a session and a commit number (`README.md:2504`), and each worker has its own server | - |
 | `settleRealtimeReleases` | `tests/e2e/realtime-release.ts` | 1 file, 1 call | Remove, as above. The one spec, `realtime-release.spec.ts`, tests this helper and goes away with it (approved by the owner, 2026-12-21) | - |
@@ -151,8 +151,9 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | `email-log-helpers.ts` | Lane 1a, after G27 |
 | `shownReport`, `inStatement`, `waitForTableFit`, `report-view-helpers.ts`, `reports-helpers.ts` | Lane 1c |
 | `web-forms-helpers.ts` | `tests/e2e/web-forms-helpers.ts` has the helpers of the builder, `public-form-helpers.ts` those of publishing and of the public page. The old file stays in `legacy/` for the specs that are there |
-| `e2e-setup-helpers.ts` of core | In `@tinycld/core/e2e-helpers`, from `tests/e2e/setup-helpers.ts`. `attachSetupLogo` takes a file of `drawPicture`, so `ONE_PIXEL_PNG_BASE64` is gone. `inviteFromSetup` works when the Team step is there (Task 19). `test.use({ seedEnv: 'test-setup' })` gives an owner whose setup is open |
+| `e2e-setup-helpers.ts` of core | In `@tinycld/core/e2e-helpers`, from `tests/e2e/setup-helpers.ts`. `attachSetupLogo` takes a file of `drawPicture`, so `ONE_PIXEL_PNG_BASE64` is gone. `inviteFromSetup` takes `{ email, name? }`, because there is no username, and waits until the form is empty again; `shownInvitePath` then gives the link. `test.use({ seedEnv: 'test-setup' })` gives an owner whose setup is open. Its Team step is done, because the seed has three persons. With `test-setup-alone`, the owner is alone and the step is open |
 | `package-terms-helpers.ts` | In `tests/e2e/`, for the specs of core |
+| `rules-helpers.ts` | New in `tests/e2e/`: the rule builder, for the specs about the triggers and actions of a package |
 | `first-frame-helpers.ts`, `slow-frames.ts` | In `tests/e2e/`, for the specs of core. `readFirstFrame` also reads the animations of the elements in the surface |
 | `realtimeOutage` | With the live documents |
 | `shortcutStubInstalled`, `skipWithoutShortcutStub`, `skipWithoutFormsStub`, `skipWithoutReportsStub`, `LANDED_URL` | Not moved. No spec needs them |
@@ -252,7 +253,7 @@ The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) an
 - `filestub` has the pages for the file viewer, a drop of files and a rendered document, with a viewer in the slot `core.previews` and a route that makes a document. It has no `nav`, so the rail stays as it is, and its specs open a page by its address at the sign-in.
 - `automationstub` has a schema, server code, a settings screen, a help topic, and one page with a sidebar, for the automation. Its sidebar has the slot `core.sidebarAfterNavigation`, and `notestub` and `termsstub` each have an entry for it.
 - `termsstub` has terms, and one of each thing that core hides until the owner accepts them. Its seed has a declined decision, but none in the environments `test-terms` and `test-setup`.
-- `stepstub` has only a step of the setup that can fail: a spec chooses how in `localStorage`, and without that the step does not show.
+- `stepstub` has a step of the setup that can fail: a spec chooses how in `localStorage`, and without that the step does not show. It also has a part of the Team step, in the slot `core.setupTeam`, which can fail in the same way.
 - `sharestub` has a `schema.ts`, a migration, share links and their public page. After a change of its schema, link the fixtures and run `ferrobase migrate generate --package sharestub --name <what>`. It is not released, so its first migration can also be made again.
 
 No fixture depends on another one. A package with no page has no card in Settings → Apps, so an owner cannot hide it. A server test gets a copy of the app with one of them from `makeFixtureApp(name)` (`packages/core/server/internal/scratch-app.ts`), and makes no link. A new package with a `nav` goes last in the rail (`order`), because the first one is the start page of the app. A phone has four tabs, so the next package goes in the More drawer. A new fixture is a directory in `tests/fixtures/packages/`, whose name ends with `stub`: `pnpm-workspace.yaml` leaves these out of the workspace, because pnpm would refuse `pnpm run` while the link is there. So pnpm installs no dependency of a fixture, and `lane.mjs` refuses a feature repo with such a name. It has the files of a feature: `package.json`, `manifest.ts` and the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`. Core code never names a fixture: `scripts/fixture-links.test.mjs` checks it.

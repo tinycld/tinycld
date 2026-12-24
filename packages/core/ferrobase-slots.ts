@@ -4,25 +4,27 @@ import type { IssueAddress as T0 } from './client/lib/help/types.ts'
 import type { PreviewContribution as T1 } from './client/file-viewer/types.ts'
 import type { SearchContribution as T2 } from './shared/lib/search/types.ts'
 import type { SetupStep as T3 } from './client/lib/setup/types.ts'
-import type { SidebarContribution as T4 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { SetupTeamPart as T4 } from './client/lib/setup/types.ts'
 import type { SidebarContribution as T5 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T6 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T7 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T8 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T9 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
-import type { PackageTerms as T10 } from './shared/lib/terms.ts'
+import type { SidebarContribution as T10 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { PackageTerms as T11 } from './shared/lib/terms.ts'
 declare module 'ferrobase:packages' {
     interface SlotTypes {
         'core.issueAddress': T0
         'core.previews': T1
         'core.search': T2
         'core.setupSteps': T3
-        'core.sidebarAfterCalendars': T4
-        'core.sidebarAfterLabels': T5
-        'core.sidebarAfterNavigation': T6
-        'core.sidebarAfterNew': T7
-        'core.sidebarAfterReports': T8
-        'core.sidebarAfterTree': T9
-        'core.terms': T10
+        'core.setupTeam': T4
+        'core.sidebarAfterCalendars': T5
+        'core.sidebarAfterLabels': T6
+        'core.sidebarAfterNavigation': T7
+        'core.sidebarAfterNew': T8
+        'core.sidebarAfterReports': T9
+        'core.sidebarAfterTree': T10
+        'core.terms': T11
     }
 }

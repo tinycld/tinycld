@@ -23,7 +23,7 @@ export function linkOf(
 export type StepRefusals = Readonly<Record<string, { text: string; field?: string }>>
 
 // An invite, an enable and a new role can get it. The text of the server for `seat_refused` tells what to do, so it shows
-// as it is.
+// as it is, unless the caller gives its own text.
 const SEAT_CHECK_FAILED: StepRefusals = {
     seat_check_failed: {
         text: 'The server could not check if a seat is free. Nothing changed. Try again.',
