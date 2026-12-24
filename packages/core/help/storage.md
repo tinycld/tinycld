@@ -28,7 +28,7 @@ limit. The user loses no data, but cannot add more.
 
 To see more users, scroll to the end of the list. The list follows a change in a
 few seconds. When a file gets another owner, open the page again to see the new
-numbers. An organization with more than 20,000 users cannot see this list.
+numbers.
 
 **Used by the organization** is the total. It can be larger than the sum of the
 users, because it includes shared data and the data of deleted users.
