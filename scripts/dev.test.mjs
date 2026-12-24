@@ -13,7 +13,18 @@ import { childrenOf, until, untilGone } from './test-processes.mjs'
 const LIMIT = { timeout: 60_000 }
 const PAGE = 'packages/widgets/client/editor-page'
 
-/** `pnpm run dev` with one editor page. In place of the server, a process that ends with 3 when the file `go` is there. */
+/**
+ * In place of the server, a process that ends with 3 when the file `go` is there. It writes each signal to the file
+ * `signals`, stops some time after the first one, and does not stop at SIGHUP, as `ferrobase dev`.
+ */
+const SERVER = `const { appendFileSync, existsSync } = require('node:fs')
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {
+    appendFileSync('signals', signal + ' ')
+    if (signal !== 'SIGHUP') setTimeout(() => process.exit(130), 200)
+})
+setInterval(() => existsSync('go') && process.exit(3), 20)`
+
+/** `pnpm run dev` with one editor page. */
 async function runningDev(t) {
     const app = tempApp(t)
     mkdirSync(join(app, PAGE), { recursive: true })
@@ -23,50 +34,70 @@ async function runningDev(t) {
         '<html><head></head><body><script src="entry.ts"></script></body></html>'
     )
     writeFileSync(join(app, PAGE, 'entry.ts'), 'console.log("page")')
-    const go = join(app, 'go')
-    const server = `const { existsSync } = require('node:fs')
-setInterval(() => existsSync(${JSON.stringify(go)}) && process.exit(3), 20)`
     const source = `import { spawn } from 'node:child_process'
 import { main } from ${JSON.stringify(import.meta.resolve('./dev.mjs'))}
 process.on('SIGUSR2', () => { throw new Error('a crash') })
 main(${JSON.stringify(app)}, {
     problemOf: () => undefined,
-    spawnServer: () => spawn(process.execPath, ['--eval', ${JSON.stringify(server)}], { stdio: 'ignore' }),
+    spawnServer: options => spawn(process.execPath, ['--eval', ${JSON.stringify(SERVER)}], options),
 })`
     // A process group of its own, so that the test can send a signal as Ctrl+C does
     const dev = spawn(process.execPath, ['--input-type=module', '--eval', source], {
+        cwd: app,
         stdio: 'ignore',
         detached: true,
     })
     const ended = once(dev, 'exit').then(([code]) => code)
-    t.after(() => runs(-dev.pid) && process.kill(-dev.pid, 'SIGKILL'))
+    const started = [dev.pid]
+    t.after(() => started.filter(runs).map(pid => process.kill(pid, 'SIGKILL')))
     const output = join(app, PAGE, 'page.generated.ts')
     await until(() => existsSync(output) || dev.exitCode !== null)
     assert.equal(dev.exitCode, null, '`dev` ended before it built the page')
     // The server, and esbuild for the watch of the page
     const children = childrenOf(dev.pid)
     assert.ok(children.length >= 2)
-    return { app, dev, ended, go, children }
+    started.push(...children)
+    const signals = () => readFileSync(join(app, 'signals'), 'utf8')
+    return { app, dev, ended, children, signals }
 }
 
-test('after Ctrl+C no process stays, and the end is a success', LIMIT, async t => {
-    const { app, dev, ended, children } = await runningDev(t)
+// `ferrobase dev` closes its database only when it gets one signal: the second one ends it at once
+test('Ctrl+C gives the server one signal, and no process stays', LIMIT, async t => {
+    const { app, dev, ended, children, signals } = await runningDev(t)
     process.kill(-dev.pid, 'SIGINT')
     assert.equal(await ended, 0)
     await untilGone(children)
+    assert.equal(signals(), 'SIGINT ')
     assert.ok(!existsSync(join(app, DEV_PID_FILE)))
 })
 
 test('after a signal to `dev` alone no process stays', LIMIT, async t => {
-    const { dev, ended, children } = await runningDev(t)
+    const { dev, ended, children, signals } = await runningDev(t)
     dev.kill('SIGTERM')
     assert.equal(await ended, 0)
     await untilGone(children)
+    assert.equal(signals(), 'SIGTERM ')
+})
+
+test('after the end of the terminal no process stays', LIMIT, async t => {
+    const { dev, ended, children, signals } = await runningDev(t)
+    process.kill(-dev.pid, 'SIGHUP')
+    assert.equal(await ended, 0)
+    await untilGone(children)
+    assert.equal(signals(), 'SIGTERM ')
+})
+
+test('after a kill of `dev` and its group no process stays', LIMIT, async t => {
+    const { dev, ended, children, signals } = await runningDev(t)
+    process.kill(-dev.pid, 'SIGKILL')
+    await ended
+    await untilGone(children)
+    assert.equal(signals(), 'SIGTERM ')
 })
 
 test('the end of the server ends `dev` with its exit code, and the watch', LIMIT, async t => {
-    const { ended, go, children } = await runningDev(t)
-    writeFileSync(go, '')
+    const { app, ended, children } = await runningDev(t)
+    writeFileSync(join(app, 'go'), '')
     assert.equal(await ended, 3)
     await untilGone(children)
 })
@@ -82,14 +113,12 @@ test('a stop that the user asked for is a success', () => {
     // A server that the signal killed has no exit code
     assert.equal(exitCodeOf(null, { wasStopped: true }), 0)
     assert.equal(exitCodeOf(130, { wasStopped: true }), 0)
-    // The end of the server can arrive before the signal of the same Ctrl+C
-    assert.equal(exitCodeOf(null, { wasStopped: false, signal: 'SIGINT' }), 0)
 })
 
 test('a server that ends by itself gives its exit code, and 1 when a signal killed it', () => {
     assert.equal(exitCodeOf(0, { wasStopped: false }), 0)
     assert.equal(exitCodeOf(2, { wasStopped: false }), 2)
-    assert.equal(exitCodeOf(null, { wasStopped: false, signal: 'SIGKILL' }), 1)
+    assert.equal(exitCodeOf(null, { wasStopped: false }), 1)
 })
 
 test('the check of the links and the write of the pid file are under the lock of the clone', t => {

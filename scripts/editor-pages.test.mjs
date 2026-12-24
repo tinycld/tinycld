@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { buildEditorPages, watchEditorPages } from './build-editor-page.mjs'
 import { childrenOf, until, untilGone } from './test-processes.mjs'
 
@@ -115,6 +116,9 @@ test('a package that is a repo must ignore the page, and the error has the line 
     })
     writeFileSync(join(app, 'packages/widgets/.gitignore'), `${line}\n`)
     await buildEditorPages(app)
+    // The line is there, so an error that asks for it would be wrong
+    execFileSync('git', ['-C', join(app, WIDGETS), 'add', '--force', 'page.generated.ts'])
+    await buildEditorPages(app)
 })
 
 /** The watch of a scratch app, with what it says. It looks for new pages often. */
@@ -173,17 +177,53 @@ test('a page that is made while the watch runs is built', LIMIT, async t => {
     await until(() => has('again'))
 })
 
-test('no process stays when the one that watches is killed', LIMIT, async t => {
+test('a page that is deleted while the watch runs comes back', LIMIT, async t => {
+    const { app, said, output, has } = watched(t, widgetsPage('console.log("page")'))
+    await until(() => has('page'))
+    rmSync(output)
+    await until(() => has('page'))
+
+    // Also while the source has an error: the last good page is the one that comes
+    said.length = 0
+    writeFiles(app, { [`${WIDGETS}/entry.ts`]: 'console.log("bad"' })
+    await until(() => said.length > 0)
+    rmSync(output)
+    await until(() => has('page'))
+})
+
+/** The watch in a process of its own, with the ids of its children and the lines that it says. */
+async function watchProcess(t) {
     const app = scratchApp(t, widgetsPage('console.log("page")'))
     const source = `import { watchEditorPages } from ${JSON.stringify(import.meta.resolve('./build-editor-page.mjs'))}
-watchEditorPages(${JSON.stringify(app)})`
+watchEditorPages(${JSON.stringify(app)}, { lookEvery: 20 })
+setInterval(() => {}, 1000)`
     const child = spawn(process.execPath, ['--input-type=module', '--eval', source], {
-        stdio: 'ignore',
+        stdio: ['ignore', 'ignore', 'pipe'],
     })
     t.after(() => child.kill('SIGKILL'))
+    let said = ''
+    child.stderr.on('data', data => {
+        said += data
+    })
     await until(() => existsSync(join(app, OUTPUT)))
     const helpers = childrenOf(child.pid)
     assert.ok(helpers.length > 0)
+    return { child, helpers, said: () => said }
+}
+
+test('the end of esbuild is said one time, and it ends only the watch', LIMIT, async t => {
+    const { child, helpers, said } = await watchProcess(t)
+    for (const pid of helpers) process.kill(pid, 'SIGKILL')
+    await until(() => said().includes('esbuild stopped'))
+    // Time for some more looks
+    await delay(500)
+    assert.equal(said().split('esbuild stopped').length, 2, said())
+    assert.match(said(), /start `pnpm run dev` again/)
+    assert.equal(child.exitCode, null)
+})
+
+test('no process stays when the one that watches is killed', LIMIT, async t => {
+    const { child, helpers } = await watchProcess(t)
     child.kill('SIGKILL')
     await untilGone([child.pid, ...helpers])
 })
