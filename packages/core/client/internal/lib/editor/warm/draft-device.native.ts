@@ -26,7 +26,7 @@ function fileOf(key: string): DiskFile | null {
 const warn = (message: string, error: unknown) =>
     log.warn('core.editor.draft', message, { code: codeOf(error) })
 
-/** A file that stays is no failure of the caller: nothing names it any more, and the next start tries again. */
+/** A file that stays is no failure of the caller: the next start tries again. */
 function deleteFile(file: DiskFile): void {
     try {
         if (file.exists) file.delete()
@@ -62,7 +62,7 @@ export const openDraftDevice = (): KeyValues => ({
     },
     /**
      * A key keeps its file, so the index has nothing to write for a newer text. `writeSync` replaces the file in one step:
-     * a write that stops leaves the text of before. In One 2.24.0, iOS writes with `.atomic` (`write(data:to:append:)` of
+     * a stop of the app during a write leaves the text of before. In One 2.24.0, iOS writes with `.atomic` (`write(data:to:append:)` of
      * `HybridOneFileSystem.swift`), and Android renames a temporary file (`OneAtomicWrite.kt`).
      */
     setItem(key, value) {
