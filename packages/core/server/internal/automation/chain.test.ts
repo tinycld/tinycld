@@ -278,7 +278,7 @@ describe('a write of too many records', () => {
     const refusal = { reason: 'too_many_records' }
 
     const most = `The most is ${MAX_EVENTS_OF_WRITE} at one time.`
-    const ofOthers = 'They can be rules of other people.'
+    const ofOther = 'A rule can be of another person.'
     const manyDeleted = Array.from({ length: tooMany }, (_, index) => deleted(`c${index}`, {}))
     const manyUpdated = manyDeleted.map(({ id }) => updated(id, { title: 'a' }, { title: 'b' }))
 
@@ -291,7 +291,7 @@ describe('a write of too many records', () => {
         const triggers = [bound({ id: 'x', on })]
         await expect(run([...changes], { triggers, fake })).rejects.toMatchObject({
             ...refusal,
-            message: `${start} ${tooMany} records of stub/cards, and automation rules wait for them. ${most} Turn off these rules, or ${verb} the records in parts. ${ofOthers}`,
+            message: `${start} ${tooMany} records of stub/cards, and automation waits for them. ${most} Turn off the rules for them, or ${verb} the records in parts. ${ofOther}`,
         })
         expect(fake.kv.list).not.toHaveBeenCalled()
         expect(fake.payloads).toEqual([])
@@ -307,7 +307,7 @@ describe('a write of too many records', () => {
     test('counts a record one time for each trigger', async () => {
         const half = MAX_EVENTS_OF_WRITE / 2
         const message = (events: number) =>
-            `This write makes ${events} events for the rules of stub/cards. ${most} Turn off these rules, or change fewer records at one time. ${ofOthers}`
+            `This write makes ${events} events for the rules of stub/cards. ${most} Turn off the rules for them, or change fewer records at one time. ${ofOther}`
         const same = { triggers: [bound(), bound({ id: 'x' })] }
         await run(manyCreated(half), same)
         await expect(run(manyCreated(half + 1), same)).rejects.toMatchObject({
