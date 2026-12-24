@@ -454,6 +454,13 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 1. Sign in to two servers. Open **Settings**, **App terms**, then **More**, and touch the other server. The other server opens, and the log has no line with `Live Query Error`. Do the same from the page of an app, and back to the first server. The cause: the host of the sheets of the new server drew the open drawer of the old one again, and its five reads started on the closed connection. `change-of-user.test.ts` covers it with the code for native in a browser document.
 2. Save about ten servers. Open **Change server**, and scroll, in light and in dark. No text and no card shows behind the clock, and the area behind the clock has the color of the page. Touch the field: "Connect" still comes above the keyboard. Do the last point on Android too.
 
+### The setup steps
+
+**By hand on iOS and Android. Not run on a device.** `tests/e2e/setup-steps.spec.ts` covers the web. Use a new server, as its owner:
+
+1. In the first step, touch the field for the name. The keyboard opens. Can you scroll to **Continue**, and does one touch on it save the name and open the next step while the keyboard is open?
+2. Read the list of the steps with VoiceOver and with TalkBack, or in the list of the accessibility elements. The present step is one element, with its name and "present step". Each other step has its name and "done", "skipped" or "not done".
+
 ### Hidden apps
 
 **iOS**, 2026-12-24, the member on the phone and the owner on the web, and the owner on the phone: steps 1 (as the owner, with apps), 2, 3, 4, 5 and 6 work. A closed page that is open comes back by itself. VoiceOver did not run: the list of the elements has the name, "checkbox" and its state. **Android:** not run.

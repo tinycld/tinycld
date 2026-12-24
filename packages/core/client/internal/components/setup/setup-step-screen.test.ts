@@ -223,6 +223,19 @@ describe('the end', () => {
         expect(setup.push).toHaveBeenCalledWith('/a')
         expect(setup.update).not.toHaveBeenCalled()
     })
+
+    it.each([
+        ['an admin, who saves nothing, can leave', false, 1],
+        ['an owner, whose press saves the end, must wait', true, 0],
+    ])('with no connection, %s', async (_who, isOwner, opened) => {
+        setup.state = newWizardState('now')
+        setup.role.isOwner = isOwner
+        useConnectivityStore.setState({ isOnline: false })
+        render(open('done'))
+        await act(async () => press())
+        expect(setup.push).toHaveBeenCalledTimes(opened)
+        expect(setup.update).not.toHaveBeenCalled()
+    })
 })
 
 describe('a page that did not load', () => {

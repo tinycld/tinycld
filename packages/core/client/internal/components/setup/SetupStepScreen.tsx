@@ -157,7 +157,7 @@ function EndPage({ setup }: { setup: Setup }) {
                 isVisible={steps.isError}
                 onRetry={steps.retry}
             />
-            <DonePage onOpenApp={openApp} isBusy={isBusy} />
+            <DonePage onOpenApp={openApp} savesEnd={isOwner} isBusy={isBusy} />
         </SetupWizardShell>
     )
 }

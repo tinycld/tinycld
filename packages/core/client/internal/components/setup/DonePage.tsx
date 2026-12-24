@@ -6,7 +6,7 @@ import {
 } from '@tinycld/core/client/internal/lib/setup/step-ids'
 import { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-branding'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
-import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
+import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { Check } from 'lucide-react-native'
 import { Text, View } from 'react-native'
 
@@ -17,8 +17,17 @@ function summaryOf(appCount: number): string {
     return `${appCount === 1 ? '1 app is' : `${appCount} apps are`} ready. ${LATER}`
 }
 
-/** The page after the last step. `onOpenApp` is the press on its button. */
-export function DonePage({ onOpenApp, isBusy }: { onOpenApp: () => void; isBusy: boolean }) {
+interface DonePageProps {
+    /** The press on the button. */
+    onOpenApp: () => void
+    /** The press saves the end of the setup. Without that, the button also works with no connection. */
+    savesEnd: boolean
+    isBusy: boolean
+}
+
+/** The page after the last step. */
+export function DonePage({ onOpenApp, savesEnd, isBusy }: DonePageProps) {
+    const OpenButton = savesEnd ? ServerActionButton : Button
     const { branding } = useOrgBranding()
     const appCount = useOpenApps().length
     const onPrimary = useThemeColor('primary-foreground')
@@ -36,7 +45,7 @@ export function DonePage({ onOpenApp, isBusy }: { onOpenApp: () => void; isBusy:
                     {summaryOf(appCount)}
                 </Text>
             </View>
-            <ServerActionButton
+            <OpenButton
                 testID={SETUP_DONE_OPEN_TEST_ID}
                 size="lg"
                 className="min-h-11"
@@ -44,7 +53,7 @@ export function DonePage({ onOpenApp, isBusy }: { onOpenApp: () => void; isBusy:
                 isDisabled={isBusy}
             >
                 <ButtonText>Open the app</ButtonText>
-            </ServerActionButton>
+            </OpenButton>
         </View>
     )
 }

@@ -529,7 +529,7 @@ The setup is the work of the owner. This is what an invited admin sees while it 
 
 - The start page opens the app as usual, with no text about the setup. The old setup opened for an admin too.
 - A setup page that the admin opens by its address shows the steps that an admin may do. A step that is only for an owner says so with `useIsStepVisible`. What the admin does or skips there is done or skipped for the owner too.
-- "Open the app" opens the app and does not end the setup. The owner still gets the next open step.
+- "Open the app" opens the app and does not end the setup. The owner still gets the next open step. There is one limit: when somebody saves the branding in Settings before the owner began the setup, there is a branding and no row of the setup. The setup then does not open for this server any more. Each choice of the steps is in Settings.
 
 With two owners, the first end counts. A server that has a branding and no row of the setup, such as one with seed data, needs no setup: each setup page then opens the app.
 
