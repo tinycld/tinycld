@@ -51,6 +51,21 @@ it('says that no answer comes, and shows the cards when it comes late', () => {
     expect([cards(), failure()]).toEqual([1, null])
 })
 
+it('loads again after "Try again", and says again that no answer comes', () => {
+    render(h(AppList))
+    act(() => vi.advanceTimersByTime(5_000))
+    act(() => screen.getByText('Try again').click())
+    expect([isLoading(), failure()]).toEqual([true, null])
+    act(() => vi.advanceTimersByTime(4_999))
+    expect([isLoading(), failure()]).toEqual([true, null])
+    act(() => vi.advanceTimersByTime(1))
+    expect(isLoading()).toBe(false)
+    expect(failure()).not.toBeNull()
+    act(() => screen.getByText('Try again').click())
+    expect([isLoading(), failure()]).toEqual([true, null])
+    expect(read.retry).toHaveBeenCalledTimes(2)
+})
+
 it('says at once that the read failed', () => {
     read.isError = true
     render(h(AppList))
