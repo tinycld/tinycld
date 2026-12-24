@@ -4,8 +4,8 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import type { PreviewAction, PreviewContribution } from '@tinycld/core/client/file-viewer/types'
 import { Box } from 'lucide-react-native'
 import { useState } from 'react'
-import { Text } from 'react-native'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { Platform, Text } from 'react-native'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { h } from '../../../../tests/element'
 
 interface Entry {
@@ -71,7 +71,9 @@ async function start(...entries: Entry[]) {
     const showActions = (mimeType = 'text/csv') =>
         render(h(PreviewActions, { source: { ...source, mimeType }, onClose: () => {} }))
     const previews = () => usePreviewsStore.getState().previews
-    return { loadGivenPreviews, previews, show, showActions }
+    const { registerPreview } = await import('@tinycld/core/client/file-viewer/registry')
+    const rendered = await import('@tinycld/core/client/file-viewer/rendered-html')
+    return { loadGivenPreviews, previews, show, showActions, registerPreview, ...rendered }
 }
 
 const reportOf = (name: string) => {
@@ -128,6 +130,67 @@ it('gives the share editors of a package, and the CSS of a type', async () => {
     await loadGivenPreviews()
     expect(previews().shareEditorFor('text/csv')).toBeDefined()
     expect(previews().previewFor('text/csv').htmlCss).toBe('p {}')
+})
+
+describe('a type with a document that the server makes', () => {
+    const DOCUMENT = 'application/x-order'
+    const DOCUMENT_AS_TYPED = 'Application/X-Order; charset=utf-8'
+    const address = () => '/api/pkg/cogs/render'
+    const cogs = () =>
+        entryOf('cogs', {
+            previews: {
+                [DOCUMENT]: { load: viewer('cogs') },
+                'text/csv': { load: viewer('csv') },
+            },
+            renderedHtml: { [DOCUMENT]: address },
+        })
+    const webOS = Platform.OS
+    const setOS = async (os: typeof Platform.OS) => {
+        // `start` loads the modules again, and this one with them
+        const { Platform: platform } = await import('react-native')
+        platform.OS = os
+        onTestFinished(() => {
+            platform.OS = webOS
+        })
+    }
+
+    it.each(['web', 'ios'] as const)('has the viewer of the package on %s', async os => {
+        const { show, loadGivenPreviews } = await start(cogs())
+        await setOS(os)
+        await loadGivenPreviews()
+        const { container } = show(DOCUMENT)
+        await waitFor(() => expect(container.textContent).toBe('cogs'))
+    })
+
+    it('has the card of core on Android, and the other types of the package stay', async () => {
+        const { show, loadGivenPreviews } = await start(cogs())
+        await setOS('android')
+        await loadGivenPreviews()
+        const { container } = show(DOCUMENT_AS_TYPED)
+        expect(container.textContent).toContain('a.csv')
+        expect(container.textContent).toContain('Download')
+        const csv = show()
+        await waitFor(() => expect(csv.container.textContent).toBe('csv'))
+    })
+
+    it('has the card on Android also when a module registers the viewer or the address, or a viewer for all', async () => {
+        const { show, registerPreview, registerRenderedHtml } = await start()
+        await setOS('android')
+        registerRenderedHtml(DOCUMENT, address)
+        for (const pattern of [DOCUMENT, 'application/*', '*']) {
+            registerPreview(pattern, { preview: () => h(Text, null, 'cogs') })
+        }
+        expect(show(DOCUMENT).container.textContent).toContain('Download')
+        expect(show('application/x-other').container.textContent).toBe('cogs')
+    })
+
+    it('still gives the document to a print on Android', async () => {
+        const { fetchRenderedHtml } = await start(cogs())
+        await setOS('android')
+        const serverFetch = vi.fn(async () => new Response('<p>an order</p>'))
+        const { html } = await fetchRenderedHtml(serverFetch, { ...source, mimeType: DOCUMENT })
+        expect(html).toBe('<p>an order</p>')
+    })
 })
 
 it('leaves the others when an entry does not load, reports it, and loads it again later', async () => {
