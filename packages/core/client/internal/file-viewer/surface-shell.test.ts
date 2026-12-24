@@ -4,9 +4,9 @@ import { expect, it } from 'vitest'
 
 const origin = 'https://app.test'
 
-function shellOf(html: string, title?: string) {
+function shellOf(html: string) {
     const { page, key } = surfaceDocument({ html, css: '', origin })
-    return { page, key, shell: surfaceShell({ page, key, origin, title }) }
+    return { page, key, shell: surfaceShell({ page, key, origin }) }
 }
 const attributeOf = (shell: string, name: string) =>
     new RegExp(` ${name}="([^"]*)"`).exec(shell)?.[1] ?? ''
@@ -35,13 +35,6 @@ it.each([
     const rest = shell.replace(attribute, '')
     expect(rest.match(/<iframe/g)).toHaveLength(1)
     expect(rest).toMatch(/ srcdoc=""><\/iframe><\/body><\/html>$/)
-})
-
-it('has the name of the document, and none of its text is a tag', () => {
-    expect(attributeOf(shellOf('', '"><b>A & b').shell, 'title')).toBe(
-        '&quot;&gt;&lt;b&gt;A &amp; b'
-    )
-    expect(attributeOf(shellOf('').shell, 'title')).toBe('Document')
 })
 
 it('permits scripts in the frame and nothing else', () => {

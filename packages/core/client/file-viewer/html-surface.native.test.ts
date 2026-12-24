@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { h } from '../../../../tests/element'
 
 interface WebViewProps {
+    accessibilityLabel?: string
     source: { html: string }
     scrollEnabled: boolean
     nestedScrollEnabled: boolean
@@ -100,12 +101,12 @@ function useAndroid() {
     Platform.OS = 'android'
 }
 
-// Below the switch that holds each document back. The spec in `tests/fixture-pages/rendered-html/` has the page in a browser.
+// Below the switch that holds each document back. `tests/e2e/surface-shell.spec.ts` has the page in a browser.
 it('has the document in a frame on Android, and takes its messages', () => {
     useAndroid()
-    render(h(DocumentView, { html: '<p>x</p>', css: '', ariaLabel: 'Preview of a.stub' }))
+    render(h(DocumentView, { html: '<p>x</p>', css: '' }))
     const { html } = shown().source
-    expect(html).toContain('<iframe title="Preview of a.stub" sandbox="allow-scripts" srcdoc="')
+    expect(html).toContain('<iframe sandbox="allow-scripts" srcdoc="')
     expect(html).not.toContain('<p>x</p>')
     const key = /&lt;script nonce=&quot;([^&]*)&quot;/.exec(html)?.[1]
     message({ type: 'height', height: 420, key }, 'null')
@@ -115,6 +116,18 @@ it('has the document in a frame on Android, and takes its messages', () => {
     expect(shown().style.height).toBe(420)
     // The new height gives no new page
     expect(shown().source.html).toBe(html)
+})
+
+it('does not load the document again for a new name', () => {
+    useAndroid()
+    const document = { html: '<p>x</p>', css: '' }
+    const { rerender } = render(h(DocumentView, document))
+    expect(shown().accessibilityLabel).toBe('Document')
+    const { source } = shown()
+    rerender(h(DocumentView, { ...document, ariaLabel: 'Preview of "a" <b>' }))
+    expect(shown().accessibilityLabel).toBe('Preview of "a" <b>')
+    expect(shown().source).toBe(source)
+    expect(device.mounted).toHaveBeenCalledTimes(1)
 })
 
 it('has the document itself as the page on iOS', () => {

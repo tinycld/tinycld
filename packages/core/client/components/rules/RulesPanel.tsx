@@ -13,10 +13,14 @@ import {
 } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import { mergeReorderedSubset } from '@tinycld/core/client/internal/lib/automation/condition-helpers'
 import type { Rule, RuleScope } from '@tinycld/core/client/internal/lib/automation/draft'
-import { runsAsText } from '@tinycld/core/client/internal/lib/automation/rule-summary'
+import {
+    closedAppText,
+    runsAsText,
+} from '@tinycld/core/client/internal/lib/automation/rule-summary'
 import { useAutomationCatalog } from '@tinycld/core/client/internal/lib/automation/use-automation-catalog'
 import { useLastRuns } from '@tinycld/core/client/internal/lib/automation/use-last-runs'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
+import { useGateOf } from '@tinycld/core/client/internal/lib/closed-packages'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { logFailure } from '@tinycld/core/client/lib/errors'
@@ -197,11 +201,13 @@ function RuleRows(props: RuleListProps & { catalog: CatalogResponse }) {
     const { rules, catalog, canEdit, onOpen, menuButton, openedId } = props
     const { lastRuns, isReady: hasLastRuns, isError: hasNoLastRuns } = useLastRuns()
     const { reorder, setEnabled, runNow } = useRuleMutations()
+    const gateOf = useGateOf()
     const rowOf = (rule: ListedRule) => (
         <RuleRow
             rule={rule}
             runsAs={runsAsText(rule, rule.ownerRow)}
             catalog={catalog}
+            closedApp={closedAppText(rule, catalog, gateOf)}
             canEdit={canEdit}
             lastRun={lastRuns.get(rule.id)}
             isLastRunLoading={!hasLastRuns && !hasNoLastRuns}
