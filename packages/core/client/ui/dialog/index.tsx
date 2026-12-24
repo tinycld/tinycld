@@ -6,6 +6,7 @@ import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-availabl
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import {
     BACKDROP_PROPS,
+    backdropName,
     LayerScope,
     OverlayPortal,
     useLayerFocus,
@@ -239,13 +240,13 @@ function DialogRoot({
                 onClose={onClose}
                 isAbandoned={isAbandoned}
                 label={title}
-                size={size}
                 sizeClass={sizeClass(size, placement, isMobile)}
                 inSafeArea={safeAreaPart(size, isMobile)}
                 isAtTop={placement === 'top'}
                 testID={testID}
                 initialFocusRef={initialFocusRef}
                 onRestoreFocus={onRestoreFocus}
+                hasTitleClose={header === undefined && hasCloseButton}
                 header={
                     header === undefined ? (
                         <DialogHeader
@@ -268,17 +269,23 @@ function DialogRoot({
 /**
  * Keeps a centered dialog between the status bar and the soft keyboard: it rises and its body scrolls. On a phone on its
  * side, the keyboard covers the lower half, and the lower field and the buttons were below it. A dialog at the top keeps
- * its place. A `full` dialog does not use it.
+ * its place. A `full` dialog takes the keyboard as a larger lower inset.
  */
-function useDialogKeyboard(size: DialogSize, isAtTop: boolean) {
-    const { top } = useDeviceInsets()
+function useDialogKeyboard(inSafeArea: SafeAreaPart, isAtTop: boolean) {
+    const { top, bottom } = useDeviceInsets()
     const { height } = useWindowDimensions()
-    const { hostRef, onHostLayout, overlap, cover } = useKeyboardCover(size !== 'full')
+    const { hostRef, onHostLayout, overlap, cover } = useKeyboardCover(true)
     const lift = useAnimatedStyle(() => ({
         transform: [{ translateY: isAtTop ? 0 : -centeredLiftFor(overlap.value, top) }],
     }))
     // A browser moves its own page for a keyboard
-    if (Platform.OS === 'web' || size === 'full') return NO_KEYBOARD
+    if (Platform.OS === 'web') return { ...NO_KEYBOARD, bottom }
+    if (inSafeArea !== null) {
+        const covered = Math.max(bottom, cover?.overlap ?? 0)
+        const share = inSafeArea === 'content' ? 1 : MAX_HEIGHT
+        const cap = cover && Math.max(0, cover.hostHeight - top - covered) * share
+        return { hostRef, onHostLayout, cap, bottom: covered, surfaceStyle: undefined }
+    }
 
     const cap =
         cover &&
@@ -291,7 +298,7 @@ function useDialogKeyboard(size: DialogSize, isAtTop: boolean) {
             maxHeightPercent: isAtTop ? MAX_HEIGHT_AT_TOP : MAX_HEIGHT,
         })
     const maxHeight = cap === null ? null : { maxHeight: cap }
-    return { hostRef, onHostLayout, cap, surfaceStyle: [maxHeight, lift] }
+    return { hostRef, onHostLayout, cap, bottom, surfaceStyle: [maxHeight, lift] }
 }
 
 const NO_KEYBOARD = {
@@ -305,7 +312,6 @@ function DialogLayer({
     onClose,
     isAbandoned,
     label,
-    size,
     sizeClass,
     inSafeArea,
     isAtTop,
@@ -313,13 +319,13 @@ function DialogLayer({
     initialFocusRef,
     onRestoreFocus,
     header,
+    hasTitleClose,
     children,
 }: {
     onClose: () => void
     isAbandoned: boolean
     /** The dialog's accessible name: its title, also when a custom header replaces the title row. */
     label: string
-    size: DialogSize
     sizeClass: string
     inSafeArea: SafeAreaPart
     isAtTop: boolean
@@ -327,14 +333,18 @@ function DialogLayer({
     initialFocusRef?: DialogProps['initialFocusRef']
     onRestoreFocus?: DialogProps['onRestoreFocus']
     header: ReactNode
+    /** The header is the title row of the kit with its Close button. A tiny room has no title row. */
+    hasTitleClose: boolean
     children: ReactNode
 }) {
     const backdropColor = useThemeColor('overlay-backdrop')
-    const { top, right, bottom, left } = useDeviceInsets()
+    const { top, right, left } = useDeviceInsets()
+    const keyboard = useDialogKeyboard(inSafeArea, isAtTop)
+    const room = surfaceRoom(keyboard.cap)
     const safeArea = {
         paddingTop: top,
         paddingRight: right,
-        paddingBottom: bottom,
+        paddingBottom: keyboard.bottom,
         paddingLeft: left,
     }
     const { height } = useWindowDimensions()
@@ -365,7 +375,6 @@ function DialogLayer({
     useBlurOnClose(!isAbandoned, surfaceNode)
     useHoldNativeFocusOut(isAbandoned, surfaceNode)
     const frontLayer = useFrontLayer(!isAbandoned, 'root')
-    const keyboard = useDialogKeyboard(size, isAtTop)
 
     return (
         <OverlayPortal>
@@ -388,8 +397,8 @@ function DialogLayer({
                         exiting={FadeOut.duration(BACKDROP_EXIT_MS)}
                         style={StyleSheet.absoluteFill}
                     >
-                        {/* Not in the accessibility tree: the header's Close button is the
-                            one "Close" a reader (or a test) should find.
+                        {/* Not in the accessibility tree while the header is there: its Close
+                            button is the one "Close" a reader (or a test) should find.
 
                             The backdrop closes the dialog only for a press that is
                             really aimed at it. A menu or popover opened from inside the
@@ -413,8 +422,7 @@ function DialogLayer({
                                 if (wasConsumedByLayerDismissal(native)) return
                                 onClose()
                             }}
-                            accessible={false}
-                            importantForAccessibility="no"
+                            {...backdropName(!hasTitleClose || room !== 'tiny')}
                         />
                     </Animated.View>
                     {/* A PREDEFINED entering animation, on purpose: a custom keyframe
@@ -436,7 +444,7 @@ function DialogLayer({
                         className={`bg-background rounded-md overflow-hidden border border-border/80 shadow-hard-2 ${sizeClass}`}
                     >
                         <AbandonedScope isAbandoned={isAbandoned}>
-                            <SurfaceRoomProvider value={surfaceRoom(keyboard.cap)}>
+                            <SurfaceRoomProvider value={room}>
                                 <LayerFocusHolder />
                                 {header}
                                 {children}

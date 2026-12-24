@@ -4,6 +4,7 @@ import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useIsInOverlayDrawer } from '@tinycld/core/client/ui/drawer/overlay-context'
 import {
     BACKDROP_PROPS,
+    backdropName,
     LayerScope,
     PlacedPortal,
     useLayerFocus,
@@ -51,10 +52,6 @@ const SIDE_CLASS: Record<SheetSide, string> = {
     top: 'absolute left-0 right-0 top-0 rounded-b-2xl border-b border-border',
 }
 
-// A screen reader finds one "Close": the one of the title row, or else the backdrop.
-const CLOSE_BACKDROP = { accessibilityRole: 'button', accessibilityLabel: 'Close' } as const
-const QUIET_BACKDROP = { accessible: false, importantForAccessibility: 'no' } as const
-
 // Footer padding depends on which edge the sheet rests on; the footer is a
 // descendant, so the side reaches it by context rather than a prop.
 const SheetSideContext = createContext<SheetSide>('bottom')
@@ -97,6 +94,8 @@ interface SheetProps {
     children: ReactNode
     /** Renders a title row with a close button. */
     title?: string
+    /** The content has a close button of its own, so a screen reader does not find the backdrop as a second one. */
+    hasOwnClose?: boolean
     /**
      * The sheet's accessible name, for a sheet that shows no title row (a
      * Dialog with its own header). Default: `title`.
@@ -134,6 +133,7 @@ function SheetRoot({
     closesOnNavigate = true,
     children,
     title,
+    hasOwnClose = false,
     label = title,
     description,
     side = 'bottom',
@@ -312,7 +312,7 @@ function SheetRoot({
     const heightStyle = fillsHost ? { height: maxHeight } : { maxHeight }
     const room = surfaceRoom(cap)
     const showsHandle = !hideHandle && room === 'full'
-    const hasCloseButton = Boolean(title) && room !== 'tiny'
+    const hasTitleClose = Boolean(title) && room !== 'tiny'
     const keyboardOverlap = keyboard.overlap
     const sheetStyle = useAnimatedStyle(() => ({
         transform: [
@@ -362,7 +362,7 @@ function SheetRoot({
                                     if (wasConsumedByLayerDismissal(native)) return
                                     close()
                                 }}
-                                {...(hasCloseButton ? QUIET_BACKDROP : CLOSE_BACKDROP)}
+                                {...backdropName(hasOwnClose || hasTitleClose)}
                             />
                         </Animated.View>
 

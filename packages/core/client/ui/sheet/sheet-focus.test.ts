@@ -35,6 +35,12 @@ describe('the button "Close" for a screen reader', () => {
         expect(closeButtons()).toHaveLength(1)
         expect(closeButtons()[0].closest('[role="dialog"]')).toBeNull()
     })
+
+    it('is not the backdrop of a sheet whose content has its own', () => {
+        const props = { isOpen: true, onClose: () => {}, label: 'Sheet', hasOwnClose: true }
+        render(h(OverlayProvider, null, h(Sheet, props, h(Text, null, 'body'))))
+        expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+    })
 })
 
 describe('a sheet that opens from a button in a centered dialog', () => {
