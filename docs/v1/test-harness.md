@@ -297,7 +297,7 @@ The job `check` needs all four. It passes only when each one, and each shard, ha
 - Vitest divides the files by a hash of their path, and not by their time. So a new file can move other files to another shard, and the shards do not take the same time.
 - The log of a shard says how many files it has: `ok      vitest run: shard 1/4: 145 of 578 test files`. A shard with no file fails (`tests/shard-sequencer.ts`).
 - `scripts/check-run.test.mjs` compares the matrix with the total in the command. It also divides the real list of files, and each file must be in one shard. To change the number of shards, change both numbers in `ci.yml`.
-- A shard starts from a new clone and makes its own build of the server. A test must not need a file that another test, or another step of `check`, makes. The step writes the type files, and the install writes the page of the native editor and the files of the PDF viewer.
+- A shard starts from a new clone and makes its own build of the server. A test must not need a file that another test, or another step of `check`, makes. The step writes the type files, and the install writes the pages of the native editors and the files of the PDF viewer.
 
 ### The speed of a run
 
