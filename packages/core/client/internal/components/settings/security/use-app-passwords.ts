@@ -1,16 +1,16 @@
-import { FerrobaseError } from '@ferrobase/client'
 import { useFerrobaseCollection } from '@ferrobase/client/react'
 import { ferrobaseSchema } from '@ferrobase/client/schema'
 import { eq } from '@tanstack/db'
 import { isGone as isRowGone, saved, showRefusal } from '@tinycld/core/client/internal/lib/refusals'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerFetch } from '@tinycld/core/client/lib/data-context'
-import { isRecord } from '@tinycld/core/client/lib/errors'
+import { isRecord, isUnreached } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { refusalOf } from '@tinycld/core/client/lib/server-fetch'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import { useReauth } from '@tinycld/core/client/lib/use-reauth'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
+import { UserError } from '@tinycld/core/client/lib/user-error'
 import { z } from '@tinycld/core/client/ui/form'
 import { useRef } from 'react'
 import type { TextInputInstance } from 'react-native'
@@ -71,10 +71,18 @@ const TEXTS: Partial<Record<string, string>> = {
     rate_limited: 'Too many attempts. Wait some minutes and try again.',
 }
 
+// The route takes no id, so a second try makes a second password
+const ANSWER_LOST =
+    'The server did not answer. It can have made an app password that nobody can see now. Look at your list of app passwords, and revoke it there. Then create a new one.'
+
+function tellAnswerLost(error: unknown): never {
+    throw isUnreached(error) ? new UserError(ANSWER_LOST) : error
+}
+
 function createdOf(answer: unknown): CreatedAppPassword {
     if (isRecord(answer) && typeof answer.name === 'string' && typeof answer.password === 'string')
         return { name: answer.name, password: answer.password }
-    throw new FerrobaseError('invalid_message', 'the answer has no app password')
+    throw new UserError(ANSWER_LOST)
 }
 
 export function useCreateAppPassword(onCreated: (created: CreatedAppPassword) => void) {
@@ -100,17 +108,19 @@ export function useCreateAppPassword(onCreated: (created: CreatedAppPassword) =>
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ name }),
-                })
+                }).catch(tellAnswerLost)
             )
             if (!response.ok) {
                 focusInput()
-                throw await refusalOf(
+                const refusal = await refusalOf(
                     response,
                     'The app password was not created.',
                     code => TEXTS[code]
                 )
+                return tellAnswerLost(refusal)
             }
-            return createdOf(await response.json())
+            const answer: unknown = await response.json().catch(() => null)
+            return createdOf(answer)
         },
         onSaved: onCreated,
     })
