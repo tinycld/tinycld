@@ -16,9 +16,9 @@ import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/s
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
 import { signInStep, useAuth } from '@tinycld/core/client/lib/auth'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { newPasswordSchema } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
-import { router } from 'one'
 import { useState } from 'react'
 import { View } from 'react-native'
 
@@ -50,7 +50,7 @@ function ResetPasswordBody({ token, linkNumber }: TokenLinkProps) {
 // The server signs nobody in with a reset, so the user types the new password one time
 function openSignIn(): void {
     useSignInNoticeStore.getState().setNotice('Your new password is set. Sign in with it.')
-    router.replace('/')
+    openPage('/', { action: 'replace' })
 }
 
 function ResetForm({ token, onSaved }: { token: string; onSaved: () => void }) {

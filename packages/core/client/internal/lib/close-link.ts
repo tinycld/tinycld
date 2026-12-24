@@ -1,8 +1,8 @@
 import { forgetLinkToken } from '@tinycld/core/client/internal/lib/link-token'
-import { router } from 'one'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 
 /** Leaves the page of a link without its use. */
 export function closeLink(): void {
     forgetLinkToken()
-    router.replace('/')
+    openPage('/', { action: 'replace' })
 }

@@ -2080,7 +2080,7 @@ only your package's reports and report sources (for a sidebar "Reports" entry),
 link to it with your slug:
 
 ```ts
-router.push(orgHref('reports', { package: '<slug>' }))
+openPage(orgHref('reports', { package: '<slug>' }))
 ```
 
 The hub then lists, in one list with no tabs, every saved report the reader can

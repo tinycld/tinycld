@@ -3,8 +3,9 @@ import type { LinkPressHandler } from '@tinycld/core/client/components/MarkdownR
 import { normalizeAddress } from '@tinycld/core/client/internal/lib/server-origin'
 import { openHelpLink } from '@tinycld/core/client/lib/help/open-help'
 import { log } from '@tinycld/core/client/lib/logger'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { getResolvedAddress } from '@tinycld/core/client/lib/server-address'
-import { type Href, router } from 'one'
+import type { Href } from 'one'
 import { Linking } from 'react-native'
 
 type LinkTarget = { page: string } | { url: string } | null
@@ -69,7 +70,7 @@ export function openLink(href: string, onLinkPress?: LinkPressHandler): void {
     if (target === null) {
         log.debug('core.markdown.link', 'did not open a link that is no page and no web address')
     } else if ('page' in target) {
-        router.push(target.page as Href)
+        openPage(target.page as Href)
     } else {
         openOutside(target.url)
     }
