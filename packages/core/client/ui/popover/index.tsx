@@ -29,6 +29,7 @@ import React, {
 import { flushSync } from 'react-dom'
 import {
     type LayoutChangeEvent,
+    type ModalProps,
     Platform,
     Pressable,
     Modal as RNModal,
@@ -39,6 +40,15 @@ import {
 } from 'react-native'
 import { type Placement, placePopover, type Rect, type Size, sheetSideForAnchor } from './place'
 import { triggerName } from './trigger-name'
+
+// The default of React Native is portrait only, and iOS then turns the whole app to portrait
+const ALL_ORIENTATIONS: ModalProps['supportedOrientations'] = [
+    'portrait',
+    'portrait-upside-down',
+    'landscape',
+    'landscape-left',
+    'landscape-right',
+]
 
 export type PopoverPresentation = 'auto' | 'popover' | 'sheet'
 
@@ -685,6 +695,7 @@ function OpenPopoverLayer({
             visible
             animationType="none"
             onRequestClose={close}
+            supportedOrientations={ALL_ORIENTATIONS}
         >
             <Pressable
                 style={StyleSheet.absoluteFill}
