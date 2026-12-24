@@ -267,7 +267,7 @@ function ToastAction({
 }) {
     if (!action) return null
     return (
-        <Pressable onPress={action.onPress} style={{ marginTop: 4 }}>
+        <Pressable onPress={action.onPress} accessibilityRole="button" style={{ marginTop: 4 }}>
             <Text style={{ fontSize: 13, fontWeight: '600', color }}>{action.label}</Text>
         </Pressable>
     )
