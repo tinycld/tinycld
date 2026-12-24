@@ -207,7 +207,8 @@ function Cell(props: CellProps) {
                 containerWidth={containerWidth}
                 computed={props.computed}
                 pendingFiles={props.pendingFiles}
-                errorId={isBare || !error ? undefined : describedBy(errorId, shownNoteId)}
+                isInvalid={Boolean(error)}
+                errorId={describedBy(isBare || !error ? undefined : errorId, shownNoteId)}
             />
         </FieldCell>
     )
@@ -577,9 +578,9 @@ export function FormRenderer(props: FormRendererProps) {
     const { state, schema, computed } = useFormState(
         definition,
         host,
-        form.control,
+        form,
         context,
-        isEditable ? form.setValue : undefined,
+        isEditable,
         props.ui?.schemas ?? NO_SCHEMAS,
         props.ui?.recordSchema,
         Boolean(recordId)

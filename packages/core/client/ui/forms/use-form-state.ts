@@ -7,33 +7,82 @@ import {
     type HostSchemas,
     withoutHiddenWrongNumbers,
 } from '@tinycld/core/shared/lib/forms/values'
-import { useEffect, useMemo, useRef } from 'react'
-import {
-    type Control,
-    type UseFormSetValue,
-    useFormState as useControlState,
-    useWatch,
-} from 'react-hook-form'
+import { useEffect, useMemo } from 'react'
+import { type UseFormReturn, useFormState as useControlState, useWatch } from 'react-hook-form'
 import type { ZodTypeAny } from 'zod'
 
 /** A stable empty default, so the schema memo does not rebuild on every render. */
 const NO_SCHEMAS: HostSchemas = {}
 
+type Form = Pick<UseFormReturn<FormValues>, 'control' | 'watch' | 'getValues' | 'setValue'>
+
+/**
+ * Applies the set_value actions of a rule when an act of the user makes the rule active. A rule that became active in
+ * another way sets nothing: with the first values, with another record, or with a change of another person. The client
+ * or the server that made that change is responsible for it, and a value from here would overwrite theirs.
+ */
+function useSetValueRules(
+    def: FormDefinition,
+    host: FormHost,
+    { watch, getValues, setValue }: Form,
+    ctx: EvalContext,
+    isEditable: boolean
+) {
+    // An effect, because an act of the user is an event of the form. A render cannot tell it from a live change
+    useEffect(() => {
+        const hasAction = def.rules.some(r => r.actions.some(a => a.action === 'set_value'))
+        if (!isEditable || !hasAction) return
+        const stateNow = () => evaluate(def, applyComputed(def, host, getValues()), ctx)
+        let active = new Set(stateNow().activeRules)
+        let isApplying = false
+
+        const apply = () => {
+            // Each rule acts one time for each act of the user, so two rules that work against each other end
+            const done = new Set<string>()
+            for (;;) {
+                const { activeRules, setValues } = stateNow()
+                const fresh = def.rules.filter(
+                    r => activeRules.includes(r.key) && !active.has(r.key) && !done.has(r.key)
+                )
+                active = new Set(activeRules)
+                if (fresh.length === 0) return
+                for (const { key, actions } of fresh) {
+                    done.add(key)
+                    for (const a of actions)
+                        if (a.action === 'set_value' && a.field in setValues)
+                            setValue(a.field, setValues[a.field], { shouldDirty: true })
+                }
+            }
+        }
+        const { unsubscribe } = watch((_values, { name }) => {
+            if (isApplying) return
+            // A change of the user has the name of its field
+            if (name === undefined) {
+                active = new Set(stateNow().activeRules)
+                return
+            }
+            isApplying = true
+            try {
+                apply()
+            } finally {
+                isApplying = false
+            }
+        })
+        return unsubscribe
+    }, [def, host, ctx, isEditable, watch, getValues, setValue])
+}
+
 /**
  * The effective state for the current values, recomputed on every change.
  * `ctx` must be referentially stable (memoize it), or the state recomputes every render.
- *
- * set_value actions fire once, when their rule becomes active after mount; the ref holds
- * which rules were active on the last commit so a user's later edit is kept, and it is
- * seeded from the first evaluation so a rule already active on mount never overwrites
- * loaded values. Pass `setValue` only where the form is editable.
+ * The set_value rules act only where the form is editable.
  */
 export function useFormState(
     def: FormDefinition,
     host: FormHost,
-    control: Control<FormValues>,
+    form: Form,
     ctx: EvalContext,
-    setValue?: UseFormSetValue<FormValues>,
+    isEditable = false,
     /** The host UI's component schemas (`FormHostUi.schemas`); keep it referentially stable. */
     schemas: HostSchemas = NO_SCHEMAS,
     /** The host UI's whole-record schema (`FormHostUi.recordSchema`); keep it referentially stable. */
@@ -41,8 +90,10 @@ export function useFormState(
     /** The form edits a stored record; its default values are the stored ones. */
     isStored = false
 ) {
+    const { control } = form
     const values = useWatch({ control }) as FormValues
     const { defaultValues } = useControlState({ control })
+    useSetValueRules(def, host, form, ctx, isEditable)
     // Rules read the computed values, so a rule on a total reacts as rows change.
     const typed = useMemo(() => applyComputed(def, host, values), [def, host, values])
     const state = useMemo(() => evaluate(def, typed, ctx), [def, typed, ctx])
@@ -56,31 +107,6 @@ export function useFormState(
         () => buildSchema(def, host, state, schemas, recordSchema),
         [def, host, state, schemas, recordSchema]
     )
-    const previouslyActive = useRef<Set<string> | null>(null)
-    if (previouslyActive.current === null) previouslyActive.current = new Set(state.activeRules)
-    const seen = previouslyActive.current
-    const newlyActiveKey = state.activeRules.filter(k => !seen.has(k)).join(',')
-
-    // The one justified effect: react-hook-form's setValue publishes synchronously, so
-    // calling it during render would update other components while this one renders.
-    useEffect(() => {
-        if (!setValue || !newlyActiveKey) return
-        const newly = newlyActiveKey.split(',')
-        for (const r of def.rules) {
-            if (!newly.includes(r.key)) continue
-            for (const a of r.actions) {
-                if (a.action === 'set_value' && a.field in state.setValues) {
-                    setValue(a.field, state.setValues[a.field])
-                }
-            }
-        }
-    }, [newlyActiveKey, def.rules, state.setValues, setValue])
-
-    // Declared after the apply effect so it runs second on every commit.
-    useEffect(() => {
-        previouslyActive.current = new Set(state.activeRules)
-    }, [state.activeRules])
-
     return { state, schema, computed }
 }
 
