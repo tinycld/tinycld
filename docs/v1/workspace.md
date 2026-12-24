@@ -260,7 +260,6 @@ A clone of core alone has no feature name to search for. So the job `isolation` 
 - The job sees only public feature repos. A private one is not checked.
 - A feature with a `schema.ts` stays as it is, and the check searches for its name and its collections. If its manifest is still the old one, Ferrobase refuses it and the job fails.
 - For a feature with no `schema.ts`, the script keeps only the name, because Ferrobase refuses the old manifest. It writes a manifest with the version `1.0.0`, so that a ported feature can have it as a peer with the range `^1.0.0`. The check then searches only for the name.
-- After the clones, the script builds the editor pages of the features.
 - The script fails when GitHub refuses a read, and when it finds no feature.
 - Do not run the script in a lane. It stops when the directory of a feature is already there.
 
@@ -373,7 +372,7 @@ A package has a page when it has these two files in `packages/<name>/client/edit
 
 The script writes `page.generated.ts` beside them, with the page as `editorHtml`. With only one of the two files, it fails and names the other one.
 
-- **You never run the script by hand.** `pnpm install` (the `postinstall`), `check`, `e2e`, `prove-imports.mjs` and `clone-features.mjs` build all pages. After a pull, run `pnpm install`.
+- **You do not run the script by hand.** `pnpm install` (the `postinstall`), `check`, `e2e` and `prove-imports.mjs` build all pages. After a pull, run `pnpm install`. The one exception is a release bundle: its steps in `native-trial.md` ("The bundle of the binary") are commands of Ferrobase, and they start with the script.
 - **`pnpm run dev` builds a page again** after a change of its HTML, its script or a file that the script imports. The app then gets the new bundle. A build error shows in the terminal with its file and line, and the last good page stays. `ferrobase dev` with no `pnpm run` does not do this. After a change of `package.json` or `tsconfig.json`, start `dev` again.
 - The script writes a file only when its text changes.
 - Git ignores the page of core. A feature is a repo of its own, so its `.gitignore` needs the line `/client/editor-page/page.generated.ts*`. The script fails without it, and the error has the line. Biome reads no `*.generated.ts`.
