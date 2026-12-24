@@ -562,6 +562,40 @@ test('previews the draft with its defaults', async ({ page }) => {
     await expect(dialog.getByTestId('form-preview-viewport-phone')).toHaveCount(0)
 })
 
+test('the preview hides and shows what the public page hides and shows', async ({ page }) => {
+    const firstPage = await newForm(page, 'Chain')
+    for (const label of ['Name', 'Extra', 'Comment']) await addField(page, firstPage, 'text', label)
+
+    // The name "secret" hides Extra, and the text "x" in Extra hides Comment
+    await page.getByTestId('form-tab-rules').click()
+    const rules = [
+        { when: 'name', is: 'secret', hides: 'extra' },
+        { when: 'extra', is: 'x', hides: 'comment' },
+    ]
+    for (const [i, rule] of rules.entries()) {
+        await page.getByTestId('form-rule-add').click()
+        await page.getByTestId(`form-cond-add-${i}`).click()
+        await pick(page, `form-cond-field-${i}-0`, rule.when)
+        await page.getByRole('textbox', { name: 'Condition value' }).last().fill(rule.is)
+        await page.getByTestId(`form-action-add-${i}`).click()
+        await pick(page, `form-action-target-${i}-0`, rule.hides)
+        await pick(page, `form-action-kind-${i}-0`, 'hide')
+    }
+
+    await page.getByTestId('form-preview').click()
+    const dialog = page.getByTestId('form-preview-dialog')
+    const field = (key: string) => dialog.getByTestId(`form-field-${key}`)
+    await dialog.getByTestId('form-input-extra').fill('x')
+    await expect(field('comment')).toHaveCount(0)
+    // A web form does not send what a rule hides, so the text of Extra hides nothing now
+    await dialog.getByTestId('form-input-name').fill('secret')
+    await expect(field('extra')).toHaveCount(0)
+    await expect(field('comment')).toBeVisible()
+    await dialog.getByTestId('form-input-name').fill('open')
+    await expect(dialog.getByTestId('form-input-extra')).toHaveValue('x')
+    await expect(field('comment')).toHaveCount(0)
+})
+
 test('keeps a hidden field, a title typed without Enter and a list of defaults', async ({
     page,
 }) => {
