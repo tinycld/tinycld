@@ -69,14 +69,22 @@ const isTextOrNull = (value: unknown): value is string | null => value === null 
 
 interface Entry extends Omit<DeviceDraft, 'kind' | 'surfaceId'> {
     /**
-     * The number of the write: each one is higher than all that the user has. It gives the order of the drafts, and not
-     * `at`: two writes can be in one millisecond, and the clock of a device can go back.
+     * The number of the write: one more than the highest that the write found. It gives the order of the drafts, and not
+     * `at`: two writes can be in one millisecond, and the clock of a device can go back. Two tabs that write at the same
+     * moment can find the same highest number, so two drafts can have the same one.
      */
     order: number
 }
 
-const byOrder = (a: { order: number; key: string }, b: { order: number; key: string }) =>
-    // Two tabs can write at the same moment. The order is then the same at each read
+/** The place and the size of an entry, without its text. */
+interface Size {
+    key: string
+    order: number
+    length: number
+}
+
+/** Drafts with the same number are in the order of their keys, so that each read gives the same list. */
+const byOrder = (a: Pick<Size, 'key' | 'order'>, b: Pick<Size, 'key' | 'order'>) =>
     a.order - b.order || (a.key < b.key ? -1 : 1)
 
 function parse(raw: string): Entry | null {
@@ -189,16 +197,14 @@ export function createDraftStorage(open: () => KeyValues, onFailure: (name: stri
         }
     }
 
-    /** The length and the order of each entry of a user. */
-    const sizesOf = (store: KeyValues, owner: DraftOwner) =>
+    const sizesOf = (store: KeyValues, owner: DraftOwner): Size[] =>
         keysOf(store, ownerPrefix(owner)).map(key => {
             const raw = store.getItem(key) ?? ''
             return { key, length: raw.length, order: orderOf(raw) }
         })
 
-    /** Removes the oldest drafts when all of them are too long, with `length` characters for the one of `ownKey`. */
-    function removeOldest(store: KeyValues, owner: DraftOwner, ownKey: string, length: number) {
-        const others = sizesOf(store, owner).filter(({ key }) => key !== ownKey)
+    /** Removes the oldest of the other drafts when all of them are too long, with `length` characters for the new one. */
+    function removeOldest(store: KeyValues, others: Size[], length: number) {
         let total = others.reduce((sum, other) => sum + other.length, length)
         for (const other of others.sort(byOrder)) {
             if (total <= MAX_TOTAL_LENGTH) return
@@ -230,8 +236,8 @@ export function createDraftStorage(open: () => KeyValues, onFailure: (name: stri
             return guarded(store => {
                 if (!isUser(store, owner)) return false
                 const key = keyOf(owner, draft)
-                const orders = sizesOf(store, owner).map(({ order }) => order)
-                const raw = write(draft, Math.max(0, ...orders) + 1)
+                const sizes = sizesOf(store, owner)
+                const raw = write(draft, Math.max(0, ...sizes.map(({ order }) => order)) + 1)
                 // A message has a place of its own, with nothing older in it
                 const keepOlder = () => draft.kind !== 'sent' && markOlder(store, owner, draft)
                 if (draft.html.length > MAX_DRAFT_LENGTH || raw.length > MAX_TOTAL_LENGTH) {
@@ -246,7 +252,8 @@ export function createDraftStorage(open: () => KeyValues, onFailure: (name: stri
                     throw error
                 }
                 // Not before the write: one that fails must take the place of no other draft
-                removeOldest(store, owner, key, raw.length)
+                const others = sizes.filter(size => size.key !== key)
+                removeOldest(store, others, raw.length)
                 isFailing = false
                 return true
             }, false)

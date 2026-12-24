@@ -101,6 +101,38 @@ test('a clock that goes back changes no order: the last write is the last draft'
     expect(orderOfMessages(() => vi.setSystemTime(Date.now() - DAY))).toEqual(['m2', 'm3', 'm1'])
 })
 
+test('two tabs that write at the same moment have the same number, and each read gives one order', () => {
+    const [one, other] = [openTab(), openTab()]
+    one.setUser(ada.url, ada.userId)
+    const { keys, setItem } = device.store
+    // The other tab writes between the read of the numbers and the write of this one
+    device.store.setItem = (key, value) => {
+        device.store.setItem = setItem
+        other.write(ada, draft('a'))
+        setItem(key, value)
+    }
+    one.write(ada, draft('b'))
+    const orders = [...device.values.values()].flatMap(raw => /"order":\d+/.exec(raw) ?? [])
+    expect(orders).toEqual(['"order":1', '"order":1'])
+    const names = () => one.list(ada).map(({ surfaceId }) => surfaceId)
+    expect(names()).toEqual(['a', 'b'])
+    device.store.keys = () => keys().reverse()
+    expect(names()).toEqual(['a', 'b'])
+    // The next write is after both
+    one.write(ada, draft('a'))
+    expect(names()).toEqual(['b', 'a'])
+})
+
+test('a write reads each draft of the user one time', () => {
+    const tab = openTab()
+    tab.setUser(ada.url, ada.userId)
+    for (const name of ['a', 'b', 'c']) tab.write(ada, draft(name))
+    const getItem = vi.spyOn(device.store, 'getItem')
+    tab.write(ada, draft('a'))
+    const read = getItem.mock.calls.map(([key]) => key).filter(key => /^tinycld_draft /.test(key))
+    expect(read.map(key => key.at(-1)).sort()).toEqual(['a', 'b', 'c'])
+})
+
 test('the end of an older edit does not remove the text of a newer one', () => {
     const tab = openTab()
     tab.setUser(ada.url, ada.userId)
