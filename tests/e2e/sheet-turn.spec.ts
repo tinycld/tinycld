@@ -129,6 +129,8 @@ test('the Close of a sheet is a target for a finger, and takes no room', async (
             return { header: header.offsetHeight, title: title.offsetHeight }
         })
         expect(heights.header).toBe(heights.title + 16)
+        // It waits for the end of the way of the sheet, which comes in from below
+        await close.click({ trial: true })
         const box = await close.boundingBox()
         if (!box) throw new Error('the Close has no box')
         await page.mouse.click(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy)

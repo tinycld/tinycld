@@ -5,13 +5,14 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { watchSaves } from './held-writes'
-import { openSettingsItem } from './helpers'
+import { loginAs, openSettingsItem } from './helpers'
 import {
     answerOfSubmit,
     buildAndPublish,
     CONFIRMATION,
     failureOfSubmit,
     pickFile,
+    publishForm,
     RESUME,
     savePublication,
     sendAndWait,
@@ -119,9 +120,12 @@ test('a second Send with no network ends with a text, as the first does', async 
     await expect(unreached).toBeVisible()
     await expect(sendOf(visitor)).toBeEnabled()
 
-    // The first Send used its proof, so this one asks for another. A Send takes the text away while it runs
-    await sendOf(visitor).click()
-    await expect(unreached).toHaveCount(0)
+    // The first Send used its proof, so this one asks for another. The text goes away while it runs, which can be too
+    // short to see, so the request shows that this Send took place
+    await Promise.all([
+        visitor.waitForEvent('requestfailed', request => request.url().endsWith('/challenge')),
+        sendOf(visitor).click(),
+    ])
     await expect(unreached).toBeVisible()
     await expect(sendOf(visitor)).toBeEnabled()
     await expect(nameOf(visitor)).toHaveValue('No network')
@@ -257,9 +261,13 @@ test('the theme of the address wins over that of the browser', async ({ page, br
 
 test('the theme that a signed-in user chose does not reach the page of a form', async ({
     page,
+    newMember,
 }) => {
     const saves = watchSaves(page)
-    const url = await buildAndPublish(page, 'Own theme')
+    // Not the owner, whom the specs share: a theme that another spec chose is no change, and gives no write
+    const { email, password } = await newMember('admin')
+    await loginAs(page, email, password)
+    const url = await publishForm(page, 'Own theme')
     await openSettingsItem(page, 'Appearance')
     await page.getByTestId('theme-dark').click()
     await page.getByTestId('color-theme-forest').click()
