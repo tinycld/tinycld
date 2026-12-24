@@ -1,3 +1,4 @@
+import { cutLabel } from '@tinycld/core/server/internal/audit/cut'
 import { diffOf, snapshotOf } from '@tinycld/core/server/internal/audit/diff'
 import { addTypeName } from '@tinycld/core/server/internal/audit/type-names'
 
@@ -17,6 +18,11 @@ export interface AuditConfig<R = Record<string, unknown>> {
     redact?: readonly (keyof R & string)[]
     /** More fields to redact, for one record. An update asks for the old and for the new record, and hides both lists. */
     redactRecord?: (record: R) => readonly string[]
+    /**
+     * The json fields that can have a long text as their value. The log cuts a text after 2,000 characters, and in one of
+     * these fields after 64 KiB, as each other JSON value.
+     */
+    jsonFields?: readonly (keyof R & string)[]
     /**
      * Makes the labels from other collections, in place of `label`: a row of two ids says nothing to a person. It gets
      * all records of one write, and gives a label for each one, in the same order. Read each collection one time for all
@@ -131,13 +137,14 @@ function contentOf(address: string, { record, old }: AuditChange, config: AuditC
     redact.push(...(config.redact ?? []))
     const current = record ?? old
     if (current === null) return null
-    checkNames(address, current, [...redact, ...[config.label ?? []].flat()])
-    const resource_label = labelOf(current, config, redact)
+    const { jsonFields = [] } = config
+    checkNames(address, current, [...redact, ...[config.label ?? []].flat(), ...jsonFields])
+    const resource_label = cutLabel(labelOf(current, config, redact))
     if (old === null) return { verb: 'created', resource_label }
     if (record === null) {
-        return { verb: 'deleted', resource_label, snapshot: snapshotOf(old, redact) }
+        return { verb: 'deleted', resource_label, snapshot: snapshotOf(old, redact, jsonFields) }
     }
-    const changes = diffOf(old, record, redact)
+    const changes = diffOf(old, record, redact, jsonFields)
     return Object.keys(changes).length > 0 ? { verb: 'updated', resource_label, changes } : null
 }
 
@@ -192,7 +199,7 @@ export function auditCollection(
                 record: {
                     ...shared,
                     ...entry,
-                    ...(labels && { resource_label: labels[index] ?? null }),
+                    ...(labels && { resource_label: cutLabel(labels[index] ?? null) }),
                 },
             }))
         )
@@ -226,6 +233,7 @@ export async function auditEvent(
         resourceId: string
         label?: string
         actor: string | null
+        /** Stored whole. Give it short values: the caller cuts a text that a user wrote. */
         metadata?: Record<string, unknown>
     }
 ): Promise<void> {
@@ -234,7 +242,7 @@ export async function auditEvent(
         verb: event.verb,
         resource_type: event.resourceType,
         resource_id: event.resourceId,
-        resource_label: event.label ?? null,
+        resource_label: cutLabel(event.label ?? null),
         // Ferrobase refuses `undefined` in a json field
         metadata: event.metadata ?? null,
         // Two events of one commit can have the same key. The JSON keeps the four texts apart.

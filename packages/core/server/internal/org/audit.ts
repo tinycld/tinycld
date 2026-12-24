@@ -16,6 +16,7 @@ auditCollection({ hooks }, 'core/labels', {
 auditCollection({ hooks }, 'core/settings', {
     label: ['app', 'name'],
     redactRecord: ({ app, name }) => (SECRET.test(`${app} ${name}`) ? ['value'] : []),
+    jsonFields: ['value'],
 })
 auditCollection({ hooks }, 'core/org_pkg_access', {
     typeName: 'Access to an app',

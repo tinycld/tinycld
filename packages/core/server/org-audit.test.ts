@@ -284,6 +284,17 @@ describe('the collections of core', () => {
         }
     })
 
+    // 64 KiB of JSON, the largest value of a setting
+    test('the log keeps each legal value of a setting whole', async () => {
+        const [text, list] = ['x'.repeat(65_534), ['y'.repeat(65_532)]]
+        const row = { ...setting('widgets', 'large'), value: text }
+        await insert(owner, 'core/settings', row)
+        await update(owner, 'core/settings', row.id, { value: list })
+        expect((await entryOf(owner, row.id, 'updated'))?.changes).toEqual({
+            value: { before: text, after: list },
+        })
+    })
+
     test('a rename to or from a secret name does not show the value', async () => {
         for (const [before, after] of [
             ['renamed_token', 'plain'],
@@ -533,6 +544,31 @@ describe('the collections of a feature package', () => {
             token: '[redacted]',
             tags: null,
             owner: member.id,
+        })
+    })
+
+    // `diff.test.ts` has the limits
+    test('an entry has the start of a long text, also in its label', async () => {
+        const [first, second] = ['a'.repeat(300_000), 'b'.repeat(300_000)]
+        const { id } = await insert(member, 'widgets/parts', { ...part(member), title: first })
+        await update(member, 'widgets/parts', id, { tags: ['c'] })
+        await update(member, 'widgets/parts', id, { title: second })
+        await remove(member, 'widgets/parts', id)
+        const cut = (letter: string, length: number) =>
+            `${letter.repeat(length)}… [cut: 300000 characters]`
+        const log = await entriesOf(owner, id)
+        expect(log).toHaveLength(4)
+        expect(new Set(log.map(entry => entry.resource_label))).toEqual(
+            new Set([cut('a', 200), cut('b', 200)])
+        )
+        expect(log.find(entry => entry.resource_label === cut('b', 200) && entry.changes)).toEqual(
+            expect.objectContaining({
+                changes: { title: { before: cut('a', 2_000), after: cut('b', 2_000) } },
+            })
+        )
+        expect((await entryOf(owner, id, 'deleted'))?.snapshot).toMatchObject({
+            title: cut('b', 2_000),
+            token: '[redacted]',
         })
     })
 
