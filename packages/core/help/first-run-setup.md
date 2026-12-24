@@ -24,6 +24,7 @@ Each step saves its own choices. You can change all of them later in the setting
 
 1. **Organization**: type the name of your organization. You can also upload a logo and select a brand color. The logo saves at once, and the name and the color save when you press **Continue**.
 2. **Apps**: clear each app that you do not need. An app with terms opens when you press it and agree to its terms. This step shows only when the server has an app, and only an owner sees it.
+3. **Team**: type the email of a person, choose **Member** or **Admin**, and press **Invite**. The page then shows a link. Copy it and send it to the person, who opens it and sets a password. The app shows a link only one time, so copy it before you go on. **Continue** works when the organization has a second person. If you work alone, or if no seat is free, skip this step. You can invite people later in **Settings → Members**, and there you can also invite a guest.
 
 An app can add a step of its own.
 
