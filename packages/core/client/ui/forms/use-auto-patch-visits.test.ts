@@ -247,6 +247,33 @@ describe('the saves of one record', () => {
         expect(sent()).toEqual([['w1', 'one']])
     })
 
+    it('a save that is refused after the screen closed is sent one time', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const { saves, screen } = start()
+        set(screen, 'name', 'one')
+        await wait(DELAY)
+        screen.unmount()
+        await act(async () => saves[0].refuse())
+        await wait(DELAY)
+        expect(saves).toHaveLength(1)
+        expect(isSaving(screen.result.current.recordKey)).toBe(false)
+    })
+
+    it('a newer change is still sent when the save before it is refused after the screen closed', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const { saves, sent, screen } = start()
+        set(screen, 'name', 'one')
+        await wait(DELAY)
+        set(screen, 'name', 'one two')
+        screen.unmount()
+        await act(async () => saves[0].refuse())
+        await wait(DELAY)
+        expect(sent()).toEqual([
+            ['w1', 'one'],
+            ['w1', 'one two'],
+        ])
+    })
+
     it('a change that waits is saved over the JSON column of now, and not of the old visit', async () => {
         const columns: Record<string, unknown>[] = []
         let end = () => {}

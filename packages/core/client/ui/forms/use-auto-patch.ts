@@ -38,13 +38,20 @@ function watchRecord(
     // `form.formState` is a render-time snapshot and goes stale without re-renders; the subscription is the live source.
     // It tells nothing at the start, and the form can have the changes of the visit before.
     let isDirty = isSaving(recordKey)
+    /** Whether the user changed something that no save took yet. */
+    let hasUnsent = false
 
     const write = async () => {
         const { edit, save } = current()
         let sent: PatchResult['written'] | undefined
         try {
+            // Before `patch`: a change during it sets this again
+            hasUnsent = false
             const result = await edit.patch()
-            if (!result) return
+            if (!result) {
+                hasUnsent = true
+                return
+            }
             const { written, ...split } = result
             // Another person can have made the same change, so there can be nothing left to write
             if (Object.keys(written).length === 0) return
@@ -54,13 +61,17 @@ function watchRecord(
             await save(split)
             edit.markSaved(written)
         } catch (err) {
+            hasUnsent = true
             log.error('forms.auto-patch', err, { recordId: edit.recordId })
             if (sent) edit.markFailed(sent)
         }
     }
     const draftOfNow = () => current().edit.recordDraft()
     const run = () => {
-        if (isDirty || isSaving(recordKey)) saveInTurn(session, recordKey, draftOfNow(), write)
+        // A save on its way has all but the unsent changes. When it is refused, a second one with the same values gives
+        // the user the same message again.
+        const isNeeded = isSaving(recordKey) ? hasUnsent : isDirty
+        if (isNeeded) saveInTurn(session, recordKey, draftOfNow(), write)
     }
     const stopTimer = () => {
         if (timer) clearTimeout(timer)
@@ -72,6 +83,7 @@ function watchRecord(
         formState: { values: true, isDirty: true },
         callback: state => {
             isDirty = Boolean(state.isDirty)
+            if (state.name) hasUnsent = true
             // A change of the user has the name of its field. One of another person has none, and must not start
             // a save: a save that the server refuses would start itself again for each change that comes in.
             if (!isDirty || !state.name) return
