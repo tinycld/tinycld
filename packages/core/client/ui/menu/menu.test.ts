@@ -12,6 +12,8 @@ import { h } from '../../../../../tests/element'
 // Every surface renders through the overlay host, which the app mounts once.
 const render = (ui: ReactElement) => renderBare(h(OverlayProvider, null, ui))
 
+const noop = () => {}
+
 const rows = (root: ParentNode) =>
     Array.from(root.querySelectorAll<HTMLElement>('[role="menuitem"]'))
 
@@ -473,6 +475,60 @@ describe('Menu (web) pointer focus', () => {
     })
 })
 
+describe('the name of a Menu', () => {
+    afterEach(() => {
+        cleanup()
+        useWindowSizeStore.getState().setSize(1024, 768)
+    })
+
+    const button = (props: object, text = '…') => h(Pressable, props, h(Text, null, text))
+    const named = {
+        'its label': [{ label: 'Actions', title: 'Notes', trigger: button({}) }, 'Actions'],
+        'its title': [{ title: 'Notes', trigger: button({ accessibilityLabel: 'More' }) }, 'Notes'],
+        'the name of its trigger': [
+            { trigger: button({ accessibilityLabel: 'More' }, 'Text') },
+            'More',
+        ],
+        'the text of its trigger': [{ trigger: button({}, 'Add…') }, 'Add…'],
+    } as const
+
+    const open = (props: object) =>
+        render(
+            h(
+                Menu,
+                { ...props, isOpen: true, onOpenChange: noop },
+                h(Menu.Item, { label: 'Rename', onSelect: noop })
+            )
+        )
+
+    it.each(Object.entries(named))('is %s, as a popover', (_, [props, name]) => {
+        const { getByRole } = open(props)
+        expect(getByRole('menu').getAttribute('aria-label')).toBe(name)
+    })
+
+    it.each(Object.entries(named))('is %s, as a sheet', (_, [props, name]) => {
+        useWindowSizeStore.getState().setSize(390, 844)
+        const { getByRole, getByText } = open(props)
+        expect(getByRole('dialog').getAttribute('aria-label')).toBe(name)
+        expect(getByRole('menu').getAttribute('aria-label')).toBe(name)
+        expect(getByRole('menu').contains(getByText('Rename'))).toBe(true)
+    })
+
+    it('is the label of its row for a submenu', () => {
+        const row = h(Menu.Item, { label: 'Backlog', onSelect: noop })
+        const { getAllByRole, getByText } = render(
+            h(
+                Menu,
+                { isOpen: true, onOpenChange: noop, anchor: { x: 10, y: 10 }, label: 'Card' },
+                h(Menu.Sub, { label: 'Status' }, row)
+            )
+        )
+        fireEvent.click(getByText('Status'))
+        const names = getAllByRole('menu').map(menu => menu.getAttribute('aria-label'))
+        expect(names).toEqual(['Card', 'Status'])
+    })
+})
+
 describe('Menu (phone)', () => {
     // The window is a desktop window; the breakpoint reads the size store,
     // so a phone is one store write away.
@@ -546,6 +602,60 @@ describe('Menu (phone)', () => {
             )
         )
         expect(sheetOf(container).className).toContain('bottom-0')
+    })
+
+    it('moves the focus between its rows with the keys of the popover, also from the close button', () => {
+        const { getByLabelText } = render(
+            h(
+                Menu,
+                { isOpen: true, onOpenChange: noop, anchor: { x: 10, y: 10 }, title: 'Actions' },
+                h(Menu.Item, { label: 'One', onSelect: noop, testID: 'one' }),
+                h(Menu.Item, { label: 'Two', onSelect: noop, isDisabled: true, testID: 'two' }),
+                h(
+                    Menu.Section,
+                    { label: 'More' },
+                    h(Menu.Item, { label: 'Three', onSelect: noop, testID: 'three' }),
+                    h(Menu.CheckboxItem, {
+                        label: 'Four',
+                        isChecked: true,
+                        onToggle: noop,
+                        testID: 'four',
+                    })
+                )
+            )
+        )
+        const press = (key: string) => {
+            fireEvent.keyDown(document.activeElement as Element, { key })
+            return document.activeElement?.getAttribute('data-testid')
+        }
+        act(() => getByLabelText('Close', { selector: '[role="dialog"] *' }).focus())
+        expect(press('ArrowDown')).toBe('one')
+        expect(press('ArrowDown')).toBe('three')
+        expect(press('ArrowUp')).toBe('one')
+        expect(press('ArrowUp')).toBe('four')
+        expect(press('ArrowDown')).toBe('one')
+        expect(press('End')).toBe('four')
+        expect(press('Home')).toBe('one')
+        expect(press('t')).toBe('three')
+    })
+
+    it('goes from a search field to the rows and back', () => {
+        const { getByPlaceholderText, getByTestId } = render(
+            h(
+                Menu,
+                { isOpen: true, onOpenChange: noop, anchor: { x: 10, y: 10 }, title: 'Records' },
+                h(Menu.Custom, null, h('input', { placeholder: 'Search' })),
+                h(Menu.Item, { label: 'One', onSelect: noop, testID: 'one' })
+            )
+        )
+        const field = getByPlaceholderText('Search')
+        act(() => field.focus())
+        fireEvent.keyDown(field, { key: 'o' })
+        expect(document.activeElement).toBe(field)
+        fireEvent.keyDown(field, { key: 'ArrowDown' })
+        expect(document.activeElement).toBe(getByTestId('one'))
+        fireEvent.keyDown(getByTestId('one'), { key: 'ArrowUp' })
+        expect(document.activeElement).toBe(field)
     })
 
     it('lets an explicit sheetSide override the derived edge', () => {
