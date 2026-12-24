@@ -21,6 +21,10 @@ const exitCopies = (page: Page) =>
         () => [...document.querySelectorAll('*')].filter(element => 'isDummy' in element).length
     )
 
+/** The help drawers that are no copy of an exit. */
+const openDrawers = (page: Page) =>
+    help(page).evaluateAll(drawers => drawers.filter(drawer => !('isDummy' in drawer)).length)
+
 /** An exit that interrupts a fade gets a keyframe of its own, and Reanimated has a time limit for those. */
 const enterEnded = (dialog: Locator) =>
     dialog.evaluate(async element => {
@@ -77,7 +81,8 @@ test('a drawer goes away when the end of its exit does not come', async ({ page 
     // The next drawer outlives the time limit of the one before
     await button(page, 'Close').click()
     await button(page, 'Open help').click()
-    await expect(help(page)).toBeVisible()
+    // The copy of the one before can still be there, with the same name
+    await expect.poll(() => openDrawers(page)).toBe(1)
     await page.waitForTimeout(1_000)
     await expect(help(page)).toHaveCount(1)
     await expect(help(page)).toBeInViewport({ ratio: 1 })
