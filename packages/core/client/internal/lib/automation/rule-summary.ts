@@ -42,7 +42,7 @@ function closedCause(gates: ReadonlySet<PackageGate>): string | null {
 /**
  * What the list says about a rule that uses a closed package, or null. It does not say that the rule runs: the server also
  * refuses a rule because of its person. A rule that is off, or that needs a package that the server does not have, gets no
- * text, because something else stops it.
+ * text, because something else stops it or a part of it.
  */
 export function closedAppText(
     rule: References & Pick<Rule, 'enabled'>,
