@@ -35,9 +35,9 @@ import type { ZodTypeAny } from 'zod'
 import { withoutComputedColumns } from './client-columns'
 import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
-import { formErrorHandler } from './form-error-handler'
+import { formErrorHandler, lostKeyOf } from './form-error-handler'
 import { copyValues, useLiveDraft } from './use-live-draft'
-import { useLostField } from './use-lost-field'
+import { isLostValueGone, type LostSource, useLostField } from './use-lost-field'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 import { hiddenKeysOf, useSizeError } from './use-size-error'
 import { useTableErrors } from './use-table-errors'
@@ -225,7 +225,8 @@ export function useEditFromChoices(
         computedOf: key => computedCellsIn(host, definition, key),
         complete,
     })
-    const lostField = useLostField(form, definition, record[host.fieldsColumn])
+    const lostSource: LostSource = { definition, stored: record[host.fieldsColumn] }
+    const { lostField, keepLostMessage } = useLostField(form, lostSource)
     const showError = formErrorHandler(host, form, 'update record', lostField)
     const showErrorOfLeft = formErrorHandler(host, NO_FORM, 'update record', lostField)
 
@@ -323,6 +324,11 @@ export function useEditFromChoices(
         patch: () => live.inTurn(plan),
         markSaved: live.noteSaved,
         markFailed: live.noteFailed,
+        /** For `useAutoPatch`: a save from `now` does not send what the server refused with `error` in a save from here. */
+        lostSource,
+        isLostFieldGone: (error: unknown, now: { lostSource: LostSource }) =>
+            isLostValueGone(lostKeyOf(host, error), lostSource, now.lostSource),
+        keepLostMessage,
         onError: (error: unknown, result?: unknown) => {
             const written = writtenOf(result)
             live.noteFailed(written)

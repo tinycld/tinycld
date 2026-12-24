@@ -22,7 +22,15 @@ afterEach(() => {
 })
 
 const draft = newRecordDraft({})
-const w1 = { recordId: 'w1', recordKey: 'w1', recordDraft: () => draft, isReady: true }
+const w1 = {
+    recordId: 'w1',
+    recordKey: 'w1',
+    recordDraft: () => draft,
+    isReady: true,
+    lostSource: { definition: undefined, stored: null },
+    isLostFieldGone: () => false,
+    keepLostMessage: () => {},
+}
 
 function setUp(patchResult: PatchResult | null) {
     const save = vi.fn(async () => {})

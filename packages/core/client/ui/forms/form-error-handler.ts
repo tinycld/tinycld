@@ -37,7 +37,7 @@ export function mapHostErrors(host: HostColumns, errors: Record<string, string>)
 }
 
 /** The key of a value that the form of the record does not have on the server. No cell can show its error. */
-function lostKeyOf(host: HostColumns, error: unknown): string | null {
+export function lostKeyOf(host: HostColumns, error: unknown): string | null {
     const prefix = `${host.fieldsColumn}.`
     if (!(error instanceof FerrobaseError) || error.reason !== NOT_IN_FORM) return null
     return error.field?.startsWith(prefix) ? error.field.slice(prefix.length) : null

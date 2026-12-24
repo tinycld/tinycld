@@ -14,43 +14,52 @@ export interface LostField {
     noteShown: (key: string, message: string) => void
 }
 
-const hasField = (definition: FormDefinition | undefined, key: string) =>
+/** Where a save takes the custom values from. `stored` is the column of the record, and a new record has none. */
+export type LostSource = { definition: FormDefinition | undefined; stored: unknown }
+
+const hasField = ({ definition }: LostSource, key: string) =>
     definition?.fields.some(f => f.key === key) ?? false
+const storedValue = ({ stored }: LostSource, key: string) =>
+    (stored as FormValues | null | undefined)?.[key]
+
+/** A save from `now` does not send the value that the server refused in a save from `before`. */
+export const isLostValueGone = (key: string | null, before: LostSource, now: LostSource) =>
+    key !== null &&
+    !hasField(now, key) &&
+    (hasField(before, key) || !sameValue(storedValue(before, key), storedValue(now, key)))
 
 /**
  * Takes the message about a lost field away when the live form or the live record comes, because the next save does not
  * send the old value. When they came before the refusal, the message stays until the next save: else nobody would see it.
  */
-export function useLostField(
-    { clearErrors, getFieldState }: Form,
-    definition: FormDefinition | undefined,
-    /** The stored custom values. A new record has none. */
-    stored: unknown
-): LostField {
-    const storedValue = (key: string) => (stored as FormValues | null | undefined)?.[key]
+export function useLostField({ clearErrors, getFieldState }: Form, source: LostSource) {
     const labels = useRef(new Map<string, string>())
-    const now = useRef({ definition, storedValue })
-    const shown = useRef<{ key: string; message: string; hadField: boolean; value: unknown }>(null)
+    const now = useRef(source)
+    const shown = useRef<{ key: string; message: string; source: LostSource }>(null)
+    const isKept = useRef(false)
 
     useLayoutEffect(() => {
-        now.current = { definition, storedValue }
-        for (const f of definition?.fields ?? []) labels.current.set(f.key, f.label)
+        now.current = source
+        for (const f of source.definition?.fields ?? []) labels.current.set(f.key, f.label)
     })
     // An effect, because the error is state of react-hook-form
     useEffect(() => {
         const lost = shown.current
-        if (!lost || hasField(definition, lost.key)) return
-        if (!lost.hadField && sameValue(lost.value, storedValue(lost.key))) return
+        if (isKept.current || !lost || !isLostValueGone(lost.key, lost.source, source)) return
         shown.current = null
         // Another error can have its place
         if (getFieldState('root').error?.message === lost.message) clearErrors('root')
     })
 
-    return {
+    const lostField: LostField = {
         labelOf: key => labels.current.get(key),
         noteShown: (key, message) => {
-            const hadField = hasField(now.current.definition, key)
-            shown.current = { key, message, hadField, value: now.current.storedValue(key) }
+            shown.current = { key, message, source: now.current }
         },
     }
+    /** For a form that saves by itself: the message stays until a save has the other changes. */
+    const keepLostMessage = () => {
+        isKept.current = true
+    }
+    return { lostField, keepLostMessage }
 }

@@ -99,7 +99,7 @@ export function useCreateFromChoices(
     const { schemaRef, resolver } = useSchemaRefResolver(initialSchema, read)
     const form = useForm<FormValues>({ resolver, defaultValues: start, mode: 'onSubmit' })
     useTableErrors(form, definition, host)
-    const lostField = useLostField(form, definition, null)
+    const { lostField } = useLostField(form, { definition, stored: null })
 
     const fill = useCallback(
         (values: FormValues) => {

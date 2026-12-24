@@ -395,3 +395,139 @@ describe('a form that changes while a person types', () => {
         expect(errorOf(page, 'big')).toContain('too large')
     })
 })
+
+describe('a field that leaves a form that saves by itself', () => {
+    const wide = formOf('f', [field('note', 'textarea'), field('size', 'number')])
+    const narrow = formOf('f', [field('note', 'textarea')])
+    const live: Gadget = { id: 'w', title: 'T', form: 'f', fields: { note: 'a', size: 1 } }
+    const LOST = '"The size" is not a field of the form of this record now'
+    const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 20)))
+
+    interface OpenSave {
+        id: string
+        fields: Record<string, unknown>
+        end: () => void
+        refuse: (error: unknown) => void
+    }
+
+    /** The page, after the user typed in `keys` and the first save went out. */
+    async function startAuto(typed: Record<string, string>) {
+        const saves: OpenSave[] = []
+        let edit: Edit | undefined
+        let shown = { forms: [wide], record: live }
+        const element = () => {
+            const { id } = shown.record
+            return createElement(AutoEditPage, {
+                ...shown,
+                onRender: now => {
+                    edit = now
+                },
+                save: ({ fields }) =>
+                    new Promise<void>((end, refuse) => {
+                        saves.push({ id, fields, end, refuse })
+                    }),
+            })
+        }
+        const page = render(element())
+        // In one step, so that the first save has them all
+        act(() => {
+            for (const [key, value] of Object.entries(typed))
+                fireEvent.change(inputOf(page, key), { target: { value } })
+        })
+        await settle()
+        const error = new FerrobaseError('rejected', 'text of the server', undefined, {
+            reason: NOT_IN_FORM,
+            field: 'fields.size',
+        })
+        return {
+            page,
+            saves,
+            show: async (next: Partial<typeof shown>) => {
+                shown = { ...shown, ...next }
+                await act(async () => page.rerender(element()))
+                await settle()
+            },
+            /** As the mutation of a host: its `onError` comes before the end of the save. */
+            refuseLast: async () => {
+                await act(async () => {
+                    edit?.onError(error)
+                    saves.at(-1)?.refuse(error)
+                })
+                await settle()
+            },
+            /** With no form to show the error. */
+            refuseLeft: async () => {
+                await act(async () => saves.at(-1)?.refuse(error))
+                await settle()
+            },
+        }
+    }
+    const sentBy = (saves: OpenSave[]) => saves.map(({ id, fields }) => [id, fields])
+    const both = { note: 'typed', size: '42' }
+    const FIRST = ['w', { note: 'typed', size: 42 }]
+    const SECOND = ['w', { note: 'typed', size: 1 }]
+
+    it('sends the other changes by itself when the live form comes, and then the message goes', async () => {
+        const { page, saves, show, refuseLast } = await startAuto(both)
+        await refuseLast()
+        expect(aboveForm(page)).toContain(LOST)
+        expect(sentBy(saves)).toEqual([FIRST])
+        await show({ forms: [narrow] })
+        expect(sentBy(saves)).toEqual([FIRST, SECOND])
+        expect(aboveForm(page)).toBeNull()
+    })
+
+    it('sends them one time only, and then waits for the user', async () => {
+        const { page, saves, show, refuseLast } = await startAuto(both)
+        await refuseLast()
+        await show({ forms: [narrow] })
+        await refuseLast()
+        expect(aboveForm(page)).toContain(LOST)
+        // The cause of the second refusal goes too
+        await show({ record: { ...live, fields: { note: 'a', size: 2 } } })
+        expect(saves).toHaveLength(2)
+        expect(aboveForm(page)).toContain(LOST)
+        await type(page, 'note', 'typed more')
+        await settle()
+        expect(sentBy(saves).at(-1)).toEqual(['w', { note: 'typed more', size: 2 }])
+        expect(aboveForm(page)).toBeNull()
+    })
+
+    it('sends nothing when the user changed only the lost field', async () => {
+        const { page, saves, show, refuseLast } = await startAuto({ size: '42' })
+        await refuseLast()
+        expect(aboveForm(page)).toContain(LOST)
+        await show({ forms: [narrow] })
+        expect(saves).toHaveLength(1)
+        expect(aboveForm(page)).toBeNull()
+    })
+
+    it('sends them when the live form came during the save', async () => {
+        const { page, saves, show, refuseLast } = await startAuto(both)
+        await show({ forms: [narrow] })
+        expect(sentBy(saves)).toEqual([FIRST])
+        await refuseLast()
+        expect(sentBy(saves)).toEqual([FIRST, SECOND])
+        expect(aboveForm(page)).toBeNull()
+    })
+
+    it('sends them also when the user then left the record', async () => {
+        const { page, saves, show, refuseLeft } = await startAuto(both)
+        await show({ forms: [narrow] })
+        await show({ record: { ...live, id: 'next', fields: { note: 'other' } } })
+        await refuseLeft()
+        expect(sentBy(saves)).toEqual([FIRST, SECOND])
+        expect(inputOf(page, 'note').value).toBe('other')
+        expect(aboveForm(page)).toBeNull()
+    })
+
+    it('sends them one time when the user leaves the record while they go out', async () => {
+        const { saves, show, refuseLast } = await startAuto(both)
+        await refuseLast()
+        await show({ forms: [narrow] })
+        await show({ record: { ...live, id: 'next', fields: { note: 'other' } } })
+        await act(async () => saves.at(-1)?.end())
+        await settle()
+        expect(sentBy(saves)).toEqual([FIRST, SECOND])
+    })
+})

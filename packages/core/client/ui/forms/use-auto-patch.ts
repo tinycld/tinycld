@@ -21,6 +21,9 @@ type Edit = Pick<
     | 'patch'
     | 'markSaved'
     | 'markFailed'
+    | 'lostSource'
+    | 'isLostFieldGone'
+    | 'keepLostMessage'
 >
 type Save = (split: Omit<PatchResult, 'written'>) => Promise<void>
 
@@ -40,6 +43,9 @@ function watchRecord(
     let isDirty = isSaving(recordKey)
     /** Whether the user changed something that no save took yet. */
     let hasUnsent = false
+    /** The last save, when it was refused, with the edit that it came from. */
+    let refused: { edit: Edit; error: unknown } | undefined
+    let canResend = true
 
     const write = async () => {
         const { edit, save } = current()
@@ -47,6 +53,7 @@ function watchRecord(
         try {
             // Before `patch`: a change during it sets this again
             hasUnsent = false
+            refused = undefined
             const result = await edit.patch()
             if (!result) {
                 hasUnsent = true
@@ -64,9 +71,20 @@ function watchRecord(
             hasUnsent = true
             log.error('forms.auto-patch', err, { recordId: edit.recordId })
             if (sent) edit.markFailed(sent)
+            refused = { edit, error: err }
+            resend()
         }
     }
     const draftOfNow = () => current().edit.recordDraft()
+    /**
+     * Sends the changes of a refused save again when the live form or record took the cause away, one time after a change
+     * of the user. `patch` then takes the message away, also when nothing is left to send.
+     */
+    const resend = () => {
+        if (!canResend || !refused?.edit.isLostFieldGone(refused.error, current().edit)) return
+        canResend = false
+        saveInTurn(session, recordKey, draftOfNow(), write)
+    }
     const run = () => {
         // A save on its way has all but the unsent changes. When it is refused, a second one with the same values gives
         // the user the same message again.
@@ -83,7 +101,7 @@ function watchRecord(
         formState: { values: true, isDirty: true },
         callback: state => {
             isDirty = Boolean(state.isDirty)
-            if (state.name) hasUnsent = true
+            if (state.name) hasUnsent = canResend = true
             // A change of the user has the name of its field. One of another person has none, and must not start
             // a save: a save that the server refuses would start itself again for each change that comes in.
             if (!isDirty || !state.name) return
@@ -91,12 +109,13 @@ function watchRecord(
             timer = setTimeout(run, delayMs)
         },
     })
-    return () => {
+    const stop = () => {
         unsubscribe()
         stopTimer()
         // Also with no timer: a refused save left its changes in the form
         run()
     }
+    return { resend, stop }
 }
 
 /**
@@ -111,7 +130,9 @@ function watchRecord(
  * form that opens while a save runs or waits starts with its changes.
  *
  * `save` may throw: the error is logged, the keys stay dirty, and the next
- * change (or unmount) tries again. It must settle: the next save of the record
+ * change (or unmount) tries again. After the refusal of a value whose field left
+ * the form, it also tries one time by itself when the live form comes, because
+ * the user has nothing to correct. It must settle: the next save of the record
  * waits for it. Pending changes are flushed on unmount, and when the form goes
  * to another record: they go to the `save` of the last render of their own
  * record. When that save is refused, no form is there to show it, so `save`
@@ -122,7 +143,8 @@ function watchRecord(
  */
 export function useAutoPatch(edit: Edit, save: Save, delayMs = AUTO_PATCH_DELAY_MS) {
     const latest = useRef({ edit, save })
-    const { form, recordKey, isReady } = edit
+    const resend = useRef<(() => void) | null>(null)
+    const { form, recordKey, isReady, keepLostMessage } = edit
     // A screen that stays after a new sign-in starts a new visit, and does not send the text from before
     const session = useSyncExternalStore(subscribeSessionOfSaves, sessionOfSaves, sessionOfSaves)
 
@@ -136,10 +158,17 @@ export function useAutoPatch(edit: Edit, save: Save, delayMs = AUTO_PATCH_DELAY_
         if (!isReady) return
         let last: typeof latest.current | undefined
         const current = () => last ?? latest.current
-        const stop = watchRecord(form, recordKey, session, current, delayMs)
+        const watcher = watchRecord(form, recordKey, session, current, delayMs)
+        resend.current = watcher.resend
         return () => {
             last = latest.current
-            stop()
+            resend.current = null
+            watcher.stop()
         }
     }, [form, recordKey, session, isReady, delayMs])
+    // The live form and the live record come with a render
+    useLayoutEffect(() => {
+        keepLostMessage()
+        resend.current?.()
+    })
 }
