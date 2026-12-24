@@ -21,6 +21,9 @@ import { jobs, kv, routes, rpc } from 'ferrobase:server'
 rpc.define('widgets.setUser', async ({ id, set }, { admin }) => {
     await admin.db.update('users', id, set)
 })
+rpc.define('widgets.makeUser', async (record, { admin }) => {
+    await admin.db.create('users', record)
+})
 jobs.define('set-user', async ({ payload: { key, id, set }, db }) => {
     const answer = await db.update('users', id, set).then(() => 'saved', error => error.reason ?? error.code)
     await kv.set(key, answer)
@@ -71,6 +74,8 @@ const refused = {
     message: expect.stringContaining('16384 bytes'),
 }
 
+const tooMany = { ...refused, message: expect.stringContaining('500 values') }
+
 const setUser = (id: string, set: object) =>
     owner.connection.call('widgets.setUser', { id, set: JSON.parse(JSON.stringify(set)) })
 
@@ -83,9 +88,10 @@ function store(id: string, metadata: object) {
     const database = new DatabaseSync(join(directory, path))
     try {
         database.exec('PRAGMA busy_timeout = 5000')
-        database
+        const { changes } = database
             .prepare('UPDATE users SET metadata = ? WHERE id = ?')
             .run(JSON.stringify(metadata), id)
+        expect(changes).toBe(1)
     } finally {
         database.close()
     }
@@ -106,6 +112,54 @@ test('the limit counts bytes, and not characters', async () => {
         refused
     )
     await setUser(id, { metadata: { text: '€'.repeat(5_000) } })
+})
+
+test.each([
+    ['in one list', (count: number) => Array.from({ length: count - 1 }, () => ({}))],
+    [
+        'at each depth',
+        (count: number) => ({
+            // The object, the list, and in each part of it four values
+            list: Array.from({ length: Math.floor((count - 2) / 4) }, () => ({ a: [1, null] })),
+            ...Object.fromEntries(
+                Array.from({ length: (count - 2) % 4 }, (_, index) => [`rest${index}`, false])
+            ),
+        }),
+    ],
+])('500 values are permitted, and 501 are not: %s', async (_, ofValues) => {
+    const { id } = await clients.signIn('member')
+    await setUser(id, { metadata: ofValues(500) })
+    expect(await metadataOf(id)).toEqual(ofValues(500))
+    await expect(setUser(id, { metadata: ofValues(501) })).rejects.toMatchObject(tooMany)
+    expect(await metadataOf(id)).toEqual(ofValues(500))
+})
+
+test('many values that are stored already stay until they change', async () => {
+    const { id } = await clients.signIn('member')
+    const stored = Array.from({ length: 600 }, () => ({}))
+    store(id, stored)
+    await setUser(id, { metadata: stored, avatar_color: 'teal' })
+    expect(await userRow(id)).toMatchObject({ metadata: stored, avatar_color: 'teal' })
+    await expect(setUser(id, { metadata: stored.slice(1) })).rejects.toMatchObject(tooMany)
+})
+
+test('a new user has the same limits', async () => {
+    const make = (values: object) => {
+        const record = { id: newId(), name: 'New User', role: 'member', ...values }
+        return owner.connection.call('widgets.makeUser', record).then(() => record.id)
+    }
+    expect(await metadataOf(await make({ metadata: LARGEST }))).toEqual(LARGEST)
+    await expect(make({ metadata: TOO_LARGE })).rejects.toMatchObject(refused)
+    const many = Array.from({ length: 500 }, () => 1)
+    await expect(make({ metadata: many })).rejects.toMatchObject(tooMany)
+    expect(await userRow(await make({ avatar_color: 'teal' }))).toMatchObject({
+        avatar_color: 'teal',
+    })
+    await expect(make({ avatar_color: 'x'.repeat(21) })).rejects.toMatchObject({
+        code: 'rejected',
+        reason: 'avatar_color_invalid',
+        field: 'avatar_color',
+    })
 })
 
 test('a job has the same limit', async () => {
@@ -139,6 +193,7 @@ test('a large value that is stored already stays until it changes, and a null cl
 test('the delete of a user clears a large value that is stored already', async () => {
     const leaver = await clients.signIn('member')
     store(leaver.id, ofBytes(40_000))
+    expect(await metadataOf(leaver.id)).toEqual(ofBytes(40_000))
     leaver.connection.close()
     const answer = await owner.fetch(`/api/auth/admin/users/${leaver.id}`, {
         method: 'DELETE',

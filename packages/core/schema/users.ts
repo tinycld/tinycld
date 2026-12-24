@@ -33,7 +33,7 @@ export default extendUsers({
         avatar_crop: text(),
         avatar_color: text(),
         avatar_emoji: text(),
-        // Server code writes it, and the same file permits 16 KiB of JSON
+        // Server code writes it, and the same file permits 16 KiB of JSON and 500 values
         metadata: json(),
     },
     fieldRules: {

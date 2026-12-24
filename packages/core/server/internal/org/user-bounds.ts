@@ -24,18 +24,45 @@ function checkTexts(record: AvatarTexts, old?: AvatarTexts): void {
     }
 }
 
-/** For the JSON of `metadata`, which the server code of all packages shares. */
+/**
+ * For the JSON of `metadata`, which the server code of all packages shares. The bytes are not enough: 16 KiB of small
+ * objects take 0.67 MiB of memory. Both limits can go away when a read of server code can name its fields (G123).
+ */
 const METADATA_BYTES = 16 * 1024
+/** The objects, the lists and the simple values together, at each depth. */
+const METADATA_VALUES = 500
 
 const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength
+
+/** It stops at the first value over the limit. No recursion, because a value can be very deep. */
+function hasTooManyValues(metadata: unknown): boolean {
+    const found = [metadata]
+    // The list grows in the loop
+    for (const value of found) {
+        if (typeof value !== 'object' || value === null) continue
+        for (const name in value) {
+            if (found.length === METADATA_VALUES) return true
+            found.push((value as Readonly<Record<string, unknown>>)[name])
+        }
+    }
+    return false
+}
+
+function metadataProblem(metadata: unknown): string | null {
+    if (hasTooManyValues(metadata)) {
+        return `The metadata of a user has ${METADATA_VALUES} values at most, with each object and each list.`
+    }
+    const bytes = bytesOf(metadata)
+    if (bytes <= METADATA_BYTES) return null
+    return `The metadata of a user has ${METADATA_BYTES} bytes of JSON at most, and this value has ${bytes}.`
+}
 
 /** The comparison comes last: only a value that is too large needs it. The refusal is for the developer of a package. */
 function checkMetadata(metadata: unknown, old?: unknown): void {
     if (metadata === null || metadata === undefined) return
-    const bytes = bytesOf(metadata)
-    if (bytes <= METADATA_BYTES || isSame(metadata, old)) return
-    const message = `The metadata of a user has ${METADATA_BYTES} bytes of JSON at most, and this value has ${bytes}.`
-    throw reject('metadata_too_large', message, { field: 'metadata' })
+    const problem = metadataProblem(metadata)
+    if (problem === null || isSame(metadata, old)) return
+    throw reject('metadata_too_large', problem, { field: 'metadata' })
 }
 
 hooks.before('users', 'create', ({ record }) => {
