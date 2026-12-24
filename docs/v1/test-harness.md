@@ -39,15 +39,17 @@ This document lists each part of the test harness of today and gives its replace
    - **A known cause on macOS (2026-12-24):** the main thread of Chromium waits for the compositor, and the compositor waits for a tile. The thread that draws the tile has the lowest priority (`QOS_CLASS_BACKGROUND`) and gets no CPU on a busy machine. That it had no CPU is a conclusion from the signs; what waits for what is in the native stacks. It is not a fault of the page.
    - **How to recognise it:** the record says `No JavaScript stopped`, and the renderer has the state `R` and almost no CPU time. In the native stacks, the main thread ends in the offsets `+ 1857592`, `+ 1864248`, `+ 811728` (only Chromium 156.0.8078.4), and a `ThreadPoolBackgroundWorker` is in a drawing function, for example `CTFontDrawGlyphs`. Then make the load of the machine lower. Do not change the test.
    - **Provoked** with a page of a sliding text panel, under a load that comes and goes: 33 stops in 200 s, the longest 67 s. A constant load gave none. A launch switch of Chromium prevents it, but only the tests would have it: the owner decides (`task-freeze-watch-report.md` of lane 1a, "Round 5").
-   - **What the frames wait for.** During a freeze, the harness takes a trace of 0.5 s and writes one line for each renderer with frames. The trace stays beside the record as `frozen-page-<n>.trace.json`; `chrome://tracing` and Perfetto open it.
+   - **What the frames wait for.** During a freeze, the harness takes a trace of 0.5 s and writes one line for each renderer with frames. For the first 3 freezes of a test, the trace stays beside the record as `frozen-page-<n>.trace.json`; `chrome://tracing` and Perfetto open it. A trace has the addresses of the pages, as the text record has.
 
      | The line says | Meaning |
      |---|---|
      | a commit is ready, and it waits for a pending tree | The picture of the known cause on macOS: the main thread waits for the compositor, and the compositor waits for the tiles of the picture before |
-     | a commit is ready, and there is no pending tree | The main thread waits for the compositor, for another reason |
-     | a frame waits for the main thread | The compositor is not the cause: the main thread is in a loop, or waits for something else |
-     | a pending tree is not active | The tiles are not ready, and no commit waits |
-     | not decided | No frame in the trace, a state that changed, or no trace. The line gives the reason |
+     | a commit is ready, and there is no pending tree | The compositor has a commit that it does not do. If the main thread waits for it is in the native stacks |
+     | a frame waits for the main thread | The main thread did not answer the frame. The trace does not say why: a loop, or a wait, also for the browser. See the stacks |
+     | a pending tree is not active | Often the tiles are not ready. No commit waits |
+     | not decided | No frame in the trace, too few states, a state that changed, or no trace. The line gives the reason |
+
+     The line does not say which page a renderer has. With more than one renderer, compare the process id with the other parts.
 
      The first trace of a browser gives nothing of a page that hangs (measured on macOS, also with a wait of 12 s). So the harness takes one empty trace at the start of the browser of each worker. It takes less than 0.1 s, and no test waits for it. When it fails, the log has one line with `A freeze in this worker can have no trace`. A browser that a spec starts itself gets no empty trace.
    - **Open: Linux.** A freeze in CI has no native record yet. There, look at the state and the time "ready with no CPU" of the main thread and of `ThreadPoolBackgro…`. The stack of a thread from `/proc/<pid>/task/<tid>/` and `/proc/<pid>/mem` needs `sudo`, and a test of it on Linux: a machine, or a CI job on a branch that freezes one page. It is not built.

@@ -146,7 +146,9 @@ async function takeLock(lock: string): Promise<string | undefined> {
     if (isRunning(owner)) {
         return `another freeze has the turn, in the worker with process ${owner}`
     }
-    // Only one process can make this directory, so nobody removes the lock of the next owner
+    // Only one process can make this directory, so two workers do not both remove the lock of an owner that is gone. One
+    // rare order stays: after the read above, the owner removes its lock and ends, and a third worker takes the lock
+    // before the `rm` below. That costs two `sample` runs at one time.
     const isMine = await mkdir(`${lock}-of-${owner}`).then(
         () => true,
         () => false

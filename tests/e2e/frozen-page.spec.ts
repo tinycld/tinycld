@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { BrowserContext, CDPSession, Page, TestInfo } from '@playwright/test'
 import { describeFrames, prepareTraces } from './harness/frame-trace'
 import { endWatches, freezeRecords, watchFrozenPages } from './harness/frozen-page'
@@ -216,18 +216,17 @@ test.describe('the frames', () => {
         expect(JSON.stringify(traceEvents)).toContain('BEGIN_MAIN_FRAME_SENT')
     })
 
-    for (const { name, isPrepared, line, traces } of [
+    for (const { name, isPrepared, line } of [
         {
             name: 'are known in the first freeze of a new browser that is prepared',
             isPrepared: true,
-            line: 'a frame waits for the main thread (SENT).',
-            traces: ['frozen-page-1.trace.json'],
+            line: /a frame waits for the main thread \(SENT\)\.\nThe trace: frozen-page-1\.trace\.json/,
         },
         {
-            name: 'are not known in the first freeze of a new browser that a spec starts',
+            // The trace did not start on macOS. No other system was measured, so each result is right here.
+            name: 'do not stop the record in the first freeze of a new browser that a spec starts',
             isPrepared: false,
-            line: 'The frames: not decided. The trace did not start in 2000 ms',
-            traces: [],
+            line: /The frames(: not decided\.| of renderer \d+: )/,
         },
     ]) {
         test(name, async ({ playwright, server, watched }) => {
@@ -242,11 +241,37 @@ test.describe('the frames', () => {
             await watch.end({ looksAgain: false })
             await browser.close()
             const text = await watched.text()
-            expect(text).toContain(line)
+            expect(text).toMatch(line)
+            expect(text).toMatch(/renderer \d+: \d+ ms/)
+            expect(text).toContain('Load of the machine')
             expect(text).toContain('It answered again')
-            expect((await watched.files()).filter(name => name.includes('trace'))).toEqual(traces)
         })
     }
+
+    test('have a file for the first 3 freezes of a test, and a line for each', async ({
+        directory,
+    }) => {
+        const records = freezeRecords(
+            name => join(directory, name),
+            () => {},
+            async () => ({ refusal: 'no turn' })
+        )
+        const lines: string[] = []
+        for (let freeze = 1; freeze <= 4; freeze++) {
+            lines.push(await records.newRecord().addTrace([]))
+        }
+        expect(lines).toEqual([
+            'The trace: frozen-page-1.trace.json',
+            'The trace: frozen-page-2.trace.json',
+            'The trace: frozen-page-3.trace.json',
+            'The trace has no file: a test keeps those of its first 3 freezes.',
+        ])
+        expect((await records.finish()).map(path => basename(path))).toEqual([
+            'frozen-page-1.trace.json',
+            'frozen-page-2.trace.json',
+            'frozen-page-3.trace.json',
+        ])
+    })
 
     test('need a browser that answers, and its problem is only a text', async ({ browser }) => {
         const prepare = (newBrowserCDPSession: () => Promise<unknown>) =>
@@ -333,30 +358,36 @@ test.describe('the frames', () => {
             },
         },
     })
+    /** A state that does not change, in the lowest number of events that decides. */
+    const still = (...args: Parameters<typeof state>) => Array(10).fill(state(...args))
     const other = { name: 'Scheduler::BeginFrame', pid: 7, args: {} }
     for (const { events, line } of [
         {
-            events: [state('READY_TO_COMMIT', true), other, state('READY_TO_COMMIT', true)],
+            events: [other, ...still('READY_TO_COMMIT', true), other],
             line: 'The frames of renderer 7: a commit is ready, and it waits for a pending tree (READY_TO_COMMIT with a pending tree).',
         },
         {
-            events: [state('READY_TO_COMMIT', false)],
+            events: still('READY_TO_COMMIT', false),
             line: 'The frames of renderer 7: a commit is ready, and there is no pending tree (READY_TO_COMMIT).',
         },
         {
-            events: [state('SENT', false)],
+            events: still('SENT', false),
             line: 'The frames of renderer 7: a frame waits for the main thread (SENT).',
         },
         {
-            events: [state('SENT', true)],
+            events: still('SENT', false).slice(1),
+            line: 'The frames of renderer 7: not decided. The trace has fewer than 10 states (SENT).',
+        },
+        {
+            events: still('SENT', true),
             line: 'The frames of renderer 7: a frame waits for the main thread, and there is a pending tree (SENT with a pending tree).',
         },
         {
-            events: [state('IDLE', true)],
+            events: still('IDLE', true),
             line: 'The frames of renderer 7: a pending tree is not active (IDLE with a pending tree).',
         },
         {
-            events: [state('IDLE', false)],
+            events: still('IDLE', false),
             line: 'The frames of renderer 7: not decided (IDLE).',
         },
         {
@@ -364,11 +395,11 @@ test.describe('the frames', () => {
             line: 'The frames of renderer 7: not decided. The state changed during the trace (SENT, READY_TO_COMMIT with a pending tree).',
         },
         {
-            events: [state('SENT', false), state('IDLE', true, 8)],
+            events: [...still('SENT', false), ...still('IDLE', true, 8)],
             line: 'The frames of renderer 7: a frame waits for the main thread (SENT).\nThe frames of renderer 8: a pending tree is not active (IDLE with a pending tree).',
         },
         {
-            events: [state('SENT', false, BROWSER), state('IDLE', true, 9)],
+            events: [...still('SENT', false, BROWSER), ...still('IDLE', true, 9)],
             line: 'The frames of renderer 9: a pending tree is not active (IDLE with a pending tree).',
         },
         {

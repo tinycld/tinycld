@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { ANSWER_MS, answerOf, pause } from './answer'
 
 const TRACE_MS = 500
+/** Fewer states do not show that nothing moves. Measured in a freeze: 90 to 125. */
+const MIN_STATES = 10
 const CATEGORIES = [
     'cc',
     'disabled-by-default-cc.debug.scheduler',
@@ -135,6 +137,9 @@ function resultOfStates(states: FrameState[]): string {
     const seen = `(${[...names].join(', ')})`
     // In a freeze, nothing moves. A page with frames that go on has each state in turn.
     if (names.size > 1) return `not decided. The state changed during the trace ${seen}.`
+    if (states.length < MIN_STATES) {
+        return `not decided. The trace has fewer than ${MIN_STATES} states ${seen}.`
+    }
     const { frame, hasPendingTree } = states[0]
     if (frame === 'READY_TO_COMMIT') {
         return hasPendingTree

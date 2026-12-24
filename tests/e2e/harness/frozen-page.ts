@@ -25,6 +25,8 @@ const CPU_SAMPLE_MS = 500
 /** A stack can come before this one is run. The code of its frame then shows this text. */
 const QUESTION = "'the question of the harness'"
 const STACKS = 2
+/** A trace is large, and a test can have many freezes. */
+const TRACE_FILES = 3
 const MAX_FRAMES = 30
 const CODE_AROUND = 100
 const CPU_NOT_KNOWN = 'The CPU use is not known.'
@@ -50,7 +52,7 @@ interface FreezeRecord {
         timed: Timed,
         ended: Promise<unknown>
     ) => Promise<string | undefined>
-    /** Keeps the events of a trace for a person, and gives the line that says where they are. */
+    /** Keeps the events of a trace for a person, and gives the line that says where they are, or why there is no file. */
     addTrace: (events: unknown[]) => Promise<string>
     say: (line: string) => void
 }
@@ -79,7 +81,8 @@ export function freezeRecords(
         say,
         newRecord(): FreezeRecord {
             count += 1
-            const name = `frozen-page-${count}`
+            const number = count
+            const name = `frozen-page-${number}`
             const path = pathOf(`${name}.txt`)
             files.push(path)
             return {
@@ -107,6 +110,9 @@ export function freezeRecords(
                     return undefined
                 },
                 addTrace: async events => {
+                    if (number > TRACE_FILES) {
+                        return `The trace has no file: a test keeps those of its first ${TRACE_FILES} freezes.`
+                    }
                     const tracePath = pathOf(`${name}.trace.json`)
                     files.push(tracePath)
                     return writeFile(tracePath, JSON.stringify({ traceEvents: events })).then(
