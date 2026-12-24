@@ -2,14 +2,14 @@ import { newId } from '@ferrobase/client'
 import type { DraftConditions } from '@tinycld/core/client/internal/lib/automation/condition-helpers'
 import { isSameDraft, type RuleDraft } from '@tinycld/core/client/internal/lib/automation/draft'
 import { ruleDraftSchemaFor } from '@tinycld/core/client/internal/lib/automation/rule-draft-schema'
-import { useForm, useWatch, zodResolver } from '@tinycld/core/client/ui/form'
+import { useForm, useFormErrors, useWatch, zodResolver } from '@tinycld/core/client/ui/form'
 import type {
     CatalogResponse,
     RuleActionItem,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import type { TriggerConfig } from '@tinycld/core/shared/lib/automation/types'
-import { useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { createFormControl, type FieldErrors, useFormState } from 'react-hook-form'
+import { useMemo, useSyncExternalStore } from 'react'
+import { createFormControl, useFormState } from 'react-hook-form'
 
 const WATCHED = ['name', 'scope', 'trigger', 'triggerConfig', 'conditions', 'actions'] as const
 /** What a test against the records reads. */
@@ -61,25 +61,6 @@ export function useDraftValues(formControl: DraftControl) {
 }
 
 /**
- * The errors of the draft, in a new object after each change. The library writes an error that comes after the submit,
- * such as a refusal of the server, into the object that it gave before. Compiled code sees no change in it.
- */
-function useDraftErrors({ control, subscribe }: DraftControl) {
-    // Not the `formState` of the form: its object changes and the form does not, so compiled code can keep an old one
-    const { errors, isSubmitted } = useFormState({ control })
-    const [latest, setLatest] = useState<FieldErrors<RuleDraft>>()
-    useLayoutEffect(
-        () =>
-            subscribe({
-                formState: { errors: true },
-                callback: state => setLatest({ ...state.errors }),
-            }),
-        [subscribe]
-    )
-    return { errors: latest ?? errors, isSubmitted }
-}
-
-/**
  * The form of the builder. The cards change the draft with the functions below, because most changes are of its form:
  * another trigger takes away the conditions and the actions that were made for the one before it. The errors show after
  * the first save, and follow each change from then on.
@@ -97,7 +78,9 @@ export function useRuleDraft(
         [catalog, stored]
     )
     useForm({ formControl, resolver })
-    const { errors, isSubmitted } = useDraftErrors(formControl)
+    const errors = useFormErrors({ control })
+    // Not the `formState` of the form: its object changes and the form does not, so compiled code can keep an old one
+    const { isSubmitted } = useFormState({ control })
 
     const check = () => {
         // Of the whole draft: one change can make another part right or wrong
