@@ -365,7 +365,7 @@ export default function WidgetsLayout() {
 - **A list of packages in core leaves the closed ones out** with `useOpenPackages(entries, nameOf)` of `client/internal/lib/closed-packages`: for example the sources of a search, or the commands of a palette. For a client slot it depends on the slot:
   - **A slot that is drawn** leaves the closed packages out. `SlotEntries` and `SidebarSlot` do it. An owner that places its entries itself, such as tabs, calls `useOpenPackages(entries, nameOf)` with `const nameOf = (entry: SlotEntry<…>) => entry.package` outside the component. That hook is internal to core: the first feature that needs it asks for a public path.
   - **A slot that core reads as data**, such as `core.issueAddress`, keeps all packages. A package whose terms wait must still give its terms.
-- **A package with terms is closed for each user until the owner accepts them:** see "The terms of a package" in "Registry registration". It is not in the lists, and at its address the user reads "The owner must accept the terms of this app first." While the app does not know the state, the package stays closed with no limit of time. The lists do not wait for it longer than for the hidden apps.
+- **A package with terms is closed for each user until the owner accepts them:** see "The terms of a package" in "Registry registration". It is not in the lists. At its address the owner gets the terms in the place of the page, and each other user reads "Waiting for the owner to accept the terms of" with the name of the app. While the app does not know the state, the package stays closed with no limit of time, and "Try again" reads it again. The lists do not wait for it longer than for the hidden apps. When the app loses the state after it knew an acceptance, the page stays open with its text that is not saved.
 - `useOpenApps()` is the same for the apps of the rail, in the order of the user. Do not read `hidden_apps` or `terms_decisions` in another place. Until the hidden apps are known, the list has only the entries of core, for 2 seconds at most: `useAreAppsKnown()` is false in that time, so do not show an "empty" text then. A list that must show each installed package (Settings → Apps, About) uses `usePackages`.
 - The provider, the event source and the setup step of the old manifest become entries of a client slot. The lane that owns the part of core declares the slot: see "Client slot".
 - A package with a `nav` entry must have `routes/index.tsx`.
@@ -1874,7 +1874,7 @@ client: { slots: { 'core.terms': 'terms' } },
 ```ts
 // server/index.ts
 import { provideTerms } from '@tinycld/core/server/terms/registry'
-import terms from '../terms'
+import terms from '@tinycld/widgets/terms'
 
 provideTerms('widgets', terms)
 ```
@@ -1887,11 +1887,14 @@ provideTerms('widgets', terms)
 
 - **Do both.** With only the slot, the package is closed and the server refuses each decision (`unknown_package`). With only `provideTerms`, the package is open and nobody is asked. `pnpm run check` fails for a package with one half (`scripts/package-terms.mjs`). It reads the source: write `'core.terms'` in `manifest.ts` itself, and the call at the top of a file that the server entry imports. It does not see a call that never runs.
 - **Give one entry to the slot.** With two, the app cannot know which text the owner must read. The package stays closed, with one line in the log.
+- **Import `terms.ts` in the server entry by the npm name of the package,** and not as `../terms`. A file that server code imports by a relative path is server code for the build, and the web build then stops with `server_code_imported`.
 - **Import no client code and no Markdown file in `terms.ts`:** the server entry imports it too.
 - **The version is compared for equality only.** A version that comes back after the owner accepted another one asks again.
 - **Terms that are not valid** stop the load of the server code. In the client they keep the package closed, with one line in the log (`core.terms`).
 - **A decision:** the owner makes it, and nobody changes or deletes it. A hook of core gives `decided_at` and refuses with a reason: `unknown_package`, `not_current` (the client and the server have different versions, so the user must load the app again) or `already_accepted`.
 - **The seed of the package** can write a decision with `ctx.put('core/terms_decisions', { id, package, terms_version, decision, user })`. The hook checks it too. Give no `decided_at`.
+- **The owner decides in Settings → App terms,** or at the address of the package. The start page opens that list one time for each load of the app while a package has no decision. A package has no code for it.
+- **A link in the terms opens outside the app,** also one to a page of this server. A `help://` link does nothing.
 - **The server does not enforce the terms.** Only the client closes the app (owner decision, 2026-11-23: `docs/plans/2026-11-23-package-terms-part1.md`, line 5, on `main`). The server refuses no record, file, route, search or report because of terms, and the rules, jobs and webhooks of the package run. So the terms are no access control. Core hides in the client what belongs to a closed package, with `usePackageGate` or `useOpenPackages`: a report, for example. One question to the owner is in "Open items".
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
@@ -3510,7 +3513,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | The report of G96 to the Reanimated project. The text is in "The text of the report" in `docs/v1/native-trial.md` | The owner files it |
 | **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Only a text of the text editor comes back (see "Text editor"). Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once. Decided by the owner: an update must never delete the local draft of the text editor, in each of the two ways | Open: the owner decides |
 | A change that the user makes just before a load of the page can be lost with no message: the server drops a write whose connection closes before its answer. Measured in Chromium with an old form of `tests/e2e/avatar.spec.ts` (2026-12-23): the page sent five colors, one after the other, and loaded again 11 ms after the last one, before any answer. The row then had the second color, so the last three writes were not done. The spec now waits for the answer to the last write. The app has no such wait: it does not hold the page while a write has no answer | Open: the owner decides if the app or Ferrobase corrects it |
-| Help: the terms of an app, in `installing-packages.md`, with a link to the topic `package-terms` | Lane 1g, Task 15 |
 | Help: the steps after the owner is made (Organization, Apps and Team), in `first-run-setup.md` | Lane 1g, Task 18 |
 | Help: how the server sends mail, in `first-run-setup.md`, and whether an invite mail has the logo, in `organization-branding.md` | The lane that makes the mail settings |
 | Help: a screen that installs, upgrades or removes a package, in `installing-packages.md`. Today there is only the command | The lane that makes that screen |

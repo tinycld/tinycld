@@ -37,6 +37,10 @@ An owner, an admin and a member can use a new app at once. A guest cannot. To ch
 
 To see the installed packages and their versions, open **Settings**, then **About**.
 
+## An app with terms
+
+Some apps come with terms. Such an app stays closed for each person until an owner agrees to them. An owner does this in **Settings**, then **App terms**: see [App terms](help://core:package-terms).
+
 ## To take an app away
 
 - To turn an app off and keep its data, hide it. An owner does this in the app: see [Hiding apps](help://core:hiding-apps).

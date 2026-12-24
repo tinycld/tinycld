@@ -91,7 +91,7 @@ export function useAreAppsKnown(): boolean {
     const isHiddenOver = useIsWaitOver({ isReady, isError })
     const areTermsOver = useIsWaitOver({
         isReady: terms.unknown.size === 0,
-        isError: terms.isError,
+        isError: terms.failed.size === terms.unknown.size,
     })
     // With only core, there is nothing to wait for
     const hasPackages = usePackages().some(({ name }) => name !== 'core')

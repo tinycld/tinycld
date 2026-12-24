@@ -13,12 +13,18 @@ import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/l
 import { publicQueryClient } from '@tinycld/core/client/internal/lib/public-query-client'
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { START_WAIT_MS, useStartWaitClock } from '@tinycld/core/client/internal/lib/start-wait'
+import { usePackageTermsPromptStore } from '@tinycld/core/client/internal/lib/stores/package-terms-prompt-store'
 import {
+    retryMissingTerms,
     usePackageTermsList,
     useTermsDecision,
+    useTermsFacts,
 } from '@tinycld/core/client/internal/lib/terms/use-package-terms'
+import { useTermsPrompt } from '@tinycld/core/client/internal/lib/terms/use-terms-prompt'
+import { useHiddenApps } from '@tinycld/core/client/internal/lib/use-hidden-apps'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
 import { log } from '@tinycld/core/client/lib/logger'
+import schema from '@tinycld/core/schema'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import {
     afterAll,
@@ -32,8 +38,15 @@ import {
     vi,
 } from 'vitest'
 
-const NAMES = vi.hoisted(() => ['shop', 'stock', 'tools', 'cogs', 'forge', 'depot'])
+// The server keeps each decision, so a test that accepts has a name of its own
+const NAMES = vi.hoisted(() => [
+    ...['shop', 'stock', 'tools', 'cogs', 'forge', 'depot'],
+    ...['vault', 'attic', 'yard'],
+])
 const given = vi.hoisted(() => ({ terms: [] as { package: string; load: () => unknown }[] }))
+
+const loadAppAgain = vi.hoisted(() => vi.fn())
+vi.mock('@tinycld/core/client/internal/lib/app-updates', () => ({ loadAppAgain }))
 
 vi.mock('ferrobase:packages', () => {
     const packages = NAMES.map(name => ({
@@ -78,6 +91,8 @@ afterEach(() => {
     given.terms = []
     // The app has one build, and each test here is another one
     publicQueryClient.clear()
+    usePackageTermsPromptStore.setState({ hasPrompted: false })
+    loadAppAgain.mockClear()
 })
 
 const termsOf = (
@@ -112,18 +127,26 @@ async function openTerms(
         )
     const write = vi.spyOn(db.connection, 'write')
     const onDecided = vi.fn()
+    const gates: string[] = []
+    const prompts: ReturnType<typeof useTermsPrompt>[] = []
     let hasOpened = false
     const view = renderLiveHook(
         () => {
             const gate = usePackageGate(name)
             const open = useOpenPackages(NAMES, nameOf)
+            const prompt = useTermsPrompt()
             // A page of the app mounts in the first render that has it open, also when the next one closes it
             hasOpened ||= gate === 'open' || open.includes(name)
+            gates.push(gate)
+            prompts.push(prompt)
             return {
                 ...usePackageTermsList(),
                 ...useTermsDecision({ onDecided }),
+                facts: useTermsFacts(),
+                setHidden: useHiddenApps().setHidden,
                 gate,
                 open,
+                prompt,
                 areAppsKnown: useAreAppsKnown(),
             }
         },
@@ -136,7 +159,28 @@ async function openTerms(
             .map(([, query]) => JSON.stringify(query))
     /** True when one render, the present one or an earlier one, had the app open. */
     const wasOpen = () => hasOpened
-    return { ...view, db, write, onDecided, reads, wasOpen }
+    return { ...view, db, write, onDecided, reads, wasOpen, gates, prompts }
+}
+
+/** Each read of the decisions fails until `mend`. */
+function brokenReads() {
+    let isBroken = true
+    const read = (real: Subscribe, ...args: Parameters<Subscribe>) => {
+        if (!isBroken) return real(...args)
+        const [, , { onError }] = args
+        queueMicrotask(() => onError?.(new FerrobaseError('invalid_query', 'No')))
+        return () => {}
+    }
+    const mend = () => {
+        isBroken = false
+    }
+    return { read, mend }
+}
+
+/** The app loses the decisions that it had. No public call does it: it is a broken rule of the store itself. */
+function loseDecisions(db: Db): void {
+    const rows = db.context.collection({ package: 'core', collection: schema.terms_decisions })
+    rows._lifecycle.crash(new Error('broken'))
 }
 
 /** A promise that the test ends. */
@@ -231,7 +275,8 @@ test('an acceptance of the owner opens the app for each user', async () => {
     const member = await openTerms('member', 'shop')
     await member.until(({ gate }) => expect(gate).toBe('terms'))
     expect(member.result.current.open).toEqual(NAMES.filter(name => name !== 'shop'))
-    const pending = { package: 'shop', name: 'SHOP', version: '2', state: 'pending' }
+    const text = { package: 'shop', name: 'SHOP', version: '2', body: 'You agree.' }
+    const pending = { ...text, state: 'pending' }
     await member.until(({ isReady }) => expect(isReady).toBe(true))
     expect(member.result.current.entries).toEqual([{ ...pending, isDeclined: false }])
 
@@ -294,7 +339,7 @@ test('a decline keeps the app closed, and an owner can accept after it', async (
         await until(({ entries }) => expect(entries).toMatchObject([{ isDeclined: true }]))
     }
     expect(owner.result.current.gate).toBe('terms')
-    await vi.waitFor(() => expect(owner.onDecided).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(owner.onDecided).toHaveBeenCalledExactlyOnceWith('declined'))
     // The rules hide a decline from a member, who does not ask for it
     expect(member.result.current.entries).toMatchObject([{ isDeclined: false }])
     expect(member.reads().join()).not.toContain('declined')
@@ -304,6 +349,8 @@ test('a decline keeps the app closed, and an owner can accept after it', async (
     await admin.until(({ entries }) =>
         expect(entries).toMatchObject([{ state: 'accepted', isDeclined: false }])
     )
+    // The page of the admin can know it before the owner has the answer
+    await vi.waitFor(() => expect(owner.onDecided).toHaveBeenCalledTimes(2))
     // Now a decline has no effect, and the owner must know it
     act(() => owner.result.current.decide({ package: 'cogs', ...DECLINE }))
     await vi.waitFor(() => expect(notices).toHaveLength(1))
@@ -318,8 +365,34 @@ test('an app from before an update tells the owner to load it again', async () =
     act(() => owner.result.current.decide({ package: 'forge', ...ACCEPT, version: '1' }))
     await vi.waitFor(() => expect(notices).toHaveLength(1))
     expect(notices[0].body).toContain('Load the app again')
+    expect(notices[0].action?.label).toBe('Load again')
+    notices[0].action?.onPress()
+    expect(loadAppAgain).toHaveBeenCalledOnce()
     expect(owner.onDecided).not.toHaveBeenCalled()
-    expect(owner.result.current.gate).toBe('terms')
+    await owner.until(({ gate, isPending }) =>
+        expect({ gate, isPending }).toEqual({ gate: 'terms', isPending: false })
+    )
+})
+
+test('a decision does not lead on a user who left', async () => {
+    given.terms = [termsOf('yard')]
+    const owner = await openTerms('owner', 'yard')
+    await owner.until(({ isReady }) => expect(isReady).toBe(true))
+    const { held, release } = hold()
+    owner.write.mockRestore()
+    const original = owner.db.connection.write.bind(owner.db.connection)
+    const write = vi
+        .spyOn(owner.db.connection, 'write')
+        .mockImplementation((...args) => held.then(() => original(...args)))
+    act(() => owner.result.current.decide({ package: 'yard', ...DECLINE }))
+    await vi.waitFor(() => expect(write).toHaveBeenCalledOnce())
+    owner.unmount()
+    release()
+    await write.mock.results[0].value
+    // The end of the mutation comes some turns after the answer
+    const [mutation] = owner.db.queryClient.getMutationCache().getAll()
+    await vi.waitFor(() => expect(mutation.state.status).toBe('success'))
+    expect(owner.onDecided).not.toHaveBeenCalled()
 })
 
 test('with no terms, no read of the decisions goes out and nothing waits', async () => {
@@ -327,6 +400,158 @@ test('with no terms, no read of the decisions goes out and nothing waits', async
     expect(owner.result.current).toMatchObject({ entries: [], isReady: true })
     await owner.until(({ gate }) => expect(gate).toBe('open'))
     expect(owner.reads()).toEqual([])
+    // Also in the first render
+    expect(new Set(owner.prompts.map(prompt => JSON.stringify(prompt)))).toEqual(
+        new Set([JSON.stringify({ isReady: true, href: null })])
+    )
+})
+
+describe('after the app knew the acceptance one time', () => {
+    test('its page stays when the state is lost, until the owner hides it', async () => {
+        given.terms = [termsOf('vault')]
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        onTestFinished(() => logged.mockRestore())
+        const owner = await openTerms('owner', 'vault')
+        await owner.until(({ gate }) => expect(gate).toBe('terms'))
+        act(() => owner.result.current.decide({ package: 'vault', ...ACCEPT }))
+        await owner.until(({ gate }) => expect(gate).toBe('open'))
+
+        owner.gates.length = 0
+        act(() => loseDecisions(owner.db))
+        await owner.until(({ isReady }) => expect(isReady).toBe(false))
+        await owner.until(
+            ({ isReady }) => expect(isReady).toBe(true),
+            () => act(() => owner.result.current.retry())
+        )
+        expect(new Set(owner.gates)).toEqual(new Set(['open']))
+        expect(owner.result.current.open).toContain('vault')
+
+        act(() => loseDecisions(owner.db))
+        await owner.until(({ isReady }) => expect(isReady).toBe(false))
+        act(() => owner.result.current.setHidden('vault', true))
+        await owner.until(({ gate }) => expect(gate).toBe('hidden'))
+        act(() => owner.result.current.setHidden('vault', false))
+        await owner.until(({ gate }) => expect(gate).toBe('open'))
+        expect(owner.gates).not.toContain('loading')
+    })
+
+    test('another user starts with no knowledge', async () => {
+        given.terms = [termsOf('attic')]
+        const owner = await openTerms('owner', 'attic')
+        await owner.until(({ gate }) => expect(gate).toBe('terms'))
+        act(() => owner.result.current.decide({ package: 'attic', ...ACCEPT }))
+        await owner.until(({ gate }) => expect(gate).toBe('open'))
+
+        const member = await openTerms('member', 'attic', () => () => {})
+        await member.until(({ gate, open }) =>
+            expect({ gate, open }).toEqual({
+                gate: 'loading',
+                open: NAMES.filter(name => name !== 'attic'),
+            })
+        )
+        expect(member.wasOpen()).toBe(false)
+    })
+})
+
+describe('"Try again"', () => {
+    test('reads the decisions again after a failure', async () => {
+        given.terms = [termsOf('depot')]
+        const { read, mend } = brokenReads()
+        const member = await openTerms('member', 'depot', read)
+        await member.until(({ facts, isError }) =>
+            expect([[...facts.failed], isError]).toEqual([['depot'], true])
+        )
+        mend()
+        // The gate asks, and the list gets the answer too
+        await member.until(
+            ({ gate, isReady, isError }) =>
+                expect({ gate, isReady, isError }).toEqual({
+                    gate: 'terms',
+                    isReady: true,
+                    isError: false,
+                }),
+            () => act(retryMissingTerms)
+        )
+        expect(member.wasOpen()).toBe(false)
+    })
+
+    test('loads a text again that failed', async () => {
+        const { queries } = publicQueryClient.getDefaultOptions()
+        publicQueryClient.setDefaultOptions({ queries: { ...queries, retry: false } })
+        onTestFinished(() => publicQueryClient.setDefaultOptions({ queries }))
+        let isThere = false
+        given.terms = [
+            termsOf('depot', () => {
+                if (isThere) return { version: '2', body: 'You agree.' }
+                throw new TypeError('Failed to fetch dynamically imported module: /terms.js')
+            }),
+        ]
+        const member = await openTerms('member', 'depot')
+        await member.until(({ facts, isError, areAppsKnown }) =>
+            expect([[...facts.failed], isError, areAppsKnown]).toEqual([['depot'], true, true])
+        )
+        isThere = true
+        await member.until(
+            ({ gate, entries }) => expect([gate, entries.length]).toEqual(['terms', 1]),
+            () => act(retryMissingTerms)
+        )
+        expect(member.wasOpen()).toBe(false)
+    })
+
+    test('loads a text again that does not come', async () => {
+        const load = vi
+            .fn(() => hold().held as unknown)
+            .mockImplementationOnce(() => hold().held)
+            .mockImplementation(() => ({ version: '2', body: 'You agree.' }))
+        given.terms = [termsOf('depot', load)]
+        const member = await openTerms('member', 'depot')
+        await member.until(isOnlyDepotUnknown)
+        expect(load).toHaveBeenCalledOnce()
+        await member.until(
+            ({ gate }) => expect(gate).toBe('terms'),
+            () => act(retryMissingTerms)
+        )
+        expect(load).toHaveBeenCalledTimes(2)
+    })
+})
+
+describe('the start page', () => {
+    const LIST = { isReady: true, href: '/a/settings/package-terms' }
+    const NOTHING = { isReady: true, href: null }
+
+    test('leads the owner to terms that nobody decided on, one time', async () => {
+        given.terms = [termsOf('depot')]
+        const owner = await openTerms('owner', 'depot')
+        await owner.until(({ prompt }) => expect(prompt).toEqual(LIST))
+        // With no answer before, the user would go to another page first
+        expect(owner.prompts).not.toContainEqual(NOTHING)
+        act(() => usePackageTermsPromptStore.getState().markPrompted())
+        expect(owner.result.current.prompt).toEqual(NOTHING)
+    })
+
+    test.each(['admin', 'member'] as const)('does not lead an %s there', async role => {
+        given.terms = [termsOf('depot')]
+        const user = await openTerms(role, 'depot')
+        await user.until(({ prompt, isReady }) =>
+            expect([prompt, isReady]).toEqual([NOTHING, true])
+        )
+        expect(user.prompts.map(({ href }) => href)).not.toContain(LIST.href)
+    })
+
+    test('does not ask again about declined terms', async () => {
+        // The test above declined them
+        given.terms = [termsOf('yard')]
+        const owner = await openTerms('owner', 'yard')
+        await owner.until(({ prompt }) => expect(prompt).toEqual(NOTHING))
+        expect(owner.prompts.map(({ href }) => href)).not.toContain(LIST.href)
+        expect(owner.result.current.entries).toMatchObject([{ isDeclined: true }])
+    })
+
+    test('does not wait for a read that failed', async () => {
+        given.terms = [termsOf('depot')]
+        const owner = await openTerms('owner', 'depot', brokenReads().read)
+        await owner.until(({ prompt }) => expect(prompt).toEqual(NOTHING))
+    })
 })
 
 describe('terms that the app cannot read', () => {
@@ -351,6 +576,7 @@ describe('terms that the app cannot read', () => {
         )
         // There is nothing that the owner could accept
         expect(member.result.current.entries).toEqual([])
+        expect(member.result.current.unreadable).toEqual([{ package: 'depot', name: 'DEPOT' }])
         expect(member.result.current.areAppsKnown).toBe(true)
         await openTerms('member', 'depot')
         expect(logged).toHaveBeenCalledOnce()

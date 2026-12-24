@@ -62,22 +62,45 @@ const queryOf = (declared: DeclaredTerms) => ({
     refetchOnReconnect: true,
 })
 
-const dataOf = (results: { data: PackageTerms | null | undefined }[]) =>
-    results.map(({ data }) => data)
+interface LoadedTerms {
+    data: PackageTerms | null | undefined
+    isLoadingError: boolean
+}
+
+const loadedOf = (results: LoadedTerms[]) =>
+    results.map(({ data, isLoadingError }) => ({ data, isLoadingError }))
+
+/** Loads the files again that are not there, also one whose load does not end. */
+export async function retryTerms(): Promise<void> {
+    const missing = {
+        queryKey: [CONTEXT],
+        predicate: ({ state }: { state: { data: unknown } }) => state.data === undefined,
+    }
+    // A new load would wait for the one that runs
+    await publicQueryClient.cancelQueries(missing)
+    await publicQueryClient.refetchQueries(missing)
+}
 
 /**
- * The terms by the name of the package: undefined while they load, and null when the app cannot read them.
+ * The terms by the name of the package: undefined while they are not there, and null when the app cannot read them.
+ * `failed` has the names of those whose file did not come.
  *
  * An entry of a slot gives nothing without a load, so the version comes with the text. A version in another module would
  * let the two differ, and only the packages with terms wait for this small file.
  */
-export function useDeclaredTerms(): ReadonlyMap<string, PackageTerms | null | undefined> {
+export function useDeclaredTerms() {
     const declared = useMemo(declaredTerms, [])
     const queries = useMemo(() => declared.map(queryOf), [declared])
     // The terms are the same for each user, and a page above the sign-in asks for them too
-    const loaded = useQueries({ queries, combine: dataOf }, publicQueryClient)
-    return useMemo(
-        () => new Map(declared.map((terms, index) => [terms.package, loaded[index]])),
-        [declared, loaded]
-    )
+    const loaded = useQueries({ queries, combine: loadedOf }, publicQueryClient)
+    return useMemo(() => {
+        const names = declared.map(terms => terms.package)
+        const terms: ReadonlyMap<string, PackageTerms | null | undefined> = new Map(
+            names.map((name, index) => [name, loaded[index].data])
+        )
+        const failed: ReadonlySet<string> = new Set(
+            names.filter((_, index) => loaded[index].isLoadingError)
+        )
+        return { terms, failed }
+    }, [declared, loaded])
 }

@@ -1,5 +1,8 @@
+import { LoadingState } from '@tinycld/core/client/components/LoadingState'
+import { useIsAfter } from '@tinycld/core/client/internal/lib/use-is-after'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { type ReactNode, useState } from 'react'
 import { Text, View } from 'react-native'
 
 interface LoadFailureProps {
@@ -28,4 +31,27 @@ export function LoadFailure({ testID, what = 'setting', isVisible, onRetry }: Lo
             </Button>
         </View>
     )
+}
+
+/** With no answer from the server there is no error for a long time, so the page says it itself. */
+const LATE_MS = 5_000
+
+type LoadingOrFailureProps = Omit<LoadFailureProps, 'isVisible'> & { isError: boolean }
+
+/** What shows until a read has its answer. After an error, and when no answer comes, the user can try again. */
+export function LoadingOrFailure({ isError, onRetry, ...rest }: LoadingOrFailureProps) {
+    const [tries, setTries] = useState(0)
+    const tryAgain = () => {
+        setTries(tries + 1)
+        onRetry()
+    }
+    const failure = <LoadFailure {...rest} isVisible onRetry={tryAgain} />
+    if (isError) return failure
+    // The key gives each try its own time to wait
+    return <LoadingUntilLate key={tries}>{failure}</LoadingUntilLate>
+}
+
+function LoadingUntilLate({ children }: { children: ReactNode }) {
+    const isLate = useIsAfter(LATE_MS)
+    return isLate ? children : <LoadingState />
 }

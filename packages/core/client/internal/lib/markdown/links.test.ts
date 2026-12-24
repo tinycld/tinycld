@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { useHelpStore } from '@tinycld/core/client/internal/lib/help/store'
-import { linkTarget, openLink } from '@tinycld/core/client/internal/lib/markdown/links'
+import {
+    linkTarget,
+    openLink,
+    openLinkOutside,
+} from '@tinycld/core/client/internal/lib/markdown/links'
 import { openHelpLink } from '@tinycld/core/client/lib/help/open-help'
 import { log } from '@tinycld/core/client/lib/logger'
 import { router } from 'one'
@@ -185,6 +189,26 @@ describe('openLink', () => {
         expectNothing()
         expect(opened.debug).toHaveBeenCalledOnce()
         expect(JSON.stringify(opened.debug.mock.calls)).not.toMatch(/script|alert/i)
+    })
+
+    it.each([
+        ['https://example.com/x', 'https://example.com/x'],
+        ['mailto:sales@example.com', 'mailto:sales@example.com'],
+        ['/a/shop?x=1', `${window.location.origin}/a/shop?x=1`],
+        [`${window.location.origin}/a/shop`, `${window.location.origin}/a/shop`],
+    ])('opens %j outside for a text that must not move the user', (href, url) => {
+        openLink(href, openLinkOutside)
+        expect(opened.outside).toHaveBeenCalledExactlyOnceWith(url)
+        expect(opened.page).not.toHaveBeenCalled()
+    })
+
+    it.each([
+        'help://shop:orders',
+        'javascript:alert(1)',
+        '/#top',
+    ])('does nothing for %j of such a text', href => {
+        openLink(href, openLinkOutside)
+        expectNothing()
     })
 
     it('logs that no app opened the address, without the address', async () => {
