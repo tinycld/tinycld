@@ -12,10 +12,12 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 // These modules in the engine of the server, in routes of core. The engine has its own regular expressions, and only the
 // database of a server has the limits of a read.
 
-/** The page of `activeUsers` in this test. */
-const PAGE_SIZE = 2
-/** Two full pages: the read must see that nothing comes after them. */
+/** The most ids that `activeUsers` reads at one time in this test. */
+const PART_SIZE = 2
+/** More than one part. */
 const GUESTS = 4
+/** More than one answer of an aggregate can have. */
+const CROWD = 1001
 
 const PROBE = `
 import { routes } from 'ferrobase:server'
@@ -31,14 +33,11 @@ routes.post('/probe-paths', async request => Response.json(
     (await request.json()).map(safePath)
 ), { public: true })
 routes.post('/probe-users', async (request, ctx) => Response.json(
-    await activeUsers(ctx.admin.db, await request.json(), ${PAGE_SIZE})
+    await activeUsers(ctx.admin.db, await request.json(), ${PART_SIZE})
 ), { public: true })
-routes.post('/probe-crowd', async (_request, ctx) => {
-    let reads = 0
-    const db = { find: (...query) => { reads += 1; return ctx.admin.db.find(...query) } }
-    const users = await activeUsers(db, { roles: ['guest'] })
-    return Response.json({ reads, ids: users.map(({ id }) => id) })
-}, { public: true })
+routes.post('/probe-crowd', async (_request, ctx) => Response.json(
+    await activeUsers(ctx.admin.db, { roles: ['guest'] })
+), { public: true })
 `
 
 let app: ScratchApp
@@ -164,15 +163,17 @@ describe('activeUsers', () => {
         expect(await activeUsers({ ids: [owner.id], roles: [] })).toEqual([])
     })
 
-    test('reads more than one page, by role and by id', async () => {
+    test('reads more than one part, by role and by id', async () => {
         const guests = idsOf(await activeUsers({ roles: ['guest'] }))
         expect(new Set(guests).size).toBe(GUESTS)
         expect(guests).toHaveLength(GUESTS)
         expect(idsOf(await activeUsers({ ids: guests }))).toEqual(guests)
-        // The last page is not full
-        const all = idsOf(await activeUsers({}))
-        expect(all).toEqual(idsOf([...guests.map(id => ({ id })), owner, admin, member]))
-        expect(all.length % PAGE_SIZE).toBe(1)
+        const all = await activeUsers({})
+        expect(idsOf(all)).toEqual(idsOf([...guests.map(id => ({ id })), owner, admin, member]))
+        const roleOf = new Map(all.map(({ id, role }) => [id, role]))
+        for (const id of guests) expect(roleOf.get(id)).toBe('guest')
+        const others = [owner, admin, member].map(({ id }) => roleOf.get(id))
+        expect(others).toEqual(['owner', 'admin', 'member'])
     })
 
     test('reads more ids than one query takes', async () => {
@@ -182,11 +183,11 @@ describe('activeUsers', () => {
     })
 
     // The last test of the file: the others count the guests
-    test('reads more users than its own page', async () => {
-        const crowd = 501
-        copyGuest(crowd - GUESTS)
-        const { reads, ids } = await post<{ reads: number; ids: string[] }>('probe-crowd', {})
-        expect(reads).toBe(2)
-        expect(new Set(ids).size).toBe(crowd)
+    test('reads more users than one answer can have', async () => {
+        copyGuest(CROWD - GUESTS)
+        const found = await post<Reader[]>('probe-crowd', {})
+        expect(found).toHaveLength(CROWD)
+        expect(new Set(idsOf(found)).size).toBe(CROWD)
+        expect(found.every(({ role }) => role === 'guest')).toBe(true)
     })
 })

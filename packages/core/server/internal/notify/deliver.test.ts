@@ -20,6 +20,7 @@ import {
     settleJobs,
     startWithJobs,
 } from '@tinycld/core/server/internal/test-server'
+import { offName, SWITCHES_APP } from '@tinycld/core/shared/internal/lib/notify/switches'
 import { afterAll, aroundEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // The delivery in a real server, for a package that has its own jobs.
@@ -558,6 +559,11 @@ const setMode = (mode: string | null) => post('widgets/mode', { mode })
 const refuseJobs = (jobs: string | null) => post('widgets/refused-jobs', { jobs })
 /** For the mode `silent`. */
 const setNoMoreTime = (isOver: boolean) => post('widgets/no-more-time', { isOver })
+const savePreference = (user: User, name: string) =>
+    post('widgets/create', {
+        address: 'core/user_preferences',
+        record: { app: SWITCHES_APP, name, user: user.id, value: false },
+    })
 const setNotification = (id: string, set: object) =>
     post('widgets/update', { address: 'core/notifications', id, set })
 
@@ -1036,15 +1042,7 @@ describe('the switches', () => {
 
     test('a type that one admin switched off still reaches the other', async () => {
         const [quiet] = copyUsers('admin', 1)
-        await post('widgets/create', {
-            address: 'core/user_preferences',
-            record: {
-                app: 'notifications',
-                name: 'preferences',
-                user: quiet.id,
-                value: { [TYPE]: false },
-            },
-        })
+        await savePreference(quiet, offName(TYPE))
         await post('core/administrators', { title: 'Not to each admin' })
         await jobsDone()
         expect(await titled('Not to each admin', admin)).toHaveLength(1)
@@ -1053,6 +1051,47 @@ describe('the switches', () => {
         expect(await isMuted(quiet, TYPE)).toEqual({ isMuted: true })
         expect(await isMuted(quiet, 'automation')).toEqual({ isMuted: false })
         expect(await isMuted(admin, TYPE)).toEqual({ isMuted: false })
+    })
+
+    // A user can write 1 MiB in each of these, and no code can catch the end of a run at its memory
+    test('large values of a user do not stop the delivery to the others', async () => {
+        const [quiet, loud, other] = copyUsers('member', 3)
+        for (const user of [quiet, loud]) await savePreference(user, 'preferences')
+        await savePreference(quiet, offName('widgets_ready'))
+        withDatabase(database => {
+            const change = database.prepare(
+                'UPDATE core_user_preferences SET value = ? WHERE "user" IN (?, ?)'
+            )
+            expect(change.run(LARGE_DETAILS, quiet.id, loud.id).changes).toBe(3)
+        })
+        const title = 'With large preferences'
+        await send([quiet.id, loud.id, other.id], ready(title))
+        await jobsDone()
+        expect(await titled(title, quiet)).toEqual([])
+        expect(await titled(title, loud)).toHaveLength(1)
+        expect(await titled(title, other)).toHaveLength(1)
+    })
+
+    test('large avatar texts of users do not stop the delivery to the others', async () => {
+        const users = copyUsers('member', 20)
+        withDatabase(database => {
+            // As in `copyUsers`
+            database.function('ferrobase_auth_scope', () => 1)
+            const change = database.prepare(
+                'UPDATE users SET avatar_crop = ?, avatar_color = ?, avatar_emoji = ? WHERE id = ?'
+            )
+            const text = 'x'.repeat(1024 * 1024)
+            // The last one is as before
+            for (const { id } of users.slice(0, -1)) change.run(text, text, text, id)
+        })
+        const title = 'With large avatars'
+        await send(
+            users.map(({ id }) => id),
+            ready(title)
+        )
+        await jobsDone()
+        const rows = await post<Notification[]>('widgets/rows', { where: { title: { _eq: title } } })
+        expect(rows.map(({ user }) => user).sort()).toEqual(users.map(({ id }) => id).sort())
     })
 })
 
@@ -1271,6 +1310,22 @@ describe('a push that fails', () => {
             expect(await sendsOf(row)).toBeLessThanOrEqual(2)
             expect(linesOf(directory, row.id, 'core does not try again')).toHaveLength(1)
         }
+    })
+
+    test('a push that waits for its turn after a cut still writes before it sends', async () => {
+        const [user] = copyUsers('member', 1)
+        copyDevices([user], 1)
+        const [row] = await waitingRows('Its turn after a cut', [user])
+        await setMode('limited')
+        const until = (await advance(0)) + 60 * MINUTE
+        await enqueue(PUSH, { ids: [row.id], until, isAfterCut: true })
+        await settle()
+        const [next] = waitingPushes([row])
+        expect(JSON.parse(next.payload)).toMatchObject({ ids: [row.id], isAfterCut: true })
+        expect(await stateOf(row)).toBe('no_answer')
+        await setMode(null)
+        await jobsDone()
+        expect(await stateOf(row)).toBe('sent')
     })
 
     test('a text or a record over the limits gets no push, and another user does', async () => {

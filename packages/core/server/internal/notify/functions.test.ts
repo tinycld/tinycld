@@ -5,9 +5,11 @@ import {
     rows,
     type SignedInClient,
     testClients,
+    update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import {
+    connectAs,
     settleJobs,
     startWithJobs,
     type TestServer,
@@ -139,7 +141,7 @@ test('a kind of the administrators is not for a member', async () => {
 })
 
 test('a user cannot make the notice of a loss for the administrators', async () => {
-    const record = { collection: 'widgets/notes', id: 'n1' }
+    const record = { collection: 'widgets/notes', id: newId() }
     await ask(by.member, { package: 'widgets', type: 'widgets_breaks', title: 'Breaks', record })
     await settleJobs(server, { expected: 'no answer' })
     // The delivery did end in a loss
@@ -159,7 +161,8 @@ test('a long title and a long body are cut', async () => {
 })
 
 describe('refuses', () => {
-    const record = { collection: 'widgets/notes', id: 'n1' }
+    const record = { collection: 'widgets/notes', id: newId() }
+    const longName = `widgets/${'x'.repeat(200)}`
 
     test.each<[string, string, Row]>([
         ['a user, also the own one', 'bad_arguments', { user: 'u1' }],
@@ -170,7 +173,11 @@ describe('refuses', () => {
         ['a type of core', 'unknown_notification', { type: 'automation' }],
         ['a type of another package', 'unknown_notification', { package: 'core' }],
         ['a record kind with no record', 'bad_notification', { type: 'widgets_shared' }],
-        ['a long record', 'bad_notification', { record: { ...record, id: 'x'.repeat(201) } }],
+        // The log has the record, so it must be no text of the user
+        ['a text as the id', 'bad_arguments', { record: { ...record, id: 'my secret' } }],
+        ['a text with an id', 'bad_arguments', { record: { ...record, id: `${record.id}\nx` } }],
+        ['a text as the collection', 'bad_arguments', { record: { ...record, collection: 'A b' } }],
+        ['a long collection', 'bad_notification', { record: { ...record, collection: longName } }],
         ['large details', 'bad_notification', { details: { text: 'x'.repeat(8 * 1024) } }],
         ['a long path', 'bad_notification', { path: `/a/${'x'.repeat(998)}` }],
         ['a path out of the app', 'bad_notification', { path: 'https://example.com' }],
@@ -180,6 +187,34 @@ describe('refuses', () => {
         await expect(ask(by.guest, { ...ready, ...change })).rejects.toMatchObject(refusal(code))
         await settleJobs(server)
         expect(await rows(by.guest, 'core/notifications')).toHaveLength(before.length)
+    })
+
+    test('an API token that can only read', async () => {
+        const user = await clients.signIn('member')
+        await ask(user, { ...ready, title: 'Before the token' })
+        await settleJobs(server)
+        const [row] = await titled(user, 'Before the token')
+        const answer = await user.fetch('/api/auth/tokens', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: 'A script', scopes: ['read'], expiresInDays: 1 }),
+        })
+        expect(answer.ok, await answer.clone().text()).toBe(true)
+        const connection = await connectAs(server, await answer.json())
+        const script = { ...user, connection }
+        const refused = { code: 'insufficient_scope' }
+        try {
+            // It is a token of this user
+            expect(await titled(script, 'Before the token')).toEqual([row])
+            await expect(ask(script, ready)).rejects.toMatchObject(refused)
+            await expect(
+                update(script, 'core/notifications', row.id, { is_read: true })
+            ).rejects.toMatchObject(refused)
+        } finally {
+            connection.close()
+        }
+        await settleJobs(server)
+        expect(await rows(user, 'core/notifications')).toEqual([row])
     })
 
     test('a call too many, and the other users go on', async () => {

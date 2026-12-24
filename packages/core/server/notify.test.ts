@@ -179,6 +179,23 @@ describe('notifications', () => {
         }
     })
 
+    test('a batch with one forbidden field changes nothing', async () => {
+        for (const [index, client] of users.entries()) {
+            const { fixed, removed } = owned[index]
+            const before = await rows(client, NOTIFICATIONS)
+            const flag = { op: 'update' as const, id: removed.id, set: { is_read: true } }
+            const title = { op: 'update' as const, id: fixed.id, set: { title: 'Another title' } }
+            for (const batch of [
+                [flag, title],
+                [title, flag],
+            ]) {
+                const ops = batch.map(op => ({ ...op, collection: NOTIFICATIONS }))
+                await expect(client.connection.write(ops)).rejects.toMatchObject(denied)
+            }
+            expect(await rows(client, NOTIFICATIONS)).toEqual(before)
+        }
+    })
+
     test('a user deletes its own', async () => {
         for (const [index, client] of users.entries()) {
             const { id } = owned[index].removed
