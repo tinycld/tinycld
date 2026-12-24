@@ -173,10 +173,13 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   API 30 there is no hidden input, because a `ScrollView` there would use the first
   press only to take the focus from it. The focus does not go back to the button
   that opened the surface: React Native 0.88 can focus only a text input there.
-- **A removed layer on Android.** The content of a Dialog or a Sheet whose owner
-  goes away stays one frame more, so that the blur of its field arrives before the
-  field goes. A form that opens another surface at its save must close (`isOpen`)
-  and not get a new `key`.
+- **A removed layer on Android.** React Native sends a blur at the end of the JS
+  task, and the removal of a view in the same task can come before it, also from a
+  microtask or an effect. So the content of each layer that goes away stays until a
+  later task (`afterBlur`). This does not help a field that the content itself
+  removes: a Sheet that closes (also a Dialog on a phone) must render the same
+  content in that commit, and not `null` because its record is gone. A form that
+  opens another surface at its save must close (`isOpen`) and not get a new `key`.
 - **A small room.** On a phone on its side, the keyboard can leave about 120 of the
   height. The title row and the footer of a Dialog and a Sheet then get small, and
   below 160 the title row goes away. The backdrop is then the "Close" of a screen
@@ -395,6 +398,8 @@ A `Drawer` draws below each centered Dialog, and below a Sheet that is in the ro
 host (one that opened above such a dialog or above a drawer). These also make it
 inert. The help drawer can open from a dialog, so `HelpDrawer` has a portal of its
 own in the root host. Another drawer that opens from one of them needs the same.
+On Android each `Drawer` is in the root host, for the rule "A removed layer on
+Android": there, the last layer to open is on top.
 
 Migrating `Drawer` onto the overlay engine is still open; until then it keeps
 its own Escape handling and its own hard unmount on close.
