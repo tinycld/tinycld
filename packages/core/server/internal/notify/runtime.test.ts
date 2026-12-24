@@ -6,7 +6,7 @@ import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/t
 import { FIT_TEXT_CASES } from '@tinycld/core/server/internal/notify/fit-text-cases'
 import type { Reader } from '@tinycld/core/server/internal/notify/kinds'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { failedHooksOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { failedHooksOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // These modules in the engine of the server, in routes of core. The engine has its own regular expressions, and only the
@@ -54,14 +54,15 @@ let member: SignedIn
 let disabled: SignedIn
 let deleted: SignedIn
 
-async function changeUser({ id }: SignedIn, method: string, body?: object) {
-    const answer = await owner.fetch(`/api/auth/admin/users/${id}`, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+const changeUser = ({ id }: SignedIn, method: string, body?: object) =>
+    withLog(server, async () => {
+        const answer = await owner.fetch(`/api/auth/admin/users/${id}`, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        })
+        expect(answer.ok, await answer.text()).toBe(true)
     })
-    expect(answer.ok, await answer.text()).toBe(true)
-}
 
 /** Past the server: 500 sign-ins take more than 30 s on a busy machine. Only the rows are there, not the accounts. */
 function copyGuest(count: number) {
@@ -121,15 +122,16 @@ afterAll(async () => {
     app?.remove()
 })
 
-async function post<Result>(path: string, body: unknown): Promise<Result> {
-    const answer = await server.fetch(`/api/core/${path}`, {
-        method: 'POST',
-        body: JSON.stringify(body),
+const post = <Result>(path: string, body: unknown): Promise<Result> =>
+    withLog(server, async () => {
+        const answer = await server.fetch(`/api/core/${path}`, {
+            method: 'POST',
+            body: JSON.stringify(body),
+        })
+        const text = await answer.text()
+        expect(answer.ok, text).toBe(true)
+        return JSON.parse(text)
     })
-    const text = await answer.text()
-    expect(answer.ok, text).toBe(true)
-    return JSON.parse(text)
-}
 
 const activeUsers = (where: { roles?: string[]; ids?: string[] }) =>
     post<Reader[]>('probe-users', where)
