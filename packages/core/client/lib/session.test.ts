@@ -161,6 +161,32 @@ test('a session whose key store fails starts when the store answers again', asyn
     expect(session.problem).toBeNull()
 })
 
+// The app shows the sign-in form for the problem `storage`. A busy phone can need more than the 10 s of Ferrobase for a
+// read, and the user is still signed in.
+test('one failed read of the key store is no problem to show', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    const storage = memoryStorage()
+    await open(first.url, storage).auth.signIn(EMAIL, PASSWORD)
+
+    let reads = 0
+    const session = open(first.url, {
+        get: async key => {
+            reads += 1
+            if (reads === 1) throw new Error('no answer in time')
+            return storage.get(key)
+        },
+        set: storage.set,
+    })
+    const problems = new Set<Session['problem']>()
+    await untilPasses(() => {
+        problems.add(session.problem)
+        expect(session.auth.state).toBe('signedIn')
+    })
+    expect([...problems]).toEqual([null])
+    expect(logged).toHaveBeenCalled()
+})
+
 test('a key store that names the token in its error does not put it in the log', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     onTestFinished(() => logged.mockRestore())
