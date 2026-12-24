@@ -138,14 +138,24 @@ The reader of each run is `ann`. `ann` can read all the lines, the accounts and 
 
 ## Make the files again
 
-The recorder is a patch of the Go tests. It is not in this repo. The person who has the workspace of this lane has it: `scratch/corpus.patch`. It changes only test files.
+The recorder is a patch of the Go tests: `docs/v1/reports-baseline/corpus.patch`. It changes only test files. It applies to the commit `f70f5a8d1251` of the Go code, which is on the `main` branch.
 
-1. Clone the `main` branch in a new directory. The files come from the commit `f70f5a8d1251`.
-2. Apply the patch: `git apply corpus.patch`.
-3. In `core/server`, run `REPORTS_CORPUS=<new directory> go test -p 2 -parallel 4 -count 1 ./reports/ -timeout 30m`.
-4. Copy the new directory to `packages/core/server/internal/reports/corpus/`.
+Run these commands in the root directory of this repo. They need Go. The test run takes from 3 to 7 minutes.
 
-The recorder also writes `<new directory>-report.json`. It has the number of cases for each test file, and each run that was left out with the reason.
+```sh
+ROOT=$PWD
+WORK=$(mktemp -d)
+git clone git@github.com:tinycld/tinycld.git "$WORK/go"
+git -C "$WORK/go" checkout f70f5a8d1251
+git -C "$WORK/go" apply "$ROOT/docs/v1/reports-baseline/corpus.patch"
+(cd "$WORK/go/core/server" && REPORTS_CORPUS="$WORK/corpus" go test -p 2 -parallel 4 -count 1 ./reports/ -timeout 30m)
+cp -R "$WORK/corpus/." packages/core/server/internal/reports/corpus/
+git status --short packages/core/server/internal/reports/corpus
+```
+
+`REPORTS_CORPUS` must be an absolute path. With the same patch, the last command shows no change: two runs give equal bytes.
+
+The recorder also writes `$WORK/corpus-report.json`. It has the number of cases for each test file, and each run that was left out with the reason.
 
 ## Runs that are left out
 
