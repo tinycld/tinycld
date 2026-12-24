@@ -1,4 +1,4 @@
-// The other cases are in tests/e2e/help.spec.ts. This one needs the topic `themes` and its image.
+// The other cases are in tests/e2e/help.spec.ts. This one waits for G79: until then the web shows no image of a topic.
 import { expect, test } from '@playwright/test'
 import { login } from './helpers'
 

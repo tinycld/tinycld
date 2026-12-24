@@ -164,6 +164,8 @@ test('each settings screen with a topic has its icon', async ({ page }) => {
     await login(page)
     const topics = [
         ['Labels', 'Labels'],
+        ['Appearance', 'Light and dark themes'],
+        ['Branding', 'Organization branding'],
         ['Groups', 'Groups'],
         ['Servers', 'Servers'],
         ['About', 'When the app has a new version'],
@@ -176,6 +178,15 @@ test('each settings screen with a topic has its icon', async ({ page }) => {
         await page.getByRole('button', { name: 'Close', exact: true }).click()
         await expect(drawer(page, title)).toHaveCount(0)
     }
+})
+
+test('the hub opens the topic of the themes', async ({ page }) => {
+    await login(page)
+    await page.getByTestId('nav-help').click()
+    await topicLink(page, 'Light and dark themes').click()
+    await expect(page).toHaveURL(/\/a\/help\/core\/themes$/)
+    await expect(heading(page, 'Light and dark themes')).toBeVisible()
+    await expect(page.getByText('To choose the accent color')).toBeVisible()
 })
 
 test('the page of a package has its topics, and an address with no topic says so', async ({

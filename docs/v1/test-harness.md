@@ -148,7 +148,7 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1d automation | `rules`, `menu-pointer-focus` | The screens of the lane |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1f search and sharing | `search-palette` | The search, and its fixture packages |
-| 1g settings and help | `help` (the image of a topic) | The topic `themes`, and G79 |
+| 1g settings and help | `help` (the image of a topic) | G79 |
 | 1g settings and help | `package-terms-owner`, `package-terms-blocked`, `admin`, `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 
