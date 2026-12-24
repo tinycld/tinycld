@@ -3,6 +3,7 @@
 import { pageOnItsWay } from '@tinycld/core/client/internal/lib/page-moves'
 import type { PageReader } from '@tinycld/core/client/internal/lib/page-reader'
 import {
+    canTakeFocus,
     hasOpenLayer,
     isInLayer,
     isInSameLayer,
@@ -357,7 +358,10 @@ function hold(opener: HTMLElement, end: Promise<boolean>): void {
     })
 }
 
-/** `isFree` tells that nobody chose the element that has the focus now. */
+/**
+ * To the held opener, or to the start of the page when that one is gone. `isFree` tells that nobody chose the element that
+ * has the focus now.
+ */
 function giveBack(isFree = () => isNowhere(document.activeElement)): void {
     if (held === null) return
     const opener = held
@@ -367,7 +371,9 @@ function giveBack(isFree = () => isNowhere(document.activeElement)): void {
         return
     }
     held = null
-    if (opener.isConnected && isFree()) opener.focus()
+    if (!isFree()) return
+    if (canTakeFocus(opener)) opener.focus()
+    else focusStart()
 }
 
 setPageFocus({
@@ -387,7 +393,8 @@ setPageFocus({
         }
         if (isWaiting) {
             // The page has an element that a dialog with its own address came from
-            if (opener !== null && region?.contains(opener) && !isLeft(opener)) return false
+            const isStillThere = opener !== null && region?.contains(opener) && canTakeFocus(opener)
+            if (isStillThere && !isLeft(opener)) return false
             moveFocus({ isNewPage: true })
             return true
         }
@@ -396,9 +403,15 @@ setPageFocus({
             hold(opener, end)
             return true
         }
-        // The question of a guard of unsaved work opened while nothing had the focus. It can still have it, while it slides
-        // out.
-        if (opener === null) giveBack(() => true)
+        // The layer can still have the focus, while it slides out
+        const isFree = () => true
+        if (opener !== null && !canTakeFocus(opener)) {
+            held ??= opener
+            giveBack(isFree)
+            return true
+        }
+        // The question of a guard of unsaved work opened while nothing had the focus
+        if (opener === null) giveBack(isFree)
         returned = opener
         return false
     },

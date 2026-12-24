@@ -295,7 +295,10 @@ export const hasOpenLayer = (): boolean =>
 
 /** What the focus after a change of page needs from the layers (`page-focus.ts`), so that only one of the two moves it. */
 interface PageFocus {
-    /** True when the page takes the focus in place of the opener of a layer. */
+    /**
+     * True when the page takes the focus in place of the opener of a layer. The opener can be gone (`canTakeFocus`). Null
+     * when nothing had the focus before the layer.
+     */
     takes: (opener: HTMLElement | null) => boolean
     /** Called at each close. The surface can stay in the document, as a sheet that slides out. */
     layerCloses: (surface: HTMLElement | null) => void
@@ -339,6 +342,14 @@ function isInExitCopy(element: HTMLElement): boolean {
 
 const isGone = (element: HTMLElement | null) =>
     element === null || element === document.body || !element.isConnected || isInExitCopy(element)
+
+/** False for an opener that is gone, hidden, inert or disabled. */
+export const canTakeFocus = (element: HTMLElement): boolean =>
+    !isGone(element) &&
+    !element.matches(':disabled') &&
+    element.closest('[inert], [aria-hidden="true"]') === null &&
+    // Safari before 17.4 does not have it
+    element.checkVisibility?.({ visibilityProperty: true }) !== false
 
 interface Origin {
     opener: HTMLElement | null
@@ -417,8 +428,10 @@ function restoreOnClose(layer: Layer, container: HTMLElement | null) {
         if (askOwner(layer)) return
         const { opener, outermost } = origin()
         if (outermost && askOwner(outermost)) return
-        const target = isGone(opener) ? null : opener
-        if (!pageFocus?.takes(target)) target?.focus()
+        // On `body`, nothing had the focus before the layer
+        const before = opener === document.body ? null : opener
+        if (pageFocus?.takes(before)) return
+        if (before && canTakeFocus(before)) before.focus()
     })
 }
 

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The orders of events that a spec cannot make at will. `page-focus.spec.ts` has the behavior of the pages.
 import { cleanup, render } from '@testing-library/react'
+import { ContentHeading } from '@tinycld/core/client/components/ContentHeading'
 import { PageHeading } from '@tinycld/core/client/components/PageHeading'
 import {
     expectBack,
@@ -14,7 +15,7 @@ import * as pageMoves from '@tinycld/core/client/internal/lib/page-moves'
 import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
 import type { ReactNode } from 'react'
 import type { HostInstance } from 'react-native'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 
 const state = { path: '/a', isKnown: true }
@@ -31,21 +32,27 @@ const ROW = '<div id="row" role="option" tabindex="-1">Row</div>'
 const pressKey = (key: string) =>
     focused()?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
 
-function Layer({ container }: { container: HTMLElement }) {
-    useLayerFocus({ isActive: true, container })
+interface LayerProps {
+    container: HTMLElement
+    onRestoreFocus?: () => void
+}
+
+function Layer({ container, onRestoreFocus }: LayerProps) {
+    useLayerFocus({ isActive: true, container, onRestoreFocus })
     return null
 }
 
 /** A rail with one button, and the page in its region. */
 function showApp(...first: ReactNode[]) {
-    const app = (content: ReactNode[], layer?: HTMLElement) =>
+    const app = (content: ReactNode[], layer?: LayerProps) =>
         h(
             'div',
             null,
             h('button', { id: 'rail' }),
             h('div', { id: 'region', ref: setRegion }, ...content),
-            layer && h(Layer, { container: layer })
+            layer && h(Layer, { key: `layer-${layers}`, ...layer })
         )
+    let layers = 0
     const { rerender } = render(app(first))
     let shown = first
     return {
@@ -54,11 +61,16 @@ function showApp(...first: ReactNode[]) {
             shown = content
             rerender(app(content))
         },
-        openLayer: (surfaceContent = '<button id="row">Row</button>') => {
+        /** A layer that is open closes in the same commit. */
+        openLayer: (
+            surfaceContent = '<button id="row">Row</button>',
+            onRestoreFocus?: () => void
+        ) => {
             const surface = document.createElement('div')
             surface.innerHTML = surfaceContent
             document.body.append(surface)
-            rerender(app(shown, surface))
+            layers++
+            rerender(app(shown, { container: surface, onRestoreFocus }))
             return (...content: ReactNode[]) => {
                 surface.remove()
                 rerender(app(content))
@@ -88,6 +100,8 @@ afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
     document.body.innerHTML = ''
+    // The module still knows the last element of this test, and its loss would give the next heading the focus
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
 })
 
 // First, because the module notes for good that the first load is over
@@ -377,4 +391,119 @@ it('gives the opener its focus when no page changed', async () => {
     await nextFrame()
     await nextFrame()
     expect(focused()).toBe(byId('rail'))
+})
+
+describe('a layer that closes, and its opener', () => {
+    const opener = (props: object = {}) =>
+        h('button', { key: 'opener', id: 'opener', ...props }, 'Opener')
+    const wrapped = (props: object) => h('div', { key: 'wrap', ...props }, opener())
+    /** The text of the body can be the one of the heading, so the text proves nothing. */
+    const mainHeading = () => document.querySelector('h1, [role="heading"]')
+
+    /** The page with an opener that has the focus. */
+    function showOpener(...above: ReactNode[]) {
+        const app = showApp(...above, opener())
+        byId('opener').focus()
+        return app
+    }
+
+    it('leaves the focus on the body when nothing had it before', async () => {
+        const app = showApp(heading('A'))
+        app.openLayer()(heading('A'))
+        await nextFrame()
+        await nextFrame()
+        expect(focused()).toBe(document.body)
+    })
+
+    for (const [name, left] of [
+        ['is deleted', []],
+        ['is hidden', [opener({ style: { display: 'none' } })]],
+        ['is in a hidden part', [wrapped({ style: { visibility: 'hidden' } })]],
+        ['is inert', [wrapped({ inert: true })]],
+        ['is hidden from a screen reader', [wrapped({ 'aria-hidden': true })]],
+        ['is disabled', [opener({ disabled: true })]],
+    ] as const) {
+        it(`gives the start of the page the focus when the opener ${name}`, async () => {
+            const app = showOpener(heading('A'))
+            app.openLayer()(heading('A'), ...left)
+            await nextFrame()
+            await nextFrame()
+            expect(focused()).toBe(mainHeading())
+        })
+    }
+
+    for (const [when, wait] of [
+        ['at once', async () => {}],
+        ['after the menu gave the focus back', nextFrame],
+    ] as const) {
+        /** A row of a menu closes it and opens a dialog. */
+        async function openFromMenu() {
+            const app = showOpener(heading('A'))
+            const closeMenu = app.openLayer()
+            if (wait === nextFrame) {
+                closeMenu(heading('A'), opener())
+                await nextFrame()
+                await nextFrame()
+            } else byId('row').remove()
+            return app.openLayer('<button id="answer">Answer</button>')
+        }
+
+        it(`gives the trigger of a menu the focus when a row opened the layer ${when}`, async () => {
+            const close = await openFromMenu()
+            close(heading('A'), opener())
+            await nextFrame()
+            await nextFrame()
+            expect(focused()).toBe(byId('opener'))
+        })
+
+        it(`gives the start the focus when that trigger is deleted, ${when}`, async () => {
+            const close = await openFromMenu()
+            close(heading('A'))
+            await nextFrame()
+            await nextFrame()
+            expect(focused()).toBe(mainHeading())
+        })
+    }
+
+    it('gives the region the focus on a page with no heading, and then a heading that comes', async () => {
+        const app = showOpener()
+        app.openLayer()()
+        await nextFrame()
+        await nextFrame()
+        expect(focused()).toBe(byId('region'))
+        app.draw(heading('Late'))
+        expect(focused()?.textContent).toBe('Late')
+    })
+
+    it('leaves the focus to the owner of the layer', async () => {
+        const app = showOpener(heading('A'))
+        app.openLayer(undefined, () => byId('rail').focus())(heading('A'))
+        await nextFrame()
+        await nextFrame()
+        expect(focused()).toBe(byId('rail'))
+    })
+
+    it('leaves the focus to new content that came below the layer', async () => {
+        const app = showOpener(heading('A'))
+        const close = app.openLayer()
+        close(heading('A'), h(ContentHeading, { key: 'sent' }, 'Sent'))
+        await nextFrame()
+        await nextFrame()
+        expect(focused()?.textContent).toBe('Sent')
+    })
+
+    it('moves no focus while a page is on its way, and then only when it does not come', async () => {
+        const ending = Promise.withResolvers<boolean>()
+        const spy = vi.spyOn(pageMoves, 'pageOnItsWay').mockReturnValue(ending.promise)
+        const app = showOpener(heading('A'))
+        app.openLayer()(heading('A'))
+        await nextFrame()
+        await nextFrame()
+        expect(focused()).toBe(document.body)
+
+        spy.mockReturnValue(null)
+        ending.resolve(false)
+        await nextFrame()
+        expect(focused()).toBe(mainHeading())
+    })
 })
