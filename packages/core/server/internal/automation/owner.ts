@@ -29,8 +29,7 @@ export const isManager = ({ role }: { role: string }) => MANAGERS.some(manager =
  * them is always found, and never with more rights than the user had at one of the questions.
  *
  * `db` needs full authority. With the authority of a user, the server leaves the users out whose role this user cannot
- * read. That is an empty answer and no error, so an active person would look like one who may do nothing. In
- * `rules-guard.ts`, `mayTakeOver` would then let an admin take the rule of an active admin over.
+ * read. That is an empty answer and no error, so a member would see all other persons as not active.
  */
 async function activeActors(
     db: AggregateDb,

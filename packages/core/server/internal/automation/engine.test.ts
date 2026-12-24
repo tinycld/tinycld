@@ -932,6 +932,11 @@ describe('when the server refuses the question about the owner', () => {
             { owner: admin.id, name: 'rule', enabled: true },
         ])
         expect(await find('users', { id: { _eq: admin.id } })).toMatchObject([{ deleted: false }])
+        // The admin is active, so also now the save changes the rule and not its owner
+        await update(boss, 'core/rules', id, { name: 'mine' })
+        expect(await find('core/rules', { id: { _eq: id } })).toMatchObject([
+            { owner: admin.id, name: 'mine' },
+        ])
         await remove(boss, 'core/rules', id)
     })
 })
