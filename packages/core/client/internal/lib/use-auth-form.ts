@@ -18,6 +18,8 @@ interface AuthFormOptions<TValues extends FieldValues, TResult> {
      * busy until the next screen comes.
      */
     isReusable?: boolean
+    /** For a form that stays on the screen for the next value: a success empties it. */
+    isEmptyAfterSave?: boolean
 }
 
 /**
@@ -31,6 +33,7 @@ export function useAuthForm<TValues extends FieldValues, TResult = unknown>({
     save,
     onSaved,
     isReusable = false,
+    isEmptyAfterSave = false,
 }: AuthFormOptions<TValues, TResult>) {
     const form = useForm<TValues>({ resolver: zodResolver(schema), defaultValues })
     const { control, setError, getValues, setValue } = form
@@ -48,16 +51,27 @@ export function useAuthForm<TValues extends FieldValues, TResult = unknown>({
             rootMessage: true,
         }),
     })
-    const sendValues = form.handleSubmit(async values => {
+    const trySave = async (values: TValues): Promise<boolean> => {
         try {
             await send.mutateAsync(values)
+            return true
         } catch {
             // `onError` put it on the form
+            return false
         } finally {
             // A mutation that a component still looks at stays in the cache, with the password
             send.reset()
         }
-    })
+    }
+    const sendValues = async () => {
+        let isSaved = false
+        await form.handleSubmit(async values => {
+            isSaved = await trySave(values)
+        })()
+        // Not in `onSaved`: the end of the submit marks the form as sent, and the first letter of the next value would then
+        // show an error
+        if (isSaved && isEmptyAfterSave) form.reset()
+    }
 
     return {
         control,

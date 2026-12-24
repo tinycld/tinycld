@@ -3,6 +3,8 @@ import { useInviteStep } from '@tinycld/core/client/internal/lib/members/invite-
 import { linkOf, type MemberLink } from '@tinycld/core/client/internal/lib/members/member-steps'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import {
+    INVITE_ROLES,
+    type InviteRole,
     type InviteValues,
     inviteSchema,
     needsSeat,
@@ -31,8 +33,14 @@ const REFUSALS = {
     },
 }
 
-function optionsFor(role: string | null, isAtLimit: boolean): RadioOption[] {
-    return rolesBelow(role).map(value => {
+interface Offer {
+    offered: readonly string[]
+    isAtLimit: boolean
+}
+
+function optionsFor(role: string | null, { offered, isAtLimit }: Offer): RadioOption[] {
+    const values = rolesBelow(role).filter(value => offered.includes(value))
+    return values.map(value => {
         const isDisabled = isAtLimit && needsSeat(value)
         return {
             value,
@@ -46,6 +54,10 @@ function optionsFor(role: string | null, isAtLimit: boolean): RadioOption[] {
 export interface InviteMemberOptions {
     isAtLimit: boolean
     onInvited: (invite: NewInvite) => void
+    /** The roles that the form offers, of those below the role of the manager. Default: all of them. Keep `member` in it. */
+    roles?: readonly InviteRole[]
+    /** The form stays for the next person, and is empty after each invite. */
+    isForMany?: boolean
 }
 
 /**
@@ -62,15 +74,25 @@ export interface InviteMemberOptions {
  *     <InviteForm form={form} />
  *     <Button onPress={form.send} isDisabled={form.isBusy}>…</Button>
  */
-export function useInviteMember({ isAtLimit, onInvited }: InviteMemberOptions) {
+export function useInviteMember({
+    isAtLimit,
+    onInvited,
+    roles: offered = INVITE_ROLES,
+    isForMany = false,
+}: InviteMemberOptions) {
     const { role } = useCurrentRole()
     const { available: canSend } = useWritesAvailable()
     const inviteStep = useInviteStep(REFUSALS)
     const { control, error, isBusy, submit } = useAuthForm<InviteValues, NewInvite>({
-        schema: inviteSchema({ isAtLimit }),
-        defaultValues: { name: '', email: '', role: isAtLimit ? 'guest' : 'member' },
+        schema: inviteSchema({ isAtLimit, roles: offered }),
+        defaultValues: {
+            name: '',
+            email: '',
+            role: isAtLimit && offered.includes('guest') ? 'guest' : 'member',
+        },
         operation: 'members.invite',
         isReusable: true,
+        isEmptyAfterSave: isForMany,
         save: async ({ name, email, role: newRole }) => {
             const id = newId()
             const person = { id, email, ...(name === '' ? {} : { name }) }
@@ -87,7 +109,7 @@ export function useInviteMember({ isAtLimit, onInvited }: InviteMemberOptions) {
         /** A refusal that belongs to no field. */
         error,
         isBusy,
-        roles: optionsFor(role, isAtLimit),
+        roles: optionsFor(role, { offered, isAtLimit }),
         // The button disables itself; this also stops the Enter key
         send: () => {
             if (canSend) submit()
