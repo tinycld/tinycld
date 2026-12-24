@@ -4,7 +4,7 @@ import { hooks, reject, type Tx } from 'ferrobase:server'
 
 const MAX_NAME = 100
 const PREFERENCE = { bytes: 16 * 1024, rows: 200 }
-/** Only an owner or an admin writes a setting. Each client loads them. */
+/** Only an owner or an admin writes a setting. Each user but a guest can read all of them. */
 const SETTING_BYTES = 64 * 1024
 
 interface NamedValue {
@@ -14,7 +14,8 @@ interface NamedValue {
 }
 
 function checkName(name: string, field: string): void {
-    if (name.length > MAX_NAME) {
+    // `name.length` counts an emoji two times
+    if ([...name].length > MAX_NAME) {
         const message = `A name can have at most ${MAX_NAME} characters.`
         throw reject('name_too_long', message, { field })
     }
@@ -32,28 +33,28 @@ function checkRow(row: NamedValue, maxBytes: number): void {
     }
 }
 
-hooks.before('core/user_preferences', 'create', ({ record }) => checkRow(record, PREFERENCE.bytes))
-hooks.before('core/user_preferences', 'update', ({ record }) => checkRow(record, PREFERENCE.bytes))
-hooks.before('core/settings', 'create', ({ record }) => checkRow(record, SETTING_BYTES))
-hooks.before('core/settings', 'update', ({ record }) => checkRow(record, SETTING_BYTES))
-hooks.before('core/hidden_apps', 'create', ({ record }) => checkName(record.package, 'package'))
-
-async function checkNumber(user: string, db: Tx): Promise<void> {
+// The rows of one write are stored one after the other, so the count has the earlier rows of the same write. The server has
+// one writer, so no other write comes between. Not in a `beforeCommit` hook: with one on this collection, a `beforeCommit`
+// hook of a package could not write a preference.
+async function checkRoom(user: string, db: Tx): Promise<void> {
     const [found] = await db.aggregate('core/user_preferences', {
         where: { user: { _eq: user } },
         measures: [{ fn: 'count', as: 'count' }],
     })
-    if (Number(found?.values.count) > PREFERENCE.rows) {
+    if (Number(found?.values.count) >= PREFERENCE.rows) {
         const message = `A person can have at most ${PREFERENCE.rows} saved preferences.`
         throw reject('too_many_preferences', message, { field: 'name' })
     }
 }
 
-// Not in a `before` hook: the count must have all the rows of this write. The server has one writer, so no other write comes
-// between the count and the commit.
-hooks.beforeCommit('core/user_preferences', async ({ changes, db }) => {
-    const owners = changes.flatMap(({ record, old }) =>
-        record !== null && record.user !== old?.user ? [record.user] : []
-    )
-    for (const user of new Set(owners)) await checkNumber(user, db)
+hooks.before('core/user_preferences', 'create', async ({ record, db }) => {
+    checkRow(record, PREFERENCE.bytes)
+    await checkRoom(record.user, db)
 })
+hooks.before('core/user_preferences', 'update', async ({ record, old, db }) => {
+    checkRow(record, PREFERENCE.bytes)
+    if (record.user !== old.user) await checkRoom(record.user, db)
+})
+hooks.before('core/settings', 'create', ({ record }) => checkRow(record, SETTING_BYTES))
+hooks.before('core/settings', 'update', ({ record }) => checkRow(record, SETTING_BYTES))
+hooks.before('core/hidden_apps', 'create', ({ record }) => checkName(record.package, 'package'))
