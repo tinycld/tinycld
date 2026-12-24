@@ -123,7 +123,7 @@ export async function startCleanUp(
     await jobs.enqueue(DELETED_OWNER_JOB, check, { key: `${user}:check-1`, delay: HOUR })
 }
 
-/** Tells the administrators that the work did not end, and makes the next check. The two are one transaction. */
+/** Makes the next check, then tells the administrators that the work did not end. A notice that fails keeps the check. */
 async function tellNotDone(
     { user, check }: { user: string; check: number },
     name: string,
@@ -140,18 +140,14 @@ async function tellNotDone(
         body: `The server could not yet turn off the personal rules of “${fitText(name, NAME)}” and delete their secrets. These rules do not run. The server tries again now, and then each day. If this message comes again tomorrow, tell the person who manages the server.`,
     }
     const next: DeletedOwnerPayload = { user, check: check + 1 }
-    await db.transaction(
-        async () => {
-            await notify.notifyAdministrators(request, {
-                key: `automation.deleted-owner:${user}:${check}`,
-            })
-            await jobs.enqueue(DELETED_OWNER_JOB, next, {
-                key: `${user}:check-${check + 1}`,
-                delay: DAY,
-            })
-        },
-        { key: `deleted-owner-check-${check}` }
-    )
+    const job = { key: `${user}:check-${check + 1}`, delay: DAY }
+    await db.transaction(async () => void (await jobs.enqueue(DELETED_OWNER_JOB, next, job)), {
+        key: `deleted-owner-check-${check}`,
+    })
+    const options = { key: `automation.deleted-owner:${user}:${check}` }
+    await db.transaction(() => notify.notifyAdministrators(request, options), {
+        key: `deleted-owner-notice-${check}`,
+    })
 }
 
 /** Without a read of the rule, which can be too large for the memory of the job. */
@@ -166,6 +162,9 @@ async function sizeOfStored(db: AggregateDb, id: string) {
 /**
  * The job of `startCleanUp`. It is safe to run again: it looks for what is left. With more to do than fits in its time,
  * it starts the next one. The secrets go first, because they are what must not stay.
+ *
+ * A part with a fault does not keep the others: the job goes on, and fails at its end. It then starts no other job, which
+ * would have new attempts for ever and know nothing of the fault. The next attempt and the next check find less work.
  */
 export async function cleanUp(
     { user, done, check }: DeletedOwnerPayload,
@@ -184,7 +183,16 @@ export async function cleanUp(
         })
         return
     }
-    if (check !== undefined) await tellNotDone({ user, check }, owner?.name ?? '', db, server)
+    let failure: { error: unknown } | undefined
+    let failedNotice: typeof failure
+    if (check !== undefined) {
+        try {
+            await tellNotDone({ user, check }, owner?.name ?? '', db, server)
+        } catch (error) {
+            // Only a failure of the job when the work does not end: else there is nothing to tell any more
+            failedNotice = { error }
+        }
+    }
 
     const goOn = (next: DeletedOwnerPayload) =>
         db.transaction(async () => void (await jobs.enqueue(DELETED_OWNER_JOB, next)), {
@@ -198,29 +206,36 @@ export async function cleanUp(
         async remove(ids) {
             // With its own key: a job that runs again finds other secrets
             const key = `secrets-from-${ids[0]}`
-            await db.transaction(async tx => void (await tx.batch(deleteAll(ids))), { key })
+            try {
+                await db.transaction(async tx => void (await tx.batch(deleteAll(ids))), { key })
+            } catch (error) {
+                failure ??= { error }
+                log.warn('automation.deleted_owner', 'secrets of a deleted user are still there', {
+                    user,
+                    count: ids.length,
+                    ...kindOfError(error),
+                })
+            }
         },
     })
-    if (!secrets.isDone) return void (await goOn({ user, done: secrets.done }))
+    if (!secrets.isDone) {
+        failure ??= failedNotice
+        if (failure !== undefined) throw failure.error
+        return void (await goOn({ user, done: secrets.done }))
+    }
 
-    let failure: { error: unknown } | undefined
     const ofUser = personalRulesOf(user, true)
     const rulesOn = await idsOf(db, 'core/rules', ofUser)
     const where = { ...ofUser, size: { _gt: LARGEST_SIZE } }
+    // No save makes such a rule, only raw SQL. Its write can need more than the time of a hook, in each try. So it stays
+    // on, and counts as done: it never runs, and its secrets are gone. No index has `size`, so this reads each rule that is
+    // still on. The job writes each of them after that, which costs more
     const tooLarge = new Set(await idsOf(db, 'core/rules', where))
-    for (const [index, id] of rulesOn.entries()) {
-        // No save makes such a rule, only raw SQL. Its write can need more than the time of a hook, in each try. So it
-        // stays on, and counts as done: it never runs, and its secrets are gone
-        if (tooLarge.has(id)) {
-            log.error('automation.deleted_owner', 'a rule is too large to turn off, so it stays', {
-                ruleId: id,
-                size: await sizeOfStored(db, id),
-            })
-            continue
-        }
+    const toTurnOff = rulesOn.filter(id => !tooLarge.has(id))
+    for (const [index, id] of toTurnOff.entries()) {
         // Not before the first one, so each job does a part
         if (index > 0 && isLate()) {
-            // A new job has new attempts. After an error, that would go on for ever
+            failure ??= failedNotice
             if (failure !== undefined) break
             return void (await goOn({ user, done: secrets.done }))
         }
@@ -242,5 +257,11 @@ export async function cleanUp(
         }
     }
     if (failure !== undefined) throw failure.error
+    for (const id of tooLarge) {
+        log.error('automation.deleted_owner', 'a rule is too large to turn off, so it stays', {
+            ruleId: id,
+            size: await sizeOfStored(db, id),
+        })
+    }
     await kv.set(doneKey(user), true, { ttl: DONE_TTL })
 }

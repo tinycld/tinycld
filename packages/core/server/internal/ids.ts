@@ -1,8 +1,9 @@
 // The ids of many rows, without the rows. At the pin, `db.find` has no choice of fields, and `db.aggregate` has no pages.
 //
-// THE INDEX: the collection needs an index with the fields of the filter first, and then `id`. Without one, each part reads
-// all the rows again. In SQLite alone, all parts of 100,000 rules took 16.6 s without `enabled` in the filter, which comes
-// before `id` in that index, and 0.06 s with it.
+// THE INDEX: the collection needs an index with the fields that the filter compares with `_eq` first, and then `id`. Without
+// one, each part reads all the rows again. In SQLite alone, all parts of 100,000 rules took 16.6 s without `enabled` in the
+// filter, which comes before `id` in that index, and 0.06 s with it. A field with a range in the filter, such as a date,
+// must be in the index too, after `id`. Else the count reads each row in full, with its large texts, to look at that field.
 //
 // THE COST: a daily job that goes over 20,000 rules by these ids takes 0.6 to 0.7 s in all (M4 Pro, a busy machine).
 
@@ -16,9 +17,9 @@ const ID_CHARACTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
 /**
  * The ids of the rows that match, in their order, in parts of 1,000 at most. For work on each row of a person:
- * `db.find` gives the full rows, and a few rows with a large `json` field fill the memory of a hook or a job. Without an
- * index of the fields of `where` and then `id`, each part reads all rows that match. Give no `prefix`: it is for the
- * parts of a part.
+ * `db.find` gives the full rows, and a few rows with a large `json` field fill the memory of a hook or a job. Without the
+ * index that the head of this file describes, each part reads all rows that match. Give no `prefix`: it is for the parts
+ * of a part.
  */
 export async function* idPartsOf<A extends Address>(
     db: AggregateDb,
