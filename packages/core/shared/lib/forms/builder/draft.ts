@@ -71,6 +71,8 @@ export const withEmptyColumnProps = <C extends object>(column: C): C => ({
 export const withEmptyProps = (fields: DraftField[]): DraftField[] =>
     fields.map(field => {
         const full = { ...EMPTY_FIELD, ...field }
+        // The builder edits `accept` as one text, so that text is a prop of the form too
+        if (full.kind === 'file') return { acceptText: (full.accept ?? []).join(', '), ...full }
         if (full.kind !== 'table') return full
         return { ...full, columns: full.columns.map(withEmptyColumnProps) }
     })

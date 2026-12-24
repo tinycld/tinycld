@@ -39,16 +39,8 @@ import {
 } from 'react-hook-form'
 import { errorLeaves } from './editor-errors'
 
-/** File fields edit `accept` as one comma-separated text input. */
 export function toDraft(definition: FormDefinition): DraftDefinition {
-    return {
-        ...definition,
-        fields: withEmptyProps(
-            definition.fields.map(f =>
-                f.kind === 'file' ? { ...f, acceptText: f.accept.join(', ') } : f
-            )
-        ),
-    }
+    return { ...definition, fields: withEmptyProps(definition.fields) }
 }
 
 /** `accept` is edited as one `acceptText` input, so its errors are shown there. */

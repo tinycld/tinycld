@@ -153,6 +153,20 @@ describe('each field keeps its own texts', () => {
         })
     })
 
+    it('when the user adds a file field above another one', async () => {
+        const doc = { ...newCustomField('file', 'Doc', page, new Set()), accept: ['.pdf'] }
+        const stored = definitionSchema.parse({ ...standard, fields: [...standard.fields, doc] })
+        const editor = open(stored, 'doc')
+        const fresh = newCustomField('file', 'Fresh', page, new Set())
+        act(() => editor.now().apply(def => addField(def, fresh, at)))
+        editor.select('fresh')
+        expect(editor.inputOf('acceptText').value).toBe('')
+        expect(await editor.save()).toEqual({
+            ...stored,
+            fields: stored.fields.toSpliced(at, 0, fresh),
+        })
+    })
+
     it('when the user removes the field above', async () => {
         const stored = definitionOf(FULL)
         const zero = newCustomField('text', 'Zero', page, new Set())
