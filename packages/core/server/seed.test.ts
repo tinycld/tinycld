@@ -217,11 +217,25 @@ describe('the command `ferrobase seed`', () => {
         ['dev', 'Test Organization'],
         ['test-x', 'Test Organization'],
         ['test-setup', null],
+        ['test-setup-alone', null],
         ['firstrun', null],
     ])('the environment %s has the organization name %s', (env, name) => {
         const { status, stderr } = seed(env)
         expect(status, stderr).toBe(0)
         expect(brandingRows()).toEqual(name === null ? [] : [{ id: ORG_ROW_ID, name }])
+    })
+
+    test('the environment test-setup-alone has only the owner', () => {
+        const { status, stderr } = seed('test-setup-alone')
+        expect(status, stderr).toBe(0)
+        const database = new DatabaseSync(join(data, 'db/data.sqlite'), { readOnly: true })
+        try {
+            const users = database.prepare('SELECT email, role, superuser FROM users').all()
+            // With no superuser, the server asks for its first owner
+            expect(users).toEqual([{ email: 'user@tinycld.org', role: 'owner', superuser: 1 }])
+        } finally {
+            database.close()
+        }
     })
 
     /** As a user of the app, who can change the name between two runs of the seed. */

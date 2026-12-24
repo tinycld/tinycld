@@ -1,4 +1,4 @@
-import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { ChevronDown } from 'lucide-react-native'
@@ -7,8 +7,10 @@ import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Pressable, Text, View, type ViewInstance, type ViewProps } from 'react-native'
 import type { SelectOption } from './ButtonGroup'
 import { FieldError } from './FieldError'
+import { LiveNoteText } from './LiveNote'
 import { selectSections } from './select-sections'
 import { useController } from './use-form'
+import { useInputNote } from './use-input-note'
 
 export type SelectInputProps<T extends FieldValues = Record<string, unknown>> = {
     name: Path<T>
@@ -63,6 +65,15 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
         fieldState: { error },
     } = useController({ name, control })
 
+    const { note, noteId } = useInputNote({
+        name,
+        label,
+        control,
+        value: field.value,
+        kind: 'select',
+        options,
+        hideError,
+    })
     const ownErrorId = useId()
     const hasError = !!error
     const shown = options.find(option => option.value === field.value)?.label ?? placeholder
@@ -103,7 +114,10 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
             disabled={disabled}
             aria-disabled={disabled}
             accessibilityState={{ disabled }}
-            {...invalidA11y(hasError, hasError && !hideError ? ownErrorId : errorId)}
+            {...invalidA11y(
+                hasError,
+                describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
+            )}
             testID={testID}
         >
             <Text className="shrink min-w-0 text-foreground text-sm">{shown}</Text>
@@ -122,6 +136,7 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
+            <LiveNoteText {...note} testID={`${testID ?? name}-note`} className="" />
             <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )
