@@ -32,11 +32,12 @@ hooks.before('core/rule_runs', 'create', async ({ record, db }) => {
     if (rule?.name === 'refuses its run') throw reject('refused', 'No run.')
 })
 
-// One transaction, so that no other job sees the time before the two jobs are there
+// Turns the rules on, with a time that is due. One transaction, so that no other job sees them before these jobs are there
 jobs.define('probe-due', async ({ payload: { ids, jobs: count, times = [], cursor = {} }, db }) => {
     await db.transaction(async tx => {
         for (const [index, id] of ids.entries()) {
-            await tx.update('core/rules', id, { next_run_at: times[index] ?? Date.now() - 1000 })
+            const next_run_at = times[index] ?? Date.now() - 1000
+            await tx.update('core/rules', id, { enabled: true, next_run_at })
         }
         for (let job = 0; job < count; job++) await jobs.enqueue('automation-schedules', cursor)
     })
@@ -50,7 +51,8 @@ rpc.define('core.probeSchedules', async ({ op, name, payload, id }, ctx) => {
 `
 
 const MINUTE = 60_000
-const DAY = 24 * 60 * MINUTE
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
 
 let app: ScratchApp
 let logs: string
@@ -77,13 +79,6 @@ afterAll(async () => {
     await server?.stop()
     app?.remove()
 })
-
-/** The next 08:00 UTC of the clock of the server. */
-async function nextEight() {
-    const now = await server.clock.advance(0)
-    const today = now - (now % DAY) + DAY / 3
-    return today > now ? today : today + DAY
-}
 
 async function advance(ms: number) {
     await server.clock.advance(ms)
@@ -129,7 +124,7 @@ function newRule(client: SignedInClient, values: Row = {}) {
         scope: 'personal',
         owner: client.id,
         trigger_ref: 'core:schedule',
-        trigger_config: { cron: '0 8 * * *' },
+        trigger_config: { cron: '0 0 1 1 *' },
         conditions: { match: 'all', groups: [] },
         actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'Time' } }],
         ...values,
@@ -142,6 +137,14 @@ async function makeRule(client: SignedInClient, values: Row = {}) {
     return row.id
 }
 
+/**
+ * A rule for `probe-due`, which turns it on. The hook of the rules reads the clock of the machine, and the job of each
+ * minute the one of the test. So after a move of the clock a new rule that is on can be due at once, and run before its test
+ * asks for it.
+ */
+const makeRuleThatIsOff = (client: SignedInClient, values: Row = {}) =>
+    makeRule(client, { enabled: false, ...values })
+
 async function job(name: string, payload: Row & { cursor?: Row }) {
     await probe({ op: 'job', name, payload })
     await settle(payload.cursor)
@@ -150,33 +153,34 @@ async function job(name: string, payload: Row & { cursor?: Row }) {
 describe('a schedule', () => {
     test('runs at its time, one time after days with no server, and not while off', async () => {
         const member = await clients.signIn('member')
-        const eight = await nextEight()
-        const id = await makeRule(member)
+        // A full hour that is some hours away, at each time of the day
+        const now = await server.clock.advance(0)
+        const time = now - (now % HOUR) + 6 * HOUR
+        const daily = { trigger_config: { cron: `0 ${new Date(time).getUTCHours()} * * *` } }
+        const id = await makeRule(member, daily)
+        // Before the clock moves: see `makeRuleThatIsOff`
+        const off = await makeRule(member, { ...daily, enabled: false })
+        const toOff = await makeRule(member, daily)
+        await update(member, 'core/rules', toOff, { enabled: false })
         // Not one minute: a job that fails some tries moves the clock too
-        await advanceTo(eight - 5 * MINUTE)
+        await advanceTo(time - 5 * MINUTE)
         expect(await runsOf(id)).toEqual([])
-        await advanceTo(eight)
+        await advanceTo(time)
         expect(await runsOf(id)).toMatchObject([{ matched: true, record_id: null }])
         // The job has no user: else the hook of the rules would keep the old time
-        expect(await ruleOf(id)).toMatchObject({ next_run_at: eight + DAY })
+        expect(await ruleOf(id)).toMatchObject({ next_run_at: time + DAY })
 
         // The server was off: one run, not three
         await advance(3 * DAY)
         expect(await runsOf(id)).toHaveLength(2)
-        expect(await ruleOf(id)).toMatchObject({ next_run_at: eight + 4 * DAY })
-
-        const later = await clients.signIn('member')
-        const off = await makeRule(later, { enabled: false })
-        const toOff = await makeRule(later)
-        await update(later, 'core/rules', toOff, { enabled: false })
-        await advance(DAY)
+        expect(await ruleOf(id)).toMatchObject({ next_run_at: time + 4 * DAY })
         expect(await runsOf(off)).toEqual([])
         expect(await runsOf(toOff)).toEqual([])
     })
 
     test('runs one time for one time, also with two jobs at one time', async () => {
         const member = await clients.signIn('member')
-        const ids = [await makeRule(member), await makeRule(member)]
+        const ids = [await makeRuleThatIsOff(member), await makeRuleThatIsOff(member)]
         await job('probe-due', { ids, jobs: 2 })
         for (const id of ids) expect(await runsOf(id)).toHaveLength(1)
         await job('automation-schedules', {})
@@ -184,16 +188,17 @@ describe('a schedule', () => {
     })
 
     test('a job with a cursor runs only the due rules after it', async () => {
-        // The job of the next minute has no cursor and would run the others too
-        const now = await server.clock.advance(0)
-        await advance(MINUTE - (now % MINUTE))
         const member = await clients.signIn('member')
         const ids: string[] = []
-        for (let count = 0; count < 5; count++) ids.push(await makeRule(member))
+        for (let count = 0; count < 5; count++) ids.push(await makeRuleThatIsOff(member))
         ids.sort()
         const [later, lowerId, last, higherId, earlier] = ids
         const times = [3000, 2000, 2000, 2000, 1000]
         const cursor = { after: { at: 2000, id: last } }
+        // The job of the next minute has no cursor and would run the others too. So the rules become due at the start of
+        // a minute, and the test ends before the next one
+        const now = await server.clock.advance(0)
+        await advance(MINUTE - (now % MINUTE))
         await job('probe-due', { ids, times, jobs: 1, cursor })
         for (const id of [later, higherId]) expect(await runsOf(`${id}`)).toHaveLength(1)
         for (const id of [lowerId, last, earlier]) expect(await runsOf(`${id}`)).toEqual([])
@@ -203,8 +208,9 @@ describe('a schedule', () => {
     test('a cron that the server cannot read stops only its rule', async () => {
         const member = await clients.signIn('member')
         // A save refuses a wrong cron. A rule with no cron and with a time is as near as a server can get to one
-        const broken = await makeRule(member, { trigger_ref: 'core:manual', trigger_config: {} })
-        const sound = await makeRule(member)
+        const manual = { trigger_ref: 'core:manual', trigger_config: {} }
+        const broken = await makeRuleThatIsOff(member, manual)
+        const sound = await makeRuleThatIsOff(member)
         await job('probe-due', { ids: [broken, sound], jobs: 1 })
         expect(await ruleOf(broken)).toMatchObject({ next_run_at: null, enabled: true })
         expect(await runsOf(broken)).toEqual([])
@@ -213,14 +219,16 @@ describe('a schedule', () => {
 
     test('an error of one rule does not stop the others', async () => {
         const member = await clients.signIn('member')
-        const failing = await makeRule(member, { name: 'refuses its run' })
-        const sound = await makeRule(member)
+        const failing = await makeRuleThatIsOff(member, { name: 'refuses its run' })
+        const sound = await makeRuleThatIsOff(member)
         // The job takes the failing rule first: its time is not after that of the other, and its id is lower
         await job('probe-due', { ids: [failing, sound], jobs: 1 })
         expect(await runsOf(sound)).toHaveLength(1)
         expect(await runsOf(failing)).toEqual([])
         // Its time did not move, so it stays due
-        expect(Number((await ruleOf(failing)).next_run_at)).toBeLessThan(await nextEight())
+        const { next_run_at } = await ruleOf(failing)
+        expect(next_run_at).toEqual(expect.any(Number))
+        expect(Number(next_run_at)).toBeLessThan(await server.clock.advance(0))
         await remove(member, 'core/rules', failing)
     })
 })
