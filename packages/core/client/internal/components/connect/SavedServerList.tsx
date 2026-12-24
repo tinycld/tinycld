@@ -2,10 +2,10 @@ import { openCurrentServer } from '@tinycld/core/client/internal/lib/open-curren
 import { canSwitchInPlace } from '@tinycld/core/client/internal/lib/server-handoff'
 import { useSavedServers } from '@tinycld/core/client/internal/lib/use-saved-servers'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import type { SavedServer } from '@tinycld/core/client/lib/servers'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Server, X } from 'lucide-react-native'
-import { router } from 'one'
 import { Pressable, Text, View } from 'react-native'
 
 function useServerRows(onRemove: SavedServerListProps['onRemove']) {
@@ -15,7 +15,7 @@ function useServerRows(onRemove: SavedServerListProps['onRemove']) {
 
     function open(origin: string): void {
         if (origin === activeOrigin) {
-            router.replace('/')
+            openPage('/', { action: 'replace' })
             return
         }
         switchTo(origin)

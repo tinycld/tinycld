@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { PackageGate } from '@tinycld/core/client/internal/components/workspace/PackageGate'
+import { router } from 'one'
 import { Text } from 'react-native'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { h } from '../../../../../../tests/element'
@@ -67,8 +68,7 @@ vi.mock('@tinycld/core/client/lib/use-writes-available', () => ({
     useWritesAvailable: () => ({ available: true, reason: '' }),
 }))
 vi.mock('@tinycld/core/client/components/PressableLink', () => ({ PressableLink: () => null }))
-const push = vi.hoisted(() => vi.fn())
-vi.mock('one', async original => ({ ...(await original<object>()), router: { push } }))
+const push = vi.spyOn(router, 'push')
 
 const facts = terms.facts
 beforeEach(() => {

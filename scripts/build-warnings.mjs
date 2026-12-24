@@ -2,18 +2,20 @@
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { linksProblem } from './fixture-links.mjs'
+import { outDirsOf } from './out-dirs.mjs'
 
 // The app needs vite.config.ts for the native projects, so this one warning is expected in each build
 const EXPECTED = 'vite_config_ignored'
 
-// Beside `../build`, because Ferrobase refuses maps inside it. No server serves them: they hold our source text.
-export const MAPS_DIR = '../build-maps'
-
 /**
  * Each build replaces both directories, so the maps are always those of the files in `out`. It refuses linked fixture
- * packages, unless the caller linked them itself (`hasFixtures`).
+ * packages, unless the caller linked them itself (`hasFixtures`). The maps are not inside `out`: Ferrobase refuses that,
+ * and no server serves them, because they hold our source text.
  */
-export function buildApp(appDir, { hasFixtures = false, out = '../build', maps = MAPS_DIR } = {}) {
+export function buildApp(
+    appDir,
+    { hasFixtures = false, out = outDirsOf(appDir).build, maps = outDirsOf(appDir).maps } = {}
+) {
     const problem = hasFixtures ? undefined : linksProblem(appDir)
     if (problem) return { status: 'failed', output: problem }
     const binary = resolve(appDir, '../ferrobase/ferrobase')

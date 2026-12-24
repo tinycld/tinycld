@@ -647,9 +647,12 @@ describe('conditions that take too long', () => {
 
 // With real slow conditions this takes 13 s, so the clock of the job moves in their place
 test('an event with slow rules of many persons goes on in new jobs, and each rule has one run', async () => {
+    const members: SignedInClient[] = []
+    while (members.length < 12) members.push(await clients.signIn('member'))
+    // Do not remove this wait (G105): on a busy machine, the next calls stand behind the hooks of the new users
+    await server.hooks.settled()
     const persons: { member: SignedInClient; ids: string[] }[] = []
-    for (let made = 0; made < 12; made++) {
-        const member = await clients.signIn('member')
+    for (const member of members) {
         const ofAll = { trigger_ref: 'widgets:part-of-all' }
         const ids = [await makeRule(member, ofAll), await makeRule(member, ofAll)]
         persons.push({ member, ids })

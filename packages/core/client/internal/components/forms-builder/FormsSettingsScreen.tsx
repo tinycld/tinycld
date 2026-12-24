@@ -1,17 +1,18 @@
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
 import { useFormHosts } from '@tinycld/core/client/lib/forms/use-form-hosts'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
-import { router, useLocalSearchParams } from 'one'
+import { useLocalSearchParams } from 'one'
 import { Text, View } from 'react-native'
 import { FormsHostList } from './FormsHostList'
 import { FormsList } from './FormsList'
 
 function openForm(formId: string) {
-    router.push(appHref(`settings/forms/${formId}`))
+    openPage(appHref(`settings/forms/${formId}`))
 }
 
 function pickHost(host: string) {
-    router.push(appHref(`settings/forms?host=${encodeURIComponent(host)}`))
+    openPage(appHref(`settings/forms?host=${encodeURIComponent(host)}`))
 }
 
 function Body() {
