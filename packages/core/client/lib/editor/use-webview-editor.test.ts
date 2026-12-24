@@ -8,8 +8,9 @@ import {
     resetEditorFocusState,
 } from '@tinycld/core/client/internal/lib/shortcuts/editor-focus-state'
 import { createElement, useLayoutEffect } from 'react'
-import { AppState, type AppStateStatus } from 'react-native'
+import { AppState, type AppStateStatus, Platform, TextInput } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { setOS } from '../../../../../tests/native-os'
 import type { EditorMessage } from './message-bus/types'
 import { useWebViewEditor } from './use-webview-editor'
 
@@ -17,8 +18,10 @@ vi.mock('one', () => ({ One: { UI: { PortalHost: () => null } } }))
 
 const view = { postMessage: vi.fn<(data: string) => void>(), requestFocus: vi.fn() }
 let tellAppState: (state: AppStateStatus) => void = () => {}
+const OS = Platform.OS
 
 beforeEach(() => {
+    setOS('android')
     vi.useFakeTimers()
     vi.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
         tellAppState = listener
@@ -30,6 +33,8 @@ beforeEach(() => {
 })
 afterEach(() => {
     cleanup()
+    vi.restoreAllMocks()
+    setOS(OS)
     vi.useRealTimers()
 })
 
@@ -214,6 +219,22 @@ test('a value from a dialog gives the focus back to the text', () => {
         { namespace: 'format', type: 'set-link', payload: 'https://example.com' },
         { namespace: 'app', type: 'focus', payload: 'keep' },
     ])
+})
+
+test('a value from a dialog opens the keyboard again when an input had the focus', () => {
+    const focused = vi.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(undefined)
+    const { hook, start, show, says } = mount()
+    start()
+    show()
+    vi.advanceTimersByTime(1000)
+    act(() => hook.result.current.editor.focus())
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    const { commands } = hook.result.current
+    act(() => commands.setLink('https://example.com'))
+    const field: ReturnType<typeof TextInput.State.currentlyFocusedInput> = Object.create(null)
+    focused.mockReturnValue(field)
+    act(() => commands.removeLink())
+    expect(view.requestFocus.mock.calls).toEqual([[true], [false], [true]])
 })
 
 test('the view around a growing editor scrolls to the caret, until the page loses the focus', () => {

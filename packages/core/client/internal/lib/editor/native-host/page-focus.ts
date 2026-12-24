@@ -10,7 +10,8 @@ interface PageFocusOptions {
     place: () => Promise<{ x: number; y: number } | null>
     /**
      * The web view takes the focus of the app, and the page then puts the caret in the text. `isFirst` until the page
-     * had the focus in this edit. After that, the user can be typing. The page answers each one with its state, also when
+     * had the focus in this edit. After that, the user can be typing. But the keyboard can close with an input that had
+     * the focus at the request, so that one counts as a first one too. The page answers each one with its state, also when
      * the state is the same: the wait for the page ends only then.
      */
     give: (position: FocusPosition, isFirst: boolean) => void
@@ -39,6 +40,8 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
     let isFirst = true
     // This edit gave the focus. A page can keep the focus of the last edit, and it says so before that.
     let wasGiven = false
+    // An input of the app had the focus at the last request
+    let isFromInput = false
     let places = 0
     let isMoving = false
     let isSettled = false
@@ -76,7 +79,8 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
         isGiven = true
         isHandedOver = false
         measured = null
-        give(position, isFirst)
+        give(position, isFirst || isFromInput)
+        isFromInput = false
         wasGiven = true
         if (isFocused) isFirst = false
         updateInput()
@@ -124,8 +128,10 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
     }
 
     return {
-        focus(position: FocusPosition) {
+        /** `hasInput`: an input of the app, as the one of a dialog, has the focus now. */
+        focus(position: FocusPosition, hasInput = false) {
             wanted = position
+            isFromInput = hasInput
             requests += 1
             updateInput()
             void run()
@@ -177,6 +183,7 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
             isFocused = false
             isFirst = true
             wasGiven = false
+            isFromInput = false
             hadFocus = false
             isGiven = false
             measured = null

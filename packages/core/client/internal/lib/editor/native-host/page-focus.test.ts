@@ -362,6 +362,32 @@ test('a focus is the first one of its edit until the page says that it has the f
     expect(firsts).toEqual([true, true, false, false, true])
 })
 
+test('a focus that comes from an input counts as a first one, one time', async () => {
+    const { focus, firsts } = setup()
+    focus.show()
+    await settle()
+    focus.focus('end')
+    focus.note(true)
+    focus.focus('keep', true)
+    focus.note(true)
+    focus.focus('keep')
+    expect(firsts).toEqual([true, true, false])
+})
+
+test('a press of the user that replaces a waiting request from an input does not count as a first one', async () => {
+    const { focus, firsts } = setup()
+    focus.show()
+    await settle()
+    focus.focus('end')
+    focus.note(true)
+    // The page moves, so the request waits
+    focus.show()
+    focus.focus('keep', true)
+    focus.focus('end')
+    await settle()
+    expect(firsts).toEqual([true, false])
+})
+
 test('the next edit does not get the focus of the last one', async () => {
     const { focus, give } = setup()
     const leave = focus.show()

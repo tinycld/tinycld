@@ -28,7 +28,7 @@ import {
     useState,
     useSyncExternalStore,
 } from 'react'
-import { AppState, View, type ViewInstance } from 'react-native'
+import { AppState, TextInput, View, type ViewInstance } from 'react-native'
 import { deriveToolbarState } from './derive-toolbar-state'
 import { type EditorMessage, makeMessage, readEditorMessage } from './message-bus/types'
 import {
@@ -314,8 +314,11 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
     )
     const commands = useMemo(() => {
         const built = buildWebViewEditorCommands(post)
-        // The value comes from a dialog, and the text input of the dialog took the focus of the web view
-        const keepFocus = () => pageFocus.focus('keep')
+        // The value comes from a dialog, and the text input of the dialog took the focus of the web view. That input loses
+        // the focus before the page gets it, and only now the app can see that it has the focus.
+        const keepFocus = () => {
+            pageFocus.focus('keep', TextInput.State.currentlyFocusedInput() != null)
+        }
         return {
             ...built,
             setLink: (url: string) => {
