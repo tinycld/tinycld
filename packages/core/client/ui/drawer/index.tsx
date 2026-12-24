@@ -11,6 +11,7 @@ import {
     useCarriedValues,
     withCarriedValues,
 } from '@tinycld/core/client/ui/overlay/carried-contexts'
+import { useExitLimit } from '@tinycld/core/client/ui/overlay/exit-limit'
 import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import {
@@ -50,6 +51,9 @@ import Animated, {
 import { DrawerCloseContext, DrawerOverlayContext, useDrawerClose } from './overlay-context'
 
 const SCOPE = 'MODAL'
+
+const EXIT_MS = 200
+const BACKDROP_EXIT_MS = 150
 
 // How a Drawer appears. `overlay` (the default) is a modal panel over the
 // screen, with a backdrop that dismisses it. `inline` is a non-modal panel that
@@ -482,6 +486,11 @@ const DrawerBackdrop = React.forwardRef<
     const backgroundColor = useThemeColor('overlay-backdrop')
     const presentation = React.useContext(DrawerPresentationContext)
     const onBackdropPress = React.useContext(DrawerBackdropPressContext)
+    const limitExit = useExitLimit(BACKDROP_EXIT_MS)
+    const mergedRef = React.useMemo(
+        () => mergeRefs([ref, limitExit as React.Ref<unknown>]),
+        [ref, limitExit]
+    )
     if (presentation === 'inline') return null
     // Gluestack has no onClose on web (see Drawer), so the press closes
     // through the Drawer's guarded handler (`backdropPress`). Gluestack spreads
@@ -489,9 +498,9 @@ const DrawerBackdrop = React.forwardRef<
     const close = onPress ?? onBackdropPress
     return (
         <UIDrawer.Backdrop
-            ref={ref}
+            ref={mergedRef}
             entering={FadeIn.duration(200).easing(Easing.in(Easing.cubic))}
-            exiting={FadeOut.duration(150)}
+            exiting={FadeOut.duration(BACKDROP_EXIT_MS)}
             {...props}
             onPress={close}
             style={[{ backgroundColor }, style]}
@@ -512,9 +521,16 @@ const DrawerContent = React.forwardRef<
     const presentation = React.useContext(DrawerPresentationContext)
     const setContentNode = React.useContext(DrawerContentRefContext)
     const node = React.useRef<ViewInstance>(null)
+    const limitExit = useExitLimit(EXIT_MS)
     const mergedRef = React.useMemo(
-        () => mergeRefs([ref, node, setContentNode as React.Ref<unknown>]),
-        [ref, setContentNode]
+        () =>
+            mergeRefs([
+                ref,
+                node,
+                setContentNode as React.Ref<unknown>,
+                limitExit as React.Ref<unknown>,
+            ]),
+        [ref, setContentNode, limitExit]
     )
     // `onClose` runs at the end of the slide, and the keyboard goes with its start
     const blurField = () => {
@@ -578,12 +594,12 @@ const DrawerContent = React.forwardRef<
 
     const exitingAnimation =
         parentAnchor === 'left'
-            ? SlideOutLeft.duration(200)
+            ? SlideOutLeft.duration(EXIT_MS)
             : parentAnchor === 'right'
-              ? SlideOutRight.duration(200)
+              ? SlideOutRight.duration(EXIT_MS)
               : parentAnchor === 'top'
-                ? SlideOutUp.duration(200)
-                : SlideOutDown.duration(200)
+                ? SlideOutUp.duration(EXIT_MS)
+                : SlideOutDown.duration(EXIT_MS)
 
     return (
         <GestureDetector gesture={gesture}>

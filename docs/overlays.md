@@ -138,6 +138,12 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   makes Reanimated pin the element's width and height on web after it runs,
   which is why dialogs could not grow with their content. An animated style of
   your own has no dependency array (`CONTRIBUTING.md`, the plugin table).
+  On web, Reanimated plays an `exiting` animation on a copy of the element, and
+  only the end event of the browser takes the copy away. So each element of the
+  kit with an `exiting` (the Drawer, and the backdrops of the Drawer and the
+  Dialog) has the ref of `useExitLimit` (`overlay/exit-limit.ts`), which takes
+  the copy away 100 ms after the end of the exit when the event does not come.
+  A Sheet has a timer of its own, and a Popover and a Menu have no exit.
 
 ## Dialog
 

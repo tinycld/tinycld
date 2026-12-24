@@ -13,6 +13,7 @@ import {
 } from '@tinycld/core/client/ui/overlay'
 import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
 import { AbandonedProvider, useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
+import { useExitLimit } from '@tinycld/core/client/ui/overlay/exit-limit'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import {
     useBlurOnClose,
@@ -141,6 +142,8 @@ function sizeClass(size: DialogSize, placement: DialogPlacement, isMobile: boole
 /** The free part of the window above a dialog at the top. */
 const TOP_SPACE = 0.06
 
+const BACKDROP_EXIT_MS = 150
+
 function DialogRoot({
     isOpen: isOpenProp,
     onClose,
@@ -258,6 +261,7 @@ function DialogLayer({
     const { top } = useDeviceInsets()
     const { height } = useWindowDimensions()
     const entering = isAtTop ? undefined : FadeIn.duration(150)
+    const limitBackdropExit = useExitLimit(BACKDROP_EXIT_MS)
     const place = isAtTop
         ? { className: 'justify-start', style: { paddingTop: top + height * TOP_SPACE } }
         : { className: 'justify-center', style: null }
@@ -293,8 +297,9 @@ function DialogLayer({
                     {...frontLayer}
                 >
                     <Animated.View
+                        ref={limitBackdropExit}
                         entering={entering}
-                        exiting={FadeOut.duration(150)}
+                        exiting={FadeOut.duration(BACKDROP_EXIT_MS)}
                         style={StyleSheet.absoluteFill}
                     >
                         {/* Not in the accessibility tree: the header's Close button is the
