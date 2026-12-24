@@ -757,7 +757,7 @@ Broken, and corrected:
 - **The link set in the repo was old:** it had no photo picker, so the native build stopped. It has the group `photos` now. The fingerprint of an iOS release binary changes with it.
 - **The copy of the picker stayed in the cache, with the full size of the photo.** The app now deletes it when the picture is ready. After a save, a cancel, a failed save and a leave of the screen, no picture stays.
 - **An open dialog stayed above the next page.** On native, the page below stays mounted. A Dialog and a Sheet now close when the path changes, as a Drawer does.
-- **A turn of the iPhone 17 lost the crop,** because the sheet changes to a centered dialog. Web had the same defect.
+- **A turn of the iPhone 17 lost the crop,** because the sheet changed to a centered dialog. Web had the same defect. Since then, an open dialog keeps its form at a turn: see `docs/overlays.md`.
 - **After a search, the first tap on an emoji only closed the keyboard.**
 - **The swipe that closes a drawer ran on the JS thread,** with a warning of the gesture library. Its callbacks are worklets now.
 

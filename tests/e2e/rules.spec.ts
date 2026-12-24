@@ -350,7 +350,7 @@ test.describe('Rules', () => {
         // The write is on its way, so the question does not offer to discard it
         const ask = page.getByRole('dialog', { name: 'Leave during the save?' })
         await expect(ask).toContainText(
-            'The rule is still being saved. If you leave, you do not see if it fails.'
+            'The rule is still being saved. If the save fails, your changes are lost.'
         )
         await expect(button(ask, 'Leave')).toBeVisible()
         await expect(button(ask, 'Discard')).toHaveCount(0)

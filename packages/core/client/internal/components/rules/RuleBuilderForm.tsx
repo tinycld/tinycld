@@ -205,12 +205,19 @@ function ErrorList({ isVisible, form }: ErrorsProps) {
 /** For a low screen, where the list scrolls with the fields: a refused save must show at once. */
 function ErrorNote({ isVisible, form }: ErrorsProps) {
     if (!isVisible) return null
-    const hasErrors = form.isSubmitted && Object.keys(form.errors).length > 0
     return (
         <View accessibilityLiveRegion="polite" className="min-w-0 flex-1">
             <Text className="text-xs text-danger" numberOfLines={2}>
-                {hasErrors ? 'Not saved. Correct the errors above.' : ''}
+                {form.isSubmitted ? errorNoteOf(form.errors) : ''}
             </Text>
         </View>
     )
+}
+
+function errorNoteOf(errors: RuleForm['errors']): string {
+    const places = Object.keys(errors)
+    if (places.length === 0) return ''
+    // A refusal of the whole rule has no field to correct
+    if (places.every(place => place === 'root')) return 'Not saved. See the message above.'
+    return 'Not saved. Correct the errors above.'
 }

@@ -3,6 +3,7 @@
 // and not the code that follows a real keyboard (`ui/sheet/keyboard-cover.ts`).
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
+import { holdWrites } from './held-writes'
 import { login, openSettingsItem, PHONE } from './helpers'
 
 test.use({ hasTouch: true })
@@ -46,6 +47,7 @@ async function turnWith(page: Page, field: Locator, text: string, buttons: Locat
 }
 
 test('the rule builder can be used after a turn, with a keyboard', async ({ page }) => {
+    const writes = await holdWrites(page)
     await login(page)
     await openSettingsItem(page, 'Rules')
     await page.setViewportSize(PHONE)
@@ -75,6 +77,15 @@ test('the rule builder can be used after a turn, with a keyboard', async ({ page
     await expectReachable(name)
     await expectButtonsInView(save, cancel)
     await title.fill('Hello again')
+
+    // A refusal of the whole rule has nothing to correct
+    writes.start()
+    await save.click()
+    await writes.refuse({ code: 'rejected', reason: 'other', message: 'Not now.' })
+    await expect(page.getByText('Not saved. See the message above.')).toBeInViewport({ ratio: 1 })
+    await expectReachable(page.getByText('Not now.'))
+    writes.stop()
+
     await save.click()
     await expect(page.getByTestId('rule-builder')).toHaveCount(0)
     await expect(page.getByTestId('rule-row').filter({ hasText: 'Turned' })).toHaveCount(1)

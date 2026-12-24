@@ -45,10 +45,10 @@ const DISCARD_QUESTION = {
     isDestructive: true,
 }
 
-// The write is on its way, so to leave discards nothing
+// The write is on its way, so to leave discards nothing yet. A late refusal shows a message, but the draft is gone.
 const SAVING_QUESTION = {
     title: 'Leave during the save?',
-    message: 'The rule is still being saved. If you leave, you do not see if it fails.',
+    message: 'The rule is still being saved. If the save fails, your changes are lost.',
     confirmLabel: 'Leave',
     isDestructive: false,
 }
