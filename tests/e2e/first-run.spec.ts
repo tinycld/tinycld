@@ -26,7 +26,8 @@ const test = base.extend<{ firstRun: FirstRun }>({
     // Not `startServer`: it does not give the stderr of the server, and only that has the setup token
     firstRun: async ({ seedEnv }, use) => {
         const binary = process.env.FERROBASE_BIN ?? 'ferrobase'
-        const prebuilt = process.env.TINYCLD_E2E_BUILD ?? '../build'
+        // The global setup always gives it
+        const prebuilt = process.env.TINYCLD_E2E_BUILD ?? ''
         const args = ['test-server', '--app', '.', '--prebuilt', prebuilt, '--env', seedEnv]
         const child = spawn(binary, args, { stdio: ['pipe', 'pipe', 'pipe'] })
         const ended = new Promise(resolve => child.once('close', resolve))
