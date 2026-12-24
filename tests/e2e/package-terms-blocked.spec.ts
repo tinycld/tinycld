@@ -82,9 +82,14 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             await login(page)
             await navigateToPackage(page, 'automationstub')
             if (isPhone) await page.getByTestId('automationstub-open-sidebar').click()
-            // The item above the slot
+            // The slot draws: an open package has an entry in it
+            await expect(page.getByTestId('notestub-slot-item')).toBeVisible()
             await clickSidebarItem(page, 'Gizmo labels')
             await expect(page.getByTestId('gizmo-labels')).toBeVisible()
+            // Each entry loads by itself, so the one of the closed package could draw after the other one
+            await navigateToPackage(page, 'automationstub')
+            if (isPhone) await page.getByTestId('automationstub-open-sidebar').click()
+            await expect(page.getByTestId('notestub-slot-item')).toBeVisible()
             expect(await seenTestIds()).not.toContain('termsstub-slot-item')
         })
     })
