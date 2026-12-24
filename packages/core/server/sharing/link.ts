@@ -1,5 +1,6 @@
 // The link of a share. Each package has its own collection of links and maps its row to `ShareLink`.
 
+import { openLink } from '@tinycld/core/server/internal/sharing/open-link'
 import { randomText } from '@tinycld/core/server/internal/sharing/random-text'
 import { ShareLinkError } from '@tinycld/core/server/internal/sharing/share-link-error'
 import type { EditorRole } from '@tinycld/core/shared/lib/editor/editor-mount-types'
@@ -8,6 +9,9 @@ export type ShareRole = EditorRole
 
 /** What core needs from the row of a link. */
 export interface ShareLink {
+    /** The id of the row. It opens nothing. */
+    id: string
+    /** The secret of the link. Give it to no answer, no log and no signed text: who has it has the link. */
     token: string
     role: ShareRole
     isActive: boolean
@@ -20,14 +24,20 @@ export interface ShareLink {
 declare const checked: unique symbol
 
 /**
- * A link that `resolveShareLink` found open. A plain row does not have this type, so a route cannot take one by mistake.
+ * A link that core found open: from `resolveShareLink` or `checkShareSession`. A plain row does not have this type, so a route cannot take one by mistake.
  * Do not copy it with other values: `{ ...link, target: 'other' }` keeps the type, and nobody checked that link. The mark
  * is only in the type: the value has no such field.
  */
 export type CheckedShareLink = ShareLink & { readonly [checked]: true }
 
-/** Finds the link of a token. It also gives null when the shared record is gone. */
-export type FindShareLink = (token: string) => Promise<ShareLink | null>
+/** The token that a visitor sent, or the id of the row, which a session has. */
+export type ShareLinkKey = { token: string } | { id: string }
+
+/**
+ * Finds one link. It also gives null when the shared record is gone. It is one function for both keys, so that no rule of
+ * the package can be absent for one of them.
+ */
+export type FindShareLink = (key: ShareLinkKey) => Promise<ShareLink | null>
 
 const RANKS: Record<ShareRole, number> = { viewer: 1, commentor: 2, editor: 3 }
 
@@ -58,15 +68,8 @@ export async function resolveShareLink(
     find: FindShareLink,
     now = Date.now()
 ): Promise<CheckedShareLink> {
-    const link = TOKEN.test(token) ? await find(token) : null
+    const link = TOKEN.test(token) ? await find({ token }) : null
     // A lookup that ignores the case, or that has a defect, must not open another link
     if (link?.token !== token) throw new ShareLinkError('link_not_found')
-    if (!isUsable(link, now)) throw new ShareLinkError('link_gone')
-    return link
-}
-
-function isUsable(link: ShareLink, now: number): link is CheckedShareLink {
-    // `now < expiresAt`, and not its opposite: an end that is no number then closes the link
-    const isOpen = link.expiresAt === null || now < link.expiresAt
-    return link.isActive === true && isOpen
+    return openLink(link, now)
 }

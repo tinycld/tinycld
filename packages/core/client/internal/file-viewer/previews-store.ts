@@ -8,10 +8,8 @@ import type {
     ShareEditorEntry,
 } from '@tinycld/core/client/file-viewer/types'
 import { DEFAULT_PREVIEWS } from '@tinycld/core/client/internal/file-viewer/default-previews'
-import { isDocumentHeldBack } from '@tinycld/core/client/internal/file-viewer/document-hold'
 import { lazyPart } from '@tinycld/core/client/internal/file-viewer/lazy-part'
 import { pickPreview } from '@tinycld/core/client/internal/file-viewer/pick-preview'
-import { heldBackPreview } from '@tinycld/core/client/internal/file-viewer/previews/held-back-previews'
 import { inTime } from '@tinycld/core/client/internal/lib/time-limit'
 import { isRecord } from '@tinycld/core/client/lib/errors'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -65,18 +63,9 @@ function combine(): Omit<PreviewsState, 'isReady'> {
     const shareEditors = new Map(all.flatMap(parts => [...parts.shareEditors]))
     const renderedHtml = new Map(all.flatMap(parts => [...parts.renderedHtml]))
     const actions = new Map(all.flatMap(parts => [...parts.actions]))
-    const previewFor = (mimeType: string): PreviewRegistryEntry => {
-        const entry = pickPreview(mimeType, previews, DEFAULT_PREVIEWS)
-        if (!isDocumentHeldBack() || !renderedHtml.has(plainMimeType(mimeType))) return entry
-        const ofCore = pickPreview(mimeType, new Map(), DEFAULT_PREVIEWS)
-        // The package gives the document only for a print, so nothing is held back
-        if (entry === ofCore) return entry
-        // The CSS stays for a print
-        return { ...entry, preview: heldBackPreview(ofCore.preview) }
-    }
     return {
         previews: {
-            previewFor,
+            previewFor: mimeType => pickPreview(mimeType, previews, DEFAULT_PREVIEWS),
             shareEditorFor: mimeType => shareEditors.get(plainMimeType(mimeType)),
         },
         renderedHtmlFor: mimeType => renderedHtml.get(plainMimeType(mimeType)),
