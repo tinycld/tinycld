@@ -13,6 +13,7 @@ import {
     isPackageLinked,
     login,
     loginAs,
+    navigateToPackage,
     openSettings,
     openUserMenu,
     PHONE,
@@ -56,6 +57,12 @@ for (const role of ['admin', 'guest'] as const) {
         expect(await given).toBe(role)
     })
 }
+
+test('`navigateToPackage` opens the page of a package', async ({ page }) => {
+    await login(page)
+    await navigateToPackage(page, 'notestub')
+    await expect(page.getByTestId('notestub-landing')).toBeVisible()
+})
 
 test('a second user has a browser of its own, and a new member signs nobody in', async ({
     page,

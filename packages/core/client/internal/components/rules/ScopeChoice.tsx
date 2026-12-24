@@ -14,6 +14,20 @@ const HINTS: Record<RuleScope, string> = {
     org: 'It works for everyone, with the access of the admin who last changed what it does.',
 }
 
+/** In place of the choice, when the server can have the rule already. */
+export function FixedScope({ scope }: { scope: RuleScope }) {
+    const label = SCOPES.find(({ value }) => value === scope)?.label
+    return (
+        <Text
+            accessibilityLiveRegion="polite"
+            className="text-sm text-muted-foreground"
+            testID="rule-scope-fixed"
+        >
+            {label}. You cannot change this after a save.
+        </Text>
+    )
+}
+
 interface ScopeChoiceProps {
     control: Control<RuleDraft>
     onValueChange: () => void

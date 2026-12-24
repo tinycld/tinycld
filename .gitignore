@@ -49,8 +49,19 @@ packages/core/server/ferrobase-env.d.ts
 packages/core/server/ferrobase-fields.ts
 packages/core/server/tsconfig.json
 
+# The type files that `ferrobase types` writes into a fixture package while it is linked into packages/
+tests/fixtures/packages/*/tsconfig.ferrobase.json
+tests/fixtures/packages/*/ferrobase-optional.d.ts
+tests/fixtures/packages/*/ferrobase-slots.ts
+tests/fixtures/packages/*/server/ferrobase-env.d.ts
+tests/fixtures/packages/*/server/ferrobase-fields.ts
+tests/fixtures/packages/*/server/tsconfig.json
+
 # The page of the native editor and its temporary file: `scripts/build-editor-page.mjs` writes them
 packages/core/client/internal/lib/editor/rich/webview/page.generated.ts*
+
+# The worker and the style sheets of the PDF viewer: `scripts/copy-pdf-assets.mjs` writes them
+/public/pdf-viewer/
 
 # Transient release artifacts written into the app member by CI/deploy tooling
 # right before `docker build` (never committed).

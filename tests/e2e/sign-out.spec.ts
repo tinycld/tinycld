@@ -1,6 +1,7 @@
 import { expect, test } from './harness/test'
 import {
     appShell,
+    expectSignedInAs,
     login,
     signInWith,
     signOut,
@@ -45,7 +46,7 @@ test('a sign-out breaks no live query, and the next user sees only their own dat
     await signInWith(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)
     await expect(appShell(page)).toBeVisible()
 
-    await expect(page.getByTestId('shell-user')).toHaveText(TEST_COLLABORATOR_EMAIL)
+    await expectSignedInAs(page, TEST_COLLABORATOR_EMAIL)
     await expect(page.getByText(TEST_USER_EMAIL)).toHaveCount(0)
     expect(errors).toEqual([])
 })

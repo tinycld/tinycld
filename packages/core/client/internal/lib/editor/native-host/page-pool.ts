@@ -1,3 +1,4 @@
+import { isPageAddress } from '@tinycld/core/client/internal/lib/is-page-address'
 import type { FocusPosition } from '@tinycld/core/client/lib/editor/rich/webview/host-commands'
 
 /** The part of a web view that the host of an editor uses. */
@@ -28,9 +29,6 @@ export interface PooledPage {
      */
     boot: number
 }
-
-/** The page is a text of the app, so it has no address of its own. */
-const isPageAddress = (url: string) => url === '' || url === 'null' || url === 'about:blank'
 
 /**
  * The pages of the native editors. `EditorPages` keeps their web views at the root of the app, so that a page stays when

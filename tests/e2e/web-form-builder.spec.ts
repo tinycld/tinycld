@@ -2,6 +2,7 @@
 // test adds the fields that it needs.
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
+import { watchSaves } from './held-writes'
 import {
     clearSession,
     login,
@@ -372,6 +373,7 @@ test('renames and deletes forms; the default form cannot be deleted', async ({
 }) => {
     // A server of its own: the list is exactly what this test makes
     const server = await startSecondServer()
+    const saves = watchSaves(page)
     await login(page, { startAt: server.url })
     await openFormsSettings(page)
     await expect(formRow(page, 'Web form')).toContainText('Default')
@@ -440,6 +442,8 @@ test('renames and deletes forms; the default form cannot be deleted', async ({
     await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 12 })
     await page.mouse.up()
     await expect.poll(() => formNames(page)).toEqual(['Job application', 'Web form'])
+    // The new order is the one write of this test with more than one row. It shows before the server has it.
+    await expect.poll(() => saves.some(save => JSON.parse(save).length > 1)).toBe(true)
     await page.reload()
     await expect.poll(() => formNames(page)).toEqual(['Job application', 'Web form'])
 })
@@ -563,22 +567,26 @@ for (const viewport of VIEWPORTS) {
     })
 }
 
-// The app of core has no packages, so no package item is in the rail or in the More drawer
+// The ways out of the form that are in the rail and in the More drawer
 const LINKS = [
     {
         name: 'the settings item',
         viewport: VIEWPORTS[0],
         press: (page: Page) => pressSettings(page, false),
+        target: 'settings-index',
     },
     {
         name: 'the home item',
         viewport: VIEWPORTS[0],
         press: (page: Page) => page.getByTestId('nav-home').click(),
+        // The home sends on to the first package: the fixture `shortcutstub`
+        target: 'shortcutstub-landing',
     },
     {
         name: 'Settings in the More drawer',
         viewport: VIEWPORTS[1],
         press: (page: Page) => pressSettings(page, true),
+        target: 'settings-index',
     },
 ]
 
@@ -600,8 +608,7 @@ for (const link of LINKS) {
         await expect(draft).toBeVisible()
         await link.press(page)
         await discard.click()
-        // The home of an app with no packages sends on to the settings
-        await expect(page.getByTestId('settings-index')).toBeVisible()
+        await expect(page.getByTestId(link.target)).toBeVisible()
     })
 }
 

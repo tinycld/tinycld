@@ -160,6 +160,48 @@ test('a save on its way keeps its dialog open, and a refusal shows there', async
     await expect(dialog.getByText('You cannot make this label.')).toHaveCount(0)
 })
 
+for (const { lost, isStored } of [
+    { lost: 'answer', isStored: true },
+    { lost: 'save', isStored: false },
+]) {
+    test(`a second save after a lost ${lost} makes one label, with the newest name`, async ({
+        page,
+        newMember,
+    }) => {
+        const writes = await holdWrites(page)
+        const { email, password } = await newMember('admin')
+        await loginAs(page, email, password)
+        await openLabels(page)
+        await button(page, 'New label').click()
+        const first = `Lost ${lost} first`
+        const newest = `Lost ${lost} newest`
+        await nameInput(page).fill(first)
+        writes.start()
+        await button(page, 'Save').click()
+        if (isStored) await writes.loseAnswer()
+        else await writes.loseWrite()
+        const dialog = page.getByRole('dialog', { name: 'New label' })
+        // Soft: a wrong text must not hide a second label
+        await expect
+            .soft(dialog)
+            .toContainText(
+                'The server did not answer. Your change may be saved: look before you try again.'
+            )
+        // The server can have the label already, and there it stays personal
+        await expect.soft(forEverybody(page)).toHaveCount(0)
+        await expect
+            .soft(dialog)
+            .toContainText('Only for you. You cannot change this after a save.')
+        writes.stop()
+
+        await nameInput(page).fill(newest)
+        await button(page, 'Save').click()
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        await expect(row(page, newest)).toHaveCount(1)
+        await expect(row(page, first)).toHaveCount(0)
+    })
+}
+
 test('a refused delete gives the row and the focus back, and closes no other dialog', async ({
     page,
     newMember,
