@@ -108,17 +108,22 @@ routes.post('/probe/longer', async (request, ctx) => {
     return Response.json(await prune(db, publication, null, now, () => false))
 }, { public: true })
 
+routes.post('/probe/files', async request => {
+    const { count } = await request.json()
+    const stored = []
+    for (let i = 0; i < count; i++) stored.push(await files.put('a', { name: i + '.txt' }))
+    return Response.json(stored.map(({ id, size }) => ({ id, size })))
+}, { public: true })
+
 routes.post('/probe/submissions', async (request, ctx) => {
-    const { form, publication, client, from, count, created, tableRows = 0, fileCount = 0 } = await request.json()
+    const { form, publication, client, from, count, created, tableRows = 0, stored = [] } = await request.json()
     // A table of many short rows takes the most memory for its size: 4,900 rows are some 870 KB
     const t = Array.from({ length: tableRows }, (_, i) => ({ id: '' + i, a: 'a'.repeat(70), b: 'b'.repeat(70) }))
     const answers = tableRows ? { t } : { name: 'Ada' }
     // One large row in each transaction
-    const size = tableRows || fileCount ? 1 : 20
+    const size = tableRows || stored.length ? 1 : 20
     // In small parts: the \`beforeCommit\` hook of automation gets all rows of one transaction, and has 100 ms
     for (let start = from; start < from + count; start += size) {
-        const stored = []
-        for (let i = 0; i < fileCount; i++) stored.push(await files.put('a', { name: i + '.txt' }))
         const write = () => ctx.admin.db.transaction(async tx => {
             for (let i = start; i < Math.min(start + size, from + count); i++) {
                 const client_id = client + '-' + i
@@ -300,12 +305,24 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
         probe('young-stamp', { publication })
     const hold = (ms: number) => probe('hold', { ms })
 
-    async function submissions({ id, publication }: Form, { count, ...made }: Submissions) {
+    /** The files of one row. In parts: each file is a commit, and a busy machine makes 100 of them take 10 s. */
+    async function storedFiles(count: number) {
+        const stored: unknown[] = []
+        while (stored.length < count)
+            stored.push(...(await probe('files', { count: Math.min(20, count - stored.length) })))
+        return stored
+    }
+
+    async function submissions(
+        { id, publication }: Form,
+        { count, fileCount = 0, ...made }: Submissions
+    ) {
         // In parts: one call of a route has 10 s
-        const most = made.tableRows || made.fileCount ? 1 : 200
+        const most = made.tableRows || fileCount ? 1 : 200
         for (let from = 0; from < count; from += most) {
             const part = { form: id, publication, from, count: Math.min(most, count - from) }
-            await probe('submissions', { ...part, ...made })
+            const stored = await storedFiles(fileCount)
+            await probe('submissions', { ...part, ...made, stored })
         }
     }
     async function prune({ publication }: Form, now: number): Promise<Run> {

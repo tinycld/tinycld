@@ -13,8 +13,16 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 // The delete of old submissions when there are more forms than one run of a job can start.
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
-// More than one run of a job can start in the second that it has here
-const EMPTY_FORMS = 500
+// With the slow enqueue, more than one run of a job can start in the second that it has here
+const EMPTY_FORMS = 150
+// Some 10 ms more for each start of a delete: with so few forms the test is short also on a busy machine
+const SLOW_ENQUEUE = `CREATE TRIGGER probe_slow_enqueue BEFORE INSERT ON _jobs
+    WHEN NEW.name = 'forms.retention.link'
+    BEGIN
+        SELECT count(*) FROM (
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000) SELECT i FROM n
+        );
+    END`
 
 let forms: Awaited<ReturnType<typeof startFormsServer>>
 let clients: ReturnType<typeof testClients>
@@ -65,6 +73,7 @@ function copyForm({ id, publication }: Form, count: number) {
             )
         }
         database.exec('COMMIT')
+        database.exec(SLOW_ENQUEUE)
     } finally {
         database.close()
     }

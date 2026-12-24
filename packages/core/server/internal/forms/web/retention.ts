@@ -18,7 +18,7 @@ const JOB = 'forms.retention.link'
 const RUN_BUDGET_MS = 5_000
 const TRIES = 5
 // The publications that one run of the night job starts: so few that it ends long before its time does
-const NIGHT_PAGE = 20
+const NIGHT_PAGE = 10
 // The write did not happen, and it can pass later: the codes that the client of Ferrobase sends again
 const PASSING_CODES = new Set(['storage', 'hook_timeout', 'server_busy'])
 // A busy server is often busy for more than one try, so the rows that it left get rounds with a growing wait
