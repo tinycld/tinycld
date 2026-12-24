@@ -13,7 +13,6 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 // The full example of "The classifier" in CONVERSION.md runs here, as it is written there.
 
 const root = resolve(import.meta.dirname, '../../../..')
-const IMPORT = /import \{([^}]*)\} from '@tinycld\/core\/server\/classifier'\n/
 
 function readExample(): string {
     const blocks = readFileSync(join(root, 'CONVERSION.md'), 'utf8').matchAll(
@@ -23,14 +22,11 @@ function readExample(): string {
         .map(([, code]) => code)
         .filter(code => code.includes('provideClassification('))
     expect(more).toEqual([])
-    expect(example).toMatch(IMPORT)
     return example
 }
 
 const CORE_PROBE = `
-import { jobs, routes } from 'ferrobase:server'
-import * as classifier from '@tinycld/core/server/classifier'
-globalThis.classifier = classifier
+import { routes } from 'ferrobase:server'
 routes.post('/probe/label', async (request, { admin: { db } }) => {
     const { name, position } = await request.json()
     const { id: label } = await db.create('core/labels', { name, color: 'red', scope: 'shared' })
@@ -140,12 +136,6 @@ test('the example of the docs has correct types', () => {
 })
 
 test('the example of the docs classifies an order for each of its members', async () => {
-    // A package cannot import core before G25 closes, and the packages of an app share the globals
-    const path = join(app.dir, 'packages/widgets/server/classify.ts')
-    writeFileSync(
-        path,
-        readExample().replace(IMPORT, (_all, names) => `const {${names}} = globalThis.classifier\n`)
-    )
     server = await startWithJobs(() =>
         startServer({ app: app.dir, env: 'test', binary: app.binary })
     )

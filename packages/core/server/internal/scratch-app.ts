@@ -50,7 +50,6 @@ export function makeScratchApp(files: Record<string, string>): ScratchApp {
         // The fields of `users` that the app adds: `ferrobase-fields.ts` of core has them, and the build compares it
         'users.ts',
         'migrations',
-        'lib',
         'packages/core',
     ]
     for (const path of paths) {

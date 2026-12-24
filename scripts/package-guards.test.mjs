@@ -3,12 +3,22 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { build } from 'esbuild'
 import { guardProblems } from './package-guards.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'tinycld-package-guards-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
 
-const PKGACCESS = new URL('../packages/core/server/pkgaccess/index.ts', import.meta.url)
+// The check loads built server code. So the test builds this file too: Node cannot load its import of core by name.
+const CORE = join(import.meta.dirname, '../packages/core')
+const PKGACCESS = join(dir, 'pkgaccess.mjs')
+await build({
+    entryPoints: [join(CORE, 'server/pkgaccess/index.ts')],
+    outfile: PKGACCESS,
+    bundle: true,
+    format: 'esm',
+    alias: { '@tinycld/core': CORE },
+})
 let modules = 0
 
 /** The problems of a package `widgets` with two collections, for the text of its server module. */

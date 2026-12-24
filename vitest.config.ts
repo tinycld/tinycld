@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
+import { ferrobaseOptional } from '@ferrobase/client/vite'
 import { configDefaults, defineConfig } from 'vitest/config'
 
 // A feature has its client code in the root of the package. Core has a folder for each side, and a test is beside its
@@ -10,6 +11,10 @@ const NATIVE_TESTS = CLIENT_CODE.map(folder => `${folder}/**/*.native.test.ts`)
 
 // Full paths: the config of a feature imports this one, from another directory
 const inApp = (path: string) => resolve(import.meta.dirname, path)
+
+// Core imports its own internal files by name, and `exports` of the package refuses them. Also, the paths that
+// `ferrobase types` writes for a feature name a file with no platform, and never the one of `extensions` below.
+const CORE_ALIAS = { '@tinycld/core': inApp('packages/core') }
 
 // The web build does the same. The native package has Flow source, which Vitest cannot read.
 const WEB_ALIAS = {
@@ -105,13 +110,22 @@ const compiledFiles = {
 /** The tests of one platform. The files of the platform come first, as in its build. */
 function project(name: 'web' | 'native', files: TestFiles) {
     return {
-        plugins: [emptyPackageModules, withoutSourceMaps, worklets, compiledFiles],
+        // `ferrobaseOptional` gives a `?optional` import the value that the build gives
+        plugins: [
+            emptyPackageModules,
+            ferrobaseOptional({ app: import.meta.dirname }),
+            withoutSourceMaps,
+            worklets,
+            compiledFiles,
+        ],
         resolve: {
             extensions: [
                 ...['tsx', 'ts', 'js'].map(extension => `.${name}.${extension}`),
                 ...['.tsx', '.ts', '.mjs', '.js', '.jsx', '.json'],
             ],
-            alias: name === 'web' ? WEB_ALIAS : undefined,
+            alias: { ...CORE_ALIAS, ...(name === 'web' ? WEB_ALIAS : {}) },
+            // The peers of a feature, from the paths that `ferrobase types` writes in it
+            tsconfigPaths: true,
             // `@ferrobase/client` is a link to a directory that has no `node_modules`
             dedupe: ['react', '@tanstack/db'],
         },
