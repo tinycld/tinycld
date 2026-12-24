@@ -20,6 +20,17 @@ function endExit(copy: HTMLElement) {
     copy.onanimationend = null
 }
 
+/**
+ * A timer that ends with the page. The exit can outlive its component, so no clean-up of React ends the watch, and the
+ * `setTimeout` of a unit test is the one of Node, which goes on after the page. So is its `requestAnimationFrame`, which
+ * Reanimated replaces there. Gives the function that stops it.
+ */
+function afterOnPage(ms: number, run: () => void) {
+    const signal = AbortSignal.timeout(ms)
+    signal.addEventListener('abort', run, { once: true })
+    return () => signal.removeEventListener('abort', run)
+}
+
 function watchExit(layer: Layer, duration: number, waited: number) {
     const copy = layer.dummyClone
     // Reanimated ended it
@@ -27,7 +38,7 @@ function watchExit(layer: Layer, duration: number, waited: number) {
     const left = MOST_LENGTHS * duration - waited
     if (left <= 0 || !isMoving(copy)) return endExit(copy)
     const pause = Math.min(PAUSE_MS, left)
-    setTimeout(() => watchExit(layer, duration, waited + pause), pause)
+    afterOnPage(pause, () => watchExit(layer, duration, waited + pause))
 }
 
 /**
@@ -39,7 +50,7 @@ function watchExit(layer: Layer, duration: number, waited: number) {
  */
 export function useExitLimit(duration: number) {
     const last = useRef<ViewInstance | null>(null)
-    const gone = useRef<{ layer: ViewInstance; timer: ReturnType<typeof setTimeout> } | null>(null)
+    const gone = useRef<{ layer: ViewInstance; stop: () => void } | null>(null)
     return useCallback(
         (next: ViewInstance | null) => {
             const layer = last.current
@@ -47,14 +58,14 @@ export function useExitLimit(duration: number) {
             if (Platform.OS !== 'web') return
             // The same element came back, as StrictMode does at each mount: it did not go
             if (next !== null && next === gone.current?.layer) {
-                clearTimeout(gone.current.timer)
+                gone.current.stop()
                 gone.current = null
             }
             if (next !== null || layer === null) return
             const wait = duration + PAUSE_MS
             // On web the instance is the element
             const watch = () => watchExit(layer as unknown as Layer, duration, wait)
-            gone.current = { layer, timer: setTimeout(watch, wait) }
+            gone.current = { layer, stop: afterOnPage(wait, watch) }
         },
         [duration]
     )

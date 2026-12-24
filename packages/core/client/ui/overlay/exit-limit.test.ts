@@ -10,9 +10,16 @@ const DURATION = 200
 
 beforeEach(() => {
     vi.useFakeTimers()
+    // The one of happy-dom does not follow the clock of the test
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+        const controller = new AbortController()
+        setTimeout(() => controller.abort(), ms)
+        return controller.signal
+    })
 })
 
 afterEach(() => {
+    vi.restoreAllMocks()
     vi.useRealTimers()
     document.body.replaceChildren()
 })
@@ -73,6 +80,27 @@ test('after an end in time, the limit does nothing', () => {
     copy.dispatchEvent(new Event('animationend'))
     vi.advanceTimersByTime(10 * DURATION)
     expect(onEnd).toHaveBeenCalledOnce()
+})
+
+// A test can end while a drawer slides out, and then its page has no `AnimationEvent` for the limit
+test('the limit ends with the page', async () => {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+    const afterTheLimit = () => new Promise(resolve => setTimeout(resolve, 3 * DURATION))
+    const before = openLayer()
+    before.close()
+    before.animation.playState = 'finished'
+    await afterTheLimit()
+    expect(before.onEnd).toHaveBeenCalledOnce()
+
+    const { animation, onEnd, close } = openLayer()
+    close()
+    animation.playState = 'finished'
+    // What Vitest does at the end of a file
+    const { happyDOM } = window as unknown as { happyDOM: { abort: () => Promise<void> } }
+    await happyDOM.abort()
+    await afterTheLimit()
+    expect(onEnd).not.toHaveBeenCalled()
 })
 
 // StrictMode takes the ref away and gives it back one time at the mount
