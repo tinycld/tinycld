@@ -45,12 +45,26 @@ const DISCARD_QUESTION = {
     isDestructive: true,
 }
 
+// The server can have the rule, and then it is on
+const MAYBE_SAVED_QUESTION = {
+    title: 'Leave this rule?',
+    message:
+        'The server did not answer, so the rule may be saved already. Look for it in the list. What you changed after that is lost.',
+    confirmLabel: 'Leave',
+    isDestructive: true,
+}
+
 // The write is on its way, so to leave discards nothing yet. A late refusal shows a message, but the draft is gone.
 const SAVING_QUESTION = {
     title: 'Leave during the save?',
     message: 'The rule is still being saved. If the save fails, your changes are lost.',
     confirmLabel: 'Leave',
     isDestructive: false,
+}
+
+function questionOf({ isSaving, isMaybeSaved }: RuleSession) {
+    if (isSaving) return SAVING_QUESTION
+    return isMaybeSaved ? MAYBE_SAVED_QUESTION : DISCARD_QUESTION
 }
 
 /**
@@ -79,7 +93,7 @@ function BuilderDialog(props: RuleBuilderProps) {
                 // A move that removes the page can come while another page is above it, and it waits for the answer
                 closesOnNavigate={!discard.isMoveWaiting}
                 onConfirm={discard.confirm}
-                {...(session.isSaving ? SAVING_QUESTION : DISCARD_QUESTION)}
+                {...questionOf(session)}
                 cancelLabel="Keep editing"
                 requiresServer={false}
             />

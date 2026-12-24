@@ -25,6 +25,9 @@ export function errorToString(error: unknown, fallback = 'An unexpected error oc
     if (isProofCancelled(error)) return ''
     // First: the message of these errors is the text of the network layer
     if (isUnreached(error)) return 'The server could not be reached.'
+    if (error instanceof FerrobaseError && error.code === 'unknown_outcome') {
+        return UNKNOWN_OUTCOME_MESSAGE
+    }
     return textForUser(error) ?? fallback
 }
 
@@ -43,6 +46,13 @@ export function extractValidationErrors(error: unknown): Record<string, string> 
 
 /** The text of a write that got no answer from the server. */
 export const SERVER_UNREACHED_MESSAGE = "Your change wasn't saved: the server could not be reached."
+
+/**
+ * The text of a write that went out and got no answer: the server can have saved it. It must be true for each form, also
+ * for one that would make a second record.
+ */
+export const UNKNOWN_OUTCOME_MESSAGE =
+    'The server did not answer. Your change may be saved: look before you try again.'
 
 /** A request or a write that got no answer. `ServerUnreachableError` has its name checked: its module needs a session. */
 export const isUnreached = (error: unknown): boolean =>

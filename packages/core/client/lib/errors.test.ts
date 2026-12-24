@@ -13,6 +13,7 @@ import {
     handleMutationErrorsWithForm,
     logFailure,
     SERVER_UNREACHED_MESSAGE,
+    UNKNOWN_OUTCOME_MESSAGE,
 } from '@tinycld/core/client/lib/errors'
 import { ServerUnreachableError } from '@tinycld/core/client/lib/server-fetch'
 import { UserError } from '@tinycld/core/client/lib/user-error'
@@ -143,6 +144,21 @@ test('a save with no answer of the server says so', () => {
         plain.handle(error)
         expect(plain.notices[0].body).toBe(message)
     }
+})
+
+test('a save whose answer got lost says that the change may be saved', () => {
+    const lost = new FerrobaseError('unknown_outcome', 'the write timed out')
+    const message = UNKNOWN_OUTCOME_MESSAGE
+    const root = setup({ rootMessage: true })
+    root.handle(lost)
+    expect(root.setError.mock.calls).toEqual([['root', { type: 'server', message }]])
+    const plain = setup()
+    plain.handle(lost)
+    expect(plain.notices).toMatchObject([{ body: message }])
+    const gone = goneForm({ rootMessage: true })
+    gone.handle(lost)
+    expect(gone.notices).toMatchObject([{ body: message }])
+    expect(gone.setError).not.toHaveBeenCalled()
 })
 
 test('the end of the session is no message for the next user', () => {

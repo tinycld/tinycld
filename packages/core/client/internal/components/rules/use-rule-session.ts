@@ -14,6 +14,8 @@ import {
     useIsDraftDirty,
 } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
+import { hasCode } from '@tinycld/core/client/internal/lib/refusals'
+import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useLeaveGuard } from '@tinycld/core/client/lib/use-leave-guard'
 import { useState } from 'react'
@@ -50,8 +52,14 @@ function noteOtherList({ name, scope }: RuleDraft): void {
 
 /** One open of the builder: the rule that it loads, the draft, the save, and the question before a draft goes away. */
 export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleBuilderProps) {
+    const newRule = useNewRecordId()
+    // The drafts of the saves that got no answer: the server can have the last one that reached it. Also of a rule that
+    // exists, which `newRule` does not know
+    const [unanswered, setUnanswered] = useState<RuleDraft[]>([])
+    const isMaybeSaved = unanswered.length > 0
+    const idOnServer = isMaybeSaved ? (ruleId ?? newRule.id) : ruleId
     // A closed builder needs no live query
-    const { rule: current, isLoading, ...stored } = useRule(isOpen ? ruleId : undefined)
+    const { rule: current, isLoading, ...stored } = useRule(isOpen ? idOnServer : undefined)
     const { catalog, ...known } = useAutomationCatalog()
     // From the open: another device can change or delete the rule, and the typed text must not go away with it
     const [start, setStart] = useState(() =>
@@ -63,6 +71,7 @@ export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleB
         isOpen && ruleId !== undefined && !isLoading && !stored.isError && current === undefined
     const { save } = useRuleMutations({
         onSaveError: (error, sent) => {
+            if (hasCode('unknown_outcome')(error)) setUnanswered(drafts => [...drafts, sent.draft])
             if (start) ruleSaveErrors(start.formControl)(error, sent.draft)
         },
     })
@@ -84,14 +93,16 @@ export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleB
         },
         isDirty,
         isSaving,
+        unanswered,
+        /** A save got no answer, so no text may say that the rule is not saved. */
+        isMaybeSaved,
         save: (draft: RuleDraft) => {
-            // A second press before the answer would make a second rule
-            if (isSaving) return
+            if (isSaving || start === undefined) return
             const onSuccess = () => {
                 onClose()
                 if (ruleId === undefined && draft.scope !== scope) noteOtherList(draft)
             }
-            save.mutate({ id: ruleId, isGone, draft }, { onSuccess })
+            save.mutate({ target: ruleId ?? newRule, isGone, draft }, { onSuccess })
         },
         requestClose: () => {
             if (isSaving) return
