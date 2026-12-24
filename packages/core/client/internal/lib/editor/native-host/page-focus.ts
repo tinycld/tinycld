@@ -5,12 +5,13 @@ import type { FocusInput } from './focus-input'
 export const SETTLE_MS = 50
 
 interface PageFocusOptions {
-    input: Pick<FocusInput, 'want' | 'isReady' | 'hasFocus' | 'subscribe' | 'onBlur'>
+    input: Pick<FocusInput, 'want' | 'isReady' | 'subscribe' | 'onBlur'>
     /** The place of the editor in the window, or null when it cannot be measured. */
     place: () => Promise<{ x: number; y: number } | null>
     /**
      * The web view takes the focus of the app, and the page then puts the caret in the text. `isFirst` until the page
-     * had the focus in this edit. After that, the user can be typing.
+     * had the focus in this edit. After that, the user can be typing. The page answers each one with its state, also when
+     * the state is the same: the wait for the page ends only then.
      */
     give: (position: FocusPosition, isFirst: boolean) => void
 }
@@ -72,9 +73,7 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
     }
 
     function giveNow(position: FocusPosition) {
-        // A page that has the focus already says nothing about it, so nothing would end the wait. But when the hidden
-        // input has the focus, the page lost it, and the word about that is on its way.
-        isGiven = !isFocused || input.hasFocus()
+        isGiven = true
         isHandedOver = false
         measured = null
         give(position, isFirst)

@@ -132,6 +132,29 @@ test('a page that got the focus from us does not end its own wait', async () => 
     expect(input.isWanted()).toBe(true)
 })
 
+// The page loses the focus and gets it back in one step, so it only answers that it has it
+test('after a move with no word about the loss, a page that loses the focus ends the wait', async () => {
+    const { focus, input, give } = setup()
+    const leave = focus.show()
+    await settle()
+    focus.focus('end')
+    focus.note(true)
+    leave()
+    input.noteFocus(true)
+    focus.show()
+    await settle()
+    input.noteFocus(false)
+    focus.note(true)
+    expect(input.isWanted()).toBe(true)
+    // The user goes to another input, and the editor moves
+    focus.note(false)
+    expect(input.isWanted()).toBe(false)
+    give.mockClear()
+    focus.show()
+    await settle()
+    expect(give).not.toHaveBeenCalled()
+})
+
 test('a page that lost the focus in a move, and did not say it yet, is waited for', async () => {
     const { focus, input } = setup()
     const leave = focus.show()
@@ -293,8 +316,9 @@ test('a second focus of a page that has it already does not take the focus from 
     focus.focus('end')
     await settle()
     focus.note(true)
-    // The page says nothing now, because nothing changed in it
+    // Nothing changed in the page, and it answers with the same state
     focus.focus('keep')
+    focus.note(true)
     // The user goes to another input, and the editor moves
     focus.note(false)
     leave()

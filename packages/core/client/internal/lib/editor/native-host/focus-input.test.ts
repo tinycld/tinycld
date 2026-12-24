@@ -47,7 +47,6 @@ test('a blur is told only when the input had the focus', () => {
     input.noteFocus(false)
     expect(heard).not.toHaveBeenCalled()
     input.noteFocus(true)
-    expect(input.hasFocus()).toBe(true)
     input.noteFocus(false)
     input.noteFocus(false)
     expect(heard).toHaveBeenCalledOnce()
@@ -55,9 +54,6 @@ test('a blur is told only when the input had the focus', () => {
     input.noteFocus(true)
     input.noteFocus(false)
     expect(heard).toHaveBeenCalledOnce()
-    input.noteFocus(true)
-    input.note(null)
-    expect(input.hasFocus()).toBe(false)
 })
 
 beforeEach(() => {

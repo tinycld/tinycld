@@ -96,6 +96,8 @@ interface Mounted {
         start: Node | null
         startText: Pick<LastText, 'start' | 'writtenStart'>
     } | null
+    /** Tells the host the state, also when it is the last one again. */
+    answerState: () => void
     stop: () => void
 }
 
@@ -284,15 +286,16 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             shared,
             isHandedOver: false,
             posted: null,
+            answerState: () => {},
             stop: () => {},
         }
-        next.stop = watch(next)
+        Object.assign(next, watch(next))
         reapplyKeyboardInset(editor)
         return next
     }
 
     /** Tells the host about the state, the height and the text. */
-    function watch(of: Mounted): () => void {
+    function watch(of: Mounted): Pick<Mounted, 'answerState' | 'stop'> {
         const { editor, init } = of
         const { generation } = init
         let lastState = ''
@@ -369,11 +372,17 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
         postHeight()
         scheduleState()
 
-        return () => {
-            observer.disconnect()
-            clearTimeout(stateTimer)
-            clearTimeout(textTimer)
-            clearTimeout(caretTimer)
+        return {
+            answerState: () => {
+                lastState = ''
+                scheduleState()
+            },
+            stop: () => {
+                observer.disconnect()
+                clearTimeout(stateTimer)
+                clearTimeout(textTimer)
+                clearTimeout(caretTimer)
+            },
         }
     }
 
@@ -542,6 +551,8 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             if (isWindowLost) mounted.editor.view.dom.blur()
             isWindowLost = false
             focusEditor(mounted.editor, payload)
+            // The host waits for this. A blur and a focus in one step change nothing in the state.
+            mounted.answerState()
         } else if (type === APP_KEYBOARD_INSET && mounted) {
             const bottom = readKeyboardInset(payload)
             if (bottom !== null) applyKeyboardInset(mounted.editor, bottom)

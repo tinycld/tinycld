@@ -57,7 +57,6 @@ export function createFocusInput() {
             if (!isBlur) return
             for (const listener of [...blurListeners]) listener()
         },
-        hasFocus: () => hasFocus,
         /** The focus went on: to a page, or to another input that the user pressed. Returns the end of the listener. */
         onBlur: (listener: () => void) => listen(blurListeners, listener),
         subscribe: (listener: () => void) => listen(listeners, listener),

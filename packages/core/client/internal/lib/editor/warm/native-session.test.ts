@@ -376,6 +376,23 @@ describe('a page that stops', () => {
         expect(focusInput.isWanted()).toBe(false)
     })
 
+    // The web view moves, and the page loses the focus and gets it back in one step
+    test('the hidden input goes with the focus, also after a focus that changed nothing in the page', async () => {
+        const { a } = await notes()
+        act(() => a.probe.handle?.edit())
+        await pass(100)
+        expect(focusInput.isWanted()).toBe(true)
+        focusInput.noteFocus(true)
+        window.dispatchEvent(new Event('blur'))
+        act(() => a.probe.handle?.edit())
+        focusInput.noteFocus(false)
+        await pass(100)
+        expect(focusInput.isWanted()).toBe(true)
+        act(() => liveEditor()?.commands.blur())
+        await pass(100)
+        expect(focusInput.isWanted()).toBe(false)
+    })
+
     test('a press on another text keeps the hidden input of Android until its page has the focus', async () => {
         const { a, b } = await notes()
         act(() => liveEditor()?.commands.focus())

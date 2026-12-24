@@ -7,7 +7,7 @@ import {
     isEditorFocused,
     resetEditorFocusState,
 } from '@tinycld/core/client/internal/lib/shortcuts/editor-focus-state'
-import { createElement } from 'react'
+import { createElement, useLayoutEffect } from 'react'
 import { AppState, type AppStateStatus } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { EditorMessage } from './message-bus/types'
@@ -284,6 +284,31 @@ test.each([
     expect(focusInput.isWanted()).toBe(true)
     act(() => end(key))
     expect(focusInput.isWanted()).toBe(false)
+})
+
+// The page can say that it lost the focus as soon as React moved its web view
+test('the new place of a page counts before the page says that it lost the focus', () => {
+    const { hook, start, says, key } = mount()
+    start()
+    const lost = JSON.stringify({
+        type: 'stateUpdate',
+        payload: { generation: 1, isFocused: false },
+    })
+    function Screen({ place }: { place: string }) {
+        useLayoutEffect(() => {
+            if (place === 'b') editorPages.receive(key, pageOf(key).boot, 'about:blank', lost)
+        }, [place])
+        return createElement(hook.result.current.EditorComponent, { key: place })
+    }
+    const screen = render(createElement(Screen, { place: 'a' }))
+    vi.advanceTimersByTime(1000)
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    const heard = vi.fn()
+    const stop = focusInput.subscribe(() => heard(focusInput.isWanted()))
+    screen.rerender(createElement(Screen, { place: 'b' }))
+    stop()
+    expect(heard).not.toHaveBeenCalled()
+    expect(focusInput.isWanted()).toBe(true)
 })
 
 test('the right to write goes to the page', () => {
