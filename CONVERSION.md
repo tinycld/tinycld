@@ -420,7 +420,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 **A settings screen with a list,** such as the labels (`LabelManagerPanel.tsx` and `LabelFormDialog.tsx` in `packages/core/client/internal/components/labels/`, with the spec `tests/e2e/labels.spec.ts`):
 
 - The add button is above the list. "Edit" and "Delete" are buttons in the row, and their names have the name of the row (`Edit label Urgent`). A user who may not change a row gets no button.
-- A dialog makes or changes a row. Give the dialog a new `key` for each open: the form then starts from the saved row. Give the form `rootMessage: true`, and show the root error in the dialog.
+- A dialog makes or changes a row. Give the dialog a new `key` for each open: the form then starts from the saved row. A dialog that changes a row holds it with `useLiveForm` (see "Form over a stored row"). Give the form `rootMessage: true`, and show the root error in the dialog.
 - Do not close a form while it saves: its `onClose` does nothing while the mutation is pending (`LabelFormDialog`). A refusal shows only in the form, so a form that is gone gives a failed save with no word to the user. The cancel button of the footer is disabled then, but Escape, the X and the backdrop also call `onClose`.
 - A user can close a `ConfirmDialog` before the answer, and open another dialog. So the end of a delete closes only the dialog that asked for it (`useDialogs` in `client/internal/components/settings/use-dialogs.ts`).
 - A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`. It moves the focus to the delete button of the row when a refusal gave the row back, else to the add button.
@@ -800,6 +800,245 @@ export function useCreateOrder(close: () => void) {
 - After a change of the user, `onSuccess` does not run. Your own `onError` and `onSettled` still run, with the code `other_user`. When they do more than `handleMutationErrorsWithForm`, return first when `isSessionEnd(error)` is true (`@tinycld/core/client/lib/errors`).
 - An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. For a change of the own account, call it through `useAccountStep()` of `@tinycld/core/client/lib/auth`, which gives that error a text. It also binds the call to the user of the screen. `signInStep` has only the calls that need no signed-in user.
 - A mutation that waits (`scope`, `retry`) never starts after a change of the user. Work that you queue in another way does not have this: keep the `Db` of `useDb()` from the moment of the action, and stop when `db.isClosed` is true, or listen to `db.closed`.
+
+## Form over a stored row
+
+**A form that changes a stored row uses `useLiveForm`** of `@tinycld/core/client/ui/forms`: each settings form, and each dialog that edits a row. For a record of a form host, use `useFormEdit` (see "Edit form of a form host"). A form that makes a row uses `useForm` (see "Mutation"). Do not use the `values` or the `defaultValues` of `useForm` with a stored row, with or without `keepDirtyValues`: when another person saves while the form is open, the next save writes over it with no word.
+
+What the hook does when another person saves:
+
+- A field that the user did not change follows the row. A changed field stays as typed, and its input shows a note with the other value. A typed value that is equal to that of the row is no change.
+- `changes()` gives only the fields that the user changed. A save writes only these.
+- A text that the user types during a save stays a change. After a refused save, each typed value is still a change.
+- With another `name`, the form drops all of the row before.
+
+The hook is for a flat form. It is not for a list of rows with inputs of their own, which move by index: a row that lacks a value can take that of the row that had its place.
+
+`packages/widgets/schema.ts`:
+
+```ts
+import { and, bool, collection, defineSchema, int, text } from '@ferrobase/client/schema'
+
+const signedIn = { read: () => and(), create: () => and(), update: () => and(), delete: () => and() }
+
+export default defineSchema({
+    workshops: collection({
+        fields: { title: text({ required: true }), days: int({ required: true, default: 5 }), open: bool() },
+        rules: signedIn,
+    }),
+    bins: collection({
+        fields: { name: text({ required: true }), note: text(), color: text() },
+        rules: signedIn,
+    }),
+})
+```
+
+A settings form, `packages/widgets/client/WorkshopForm.tsx`:
+
+```tsx
+import type { FerrobaseRow } from '@ferrobase/client'
+import { usePackage } from '@ferrobase/client/react'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useRecord } from '@tinycld/core/client/lib/use-record'
+import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
+import { NumberInput, TextInput, Toggle, z } from '@tinycld/core/client/ui/form'
+import { useLiveForm } from '@tinycld/core/client/ui/forms'
+import { View } from 'react-native'
+import schema from '../schema'
+
+const workshopSchema = z.object({
+    title: z.string().trim().min(1, 'Enter a title'),
+    days: z.number('Enter a number').int('Enter a whole number').min(1, 'Enter 1 or more'),
+    open: z.boolean(),
+})
+type WorkshopValues = z.infer<typeof workshopSchema>
+
+const valuesOf = (row: FerrobaseRow<typeof schema.workshops>): WorkshopValues => ({
+    title: row.title,
+    days: row.days,
+    open: row.open ?? false,
+})
+
+function useWorkshopForm(id: string) {
+    const workshops = usePackage('widgets').collection(schema.workshops)
+    const { record } = useRecord(workshops, id)
+    const live = useLiveForm({
+        schema: workshopSchema,
+        name: id,
+        values: record && valuesOf(record),
+        collection: 'widgets/workshops',
+    })
+    const save = useMutation({
+        mutationFn: (changes: Partial<WorkshopValues>) =>
+            workshops.update(id, draft => {
+                Object.assign(draft, changes)
+            }),
+        onSuccess: (_saved, changes) => live.markSaved(changes),
+        onError: live.onError,
+    })
+    const onSave = async () => {
+        const changes = await live.changes()
+        if (changes) save.mutate(changes)
+    }
+    return {
+        control: live.form.control,
+        canSave: live.isDirty && !save.isPending,
+        onSave: () => void onSave(),
+    }
+}
+
+export function WorkshopForm({ id }: { id: string }) {
+    const { control, canSave, onSave } = useWorkshopForm(id)
+    return (
+        <View className="gap-4">
+            <TextInput control={control} name="title" label="Title" />
+            <NumberInput control={control} name="days" label="Days" />
+            <Toggle control={control} name="open" label="Open to visitors" />
+            <ServerActionButton onPress={onSave} isDisabled={!canSave}>
+                <ButtonText>Save</ButtonText>
+            </ServerActionButton>
+        </View>
+    )
+}
+```
+
+A dialog, `packages/widgets/client/BinDialog.tsx`:
+
+```tsx
+import type { FerrobaseRow } from '@ferrobase/client'
+import { usePackage } from '@ferrobase/client/react'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useRecord } from '@tinycld/core/client/lib/use-record'
+import { ColorPickerGrid } from '@tinycld/core/client/ui/color-picker'
+import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
+import {
+    type Control,
+    FieldNote,
+    TextAreaInput,
+    TextInput,
+    useController,
+    z,
+} from '@tinycld/core/client/ui/form'
+import { useLiveForm } from '@tinycld/core/client/ui/forms'
+import { useId } from 'react'
+import { Text, View } from 'react-native'
+import schema from '../schema'
+
+const binSchema = z.object({
+    name: z.string().trim().min(1, 'Enter a name'),
+    note: z.string(),
+    color: z.string(),
+})
+type BinValues = z.infer<typeof binSchema>
+
+const valuesOf = (row: FerrobaseRow<typeof schema.bins>): BinValues => ({
+    name: row.name,
+    note: row.note ?? '',
+    color: row.color ?? '',
+})
+
+interface BinDialogProps {
+    id: string
+    isOpen: boolean
+    onClose: () => void
+}
+
+function useBinForm({ id, onClose }: Pick<BinDialogProps, 'id' | 'onClose'>) {
+    const bins = usePackage('widgets').collection(schema.bins)
+    // The live row, and not a copy from the list that opened the dialog
+    const { record } = useRecord(bins, id)
+    const live = useLiveForm({
+        schema: binSchema,
+        name: id,
+        values: record && valuesOf(record),
+        collection: 'widgets/bins',
+        rootMessage: true,
+    })
+    const save = useMutation({
+        mutationFn: (changes: Partial<BinValues>) =>
+            bins.update(id, draft => {
+                Object.assign(draft, changes)
+            }),
+        onSuccess: (_saved, changes) => {
+            // The user can have typed more during the save: then the dialog stays open, with `Save` active
+            if (live.markSaved(changes).isClean) onClose()
+        },
+        onError: live.onError,
+    })
+    const onSave = async () => {
+        if (save.isPending) return
+        const changes = await live.changes()
+        if (changes) save.mutate(changes)
+    }
+    return {
+        control: live.form.control,
+        refusal: live.form.formState.errors.root?.message,
+        isSaving: save.isPending,
+        onSave: () => void onSave(),
+    }
+}
+
+/** Give it a new `key` for each open: the text of a dialog that the user cancelled is then gone. */
+export function BinDialog({ id, isOpen, onClose }: BinDialogProps) {
+    const { control, refusal, isSaving, onSave } = useBinForm({ id, onClose })
+    const close = () => {
+        if (!isSaving) onClose()
+    }
+    return (
+        <Dialog isOpen={isOpen} onClose={close} title="Edit bin">
+            <Dialog.Body>
+                <Refusal message={refusal} />
+                <TextInput control={control} name="name" label="Name" autoFocus />
+                <TextAreaInput control={control} name="note" label="Note" />
+                <ColorField control={control} />
+            </Dialog.Body>
+            <Dialog.Footer>
+                <Dialog.CancelButton onPress={close} isDisabled={isSaving} />
+                <Dialog.ActionButton
+                    label="Save"
+                    onPress={onSave}
+                    isDisabled={isSaving}
+                    shortcut={DIALOG_SUBMIT_SHORTCUT}
+                />
+            </Dialog.Footer>
+        </Dialog>
+    )
+}
+
+function Refusal({ message }: { message: string | undefined }) {
+    if (!message) return null
+    return (
+        <Text accessibilityRole="alert" className="text-sm text-destructive">
+            {message}
+        </Text>
+    )
+}
+
+/** A control that is not an input of the kit draws the note itself. */
+function ColorField({ control }: { control: Control<BinValues> }) {
+    const { field } = useController({ control, name: 'color' })
+    const noteId = useId()
+    return (
+        <View role="group" aria-label="Color" aria-describedby={noteId}>
+            <ColorPickerGrid selected={field.value} onSelect={field.onChange} />
+            <FieldNote control={control} name="color" id={noteId} />
+        </View>
+    )
+}
+```
+
+- **Give the live row at each render**, and `undefined` while it loads or when it is gone. When the row goes away while the form is open, the text stays on the screen, and a save says that another person deleted it. So do not close the dialog and do not take the form away when the row goes.
+- **`values` has each key of the schema**, also when the row has no value there. Give the empty value of the input, as `valuesOf` above: `''` for a text, `false` for a `Toggle`. For a field that is `nullish()` in the schema, such as a choice, give `null`, or `undefined` with `LiveValues<T>` as the type of the result of `valuesOf`. tsc finds a missing key. The form has null for `undefined`, so in a control of your own (`useController`, `form.watch`) compare with `== null`. The schema and `changes()` get a null only when the user made it or the row has it.
+- **`changes()`** checks the form. `null` means that the save cannot go on, and the user sees why. `{}` means that there is nothing to write.
+- **Give the result of `changes()` to `mutate` as it is.** `markSaved` and `onError` find the save by that object. `markSaved` throws for a copy. When the write needs more, such as an id, read it in `mutationFn`.
+- **Each save must end with `markSaved` or `onError`.** Put both in the options of `useMutation`.
+- **A dialog closes only when `markSaved(changes).isClean` is true.** The inputs stay open during a save, so the user can type more before the answer. With a plain `onClose()` that text is gone with no word. Do not read `isDirty` in `onSuccess`: it is of the last render. A settings form does not need `isClean`.
+- **Keep Save off while `save.isPending` is true**, also for the Enter key and the shortcut. With two saves open at the same time, the second one can write over a value that another person saved between them, with no note.
+- **The schema gives the type that it takes** (`trim()` is right): the form shows the checked values. Do not use `z.coerce`, `z.preprocess` or a `transform` to another type. tsc finds the `transform`. It finds `z.coerce` only when you name the type, as in `useLiveForm<BinValues>({ … })`, and it never finds `z.preprocess`: with no name, the type of the field becomes `unknown`. Change the names or types of the columns in `valuesOf` and in `mutationFn`, and write there only the keys that `changes` has.
+- **Give each key of the schema an input that shows its error.** For a field with no input on the screen, a stored value that the schema refuses stops the save with a message, such as "Note: Too long", and the user cannot correct it.
+- **The note** is in `TextInput`, `TextAreaInput`, `NumberInput`, `SelectInput`, `Toggle`, `RadioInput`, `ButtonGroup` and `MultiSelectInput`. It cuts a long value, and "Show all" shows the rest. For another control use `FieldNote`, as `ColorField`. An input with `hideError` shows no note: then draw it with `FieldNote` too.
+- For the question before the user leaves, give `isDirty` to `useLeaveGuard` of `@tinycld/core/client/lib/use-leave-guard`. A text that the user types while the row loads is a change too: it stays, and gets a note when the row comes. So the inputs need no lock during the load.
+- Tests: `use-live-form.test.ts`, `live-row.test.ts` and `use-live-form-model.test.ts` in `packages/core/client/ui/forms/`, and with two people in the browser `tests/e2e/web-forms-publish.spec.ts`.
 
 ## Zustand store
 
@@ -4190,7 +4429,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Move the focus at a change of page. After a press on a settings row, or after `Agree` in the terms of an app, the focus is on `body`, so a user of the keyboard or of a screen reader starts at the top of the page again | The lane of the shell |
 | The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
-| Two admins can lose a change in Settings: the name of the organization, the brand color and the storage limit. The field keeps a typed text when the server gets a new value, and nothing tells the user. (1) A types and does not save, and B saves: `Save` of A writes over the value of B. (2) A types a text, B saves the same text, and C then saves another one: the field of A still shows the old text, and `Save` of A writes it over the value of C. A field that A did not change, or that A saved, follows the server | Lane 1g, after the shared pattern of lane 1b |
+| **Two admins can lose a change in the forms that do not use `useLiveForm` yet** (see "Form over a stored row"). The same is true for one user on two devices. (1) The name of the organization and the brand color (`use-branding-form.ts`), the storage limit (`LimitForm.tsx`) and the numbers of the classifier (`use-classifier-form.ts`) keep a typed value with no note when another admin saves that field, and the next save writes over the value of the other. (2) The dialogs of a group (`GroupFormDialog.tsx`) and of a label (`LabelFormDialog.tsx`) take the row one time, at the opening, and save all fields. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch, with no word. (3) The builder of the automation rules has the fault of (2): it takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1a: the settings forms (the name, the brand color, the storage limit). Lane 1d: the classifier, the label dialog and the rule builder. Lane 1g: the groups and members |
 | The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
@@ -4206,7 +4445,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A loop of mails between a rule and the automatic reply of another server. The check belongs in `mailproto.filters`, where `reject` or `junk` stops a mail before it is stored. It reads `input.headers['auto-submitted']` and `input.headers['x-tinycld-loop']`. **At `6fcd7676` no filter runs:** the type has `headers`, but nothing in Ferrobase calls the registry. The lane decides which mails are a loop: `Auto-Submitted` alone is not sufficient, because a receipt has it too. The input after the delivery has no headers. Fields after the first 64 KiB are left out, so the header can be missed, and the limit of mails for each rule in an hour stays the last guard. A mail that a person sends gives `autoSubmitted: 'no'` | `mail` lane, at a pin that has G14 and calls `mailproto.filters`. See G14 in `FERROBASE-GAPS.md` |
 | A new try of an email of a rule. Today each failure of a send is final, and the history of the rule shows it. With G14, a new try is safe after the error `mail_deferred`, and after `rate_limited`. After `mail_failed` it is not: the mail was possibly sent. Such a try can need some minutes, and the next actions and rules of an event wait for a step. So the new try is a job of its own, with a later time | Automation, at the pin that has G14 |
 | The delete of a calendar. `calendar` has a trigger on the delete of an event, so with a rule on it, a cascade with more than 2,000 events is refused (see "A large write"). Delete the events in parts of at most 1,000 in a job, and then the calendar | `calendar` lane. Not necessary after the pin with the durable `after` hooks (G88) |
-| **Two admins can lose a change in three forms.** The numbers of the classifier (`use-classifier-form.ts`): a number that a user typed and did not save stays when another admin saves that number. The form does not say so, and the next save writes over it. The label dialog (`LabelFormDialog.tsx`) and the rule builder (`use-rule-mutations.ts`) take their values one time, when they open, and save all of them. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch | Lane 1d, after the shared pattern of lane 1b |
 | Clean-up of the push registration at a sign-out | Lane 1e |
 | A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | An invite of a demo user sends no mail. Today it does. The places are the two calls with `sendMail: true`, in `packages/core/client/lib/members/use-invite-member.ts` and `packages/core/client/internal/components/members/use-invite-link.ts` | Lane 1a, after `isDemoUser` |
