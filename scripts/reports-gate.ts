@@ -6,7 +6,7 @@
 //   node scripts/reports-gate.ts fill-rate <work>         the rate of a fill through a route
 
 import type { Read } from 'ferrobase:server'
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
+import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_process'
 import {
     appendFileSync,
     cpSync,
@@ -22,6 +22,7 @@ import { loadavg } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import {
     detailStatement,
     groupStatement,
@@ -63,6 +64,11 @@ const VARIANTS = {
         if (kept.length !== lines.length - 1) throw new Error('the schema has no covering index')
         return kept.join('\n')
     },
+    /** The book tables have an index of the field that the rule names, and no covering index. */
+    bookindex: (schema: string) =>
+        replaced(schema, 'isCovered = true // FORM', 'isCovered = false // FORM'),
+    /** 19 more companies with small data, which the reader has no grant for. */
+    companies: (schema: string) => schema,
 }
 type Variant = keyof typeof VARIANTS
 
@@ -255,6 +261,40 @@ function fill(data: string, set: DataSet, lines: number, accounts: number) {
     db.close()
 }
 
+/** The other companies have the first 1,000 lines, with their entries and all accounts. An id gets a prefix. */
+const OTHER_COMPANIES = `
+CREATE TEMP TABLE other AS
+    WITH RECURSIVE n(n) AS (SELECT 2 UNION ALL SELECT n + 1 FROM n WHERE n < 20) SELECT n FROM n;
+CREATE TEMP TABLE some_lines AS SELECT * FROM zoo_ledger_lines ORDER BY id LIMIT 1000;
+CREATE TEMP TABLE some_entries AS
+    SELECT * FROM zoo_ledger_entries WHERE id IN (SELECT entry FROM some_lines);
+CREATE TEMP TABLE some_accounts AS SELECT * FROM zoo_ledger_accounts;
+INSERT INTO zoo_ledger_accounts
+    (id, number, full_name, type, detail_type, inactive, company, branch)
+    SELECT n || '-' || id, number, full_name, type, detail_type, inactive, 'c' || n, 'b1'
+    FROM other, some_accounts;
+INSERT INTO zoo_ledger_entries (id, number, memo, company, branch)
+    SELECT n || '-' || id, number, memo, 'c' || n, 'b1' FROM other, some_entries;
+INSERT INTO zoo_ledger_lines
+    (id, entry, account, date, debit, credit, currency, position, posted, company, branch)
+    SELECT n || '-' || id, n || '-' || entry, n || '-' || account, date, debit, credit, currency,
+        position, posted, 'c' || n, 'b1'
+    FROM other, some_lines;`
+
+const COMPANIES = `
+SELECT count(DISTINCT company) AS companies, sum(company <> 'c1') AS lines_of_others
+FROM zoo_ledger_lines`
+
+async function addCompanies(data: string) {
+    const db = new DatabaseSync(databaseOf(data))
+    db.exec(OTHER_COMPANIES)
+    process.stdout.write(`companies: ${JSON.stringify(db.prepare(COMPANIES).get())}\n`)
+    db.close()
+    // Its start makes the statistics of the planner
+    const server = await startServer('companies', data)
+    await server.stop()
+}
+
 async function makeData(variant: Variant, set: DataSet, lines: number, accounts: number) {
     const data = dataOf(variant, set)
     mkdirSync(join(WORK, 'data'), { recursive: true })
@@ -279,6 +319,8 @@ const DATABASES: [Variant, DataSet][] = [
     ['barrier', 'export'],
     ['barrier', 'sheet'],
     ['nocover', 'screen'],
+    ['bookindex', 'sheet'],
+    ['companies', 'screen'],
 ]
 
 async function prepare(isSmall: boolean) {
@@ -291,9 +333,11 @@ async function prepare(isSmall: boolean) {
     } as const
     for (const [variant, set] of DATABASES) {
         const [lines, accounts] = sizes[set]
-        // Another rule changes no table
-        if (variant === 'barrier') copyData(dataOf('grant', set), dataOf(variant, set))
+        // Another rule or more rows change no table
+        if (variant === 'barrier' || variant === 'companies')
+            copyData(dataOf('grant', set), dataOf(variant, set))
         else await makeData(variant, set, lines, accounts)
+        if (variant === 'companies') await addCompanies(dataOf(variant, set))
     }
 }
 
@@ -310,9 +354,13 @@ interface Case {
     path: string
     /** The bar of the whole call, in ms. */
     bar?: number
-    /** Also for the rule with a barrier, and without the covering index. */
+    /** The time of the engine of Go alone, in ms. */
+    go?: number
+    /** The other forms of the rule, the indexes or the data that the case also has. */
     forms?: Variant[]
     isPart?: boolean
+    /** A part that also runs with 1 idle runtime. */
+    isAlsoIdle?: boolean
 }
 
 const CASES: Case[] = [
@@ -322,26 +370,31 @@ const CASES: Case[] = [
         set: 'screen',
         path: `screen${query(YEAR)}`,
         bar: 2000,
-        forms: ['barrier', 'nocover'],
+        go: 1045,
+        forms: ['barrier', 'nocover', 'companies'],
     },
     {
         name: 'month',
         set: 'screen',
         path: `screen${query(MONTH)}`,
         bar: 1000,
-        forms: ['barrier', 'nocover'],
+        go: 14,
+        forms: ['barrier', 'nocover', 'companies'],
     },
-    { name: 'all-lines', set: 'screen', path: 'screen', bar: 2000, forms: ['barrier'] },
+    // For information: the books scale test has no limit for it
+    { name: 'all-lines', set: 'screen', path: 'screen', forms: ['barrier'] },
     {
         name: 'totals-year',
         set: 'screen',
         path: `totals${query(YEAR)}`,
         forms: ['barrier', 'nocover'],
     },
+    { name: 'year-part', set: 'screen', path: `screen-part${query(YEAR)}`, isPart: true },
+    { name: 'all-lines-part', set: 'screen', path: 'screen-part', isPart: true },
     { name: 'year-sql', set: 'screen', path: `screen-sql${query(YEAR)}`, isPart: true },
     { name: 'month-sql', set: 'screen', path: `screen-sql${query(MONTH)}`, isPart: true },
     { name: 'all-lines-sql', set: 'screen', path: 'screen-sql', isPart: true },
-    { name: 'export', set: 'export', path: 'export', bar: 5000, forms: ['barrier'] },
+    { name: 'export', set: 'export', path: 'export', bar: 5000, go: 1230, forms: ['barrier'] },
     { name: 'export-sql', set: 'export', path: 'export-sql', isPart: true },
     ...(['rows', 'cells', 'keys', 'text'] as const).map(
         (upto): Case => ({
@@ -349,10 +402,18 @@ const CASES: Case[] = [
             set: 'export',
             path: `export-part?upto=${upto}`,
             isPart: true,
+            isAlsoIdle: upto === 'rows',
         })
     ),
-    { name: 'sheet', set: 'sheet', path: 'sheet', bar: 2000, forms: ['barrier'] },
-    { name: 'sheet-part', set: 'sheet', path: 'sheet-part', isPart: true },
+    {
+        name: 'sheet',
+        set: 'sheet',
+        path: 'sheet',
+        bar: 2000,
+        go: 1027,
+        forms: ['barrier', 'bookindex'],
+    },
+    { name: 'sheet-part', set: 'sheet', path: 'sheet-part', isPart: true, isAlsoIdle: true },
 ]
 
 /** One call of a client, to the last byte. */
@@ -372,8 +433,54 @@ const at = (sorted: number[], part: number) =>
 
 const round = (n: number) => Math.round(n * 10) / 10
 
-const memoryMb = (pid: number | undefined) =>
-    Number(execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' })) / 1024
+/** The mean of the two values in the middle when their number is even. */
+function medianOf(values: number[]) {
+    const sorted = [...values].sort((a, b) => a - b)
+    const middle = Math.floor(sorted.length / 2)
+    const high = sorted[middle] ?? 0
+    return sorted.length % 2 === 1 ? high : ((sorted[middle - 1] ?? 0) + high) / 2
+}
+
+const runCommand = promisify(execFile)
+
+/**
+ * The memory of the server, and the CPU of all processes that are not of this gate, in percent of one core. The call of
+ * `ps` does not block the clock of a case.
+ */
+async function sampleOf(server: number | undefined) {
+    const { stdout } = await runCommand('ps', ['-Ao', 'pid=,ppid=,pcpu=,rss='])
+    const all = stdout
+        .trim()
+        .split('\n')
+        .map(line => {
+            const [pid = 0, parent = 0, cpu = 0, rss = 0] = line.trim().split(/\s+/).map(Number)
+            return { pid, parent, cpu, rss }
+        })
+    const own = new Set([process.pid])
+    for (let before = 0; before !== own.size; ) {
+        before = own.size
+        for (const { pid, parent } of all) if (own.has(parent)) own.add(pid)
+    }
+    return {
+        serverMb: (all.find(({ pid }) => pid === server)?.rss ?? 0) / 1024,
+        others: all.reduce((sum, { pid, cpu }) => (own.has(pid) ? sum : sum + cpu), 0),
+    }
+}
+
+/**
+ * The rule for a valid case, fixed before the turn: the mean work of the other processes during the case, in percent of
+ * one core, is not more than this. It is the same rule for a case that is below its limit.
+ */
+const MOST_OTHER_WORK = 200
+
+/** A pass with less than this left is not proven: the clock has no load, check or compile of a definition. */
+const LEAST_LEFT_MS = 300
+
+function verdictOf(median: number, bar: number, others: number) {
+    if (others > MOST_OTHER_WORK) return 'not valid'
+    if (median >= bar) return 'does not pass'
+    return bar - median < LEAST_LEFT_MS ? 'not proven' : 'passes'
+}
 
 function write(result: Record<string, unknown>) {
     appendFileSync(join(WORK, 'results.jsonl'), `${JSON.stringify(result)}\n`)
@@ -388,12 +495,7 @@ function partsOf(bodies: Buffer[]) {
             if (typeof value === 'number') names.set(name, [...(names.get(name) ?? []), value])
         }
     }
-    const median = (values: number[]) =>
-        at(
-            values.sort((a, b) => a - b),
-            0.5
-        )
-    return Object.fromEntries([...names].map(([name, values]) => [name, median(values)]))
+    return Object.fromEntries([...names].map(([name, values]) => [name, medianOf(values)]))
 }
 
 async function measureCase(
@@ -403,12 +505,16 @@ async function measureCase(
     about: Record<string, unknown>
 ) {
     const token = server.token()
-    const { body: first, encoding } = await call(server, token, given.path)
+    const { ms: warmUp, body: first, encoding } = await call(server, token, given.path)
     const before = loadavg()[0]
-    let peak = memoryMb(server.process.pid)
-    const watch = setInterval(() => {
-        peak = Math.max(peak, memoryMb(server.process.pid))
-    }, 200)
+    const samples = [await sampleOf(server.process.pid)]
+    let isDone = false
+    const watch = (async () => {
+        while (!isDone) {
+            await delay(500)
+            samples.push(await sampleOf(server.process.pid))
+        }
+    })()
     const times: number[] = []
     const bodies: Buffer[] = []
     for (let i = 0; i < runs; i++) {
@@ -418,19 +524,27 @@ async function measureCase(
         if (!given.isPart && !body.equals(first))
             throw new Error(`${given.name}: two answers differ`)
     }
-    clearInterval(watch)
+    isDone = true
+    await watch
     const sorted = times.sort((a, b) => a - b)
+    const median = medianOf(times)
+    const others = samples.reduce((sum, sample) => sum + sample.others, 0) / samples.length
+    const { bar, go } = given
     write({
         case: given.name,
         ...about,
         runs,
-        median: round(at(sorted, 0.5)),
+        // The call before the runs. For the first case of a server it is the first call after the start
+        first: round(warmUp),
+        median: round(median),
         p95: round(at(sorted, 0.95)),
         most: round(at(sorted, 1)),
-        ...(given.bar === undefined ? {} : { bar: given.bar, passes: at(sorted, 0.5) < given.bar }),
+        ...(bar === undefined ? {} : { bar, verdict: verdictOf(median, bar, others) }),
+        ...(go === undefined ? {} : { go, factor: round(median / go) }),
+        otherWork: Math.round(others),
         bytes: first.length,
         encoding,
-        peakServerMb: Math.round(peak),
+        peakServerMb: Math.round(Math.max(...samples.map(({ serverMb }) => serverMb))),
         loadBefore: before,
         loadAfter: loadavg()[0],
         ...(given.isPart ? { parts: partsOf(bodies) } : {}),
@@ -478,14 +592,9 @@ function measureSqlite(runs: number) {
         const all = Array.from({ length: runs }, () => run(db))
         db.close()
         const names = Object.keys(all[0] ?? {})
-        const medianOf = (name: string) =>
-            round(
-                at(
-                    all.map(times => times[name] ?? 0).sort((a, b) => a - b),
-                    0.5
-                )
-            )
-        return Object.fromEntries(names.map(name => [name, medianOf(name)]))
+        return Object.fromEntries(
+            names.map(name => [name, round(medianOf(all.map(times => times[name] ?? 0)))])
+        )
     }
     const time = (run: () => unknown) => {
         const start = performance.now()
@@ -523,19 +632,44 @@ function measureSqlite(runs: number) {
 const casesOf = (set: DataSet) =>
     CASES.filter(own => own.set === set && (only.length === 0 || only.includes(own.name)))
 
+/** The plan of each statement, with the rules of the reader. */
+async function writePlans(server: Server, variant: Variant, set: DataSet) {
+    const paths: Record<DataSet, Record<string, string>> = {
+        screen: { year: `plan${query(YEAR)}`, month: `plan${query(MONTH)}`, 'all-lines': 'plan' },
+        export: { export: 'plan?limit=50002' },
+        sheet: { sheet: 'plan?sheet=1' },
+    }
+    const token = server.token()
+    for (const [name, path] of Object.entries(paths[set])) {
+        const { body } = await call(server, token, path)
+        write({ plan: name, variant, ...JSON.parse(body.toString()) })
+    }
+}
+
+/** That of `libsqlite3-sys` 0.35.0 in the pinned Ferrobase. */
+const SERVER_SQLITE = '3.50.2'
+
 async function measure(runs: number) {
     rmSync(join(WORK, 'results.jsonl'), { force: true })
+    write({
+        sqliteOfServer: SERVER_SQLITE,
+        sqliteOfNode: process.versions.sqlite,
+        mostOtherWork: MOST_OTHER_WORK,
+        leastLeftMs: LEAST_LEFT_MS,
+    })
     const sets: DataSet[] = ['screen', 'export', 'sheet']
     for (const idle of [0, 1]) {
         for (const set of sets) {
             const flags = ['--shared-idle-runtimes', String(idle)]
             const server = await startServer('grant', dataOf('grant', set), flags)
-            for (const given of casesOf(set).filter(({ isPart }) => !(isPart && idle))) {
+            const isIn = ({ isPart, isAlsoIdle }: Case) => idle === 0 || !isPart || isAlsoIdle
+            for (const given of casesOf(set).filter(isIn)) {
                 await measureCase(server, given, given.isPart ? Math.min(runs, 5) : runs, {
                     variant: 'grant',
                     idle,
                 })
             }
+            if (idle === 0) await writePlans(server, 'grant', set)
             await server.stop()
         }
     }
@@ -545,6 +679,7 @@ async function measure(runs: number) {
         for (const given of casesOf(set).filter(own => own.forms?.includes(variant))) {
             await measureCase(server, given, Math.min(runs, 5), { variant, idle: 0 })
         }
+        await writePlans(server, variant, set)
         await server.stop()
     }
     if (only.length === 0) measureSqlite(Math.min(runs, 5))
@@ -592,7 +727,7 @@ async function check() {
             for (const [name, run] of Object.entries({ year: YEAR, month: MONTH })) {
                 const go = goAnswer(`${name}.json`)
                 const ours = JSON.parse((await bodyOf(`screen${query(run)}`)).toString())
-                if (go === null) process.stdout.write(`${name}: no answer of Go\n`)
+                if (go === null) report(`${variant} ${name}`, ['no answer of Go'])
                 else
                     report(
                         `${variant} ${name}`,

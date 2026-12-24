@@ -96,6 +96,13 @@ const ledger_lines = collection({
 const mayReadBook = (row: { book: Row['company']; branch: Row['branch'] }) =>
     mayRead({ company: row.book, branch: row.branch })
 
+/**
+ * The main form has the covering indexes of the Go database, whose first field is the account. Only `id` has another
+ * place: the server permits it as the last field only. The other form has an index of the field that the rule names, and
+ * no covering index.
+ */
+const isCovered = true // FORM
+
 const inBook = { book: text(), branch: text() }
 
 const book_accounts = collection({
@@ -107,7 +114,7 @@ const book_accounts = collection({
         type: text(),
         detail_type: text(),
     },
-    indexes: [{ fields: ['book'] }],
+    indexes: isCovered ? [] : [{ fields: ['book'] }],
     rules: { read: mayReadBook },
 })
 
@@ -124,7 +131,9 @@ const balanceFields = {
 const balances = () =>
     collection({
         fields: balanceFields,
-        indexes: [{ fields: ['account', 'period', 'book'], unique: true }, { fields: ['book'] }],
+        indexes: isCovered
+            ? [{ fields: ['account', 'period', 'book'], unique: true }]
+            : [{ fields: ['account', 'period', 'book'], unique: true }, { fields: ['book'] }],
         rules: { read: mayReadBook },
     })
 
@@ -147,13 +156,50 @@ const lineFields = {
 
 const book_journal_lines = collection({
     fields: lineFields,
-    indexes: [{ fields: ['account', 'date'] }, { fields: ['book'] }],
+    indexes: isCovered
+        ? [
+              {
+                  fields: [
+                      'account',
+                      'date',
+                      'posted',
+                      'vendor',
+                      'currency',
+                      'debit',
+                      'credit',
+                      'card_payment',
+                      'doc_type',
+                      'book',
+                      'id',
+                  ],
+              },
+          ]
+        : [{ fields: ['account', 'date'] }, { fields: ['book'] }],
     rules: { read: mayReadBook },
 })
 
 const book_cash_basis_lines = collection({
     fields: { ...lineFields, payment_entry: text() },
-    indexes: [{ fields: ['account', 'date'] }, { fields: ['book'] }],
+    indexes: isCovered
+        ? [
+              {
+                  fields: [
+                      'account',
+                      'date',
+                      'posted',
+                      'vendor',
+                      'currency',
+                      'debit',
+                      'credit',
+                      'card_payment',
+                      'payment_entry',
+                      'doc_type',
+                      'book',
+                      'id',
+                  ],
+              },
+          ]
+        : [{ fields: ['account', 'date'] }, { fields: ['book'] }],
     rules: { read: mayReadBook },
 })
 

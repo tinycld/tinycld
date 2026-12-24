@@ -336,10 +336,50 @@ export function provideGate(server: { routes: typeof routes }) {
             return {
                 group: await timed(() => read.all(count(read, groupStatement(read, run)))),
                 detail: await timed(() => read.all(count(read, detailStatement(read, run, order)))),
-                plan: await read.explain(detailStatement(read, run, order)),
             }
         })
         return Response.json(answer)
+    })
+
+    // The parts of the call of a screen, on the clock of the route
+    server.routes.get('/gate/screen-part', async (request, ctx) => {
+        const run = { ...runOf(given(request)), limit: PAGE + 1 }
+        const start = Date.now()
+        const marks = await ctx.db.read(async read => {
+            const opened = Date.now()
+            const groups = await read.all<Row>(groupStatement(read, run))
+            const order = orderOf(groupsOf(groups))
+            const grouped = Date.now()
+            const details = await read.all<Row>(detailStatement(read, run, order))
+            const detailed = Date.now()
+            const text = JSON.stringify(pageOf(groups, details, PAGE))
+            return {
+                open: opened - start,
+                group: grouped - opened,
+                detail: detailed - grouped,
+                page: Date.now() - detailed,
+                characters: text.length,
+            }
+        })
+        return Response.json({ ...marks, route: Date.now() - start })
+    })
+
+    // The plan of each statement, with the rules of the reader
+    server.routes.get('/gate/plan', async (request, ctx) => {
+        const query = given(request)
+        const run = { ...runOf(query), limit: Number(query.get('limit') ?? PAGE + 1) }
+        const planOf = async (read: Read, statement: Fragment) =>
+            (await read.explain(statement)).map(({ id, parent, detail }) => [id, parent, detail])
+        const plans = await ctx.db.read(async read => {
+            if (query.has('sheet')) return { sheet: await planOf(read, sheetStatement(read)) }
+            const groups = await read.all<Row>(groupStatement(read, run))
+            const order = orderOf(groupsOf(groups))
+            return {
+                group: await planOf(read, groupStatement(read, run)),
+                detail: await planOf(read, detailStatement(read, run, order)),
+            }
+        })
+        return Response.json(plans)
     })
 
     server.routes.get(
