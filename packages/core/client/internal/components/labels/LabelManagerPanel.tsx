@@ -19,7 +19,7 @@ import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Pencil, Plus, Trash2 } from 'lucide-react-native'
-import { type Ref, useRef } from 'react'
+import { memo, type Ref, useRef } from 'react'
 import { Text, View, type ViewInstance } from 'react-native'
 
 /** The labels of the signed-in user, with the dialogs that make and change them. It brings no scroll view. */
@@ -58,8 +58,7 @@ function LabelManager() {
                 labels={labels}
                 isReady={isReady}
                 isError={isError}
-                onEdit={label => open('edit', label)}
-                onDelete={label => open('delete', label)}
+                onOpen={open}
                 deleteButton={deleteButton}
                 deletedId={dialog.row?.id}
             />
@@ -99,15 +98,14 @@ interface LabelListProps {
     labels: Label[]
     isReady: boolean
     isError: boolean
-    onEdit: (label: Label) => void
-    onDelete: (label: Label) => void
+    onOpen: (kind: DialogKind, label: Label) => void
     /** Gets the delete button of the row `deletedId`, while that row is there. */
     deleteButton: Ref<ViewInstance>
     deletedId: string | undefined
 }
 
 function LabelList(props: LabelListProps) {
-    const { labels, isReady, isError, onEdit, onDelete, deleteButton, deletedId } = props
+    const { labels, isReady, isError, onOpen, deleteButton, deletedId } = props
     const canManage = useCanManageLabel()
     if (isError) return <ListMessage text="The labels did not load." />
     if (!isReady) return null
@@ -118,8 +116,7 @@ function LabelList(props: LabelListProps) {
             label={label}
             isFirst={index === 0}
             canManage={canManage(label)}
-            onEdit={() => onEdit(label)}
-            onDelete={() => onDelete(label)}
+            onOpen={onOpen}
             deleteButton={label.id === deletedId ? deleteButton : undefined}
         />
     ))
@@ -128,13 +125,16 @@ function LabelList(props: LabelListProps) {
     )
 }
 
-interface LabelRowProps extends Omit<RowActionsProps, 'isVisible' | 'name'> {
+interface LabelRowProps extends Pick<LabelListProps, 'onOpen'> {
     label: Label
     isFirst: boolean
     canManage: boolean
+    deleteButton: Ref<ViewInstance> | undefined
 }
 
-function LabelRow({ label, isFirst, canManage, ...actions }: LabelRowProps) {
+// `memo`: a dialog that opens must not render hundreds of rows again
+const LabelRow = memo(function LabelRow(props: LabelRowProps) {
+    const { label, isFirst, canManage, onOpen, deleteButton } = props
     const { name, color, user } = label
     return (
         <View
@@ -144,10 +144,16 @@ function LabelRow({ label, isFirst, canManage, ...actions }: LabelRowProps) {
             <LabelDot color={color} />
             <Text className="min-w-0 flex-1 py-1.5 text-base text-foreground">{name}</Text>
             <SharedMark isVisible={user === null} />
-            <RowActions isVisible={canManage} name={name} {...actions} />
+            <RowActions
+                isVisible={canManage}
+                name={name}
+                onEdit={() => onOpen('edit', label)}
+                onDelete={() => onOpen('delete', label)}
+                deleteButton={deleteButton}
+            />
         </View>
     )
-}
+})
 
 function SharedMark({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null
