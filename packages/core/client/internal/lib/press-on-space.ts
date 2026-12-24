@@ -23,6 +23,7 @@ export function pressOnSpace(event: KeyDownEvent): void {
 /**
  * A click, and not a function that the caller gives in the `keydown`: another person can change a list while the key is
  * down, and that function would put the old list back. The click runs the `onPress` of the last render.
+ * Known limit: after a selection of text in the control, React Native Web ignores the click until the next press.
  */
 function press(element: HTMLElement) {
     const isChosen =
