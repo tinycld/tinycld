@@ -19,6 +19,7 @@ import {
     TEST_USER_NAME,
     TEST_USER_PASSWORD,
 } from './helpers'
+import { serverSwitch } from './server-switch'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const search = (page: Page) => page.getByRole('textbox', { name: 'Search the changes' })
@@ -284,6 +285,89 @@ test('a search that shows all it finds is not full, also with 200 entries and ne
     }).toPass({ intervals: [50] })
     await expect(page.getByTestId('audit-load-more')).toHaveCount(0)
     await expect(page.getByTestId('audit-show-older')).toHaveCount(0)
+})
+
+test('a search with one entry too many is full after the last press that adds entries', async ({
+    page,
+    server,
+}) => {
+    await insertAsOwner(server, 'core/labels', [sharedLabel('Edge first')])
+    for (const part of [0, 1]) {
+        await insertAsOwner(server, 'core/labels', manyLabels(`Edge${part}`, 100))
+    }
+    await insertAsOwner(server, 'core/labels', [sharedLabel('Another word')])
+    await login(page)
+    await openAuditLog(page)
+    await expect(rowWith(page, 'Another word')).toBeVisible()
+    await search(page).fill('edge')
+    // The list of the search, and not the one before it
+    await expect(rowWith(page, 'Another word')).toHaveCount(0)
+    await expect(rowWith(page, 'Edge1').first()).toBeVisible()
+    // 50 at the start, and 50 more each time
+    for (const _ of [100, 150, 200]) await page.getByTestId('audit-load-more').click()
+    await expect(page.getByText('The list shows 200 changes at most.')).toBeVisible()
+    await page.getByTestId('audit-show-older').click()
+    await expect(rows(page)).toHaveCount(1)
+    await expect(rows(page)).toContainText('Edge first')
+})
+
+/** Finds `word`, and then takes the server away from the page while `during` runs. */
+async function searchAcrossCut(
+    page: Page,
+    server: TestServer,
+    { word, before, during }: { word: string; before: () => Promise<void>; during: object[][] }
+) {
+    await insertAsOwner(server, 'core/labels', [sharedLabel('Something else')])
+    const down = await serverSwitch(page)
+    await login(page)
+    await openAuditLog(page)
+    await expect(rowWith(page, 'Something else')).toBeVisible()
+    await search(page).fill(word)
+    // The list of the search, and not the one before it
+    await expect(rowWith(page, 'Something else')).toHaveCount(0)
+    await before()
+    await down.start()
+    for (const labels of during) await insertAsOwner(server, 'core/labels', labels)
+    await down.stop()
+}
+
+test('a search that loses old entries at a new connection gives the way to them', async ({
+    page,
+    server,
+}) => {
+    await insertAsOwner(server, 'core/labels', [sharedLabel('Gap first')])
+    await insertAsOwner(server, 'core/labels', manyLabels('Gap', 60))
+    await searchAcrossCut(page, server, {
+        word: 'gap',
+        before: async () => {
+            await expect(rowWith(page, 'Gap 59')).toBeVisible()
+            await page.getByTestId('audit-load-more').click()
+            await expect(page.getByTestId('audit-load-more')).toHaveCount(0)
+            await expect(page.getByTestId('audit-show-older')).toHaveCount(0)
+        },
+        during: [manyLabels('Gap new1', 75), manyLabels('Gap new2', 75)],
+    })
+    // The server gives the 201 newest and all of the same write, so only the first entry is left out
+    const older = page.getByTestId('audit-show-older')
+    await expect(older).toBeVisible()
+    await expect(page.getByText('The list shows 59 changes at most.')).toBeVisible()
+    await older.click()
+    await expect(rows(page)).toHaveCount(2)
+    await expect(rows(page).last()).toContainText('Gap first')
+})
+
+test('a search that loses all its entries at a new connection shows the new ones', async ({
+    page,
+    server,
+}) => {
+    await insertAsOwner(server, 'core/labels', [sharedLabel('Flood first')])
+    await searchAcrossCut(page, server, {
+        word: 'flood',
+        before: () => expect(rowWith(page, 'Flood first')).toBeVisible(),
+        during: [1, 2, 3].map(part => manyLabels(`Flood new${part}`, 100)),
+    })
+    await expect(rowWith(page, 'Flood new3').first()).toBeVisible()
+    await expect(page.getByText('No changes match.')).toHaveCount(0)
 })
 
 test('a full log goes on in the middle of one write', async ({ page, server }) => {

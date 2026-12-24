@@ -82,8 +82,13 @@ function searchFor(db: Db, search: string, { verb, type, before }: AuditFilter) 
 interface Opened {
     key: string
     top: number
-    /** The search left out older entries. Known only at the start: a new entry adds to what it has. */
+    /**
+     * The search left out older entries. A new entry only adds to what the search has, so this can change only when a new
+     * connection makes the server search again.
+     */
     isCut: boolean
+    /** The time of the oldest entry that the search had. Null with no search, and when it found nothing. */
+    oldestAt: number | null
 }
 
 /**
@@ -127,8 +132,33 @@ export function useAuditLog(filter: AuditFilter) {
         },
     })
     const newestAt = newest.data?.[0]?.created ?? 0
-    if (newest.isReady && opened === null) {
-        setOpened({ key, top: newestAt, isCut: search !== null && source.size > MOST_FOUND })
+
+    // The two oldest entries that the search has. With no search, nobody asks for them.
+    const ends = useLiveQuery({
+        queryKey: ['audit-log-ends', source.id, search],
+        query: q =>
+            search === null
+                ? null
+                : q
+                      .from({ entry: source })
+                      .orderBy(({ entry }) => entry.created, 'asc')
+                      .orderBy(({ entry }) => entry.id, 'asc')
+                      .limit(2),
+    })
+    const [oldest, nextOldest] = ends.data ?? []
+    const oldestAt = oldest?.created ?? null
+    const hasTooMany = search !== null && source.size > MOST_FOUND
+    if (opened === null) {
+        if (newest.isReady && (search === null || ends.isReady)) {
+            setOpened({ key, top: newestAt, isCut: hasTooMany, oldestAt })
+        }
+    } else if (opened.oldestAt === null && oldestAt !== null) {
+        // It found nothing at the start, and has its first entries now
+        setOpened({ ...opened, isCut: hasTooMany, oldestAt })
+    } else if (hasTooMany && isLater(oldestAt, opened.oldestAt)) {
+        // A new connection: newer entries took the place of old ones. When none of the list is left, no row can move.
+        const isAllGone = isLater(nextOldest?.created ?? null, opened.top)
+        setOpened({ key, top: isAllGone ? newestAt : opened.top, isCut: true, oldestAt })
     }
 
     const older = useLiveInfiniteQuery(
@@ -161,9 +191,12 @@ export function useAuditLog(filter: AuditFilter) {
         asked.pages > older.pages.length &&
         !older.isFetchingNextPage
 
-    const isEndOfCut = opened?.isCut === true && !older.hasNextPage
-    // The last one of a cut search only shows that there are older ones. "Show older changes" starts with it.
-    const shown = isEndOfCut ? older.data.slice(0, -1) : older.data
+    // The oldest one of a cut search only shows that there are older ones. "Show older changes" starts with it, so the
+    // list is at its end one entry before it.
+    const isCut = opened?.isCut === true
+    const lastId = older.data.at(-1)?.id
+    const isEndOfCut = isCut && (lastId === oldest?.id || lastId === nextOldest?.id)
+    const shown = isCut ? older.data.filter(({ id }) => id !== oldest?.id) : older.data
     const entries = top === null ? [] : shown
     const isFull = isEndOfCut || (entries.length >= MOST_ROWS && older.hasNextPage)
     const reload = () => {
@@ -191,9 +224,12 @@ export function useAuditLog(filter: AuditFilter) {
         /** The list has as many entries as it can have. Older ones need a filter by date. */
         isFull,
         hasNew: top !== null && newestAt > top,
-        showNew: () => setOpened({ key, top: newestAt, isCut: opened?.isCut ?? false }),
+        showNew: () => opened && setOpened({ ...opened, top: newestAt }),
     }
 }
+
+const isLater = (time: number | null, than: number | null) =>
+    time !== null && than !== null && time > than
 
 export type AuditLog = ReturnType<typeof useAuditLog>
 export type AuditEntry = AuditLog['entries'][number]
