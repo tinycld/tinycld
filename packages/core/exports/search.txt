@@ -21,6 +21,7 @@
 @tinycld/core/shared/lib/file-naming @tinycld/core/file-viewer/file-naming
 @tinycld/core/shared/lib/print/render-print-envelope
 @tinycld/core/shared/lib/thumbnail-address
+@tinycld/core/server/file-viewer/embed-images
 @tinycld/core/server/quota/storage-source
 @tinycld/core/server/search/define-search
 @tinycld/core/server/sharing/downloads

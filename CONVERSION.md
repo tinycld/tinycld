@@ -3114,7 +3114,7 @@ const print = useMutation({
 - **In `ferrobase dev`, no document works** (G117 in `FERROBASE-GAPS.md`): the server refuses `html-surface.js` and the images of `/api/files/…` to the frame. On web, the document is as with no script, and a link with a `target="_self"` of its own loads its page in the frame, because the page of `dev` has no policy. On Android, the sentence shows. Look at a document with `ferrobase serve` or `ferrobase test-server`.
 - **The fragment has the text of other users.** The route must still escape it. As a second protection, no script and no event handler of the fragment runs, a form sends nothing, and a `<meta>`, a `<link>`, an `<iframe>` or a `<template>` has no effect.
 - Images come from our server, or as `data:` or `blob:`. An image of another server is blocked, also in the print, because that server would see who reads the document. Above the document, the user reads "Some images are not shown." The frame sends no token and no cookie that you can rely on, so the route gives an image of a file in one of the two ways below.
-- **Give an image as `data:`.** This works with each server, with a bucket, on each platform and in the print. `images: 'embed'` is the option of the caller for it, and your route must read it. **Core has no limit for these images today, so your route must have one:** a largest size for one image, and for all images of the document. Base64 makes an image a third larger, and the bytes, the base64 and the HTML are together in the memory of the call: 16 MiB, or `routeMemoryMb` of your manifest. For an image over the limit, use its signed address or its text. A route cannot read a thumbnail yet, so it reads the full file (G119).
+- **Give an image as `data:`.** This works with each server, with a bucket, on each platform and in the print. `images: 'embed'` is the option of the caller for it, and your route must read it. `embedImages` of `@tinycld/core/server/file-viewer/embed-images` reads the files and has the limits. See "The images of a document as `data:`" below.
 - A signed address of `/api/files/…` is permitted for a large image. It does not show with a bucket that has `files.s3.redirect` (next point). Until the pin that has G117, it does not show in `ferrobase dev` either.
 - **An image that can come from a bucket.** With `files.s3.redirect`, the signed address of a file sends the browser to the bucket, and the document and the print block that image. No setting changes this: `http.csp` is for the page of the app, and the policy of a document is fixed. So the route gives such an image as `data:`, or the package answers it from its own route with no redirect.
 - A pressed link opens in a new tab, or in the browser of the device. Only `http`, `https` and `mailto` open, and at most one link in a second.
@@ -3125,6 +3125,55 @@ const print = useMutation({
 - `useRenderedHtml` needs a signed-in user. On the page of a share, call `fetchRenderedHtml` with a `serverFetch` for the visitor.
 - **A package that needs a click on a part of the document** (a cell, a comment) cannot give a script as a text: the page policy refuses it. Its script must be a file with an address on our server, and `HtmlSurface` must get a prop for that address, which puts it in the frame with the nonce. No lane needed it until now. Ask the owner of core first.
 - `printHtml` resolves when the print dialog closes, also when the user cancels it. On native, it rejects until G21.
+
+**The images of a document as `data:`.** The route proves first which files the user can read, and gives their ids:
+
+```ts
+import { files, routes } from 'ferrobase:server'
+import { embedImages } from '@tinycld/core/server/file-viewer/embed-images'
+
+routes.get('/render/:id', async (request, { db, params, user }) => {
+    // Your code: the order that this user can read, with its images as { fileId, alt }
+    const order = await readableOrder(db, user, params.id)
+    const images = await embedImages({ files }, order.images.map(({ fileId }) => fileId))
+
+    const parts = [orderHtml(order)]
+    for (const { fileId, alt } of order.images) {
+        const image = images.get(fileId)
+        if (image && 'data' in image) {
+            parts.push(`<img alt="${escaped(alt)}" src="`, image.data, '">')
+        } else if (image?.reason === 'too_large' || image?.reason === 'over_total') {
+            // The signed address. With `files.s3.redirect`, use the text as below
+            parts.push(`<img alt="${escaped(alt)}" src="${escaped(await files.url(fileId))}">`)
+        } else {
+            // The text of the image
+            parts.push(`<p>${escaped(alt)}</p>`)
+        }
+    }
+    return new Response(new Blob(parts), { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+})
+```
+
+- `escaped` is your function. It also escapes `"`, because the text is in an attribute.
+- **Never give an id only because the text of the document or the request names it.** `files.get` reads each file of the server, and `embedImages` checks no access.
+- For an image without `data`, `reason` tells why:
+
+| `reason` | Why | What the route can do |
+|---|---|---|
+| `too_large` | Over the limit for one image or for all images | A signed address, or the text of the image. The address does not show with a bucket that has `files.s3.redirect` |
+| `over_total` | The images before it left no place, or it is after the largest number of images | The same. Give the important images first |
+| `not_an_image` | The bytes are no PNG, JPEG, GIF, WebP or AVIF. An SVG is refused, because it can hold a script and addresses of other servers | The text of the image |
+| `missing` | No file has this id | The text of the image |
+
+- **The limits** are the options `maxImageBytes`, `maxTotalBytes` (512 KiB each, of the files) and `maxImages` (100). They fit a call of 16 MiB that makes one text of the document, with 256 KiB of other HTML. The call fails at about 416 KiB. A photo of a phone is larger, so a package with photos needs higher limits, and one or both of these: `new Blob(parts)` as in the recipe, and `routeMemoryMb` in the manifest.
+- **How much a call holds,** in KiB of images beside 512 KiB of HTML, measured on 2026-12-24. Stay at three quarters of it or less, because your route needs memory too. "One text" is `parts.join('')` or `+=`: with one character such as `€` or `“` in the document, each character of the text has two bytes.
+
+| Memory of the call | One text | One text with a `€` | `new Blob(parts)`, with a `€` too |
+|---|---|---|---|
+| 16 MiB (default) | 1,552 | 432 | 2,064 |
+| 32 MiB | 4,624 | 1,792 | 6,160 |
+
+- A route cannot read a thumbnail yet, so it reads the full file (G119).
 
 **A drop of files, and the list of the uploads.** `DropZone` takes files that the user drags from the computer, and `useUploadStore` has the uploads that run or failed:
 
@@ -3779,7 +3828,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | `HtmlSurface` on a device, what the two runs of 2026-12-24 did not prove: "The document could not be shown." after the third end of the process, with the present code (step 10), the words that TalkBack says, the end of a document of 4 MB, and the name of the document in VoiceOver on iOS. See "A rendered document on Android" in `docs/v1/native-trial.md` | Lane 1f, in the next native run |
 | `HtmlSurface` on web and on iOS when `html-surface.js` does not come: the sentence and **Try again** of Android (`use-silence.ts`), in place of a cut document with dead links | Lane 1f: the sentence passed on an Android device (2026-12-24), so this can start |
-| A helper of core for the server that puts the images of a document in it as `data:`, with a limit for one image and for all of them. Today each route needs its own limit | Lane 1f, before the first package with `renderedHtml` |
 | `HtmlSurface` in Safari and Firefox: the policy of a `srcdoc` frame, and a link in MathML. Only Chromium ran | Before the switch |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
