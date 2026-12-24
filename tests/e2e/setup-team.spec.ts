@@ -209,6 +209,46 @@ test('a user who skips the step during an invite learns where to make a new link
     await expect(beside.getByTestId('invite-link-url')).toBeVisible()
 })
 
+test('after a lost answer, a second press makes no second person, and the step gives a new link', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    let isLost = false
+    let count = 0
+    await page.route('**/api/auth/admin/users', async route => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        count += 1
+        await route.fetch()
+        await route.abort()
+    })
+    // The look for the invite, which goes out after the lost answer
+    await page.route('**/api/auth/admin/users?*', route =>
+        isLost ? route.abort() : route.fallback()
+    )
+    await openTeam(page, server)
+    const user = newInvitedUser('Unsure')
+    await page.getByTestId('invite-name').fill(user.name)
+    await page.getByTestId('invite-email').fill(user.email)
+    isLost = true
+    await send(page).click()
+    const unknown = page.getByRole('alert').filter({ hasText: 'it is not known if the invite' })
+    await expect(unknown).toBeVisible()
+    await expect(page.getByTestId('invite-email')).toHaveValue(user.email)
+
+    isLost = false
+    await page.getByTestId('invite-email').fill(newInvitedUser('Corrected').email)
+    await send(page).click()
+    await expect(page.getByTestId('invite-change-dropped')).toContainText(user.email)
+    await expect(spoken(page, 'The link did not arrive here.')).toHaveCount(1)
+    await expect(page.getByTestId('invite-email')).toHaveValue('')
+    await expect(people(page)).toHaveCount(2)
+    expect(count).toBe(1)
+    await page.getByRole('button', { name: 'Make a new link', exact: true }).click()
+    await expect(page.getByTestId('invite-link-url')).toBeVisible()
+    await expect(goOn(page)).toBeEnabled()
+})
+
 test('with no free seat the step says so, offers no guest, and can be skipped', async ({
     page,
     startSecondServer,

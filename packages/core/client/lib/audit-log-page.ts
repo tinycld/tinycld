@@ -1,11 +1,6 @@
 /**
- * Paging arithmetic for the audit log, kept pure so it can be asserted without
- * rendering the screen.
- *
- * `audit_logs` is unbounded history, admin-readable, and the screen's default
- * state has no filter — so an unfiltered live query would fetch every entry a
- * deployment ever wrote. The screen therefore always asks for a bounded window
- * (`limit(PAGE_SIZE * page)`) and grows it a page at a time.
+ * The pages of a list of audit entries, for a query with `limit(auditWindowSize(page))`. The log only grows, so a query
+ * with no limit would load each entry that the organization ever wrote.
  */
 export const AUDIT_PAGE_SIZE = 50
 

@@ -60,7 +60,7 @@ export function NewLinkDialog(props: NewLinkDialogProps) {
             onRestoreFocus={onRestoreFocus}
         >
             <Dialog.Body>
-                <InviteLinkPanel person={invite.person} link={invite.link} />
+                <InviteLinkPanel {...invite} />
                 <WhenGone run={onGone} />
             </Dialog.Body>
             <Dialog.Footer>
