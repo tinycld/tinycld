@@ -16,6 +16,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { clearFixtures } from './link-fixtures.mjs'
 import { startProjects } from './type-files.mjs'
 
 const REMOTE_BASE = 'git@github.com:tinycld/'
@@ -94,6 +95,8 @@ function fillLane({ laneDir, repos, remoteBase, run }) {
 
 export async function addRepo({ repo, appDir, remoteBase = REMOTE_BASE, run = execute }) {
     checkRepo(repo)
+    // A new lane has no such link, so `make` does not need this
+    clearFixtures(appDir)
     const dir = `packages/${packageDirFor(repo)}`
     try {
         // A clone from a run that failed later stays, so that the same command can finish the work

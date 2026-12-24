@@ -242,6 +242,15 @@ test('add clones one repo into the app, installs and checks', async () => {
     )
 })
 
+test('add first removes the link to a fixture package that a killed e2e run left', async () => {
+    const appDir = join(await laneWith({}), 'tinycld')
+    mkdirSync(join(appDir, 'tests/fixtures/packages/onestub'), { recursive: true })
+    const link = join(appDir, 'packages/onestub')
+    symlinkSync('../tests/fixtures/packages/onestub', link)
+    await addRepo({ repo: 'mail', appDir, remoteBase, run })
+    assert.equal(existsSync(link), false)
+})
+
 test('a clean lane has no blocker', async () => {
     assert.deepEqual(await blockersOf(await laneWith({ mail: 'clean' })), [])
 })
