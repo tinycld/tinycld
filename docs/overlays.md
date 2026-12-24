@@ -42,12 +42,20 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
     `presentation="popover"` is below it. Close the Popover first.
   - A sheet that opens in the same render as the centered Dialog around it is
     below it. Open the outer one first.
-  - A sheet above the tab bar that `keepsDraft` hides stays below a centered
-    Dialog that opens in that time and is still open on the way back.
+  - A sheet that `keepsDraft` hides stays below a centered Dialog that opens in
+    that time and is still open on the way back. Escape asks the sheet first.
+- **The notices.** The messages (toasts) and the notice of the connection have a
+  host above all the layers. The user can read and press them above each one, and
+  a press on them closes no layer. A package shows a message with the toast store
+  and never draws in this host. Limit: on native, a Popover or a Menu that is not
+  a sheet covers them, because its `Modal` is a window of its own.
 - **The screen reader.** While a Dialog, a Sheet or a Drawer is open on native, a
   screen reader reaches only the front one, and the messages and notices of the
-  app. A package adds nothing for this. A panel that a package draws over its
-  page by hand does not hide the page: use a surface of the kit.
+  app. A package adds nothing for this. In the frame of the app, each bar beside
+  the page is in a `FrameBar` (`WorkspaceLayout.tsx`), so a bar that comes when a
+  phone turns below an open sheet is out of reach too, also on web. A panel that
+  a package draws over its page by hand does not hide the page: use a surface of
+  the kit.
 - **Contexts on native.** A Dialog, a Sheet and a phone Popover render in a host
   at the app root, so the declaring screen's React contexts do not reach them
   there. A package whose layer content reads its own context registers it once
@@ -57,6 +65,11 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   component as the second argument. Web portals keep every context and need nothing. An overlay `Drawer`
   (gluestack's own portal) carries the same registered contexts, on every
   platform.
+- **Errors.** An error in the content of a surface goes to the error boundary
+  around the place where the surface is declared, on every platform. A native host,
+  and the portal of a `Drawer` also on web, is above all boundaries, so the kit
+  catches the error there and throws it again in the surface
+  (`overlay/error-relay.tsx`). A package adds nothing for this.
 - **Dismissal.** Outside `pointerdown` in the capture phase, scoped to the
   surface's own subtree so a submenu or a nested popover reads as inside;
   Escape as a capture-phase key listener (react-native-web's TextInput
@@ -130,16 +143,36 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   element that opened the first. When a row of a menu in a dialog closes both and
   opens a third layer, that is the element that opened the dialog. When a press on
   the backdrop opens a question, "Keep editing" gives the focus to the surface
-  below the question, and not to the field that had it. On native, a
-  surface that starts to close takes the focus from a text input in it, so that
-  the keyboard closes (not proven on a device yet: `docs/v1/native-trial.md`). An
-  input of the page below, or of a surface above, keeps the focus. A drawer does
-  this when it accepts a swipe, before it slides away. An inline Drawer does not
-  do it.
+  below the question, and not to the field that had it.
+- **Focus on native.** A surface that opens takes the focus from the field that
+  has it, so that no key goes to a hidden field. The keyboard closes, or it stays
+  for a field with `autoFocus` in the surface. When the surface closes, the
+  keyboard stays closed: the field of the page does not get the focus back. Two
+  surfaces leave the focus in the field while the user types: a tooltip
+  (`pointerTransparent`), and the list of names of an editor, which is not in the
+  kit.
+  Limit: this is for a text input of React Native. An editor is a web view, and
+  the kit takes no focus from it: its keyboard can stay open below a surface with
+  no field, and the keys can go to the hidden text. A blur in the page of the
+  editor is not a way out, because it can cut the page off from the keyboard of
+  Android. The device steps are in `docs/v1/native-trial.md`.
+  A surface that starts to close takes the focus from a text input in it, so that
+  the keyboard closes. An input of the page below, or of a surface above, keeps
+  the focus. A drawer does this when it accepts a swipe, before it slides away. An
+  inline Drawer does none of this. The iOS simulator (iOS 26.5) shows that the
+  keyboard closes with the surface. The run on Android, and the run of the open on
+  the two, are not done: `docs/v1/native-trial.md`.
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
   which is why dialogs could not grow with their content. An animated style of
   your own has no dependency array (`CONTRIBUTING.md`, the plugin table).
+  On web, Reanimated plays an `exiting` animation on a copy of the element, and
+  only the end event of the browser takes the copy away. So each element of the
+  kit with an `exiting` (the Drawer, and the backdrops of the Drawer and the
+  Dialog) has the ref of `useExitLimit` (`overlay/exit-limit.ts`). When the event
+  does not come, it takes the copy away about 100 ms after the exit. On a slow
+  machine it waits for an exit that still moves, up to five times its length.
+  A Sheet has a timer of its own, and a Popover and a Menu have no exit.
 
 ## Dialog
 
@@ -164,6 +197,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
 - `Dialog.Body` scrolls once the dialog reaches 90% of the viewport height.
   Header and footer never move. Anything that must not scroll — a segmented
   control, a search field — goes between them as an ordinary child.
+- On native, a centered dialog stays between the status bar and the soft
+  keyboard: it rises, and its body scrolls. A `full` dialog does not do this.
 - `Dialog.Footer` is the button row. `Dialog.CancelButton` and
   `Dialog.ActionButton` (`isDestructive`, `isDisabled`, `testID`) are the
   buttons; other content is allowed (a left-aligned "Add people"). While a
@@ -192,7 +227,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   inside the closing dialog (a Sheet sliding out), and also when the opener is gone.
   When one answer closes a question and the layer below it, the `onRestoreFocus`
   of the lower layer runs, one time; without one, the opener of the lower layer
-  gets the focus. When both have one, do not rely on which of the two runs: let
+  gets the focus. This is also true when the lower layer closes first and its
+  content goes later, with the question in it. When both have one, do not rely on which of the two runs: let
   both go to the same place.
   Native has no default restore, and there it always runs. A change of
   `initialFocusRef` while the dialog stays open does not call it. It also runs
@@ -274,12 +310,17 @@ the whole chain when chosen.
   surface is a row. From a search field, ArrowDown goes to the first row, and
   ArrowUp goes back from there. While an input method is open, the arrows are
   for its words.
+- The name of the menu for a screen reader is `label`, or else `title`, or else
+  the name that the props of the trigger give: its `accessibilityLabel`, `label`
+  or text. Pass a `label` or a `title` when none of these is there: a menu with
+  an `anchor`, or a trigger that writes its text itself.
 - Controlled use and `anchor` work as on Popover. `ContextMenu` wraps a Menu
   in the right-click (web) and long-press (native) gestures; the menubar and
   the menus of a grid are controlled Menus in the single-open registry.
 - On the mobile breakpoint a Menu renders its items as a sheet hanging from
   the edge nearest its trigger, derived from the measured anchor exactly as a
-  Popover's is. Pin `presentation="popover"` for a menu of two or three items
+  Popover's is. The keys are the same there. With a finger, a row of the sheet is
+  44 px high. Pin `presentation="popover"` for a menu of two or three items
   beside its trigger, where a sheet would be heavier than the choice.
 
 ## Sheet
@@ -349,6 +390,11 @@ its own Escape handling and its own hard unmount on close.
   reaches on native, in the frame of the app.
 - `packages/core/client/ui/overlay/blur-on-close.test.ts` pins which input loses the
   focus on native when a surface closes.
+- `packages/core/client/ui/overlay/blur-on-open.test.ts` pins which input loses the
+  focus on native when a surface opens.
+- `packages/core/client/ui/overlay/notices.test.ts` pins that the messages and the
+  notice of the connection are above each layer, and that a press on them closes
+  none.
 - `packages/core/client/ui/dialog/dialog-navigation.test.ts` pins what each
   surface does when the path changes, on web and on native.
 - Every package's e2e suite is the acceptance test; the migration plan

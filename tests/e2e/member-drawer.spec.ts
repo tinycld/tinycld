@@ -9,16 +9,21 @@ import {
     type Invite,
     inviteAsOwner,
     type NewMember,
+    newMemberOf,
     ownerOf,
     setPassword,
 } from './harness/accounts'
+import { withSettings } from './harness/operator-settings'
 import { reactStatesWith, readableStores, recordPage } from './harness/readable'
 import { expect, type TestServer, test } from './harness/test'
+import { watchSaves } from './held-writes'
 import {
     appShell,
     expectSignedInAs,
+    findMember,
     login,
     loginAs,
+    memberRow,
     openMembers,
     openSettings,
     openSettingsItem,
@@ -28,12 +33,12 @@ import {
     TEST_USER_EMAIL,
     TEST_USER_NAME,
 } from './helpers'
+import { addNote, addNotes, notesOf, typeNote } from './note-stub'
 
 type Account = Pick<NewMember, 'email' | 'password'>
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
-const row = (page: Page, email: string) => page.getByTestId(`member-row-${email}`)
 const role = (page: Page, name: string) => page.getByTestId(`role-option-${name}`)
 const membersLink = (page: Page) => settingsLink(page, 'Members')
 const mfaStatus = (page: Page) => page.getByTestId('member-mfa-status')
@@ -45,8 +50,7 @@ const toast = (page: Page) => page.getByTestId('toast-card')
 async function openMember(page: Page, email: string, name = 'New User') {
     // The drawer of another person can have the same name, and it stays while it slides out
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await page.getByRole('textbox', { name: 'Search members', exact: true }).fill(email)
-    await row(page, email).click()
+    await (await findMember(page, email)).click()
     const drawer = dialog(page, name)
     await expect(drawer).toContainText(email)
     return drawer
@@ -97,8 +101,8 @@ for (const { layout, viewport } of [
         // The role moves the person to another place in the list
         await drawer.getByRole('button', { name: 'Close', exact: true }).click()
         await expect(drawer).toHaveCount(0)
-        await expect(row(page, account.email)).toContainText('Guest')
-        await expect(row(page, account.email)).toBeFocused()
+        await expect(memberRow(page, account.email)).toContainText('Guest')
+        await expect(memberRow(page, account.email)).toBeFocused()
         await member.close()
     })
 
@@ -529,6 +533,7 @@ async function expectNoAction(page: Page) {
         'member-make-reset',
         'member-mfa-reset',
         'member-sign-out',
+        'member-remove',
     ]) {
         await expect(page.getByTestId(id), id).toHaveCount(0)
     }
@@ -610,6 +615,93 @@ test('a refused change shows why, and the role stays', async ({ page, newMember 
     await expect(toast(page)).toContainText('Your role does not permit this change.')
     await expect(role(page, 'member')).toBeChecked()
     await expect(role(page, 'admin')).toBeEnabled()
+})
+
+test('with no free seat, the server refuses a member role for a guest, and an enable', async ({
+    browser,
+    startSecondServer,
+}) => {
+    // The seed has three persons
+    const server = await withSettings({ FERROBASE_PKG_CORE_MAX_USERS: '4' }, () =>
+        startSecondServer()
+    )
+    const guest = await newMemberOf(server, 'guest')
+    const disabled = await newMemberOf(server)
+    await disableUser(server, disabled.id)
+    await newMemberOf(server)
+    const context = await browser.newContext({ baseURL: server.url })
+    const page = await context.newPage()
+    await login(page)
+    await openMembers(page)
+    await openMember(page, guest.email)
+    await role(page, 'member').click()
+    await expect(toast(page)).toContainText(
+        'No seat is free: 4 of 4 are in use. To free a seat, disable or remove a person. A guest uses no seat.'
+    )
+    await expect(role(page, 'guest')).toBeChecked()
+
+    await page.keyboard.press('Escape')
+    await openMember(page, disabled.email)
+    // The message of the role change can still be on the screen
+    const answer = page.waitForResponse(
+        response =>
+            response.request().method() === 'PATCH' &&
+            response.url().endsWith(`/api/auth/admin/users/${disabled.id}`)
+    )
+    await page.getByTestId('member-enable').click()
+    expect((await answer).status()).toBe(402)
+    await expect(toast(page).filter({ hasText: 'No seat is free' }).last()).toBeVisible()
+    await expect(page.getByTestId('member-enable')).toBeVisible()
+
+    // Nothing makes the check of the server itself fail in a test, so this answer is not real
+    await page.route('**/api/auth/admin/users/*', route =>
+        route.request().method() === 'PATCH'
+            ? route.fulfill({
+                  status: 503,
+                  json: { error: { code: 'seat_check_failed', message: 'text of the server' } },
+              })
+            : route.fallback()
+    )
+    await page.getByTestId('member-enable').click()
+    await expect(
+        toast(page).filter({ hasText: 'The server could not check if a seat is free.' })
+    ).toBeVisible()
+    await context.close()
+})
+
+// `org-pkgaccess.test.ts` has each write that the server refuses
+test('a member with read-only access to an app reads there, and the server refuses a write', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const account = await newMember()
+    const member = await openAs(browser, account)
+    await addNotes(member.page, ['Before the change'])
+
+    const saves = watchSaves(page)
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    const level = (name: string) => page.getByTestId(`package-access-notestub-${name}`)
+    await expect(level('default')).toBeChecked()
+    await level('readonly').click()
+    await expect(level('readonly')).toBeChecked()
+    // The radio shows the new level before the server has it
+    await expect.poll(() => saves).toHaveLength(1)
+
+    await typeNote(member.page, 'Not permitted')
+    await expect(toast(member.page)).toContainText(
+        'Your access to the notestub package is read-only.'
+    )
+    await expect(notesOf(member.page)).toHaveText(['Before the change'])
+
+    // The open page of the member can write again at once
+    await level('default').click()
+    await expect.poll(() => saves).toHaveLength(2)
+    await addNote(member.page, 'Permitted again')
+    await expect(notesOf(member.page)).toHaveCount(2)
+    await member.close()
 })
 
 test('the drawer shows the groups of the member, and sets the access to an app', async ({

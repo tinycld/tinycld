@@ -239,8 +239,9 @@ describe('user_preferences', () => {
         }
     })
 
-    // The row of the user stays, so no cascade runs. Core has no `hooks.offboard` yet (G78)
-    test('the rows of a deleted user stay, and nobody reads or changes them', async () => {
+    // The row of the user stays, so no cascade runs, and `hooks.offboard` of core keeps what gives no access and holds no
+    // secret. `internal/offboard/offboard.test.ts` has the list of what goes and what stays
+    test('the preferences of a deleted user stay, and nobody reads or changes them', async () => {
         const leaver = await clients.signIn('member')
         const row = preference(leaver.id, 'theme')
         await insert(leaver, 'core/user_preferences', row)
@@ -454,8 +455,8 @@ describe('users', () => {
     })
 
     // A list of people leaves the deleted ones out, and an old row still shows the name of its author
-    // Ferrobase empties only its own fields, and no hook of core clears a field of the app yet (G78), so these stay.
-    test('of a deleted user, only the name, the avatar, the metadata and the state stay', async () => {
+    // No client writes `metadata`: `internal/offboard/offboard.test.ts` proves that a delete clears it.
+    test('of a deleted user, only the name, the avatar and the state stay', async () => {
         const leaver = await clients.signIn('member')
         await changeUser(leaver, { method: 'PATCH', body: JSON.stringify({ name: 'Ann Leaver' }) })
         const file = await uploadPicture(leaver)

@@ -10,7 +10,7 @@ import {
 import { LimitReachedNotice } from '@tinycld/core/client/internal/components/settings/members/LimitReachedNotice'
 import { MemberDrawer } from '@tinycld/core/client/internal/components/settings/members/MemberDrawer'
 import { MemberList } from '@tinycld/core/client/internal/components/settings/members/MemberList'
-import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
+import { useSecretDialogs } from '@tinycld/core/client/internal/components/settings/use-secret-dialogs'
 import {
     actionsOn,
     type Member,
@@ -19,6 +19,7 @@ import {
 } from '@tinycld/core/client/internal/lib/members/use-members'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import type { NewInvite } from '@tinycld/core/client/lib/members/use-invite-member'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useSeatUsage } from '@tinycld/core/client/lib/quota/use-seat-usage'
 import { useShortcutScope } from '@tinycld/core/client/lib/shortcuts'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
@@ -37,9 +38,6 @@ export function MembersScreen() {
 
 const INVITE_SHORTCUT: ButtonShortcut = { keys: 'i', scope: 'list', group: 'Members' }
 
-/** What a dialog is about: the id of a member, or the invite that the form just sent. */
-type Opened = { memberId: string } | { invite: NewInvite }
-
 function findMembers(members: Member[], search: string) {
     const text = search.trim().toLowerCase()
     if (text === '') return members
@@ -49,26 +47,34 @@ function findMembers(members: Member[], search: string) {
 }
 
 function MemberManager() {
-    const { members, isReady, isError, hasStates, statesFailed, retry } = useMembers()
+    const { members: liveMembers, isReady, isError, hasStates, statesFailed, retry } = useMembers()
+    // The answer of the server can come before the live row goes
+    const [removedId, setRemovedId] = useState<string>()
+    const members = liveMembers.filter(({ id }) => id !== removedId)
     const refreshStates = useRefreshMemberStates()
     const seats = useSeatUsage()
-    const { dialog, open, close, dropRow } = useDialogs<'invite' | 'link' | 'member', Opened>(
-        'invite'
-    )
+    const { dialog, open, close, secret, openSecret, dropSecret } = useSecretDialogs<
+        'invite' | 'link' | 'member',
+        string,
+        NewInvite
+    >('invite')
     const [search, setSearch] = useState('')
     const inviteButton = useRef<ViewInstance>(null)
+    const list = useRef<ViewInstance>(null)
+    const focusList = () => {
+        if (list.current) moveFocus(list.current)
+    }
     const found = findMembers(members, useDeferredValue(search))
 
-    const row = dialog.row
-    const invite = row && 'invite' in row ? row.invite : undefined
-    const memberId = dialog.isOpen && row && 'memberId' in row ? row.memberId : undefined
+    const memberId = dialog.isOpen && dialog.kind === 'member' ? dialog.row : undefined
     // From the live rows: the drawer closes when another manager removes the member
     const member = members.find(({ id }) => id === memberId)
+    const isMemberGone = memberId !== undefined && member === undefined
     const isAlone = members.length === 1
     const openMember = ({ id }: Member) => {
         // The person can have accepted the invite or changed the second factor a moment ago
         void refreshStates()
-        open('member', { memberId: id })
+        open('member', id)
     }
 
     const header = (
@@ -90,26 +96,35 @@ function MemberManager() {
     )
     return (
         <View className="flex-1">
-            <MemberList
-                members={isError ? [] : found}
-                onOpen={openMember}
-                header={header}
-                empty={<NoRows isError={isError} isReady={isReady} />}
-                footer={<AloneHint isVisible={isReady && !isError && isAlone} />}
-            />
+            <View
+                ref={list}
+                tabIndex={-1}
+                testID="members-list"
+                role="region"
+                accessibilityLabel="Members"
+                className="flex-1 web:outline-none"
+            >
+                <MemberList
+                    members={isError ? [] : found}
+                    onOpen={openMember}
+                    header={header}
+                    empty={<NoRows isError={isError} isReady={isReady} />}
+                    footer={<AloneHint isVisible={isReady && !isError && isAlone} />}
+                />
+            </View>
             <InviteDialog
                 key={`invite-${dialog.id}`}
                 isOpen={dialog.isOpen && dialog.kind === 'invite'}
                 onClose={close}
                 isAtLimit={seats.isAtLimit}
-                onInvited={made => open('link', { invite: made })}
+                onInvited={made => openSecret('link', made)}
             />
             <NewLinkDialog
                 key={`link-${dialog.id}`}
-                invite={invite}
+                invite={secret ?? undefined}
                 isOpen={dialog.isOpen && dialog.kind === 'link'}
                 onClose={close}
-                onGone={dropRow}
+                onGone={dropSecret}
                 // The form that opened it is gone
                 onRestoreFocus={() => inviteButton.current?.focus()}
             />
@@ -119,6 +134,9 @@ function MemberManager() {
                 hasFailed={statesFailed}
                 onRetry={retry}
                 onClose={close}
+                onRemoved={setRemovedId}
+                isMemberGone={isMemberGone}
+                focusList={focusList}
             />
         </View>
     )

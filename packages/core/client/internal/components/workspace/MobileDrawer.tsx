@@ -4,6 +4,7 @@ import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-sto
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useOverlayLayer, wasConsumedByLayerDismissal } from '@tinycld/core/client/ui/overlay'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
+import { useBlurOnOpen } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { type ReactNode, useEffect, useState } from 'react'
 import { type GestureResponderEvent, Pressable, StyleSheet, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
@@ -89,6 +90,7 @@ function DrawerPanel({ children }: { children: ReactNode }) {
     const { position, openGesture, closeGesture } = useDrawerMotion(isOpen)
     const pressBackdrop = useDrawerLayer(isOpen, () => setDrawerOpen(false))
     const frontLayer = useFrontLayer(isOpen, 'page')
+    useBlurOnOpen(isOpen)
     const wasOpened = useWasOpened(isOpen)
     const { left } = useDeviceInsets()
     const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: position.value }] }))

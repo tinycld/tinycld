@@ -15,12 +15,12 @@ const STATES_KEY = ['core', 'member-states']
 type AdminUser = Awaited<ReturnType<Auth['admin']['users']>>['users'][number]
 export type MemberState = AdminUser['state']
 
-/** Each page is a call of its own: `accountStep` checks the user before each one. */
-async function readStates(accountStep: AccountStep, signal: AbortSignal) {
+/** Each page is a call of its own: `accountStep` checks the user before each one. A deleted user is not in the answer. */
+export async function readStates(accountStep: AccountStep, signal?: AbortSignal) {
     const states = new Map<string, AdminUser>()
     let after: string | undefined
     do {
-        signal.throwIfAborted()
+        signal?.throwIfAborted()
         const from = after
         const page = await accountStep(auth => auth.admin.users({ after: from, limit: 100 }))
         for (const user of page.users) states.set(user.id, user)

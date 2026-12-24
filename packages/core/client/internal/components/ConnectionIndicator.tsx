@@ -19,6 +19,7 @@ import { probeServer } from '@tinycld/core/client/lib/server-address'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
+import { OverlayPortal } from '@tinycld/core/client/ui/overlay'
 import { useInertExempt } from '@tinycld/core/client/ui/overlay/use-inert-exempt'
 import { RefreshCw, ServerOff, WifiOff } from 'lucide-react-native'
 import { router } from 'one'
@@ -58,15 +59,17 @@ function Notices() {
     const inertExemptRef = useInertExempt()
     if (update === null && connection === 'hidden') return null
     return (
-        <View
-            ref={inertExemptRef}
-            pointerEvents="box-none"
-            className="absolute left-0 right-0 z-50 items-center gap-1 px-4"
-            style={{ top: top + 8 }}
-        >
-            <UpdatePill notice={update} />
-            <ConnectionPill state={connection} />
-        </View>
+        <OverlayPortal host="notices">
+            <View
+                ref={inertExemptRef}
+                pointerEvents="box-none"
+                className="absolute left-0 right-0 z-50 items-center gap-1 px-4"
+                style={{ top: top + 8 }}
+            >
+                <UpdatePill notice={update} />
+                <ConnectionPill state={connection} />
+            </View>
+        </OverlayPortal>
     )
 }
 

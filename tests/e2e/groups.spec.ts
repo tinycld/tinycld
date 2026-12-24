@@ -42,6 +42,8 @@ async function addPerson(page: Page, email: string) {
     await search(page).fill(email)
     await person(page, email).getByRole('button').click()
     await expect(member(page, email)).toBeVisible()
+    // The name is beside the avatar, and a screen reader must say it one time
+    await expect(member(page, email).getByRole('img', { name: /./ })).toHaveCount(0)
 }
 
 async function deleteOpenGroup(page: Page, name: string) {

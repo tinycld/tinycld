@@ -47,12 +47,12 @@ export const useSignInNoticeStore = create<SignInNoticeStoreState>()(set => ({
  */
 export function useSignInNotice(): string | null {
     const screen = useRef({}).current
-    const notice = useSignInNoticeStore(s =>
-        s.shownBy === null || s.shownBy === screen ? s.notice : null
-    )
+    const notice = useSignInNoticeStore(s => s.notice)
+    const isOfOther = useSignInNoticeStore(s => s.shownBy !== null && s.shownBy !== screen)
     const claim = useSignInNoticeStore(s => s.claim)
     useEffect(() => {
-        claim(screen)
-    }, [claim, screen])
-    return notice
+        // Also a notice that comes while the screen shows, or the next screen would show it again
+        if (notice !== null) claim(screen)
+    }, [claim, screen, notice])
+    return isOfOther ? null : notice
 }
