@@ -1,6 +1,7 @@
 import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { useFormErrors } from '@tinycld/core/client/ui/form'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import {
     coerceLiteral,
@@ -10,7 +11,7 @@ import type { SelectOption } from '@tinycld/core/shared/lib/forms/definition'
 import { type FormHostDef, findBuiltin } from '@tinycld/core/shared/lib/forms/host'
 import { X } from 'lucide-react-native'
 import { useState } from 'react'
-import { type Control, get, useFormState } from 'react-hook-form'
+import { type Control, type FieldErrors, get } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
 import { firstMessage } from './editor-errors'
 
@@ -108,10 +109,13 @@ interface InlineErrorProps {
     testID: string
 }
 
+// It takes all errors: the part of one value stays the same object, so compiled code would keep its old text
+const messageAt = (errors: FieldErrors<DraftDefinition>, name: string) =>
+    firstMessage(get(errors, name))
+
 /** The editor's error for one value, under the input that holds it. */
 export function InlineError({ control, name, testID }: InlineErrorProps) {
-    const { errors } = useFormState({ control })
-    const message = firstMessage(get(errors, name))
+    const message = messageAt(useFormErrors({ control }), name)
     if (!message) return null
     return (
         <Text className="w-full text-xs text-danger" accessibilityRole="alert" testID={testID}>

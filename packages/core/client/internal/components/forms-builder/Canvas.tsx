@@ -1,6 +1,6 @@
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { useForm } from '@tinycld/core/client/ui/form'
+import { useForm, useFormErrors } from '@tinycld/core/client/ui/form'
 import { type DesignOptions, FormRenderer, useHostUi } from '@tinycld/core/client/ui/forms'
 import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import {
@@ -128,13 +128,15 @@ interface DesignInputs {
     editor: Editor
     definition: FormDefinition
     draftFields: DraftField[]
+    /** From `useFormErrors`: `formState.errors` stays the same object when a late error comes. */
+    errors: FieldErrors<DraftDefinition>
     drag: CanvasDrag
     /** A kind was picked: the canvas asks for the field's label before it adds the field. */
     onPickKind: (pending: PendingField) => void
 }
 
 function designOptionsFor(inputs: DesignInputs): DesignOptions {
-    const { editor, definition, draftFields, drag, onPickKind } = inputs
+    const { editor, definition, draftFields, errors, drag, onPickKind } = inputs
     const hasFields = (page: FormPage) => definition.fields.some(f => f.page === page.key)
     const canDelete = (page: FormPage) => definition.pages.length > 1 && !hasFields(page)
     const labelOf = (key: string) => draftFields.find(f => f.key === key)?.label ?? key
@@ -165,7 +167,7 @@ function designOptionsFor(inputs: DesignInputs): DesignOptions {
         onPageMeasure: drag.registerPage,
         dropTarget: drag.draggingKey ? drag.dropTarget : null,
         draggingKey: drag.draggingKey ?? undefined,
-        errors: errorsByKey(editor.form.formState.errors, draftFields),
+        errors: errorsByKey(errors, draftFields),
     }
 }
 
@@ -195,6 +197,7 @@ function useAddField(editor: Editor) {
 
 export function Canvas({ editor, context, drag }: CanvasProps) {
     const { definition, draftFields } = useCanvasDefinition(editor.form.control)
+    const errors = useFormErrors({ control: editor.form.control })
     // FormRenderer's inputs need a form instance; in design mode its values never matter.
     const inert = useForm<FormValues>({ defaultValues: {} })
     const adding = useAddField(editor)
@@ -205,6 +208,7 @@ export function Canvas({ editor, context, drag }: CanvasProps) {
         editor,
         definition,
         draftFields,
+        errors,
         drag,
         onPickKind: adding.ask,
     })

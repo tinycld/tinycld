@@ -4,7 +4,7 @@ import { useFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-note
 import { describedBy } from '@tinycld/core/client/lib/a11y-state'
 import type { CollabDoc, FieldMode, FormHostUi } from '@tinycld/core/client/lib/forms/host-ui'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { FormErrorSummary } from '@tinycld/core/client/ui/form'
+import { FormErrorSummary, useFormErrors } from '@tinycld/core/client/ui/form'
 import type { FormDefinition, FormField, FormPage } from '@tinycld/core/shared/lib/forms/definition'
 import type { EvalContext, FormState, FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import { type HostSchemas, tableColumnsOf } from '@tinycld/core/shared/lib/forms/values'
@@ -16,7 +16,11 @@ import {
     useRef,
     useState,
 } from 'react'
-import { type UseFormReturn, useFormState as useRhfFormState } from 'react-hook-form'
+import {
+    type FieldErrors,
+    type UseFormReturn,
+    useFormState as useRhfFormState,
+} from 'react-hook-form'
 import { type LayoutChangeEvent, Text, View } from 'react-native'
 import { FieldCell } from './FieldCell'
 import {
@@ -149,14 +153,19 @@ function visibleFieldsOf(
     )
 }
 
+// It takes the state, which is new after each change. A late error comes into the same `errors` object, so compiled code
+// would keep the text that it made from that.
+const ownMessageIn = (state: { errors: FieldErrors<FormValues> }, key: string) =>
+    ownErrorOf(state.errors[key])?.message
+
 function Cell(props: CellProps) {
     const { field, state, containerWidth, host, ui, form, mode, recordId, collab, design } = props
     const hideLabel = rendersOwnLabel(host, field, ui, mode)
     const isBare = rendersBare(host, field, ui, mode)
     const onCellMeasure = design?.onCellMeasure
     const fieldState = state.fields[field.key]
-    const { errors } = useRhfFormState({ control: form.control, name: field.key })
-    const error = design?.errors?.[field.key] ?? ownErrorOf(errors[field.key])?.message
+    const formState = useRhfFormState({ control: form.control, name: field.key })
+    const error = design?.errors?.[field.key] ?? ownMessageIn(formState, field.key)
     // An id is for the whole page, and two forms on it can have a field with the same key
     const cellId = useId()
     const errorId = `${cellId}-error`
@@ -302,7 +311,8 @@ function SubmitErrors({
     attempted?: boolean
 }) {
     // A subscription of its own: the compiler keeps this element while its props stay, and `form` stays for its life
-    const { errors, isSubmitted } = useRhfFormState({ control: form.control })
+    const { isSubmitted } = useRhfFormState({ control: form.control })
+    const errors = useFormErrors({ control: form.control })
     const hidden = definition.fields.filter(f => !state.fields[f.key]?.visible)
     const hiddenKeys = hidden.map(f => f.key)
     const hiddenTables = hidden.filter(f => tableColumnsOf(host, f)).map(f => f.key)
