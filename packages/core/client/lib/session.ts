@@ -248,9 +248,12 @@ type UserListener = (url: string, userId: string | null) => void
 
 const userListeners = new Set<UserListener>()
 
-/** Undefined while nobody knows it: the server did not answer yet. */
+/**
+ * Undefined while nobody knows it: the server did not answer yet, or a sign-in waits for its second factor. That sign-in
+ * can be of the same user, whose drafts on this device a null would remove. The state after it tells who it is.
+ */
 function userOf({ state, user }: Auth): string | null | undefined {
-    if (state === 'unknown') return undefined
+    if (state === 'unknown' || state === 'pending') return undefined
     return state === 'signedIn' ? (user?.id ?? null) : null
 }
 
@@ -270,7 +273,8 @@ function tellUser(url: string, auth: Auth, to: Iterable<UserListener>): void {
 /**
  * Calls `listener` with the user of each server of this device: now, and when it changes. Null means that nobody is
  * signed in: after a sign-out here or in another tab, a session that the server ended, and a server that left the list.
- * A server that has a user and is not on the screen keeps the user, so `subscribeDb` cannot tell this.
+ * A server that has a user and is not on the screen keeps the user, so `subscribeDb` cannot tell this. A sign-in that
+ * waits for its second factor calls nothing.
  */
 export function subscribeUsers(listener: UserListener): () => void {
     userListeners.add(listener)
