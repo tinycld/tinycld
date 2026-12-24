@@ -1,0 +1,21 @@
+let stopWaiting = () => {}
+
+/**
+ * Only for the web, in a `keydown`: runs `act` when the user lets go of the key. It does nothing when the focus went to
+ * another element or when the element is disabled then. An act in the `keydown` itself can open a dialog, which takes the
+ * focus at once. The rest of a long press would then press the first button of it.
+ */
+export function onKeyUp(key: string, act: () => void): void {
+    // A key that comes up in another window sends no event here
+    stopWaiting()
+    const element = document.activeElement
+    const onUp = (event: KeyboardEvent) => {
+        if (event.key !== key) return
+        stopWaiting()
+        const isOff = element?.getAttribute('aria-disabled') === 'true'
+        if (document.activeElement === element && !isOff) act()
+    }
+    // In the capture phase: a parent can stop the event
+    document.addEventListener('keyup', onUp, true)
+    stopWaiting = () => document.removeEventListener('keyup', onUp, true)
+}

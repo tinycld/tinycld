@@ -15,6 +15,8 @@ const WRONG = [
     "<Pressable {...choiceA11y('radio', isOn)} onPress={press}>{label}</Pressable>",
     "<Pressable {...choiceA11y(isMultiple ? 'checkbox' : 'radio', isOn)} />",
     "<Pressable role={isMultiple ? 'checkbox' : 'radio'} />",
+    "<Pressable role={isOne && 'radio'} />",
+    "<Pressable role={'radio'} />",
     '<AnimatedPressable role="switch" />',
     '<Animated.Pressable role="switch" />',
     '<TouchableOpacity role="switch" />',
@@ -32,6 +34,13 @@ const RIGHT = [
     // It shows a state, and the user cannot press it
     '<View role="checkbox" aria-checked />',
     '<Pressable accessibilityRole="button" testID="radio" />',
+    // The role is of another element than the press
+    '<Button onPress={press} icon={<View role="checkbox" />} />',
+    "<Button onPress={press} icon={<View {...choiceA11y('checkbox', isOn)} />} />",
+    '<Card role="checkbox" footer={<Button onPress={press} />} />',
+    // The text is a value to compare with, and not the role
+    "<Pressable role={kind === 'switch' ? 'button' : 'link'} />",
+    "<Pressable role={'switch' === kind ? 'button' : 'link'} />",
 ]
 
 /** The first line of each element that the rule refuses. */

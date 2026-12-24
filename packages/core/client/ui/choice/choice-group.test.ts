@@ -15,21 +15,25 @@ interface GroupProps {
     isDisabled?: boolean
     /** The options that the user cannot choose. */
     without?: string[]
+    /** An option that the list does not have. */
+    gone?: string
 }
 
-function Group({ arrowKeys, start = 'a', isDisabled, without = [] }: GroupProps) {
+function Group({ arrowKeys, start = 'a', isDisabled, without = [], gone }: GroupProps) {
     const [value, setValue] = useState(start)
     return h(ChoiceGroup, {
         label: 'Letter',
         arrowKeys,
         value,
         isDisabled,
-        options: ['a', 'b', 'c'].map(letter => ({
-            value: letter,
-            label: letter,
-            isDisabled: without.includes(letter),
-            content: null,
-        })),
+        options: ['a', 'b', 'c']
+            .filter(letter => letter !== gone)
+            .map(letter => ({
+                value: letter,
+                label: letter,
+                isDisabled: without.includes(letter),
+                content: null,
+            })),
         onChoose: (letter: string) => {
             onChoose(letter)
             setValue(letter)
@@ -55,11 +59,19 @@ const tabStops = () =>
         .filter(radio => radio.tabIndex === 0)
         .map(radio => radio.getAttribute('aria-label'))
 
-/** Presses the key on the option with the focus. True when the browser does nothing more with it, such as a scroll. */
+function withFocus() {
+    if (!document.activeElement) throw new Error('nothing has the focus')
+    return document.activeElement
+}
+
+/** Holds the key on the option with the focus. True when the browser does nothing more with it, such as a scroll. */
+const hold = (key: string, more: object = {}) => !fireEvent.keyDown(withFocus(), { key, ...more })
+const letGo = (key: string) => fireEvent.keyUp(withFocus(), { key })
+
 function press(key: string, more: object = {}) {
-    const target = document.activeElement
-    if (!target) throw new Error('nothing has the focus')
-    return !fireEvent.keyDown(target, { key, ...more })
+    const isStopped = hold(key, more)
+    letGo(key)
+    return isStopped
 }
 
 const focus = (letter: string) => act(() => option(letter).focus())
@@ -94,13 +106,26 @@ it('only moves the focus with those keys, and Space chooses', () => {
     expect(focused()).toBe('b')
 })
 
-it('chooses one time while the user holds Space, and not the option that is chosen', () => {
+it('chooses when the user lets go of Space, and not the option that is chosen', () => {
     show({ arrowKeys: 'move' })
     focus('b')
-    press(' ')
-    expect(press(' ', { repeat: true })).toBe(true)
+    hold(' ')
+    expect(hold(' ', { repeat: true })).toBe(true)
+    expect(onChoose).not.toHaveBeenCalled()
+    letGo(' ')
     press(' ')
     expect(onChoose.mock.calls).toEqual([['b']])
+})
+
+it('chooses one time at the end while the user holds an arrow key', () => {
+    show({ arrowKeys: 'choose' })
+    focus('a')
+    hold('ArrowRight')
+    hold('ArrowRight', { repeat: true })
+    expect(focused()).toBe('c')
+    expect(onChoose).not.toHaveBeenCalled()
+    letGo('ArrowRight')
+    expect(onChoose.mock.calls).toEqual([['c']])
 })
 
 it('has one stop for Tab: the chosen option, or the one with the focus', () => {
@@ -112,6 +137,16 @@ it('has one stop for Tab: the chosen option, or the one with the focus', () => {
     expect(tabStops()).toEqual(['c'])
     act(() => option('c').blur())
     expect(tabStops()).toEqual(['b'])
+})
+
+it('forgets the focus on an option that goes away', () => {
+    const { rerender } = show({ arrowKeys: 'move' })
+    focus('c')
+    expect(tabStops()).toEqual(['c'])
+    rerender(h(Group, { arrowKeys: 'move', gone: 'c' }))
+    expect(tabStops()).toEqual(['a'])
+    rerender(h(Group, { arrowKeys: 'move' }))
+    expect(tabStops()).toEqual(['a'])
 })
 
 it('stops on the first option that can be chosen when none is chosen', () => {

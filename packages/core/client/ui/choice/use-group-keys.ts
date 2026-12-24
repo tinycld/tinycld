@@ -1,10 +1,11 @@
+import { onKeyUp } from '@tinycld/core/client/internal/lib/on-key-up'
 import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { useRef, useState } from 'react'
 import { Platform, type PressableProps, type ViewInstance } from 'react-native'
 
 type KeyDownEvent = Parameters<NonNullable<PressableProps['onKeyDown']>>[0]
 
-/** `choose`: the key moves the focus and chooses. `move`: it only moves the focus. */
+/** `choose`: the key moves the focus, and chooses when it comes up.`move`: it only moves the focus. */
 export type ArrowKeys = 'choose' | 'move'
 
 const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
@@ -28,7 +29,8 @@ function hasModifier({ nativeEvent }: KeyDownEvent): boolean {
 }
 
 interface GroupKeys<T> {
-    /** The options that the user can choose now, in their order. */
+    present: readonly T[]
+    /** Those of `present` that the user can choose now, in their order. */
     enabled: readonly T[]
     value: T | null
     choose: (value: T) => void
@@ -37,6 +39,7 @@ interface GroupKeys<T> {
 
 /** The keys of a group of radio buttons on the web (WAI-ARIA), and its one stop for Tab. Gives the props of an option. */
 export function useGroupKeys<T extends string>({
+    present,
     enabled,
     value,
     choose,
@@ -44,6 +47,8 @@ export function useGroupKeys<T extends string>({
 }: GroupKeys<T>) {
     const nodes = useRef(new Map<T, ViewInstance>())
     const [focused, setFocused] = useState<T | null>(null)
+    // React sends no blur for an element that it removes
+    if (focused !== null && !present.includes(focused)) setFocused(null)
     // The focus can be beside the choice. With the stop on the choice then, Shift+Tab could stay in the group.
     const tabStop = [focused, value].find(it => it !== null && enabled.includes(it)) ?? enabled[0]
 
@@ -60,7 +65,8 @@ export function useGroupKeys<T extends string>({
         const next = isOff ? undefined : goTo(key, enabled, option)
         if (next === undefined) return
         nodes.current.get(next)?.focus()
-        if (arrowKeys === 'choose') choose(next)
+        // Not at each step: a held key would save each option on the way
+        if (arrowKeys === 'choose') onKeyUp(key, () => choose(next))
     }
 
     const tabIndexOf = (option: T): PressableProps['tabIndex'] => {

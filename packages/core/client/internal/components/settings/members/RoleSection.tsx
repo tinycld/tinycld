@@ -66,7 +66,8 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
                 label: ROLE_LABELS[option],
                 hint: accessibilityHint ?? ROLE_DESCRIPTIONS[option],
                 testID: `role-option-${option}`,
-                className: `flex-row items-start gap-3 rounded-lg border p-3 ${touchTarget} ${isDisabled ? 'opacity-60' : ''} ${isChosen ? 'border-primary bg-surface' : 'border-border'}`,
+                // The option goes to the edge of the drawer, which would cut a ring around it
+                className: `flex-row items-start gap-3 rounded-lg border p-3 web:focus-visible:ring-inset ${touchTarget} ${isDisabled ? 'opacity-60' : ''} ${isChosen ? 'border-primary bg-surface' : 'border-border'}`,
                 content: <RoleOption role={option} isChosen={isChosen} />,
             }
         }

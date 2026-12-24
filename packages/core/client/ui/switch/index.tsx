@@ -1,6 +1,6 @@
 'use client'
 import { tva } from '@gluestack-ui/utils/nativewind-utils'
-import { PressableChoice } from '@tinycld/core/client/ui/choice'
+import { type OwnedProps, PressableChoice } from '@tinycld/core/client/ui/choice'
 import React from 'react'
 import { type Pressable, type PressableProps, View } from 'react-native'
 
@@ -12,7 +12,8 @@ const thumbStyle = tva({
     base: 'w-[22px] h-[22px] rounded-full bg-background shadow-sm',
 })
 
-type SwitchProps = Omit<PressableProps, 'onPress' | 'children'> & {
+type SwitchProps = Omit<PressableProps, OwnedProps | 'children'> & {
+    disabled?: boolean | null
     value?: boolean
     defaultValue?: boolean
     onValueChange?: (next: boolean) => void

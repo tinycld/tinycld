@@ -3,6 +3,7 @@
 import type { Page } from '@playwright/test'
 import { withSettings } from './harness/operator-settings'
 import { expect, test } from './harness/test'
+import { watchSaves } from './held-writes'
 import {
     expectSignedInAs,
     login,
@@ -166,6 +167,7 @@ const scrolled = (page: Page) =>
 
 test('the keys choose the theme and the color', async ({ page, newMember }) => {
     const { email, password } = await newMember()
+    const saves = watchSaves(page)
     // So low that the page can scroll
     await page.setViewportSize({ width: 1280, height: 300 })
     await loginAs(page, email, password)
@@ -190,11 +192,23 @@ test('the keys choose the theme and the color', async ({ page, newMember }) => {
     await page.keyboard.press('End')
     await expect(theme('dark')).toBeChecked()
 
+    // A held key saves only the last choice
+    await expect.poll(() => saves.length).toBe(4)
+    await page.keyboard.down('ArrowUp')
+    await page.keyboard.down('ArrowUp')
+    await page.keyboard.down('ArrowUp')
+    await page.keyboard.down('ArrowUp')
+    await expect(theme('light')).toBeFocused()
+    await expect(theme('dark')).toBeChecked()
+    await page.keyboard.up('ArrowUp')
+    await expect(theme('light')).toBeChecked()
+    await expect.poll(() => saves.length).toBe(5)
+
     // Tab stops one time in each group, on the choice
     await page.keyboard.press('Tab')
     await expect(color('ocean-teal')).toBeFocused()
     await page.keyboard.press('Shift+Tab')
-    await expect(theme('dark')).toBeFocused()
+    await expect(theme('light')).toBeFocused()
 })
 
 declare global {

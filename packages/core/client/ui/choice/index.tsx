@@ -1,5 +1,5 @@
 import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
-import { type ChoiceRole, choiceA11y } from '@tinycld/core/client/lib/a11y-state'
+import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
 import type { ReactNode, Ref } from 'react'
 import {
     Pressable,
@@ -12,10 +12,10 @@ import { type ArrowKeys, useGroupKeys } from './use-group-keys'
 
 export type { ArrowKeys }
 
-const FOCUS_RING =
-    'web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring web:cursor-pointer'
+const FOCUS_RING = 'web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring'
 
-type OwnedProps =
+/** The props of a pressable that a choice sets itself. */
+export type OwnedProps =
     | 'accessibilityRole'
     | 'accessibilityState'
     | 'aria-checked'
@@ -24,14 +24,18 @@ type OwnedProps =
     | 'onPress'
     | 'role'
 
-export interface PressableChoiceProps extends Omit<PressableProps, OwnedProps> {
-    ref?: Ref<ViewInstance>
-    /** The role. For a radio, use `ChoiceGroup`: a group of them has more keys. */
-    kind: Exclude<ChoiceRole, 'radio'>
-    isChecked: boolean | 'mixed'
-    isDisabled?: boolean
-    onPress: () => void
-}
+/** The role and the state. For a radio, use `ChoiceGroup`: a group of them has more keys. */
+type ChoiceState =
+    | { kind: 'checkbox'; isChecked: boolean | 'mixed' }
+    // ARIA has no mixed switch
+    | { kind: 'switch'; isChecked: boolean }
+
+export type PressableChoiceProps = Omit<PressableProps, OwnedProps> &
+    ChoiceState & {
+        ref?: Ref<ViewInstance>
+        isDisabled?: boolean
+        onPress: () => void
+    }
 
 /**
  * A checkbox or a switch with a look of its own: the caller draws the children. It has the state for a screen reader, the
@@ -109,7 +113,8 @@ export function ChoiceGroup<T extends string>({
     }
     const isOff = (option: ChoiceOption<T>) => isDisabled || option.isDisabled === true
     const enabled = options.filter(option => !isOff(option)).map(option => option.value)
-    const propsOf = useGroupKeys({ enabled, value, choose, arrowKeys })
+    const present = options.map(option => option.value)
+    const propsOf = useGroupKeys({ present, enabled, value, choose, arrowKeys })
     const items = options.map(option => (
         <Pressable
             key={option.value}

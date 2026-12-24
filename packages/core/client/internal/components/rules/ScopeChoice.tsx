@@ -47,7 +47,8 @@ export function ScopeChoice({ control, onValueChange }: ScopeChoiceProps) {
             value,
             label,
             testID: `rule-scope-${value}`,
-            className: `items-center justify-center rounded-md border px-3 py-1.5 ${touchTarget} ${isSelected ? 'border-primary bg-primary' : 'border-border'}`,
+            // The space before the ring: the fill of the chosen one has the color of the ring
+            className: `items-center justify-center rounded-md border px-3 py-1.5 web:focus-visible:ring-offset-2 web:focus-visible:ring-offset-background ${touchTarget} ${isSelected ? 'border-primary bg-primary' : 'border-border'}`,
             content: (
                 <Text
                     className={`text-sm ${isSelected ? 'text-primary-foreground' : 'text-foreground'}`}

@@ -88,7 +88,8 @@ function PackageRow({ userId, entry }: { userId: string; entry: MemberPackage })
             label: levelLabel,
             hint: accessibilityHint,
             testID: `package-access-${name}-${option}`,
-            className: `items-center justify-center rounded-md border px-3 py-1.5 ${touchTarget} ${isDisabled ? 'opacity-60' : ''} ${isChosen ? 'border-primary bg-primary' : 'border-border bg-background'}`,
+            // The space before the ring: the fill of the chosen level has the color of the ring
+            className: `items-center justify-center rounded-md border px-3 py-1.5 web:focus-visible:ring-offset-2 web:focus-visible:ring-offset-background ${touchTarget} ${isDisabled ? 'opacity-60' : ''} ${isChosen ? 'border-primary bg-primary' : 'border-border bg-background'}`,
             content: <LevelText label={levelLabel} isChosen={isChosen} />,
         }
     })

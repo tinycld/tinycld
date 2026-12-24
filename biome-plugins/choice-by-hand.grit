@@ -8,6 +8,9 @@
 // ChoiceGroup and PressableChoice of @tinycld/core/client/ui/choice have the
 // keys. The rule does not read what an onKeyDown does, so an own one is no way
 // out. `scripts/choice-rule.test.mjs` has the elements that it must know.
+//
+// It does not find a role from a variable, a role or an onPress in spread
+// props (only a choiceA11y call in the element), and an onClick.
 language js(jsx)
 
 or {
@@ -26,14 +29,21 @@ or {
     },
     or {
         $name <: r".*(?:Pressable|Touchable).*",
-        $attrs <: contains JsxAttribute(name = $press) where { $press <: `onPress` }
+        // `some`, not `contains`: an element in a prop has its own attributes
+        $attrs <: some JsxAttribute(name = $press) where { $press <: `onPress` }
     },
     or {
-        $attrs <: contains JsxAttribute(name = $attr, initializer = $value) where {
+        $attrs <: some JsxAttribute(name = $attr, initializer = $value) where {
             $attr <: or { `accessibilityRole`, `role` },
-            $value <: r"(?s).*\W(?:radio|checkbox|switch)\W.*"
+            // The text of the role, or a branch that gives it, but not a text that the code compares with
+            $value <: or {
+                r"=\s*['\x22](?:radio|checkbox|switch)['\x22]",
+                r"(?s)=\s*\{(?:.*(?:[?:(]|&&|\|\|))?\s*['\x22](?:radio|checkbox|switch)['\x22]\s*(?:[:)|?}].*)"
+            }
         },
-        $attrs <: contains `choiceA11y($_)`
+        $attrs <: some JsxSpreadAttribute(argument = $spread) where {
+            $spread <: `choiceA11y($_)`
+        }
     },
     register_diagnostic(
         span = $name,
