@@ -327,9 +327,10 @@ let disabledAdmin: User
 const timeOf = new AsyncLocalStorage<AbortSignal>()
 const checkTime = () => timeOf.getStore()?.throwIfAborted()
 const openRequests = new Set<Promise<unknown>>()
+/** An error of it has the log of the call. */
 async function ask<Result>(request: () => Promise<Result>): Promise<Result> {
     checkTime()
-    const answer = request()
+    const answer = withLog(server, request)
     openRequests.add(answer)
     try {
         return await answer
@@ -445,10 +446,10 @@ async function addDevice(user: SignedIn) {
     )
 }
 
-/** The text of a good answer. Another answer is an error, with the log of the call. */
+/** The text of a good answer. Another answer is an error. */
 const textOf = (request: () => Promise<Response>) =>
-    withLog(server, async () => {
-        const answer = await ask(request)
+    ask(async () => {
+        const answer = await request()
         const text = await answer.text()
         if (!answer.ok) throw new Error(text)
         return text
@@ -590,7 +591,7 @@ async function start(limits: Partial<typeof NO_LIMITS> = {}) {
     } finally {
         vi.unstubAllEnvs()
     }
-    original = await server.signIn({ role: 'member' })
+    original = await ask(() => server.signIn({ role: 'member' }))
     await addDevice(original)
     ;[owner] = copyUsers('owner', 1)
     ;[admin] = copyUsers('admin', 1)
@@ -1006,7 +1007,9 @@ describe('the transaction of the caller', () => {
 
     test('a write that rolls back sends nothing', async () => {
         const record = { title: 'hook that rolls back', reader: reader.id }
-        await expect(post('widgets/note-that-fails', record)).rejects.toThrow('rolled back')
+        // From the start: the log is in the error too
+        const failure = /^\{"error":"rolled back"\}\n/
+        await expect(post('widgets/note-that-fails', record)).rejects.toThrow(failure)
         await jobsDone()
         expect(await titled('hook that rolls back', reader)).toEqual([])
     })
@@ -1021,7 +1024,8 @@ describe('the transaction of the caller', () => {
 
     test('a wrong request throws at once', async () => {
         await expect(send([reader.id], { type: 'automation', title: 'x' })).rejects.toThrow(
-            /'automation'/
+            // The first line: the log is in the error too
+            /^\{"error":".*'automation'/
         )
     })
 })
