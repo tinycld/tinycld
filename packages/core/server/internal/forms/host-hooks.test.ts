@@ -509,6 +509,22 @@ describe('a computed value over the rows of the host', () => {
     })
 })
 
+describe('a key of another form', () => {
+    test('is found also after many forms', async () => {
+        const id = await create({ form: await createForm() })
+        for (let i = 0; i < 12; i++) await createForm()
+        await createForm({
+            position: 2,
+            definition: { ...definition, fields: [...builtins, field('far', 'number')] },
+        })
+        await expect(change(id, { fields: { far: 'x' } })).rejects.toMatchObject(
+            refused('invalid_record', 'fields.far')
+        )
+        await change(id, { fields: { far: 3 } })
+        expect((await widgetOf(id))?.fields).toMatchObject({ far: 3 })
+    })
+})
+
 describe('what a package reads', () => {
     test('the definition of a form, and the files of a record', async () => {
         const id = await create({ form })
