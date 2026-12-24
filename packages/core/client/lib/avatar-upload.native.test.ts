@@ -97,6 +97,15 @@ test.each([
     expect(device.deleted).toEqual([...others, PICKED])
 })
 
+test.each([
+    ['a guess', { width: 8000, height: 6000, isTurned: false }, [512, 384]],
+    ['a second try', { width: 8000, height: 6000, isTurned: true }, [384, 512]],
+])('a logo fits into its own longest edge after %s', async (_name, picture, [width, height]) => {
+    device.picture = picture
+    const { uri } = await prepareAvatarImage(picked('image/png'), 512)
+    expect(device.written.at(-1)).toMatchObject({ uri, width, height })
+})
+
 // The manipulator of Android decodes the whole photo, and a photo that does not fit into the memory ends the app
 test('Android takes a photo of 13 megapixels, and refuses a larger one before it decodes it', async () => {
     device.os = 'android'

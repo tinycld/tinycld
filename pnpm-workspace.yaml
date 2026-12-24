@@ -29,6 +29,10 @@ patchedDependencies:
     # dropped the handler before that, the library threw "No handler for tag N". The patch makes a late update of a
     # dropped handler do nothing: there is nothing left to change.
     react-native-gesture-handler@3.5.0: patches/react-native-gesture-handler@3.5.0.patch
+    # On Android, the view that One puts around each page of a stack sets its edges one by one, and Android then does not
+    # mark it as a view with bounds. It gives no key event to such a view, so on the first page after a start a field
+    # got no delete, and a numeric field no digits (G96). The patch sets the edges in one call, which marks the view.
+    react-native-reanimated@4.8.1: patches/react-native-reanimated@4.8.1.patch
 # No install script runs: the packages work without theirs, and pnpm refuses an install that leaves a build script
 # without a decision.
 allowBuilds:

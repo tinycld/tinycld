@@ -1,3 +1,4 @@
+import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
 import { SetupTabs } from '@tinycld/core/client/components/setup/wizard/SetupTabs'
 import { useFormRow } from '@tinycld/core/client/internal/lib/forms/use-form-row'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
@@ -19,7 +20,7 @@ import type { EvalContext } from '@tinycld/core/shared/lib/forms/logic'
 import { ArrowLeft } from 'lucide-react-native'
 import { useState } from 'react'
 import type { FieldErrors } from 'react-hook-form'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { Canvas, useEditorCanvasDrag } from './Canvas'
 import { DragGhost } from './DragGhost'
 import { EditorPanel } from './EditorPanel'
@@ -257,7 +258,7 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                     <Notice text={editor.notice} onDismiss={editor.dismissNotice} />
                 </View>
                 <View className="flex-1 flex-row px-5">
-                    <ScrollView
+                    <KeyboardScrollView
                         className="flex-1"
                         contentContainerClassName="pr-5"
                         onScroll={drag.onScroll}
@@ -271,7 +272,7 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                             isVisible={s.tab === 'fields'}
                         />
                         <RulesTab editor={editor} isVisible={s.tab === 'rules'} />
-                    </ScrollView>
+                    </KeyboardScrollView>
                     <EditorPanel
                         isOpen={s.tab === 'fields' && editor.selectedKey !== null}
                         onClose={() => editor.select(null)}

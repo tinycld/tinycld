@@ -23,6 +23,8 @@ export const topicModuleQuery = (topic: HelpTopic) =>
         // fail at once, and `networkMode` alone would turn off the new try when the network is back.
         networkMode: 'always',
         refetchOnReconnect: true,
+        // With the default of three, a reader sees for 7 s nothing that tells of the failure
+        retry: 1,
     })
 
 function uriOf(images: HelpModule['images'], ref: string, theme: ResolvedTheme): string {

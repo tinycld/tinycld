@@ -17,6 +17,7 @@ import {
 import {
     BAND_COLORS,
     colorsOf,
+    countKeptPictures,
     drawPicture,
     expectColors,
     type PictureFile,
@@ -558,22 +559,7 @@ test('a picture that does not load cannot be framed', async ({ page, newMember }
 })
 
 test('the browser keeps no picture of a closed dialog', async ({ page, newMember }) => {
-    await page.addInitScript(() => {
-        const kept = new Set<string>()
-        Object.assign(window, { keptPictures: kept })
-        const { createObjectURL, revokeObjectURL } = URL
-        URL.createObjectURL = source => {
-            const url = createObjectURL.call(URL, source)
-            kept.add(url)
-            return url
-        }
-        URL.revokeObjectURL = url => {
-            kept.delete(url)
-            revokeObjectURL.call(URL, url)
-        }
-    })
-    const kept = () =>
-        page.evaluate(() => (window as unknown as { keptPictures: Set<string> }).keptPictures.size)
+    const kept = await countKeptPictures(page)
     await openProfile(page, newMember)
     const before = await kept()
     const photo = await drawPicture(page, { width: 40, height: 40 })

@@ -35,7 +35,11 @@ export type NotificationKind =
 /** Each package can give a kind of this type, so that one switch of the user is for the mentions of all packages. */
 export const SHARED_TYPE = 'comment_mention'
 
+/** Tells the administrators that users did not get a notification. */
+export const LOST_TYPE = 'core.notification.delivery_failed'
+
 export const CORE_KINDS: readonly NotificationKind[] = [
+    { type: LOST_TYPE, package: 'core', access: 'administrators', isMutable: false },
     { type: 'automation', package: 'core', access: 'self', isMutable: true },
     { type: 'automation_disabled', package: 'core', access: 'self', isMutable: true },
     {

@@ -1,5 +1,5 @@
 import { IsFocusedContext } from '@react-navigation/native'
-import { isLandingStep } from '@tinycld/core/client/internal/lib/landing-step'
+import { isLandingStep, landingPathOf } from '@tinycld/core/client/internal/lib/landing-step'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useReadCommittedUrl, useUrl } from '@tinycld/core/client/lib/use-url'
 import { useIsAbandoned } from '@tinycld/core/client/ui/overlay/covered'
@@ -28,10 +28,11 @@ import { type ReactNode, use, useCallback, useEffect, useRef, useState } from 'r
  * With `keepsDraft`, the overlay is abandoned only while the user is on another
  * page. Nothing asks its owner, and it shows again on the way back.
  *
- * Call it above the choice between a sheet and another surface, or a turn of
- * the phone forgets that the user left. Render `watcher` in a fixed place,
- * outside of the portal. It is there only while the overlay is open: each row
- * of a list can have a menu, and a closed one must not read the address.
+ * Call it above the choice between a sheet and another surface, so that both
+ * forms have one state. An open overlay keeps its form, also when the phone
+ * turns. Render `watcher` in a fixed place, outside of the portal. It is there
+ * only while the overlay is open: each row of a list can have a menu, and a
+ * closed one must not read the address.
  */
 export function useCloseOnNavigate(
     isOpenProp: boolean | undefined,
@@ -80,6 +81,8 @@ type Place = 'here' | 'away' | 'left'
  *
  * A landing page that sends the user on (`useLandingRedirect`) is a step of the
  * app: the overlay stays open, and has the new path as its own from then on.
+ * For some milliseconds of that step, the container itself has only `/a`. An
+ * overlay that opens then has the end of the step as its own path.
  *
  * `onMove` renders the overlay again, and only then the owner is asked. A path
  * that itself closes the overlay (the open state is in the path) has done it by
@@ -98,7 +101,7 @@ function PathWatcher({
     const isFocused = use(IsFocusedContext) !== false
     const openedAt = useRef<string | null>(null)
     useEffect(() => {
-        const path = readCommittedUrl()?.pathname ?? pathname
+        const path = landingPathOf(readCommittedUrl()?.pathname ?? pathname)
         if (openedAt.current === null || isLandingStep(openedAt.current, path)) {
             openedAt.current = path
             return

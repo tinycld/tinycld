@@ -1,3 +1,4 @@
+import { ScrollAboveKeyboard } from '@tinycld/core/client/internal/components/ScrollAboveKeyboard'
 import {
     type CaretScroll,
     CaretScrollContext,
@@ -5,22 +6,21 @@ import {
 } from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
 import { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import { useMemo, useRef } from 'react'
-import {
-    type NativeScrollEvent,
-    type NativeSyntheticEvent,
-    ScrollView,
-    type ScrollViewInstance,
-    type ScrollViewProps,
-    View,
+import type {
+    NativeScrollEvent,
+    NativeSyntheticEvent,
+    ScrollViewInstance,
+    ScrollViewProps,
 } from 'react-native'
 
 /**
  * A `ScrollView` for a screen with an editor in it. It ends above the keyboard of the phone, and it scrolls to the caret
- * of the editor. A plain `ScrollView` does this only for a text input: on native, the text of an editor is in a web view,
+ * of the editor. `KeyboardScrollView` does this only for a text input: on native, the text of an editor is in a web view,
  * and the keyboard would cover the line in which the user types. On the web it does nothing more than a `ScrollView`.
  */
-export function EditorScrollView({ children, onScroll, style, ...props }: ScrollViewProps) {
-    const { hostRef, onHostLayout, cover } = useKeyboardCover(true)
+export function EditorScrollView({ children, onScroll, ...props }: ScrollViewProps) {
+    const keyboard = useKeyboardCover(true)
+    const { hostRef, cover } = keyboard
     const scrollRef = useRef<ScrollViewInstance | null>(null)
     const offset = useRef(0)
     const overlap = cover?.overlap ?? 0
@@ -51,19 +51,14 @@ export function EditorScrollView({ children, onScroll, style, ...props }: Scroll
     }
 
     return (
-        <View ref={hostRef} onLayout={onHostLayout} style={FILL}>
-            <ScrollView
-                ref={scrollRef}
-                keyboardShouldPersistTaps="handled"
-                scrollEventThrottle={16}
-                {...props}
-                onScroll={note}
-                style={[style, { marginBottom: overlap }]}
-            >
-                <CaretScrollContext.Provider value={scroll}>{children}</CaretScrollContext.Provider>
-            </ScrollView>
-        </View>
+        <ScrollAboveKeyboard
+            ref={scrollRef}
+            scrollEventThrottle={16}
+            {...props}
+            keyboard={keyboard}
+            onScroll={note}
+        >
+            <CaretScrollContext.Provider value={scroll}>{children}</CaretScrollContext.Provider>
+        </ScrollAboveKeyboard>
     )
 }
-
-const FILL = { flex: 1 }

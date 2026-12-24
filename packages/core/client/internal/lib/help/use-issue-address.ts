@@ -15,6 +15,17 @@ function isHttps(url: string): boolean {
     }
 }
 
+// The query runs again for each row that shows, and the address stays wrong until a new build
+const loggedAddresses = new Set<string>()
+
+function logWrongAddress(url: string, extra: { package: string }): void {
+    const key = `${extra.package} ${url}`
+    if (loggedAddresses.has(key)) return
+    loggedAddresses.add(key)
+    const error = new Error(`The address of the issues is not an https URL: ${url}`)
+    log.error(CONTEXT, error, extra)
+}
+
 async function loadAddress(
     entry: ReturnType<typeof slot<'core.issueAddress'>>[number]
 ): Promise<IssueAddress | null> {
@@ -22,7 +33,8 @@ async function loadAddress(
     try {
         const address = (await entry.load()).default
         if (isHttps(address.url)) return address
-        throw new Error(`The address of the issues is not an https URL: ${address.url}`)
+        logWrongAddress(address.url, extra)
+        return null
     } catch (error) {
         // As `reportQueryError`, whose line does not tell the package
         if (isChunkLoadError(error)) log.warn(CONTEXT, String(error), extra)
