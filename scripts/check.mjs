@@ -18,7 +18,9 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
-import { lockedBuild, MAPS_DIR } from './build-warnings.mjs'
+import { buildApp, MAPS_DIR } from './build-warnings.mjs'
+import { runSteps } from './check-run.mjs'
+import { holdOf } from './clone-lock.mjs'
 import { featureNames } from './core-isolation.mjs'
 import { fixtureNames, withFixtures } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
@@ -92,14 +94,16 @@ function featureTypes() {
 }
 
 // The fixture packages are features for this step: it links them, so their types are those that a feature gets
-// With a dev server or an e2e run on the app it fails: no other step proves the types that a feature gets
+// With a dev server on the app it fails: no other step proves the types that a feature gets
 async function fixtureTypes() {
     if (only !== undefined) return skipped('--package names one feature')
-    return withFixtures(APP_DIR, () => {
+    const links = () => {
         startProjects(APP_DIR)
         const written = ferrobase('types')
         return written.status === 'failed' ? written : typesOf(fixtureNames(APP_DIR))
-    })
+    }
+    // `runSteps` holds the lock
+    return withFixtures(APP_DIR, links, { isLocked: true })
 }
 
 function typesOf(names) {
@@ -171,7 +175,9 @@ function lockfile() {
 // The build of the app reads only what a route imports, so a file of core that no route uses yet can be broken there.
 // The CI job `import-proof` also makes the native builds.
 function proveImports(mode, file) {
-    return run(process.execPath, ['scripts/prove-imports.mjs', mode, file])
+    // It needs the lock that this process holds
+    const env = holdOf(process.pid)
+    return run(process.execPath, ['scripts/prove-imports.mjs', mode, file], { env })
 }
 
 function isolation() {
@@ -179,21 +185,15 @@ function isolation() {
     return run(process.execPath, ['scripts/core-isolation.mjs'])
 }
 
-let guarded
+let isBuilt = false
 
-// The guards read `../build`, so they run while the lock of the build is held
 function build() {
-    return lockedBuild(APP_DIR, outcome => {
-        guarded = guardsOf(outcome)
-    })
+    const outcome = buildApp(APP_DIR)
+    isBuilt = outcome.status === 'ok'
+    return outcome
 }
 
 function guards() {
-    // No build ran when another run held the clone
-    return guarded ?? guardsOf({ status: 'failed' })
-}
-
-function guardsOf(built) {
     const features = featureNames().filter(name => only === undefined || name === only)
     if (features.length === 0) {
         return skipped(
@@ -201,9 +201,7 @@ function guardsOf(built) {
         )
     }
     // After a failed build, `../build` can hold an older one
-    if (built.status !== 'ok') {
-        return { status: 'failed', output: 'It reads the build, and the build failed.' }
-    }
+    if (!isBuilt) return { status: 'failed', output: 'It reads the build, and the build failed.' }
     return run(process.execPath, ['scripts/package-guards.mjs', ...features])
 }
 
@@ -259,18 +257,9 @@ const steps = [
     ['lockfile', lockfile],
 ]
 
-// A step that throws is a failed step, and the other steps still run
-async function outcome(step) {
-    try {
-        return await step()
-    } catch (error) {
-        return { status: 'failed', output: error.message }
-    }
-}
-
-for (const [name, step] of steps) {
-    const { status, reason, output } = await outcome(step)
-    console.log(`${status.padEnd(8)}${name}${reason ? `: ${reason}` : ''}`)
-    if (output) console.log(output.trimEnd())
-    if (status === 'failed') process.exitCode = 1
+try {
+    if (await runSteps(APP_DIR, steps)) process.exitCode = 1
+} catch (error) {
+    console.error(error.message)
+    process.exitCode = 1
 }

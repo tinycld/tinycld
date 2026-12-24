@@ -68,10 +68,30 @@ function linkNew(from, to) {
 
 function refusal(content) {
     const holder = content === undefined ? undefined : liveHolder(content)
-    const who = holder
-        ? `another run holds packages/ and ../build of this clone: process ${holder.pid}, \`${holder.command}\`. Wait for its end, or run in another lane.`
-        : 'another run takes the lock of this clone at the same time. Start again.'
-    return new Error(`${who} If you know that no run is alive, delete ${LOCK_FILE}.`)
+    if (holder) {
+        return new Error(
+            `another run holds packages/ and ../build of this clone: process ${holder.pid}, \`${holder.command}\`. Wait for its end, or run in another lane. If you know that no run is alive, delete ${LOCK_FILE}.`
+        )
+    }
+    return new Error(
+        `cannot take the lock of this clone. Another run takes it at the same time, or a run that was killed can leave a file that blocks it. Start again. If it refuses again and no run is alive, delete ${LOCK_FILE}.`
+    )
+}
+
+// A holder passes its hold to a child that also needs the lock. It is the pid of the holder, and only its own child
+// can use it, while the lock names it: a value that stays in an environment gives nothing.
+const HOLD_VARIABLE = 'TINYCLD_CLONE_LOCK_HOLDER'
+
+/** The environment of a child that works under the lock of the process `pid`. */
+export const holdOf = pid => ({ [HOLD_VARIABLE]: String(pid) })
+
+function checkPassedHold(file, passed) {
+    const content = readIfThere(file)
+    const holder = content === undefined ? undefined : liveHolder(content)
+    if (Number(passed) === process.ppid && holder?.pid === process.ppid) return
+    throw new Error(
+        `the passed hold of process ${passed} is not valid: only a child of the holder of ${LOCK_FILE} can use it. Unset ${HOLD_VARIABLE}.`
+    )
 }
 
 /**
@@ -99,6 +119,12 @@ function takeOver(file, own, beforeClaim) {
 /** Takes the lock of the app, or throws with the holder. Returns `release`. `beforeClaim` is for the test. */
 export function takeLock(appDir, { beforeClaim } = {}) {
     const file = join(appDir, LOCK_FILE)
+    const passed = process.env[HOLD_VARIABLE]
+    if (passed !== undefined) {
+        checkPassedHold(file, passed)
+        // The parent holds it, and releases it
+        return () => {}
+    }
     mkdirSync(dirname(file), { recursive: true })
     const [, script = '', ...args] = process.argv
     const command = ['node', script && relative(appDir, script), ...args].join(' ')
@@ -119,17 +145,20 @@ export function takeLock(appDir, { beforeClaim } = {}) {
 
 /**
  * Runs `use`, and lets a signal end the process only after it, so that what `use` holds is released first.
- * `spawnSync` hands a signal over after its command.
+ * `spawnSync` hands a signal over after its command. `use` gets an `AbortSignal` that a signal aborts: it must not
+ * start more work then.
  */
 export async function throughSignals(use) {
+    const abort = new AbortController()
     let signal
     const stop = received => {
         signal = received
+        abort.abort(new Error(`stopped by ${received}`))
     }
     const signals = ['SIGINT', 'SIGTERM', 'SIGHUP']
     for (const name of signals) process.on(name, stop)
     try {
-        return await use()
+        return await use(abort.signal)
     } finally {
         // A signal that waits arrives now, while the handler is still there
         await setImmediate()
@@ -138,12 +167,30 @@ export async function throughSignals(use) {
     }
 }
 
+/**
+ * A signal that waits arrives here, so that no work starts after it. Call it between two parts of the work of
+ * `throughSignals`.
+ */
+export async function stopIfSignalled(stopped) {
+    await setImmediate()
+    stopped.throwIfAborted()
+}
+
+/** Ends the wait for `work` at a signal: the process then ends, and `work` with it. */
+export function unlessStopped(stopped, work) {
+    const aborted = new Promise((_, fail) => {
+        if (stopped.aborted) fail(stopped.reason)
+        else stopped.addEventListener('abort', () => fail(stopped.reason), { once: true })
+    })
+    return Promise.race([work, aborted])
+}
+
 /** Holds the lock of the app for the whole of `use`. */
 export function withLock(appDir, use) {
-    return throughSignals(async () => {
+    return throughSignals(async stopped => {
         const release = takeLock(appDir)
         try {
-            return await use()
+            return await use(stopped)
         } finally {
             release()
         }

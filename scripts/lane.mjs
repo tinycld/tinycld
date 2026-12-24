@@ -16,6 +16,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { stopIfSignalled, withLock } from './clone-lock.mjs'
 import { startProjects } from './type-files.mjs'
 
 const REMOTE_BASE = 'git@github.com:tinycld/'
@@ -71,6 +72,7 @@ export async function makeLane({ lane, repos, parent, remoteBase = REMOTE_BASE, 
     }
     writeFileSync(join(laneDir, MARKER), lane)
 
+    // No lock of the clone: the lane is new, so no other run works in it
     try {
         fillLane({ laneDir, repos, remoteBase, run })
     } catch (error) {
@@ -95,16 +97,20 @@ function fillLane({ laneDir, repos, remoteBase, run }) {
 export async function addRepo({ repo, appDir, remoteBase = REMOTE_BASE, run = execute }) {
     checkRepo(repo)
     const dir = `packages/${packageDirFor(repo)}`
-    try {
-        // A clone from a run that failed later stays, so that the same command can finish the work
-        if (!existsSync(join(appDir, dir, '.git'))) clonePackage(run, remoteBase, repo, appDir)
-        assemble(run, appDir)
-    } catch (error) {
-        throw new Error(
-            `${error.message}\nRun "node scripts/lane.mjs add ${repo}" again. It keeps a clone in ${dir}; delete that directory first only if the clone is not complete.`,
-            { cause: error }
-        )
-    }
+    // It changes packages/, which a build or an e2e run of this app reads
+    await withLock(appDir, async stopped => {
+        try {
+            // A clone from a run that failed later stays, so that the same command can finish the work
+            if (!existsSync(join(appDir, dir, '.git'))) clonePackage(run, remoteBase, repo, appDir)
+            await stopIfSignalled(stopped)
+            assemble(run, appDir)
+        } catch (error) {
+            throw new Error(
+                `${error.message}\nRun "node scripts/lane.mjs add ${repo}" again. It keeps a clone in ${dir}; delete that directory first only if the clone is not complete.`,
+                { cause: error }
+            )
+        }
+    })
 }
 
 // Everything in the lane that exists only there

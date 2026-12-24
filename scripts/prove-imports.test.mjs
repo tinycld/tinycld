@@ -11,6 +11,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, matchesGlob } from 'node:path'
+import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { LOCK_FILE, takeLock } from './clone-lock.mjs'
 import {
@@ -38,6 +39,49 @@ test('a proof is refused while another run holds the clone', async t => {
     const release = takeLock(app)
     await assert.rejects(main([textsFile(app)], app), /holds packages\//)
     release()
+})
+
+// Runs `main` with phases that say where they are, and sends a signal at `signalAt`
+async function signalledProof(t, signalAt) {
+    const app = tempApp(t)
+    const source = `import { main } from ${JSON.stringify(import.meta.resolve('./prove-imports.mjs'))}
+const wait = () => new Promise(done => setTimeout(done, 60_000))
+const phases = {
+    problemOf: () => undefined,
+    async buildPage() {
+        console.log('page')
+        if (${JSON.stringify(signalAt)} === 'page') await wait()
+    },
+    makeServerApp() {
+        console.log('server')
+        // As a \`spawnSync\`: the process does nothing else until it ends
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
+        return { dir: '', remove: () => console.log('removed') }
+    },
+    proof: () => console.log('proof'),
+}
+await main([${JSON.stringify(textsFile(app))}], ${JSON.stringify(app)}, phases)`
+    const child = spawn(process.execPath, ['--input-type=module', '--eval', source], {
+        stdio: ['ignore', 'pipe', 'inherit'],
+    })
+    const seen = []
+    createInterface({ input: child.stdout }).on('line', line => {
+        seen.push(line)
+        if (line === signalAt) child.kill('SIGTERM')
+    })
+    const signal = await new Promise(done => child.once('close', (_code, end) => done(end)))
+    return { signal, seen, isLocked: existsSync(join(app, LOCK_FILE)) }
+}
+
+test('a signal during the build of the editor page stops the proof at once', async t => {
+    const result = await signalledProof(t, 'page')
+    assert.deepEqual(result, { signal: 'SIGTERM', seen: ['page'], isLocked: false })
+})
+
+test('a signal during the copy of the app removes the copy, and runs no proof', async t => {
+    const result = await signalledProof(t, 'server')
+    const seen = ['page', 'server', 'removed']
+    assert.deepEqual(result, { signal: 'SIGTERM', seen, isLocked: false })
 })
 
 test('a proof is refused while a fixture package is linked, and lets go of the clone', async t => {

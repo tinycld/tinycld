@@ -145,18 +145,23 @@ async function runProjects(hold, args) {
     return exitCode
 }
 
-// The lock is held for the whole run, with or without the fixtures
-async function run(args) {
-    // It also takes away the links of a killed run, which would add the fixtures to the app of a run of features
-    const hold = holdFixtures(APP_DIR, { afterUnlink: writeTypesAgain })
+/** The exit code of `use`, run while `hold` is held: not 0 when `release` says that the types were not written. */
+export async function runHeld(hold, use) {
     let exitCode = 1
     let isReleased = false
     try {
-        exitCode = await runProjects(hold, args)
+        exitCode = await use()
     } finally {
         isReleased = hold.release()
     }
     return isReleased ? exitCode : exitCode || 1
+}
+
+// The lock is held for the whole run, with or without the fixtures
+function run(args) {
+    // It also takes away the links of a killed run, which would add the fixtures to the app of a run of features
+    const hold = holdFixtures(APP_DIR, { afterUnlink: writeTypesAgain })
+    return runHeld(hold, () => runProjects(hold, args))
 }
 
 async function main() {

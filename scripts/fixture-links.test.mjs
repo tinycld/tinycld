@@ -122,6 +122,25 @@ test('a throw of `afterUnlink` also lets go of the clone', () => {
     assert.ok(!existsSync(join(app, LOCK_FILE)))
 })
 
+test('lets go of the clone when it cannot start to hold', () => {
+    const app = makeApp()
+    rmSync(join(app, 'packages'), { recursive: true })
+    writeFileSync(join(app, 'packages'), '')
+    assert.throws(() => holdFixtures(app))
+    assert.ok(!existsSync(join(app, LOCK_FILE)))
+})
+
+test('a holder that has the lock already takes none, and keeps it', () => {
+    const app = makeApp()
+    const release = takeLock(app)
+    const hold = holdFixtures(app, { isLocked: true })
+    hold.link()
+    hold.release()
+    assert.deepEqual(packagesOf(app), ['core'])
+    assert.ok(existsSync(join(app, LOCK_FILE)))
+    release()
+})
+
 test('calls `afterUnlink` one time, after the links are gone', () => {
     const app = makeApp()
     const seen = []

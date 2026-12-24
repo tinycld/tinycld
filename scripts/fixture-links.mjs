@@ -83,14 +83,20 @@ function link(appDir) {
 }
 
 /**
- * Takes the lock of the clone for the fixture packages, and removes the links of a run that was killed. `afterUnlink`
- * runs after links that this holder removes: the files that `ferrobase types` wrote with them are old. `release` gives
- * false when `afterUnlink` did.
+ * Takes the lock of the clone for the fixture packages, and removes the links of a run that was killed. A caller that
+ * holds the lock already says `isLocked`. `afterUnlink` runs after links that this holder removes: the files that
+ * `ferrobase types` wrote with them are old. `release` gives false when `afterUnlink` did.
  */
-export function holdFixtures(appDir, { afterUnlink } = {}) {
-    const release = takeLock(appDir)
-    mkdirSync(join(appDir, 'packages'), { recursive: true })
-    removeLinks(appDir)
+export function holdFixtures(appDir, { afterUnlink, isLocked = false } = {}) {
+    const release = isLocked ? () => {} : takeLock(appDir)
+    let isReady = false
+    try {
+        mkdirSync(join(appDir, 'packages'), { recursive: true })
+        removeLinks(appDir)
+        isReady = true
+    } finally {
+        if (!isReady) release()
+    }
 
     const unlink = () => {
         if (linkedFixtures(appDir).length === 0) return true
@@ -114,11 +120,11 @@ export function holdFixtures(appDir, { afterUnlink } = {}) {
  * Holds and links the fixtures for `use`, and gives its outcome: a failed one with the reason when it cannot. A signal
  * ends this process only after the links are gone.
  */
-export function withFixtures(appDir, use) {
+export function withFixtures(appDir, use, { isLocked } = {}) {
     return throughSignals(async () => {
         let hold
         try {
-            hold = holdFixtures(appDir)
+            hold = holdFixtures(appDir, { isLocked })
             hold.link()
             return await use()
         } catch (error) {

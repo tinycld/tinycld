@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
+import { takeLock } from './clone-lock.mjs'
 import { addRepo, blockersOf, childEnv, main, makeLane, packageDirFor, remove } from './lane.mjs'
 
 // The settings of the person who runs the tests (signing, hooks) must not change the results
@@ -560,6 +561,16 @@ test('a failed add can run again', async () => {
     calls = []
     await addRepo({ repo: 'mail', appDir, remoteBase, run })
     assert.equal(calls.at(-1).line, '../ferrobase/ferrobase package check --app .')
+})
+
+test('add is refused while another run holds the clone, and writes nothing', async () => {
+    const appDir = join(await laneWith({}), 'tinycld')
+    const release = takeLock(appDir)
+    calls = []
+    await assert.rejects(addRepo({ repo: 'mail', appDir, remoteBase, run }), /holds packages\//)
+    release()
+    assert.deepEqual(calls, [])
+    assert.ok(!existsSync(join(appDir, 'packages/mail')))
 })
 
 const doc = readFileSync(new URL('../docs/v1/workspace.md', import.meta.url), 'utf8')

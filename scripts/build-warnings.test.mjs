@@ -1,35 +1,9 @@
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
 import { test } from 'node:test'
-import { buildApp, buildOutcome, lockedBuild } from './build-warnings.mjs'
-import { LOCK_FILE, takeLock } from './clone-lock.mjs'
-import { holdFixtures } from './fixture-links.mjs'
+import { buildApp, buildOutcome } from './build-warnings.mjs'
 import { tempApp } from './temp-app.mjs'
 
 // The app of the test has no Ferrobase beside it, so a build that starts says "cannot run"
-test('the build of `check` is refused while an e2e run holds the clone', async t => {
-    const app = tempApp(t)
-    const e2e = holdFixtures(app)
-    const { status, output } = await lockedBuild(app, () => assert.fail('nothing was built'))
-    assert.equal(status, 'failed')
-    assert.match(output, new RegExp(`process ${process.pid},`))
-    e2e.release()
-})
-
-test('the build of `check` holds the clone until its reader is done, and then lets go', async t => {
-    const app = tempApp(t)
-    let refused
-    const outcome = await lockedBuild(app, () => {
-        assert.throws(() => holdFixtures(app), /holds packages\//)
-        refused = true
-    })
-    assert.match(outcome.output, /^cannot run /)
-    assert.ok(refused)
-    assert.ok(!existsSync(join(app, LOCK_FILE)))
-    takeLock(app)()
-})
-
 test('a build is refused while a fixture package is linked', t => {
     const { status, output } = buildApp(tempApp(t, { isLinked: true }))
     assert.equal(status, 'failed')

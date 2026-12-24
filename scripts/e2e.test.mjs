@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { playwrightArguments, testCountOf } from './e2e.mjs'
+import { playwrightArguments, runHeld, testCountOf } from './e2e.mjs'
+
+test('a run whose `release` says that the types were not written fails', async () => {
+    const hold = isReleased => ({ release: () => isReleased })
+    assert.equal(await runHeld(hold(false), async () => 0), 1)
+    assert.equal(await runHeld(hold(false), async () => 2), 2)
+    assert.equal(await runHeld(hold(true), async () => 0), 0)
+})
+
+test('a run that throws also releases', async () => {
+    let released = 0
+    const hold = { release: () => (released += 1) }
+    const failing = async () => {
+        throw new Error('no build')
+    }
+    await assert.rejects(runHeld(hold, failing), /no build/)
+    assert.equal(released, 1)
+})
 
 test('Playwright gets its arguments, without those of this script', () => {
     const args = ['--', '--skip-build', 'tests/e2e/smoke.spec.ts', '--', '-g', 'title']

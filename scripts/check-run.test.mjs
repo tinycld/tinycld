@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, symlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { test } from 'node:test'
+import { runSteps } from './check-run.mjs'
+import { LOCK_FILE, takeLock } from './clone-lock.mjs'
+import { holdFixtures, linkedFixtures } from './fixture-links.mjs'
+import { tempApp } from './temp-app.mjs'
+
+const ok = () => ({ status: 'ok' })
+const quiet = () => {}
+
+test('`check` is refused while an e2e run holds the clone, and runs no step', async t => {
+    const app = tempApp(t)
+    const e2e = holdFixtures(app)
+    const step = () => assert.fail('no step can run')
+    await assert.rejects(runSteps(app, [['types', step]], quiet), /holds packages\//)
+    e2e.release()
+})
+
+test('an e2e run and a build are refused at each step of `check`', async t => {
+    const app = tempApp(t)
+    let refused = 0
+    const step = () => {
+        assert.throws(() => holdFixtures(app), /holds packages\//)
+        assert.throws(() => takeLock(app), /holds packages\//)
+        refused += 1
+        return { status: 'ok' }
+    }
+    const steps = ['first', 'second', 'third'].map(name => [name, step])
+    assert.equal(await runSteps(app, steps, quiet), false)
+    assert.equal(refused, 3)
+    assert.ok(!existsSync(join(app, LOCK_FILE)))
+})
+
+test('a step that fails or throws fails the run, and the other steps still run', async t => {
+    const app = tempApp(t)
+    const lines = []
+    const steps = [
+        [
+            'throws',
+            () => {
+                throw new Error('no types')
+            },
+        ],
+        ['fails', () => ({ status: 'failed' })],
+        ['passes', ok],
+    ]
+    assert.equal(await runSteps(app, steps, line => lines.push(line)), true)
+    assert.deepEqual(lines, ['failed  throws', 'no types', 'failed  fails', 'ok      passes'])
+})
+
+test('removes the links of a run that was killed, before the first step', async t => {
+    const app = tempApp(t)
+    mkdirSync(join(app, 'tests/fixtures/packages/notestub'), { recursive: true })
+    symlinkSync('../tests/fixtures/packages/notestub', join(app, 'packages/notestub'))
+    const seen = []
+    const step = () => {
+        seen.push(...linkedFixtures(app))
+        return { status: 'ok' }
+    }
+    await runSteps(app, [['types', step]], quiet)
+    assert.deepEqual(seen, [])
+})
+
+test('a signal ends `check` after the step that runs, and it lets go of the clone', async t => {
+    const app = tempApp(t)
+    const source = `import { runSteps } from ${JSON.stringify(import.meta.resolve('./check-run.mjs'))}
+const slow = async () => {
+    console.log('in step')
+    await new Promise(done => setTimeout(done, 300))
+    return { status: 'ok' }
+}
+const next = () => {
+    console.log('next step')
+    return { status: 'ok' }
+}
+await runSteps(${JSON.stringify(app)}, [['slow', slow], ['next', next]])`
+    const child = spawn(process.execPath, ['--input-type=module', '--eval', source], {
+        stdio: ['ignore', 'pipe', 'inherit'],
+    })
+    const seen = []
+    const lines = createInterface({ input: child.stdout })
+    lines.on('line', line => {
+        seen.push(line)
+        if (line === 'in step') child.kill('SIGTERM')
+    })
+    const signal = await new Promise(done => child.once('close', (_code, end) => done(end)))
+    assert.equal(signal, 'SIGTERM')
+    assert.ok(!seen.includes('next step'), seen.join('\n'))
+    assert.ok(!existsSync(join(app, LOCK_FILE)))
+})

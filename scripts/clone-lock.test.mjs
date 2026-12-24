@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
     existsSync,
     mkdirSync,
@@ -13,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { after, test } from 'node:test'
-import { LOCK_FILE, takeLock, withLock } from './clone-lock.mjs'
+import { holdOf, LOCK_FILE, takeLock, withLock } from './clone-lock.mjs'
 
 const MODULE = resolve(import.meta.dirname, 'clone-lock.mjs')
 const scratch = mkdtempSync(join(tmpdir(), 'tinycld-clone-lock-'))
@@ -126,6 +127,67 @@ setInterval(() => {}, 1000)`,
         }
         for (const racer of racers) racer.child.kill('SIGKILL')
     }
+})
+
+/** What a child of this process says when it takes the lock of `app` with the hold of `holder` passed to it. */
+function childWithHold(app, holder) {
+    const source = `import { takeLock } from ${JSON.stringify(MODULE)}
+try {
+    takeLock(${JSON.stringify(app)})()
+    console.log('got it')
+} catch (error) {
+    console.log(error.message)
+}`
+    const { stdout } = spawnSync(process.execPath, ['--input-type=module', '--eval', source], {
+        encoding: 'utf8',
+        env: { ...process.env, ...holdOf(holder) },
+    })
+    return stdout.trim()
+}
+
+test('a child of the holder gets the lock with the passed hold, and does not release it', () => {
+    const app = makeApp()
+    const release = takeLock(app)
+    assert.equal(childWithHold(app, process.pid), 'got it')
+    assert.equal(holderOf(app).pid, process.pid)
+    release()
+})
+
+test('a passed hold of a process that is not the parent is refused', async () => {
+    const app = makeApp()
+    const other = start(
+        `takeLock(app)
+console.log('held')
+setInterval(() => {}, 1000)`,
+        app
+    )
+    assert.equal(await other.line(), 'held')
+    assert.match(childWithHold(app, other.child.pid), /passed hold of process \d+ is not valid/)
+})
+
+test('a passed hold of a parent that does not hold is refused', async () => {
+    assert.match(childWithHold(makeApp(), process.pid), /passed hold of process \d+ is not valid/)
+    const app = makeApp()
+    const other = start(
+        `takeLock(app)
+console.log('held')
+setInterval(() => {}, 1000)`,
+        app
+    )
+    assert.equal(await other.line(), 'held')
+    assert.match(childWithHold(app, process.pid), /passed hold of process \d+ is not valid/)
+})
+
+test('a claim file of a killed run refuses, and the message names the file to delete', () => {
+    const content = staleContent()
+    const app = makeApp(content)
+    const hash = createHash('sha256').update(content).digest('hex')
+    writeFileSync(join(app, `${LOCK_FILE}.after-${hash}`), 'x')
+    assert.throws(() => takeLock(app), {
+        message: /a run that was killed can leave.*delete \.ferrobase\/fixtures\.pid/,
+    })
+    rmSync(join(app, LOCK_FILE))
+    takeLock(app)()
 })
 
 test('`release` keeps the lock of another run', () => {
