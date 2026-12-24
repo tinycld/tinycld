@@ -1,4 +1,6 @@
+import { cutLabel } from '@tinycld/core/server/internal/audit/cut'
 import { diffOf, snapshotOf } from '@tinycld/core/server/internal/audit/diff'
+import { addTypeName } from '@tinycld/core/server/internal/audit/type-names'
 
 type Values = Readonly<Record<string, unknown>>
 
@@ -16,11 +18,25 @@ export interface AuditConfig<R = Record<string, unknown>> {
     redact?: readonly (keyof R & string)[]
     /** More fields to redact, for one record. An update asks for the old and for the new record, and hides both lists. */
     redactRecord?: (record: R) => readonly string[]
+    /**
+     * The json fields that can have a long text as their value. The log cuts a text after 2,000 characters, and in one of
+     * these fields after 64 KiB, as each other JSON value.
+     */
+    jsonFields?: readonly (keyof R & string)[]
+    /**
+     * Makes the labels from other collections, in place of `label`: a row of two ids says nothing to a person. It gets
+     * all records of one write, and gives a label for each one, in the same order. Read each collection one time for all
+     * of them, with `findNamed`: the hooks of one write share their time. Each manager reads the label.
+     */
+    labelRecords?: (records: readonly R[], db: AuditHookDb) => Promise<readonly (string | null)[]>
+    /** The words for the type in the audit log, such as "Access to an app". By default they come from the address. */
+    typeName?: string
 }
 
 interface AuditRow {
     actor: string | null
     actor_name: string | null
+    via?: string | null
     verb: string
     resource_type: string
     resource_id: string
@@ -43,6 +59,35 @@ export interface AuditDb {
     ): Promise<void>
 }
 
+type NamedCollection = 'users' | 'user_groups'
+
+/** The `db` of a `beforeCommit` hook, as the log uses it. */
+export interface AuditHookDb extends AuditDb {
+    find(
+        collection: NamedCollection,
+        query: { readonly where: { readonly id: { readonly _in: string[] } } }
+    ): Promise<readonly { readonly id: string; readonly name: string }[]>
+}
+
+/** The server takes at most 100 values in one list of a filter. */
+const MOST_IN_LIST = 100
+
+/** The names of these users or groups by their ids. One that is gone is not in it. */
+export async function findNamed(
+    db: AuditHookDb,
+    collection: NamedCollection,
+    ids: readonly string[]
+): Promise<ReadonlyMap<string, string>> {
+    const all = [...new Set(ids)]
+    const names = new Map<string, string>()
+    for (let at = 0; at < all.length; at += MOST_IN_LIST) {
+        const part = all.slice(at, at + MOST_IN_LIST)
+        const found = await db.find(collection, { where: { id: { _in: part } } })
+        for (const { id, name } of found) names.set(id, name)
+    }
+    return names
+}
+
 interface AuditChange {
     readonly id: string
     readonly record: Values | null
@@ -55,8 +100,11 @@ export interface AuditHooks {
         address: string,
         run: (context: {
             readonly changes: readonly AuditChange[]
-            readonly user: { readonly id: string } | null
-            readonly db: AuditDb
+            readonly user: {
+                readonly id: string
+                readonly session: { readonly kind: string }
+            } | null
+            readonly db: AuditHookDb
         }) => Promise<void>
     ): void
 }
@@ -89,21 +137,27 @@ function contentOf(address: string, { record, old }: AuditChange, config: AuditC
     redact.push(...(config.redact ?? []))
     const current = record ?? old
     if (current === null) return null
-    checkNames(address, current, [...redact, ...[config.label ?? []].flat()])
-    const resource_label = labelOf(current, config, redact)
+    const { jsonFields = [] } = config
+    checkNames(address, current, [...redact, ...[config.label ?? []].flat(), ...jsonFields])
+    const resource_label = cutLabel(labelOf(current, config, redact))
     if (old === null) return { verb: 'created', resource_label }
     if (record === null) {
-        return { verb: 'deleted', resource_label, snapshot: snapshotOf(old, redact) }
+        return { verb: 'deleted', resource_label, snapshot: snapshotOf(old, redact, jsonFields) }
     }
-    const changes = diffOf(old, record, redact)
+    const changes = diffOf(old, record, redact, jsonFields)
     return Object.keys(changes).length > 0 ? { verb: 'updated', resource_label, changes } : null
 }
 
 async function actorOf(db: AuditDb, actor: string | null) {
-    const user = actor === null ? null : await db.get('users', actor)
-    // The relation refuses the id of a user who does not exist, and a job would then fail at each attempt
-    return user === null ? { actor: null, actor_name: null } : { actor, actor_name: user.name }
+    if (actor === null) return { actor, actor_name: null }
+    const user = await db.get('users', actor)
+    // The relation refuses the id of a user who does not exist, and a job would then fail at each attempt. The empty name
+    // tells the screen that there was a person: null is an event that no person started.
+    return user === null ? { actor: null, actor_name: '' } : { actor, actor_name: user.name }
 }
+
+// The sessions in which another program or another person acts with the name of the user
+const VIA: ReadonlySet<string> = new Set(['api_token', 'impersonation'])
 
 /**
  * Writes an entry in the log for each change of a record of `address` that a user makes. Call it in the server entry
@@ -116,22 +170,37 @@ export function auditCollection(
     address: string,
     config: AuditConfig = {}
 ): void {
+    const { typeName, labelRecords } = config
+    if (typeName !== undefined) addTypeName(address, typeName)
     server.hooks.beforeCommit(address, async ({ changes, user, db }) => {
         if (user === null) return
         const contents = changes.flatMap(change => {
             const content = contentOf(address, change, config)
-            return content === null ? [] : [{ resource_id: change.id, ...content }]
+            const record = change.record ?? change.old
+            return content === null || record === null
+                ? []
+                : [{ record, entry: { resource_id: change.id, ...content } }]
         })
         if (contents.length === 0) return
+        const { kind } = user.session
         const shared = {
             ...(await actorOf(db, user.id)),
+            via: VIA.has(kind) ? kind : null,
             resource_type: address,
             created: Date.now(),
         }
+        const labels = await labelRecords?.(
+            contents.map(({ record }) => record),
+            db
+        )
         await db.batch(
-            contents.map(content => ({
+            contents.map(({ entry }, index) => ({
                 create: 'core/audit_logs',
-                record: { ...shared, ...content },
+                record: {
+                    ...shared,
+                    ...entry,
+                    ...(labels && { resource_label: cutLabel(labels[index] ?? null) }),
+                },
             }))
         )
     })
@@ -164,6 +233,7 @@ export async function auditEvent(
         resourceId: string
         label?: string
         actor: string | null
+        /** Stored whole. Give it short values: the caller cuts a text that a user wrote. */
         metadata?: Record<string, unknown>
     }
 ): Promise<void> {
@@ -172,7 +242,7 @@ export async function auditEvent(
         verb: event.verb,
         resource_type: event.resourceType,
         resource_id: event.resourceId,
-        resource_label: event.label ?? null,
+        resource_label: cutLabel(event.label ?? null),
         // Ferrobase refuses `undefined` in a json field
         metadata: event.metadata ?? null,
         // Two events of one commit can have the same key. The JSON keeps the four texts apart.
