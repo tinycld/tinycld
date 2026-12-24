@@ -1,4 +1,5 @@
 import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
+import { fileKeyOf } from '@tinycld/core/client/internal/file-viewer/file-key'
 import { useRef } from 'react'
 
 interface Place {
@@ -10,13 +11,31 @@ interface Place {
     speed: number
 }
 
+const PROOF_SECONDS = 60
+
+/** The last picture or sound can start a little before the end that the file tells. */
+const FULL = 0.99
+
+/**
+ * For `onFail` of `ViewerFile`: `played` after a minute, or after all of a shorter file. It counts what the element played
+ * since its load, without the parts that the user jumped over.
+ */
+export function proofOf({ played, duration }: HTMLMediaElement): 'played' | undefined {
+    let seconds = 0
+    for (let index = 0; index < played.length; index++) {
+        seconds += played.end(index) - played.start(index)
+    }
+    const isFull = seconds > 0 && seconds >= duration * FULL
+    return isFull || seconds >= PROOF_SECONDS ? 'played' : undefined
+}
+
 /**
  * Keeps the place, the play state and the settings of the player of a video or an audio when its address fails: an address
  * ends after some time, also in the middle of a film, and the element of the new address starts at 0. For the component
  * above `ViewerFile`, which stays. Another file starts at 0.
  */
-export function useMediaPlace({ url, fileId }: FilePreviewSource) {
-    const file = url ?? fileId
+export function useMediaPlace(source: FilePreviewSource) {
+    const file = fileKeyOf(source)
     const kept = useRef<Place | null>(null)
 
     const keep = (media: HTMLMediaElement) => {
