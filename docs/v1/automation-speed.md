@@ -57,7 +57,13 @@ The hooks of `core/rules` read the rules of the owner. This is the save of rule 
 **On a very busy machine the server refuses some saves.** At a load of 408 to 464 on 14 cores, it refused 29 of 1,621 writes of rules with `hook_timeout` (28 creates and 1 delete, with 13 to 100 rules). The client sent each of them again, and no rule was lost.
 
 - In 27 of the 29, the hooks of the save took all of the time. In the other 2, there was a wait whose cause we do not know.
-- By the medians above, most of this time is a wait for a processor. We expect almost no refusal when the limit is CPU time. This is not proved.
+
+**At `6fcd7676`, the limit counts CPU time.** The server refused none of 1,592 writes of rules, with 0 and with 3 kept runtimes in turns. The load was 210 to 354, so it was less than in the run above.
+
+The log has no CPU time, so these runs had a lower limit, at a load of 25 to 49. Each run has 199 writes or more, with up to 100 rules:
+
+- `before`: with a limit of 1 ms, the server refused none. So the hooks of a save use about 1 ms or less, of 100 ms.
+- `beforeCommit`: with a limit of 2 ms, it refused none. With 1 ms, it refused some, with 99 rules. So these hooks use 1 to 2 ms at most, of 100 ms.
 
 ## Measure again
 
