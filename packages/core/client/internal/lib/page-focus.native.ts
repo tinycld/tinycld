@@ -5,7 +5,7 @@ import { IsFocusedContext, NavigationContext } from '@react-navigation/native'
 import type { PageReader } from '@tinycld/core/client/internal/lib/page-reader'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { isPageCovered, onPageUncovered } from '@tinycld/core/client/ui/overlay/front-layer'
-import { use, useEffect, useRef } from 'react'
+import { type RefObject, use, useEffect, useRef } from 'react'
 import { type HostInstance, Platform, TextInput, type TextInstance } from 'react-native'
 
 type Heading = HostInstance
@@ -23,6 +23,10 @@ let last: { heading: Heading | undefined; mounted: readonly Heading[] } = {
 let isWanted = false
 /** The heading that got the cursor, until its screen is at its place. */
 let moved: Heading | null = null
+/** The heading of new content, which waits for the end of a layer. Its ref is empty when the content is gone by then. */
+let waiting: RefObject<Heading | null> | null = null
+/** New content came with the change of page, and it chose the place of the cursor. */
+let isContentShown = false
 let isPageKnown = () => true
 
 const without = (list: readonly Heading[], heading: Heading) =>
@@ -37,8 +41,15 @@ function isMoveOfStack(heading: Heading): boolean {
 }
 
 function moveCursor(): void {
+    if (isPageCovered()) return
+    const shown = waiting?.current ?? null
+    waiting = null
+    if (isContentShown || shown !== null) {
+        endOfContent(shown)
+        return
+    }
     const heading = headings.at(-1)
-    if (!isWanted || heading === undefined || isPageCovered()) return
+    if (!isWanted || heading === undefined) return
     isWanted = false
     // Only a parameter of the page changed, and the cursor stays where it is
     if (heading === last.heading) return
@@ -47,6 +58,35 @@ function moveCursor(): void {
     if (isDoneByIOS) return
     moved = heading
     giveCursor(heading)
+}
+
+/** The main heading of the page does not take the cursor from new content. */
+function endOfContent(heading: Heading | null): void {
+    isContentShown = false
+    isWanted = false
+    last = { heading: headings.at(-1), mounted }
+    if (heading === null) return
+    moved = heading
+    giveCursor(heading)
+}
+
+/** The field that has the focus. */
+export const fieldInUse = (): HostInstance | null => TextInput.State.currentlyFocusedInput() ?? null
+
+/** New content with a heading of its own. A field that has the focus, and is not `before`, took it with the content. */
+export function showContent(ref: RefObject<Heading | null>, before: HostInstance | null): void {
+    const heading = ref.current
+    if (heading === null) return
+    if (isPageCovered()) {
+        waiting = ref
+        return
+    }
+    // In a change of page, `pageChanged` comes directly after this
+    isContentShown = !isPageKnown()
+    const field = fieldInUse()
+    if (field !== null && field !== before) return
+    moved = heading
+    moveFocus(heading)
 }
 
 /** Not while the user types: a field with `autoFocus` keeps the cursor. */
@@ -88,34 +128,42 @@ export function usePageHeading() {
     const ref = useRef<TextInstance>(null)
     // Undefined outside of all pages, as on the sign-in screen
     const isShown = use(IsFocusedContext) !== false
-    const navigation = use(NavigationContext)
     useEffect(() => (ref.current ? mountHeading(ref.current) : undefined), [])
     useEffect(() => (isShown && ref.current ? showHeading(ref.current) : undefined), [isShown])
+    useScreenShown(ref)
+    return ref
+}
+
+/** Asks for the cursor one more time when the screen of the heading is at its place. */
+export function useScreenShown(ref: RefObject<TextInstance | null>): void {
+    const navigation = use(NavigationContext)
     useEffect(
         () =>
             // Of the stack that holds the page. Another navigator does not send it.
             navigation?.addListener('transitionEnd' as never, () => {
                 if (ref.current) screenShown(ref.current)
             }),
-        [navigation]
+        [navigation, ref]
     )
-    return ref
 }
 
 /** Another path is on the screen. */
 export function pageChanged(): void {
     isWanted = true
-    moved = null
+    if (!isContentShown) moved = null
     moveCursor()
 }
 
 /** The first page is there, or the landing page of the start sent the user on. */
 export function pageLoaded(): void {
+    isContentShown = false
     last = { heading: headings.at(-1), mounted }
 }
 
-/** Web only: with the same path, the cursor stays. */
-export const pageStayed = () => {}
+/** With the same path, the cursor stays. */
+export function pageStayed(): void {
+    isContentShown = false
+}
 
 export function setPageReader({ isKnown }: PageReader): void {
     isPageKnown = isKnown

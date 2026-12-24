@@ -318,6 +318,19 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 
 A list with its detail beside it keeps one `PageHeading` while the detail changes. The focus then stays on the row. When the detail has a `PageHeading` of its own, the focus goes to it. A change of only the query (a filter, a tab, a detail) moves no focus, also when the detail has a `PageHeading`. One case is different: when the element that the user pressed goes away with the change, its focus is lost, and a new `PageHeading` gets it.
 
+**New content on the same page.** The next step of a form, or the text that takes the place of a form after "Send", changes no address, so the shell moves no focus. Give this content a `ContentHeading` of `@tinycld/core/client/components/ContentHeading`. It takes the focus when it mounts, and with each other `step`. It also works on a public page, with no frame and no sign-in.
+
+```tsx
+<ContentHeading step={index} takesFocusOnMount={false} aria-level={2}>
+    {titles[index]}
+</ContentHeading>
+```
+
+- `takesFocusOnMount={false}` is for the first content of a page that must not take the focus at its load, such as a public form in a frame of another site. A change of `step` still moves the focus.
+- A field with `autoFocus` that mounts with the content keeps the focus. With an open layer, the heading waits for the end of the layer.
+- The heading gets the focus and the screen reader says it, so add no live region for it.
+- On native only the cursor of the screen reader moves. Scroll the page yourself.
+
 ```tsx
 import { PageStack } from '@tinycld/core/client/components/PageStack'
 import { SidebarItem, SidebarNav } from '@tinycld/core/client/components/sidebar-primitives'
@@ -609,7 +622,7 @@ The frame gives the list of the steps, the Skip button and the place of the butt
 | The first owner types a code in one step and the account in the next | One page with the setup token, which the setup link fills in, and the account |
 
 - **The buttons** draw nothing where they stand: they show in the footer. Continue is disabled with no server; a step that saves nothing gives `requiresServer={false}`.
-- **The heading** is the one heading of the page. It takes the focus when the step opens, so a step gives no field an `autoFocus`.
+- **The heading** (`StepHeading`) is the one heading of the page, so a step has no `PageHeading`. It takes the focus when the step opens, also at the load and after a Back of the browser, so a step gives no field an `autoFocus`.
 - **`id`** has lower-case letters, digits and `-`. Core puts the name of the package before it: `widgets:address`.
 - **`order`** is a key of `fractional-indexing`. The steps of core have `a0` (`core:workspace`), `a1` (`core:apps`), `a2` (`core:email`) and `a3` (`core:team`), so `a0V` is between the first two. A step with no key comes last. The `order` of the manifest entry has no effect here.
 - **Undefined means "not known yet"** in both hooks. The setup then waits up to 10 seconds, and goes on without the step after that. So give an answer also when a read fails. The open step keeps the last answer that it had.

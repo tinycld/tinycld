@@ -5,6 +5,7 @@
 @tinycld/core/client/components/AppErrorBoundary
 @tinycld/core/client/components/Avatar
 @tinycld/core/client/components/AvatarStack
+@tinycld/core/client/components/ContentHeading
 @tinycld/core/client/components/context-menu-press-guard
 @tinycld/core/client/components/ContextMenu
 @tinycld/core/client/components/DataTableHeader

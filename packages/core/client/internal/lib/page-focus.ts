@@ -3,7 +3,7 @@
 import { pageOnItsWay } from '@tinycld/core/client/internal/lib/page-moves'
 import type { PageReader } from '@tinycld/core/client/internal/lib/page-reader'
 import { hasOpenLayer, isInLayer, setPageFocus } from '@tinycld/core/client/ui/overlay/focus'
-import { useEffect, useRef } from 'react'
+import { type RefObject, useEffect, useRef } from 'react'
 import type { HostInstance, TextInstance } from 'react-native'
 
 type PageNode = HostInstance | null
@@ -29,6 +29,11 @@ let isWaiting = false
 /** The next change of page is a Back or a Forward. */
 let isBackExpected = false
 let isWayBack = false
+/**
+ * What has the focus of new content (`showContent`), until the shell tells about the change of page that it came with.
+ * With an open layer, what gets it at the end of the layer.
+ */
+let content: HTMLElement | null = null
 /** The opener of a layer that closed while another page is on its way. It gets the focus when that page does not come. */
 let held: HTMLElement | null = null
 /** The opener that got its focus back, until the next act of the user. */
@@ -142,12 +147,12 @@ function pressedBefore(): HTMLElement | undefined {
 }
 
 /** `tabindex` lets an element take the focus from code only. A script moved the focus there, so it has no ring. */
-function focusText(element: HTMLElement): void {
+function focusText(element: HTMLElement, preventScroll = true): void {
     element.tabIndex = -1
     element.style.outline = 'none'
     // A heading that stays while its text changes: a screen reader reads only an element that gets the focus
     if (document.activeElement === element) element.blur()
-    element.focus({ preventScroll: true })
+    element.focus({ preventScroll })
 }
 
 function focusRegion(element: HTMLElement): void {
@@ -189,6 +194,12 @@ function moveFocus({ isNewPage }: { isNewPage: boolean }): void {
     isWaiting = false
     held = null
     const active = document.activeElement
+    if (content?.isConnected) {
+        focusContent(content)
+        content = null
+        return
+    }
+    content = null
     if (isChosen(active, isNewPage)) {
         // The detail beside a list can still get a heading of its own
         isHeadingAwaited = active === cause?.element
@@ -203,6 +214,42 @@ function moveFocus({ isNewPage }: { isNewPage: boolean }): void {
     anchor = before
     before.focus()
 }
+
+/** The field that has the focus. */
+export function fieldInUse(): HTMLElement | null {
+    const active = document.activeElement
+    return active instanceof HTMLElement && isEditable(active) ? active : null
+}
+
+function focusContent(element: HTMLElement): void {
+    isHeadingAwaited = false
+    anchor = element
+    if (document.activeElement === element) return
+    if (isEditable(element)) element.focus()
+    // It scrolls: the content can be long, and the user can be at its end
+    else focusText(element, false)
+}
+
+/** New content with a heading of its own. A field that has the focus, and is not `before`, took it with the content. */
+export function showContent(ref: RefObject<PageNode>, before: HTMLElement | null): void {
+    const heading = elementOf(ref.current)
+    if (heading === null) return
+    const field = fieldInUse()
+    const isNew = field !== null && field !== before && !isInLayer(field)
+    const target = isNew ? field : heading
+    if (hasOpenLayer()) {
+        content = target
+        return
+    }
+    // The same heading for another step: a screen reader reads only an element that gets the focus
+    if (document.activeElement === heading) heading.blur()
+    focusContent(target)
+    // In a change of page, `pageChanged` comes directly after this
+    content = page.isKnown() ? null : target
+}
+
+/** Native only: on web, a new page has no animation. */
+export const useScreenShown = (_ref: RefObject<TextInstance | null>) => {}
 
 /** The start of the page. */
 function focusStart(): void {
@@ -262,11 +309,18 @@ export function pageChanged(): void {
 /** Another query is on the same path. */
 export function pageStayed(): void {
     press = null
+    forgetContent()
     giveBack()
+}
+
+/** Not the content that waits for the end of a layer. */
+function forgetContent(): void {
+    if (!hasOpenLayer()) content = null
 }
 
 /** The first page is there, or the landing page of the start sent the user on. A user who signed in has no focus now. */
 export function pageLoaded(): void {
+    forgetContent()
     followHeading()
 }
 
@@ -308,6 +362,11 @@ setPageFocus({
     takes(opener) {
         // It goes to the layer below
         if (hasOpenLayer()) return false
+        // New content came below the layer
+        if (content?.isConnected) {
+            moveFocus({ isNewPage: isWaiting })
+            return true
+        }
         // The layer opened while the region had the focus, and the region has no `tabindex` now
         if (opener !== null && opener === region) {
             isWaiting = false
@@ -332,7 +391,7 @@ setPageFocus({
         return false
     },
     layerClosed() {
-        if (isWaiting) moveFocus({ isNewPage: true })
+        if (isWaiting || content?.isConnected) moveFocus({ isNewPage: isWaiting })
     },
 })
 
