@@ -41,13 +41,19 @@ export function KeyboardScrollView({
 function AndroidScrollView({
     ref,
     onScroll,
+    onFocus,
     spaceBelowField,
     ...props
 }: KeyboardScrollViewProps & { spaceBelowField: number }) {
     const keyboard = useKeyboardCover(true)
     // A scroll would put the field below a pinned row, whose height nobody knows here
     const isOff = Boolean(props.stickyHeaderIndices?.length)
-    const reveal = useRevealBelowField(keyboard, { onScroll, below: spaceBelowField, isOff })
+    const reveal = useRevealBelowField(keyboard, {
+        onScroll,
+        onFocus,
+        below: spaceBelowField,
+        isOff,
+    })
     const ownRef = reveal.ref
     const mergedRef = useMemo(() => mergeRefs([ref ?? null, ownRef]), [ref, ownRef])
     return (
@@ -56,6 +62,7 @@ function AndroidScrollView({
             {...props}
             ref={mergedRef}
             onScroll={reveal.onScroll}
+            onFocus={reveal.onFocus}
             keyboard={keyboard}
         />
     )

@@ -1,6 +1,7 @@
 import type { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
+    type FocusEvent,
     type NativeScrollEvent,
     type NativeSyntheticEvent,
     type ScrollViewInstance,
@@ -32,43 +33,56 @@ export function offsetBelowField(at: FieldInView): number | null {
 
 interface RevealOptions {
     onScroll: ScrollViewProps['onScroll']
+    onFocus: ScrollViewProps['onFocus']
     below: number
     isOff: boolean
 }
 
 /**
- * When the keyboard opens, Android scrolls only until the field shows, and the button of a short form stays below the
- * keyboard. This scrolls on until the button shows. Gives the props for the scroll view.
+ * When the keyboard opens, or the user goes to another field, Android scrolls only until the field shows, and the button
+ * of a short form stays below the keyboard. This scrolls on until the button shows. Gives the props for the scroll view.
  */
 export function useRevealBelowField(
     { hostRef, cover }: ReturnType<typeof useKeyboardCover>,
-    { onScroll, below, isOff }: RevealOptions
+    { onScroll, onFocus, below, isOff }: RevealOptions
 ) {
     const scrollRef = useRef<ScrollViewInstance | null>(null)
     const offset = useRef(0)
+    // The keyboard stays open when the user goes to the next field, so the place of the keyboard alone is not enough
+    const [fieldTag, setFieldTag] = useState<number | null>(null)
 
     useEffect(() => {
         const host = hostRef.current
         const field = TextInput.State.currentlyFocusedInput()
         if (isOff || !cover || !host || !field || !host.contains(field)) return
-        host.measureInWindow((_x, viewTop, _width, height) => {
-            field.measureInWindow((_fieldX, fieldTop, _fieldWidth, fieldHeight) => {
-                const next = offsetBelowField({
-                    below,
-                    fieldTop,
-                    fieldBottom: fieldTop + fieldHeight,
-                    viewTop,
-                    viewBottom: viewTop + height - cover.overlap,
-                    offset: offset.current,
+        const reveal = () =>
+            host.measureInWindow((_x, viewTop, _width, height) => {
+                field.measureInWindow((_fieldX, fieldTop, _fieldWidth, fieldHeight) => {
+                    const next = offsetBelowField({
+                        below,
+                        fieldTop,
+                        fieldBottom: fieldTop + fieldHeight,
+                        viewTop,
+                        viewBottom: viewTop + height - cover.overlap,
+                        offset: offset.current,
+                    })
+                    if (next !== null) scrollRef.current?.scrollTo({ y: next, animated: true })
                 })
-                if (next !== null) scrollRef.current?.scrollTo({ y: next, animated: true })
             })
+        // A page at its end can scroll on only when its scroll view is smaller. Android does that in the first frame.
+        let frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(reveal)
         })
-    }, [cover, hostRef, below, isOff])
+        return () => cancelAnimationFrame(frame)
+    }, [cover, fieldTag, hostRef, below, isOff])
 
     const note = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
         offset.current = event.nativeEvent.contentOffset.y
         onScroll?.(event)
     }
-    return { ref: scrollRef, onScroll: note }
+    const noteField = (event: FocusEvent) => {
+        setFieldTag(event.nativeEvent.target)
+        onFocus?.(event)
+    }
+    return { ref: scrollRef, onScroll: note, onFocus: noteField }
 }

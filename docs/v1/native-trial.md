@@ -457,7 +457,9 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 1. Install a package that has terms: see "The terms of a package" in `CONVERSION.md`. Sign in to two servers. Open **Settings**, **App terms**, then **More**, and touch the other server. The other server opens, and the log has no line with `Live Query Error`. Do the same from the page of an app, and back to the first server. The cause: the host of the sheets of the new server drew the open sheet of the old one again, and its reads started on the closed connection. `change-of-user.test.ts` proves it with a small sheet and the code for native, in a browser document. That the five lines of the log are the five reads of the drawer is from the code.
 2. Save about ten servers. Open **Change server**, and scroll, in light and in dark. No text and no card shows behind the clock, and the area behind the clock has the color of the page. Touch the field: "Connect" still comes above the keyboard. Do the last point on Android too.
 
-**Android**, 2026-12-24, eight servers: after a touch on the field, the field shows above the keyboard and "Connect" is below it. One scroll brings "Connect" above the keyboard, and one press on it works. The return key works too. Step 1 did not run as it is written. After this run, `PreAuthScreen` got the scroll of `KeyboardScrollView` on Android, which goes on until the hint and the button show. **Not run:** this correction on a device, and the same page with many servers on iOS.
+**Android**, 2026-12-24, eight servers: after a touch on the field, the field shows above the keyboard and "Connect" is below it. One scroll brings "Connect" above the keyboard, and one press on it works. The return key works too. Step 1 did not run as it is written. After this run, `PreAuthScreen` got the scroll of `KeyboardScrollView` on Android, which goes on until the hint and the button show.
+
+**Android, a second run on the same day, with this correction** (`ferrobase dev`, the same emulator, eight servers). At first it did not work: the page was at its end, and Android cut the scroll, because the scroll view did not have its smaller size yet. The scroll now waits two frames. "Connect" then shows above the keyboard after one touch on the field (4 of 4 times), and one press on it works. In the form for the first owner, the button stayed behind the keyboard when the user went to the last field with the keyboard open. The scroll now also runs when another field gets the focus, and the button shows. The sign-in form shows its button too. **Owed:** the same page with many servers on iOS, where the code did not change. No fitting binary was on the simulator.
 
 ### The setup steps
 
@@ -468,7 +470,9 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
 **Android**, 2026-12-24, at `27fb668ec`: step 1 works. In step 2, the list has "present step", "done" and "not done". TalkBack and "skipped" did not run. These work too: the logo, the terms with **Not now**, a hidden app, an invite (the link shows, and the form is empty for the next person), **Skip this step**, the end page and **Open the app**. The change of the color did not run.
 
-**In a development build, the system back closed the app after "Continue" or "Skip this step" (corrected; the run on a device after the correction is open).** Steps: on a new server, press **Continue** in **Organization** and in **Apps**, then the system back in **Team**. The start screen of the phone showed, and not the step before. It occurred 2 of 2 times, with `ferrobase dev`. The cause: One draws the app in `StrictMode`, and React then runs the effects of a new page two times in a development build. `useLandingRedirect` made its move from `next` two times, and One opens a page that is already open as the only page (see "A replace can lose the pages behind it"). `landing-redirect.test.ts` proves the correction. A release build runs each effect one time, so it does not have this fault. That is from the code: no release build ran on a device.
+**Android with TalkBack**, a second run on the same day. A swipe goes from "Setup: step 1 of 3" to each step and then to the title. A double tap on **Apps** opens that step, and the frame is then on its title. A double tap clears the check of an app, and one on **Skip this step** opens the next open step. The list of the accessibility elements has "Apps, skipped". `adb` cannot read what TalkBack says, so a person must still listen. `input swipe` does not move its frame, but `adb emu event mouse` does.
+
+**In a development build, the system back closed the app after "Continue" or "Skip this step" (corrected).** After the correction, back opened the step before on Android, two times after **Continue** and two times after **Skip this step** (`ferrobase dev`, 2026-12-24). Steps before the correction: on a new server, press **Continue** in **Organization** and in **Apps**, then the system back in **Team**. The start screen of the phone showed, and not the step before. It occurred 2 of 2 times, with `ferrobase dev`. The cause: One draws the app in `StrictMode`, and React then runs the effects of a new page two times in a development build. `useLandingRedirect` made its move from `next` two times, and One opens a page that is already open as the only page (see "A replace can lose the pages behind it"). `landing-redirect.test.ts` proves the correction. A release build runs each effect one time, so it does not have this fault. That is from the code: no release build ran on a device.
 
 ### Hidden apps
 
@@ -491,13 +495,15 @@ Android, 2026-12-24: the start of step 6 ran, with the same result: with no serv
 
 **iOS**, 2026-12-24, two temporary packages: the prompt one time for each start, the review and the dialog with their buttons, `Not now`, `Decline`, `Agree`, long terms, a link that opens Safari, the waiting text of a member, an acceptance on the web that opens the page of the member with no reload, a new start after a decline, and new terms after a new start. All work, in light or in dark. Not run: `Decline` in the dialog, terms that the app cannot read, VoiceOver, a release binary.
 
-**Android**, 2026-12-24, in light, the fixture package with terms: the dialog in the setup with **Not now**, then **Settings**, **App terms**, the dialog and **Agree**. The row changes from "Declined", which the seed of the fixture writes, to "Accepted". The prompt at a start, the review, **Decline** and a member did not run.
+**Android**, 2026-12-24, in light, the fixture package with terms: the dialog in the setup with **Not now**, then **Settings**, **App terms**, the dialog and **Agree**. The row changes from "Declined", which the seed of the fixture writes, to "Accepted". The dialog with **Not now** works in dark too. The prompt at a start, the review, **Decline** and a member did not run.
 
 ### Members, groups, labels and the profile
 
 iOS, 2026-12-24, the device of "The run on iOS of 2026-12-24".
 
-Android, 2026-12-24, the device of "The run on Android of 2026-12-24". These parts work: invite a person and **Withdraw invite**, a reset link, disable and enable a member, create a group, create and delete a label, and an emoji of the profile. The other parts of the table did not run on Android.
+Android, 2026-12-24, the device of "The run on Android of 2026-12-24". These parts work: invite a person and **Withdraw invite**, a reset link, disable and enable a member, create a group, create and delete a label, and an emoji of the profile. "Another person changed this to …" shows below the name in the dialog of a group and below the limit in **Storage**, and the typed text stays. For both, the same person was signed in on the web. The other parts of the table did not run on Android.
+
+**Open:** a refusal that comes after the user left the page. The server paused during a save in **Storage**, the user went back, and then the server stopped. The server had saved the limit before it stopped, so there was no refusal, and this run does not show what happens to one.
 
 | Step | iOS |
 |---|---|
@@ -600,7 +606,7 @@ Three repairs were necessary:
 
 **A replace can lose the pages behind it (native, also in a release build).** This is a fault of One 2.24.0, from its source: `linkTo` in `src/router/router.ts` and `getNativeStackReplaceAction.ts`. A `replace` opens its page as the only page of the app in three cases:
 
-- **The module of the page did not load yet since the start of the app.** One tests this itself (`linkToColdRoute.test.ts`). A trial of that source, with its native target in a document of a test, showed it. It was not seen on a device.
+- **The module of the page did not load yet since the start of the app.** One tests this itself (`linkToColdRoute.test.ts`). A trial of that source, with its native target in a document of a test, showed it, and an Android emulator did with `ferrobase dev`: see the first row of the table.
 - **The page is already open, also with another query.** So a move must not run two times. The trial showed it, and a device did in a development build: see "The setup steps".
 - **The move goes into or out of `/a`, `/a/settings` or `/a/help`,** from or to a page that is not in one of them. These pages are in the group `(app)`. This is on each such move, and from the source only.
 
@@ -608,7 +614,7 @@ After that, the system back of Android closes the app. On iOS, the swipe has not
 
 | Place | What is behind it |
 |---|---|
-| **The start page of a package, with `useLandingRedirect`** | **The app that the user came from.** The first press on a tab opens the start page, and that page replaces itself with a page that did not load yet. Back then closes the app and does not open the first app again. A later visit is correct. On 2026-12-24, no package in this repo has such a start page yet |
+| **The start page of a package, with `useLandingRedirect`** | **The app that the user came from.** The first press on a tab opens the start page, and that page replaces itself with a page that did not load yet. Back then closes the app and does not open the first app again. A later visit is correct. Seen on Android on 2026-12-24 with temporary code in a fixture package: back closed the app at the first visit, and opened the app before at the second. On that day, no package in this repo has such a start page yet |
 | `/` (`Landing`) | At the start of the app, nothing |
 | `/a` (`Landing`) | After "Go to the start page", the logo of the rail or a press that leaves the terms: the page of that press. It is lost on each move to an app |
 | `/a/setup/next`, and a step that is hidden or not known | The step before. It stays: all steps are one page, which loaded already |
@@ -618,7 +624,7 @@ After that, the system back of Android closes the app. On iOS, the swipe has not
 | The current server in the list of `/a/connect` | The app of the same user. A public page already took away the state of the private page, so Back could open only the landing page |
 | "Continue as …", "Close" and "Cancel" on a page of a link | The same |
 | `LateLink`: a link that came late, or that opens again | The page that opened before the link |
-| Close of a rule that a notification opened (`RulesScreen`) | The page that the user came from. The page stays the same and only its query goes, so this is the second case on each close |
+| Close of a rule that a notification opened (`RulesScreen`) | The page that the user came from. The page stays the same and only its query goes, so this is the second case on each close. Seen on Android on 2026-12-24, with the address of a rule that does not exist: after **Close**, back closed the app. With no rule in the address, back opened the app before |
 | `useNavigateBack` and "Back" of `/a/connect`, with no page to go back to | Nothing |
 
 The moves of the third case, the most frequent first. The order is an estimate from the code, and nobody measured it. The tabs and the links to the settings and the help open a page with `push` or `navigate`, so they are not in this list:

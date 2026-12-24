@@ -16,6 +16,8 @@ type Listener = (event: { endCoordinates: { screenY: number }; duration: number 
 
 const webOS = Platform.OS
 const listeners = new Map<string, Listener>()
+const frames = new Map<number, FrameRequestCallback>()
+let frameId = 0
 const KEYBOARD_TOP = 500
 const FIELD = { y: 440, height: 48 }
 
@@ -34,6 +36,13 @@ beforeEach(() => {
         return this.tagName === 'INPUT' ? FIELD.height : 700
     })
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(400)
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(run => {
+        frames.set(++frameId, run)
+        return frameId
+    })
+    vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(id => {
+        frames.delete(Number(id))
+    })
     vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: Listener) => {
         listeners.set(name, listener)
         return { remove: () => listeners.delete(name) }
@@ -43,6 +52,7 @@ beforeEach(() => {
 afterEach(() => {
     cleanup()
     listeners.clear()
+    frames.clear()
     vi.restoreAllMocks()
     Platform.OS = webOS
 })
@@ -61,10 +71,25 @@ async function openKeyboardOn(page: ReactNode, focused: 'inside' | 'outside') {
     act(() => screen.getByTestId(focused).focus())
     const show = listeners.get('keyboardDidShow')
     act(() => show?.({ endCoordinates: { screenY: KEYBOARD_TOP }, duration: 0 }))
-    // React Native Web gives each place one task later: of the page, then of the page and the field again
+    await places()
+    await nextFrame()
+    await nextFrame()
+    return scrolled
+}
+
+// React Native Web gives each place one task later: of the page, then of the page and the field again
+async function places() {
     for (let step = 0; step < 3; step++)
         await act(() => new Promise<void>(resolve => setTimeout(resolve, 5)))
-    return scrolled
+}
+
+const nextFrame = async () => {
+    act(() => {
+        const waiting = [...frames.values()]
+        frames.clear()
+        for (const run of waiting) run(0)
+    })
+    await places()
 }
 
 test('the page scrolls until the button below the field shows', async () => {
@@ -72,6 +97,36 @@ test('the page scrolls until the button below the field shows', async () => {
     expect(scrolled).toHaveBeenCalledWith(
         expect.objectContaining({ top: FIELD.y + FIELD.height + 80 - KEYBOARD_TOP })
     )
+})
+
+// At the end of a page, Android cuts a scroll that comes before the scroll view is smaller
+test('the page scrolls only after the frame in which its scroll view gets smaller', async () => {
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scroll').mockImplementation(() => {})
+    render(h(KeyboardScrollView, null, ...fields))
+    act(() => screen.getByTestId('inside').focus())
+    act(() =>
+        listeners.get('keyboardDidShow')?.({
+            endCoordinates: { screenY: KEYBOARD_TOP },
+            duration: 0,
+        })
+    )
+    await places()
+    await nextFrame()
+    expect(scrolled).not.toHaveBeenCalled()
+    await nextFrame()
+    expect(scrolled).toHaveBeenCalledTimes(1)
+})
+
+test('the page scrolls again when the user goes to another field with the keyboard open', async () => {
+    const onFocus = vi.fn()
+    const scrolled = await openKeyboardOn(h(KeyboardScrollView, { onFocus }, ...fields), 'inside')
+    scrolled.mockClear()
+    act(() => screen.getByTestId('first').focus())
+    await places()
+    await nextFrame()
+    await nextFrame()
+    expect(scrolled).toHaveBeenCalledTimes(1)
+    expect(onFocus).toHaveBeenCalledTimes(2)
 })
 
 test('a page before the sign-in shows the hint and the button below the field', async () => {
