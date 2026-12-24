@@ -9,7 +9,7 @@ In an app with comments, you can discuss a part of a document without a change t
 
 ## To mention a person
 
-Type `@` and the first letters of the name or the email address, and choose the person from the list. With the keyboard, use the arrow keys and Enter. Escape closes the list.
+Type `@` and any part of the name, or of the email address before its `@`, and choose the person from the list. With the keyboard, use the arrow keys and Enter. Escape closes the list.
 
 When you send the comment, the person gets a notification that opens the thread. Each person gets one notification for a comment, also when you change the comment later. A person who cannot open the document gets none.
 
@@ -30,6 +30,10 @@ Select **Resolve** below the thread. The thread moves from **Open** to **Resolve
 ## To change or delete a comment
 
 You can change and delete only your own comments, with the two buttons beside your name. When you delete the first comment of a thread, all its answers go too. You cannot get them back.
+
+The notifications of its mentions go away too. A message that a phone or a computer shows already can stay there.
+
+If another person deletes a thread while you write an answer, your text stays at the top of the comments. Copy what you need, then select **Discard reply**.
 
 ## When a person leaves the organization
 

@@ -1374,7 +1374,7 @@ export default types
 
 ## Comments
 
-A package has its own comment collection. Core has the field, the drawer, the threads and the mentions. Example: `tests/fixtures/packages/notestub`, with the spec `tests/e2e/comments.spec.ts`. The rows of its mentions have the test `packages/core/server/internal/notify/mentions.test.ts`.
+A package has its own comment collection. Core has the field, the drawer, the threads and the mentions. Example: `tests/fixtures/packages/notestub`, with the spec `tests/e2e/comments.spec.ts`. The rules of the server have the test `packages/core/server/comments/index.test.ts`, and the mentions `packages/core/server/internal/notify/mentions.test.ts`.
 
 **1. The collection.** It has the fields of `BaseCommentRow`, and those that say the place of the comment. Take `client/NoteComments.tsx` and `schema.ts` of the fixture as the start.
 
@@ -1389,41 +1389,49 @@ comments: collection({
         author_name: text(),
         created_at: date({ required: true }),
     },
-    // …rules: the author creates, and the readers of the record read
+    indexes: [{ fields: ['order', 'id'] }, { fields: ['parent_id'] }],
+    // …rules: the readers of the record read, each person who can comment creates and updates, and the author deletes
 })
 ```
 
+- **Make both indexes.** The field of the record and `id`: each drawer reads these comments, and `bindComments` counts them at each new one. `parent_id`: without it, the delete of a record with 5,000 comments reads all comments again for each of them.
 - `author` is null for a visitor with no account. `author_name` has the name then. A public page cannot read `users`, so there it is also the name of a member.
 - A deleted person stays in `users` with the name, and the comments show it. Never delete the comments, the mentions or the `author` of that person.
 
-**2. The server.** Check the body and tell the people in a `before` hook, for a new comment and for a change of the body:
+**2. The server.** Call `bindComments` for each comment collection. It has the rules that no package may leave out, so do not write them again in a hook of your own:
 
 ```ts
-const { notifyMentions } = bindNotifications({ jobs, log, newId, push }, 'widgets')
+import { bindComments } from '@tinycld/core/server/comments'
 
-hooks.before('widgets/comments', 'create', async ({ record, db }) => {
-    const problem = commentProblem(record.body)
-    if (problem !== null) throw reject('bad_comment', problem, { field: 'body' })
-    await notifyMentions(db, {
-        type: 'comment_mention',
-        comment: {
-            collection: 'widgets/comments',
-            id: record.id,
-            body: record.body,
-            author: record.author,
-            authorName: record.author_name,
-        },
-        target: { collection: 'widgets/orders', id: record.order },
-        path: `/a/widgets/${record.order}?thread=${record.parent_id ?? record.id}`,
-    })
+const notifications = bindNotifications({ jobs, log, newId, push }, 'widgets')
+
+bindComments({ hooks, reject, notifications }, {
+    collection: 'widgets/comments',
+    target: { collection: 'widgets/orders', field: 'order' },
+    type: 'comment_mention',
+    pathOf: ({ id, order, parent_id }: Rec<'widgets/comments'>) =>
+        `/a/widgets/${order}?thread=${parent_id ?? id}`,
 })
 ```
 
+| Rule | Code of the refusal |
+|---|---|
+| The server writes `author` and `author_name` of a new comment. Else a user could write in the name of another person, and that name is in the notification | None: it corrects them |
+| After that, a user can change only `body` and `resolved_at` | `not_changeable` |
+| Only the author can change `body`. Each person whom the rules let update can resolve and reopen | `not_yours` |
+| The text has the limits of `commentProblem`: 4,000 characters and 40 people. The field of the kit shows the same text before the save | `bad_comment` |
+| A reply belongs to the first comment of a thread, of the same record | `bad_thread`, or `thread_gone` when the thread was deleted |
+| A record has at most 5,000 comments. A client reads all of them, and Ferrobase refuses a read of more than 10,000 rows: then nobody sees a comment | `too_many_comments` |
+
+- Server code with full authority can change each field, for example the place of a comment. It must check the access itself.
+- For a visitor, the server code that takes the comment writes it with `author: null` and the `author_name` that the visitor gave.
 - Give the kind `comment_mention` with the access `record`. Its `canRead` answers for the target, and not for the comment. The user has one switch for the mentions of all packages.
-- `notifyMentions` stores each mention in `core/comment_mentions`, which no client can read or write. A person gets one notification for a comment. An edit tells only the persons whom it adds.
-- Nobody gets one for a mention of oneself, of a deleted or disabled person, or of a person who cannot read the target. A comment of a guest or of a visitor mentions nobody.
-- `commentProblem` has the limits: 4,000 characters and 40 people. The field of the kit shows the same text before the save. Without it, `notifyMentions` throws for more than 40 people, and the user reads only that the save failed.
-- When the record is deleted, call `withdrawNotifications` for it.
+- `bindComments` calls `notifyMentions`, which stores each mention in `core/comment_mentions`. No client can read or write it. A person gets one notification for a comment. An edit tells only the persons whom it adds.
+- **The delete of a comment takes its mentions and their notifications away,** also for the replies of a deleted thread and for the comments of a deleted record. A job does it a short time after the commit. A push that a device shows already stays there, with the start of the text: nobody can take it back.
+- **Known limit:** nothing limits how many mentions one author sends. All of them are members of one organization, who can also write in each other way.
+- Nobody gets a notification for a mention of oneself, of a deleted or disabled person, or of a person who cannot read the target. A comment of a guest or of a visitor mentions nobody.
+- An id that is no user shows as plain text with no `@`, in the drawer and in the notification: anybody can write such a token.
+- When the record is deleted, call `withdrawNotifications` for it, when it has other notifications too.
 
 **3. The client.**
 
@@ -1431,7 +1439,8 @@ hooks.before('widgets/comments', 'create', async ({ record, db }) => {
 |---|---|
 | `buildThreads`, `groupCommentsByKey`, `hasUnresolvedThreads`, `parseMentions`, `commentProblem`, `BaseCommentRow` | `@tinycld/core/shared/lib/comments` |
 | `useBaseCommentMutations` | `@tinycld/core/client/lib/use-comment-mutations` |
-| `CommentComposer`, `CommentDrawer` | `@tinycld/core/client/ui/comments` |
+| `CommentComposer`, `CommentDrawer`, `CommentText` | `@tinycld/core/client/ui/comments` |
+| `queryFailure`, for the failure of the read | `@tinycld/core/client/lib/query-failure` |
 | `useCommentsDrawerStore` | `@tinycld/core/client/lib/stores/comments-drawer-store` |
 | `useMentionCandidates`, for a field of your own | `@tinycld/core/client/lib/use-mention-candidates` |
 
@@ -1439,14 +1448,16 @@ hooks.before('widgets/comments', 'create', async ({ record, db }) => {
 - Pass the `record` of a written comment on to `add` and `reply`. With it, a second try after a lost answer makes no second comment.
 - `draftKey` names the text of a new comment, such as `new:<order>`. The text stays until it is sent or canceled, also when the field goes away. It is not on the device: a reload of the page drops it.
 - The page of `path` reads the thread from the address, calls `open` of the drawer store, and takes it out of the address with `openPage(…, { action: 'replace' })`. Else the same notification does nothing the second time.
-- A body is plain text with a token for each mention. Show it only with the drawer. For a text elsewhere, never show the token.
-- **The query of the comments has no limit in core.** The marks in the document need all of its comments. The drawer draws only the rows on the screen, and the spec shows it with 500 comments.
+- A body is plain text with a token for each mention. Outside of the drawer, show it with `<CommentText body={…} />`, also on a public page. Never show the token.
+- Give the drawer `isError` and `onRetry` from `queryFailure`. Without them, a read that failed looks like a document with no comments.
+- Give the drawer a `key` with the id of the document. It keeps an unsent reply whose thread somebody deleted, and must know that the thread was here.
+- **The query of the comments has no limit.** The marks in the document need all of its comments. The drawer draws only the rows on the screen, and the spec shows it with 500 comments.
 
 **What is different from the old app:**
 
 | Old | New |
 |---|---|
-| The client inserts `comment_mentions` (`mentions` of `useBaseCommentMutations`) | The server does, in `notifyMentions` |
+| The client inserts `comment_mentions` (`mentions` of `useBaseCommentMutations`) | The server does, in `bindComments` |
 | `drive_item`, `parent_comment`, `''` for no value | The fields of your place, `parent_id`, `null` |
 | `buildInsert` with `insertRow` | `insertRow` gets the whole row, with the fields of `place` |
 | `resolve.mutate({ id })` | `resolve.mutate(id)`, and the same for `reopen` and `remove` |
@@ -4326,6 +4337,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). TalkBack does not go past "Link" in an open edit, also with the old code (Task 4j). Not run yet: a press in an open edit, a kept draft that shows, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
+| Comments on a device did not run: the drawer and the field, and above all the keyboard. On web, the browser scrolls to the field with the focus and to the list of people. On a device, look if the keyboard covers the field of a reply at the end of a long list, and the list of people below it. If it does, the list must scroll to the field (`CommentDrawer.tsx`) | The next device turn of lane 1e |
 | Move the focus at a change of page. After a press on a settings row, or after `Agree` in the terms of an app, the focus is on `body`, so a user of the keyboard or of a screen reader starts at the top of the page again | The lane of the shell |
 | The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
