@@ -8,6 +8,7 @@ import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useForm, zodResolver } from '@tinycld/core/client/ui/form'
 import schema from '@tinycld/core/schema'
+import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import { embedCode } from '@tinycld/core/shared/internal/lib/web-forms/embed-code'
 import {
     PUBLICATION_DEFAULTS,
@@ -70,10 +71,14 @@ function useCopied() {
 export function usePublication(formId: string, formName: string) {
     const { collection, row, isReady } = usePublicationRow(formId)
     const origin = useServerAddress()
+    const live = toValues(row)
     const form = useForm<PublicationValues>({
         resolver: zodResolver(publicationSchema),
-        values: toValues(row),
+        values: live,
+        // What the user typed stays when another person saves
+        resetOptions: { keepDirtyValues: true },
     })
+    const { isDirty } = form.formState
     const onError = handleMutationErrorsWithForm({
         setError: form.setError,
         getValues: form.getValues,
@@ -91,6 +96,14 @@ export function usePublication(formId: string, formName: string) {
         },
         onError,
     })
+    // Whether another person saved while the user had typed something. Taken at the render that brings the new record:
+    // the form takes the record after it, and `isDirty` is then still of what the user typed
+    const [seen, setSeen] = useState({ values: live, isChanged: false })
+    if (!sameValue(seen.values, live)) {
+        const isChanged = seen.isChanged || (isDirty && !save.isPending)
+        setSeen({ values: live, isChanged })
+    }
+    const forgetChange = () => setSeen(s => ({ ...s, isChanged: false }))
     const regenerate = useMutation({
         mutationFn: function* (id: string) {
             // Empty asks the server for a new one
@@ -108,11 +121,28 @@ export function usePublication(formId: string, formName: string) {
     const embed = token && origin ? embedCode({ origin, token, title: formName }) : null
     return {
         // A save before the row is there would make a second publication
-        canSave: isReady && (!row || form.formState.isDirty),
+        canSave: isReady && (!row || isDirty),
         powAvailable: browserCanSolvePow(),
         form,
+        isDirty,
+        isChangedElsewhere: isDirty && !save.isPending && seen.isChanged,
+        reload: () => {
+            form.reset(live)
+            forgetChange()
+        },
         save: () => {
-            void form.handleSubmit(v => save.mutate(v))()
+            void form.handleSubmit(v => {
+                // The user can go on with the form while the save runs
+                const submitted = JSON.stringify(form.getValues())
+                save.mutate(v, {
+                    onSuccess: () => {
+                        const saved = { ...v, allowedDomains: v.allowedDomains.trim() }
+                        const isUntouched = JSON.stringify(form.getValues()) === submitted
+                        form.reset(saved, { keepValues: !isUntouched })
+                        forgetChange()
+                    },
+                })
+            })()
         },
         isSaving: save.isPending,
         regenerate: () => {

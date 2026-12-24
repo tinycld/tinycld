@@ -1,9 +1,15 @@
-import { usePublication } from '@tinycld/core/client/internal/lib/web-forms/use-publication'
+import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
+import type { usePublication } from '@tinycld/core/client/internal/lib/web-forms/use-publication'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
-import { FormErrorSummary, NumberInput, TextInput, Toggle } from '@tinycld/core/client/ui/form'
+import { NumberInput, TextInput, Toggle } from '@tinycld/core/client/ui/form'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
+import { ChangedElsewhere } from './ChangedElsewhere'
+import { PublishErrors } from './PublishErrors'
+
+type Publication = ReturnType<typeof usePublication>
 
 interface EmbedCodeProps {
     code: string | null
@@ -13,6 +19,7 @@ interface EmbedCodeProps {
 }
 
 function EmbedCode({ code, isCopied, onCopy, onRegenerate }: EmbedCodeProps) {
+    const target = useFingerTarget()
     if (!code) return <Text className="text-muted-foreground">Save to get the embed code.</Text>
     return (
         <View className="gap-2">
@@ -24,13 +31,17 @@ function EmbedCode({ code, isCopied, onCopy, onRegenerate }: EmbedCodeProps) {
             >
                 {code}
             </Text>
+            <Text className="text-muted-foreground text-xs">
+                Other sites cannot show a form yet.
+            </Text>
             <View className="flex-row flex-wrap gap-2">
-                <Button size="sm" onPress={onCopy} testID="web-form-copy">
+                <Button size="sm" className={target} onPress={onCopy} testID="web-form-copy">
                     <ButtonText>{isCopied ? 'Copied' : 'Copy embed code'}</ButtonText>
                 </Button>
                 <Button
                     size="sm"
                     variant="outline"
+                    className={target}
                     onPress={onRegenerate}
                     testID="web-form-regenerate"
                 >
@@ -41,16 +52,14 @@ function EmbedCode({ code, isCopied, onCopy, onRegenerate }: EmbedCodeProps) {
     )
 }
 
-function usePublishTab(formId: string, formName: string) {
-    const p = usePublication(formId, formName)
+function useRegenerate(p: Publication) {
     // Whether the regenerate confirm is open: local UI state.
     const [isConfirming, setIsConfirming] = useState(false)
     return {
-        p,
         isConfirming,
-        askRegenerate: () => setIsConfirming(true),
-        cancelRegenerate: () => setIsConfirming(false),
-        confirmRegenerate: () => {
+        ask: () => setIsConfirming(true),
+        cancel: () => setIsConfirming(false),
+        confirm: () => {
             setIsConfirming(false)
             p.regenerate()
         },
@@ -58,27 +67,31 @@ function usePublishTab(formId: string, formName: string) {
 }
 
 interface PublishTabProps {
-    formId: string
-    formName: string
+    publication: Publication
     isVisible: boolean
 }
 
-// Mounted only while the tab shows, so the publication query runs only then.
-export function PublishTab({ isVisible, ...rest }: PublishTabProps) {
+// The editor holds the publication, so that what is typed here stays when another tab shows
+export function PublishTab({ publication, isVisible }: PublishTabProps) {
     if (!isVisible) return null
-    return <PublishPanel {...rest} />
+    return <PublishPanel publication={publication} />
 }
 
-function PublishPanel({ formId, formName }: Omit<PublishTabProps, 'isVisible'>) {
-    const t = usePublishTab(formId, formName)
-    const { control, formState } = t.p.form
-    const powHint = t.p.powAvailable
+function PublishPanel({ publication: p }: Omit<PublishTabProps, 'isVisible'>) {
+    const regenerate = useRegenerate(p)
+    const target = useFingerTarget()
+    const { control } = p.form
+    const powHint = p.powAvailable
         ? "The visitor's browser does about one second of work before it sends. Stops bulk spam."
         : 'Needs this server on https.'
     return (
         <View className="gap-4 max-w-2xl pb-6" testID="web-form-publish">
-            <Text className="text-foreground text-lg font-semibold">Publish</Text>
-            <FormErrorSummary errors={formState.errors} isEnabled={formState.isSubmitted} />
+            <View className="flex-row items-center gap-1">
+                <Text className="text-foreground text-lg font-semibold">Publish</Text>
+                <HelpIcon topic="core:forms" />
+            </View>
+            <ChangedElsewhere isVisible={p.isChangedElsewhere} onReload={p.reload} />
+            <PublishErrors control={control} />
             <Toggle
                 control={control}
                 name="enabled"
@@ -98,7 +111,7 @@ function PublishPanel({ formId, formName }: Omit<PublishTabProps, 'isVisible'>) 
                 name="requirePow"
                 label="Ask the browser to prove it is not a bot"
                 hint={powHint}
-                disabled={!t.p.powAvailable}
+                disabled={!p.powAvailable}
                 testID="web-form-pow"
             />
             <TextInput
@@ -125,26 +138,26 @@ function PublishPanel({ formId, formName }: Omit<PublishTabProps, 'isVisible'>) 
                 testID="web-form-max-upload"
             />
             <Button
-                onPress={t.p.save}
-                isDisabled={t.p.isSaving || !t.p.canSave}
-                className="self-start"
+                onPress={p.save}
+                isDisabled={p.isSaving || !p.canSave}
+                className={`self-start ${target}`}
                 testID="web-form-save"
             >
-                <ButtonText>{t.p.isSaving ? 'Saving…' : 'Save'}</ButtonText>
+                <ButtonText>{p.isSaving ? 'Saving…' : 'Save'}</ButtonText>
             </Button>
             <EmbedCode
-                code={t.p.embed}
-                isCopied={t.p.isCopied}
-                onCopy={t.p.copy}
-                onRegenerate={t.askRegenerate}
+                code={p.embed}
+                isCopied={p.isCopied}
+                onCopy={p.copy}
+                onRegenerate={regenerate.ask}
             />
             <ConfirmDialog
-                isOpen={t.isConfirming}
+                isOpen={regenerate.isConfirming}
                 title="Regenerate the link?"
                 message="Every page that embeds the current code stops showing the form. You must paste the new code on those pages."
                 confirmLabel="Regenerate"
-                onConfirm={t.confirmRegenerate}
-                onClose={t.cancelRegenerate}
+                onConfirm={regenerate.confirm}
+                onClose={regenerate.cancel}
             />
         </View>
     )

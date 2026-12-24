@@ -1,7 +1,10 @@
+import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
 import { SetupTabs } from '@tinycld/core/client/components/setup/wizard/SetupTabs'
 import { useFormRow } from '@tinycld/core/client/internal/lib/forms/use-form-row'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
+import { usePublication } from '@tinycld/core/client/internal/lib/web-forms/use-publication'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { type FormHost, useFormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import type { FormRow } from '@tinycld/core/client/lib/forms/use-forms-of-host'
@@ -23,6 +26,7 @@ import { useState } from 'react'
 import type { FieldErrors } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
 import { Canvas, useEditorCanvasDrag } from './Canvas'
+import { ChangedElsewhere } from './ChangedElsewhere'
 import { DragGhost } from './DragGhost'
 import { EditorPanel } from './EditorPanel'
 import { describePath, errorLeaves } from './editor-errors'
@@ -53,13 +57,16 @@ function useFormEditor(row: FormRow, host: FormHost) {
     const drag = useEditorCanvasDrag(editor)
     const { user } = useAuth()
     const navigateBack = useNavigateBack(toList)
-    const leave = useLeaveGuard(editor.isDirty)
+    // Here and not in its tab, so that a change of tab loses nothing that is typed
+    const publication = usePublication(row.id, row.name)
+    const leave = useLeaveGuard(editor.isDirty || publication.isDirty)
     // Active tab and whether the preview is open are local UI state.
     const [tab, setTab] = useState<Tab>('fields')
     const [isPreviewing, setIsPreviewing] = useState(false)
     const context: EvalContext = { today: toDateString(new Date()), userId: user.id }
     return {
         editor,
+        publication,
         drag,
         context,
         tab,
@@ -89,23 +96,6 @@ function Notice({ text, onDismiss }: { text: string | null; onDismiss: () => voi
         >
             <Text className="text-foreground text-sm">{text}</Text>
         </Pressable>
-    )
-}
-
-function ChangedElsewhere({ isVisible, onReload }: { isVisible: boolean; onReload: () => void }) {
-    if (!isVisible) return null
-    return (
-        <View
-            className="flex-row items-center gap-3 bg-muted rounded-md px-3 py-2 mb-2"
-            testID="form-changed-elsewhere"
-        >
-            <Text className="text-foreground text-sm flex-1">
-                This form was changed elsewhere. Reload to see it.
-            </Text>
-            <Button variant="outline" size="sm" onPress={onReload} testID="form-reload">
-                <ButtonText>Reload</ButtonText>
-            </Button>
-        </View>
     )
 }
 
@@ -168,6 +158,7 @@ interface HeaderProps {
 }
 
 function EditorHeader({ title, isDirty, isSaving, onBack, onPreview, onSave }: HeaderProps) {
+    const target = useFingerTarget()
     return (
         <View className="flex-row items-center gap-3 p-5 pb-2">
             <BackArrow onPress={onBack} />
@@ -178,7 +169,14 @@ function EditorHeader({ title, isDirty, isSaving, onBack, onPreview, onSave }: H
             >
                 {title}
             </Text>
-            <Button variant="outline" size="sm" onPress={onPreview} testID="form-preview">
+            <HelpIcon topic="core:forms" />
+            <Button
+                variant="outline"
+                size="sm"
+                className={target}
+                onPress={onPreview}
+                testID="form-preview"
+            >
                 <ButtonText>Preview</ButtonText>
             </Button>
             <ShortcutButton
@@ -284,11 +282,7 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                             isVisible={s.tab === 'fields'}
                         />
                         <RulesTab editor={editor} isVisible={s.tab === 'rules'} />
-                        <PublishTab
-                            formId={row.id}
-                            formName={row.name}
-                            isVisible={s.tab === 'publish'}
-                        />
+                        <PublishTab publication={s.publication} isVisible={s.tab === 'publish'} />
                     </KeyboardScrollView>
                     <EditorPanel
                         isOpen={s.tab === 'fields' && editor.selectedKey !== null}

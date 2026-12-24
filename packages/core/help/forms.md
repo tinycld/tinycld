@@ -91,6 +91,8 @@ A **web form** is a form that people fill on a website, without an account. A we
 6. Select **Save**, then **Copy embed code**.
 7. Paste the code into the HTML of the website, where the form must show.
 
+Other sites cannot show a form yet.
+
 The code loads the form from `https://{{server-host}}`. The form sizes itself to its content.
 
 A web developer can listen for the `tinycld:form-submitted` event of the iframe, for example to show a thank-you page:

@@ -99,7 +99,7 @@ const COMPILED = [
     /\.compiled\.tsx?$/,
     /\/ui\/form\/use-form-errors\.ts$/,
     /\/ui\/forms\/FormRenderer\.tsx$/,
-    /\/forms-builder\/(Canvas\.tsx|rule-parts\.tsx|use-editor-form\.ts)$/,
+    /\/forms-builder\/(Canvas\.tsx|PublishErrors\.tsx|rule-parts\.tsx|use-editor-form\.ts)$/,
 ]
 
 const compiledFiles = {
