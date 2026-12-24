@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { login, PHONE, signOut } from './helpers'
+import { layoutSizeOf, login, PHONE, signOut } from './helpers'
 
 const REFUSAL = 'This choice is locked'
 
@@ -62,6 +62,33 @@ test('the message is at the top of a phone and at the bottom of a wide window', 
     const box = await notices(page).boundingBox()
     expect(box?.x).toBeGreaterThanOrEqual(0)
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(PHONE.width)
+})
+
+const dismiss = (page: Page) => page.getByRole('button', { name: 'Dismiss notification' })
+
+test.describe('with a finger', () => {
+    test.use({ viewport: PHONE, hasTouch: true })
+
+    test('the control that closes the message is 44 px, inside the card', async ({ page }) => {
+        await failToSave(page)
+        const size = await layoutSizeOf(dismiss(page))
+        expect(size.width).toBeGreaterThanOrEqual(44)
+        expect(size.height).toBeGreaterThanOrEqual(44)
+
+        const target = await dismiss(page).boundingBox()
+        const card = await notices(page).boundingBox()
+        if (target === null || card === null) throw new Error('the message is not there')
+        expect(target.x + target.width).toBeLessThanOrEqual(card.x + card.width)
+        expect(target.y).toBeGreaterThanOrEqual(card.y)
+        expect(target.y + target.height).toBeLessThanOrEqual(card.y + card.height)
+        await dismiss(page).tap()
+        await expect(notices(page)).toHaveCount(0)
+    })
+})
+
+test('with a mouse, the control that closes the message stays small', async ({ page }) => {
+    await failToSave(page)
+    expect((await layoutSizeOf(dismiss(page))).height).toBeLessThan(44)
 })
 
 test('no message of a user stays for the next one', async ({ page }) => {

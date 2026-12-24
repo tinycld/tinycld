@@ -1,6 +1,7 @@
 import { railWidth } from '@tinycld/core/client/components/workspace/rail-width'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { type Toast as ToastType, useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
@@ -212,15 +213,25 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
                 <ToastAction action={toast.action} color={variantColor} />
             </View>
 
-            <Pressable
-                onPress={() => removeToast(toast.id)}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Dismiss notification"
-            >
-                <X size={16} color={mutedColor} />
-            </Pressable>
+            <DismissButton color={mutedColor} onPress={() => removeToast(toast.id)} />
         </Animated.View>
+    )
+}
+
+// The target of a finger takes the padding of the card and the gap beside the text, so the card keeps its size
+const IN_PADDING = '-my-3.5 -mr-3.5 -ml-2.5 items-center justify-center'
+
+function DismissButton({ color, onPress }: { color: string; onPress: () => void }) {
+    const touchTarget = useTouchTarget()
+    return (
+        <Pressable
+            onPress={onPress}
+            className={touchTarget && `${touchTarget} ${IN_PADDING}`}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss notification"
+        >
+            <X size={16} color={color} />
+        </Pressable>
     )
 }
 
