@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { AccessibilityInfo, Platform, Text } from 'react-native'
+import { useAlert } from '@tinycld/core/client/internal/lib/use-alert'
+import { Text } from 'react-native'
 
 interface FieldErrorProps {
     message: string | undefined
@@ -10,31 +10,17 @@ interface FieldErrorProps {
     className?: string
 }
 
-// A browser speaks an element with the role `alert` by itself. With a live region too, some screen readers speak it
-// twice. Android does nothing for the role, and needs the live region.
-const LIVE_REGION = Platform.OS === 'android' ? 'polite' : undefined
-
-/** iOS has no live regions, so the app gives each new text to VoiceOver itself. */
-function useIosAnnouncement(message: string | undefined) {
-    useEffect(() => {
-        if (Platform.OS !== 'ios' || !message) return
-        // A save can show many errors at the same time: in the queue, one does not stop the other
-        AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true })
-    }, [message])
-}
-
 /**
  * The error of one field, which a screen reader speaks when it shows. Render it also while there is no error: iOS
  * speaks a text that is new for this component.
  */
 export function FieldError({ message, id, testID, className = '' }: FieldErrorProps) {
-    useIosAnnouncement(message)
+    const alert = useAlert(message)
     if (!message) return null
     return (
         <Text
             nativeID={id}
-            accessibilityRole="alert"
-            accessibilityLiveRegion={LIVE_REGION}
+            {...alert}
             className={`text-xs text-danger ${className}`}
             testID={testID}
         >
