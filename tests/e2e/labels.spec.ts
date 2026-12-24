@@ -6,6 +6,7 @@ import {
     layoutSizeOf,
     login,
     loginAs,
+    navigateToPackage,
     openSettingsItem,
     PHONE,
     signInAsCollaborator,
@@ -235,6 +236,28 @@ test('a refused delete gives the row and the focus back, and closes no other dia
     await writes.refuse('conflict')
     await expect(row(page, 'Home')).toBeAttached()
     await expect(nameInput(page)).toHaveValue('Work')
+})
+
+test('the dialog of a package is as high as its labels', async ({ page, newMember }) => {
+    const { email, password } = await newMember()
+    await loginAs(page, email, password)
+    await navigateToPackage(page, 'automationstub')
+    await button(page, 'Manage labels').click()
+    const dialog = page.getByRole('dialog', { name: 'Labels' })
+    await expect(dialog).toContainText('No labels yet')
+    const roomBelow = async (content: Locator) => {
+        const [outer, inner] = [await boxOf(dialog), await boxOf(content)]
+        return outer.y + outer.height - inner.y - inner.height
+    }
+    const empty = dialog.getByText('No labels yet', { exact: true })
+    await expect.poll(() => roomBelow(empty)).toBeLessThan(40)
+
+    await button(page, 'New label').click()
+    await nameInput(page).fill('Home')
+    await nameInput(page).press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await expect(button(page, 'New label')).toBeFocused()
+    await expect.poll(() => roomBelow(row(page, 'Home'))).toBeLessThan(40)
 })
 
 test('a guest gets a sentence, and no label', async ({ page, newMember }) => {

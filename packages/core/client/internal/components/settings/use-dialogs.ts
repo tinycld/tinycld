@@ -21,8 +21,7 @@ export function useDialogs<Kind extends string, Row>(first: Kind) {
     })
     // Always the same function, so a row that gets it can stay as it is when a dialog opens
     const open = useCallback(
-        (kind: Kind, row?: Row) =>
-            setDialog(({ id }) => ({ id: id + 1, isOpen: true, kind, row })),
+        (kind: Kind, row?: Row) => setDialog(({ id }) => ({ id: id + 1, isOpen: true, kind, row })),
         []
     )
     // The answer to a slow delete can come when the user closed its dialog and opened another one
