@@ -1,6 +1,7 @@
 import { hooks, type Rec, reject, type Tx } from 'ferrobase:server'
 import { ensureDefaultForm } from '@tinycld/core/server/internal/forms/default-form'
 import { formHost } from '@tinycld/core/server/internal/forms/hosts'
+import { hasRows } from '@tinycld/core/server/internal/has-rows'
 import { keyFromLabel } from '@tinycld/core/shared/internal/lib/forms/builder/key'
 import { definitionProblems } from '@tinycld/core/shared/internal/lib/forms/check-definition'
 import {
@@ -188,11 +189,7 @@ hooks.before('core/forms', 'delete', async ({ record, db }) => {
     }
     // Only for the submissions of core. The collection of another package is not in the reach of core: its relation
     // refuses the delete (`onDelete: 'restrict'`)
-    const used = await db.find('core/form_submissions', {
-        where: { form: { _eq: record.id } },
-        limit: 1,
-    })
-    if (used.length > 0) {
+    if (await hasRows(db, 'core/form_submissions', { form: { _eq: record.id } })) {
         throw reject('form_in_use', 'This form is in use. Archive it instead.', { field: 'id' })
     }
 })

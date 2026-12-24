@@ -283,6 +283,37 @@ describe('the checks of a publication', () => {
     })
 })
 
+describe('a form with a stored definition that is not valid', () => {
+    const toggle = {
+        key: 'a',
+        kind: 'toggle',
+        page: 'main',
+        label: 'A',
+        width: 'full',
+        required: false,
+        hidden: false,
+    }
+    // Two fields with one key: no save takes it, and the checks can read it
+    const invalid = JSON.stringify({ ...definition, fields: [toggle, toggle] })
+    const spoil = (id: string) =>
+        admin.connection.call('core.probeRaw', { id, definition: invalid })
+
+    test('gets no first link', async () => {
+        const form = await createForm()
+        await spoil(form)
+        await expect(publish({ form })).rejects.toMatchObject(refused('invalid_definition', 'form'))
+    })
+
+    test('keeps a link that it has, which a visitor still gets', async () => {
+        const made = await publish({ enabled: true })
+        await spoil(made.form)
+        await change(made.id as string, { retention_days: 5 })
+        expect(await live(made.token)).toMatchObject({
+            definition: { fields: [{ key: 'a' }, { key: 'a' }] },
+        })
+    })
+})
+
 describe('livePublication', () => {
     const published = () => publish({ enabled: true })
 

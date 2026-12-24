@@ -170,6 +170,9 @@ test('a new default takes the place of a form with a definition that is not vali
     const next = await create({ is_default: true })
     expect(await formOf(first)).toMatchObject({ is_default: false })
     expect(await formOf(next.id)).toMatchObject({ is_default: true })
+    await change(first, { archived: true })
+    expect(await formOf(first)).toMatchObject({ name: 'x', archived: true })
+    await change(first, { archived: false })
     // The tests below promote forms, and a promoted form must be valid
     await probe({ id: first, definition: JSON.stringify(definitionOf(nameField, notesField)) })
 })

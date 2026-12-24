@@ -3,6 +3,8 @@
 import { hooks, log, type ReadDb, type Rec, reject, type Tx } from 'ferrobase:server'
 import { formHost } from '@tinycld/core/server/internal/forms/hosts'
 import { storedDefinition } from '@tinycld/core/server/internal/forms/stored-definition'
+import { hasRows } from '@tinycld/core/server/internal/has-rows'
+import { definitionProblems } from '@tinycld/core/shared/internal/lib/forms/check-definition'
 import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
 import {
     PUBLICATION_DEFAULTS,
@@ -77,9 +79,26 @@ async function prepare(record: Publication, db: Tx) {
 
 // A user never chooses a token. Server code with full authority may set one: a seed gives its own, so that a test knows
 // the link, also at a second run after a user took a new one.
+/**
+ * A first link needs a form that a save would take now. A rename or an archive does not check the definition, so a
+ * stored one can be invalid. A link that exists stays as it is.
+ */
+async function refuseInvalidForm(formId: string, db: Tx) {
+    const form = await db.get('core/forms', formId)
+    const host = form === null ? undefined : formHost(form.host)
+    if (form === null || host === undefined) return
+    if (definitionProblems(form.definition, host).definition !== null) return
+    throw reject(
+        'invalid_definition',
+        'This form has an error. Correct it and save it, and then make the link.',
+        { field: 'form' }
+    )
+}
+
 hooks.before('core/form_publications', 'create', async ({ record, authority, db }) => {
     if (authority === 'user' || record.token === '') record.token = newToken()
     await prepare(record, db)
+    await refuseInvalidForm(record.form, db)
 })
 
 hooks.before('core/form_publications', 'update', async ({ record, old, authority, db }) => {
@@ -106,11 +125,7 @@ hooks.before('core/form_publications', 'update', async ({ record, old, authority
 
 // The relation of a submission refuses this too, with a text for no person
 hooks.before('core/form_publications', 'delete', async ({ record, db }) => {
-    const used = await db.find('core/form_submissions', {
-        where: { publication: { _eq: record.id } },
-        limit: 1,
-    })
-    if (used.length > 0) {
+    if (await hasRows(db, 'core/form_submissions', { publication: { _eq: record.id } })) {
         throw reject(
             'publication_has_submissions',
             'This link has submissions, so it cannot be deleted. Turn it off instead.',

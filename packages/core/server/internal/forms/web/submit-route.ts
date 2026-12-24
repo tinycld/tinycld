@@ -1,6 +1,6 @@
 // The submit of a web form by a visitor. The order of its checks is a contract: a submission that is stored already
 // gives ok before each limit and each proof, so that a page whose answer was lost can send again.
-import { kv, type ReadDb, type RouteContext, routes } from 'ferrobase:server'
+import { type AggregateDb, kv, type RouteContext, routes } from 'ferrobase:server'
 import { checkHostRecord } from '@tinycld/core/server/internal/forms/check-record'
 import { formHost } from '@tinycld/core/server/internal/forms/hosts'
 import { HOUR_MS, SUBMITS } from '@tinycld/core/server/internal/forms/web/limits'
@@ -18,6 +18,7 @@ import {
 } from '@tinycld/core/server/internal/forms/web/requests'
 import { checkStamp } from '@tinycld/core/server/internal/forms/web/stamp'
 import { readTicket, type Ticket } from '@tinycld/core/server/internal/forms/web/ticket'
+import { hasRows } from '@tinycld/core/server/internal/has-rows'
 import { allowRequest, tooManyRequests } from '@tinycld/core/server/rate-limit'
 import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
 import { filesTooLargeText, MB } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
@@ -52,13 +53,11 @@ async function submissionOf(request: Request): Promise<Submission | null> {
     return submissionSchema.safeParse(body).data ?? null
 }
 
-async function isStored(db: ReadDb, publication: string, clientId: string) {
-    const found = await db.find('core/form_submissions', {
-        where: { publication: { _eq: publication }, client_id: { _eq: clientId } },
-        limit: 1,
+const isStored = (db: AggregateDb, publication: string, clientId: string) =>
+    hasRows(db, 'core/form_submissions', {
+        publication: { _eq: publication },
+        client_id: { _eq: clientId },
     })
-    return found.length > 0
-}
 
 /**
  * The answers of the fields of the form, and nothing else of what the visitor sends: a key of another form is dropped,
