@@ -49,7 +49,8 @@ packages/core/server/ferrobase-env.d.ts
 packages/core/server/ferrobase-fields.ts
 packages/core/server/tsconfig.json
 
-# The type files that `ferrobase types` writes into a fixture package while it is linked into packages/
+# The type files that `ferrobase types` writes into a fixture package while it is linked into packages/.
+# `GENERATED` in packages/core/server/internal/scratch-app.ts has the same list: change both.
 tests/fixtures/packages/*/tsconfig.ferrobase.json
 tests/fixtures/packages/*/ferrobase-optional.d.ts
 tests/fixtures/packages/*/ferrobase-slots.ts

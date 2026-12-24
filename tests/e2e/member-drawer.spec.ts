@@ -1,6 +1,6 @@
 // The drawer of a member: what a manager does with the account of another person. `org-roles.test.ts` covers which roles the
 // server permits, `members.spec.ts` the list, and `invite-flow.spec.ts` the invites. The mail of a reset link waits for G27.
-// A change of the access to a package has no case here yet: `use-package-access.test.ts` has its data.
+// The access to a package uses the fixture packages: `use-package-access.test.ts` has the data.
 import type { Browser, Page } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
 import {
@@ -23,6 +23,7 @@ import {
     openSettings,
     openSettingsItem,
     PHONE,
+    settingsLink,
     signInWith,
     TEST_USER_EMAIL,
     TEST_USER_NAME,
@@ -34,8 +35,7 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
 const row = (page: Page, email: string) => page.getByTestId(`member-row-${email}`)
 const role = (page: Page, name: string) => page.getByTestId(`role-option-${name}`)
-const membersLink = (page: Page) =>
-    page.getByTestId('settings-index').getByRole('link', { name: 'Members', exact: true })
+const membersLink = (page: Page) => settingsLink(page, 'Members')
 const mfaStatus = (page: Page) => page.getByTestId('member-mfa-status')
 const linkUrl = (page: Page) => page.getByTestId('reset-link-url')
 const proof = (page: Page) => page.getByRole('dialog', { name: 'Confirm it is you' })
@@ -612,7 +612,7 @@ test('a refused change shows why, and the role stays', async ({ page, newMember 
     await expect(role(page, 'admin')).toBeEnabled()
 })
 
-test('the drawer shows the groups of the member, and the access to each app', async ({
+test('the drawer shows the groups of the member, and sets the access to an app', async ({
     page,
     newMember,
 }) => {
@@ -623,6 +623,11 @@ test('the drawer shows the groups of the member, and the access to each app', as
     const drawer = await openMember(page, account.email)
     // The apps of an e2e run are the fixture packages
     await expect(drawer.getByRole('radiogroup', { name: 'Access to Shortcut Stub' })).toBeVisible()
+    const level = (name: string) => page.getByTestId(`package-access-automationstub-${name}`)
+    await expect(level('default')).toHaveText('Default (Full)')
+    await expect(level('default')).toBeChecked()
+    await level('readonly').click()
+    await expect(level('readonly')).toBeChecked()
     await expect(drawer).not.toContainText('Groups')
     await page.keyboard.press('Escape')
 
@@ -638,4 +643,5 @@ test('the drawer shows the groups of the member, and the access to each app', as
     await openMembers(page)
     await openMember(page, account.email)
     await expect(page.getByTestId(`member-group-${group}`)).toBeVisible()
+    await expect(level('readonly')).toBeChecked()
 })
