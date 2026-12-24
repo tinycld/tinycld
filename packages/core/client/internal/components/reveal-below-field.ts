@@ -52,6 +52,8 @@ export function useRevealBelowField(
     const [focusCount, setFocusCount] = useState(0)
 
     useEffect(() => {
+        // The effect must run again for each field, and the focused field is not a value that React knows
+        void focusCount
         const host = hostRef.current
         const field = TextInput.State.currentlyFocusedInput()
         if (isOff || !cover || !host || !field || !host.contains(field)) return
