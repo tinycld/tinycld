@@ -1,7 +1,7 @@
 import {
     type ClassifierValues,
-    classifierSchema,
-    withPoint,
+    classifierSchemaFor,
+    plainText,
 } from '@tinycld/core/client/internal/components/settings/classifier/classifier-schema'
 import {
     SETTING_IDS,
@@ -11,6 +11,8 @@ import { explained } from '@tinycld/core/client/internal/lib/refusals'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useForm, useWatch, zodResolver } from '@tinycld/core/client/ui/form'
+import { numberSigns } from '@tinycld/core/client/ui/form/decimal-sign'
+import { useState } from 'react'
 import { useFormState } from 'react-hook-form'
 
 export type ClassifierFormProps = Pick<ReturnType<typeof useClassifierSettings>, 'stored' | 'save'>
@@ -23,8 +25,13 @@ const TEXTS = {
 
 /** The form of the numbers. A field follows the server until the user changes it. */
 export function useClassifierForm({ stored, save }: ClassifierFormProps) {
+    // One time: the region does not change while the form is there
+    const [{ signs, resolver }] = useState(() => {
+        const signs = numberSigns()
+        return { signs, resolver: zodResolver(classifierSchemaFor(signs)) }
+    })
     const form = useForm<ClassifierValues>({
-        resolver: zodResolver(classifierSchema),
+        resolver,
         values: stored,
         // The rows change back after a refusal, and that must not take the message away
         resetOptions: { keepDirtyValues: true, keepErrors: true },
@@ -56,7 +63,7 @@ export function useClassifierForm({ stored, save }: ClassifierFormProps) {
         },
     })
 
-    const isChanged = SETTING_IDS.some(id => withPoint(texts[id] ?? '') !== stored[id])
+    const isChanged = SETTING_IDS.some(id => plainText(texts[id] ?? '', signs) !== stored[id])
     const canSave = isChanged && !send.isPending
     const sendValues = handleSubmit(values => {
         const changed = SETTING_IDS.filter(id => values[id] !== stored[id])
