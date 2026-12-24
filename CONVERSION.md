@@ -3845,6 +3845,7 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - A date is a number: milliseconds since 1970 UTC. For a day with no time, use a `text` field with `YYYY-MM-DD`.
 - **`NumberInput` keeps each typed text.** A text that is no number, such as `1,2,3`, stays in the field as a text, and a number outside `min` and `max` comes too. So the zod schema of the form must refuse both, with a text for the user: `z.number('Enter a number').min(0, 'Enter 0 or more')`. In the old app, the input dropped a wrong key, and the user could save another number. With `onChangeText` (`books`: `AdjustmentLineCells.tsx`), the caller must refuse a text that is no number and give `error`.
 - A component of a form host (`BuiltinFieldProps`) gets `isInvalid` and `errorId`. Put them on its input for a screen reader: `{...invalidA11y(isInvalid ?? false, errorId)}`, of `@tinycld/core/client/lib/a11y-state`.
+- In such a component, and from `form.watch` of a form of the engine, a value that is missing can be null, and not only `undefined`. Compare with `== null` or use `??`, and never `=== undefined`. A save gets no null that the user did not make.
 - An empty optional field is null, not `''` or `0`.
 - For a field that `docs/v1/schema-inventory.md` marks `(check)`, read what writes it, then choose `int` or `real`.
 - `min`, `max` and `pattern` have no replacement in the schema. Put them in the zod schema of the form. `required` refuses null, but takes an empty text. To refuse an empty text, use `ne(row.title, '')` in the rule.
