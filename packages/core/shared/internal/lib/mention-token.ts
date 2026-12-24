@@ -1,4 +1,4 @@
-/** The wire format of a mention: `[[@<userId>|<name>]]`. See `mention-node.ts` for the reason of each half. */
+/** The wire format of a mention: `[[@<userId>|<name>]]`. See `mention-node.ts` of the editor for the reason of each half. */
 
 /**
  * Matches the token in Markdown that the editor reads.

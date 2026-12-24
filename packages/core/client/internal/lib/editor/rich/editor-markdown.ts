@@ -16,6 +16,8 @@
  * 2. Let the library serialize the copy.
  * 3. Escape the marked lines, and put the spellings back.
  */
+
+import { serializeMentionToken } from '@tinycld/core/shared/internal/lib/mention-token'
 import type { Editor, JSONContent } from '@tiptap/core'
 import { escapeLines, lengthenFences, spellEmptyItems } from './markdown-lines'
 import { createPlaceholders, type Placeholders } from './markdown-placeholders'
@@ -28,7 +30,6 @@ import {
     spellPipes,
     spellTitle,
 } from './markdown-spelling'
-import { serializeMentionToken } from './mention-token'
 
 type Mark = NonNullable<JSONContent['marks']>[number]
 

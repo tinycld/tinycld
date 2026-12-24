@@ -1,12 +1,12 @@
-import { type JSONContent, mergeAttributes, Node, nodeInputRule } from '@tiptap/core'
-import type { NodeType } from '@tiptap/pm/model'
-import { type EditorState, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 import {
     type MentionAttrs,
     readMentionToken,
     serializeMentionToken,
     TOKEN_PATTERN,
-} from './mention-token'
+} from '@tinycld/core/shared/internal/lib/mention-token'
+import { type JSONContent, mergeAttributes, Node, nodeInputRule } from '@tiptap/core'
+import type { NodeType } from '@tiptap/pm/model'
+import { type EditorState, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 
 // The `[[@<userId>|<name>]]` mention token, as an editor node.
 //
