@@ -34,12 +34,14 @@ routes.post('/probe/request', async (request, ctx) => {
     )
 }, { public: true })
 
-// "open" stands for a good ticket, "gone" for one of a closed link, and each other text for a wrong one
+// "open" stands for a good ticket, "ended" for one after its time, "gone" for one of a closed link, and each other text for
+// a wrong one
 routes.post('/probe/ticket', async (request, ctx) => {
     const { token, limits, isUnknown } = await request.json()
     const client = isUnknown ? null : ctx.client
     const check = async () => {
         if (token.startsWith('gone')) return { link: await resolveShareLink('no token', find) }
+        if (token.startsWith('ended')) throw new ShareLinkError('invalid_token', { isAuthentic: true })
         if (!token.startsWith('open')) throw new ShareLinkError('invalid_token')
         return { link: await resolveShareLink(token, find) }
     }
@@ -195,6 +197,13 @@ describe('`answerTicketRequest`', () => {
         expect(await send(A, 'wrong')).toEqual([401])
         // The limit of another link stays
         expect(await send(A, 'open')).toEqual([200])
+    })
+
+    test('ended tickets are no guesses, and have a limit', async () => {
+        const { send } = setUp({ network: 1, visitor: 3 }, 'ticket')
+        expect(await send(A, 'ended', 4)).toEqual([401, 401, 401, 429])
+        expect(await send(A, 'wrong', 2)).toEqual([401, 429])
+        expect(await send(B, 'ended')).toEqual([401])
     })
 
     test('with no known network, a wrong ticket is refused, and the good ones share one count', async () => {

@@ -2128,6 +2128,7 @@ import {
 import {
     checkShareFile,
     type FindSharedFile,
+    MOST_SHARE_FILES,
     signShareFiles,
 } from '@tinycld/core/server/sharing/file-ticket'
 import {
@@ -2307,6 +2308,29 @@ routes.get(
     { public: true }
 )
 
+// `signShareFiles` throws for a longer list, and that is a 500
+const addressArgs = z.object({ records: z.array(z.string()).max(MOST_SHARE_FILES) })
+
+// New addresses for a page with many files: `batchShareAddresses` of the client asks for them. Null for each record that
+// the link does not open
+routes.post(
+    '/share/addresses',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const session = shareTokenOf(request) ?? ''
+        const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        const server = { db, kv, client: ctx.client }
+        return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link }) => {
+            const { data } = addressArgs.safeParse(await bodyOf(request))
+            if (!data) return new Response('Bad request', { status: 400 })
+            const what = { records: data.records, use: 'view' as const }
+            const signed = await signShareFiles({ tokens }, SCOPE, link, what, findFileIn(db))
+            return Response.json(signed.map(file => file && fileUrlOf(file.fileToken)))
+        })
+    },
+    { public: true }
+)
+
 // The visitor asked for the download, so it counts here, and not at the GET of the address
 routes.post(
     '/share/download',
@@ -2389,14 +2413,14 @@ hooks.offboard(async ({ user, to, db }) => {
 
 | Limit | Openings, reads and changes together (`link`) | Files (`ticket`) |
 |---|---|---|
-| One network, over all links of the package | 120, before the check of the link | The same 120, but only a wrong or ended ticket counts |
+| One network, over all links of the package | 120, before the check of the link | The same 120, but only a wrong ticket counts |
 | One network on one link | 60 | 3,000 |
 
-- The good tickets of a link or a file that went away have a limit of 3,000 too, for one network. They take nothing of the 120, so the page can still ask what happened to its link.
+- An ended ticket, and one of a link or a file that went away, has a limit of 3,000 too, for one network. The server signed it, so it is no guess and takes nothing of the 120: a page that wakes with hundreds of ended addresses can still ask for new ones. The visitor does not see the difference: an ended ticket and a wrong one have the same answer.
 - The first limit stops a flood of wrong tokens from one network, also of tokens that find nothing. The second one stops a flood on one link. No network takes anything of the limits of another one, so one visitor cannot lock out the others.
 - **What the limits do not stop:** many networks together can load the server. A link has no limit over all networks, because a few networks could then close it for each other visitor. One customer of a provider can have a /56, which is 256 networks.
 - **People behind one address share both limits,** such as an office. The 61st opening or change of one link in a minute gets 429, no matter who sends it.
-- **With no known network** (`ctx.client` is null), only the second limit applies, and all visitors of the link share it. The server does not know the network when the request has no address. Behind a proxy that is not in `--trusted-proxy`, all visitors have the network of the proxy, and one of them can then lock out the others.
+- **With no known network** (`ctx.client` is null), only the second limit applies, and all visitors of the link share it. A wrong token, and a wrong or ended ticket, then has no limit at all: only the length of the token (64 random letters and digits) and the signature protect the link. The server does not know the network when the request has no address. Behind a proxy that is not in `--trusted-proxy`, all visitors have the network of the proxy, and one of them can then lock out the others.
 - **Keep no address.** Write the network of a visitor to no log and no row. It is only in the keys of `kv.limit`, and it stays there longer than the window: about an hour, and longer on a server with no writes. The server deletes ended windows at most one time an hour, and only before a write.
 - **The key has the id of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count.
 - **A code by email** has the limit `SHARE_LIMITS.code`, with the email as the key of `allowRequest`. Call it in a route that `answerShareRequest` runs with `SHARE_LIMITS.link`, so that the two limits of the network apply too.
@@ -2411,6 +2435,7 @@ hooks.offboard(async ({ user, to, db }) => {
 - **A new token replaces the old one in the same row.** The old token must then find nothing, and an open session of the old token gets 404 `link_not_found`: test it.
 - When a package keeps a deleted record (a trash), `findIn` gives null for it. In the example, the link goes with the photo.
 - For a link to a folder, the request can name a file in it. `findFileIn` proves that this record is below `link.target`, for each signature and for each GET.
+- **Each package with share links runs the contract of core in a test:** `proveShareContract` of `@tinycld/core/server/sharing/share-contract`. When `findFileIn` forgets its first line, all types are correct, and a visitor of one link reads each file of the package. The contract asks the routes for a record outside the link, and for one that was moved out, is in the trash or got another file. It also asks after the link is closed, ended or removed. The package gives the changes, or a sentence that says why one cannot happen. Example: `makeShare` in `packages/core/server/sharing/recipe.test.ts`. For a link to a folder, `record` is a record in the folder.
 - `findFileIn` can also give the `name` of the record. Give it when a user can rename the record, with the extension.
 - An editor (`ShareMountSession`) also needs `mimeType` in the answer of `/share/open`.
 - The share page has the address of its file from its own route. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
@@ -2466,7 +2491,7 @@ export function SharedPhoto({ token }: { token: string }) {
 - **The answers:** 401 `invalid_token` for each wrong, changed or ended ticket. 404 or 410 for a link that is gone, as in each other route. 404 for a file that is not in the link any more.
 - **Never use `files.url` for a shared file.** Nobody can revoke that address before its end.
 - **The name of the parameter is always `fileToken`.** The scrubber of the error reports removes it. Write the address to no log.
-- **A page with many files** gets the tickets with its list. Give it also a route that signs new ones, for at most 100 files in one call (`MOST_SHARE_FILES`).
+- **A page with many files** gets the tickets with its list. Give it also a route that signs new ones, as `/share/addresses` in the example, for at most 100 files in one call (`MOST_SHARE_FILES`).
 - **Thumbnails:** a route can read only the original file, so a list shows an icon, and not the full file.
 - **Video and sound, until G63:** the answer has no ranges. Safari and iOS usually refuse such a video, and the page then shows "Download". In the other browsers a seek can read the file from its start. All `stream` routes of the server share a quarter of the route places, which is 16 with one shared thread, and one slow answer can hold a place for up to 10 minutes. So a few visitors with slow connections can stop the files of all links for that time.
 

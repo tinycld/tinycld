@@ -34,6 +34,7 @@
 @tinycld/core/server/sharing/refusal
 @tinycld/core/server/sharing/request
 @tinycld/core/server/sharing/session
+@tinycld/core/server/sharing/share-contract
 @tinycld/core/server/sharing/shared-file
 @tinycld/core/client/lib/quota/use-seat-usage
 @tinycld/core/client/lib/quota/use-storage-headroom

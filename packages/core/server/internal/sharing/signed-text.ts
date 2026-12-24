@@ -18,14 +18,17 @@ export async function readSigned<Data>(
     schema: z.ZodType<Data>
 ): Promise<{ subject: string; data: Data }> {
     const { subject, data } = await tokens.verify(text, { purpose }).catch((error: unknown) => {
-        throw isTokenRefusal(error) ? new ShareLinkError('invalid_token') : error
+        throw refusalOf(error) ?? error
     })
     const parsed = schema.safeParse(data)
     if (!parsed.success) throw new ShareLinkError('invalid_token')
     return { subject, data: parsed.data }
 }
 
-const isTokenRefusal = (error: unknown): boolean =>
-    error instanceof Error &&
-    'code' in error &&
-    (error.code === 'invalid_token' || error.code === 'token_expired')
+function refusalOf(error: unknown): ShareLinkError | null {
+    const code = error instanceof Error && 'code' in error ? error.code : null
+    // Ferrobase says it only for a text whose signature and purpose are right
+    const isAuthentic = code === 'token_expired'
+    if (!isAuthentic && code !== 'invalid_token') return null
+    return new ShareLinkError('invalid_token', { isAuthentic })
+}

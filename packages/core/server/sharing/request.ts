@@ -1,5 +1,6 @@
 // The way through each public route of a share link: the limits, the check of the link, and the answer of a refusal.
 
+import { ShareLinkError } from '@tinycld/core/server/internal/sharing/share-link-error'
 import { allowRequest, type RateRule, tooManyRequests } from '@tinycld/core/server/rate-limit'
 import type { CheckedShareLink } from '@tinycld/core/server/sharing/link'
 import { shareRefusal } from '@tinycld/core/server/sharing/refusal'
@@ -53,9 +54,9 @@ export async function answerShareRequest<T extends { link: CheckedShareLink }>(
 
 /**
  * The same way for the address of a file: `check` calls `checkShareFile`. A page can show hundreds of files, so a good
- * ticket does not count for the network. A wrong or ended one does, after its check: it takes from the limit of the
- * guesses. A good ticket of a link or a file that went away is no guess. It counts with the good ones, so that a page
- * that meets it can still ask what happened to its link.
+ * ticket does not count for the network. A wrong one does, after its check: it takes from the limit of the guesses. An
+ * ended ticket, and one of a link or a file that went away, is no guess, because the server signed it. It has the limit of
+ * the good ones, so that a page that wakes with hundreds of them can still ask for new ones.
  */
 export async function answerTicketRequest<T extends { link: CheckedShareLink }>(
     server: ShareServer,
@@ -63,14 +64,27 @@ export async function answerTicketRequest<T extends { link: CheckedShareLink }>(
     check: () => Promise<T>,
     run: (checked: T) => Promise<Response>
 ): Promise<Response> {
-    const { client } = server
-    const checked = await check().catch((error: unknown) => refusalOf(error))
-    if (!(checked instanceof Response)) {
-        return orRefusal(() => runAllowed(server, limits.visitor, checked, run))
+    let checked: T
+    try {
+        checked = await check()
+    } catch (error) {
+        return refuseTicket(server, isGuess(error) ? limits.network : limits.visitor, error)
     }
-    const rule = checked.status === 401 ? limits.network : limits.visitor
+    return orRefusal(() => runAllowed(server, limits.visitor, checked, run))
+}
+
+const isGuess = (error: unknown): boolean =>
+    error instanceof ShareLinkError && error.reason === 'invalid_token' && !error.isAuthentic
+
+async function refuseTicket(
+    server: ShareServer,
+    rule: RateRule,
+    error: unknown
+): Promise<Response> {
+    const refusal = refusalOf(error)
+    const { client } = server
     const isAllowed = client === null || (await allowRequest(server, rule, client.network))
-    return isAllowed ? checked : tooManyRequests(rule.windowMs)
+    return isAllowed ? refusal : tooManyRequests(rule.windowMs)
 }
 
 async function runAllowed<T extends { link: CheckedShareLink }>(

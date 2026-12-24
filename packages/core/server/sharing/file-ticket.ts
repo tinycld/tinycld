@@ -29,7 +29,8 @@ export interface SharedFile {
 
 /**
  * The present file of a record. The package proves here that the record is the target of the link or below it, is not in
- * a trash and was not moved out. Null when one of these is not so.
+ * a trash and was not moved out. Null when one of these is not so. Core cannot see that this proof is absent, so run
+ * `proveShareContract` in a test of the package.
  */
 export type FindSharedFile = (link: CheckedShareLink, record: string) => Promise<SharedFile | null>
 
@@ -103,7 +104,7 @@ export async function checkShareFile(
     const ticket = await readSigned(server, purposeOf(scope), fileTokenOf(request), ticketSchema)
     const { target, record, file: signedFile, use, digest } = ticket.data
     const link = await resolveNamedLink({ id: ticket.subject, digest }, findLink, now)
-    if (link.target !== target) throw new ShareLinkError('invalid_token')
+    if (link.target !== target) throw new ShareLinkError('invalid_token', { isAuthentic: true })
     const file = await findFile(link, record)
     // A record that got another file since then: the ticket was for the old one
     if (file?.id !== signedFile) throw new ShareLinkError('link_not_found')

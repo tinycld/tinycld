@@ -5,6 +5,11 @@ import type { Row } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import { rows, type SignedInClient, testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { SHARE_FILE_MS } from '@tinycld/core/server/sharing/file-ticket'
+import {
+    proveShareContract,
+    type ShareUnderTest,
+} from '@tinycld/core/server/sharing/share-contract'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // The recipe "Share links" of CONVERSION.md runs here, as it is written there. The main subject is its offboard hook.
@@ -44,6 +49,16 @@ routes.post('/probe/link', async (request, { admin: { db } }) => {
     await db.update('widgets/share_links', id, change)
     return new Response(null, { status: 204 })
 }, open)
+routes.post('/probe/replace', async (request, { admin: { db } }) => {
+    const { id: image } = await files.put('jpg', { name: 'b.jpg', type: 'image/jpeg' })
+    await db.update('widgets/photos', await request.json(), { image })
+    return new Response(null, { status: 204 })
+}, open)
+routes.post('/probe/delete', async (request, { admin: { db } }) => {
+    const { collection, id } = await request.json()
+    await db.delete(collection, id)
+    return new Response(null, { status: 204 })
+}, open)
 routes.get('/probe/links', async (_request, { admin: { db } }) =>
     Response.json(await db.find('widgets/share_links')), open)
 `
@@ -69,7 +84,7 @@ beforeAll(async () => {
     server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
     clients = testClients(server)
     owner = await clients.signIn('owner')
-    photo = await (await post('probe/photo', {})).json()
+    photo = await newPhoto()
 })
 
 afterAll(async () => {
@@ -78,7 +93,9 @@ afterAll(async () => {
     app?.remove()
 })
 
-const post = (path: string, body: object, session = '') =>
+const newPhoto = async (): Promise<string> => (await post('probe/photo', {})).json()
+
+const post = (path: string, body: unknown, session = '') =>
     fetch(`${server.url}/api/widgets/${path}`, {
         method: 'POST',
         headers: { 'X-Share-Token': session },
@@ -86,8 +103,8 @@ const post = (path: string, body: object, session = '') =>
     })
 
 /** A link that the user makes, and the open session of a visitor. */
-async function share(user: SignedInClient) {
-    const args = { photo, role: 'editor' }
+async function share(user: SignedInClient, shared = photo) {
+    const args = { photo: shared, role: 'editor' }
     const { token } = (await user.connection.call('widgets.sharePhoto', args)) as { token: string }
     const response = await post('share/open', { token })
     expect(response.status, await response.clone().text()).toBe(200)
@@ -101,6 +118,7 @@ async function share(user: SignedInClient) {
                 headers: { 'X-Share-Token': sessionToken },
             }),
         download: () => post('share/download', {}, sessionToken),
+        addresses: (records: string[]) => post('share/addresses', { records }, sessionToken),
         read: async (): Promise<Row | undefined> => {
             const links: Row[] = await (await fetch(`${server.url}/api/widgets/probe/links`)).json()
             return links.find(link => link.token === token)
@@ -261,4 +279,59 @@ test('a new token in the same row ends the old link and its open sessions', asyn
     expect(await refusalOf(await link.open())).toEqual([404, 'link_not_found'])
     expect(await refusalOf(await link.change())).toEqual([404, 'link_not_found'])
     expect((await post('share/open', { token })).status).toBe(200)
+})
+
+/** For the contract: a photo and a link of its own, and each change of the two. */
+async function makeShare(): Promise<ShareUnderTest> {
+    const record = await newPhoto()
+    const link = await share(owner, record)
+    const { id } = (await link.read()) as Row
+    const probe = async (path: string, body: unknown) => {
+        const response = await post(path, body)
+        expect(response.status, await response.text()).toBe(204)
+    }
+    return {
+        record,
+        addressOf: async other => {
+            const response = await link.addresses([other])
+            if ([401, 404, 410].includes(response.status)) return null
+            expect(response.status, await response.clone().text()).toBe(200)
+            const [address] = await response.json()
+            return address
+        },
+        open: address => fetch(`${server.url}${address}`),
+        changes: {
+            // The recipe has no folder. A link that opens another photo now is the same for this one
+            moveOut: async () => changeRow(link, { photo: await newPhoto() }),
+            trash: () => probe('probe/delete', { collection: 'widgets/photos', id: record }),
+            replaceFile: () => probe('probe/replace', record),
+            close: () => changeRow(link, { is_active: false }),
+            end: () => changeRow(link, { expires_at: 1 }),
+            remove: () => probe('probe/delete', { collection: 'widgets/share_links', id }),
+        },
+    }
+}
+
+test('a link opens only its own files', () => proveShareContract(makeShare))
+
+test('a list of more than 100 files is a bad request', async () => {
+    const link = await share(owner)
+    const many = Array.from({ length: 101 }, () => photo)
+    expect((await link.addresses(many)).status).toBe(400)
+    const answer = await link.addresses(many.slice(1))
+    expect(answer.status).toBe(200)
+    expect(await answer.json()).toHaveLength(100)
+})
+
+// The last test: it moves the clock
+test('a page that wakes with many ended addresses can still ask for new ones', async () => {
+    const link = await share(owner)
+    const url = await fileUrlOf(await link.show())
+    await server.clock.advance(SHARE_FILE_MS + 1_000)
+    const ended = await fetch(url)
+    const wrong = await fetch(`${url}x`)
+    expect([ended.status, await ended.text()]).toEqual([401, await wrong.text()])
+    for (let count = 0; count < 120; count++) expect((await fetch(url)).status).toBe(401)
+    expect((await link.show()).status).toBe(200)
+    expect((await link.open()).status).toBe(200)
 })
