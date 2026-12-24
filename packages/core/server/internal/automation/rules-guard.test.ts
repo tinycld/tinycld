@@ -15,6 +15,7 @@ import {
     addPage,
     allowSql,
     makeScratchApp,
+    removeSchedules,
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
 import {
@@ -140,6 +141,8 @@ beforeAll(async () => {
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     allowSql(app)
+    // It would run a rule that a test makes due, and give it a new time
+    removeSchedules(app)
     const limits = join(app.dir, 'packages/core/server/internal/automation/limits.ts')
     const text = readFileSync(limits, 'utf8')
     const start = 'const MOST_RULES = '
