@@ -52,7 +52,7 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             await expect(topicLink(page, 'Servers')).toBeVisible()
 
             // Only the text of this topic has the words
-            await hubField(page).fill('QR code')
+            await hubField(page).fill('Forgot password?')
             await expect(topicLink(page, 'Signing in')).toBeVisible()
             await expect(topicLink(page, 'Servers')).toHaveCount(0)
             await hubField(page).fill('zebra')
@@ -120,12 +120,12 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             await page.keyboard.press('Enter')
             await expect(searchField(page)).toBeFocused()
 
-            await searchField(page).fill('QR code')
+            await searchField(page).fill('Forgot password?')
             await expect(option(page, 'Signing in')).toHaveAttribute('aria-selected', 'true')
             await page.keyboard.press('Enter')
             await expect(search(page)).toHaveCount(0)
             const topic = drawer(page, 'Signing in')
-            await expect(topic.getByText('Scan the QR code')).toBeVisible()
+            await expect(topic.getByText('Forgot password?')).toBeVisible()
             // Not to the search, which is gone
             await page.keyboard.press('Escape')
             await expect(topic).toHaveCount(0)
