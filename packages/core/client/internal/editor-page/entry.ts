@@ -1,8 +1,8 @@
+import { APP_PAGE_ERROR } from '@tinycld/core/client/internal/lib/editor/rich/webview/messages'
+import { startEditorPage } from '@tinycld/core/client/internal/lib/editor/rich/webview/page'
+import { pageErrorOf } from '@tinycld/core/client/internal/lib/editor/rich/webview/page-error'
 import { makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
 import { EDITOR_READY } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
-import { APP_PAGE_ERROR } from './messages'
-import { startEditorPage } from './page'
-import { pageErrorOf } from './page-error'
 
 declare global {
     interface Window {
