@@ -1,5 +1,6 @@
 import { downloadFile } from '@tinycld/core/client/file-viewer/download'
 import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
+import { fileKeyOf } from '@tinycld/core/client/internal/file-viewer/file-key'
 import { log } from '@tinycld/core/client/lib/logger'
 import { create } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
@@ -10,8 +11,6 @@ import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
  */
 const useRunning = create<{ files: ReadonlySet<string> }>()(() => ({ files: new Set() }))
 resetOnUserChange(useRunning)
-
-const keyOf = ({ url, fileId }: FilePreviewSource): string => url ?? fileId
 
 function mark(key: string, isRunning: boolean): void {
     const files = new Set(useRunning.getState().files)
@@ -25,7 +24,7 @@ function mark(key: string, isRunning: boolean): void {
  * takes the place of the download of core.
  */
 export function useDownload(source: FilePreviewSource, onDownload?: () => void | Promise<void>) {
-    const key = keyOf(source)
+    const key = fileKeyOf(source)
     const isDownloading = useRunning(({ files }) => files.has(key))
     const download = async () => {
         // Not `isDownloading`: two presses can come before the next render

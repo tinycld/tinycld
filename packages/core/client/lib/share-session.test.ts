@@ -1,0 +1,184 @@
+// @vitest-environment happy-dom
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { PublicShareError } from '@tinycld/core/client/components/public-share/types'
+import { publicQueryClient } from '@tinycld/core/client/internal/lib/public-query-client'
+import { useShareSession } from '@tinycld/core/client/lib/share-session'
+import { getShareToken, shareTokenHeaders } from '@tinycld/core/client/lib/share-token'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
+/** The signed-in user. A real one needs a server: `lib/data.test.ts` has the change of the user with it. */
+const users = vi.hoisted(() => {
+    const listeners = new Set<() => void>()
+    let isSignedIn = false
+    return {
+        current: () => (isSignedIn ? { url: 'https://x.test', userId: 'ada' } : null),
+        subscribe: (listener: () => void) => {
+            listeners.add(listener)
+            return () => listeners.delete(listener)
+        },
+        change: (next: boolean) => {
+            isSignedIn = next
+            for (const listener of listeners) listener()
+        },
+    }
+})
+
+vi.mock('@tinycld/core/client/lib/data', async importOriginal => ({
+    ...(await importOriginal<object>()),
+    currentDb: users.current,
+    subscribeDb: users.subscribe,
+}))
+
+const OPEN = '/api/widgets/share/open'
+const PHOTO = '/api/widgets/share/photo'
+const token = 'L'.repeat(64)
+
+/** What the browser sent, and the answer of the server for each path. */
+let sent: { url: string; init: RequestInit }[]
+let answers: { open: () => Response; photo: (session: string | null) => Response }
+let opened: number
+
+const refusal = (status: number, code: string) =>
+    Response.json({ error: { code, message: 'No.' } }, { status })
+
+const newSession = () => {
+    opened += 1
+    return Response.json({
+        sessionToken: `session-${opened}`,
+        visitorId: 'anon_1',
+        displayName: 'Anon Quiet Otter',
+        role: 'viewer',
+        target: 'photo-1',
+        name: 'Sunset',
+    })
+}
+
+beforeEach(() => {
+    sent = []
+    opened = 0
+    answers = { open: newSession, photo: () => Response.json({ name: 'Sunset' }) }
+    publicQueryClient.clear()
+    localStorage.clear()
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        sent.push({ url, init })
+        if (url.endsWith(OPEN)) return answers.open()
+        return answers.photo(new Headers(init.headers).get('X-Share-Token'))
+    })
+})
+
+afterEach(() => {
+    cleanup()
+    users.change(false)
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+})
+
+const show = () => renderHook(() => useShareSession({ address: OPEN, token }))
+const openings = () => sent.filter(({ url }) => url.endsWith(OPEN))
+const bodyOf = ({ init }: { init: RequestInit }) => JSON.parse(String(init.body))
+
+async function showOpen() {
+    const view = show()
+    await waitFor(() => expect(view.result.current.session).not.toBeNull())
+    return view
+}
+
+test('sends the token in the body only, with no sign-in, and keeps the id of the visitor', async () => {
+    const { result, unmount } = await showOpen()
+    expect(result.current.session).toMatchObject({ sessionToken: 'session-1', name: 'Sunset' })
+    const [{ url, init }] = sent
+    expect(url).not.toContain(token)
+    expect(init).toMatchObject({ method: 'POST', credentials: 'omit' })
+    expect(bodyOf(sent[0])).toEqual({ token })
+
+    unmount()
+    publicQueryClient.clear()
+    await showOpen()
+    expect(bodyOf(sent[1])).toEqual({ token, visitorId: 'anon_1' })
+    expect(JSON.stringify(localStorage)).not.toMatch(/session-|LLL/)
+})
+
+test('two parts of a page share one session', async () => {
+    const first = await showOpen()
+    const second = await showOpen()
+    expect(second.result.current.session).toEqual(first.result.current.session)
+    expect(openings()).toHaveLength(1)
+})
+
+test('a closed link is asked one time, and is no error in the log', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    answers.open = () => refusal(410, 'link_gone')
+    const { result, unmount } = show()
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(PublicShareError))
+    expect(result.current.error).toMatchObject({ status: 410 })
+    unmount()
+    const again = show()
+    expect(again.result.current.error).toMatchObject({ status: 410 })
+    await expect(again.result.current.request(PHOTO)).rejects.toMatchObject({ status: 410 })
+    expect(sent).toHaveLength(1)
+    expect(logged).not.toHaveBeenCalled()
+})
+
+test('a failure of the server is no closed link, and a new mount does not ask again by itself', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    answers.open = () => refusal(500, 'internal')
+    const { result, unmount } = show()
+    await waitFor(() => expect(result.current.error).not.toBeNull())
+    expect(result.current.error).not.toBeInstanceOf(PublicShareError)
+    expect(logged).toHaveBeenCalledTimes(1)
+    unmount()
+    show()
+    await act(async () => {})
+    expect(sent).toHaveLength(1)
+})
+
+test('a request has the session, and waits for it', async () => {
+    const { result } = show()
+    const response = await act(() => result.current.request(PHOTO))
+    expect(await response.json()).toEqual({ name: 'Sunset' })
+    expect(sent.map(({ url }) => new URL(url).pathname)).toEqual([OPEN, PHOTO])
+    expect(new Headers(sent[1].init.headers).get('X-Share-Token')).toBe('session-1')
+})
+
+test('a refused session is made new one time, also for two requests together', async () => {
+    const { result } = await showOpen()
+    answers.photo = session =>
+        session === 'session-1' ? refusal(401, 'invalid_token') : Response.json({ name: 'Sunset' })
+    await act(() => Promise.all([result.current.request(PHOTO), result.current.request(PHOTO)]))
+    expect(openings()).toHaveLength(2)
+    await waitFor(() => expect(result.current.session?.sessionToken).toBe('session-2'))
+})
+
+test('a server that refuses each session gives an error, and no loop', async () => {
+    const { result } = await showOpen()
+    answers.photo = () => refusal(401, 'invalid_token')
+    await act(() => expect(result.current.request(PHOTO)).rejects.toThrow('No.'))
+    expect(sent.map(({ url }) => new URL(url).pathname)).toEqual([OPEN, PHOTO, OPEN, PHOTO])
+})
+
+test('a link that closes during the new session is a closed link', async () => {
+    const { result } = await showOpen()
+    answers.photo = () => refusal(401, 'invalid_token')
+    answers.open = () => refusal(404, 'link_not_found')
+    await act(() => expect(result.current.request(PHOTO)).rejects.toMatchObject({ status: 404 }))
+    await waitFor(() => expect(result.current.session).toBeNull())
+    expect(result.current.error).toMatchObject({ status: 404 })
+})
+
+test('a request goes only to the server of the app', async () => {
+    const { result } = await showOpen()
+    await act(() => expect(result.current.request('@other.test/')).rejects.toThrow('start with'))
+    expect(sent).toHaveLength(1)
+})
+
+test('the token for the other requests goes with the page, and at a sign-in', async () => {
+    const first = await showOpen()
+    expect(shareTokenHeaders()).toEqual({ 'X-Share-Token': 'session-1' })
+    first.unmount()
+    expect(getShareToken()).toBeNull()
+
+    await showOpen()
+    expect(getShareToken()).toBe('session-1')
+    act(() => users.change(true))
+    expect(shareTokenHeaders()).toBeUndefined()
+})

@@ -1,12 +1,12 @@
 import { PdfCanvasViewer } from '@tinycld/core/client/file-viewer/PdfCanvasViewer'
 import type { PreviewProps } from '@tinycld/core/client/file-viewer/types'
+import { fileKeyOf } from '@tinycld/core/client/internal/file-viewer/file-key'
 import { PreviewFailure } from '@tinycld/core/client/internal/file-viewer/PreviewFailure'
 import { ViewerFile } from '@tinycld/core/client/internal/file-viewer/ViewerFile'
 import { useState } from 'react'
 
 export function PdfPreview(props: PreviewProps) {
-    const { url, fileId } = props.source
-    const file = url ?? fileId
+    const file = fileKeyOf(props.source)
     // Not `onFail`: `ViewerFile` would get a new address, and the user would see the question again
     const [cancelledFor, setCancelledFor] = useState<string | null>(null)
     if (cancelledFor === file) {

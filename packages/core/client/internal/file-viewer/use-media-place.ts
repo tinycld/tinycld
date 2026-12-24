@@ -1,4 +1,5 @@
 import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
+import { fileKeyOf } from '@tinycld/core/client/internal/file-viewer/file-key'
 import { useRef } from 'react'
 
 interface Place {
@@ -15,8 +16,8 @@ interface Place {
  * ends after some time, also in the middle of a film, and the element of the new address starts at 0. For the component
  * above `ViewerFile`, which stays. Another file starts at 0.
  */
-export function useMediaPlace({ url, fileId }: FilePreviewSource) {
-    const file = url ?? fileId
+export function useMediaPlace(source: FilePreviewSource) {
+    const file = fileKeyOf(source)
     const kept = useRef<Place | null>(null)
 
     const keep = (media: HTMLMediaElement) => {

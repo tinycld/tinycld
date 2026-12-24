@@ -1,5 +1,6 @@
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import type { PreviewProps } from '@tinycld/core/client/file-viewer/types'
+import { fileKeyOf } from '@tinycld/core/client/internal/file-viewer/file-key'
 import { PreviewFailure } from '@tinycld/core/client/internal/file-viewer/PreviewFailure'
 import { useViewerAddress } from '@tinycld/core/client/internal/file-viewer/use-viewer-address'
 import { useFileUrl } from '@tinycld/core/client/lib/use-file-url'
@@ -17,10 +18,11 @@ type AddressProps = ViewerFileProps & { address: Parameters<typeof useViewerAddr
  * mounts the content again, so a viewer with a state that must stay (the place in a video) keeps it above this component.
  */
 export function ViewerFile(props: ViewerFileProps) {
-    const { url, fileId } = props.source
-    // The keys: another file must not have the address that `useViewerAddress` keeps for this one
-    if (url === undefined) return <StoredFile key={fileId} {...props} />
-    return <AddressedFile key={url} {...props} address={{ url, isError: false }} />
+    const { url, renewUrl } = props.source
+    // Another file must not have the address that `useViewerAddress` keeps for this one
+    const key = fileKeyOf(props.source)
+    if (url === undefined) return <StoredFile key={key} {...props} />
+    return <AddressedFile key={key} {...props} address={{ url, isError: false, renew: renewUrl }} />
 }
 
 // A component of its own: `useFileUrl` throws on the page of a share, which has no user

@@ -1,5 +1,7 @@
 # The public modules of lane 1f (search, quota and sharing). The format is that of base.txt.
 @tinycld/core/client/components/DropZone
+@tinycld/core/client/components/public-share/PublicShareLayout @tinycld/core/components/public-share
+@tinycld/core/client/components/public-share/types
 @tinycld/core/client/file-viewer/HtmlSurface
 @tinycld/core/client/file-viewer/PdfCanvasViewer @tinycld/core/file-viewer/previews/PdfCanvasViewer
 @tinycld/core/client/file-viewer/PreviewModal
@@ -18,6 +20,9 @@
 @tinycld/core/client/lib/file-drop/use-file-drop
 @tinycld/core/client/lib/print/print-html @tinycld/core/lib/print
 @tinycld/core/client/lib/save-file
+@tinycld/core/client/lib/share-addresses
+@tinycld/core/client/lib/share-session @tinycld/core/lib/anon-identity
+@tinycld/core/client/lib/share-token @tinycld/core/lib/share-token
 @tinycld/core/shared/lib/file-naming @tinycld/core/file-viewer/file-naming
 @tinycld/core/shared/lib/print/render-print-envelope
 @tinycld/core/shared/lib/thumbnail-address

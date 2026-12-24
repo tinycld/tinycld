@@ -1042,6 +1042,28 @@ Faults that this run found:
 | VoiceOver and TalkBack | after a search it reads the number of results and the notes one time. Each row is a button, and a label reads "Remove" and its name | owed | owed |
 | Airplane mode, then a word | after 5 seconds a note names each app that did not answer | owed | owed |
 
+## The page of a share link
+
+**Nothing of it ran on a device.** `tests/e2e/public-share.spec.ts` covers the web, also at the size of a phone. No package of the app has a share link yet, so put `sharestub` of `tests/fixtures/packages/` in `packages/` of a copy of the app. Its owner page makes a link only in a browser: make the link there, and open the path `/sharestub/share/<token>` in the app.
+
+| Step | Correct result | iOS | Android |
+|---|---|---|---|
+| Open the link of a picture | the picture shows. The server sends `Cross-Origin-Resource-Policy: same-origin` with it, which must not stop a native app | owed | owed |
+| Open the link of a PDF and of a text | both show | owed | owed |
+| Open the link of a video | the card with the name, the size and "Download" | owed | owed |
+| "Download" of a file below 8 MB | the share sheet opens with the name of the file, and the link counts one download | owed | owed |
+| "Download" of a file above 8 MB | iOS: the share sheet. Android: "This file is too large to download on this device." | owed | owed |
+| Leave the page open for 11 minutes, then open another picture of the same link | it shows | owed | owed |
+| Close the link, put the app in the background, and open it again | "Link expired" in the place of the picture | owed | owed |
+| After that: airplane mode, then open the link again | the picture does not show from a store of the phone. Look also in the files of the app: the picture viewer can keep a picture on the disk | owed | owed |
+| Airplane mode with the picture open, then back to the app | the picture stays, and a line says that the server could not be asked | owed | owed |
+| Portrait and landscape | the name and "Download" are below the camera and beside it | owed | owed |
+| VoiceOver and TalkBack | the name is a heading, and the button reads "Download" and the name | owed | owed |
+
+And in Safari, on a Mac and on an iPhone: a video usually does not play, because the server gives no ranges (G63). The page must then show "Could not show this file." with "Download", and not an empty player.
+
+## Hardware keyboards in the search
+
 What a hardware keyboard does, from the code of today (not from a run):
 
 - **↵ opens the first row, and ⌫ removes the last label.** The native text field tells the app only of these two keys and of the characters.

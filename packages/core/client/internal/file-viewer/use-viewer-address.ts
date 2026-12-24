@@ -7,7 +7,7 @@ interface FileAddress {
     isError: boolean
     /** The request for the address, or for a new one, waits for the network. It goes on by itself. */
     isPaused?: boolean
-    /** Asks for a new address and gives it, or null. A shared file has none: its address never changes. */
+    /** Asks for a new address and gives it, or null. Not there for an address that has no end. */
     renew?: () => Promise<string | null>
 }
 
@@ -18,13 +18,14 @@ interface FileAddress {
  */
 export function useViewerAddress({ url, isError, isPaused = false, renew }: FileAddress) {
     const [kept, setKept] = useState(url)
-    const [failed, setFailed] = useState<string | null>(null)
+    // All of them: the caller can still give an address that failed before the present one
+    const [failed, setFailed] = useState<readonly (string | null)[]>([])
     const [isRenewing, setIsRenewing] = useState(false)
     const [attempt, setAttempt] = useState(0)
     const hasRenewed = useRef(false)
 
-    const isKeptUsable = kept !== null && kept !== failed
-    if (!isKeptUsable && url !== null && url !== failed) setKept(url)
+    const isKeptUsable = kept !== null && !failed.includes(kept)
+    if (!isKeptUsable && url !== null && !failed.includes(url)) setKept(url)
 
     const askForNew = async () => {
         if (renew === undefined || hasRenewed.current) return
@@ -37,16 +38,16 @@ export function useViewerAddress({ url, isError, isPaused = false, renew }: File
     }
 
     const onFail = () => {
-        setFailed(kept)
+        setFailed([...failed, kept])
         // A newer address can be there already
-        if (url === kept) void askForNew()
+        if (url === kept || failed.includes(url)) void askForNew()
     }
 
     const retry = () => {
         hasRenewed.current = false
         setAttempt(count => count + 1)
         // The same address first: the network can be back. When it fails, the viewer gets a new one.
-        setFailed(null)
+        setFailed([])
         if (url === null) void askForNew()
     }
 

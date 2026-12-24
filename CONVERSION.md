@@ -2310,6 +2310,46 @@ hooks.offboard(async ({ user, to, db }) => {
 - An editor (`ShareMountSession`) also needs `mimeType` in the answer of `/share/open`.
 - The share page has the address of its file from its own route. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
 
+### The public page
+
+`packages/widgets/lib/SharedPhoto.tsx`, which the public page of the package draws with the token of its address:
+
+```tsx
+import { PublicShareLayout } from '@tinycld/core/client/components/public-share/PublicShareLayout'
+import { useShareSession } from '@tinycld/core/client/lib/share-session'
+
+const SHARE = '/api/widgets/share'
+
+export function SharedPhoto({ token }: { token: string }) {
+    const { request } = useShareSession({ address: `${SHARE}/open`, token })
+    const read = async (path: string, init?: RequestInit) =>
+        (await request(`${SHARE}/${path}`, init)).json()
+    return (
+        <PublicShareLayout
+            queryKey={['widgets.share', token]}
+            fetchMetadata={() => read('photo')}
+            fetchDownloadUrl={async () => (await read('download', { method: 'POST' })).fileUrl}
+        />
+    )
+}
+```
+
+| Old | New |
+|---|---|
+| `useShareSession(token)` | `useShareSession({ address, token, enabled? })`, with the path of the route of the package. It gives `session`, `error` and `request` |
+| `anonId`, `itemId` | `visitorId`, `target` |
+| `category` and `thumbnail_url` of the metadata, `DefaultPublicPreviewFrame` | They are gone. `mimeType` chooses the viewer, and the viewers of the packages show here too |
+| `file_url` with `?inline=0` for the download | `fetchDownloadUrl`, which asks the route that counts the download |
+| `mime_type`, `file_url`, `org_name` | `mimeType`, `fileUrl`, `orgName`. `publicShareMetadataSchema` has all fields |
+| `setShareToken` with the token of the link | `useShareSession` sets it, with the token of the session. Only a request that no hook makes reads `shareTokenHeaders()` |
+
+- **Until a package can have a public page (G33),** its page is behind the sign-in. `tests/fixtures/packages/sharestub` is the example that runs.
+- **The page needs no user, and uses none.** A person who is signed in gets the same page, with the access of the link only.
+- **The page reads the link again** when the person comes back to it, at the end of the link and a minute before the end of the address of the file. When the server refuses the link, the file goes from the screen and from the memory. When the server does not answer, the file stays, with a line that says so.
+- **Throw `PublicShareError` only for a link that is gone.** `request` does it for 404 and 410. Each other error shows "Could not open this link" with "Try again".
+- **Give `updated`** when the content of the record can change under an open page: a new value loads the file again.
+- **A page with many files** gives each `FilePreviewSource` its `url` and a `renewUrl` of `batchShareAddresses` (`client/lib/share-addresses`). One request then runs at a time, for at most 100 files that failed.
+
 ### The address of a file
 
 `<img src>`, `<video src>` and a download send no header, so the address itself opens the file. It has a ticket in the parameter `fileToken`, which `signShareFiles` makes and `checkShareFile` checks.

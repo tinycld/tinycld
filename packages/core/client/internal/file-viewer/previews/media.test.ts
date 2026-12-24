@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
 import { AudioPreview } from '@tinycld/core/client/internal/file-viewer/previews/AudioPreview'
 import { VideoPreview } from '@tinycld/core/client/internal/file-viewer/previews/VideoPreview'
@@ -82,6 +82,37 @@ describe.each([
         fail({ currentTime: 12, paused: true, readyState: 2, ...chosen })
         tryAgain()
         expect(load()).toMatchObject(chosen)
+    })
+
+    it('plays on when the page gets a new address, and goes on with one after a failure', async () => {
+        const renewUrl = vi.fn(async () => 'https://files.test/share/third')
+        const sourceAt = (name: string) => ({ ...shared(name), fileId: 'the file', renewUrl })
+        const { rerender, container } = show()
+        const showAt = (name: string) =>
+            rerender(h(Preview, { source: sourceAt(name), onClose: () => {} }))
+        const media = () => container.querySelector<HTMLMediaElement>(tag)
+        showAt('first')
+        const first = media()
+        showAt('second')
+        expect(media()).toBe(first)
+        expect(first?.src).toContain('/share/first')
+
+        // The newer address that is there comes before a request
+        const failed = async () => {
+            const element = media()
+            if (element === null) throw new Error(`no ${tag}`)
+            setPlayback(element, { currentTime: 12, paused: false, readyState: 2 })
+            await act(async () => void fireEvent.error(element))
+        }
+        await failed()
+        expect(media()?.src).toContain('/share/second')
+        expect(renewUrl).not.toHaveBeenCalled()
+        await failed()
+        expect(media()?.src).toContain('/share/third')
+        await failed()
+        expect(media()).toBeNull()
+        expect(renewUrl).toHaveBeenCalledTimes(1)
+        expect(container.textContent).toContain('Download')
     })
 
     it('starts another file at 0', () => {
