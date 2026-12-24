@@ -1509,6 +1509,7 @@ The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with
 | Back after Save | no question |
 
 - Not run: a drag of a field, a real phone, a tablet, a release bundle.
+- **Owed on iOS and Android: a late refusal.** Unit tests have it, with the real navigators and no device. Make the server slow, change a form on a page of the settings to a value that the server refuses, press Save, and open another page at once. The new page must show one message, "Something went wrong in the form you left". Then go back before the answer: the error must show in the form, with no message.
 - `idb` cannot press on the simulator of Xcode 27.2: it does not find `SimulatorKit`.
 
 ## The rule builder
