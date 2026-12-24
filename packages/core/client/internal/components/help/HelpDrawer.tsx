@@ -12,6 +12,7 @@ import { ListMessage } from '@tinycld/core/client/internal/components/settings/l
 import { useHelpStore } from '@tinycld/core/client/internal/lib/help/store'
 import { useHelpGroup, useHelpTopic } from '@tinycld/core/client/internal/lib/help/use-help-topics'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import {
@@ -25,7 +26,6 @@ import {
 } from '@tinycld/core/client/ui/drawer'
 import { OverlayPortal } from '@tinycld/core/client/ui/overlay'
 import { ArrowLeft, X } from 'lucide-react-native'
-import { router } from 'one'
 import { Pressable, Text } from 'react-native'
 
 interface HelpDrawerProps {
@@ -141,7 +141,7 @@ function ReadAllLink() {
     const readAll = () => {
         // The page can be open already, and then no change of the page closes the drawer
         close()
-        router.navigate(appHref('help'))
+        openPage(appHref('help'), { action: 'navigate' })
     }
     return (
         <Pressable

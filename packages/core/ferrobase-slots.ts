@@ -2,25 +2,27 @@
 /// <reference types="@ferrobase/client/packages" />
 import type { IssueAddress as T0 } from './client/lib/help/types.ts'
 import type { PreviewContribution as T1 } from './client/file-viewer/types.ts'
-import type { SetupStep as T2 } from './client/lib/setup/types.ts'
-import type { SidebarContribution as T3 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { SearchContribution as T2 } from './shared/lib/search/types.ts'
+import type { SetupStep as T3 } from './client/lib/setup/types.ts'
 import type { SidebarContribution as T4 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T5 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T6 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T7 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T8 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
-import type { PackageTerms as T9 } from './shared/lib/terms.ts'
+import type { SidebarContribution as T9 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { PackageTerms as T10 } from './shared/lib/terms.ts'
 declare module 'ferrobase:packages' {
     interface SlotTypes {
         'core.issueAddress': T0
         'core.previews': T1
-        'core.setupSteps': T2
-        'core.sidebarAfterCalendars': T3
-        'core.sidebarAfterLabels': T4
-        'core.sidebarAfterNavigation': T5
-        'core.sidebarAfterNew': T6
-        'core.sidebarAfterReports': T7
-        'core.sidebarAfterTree': T8
-        'core.terms': T9
+        'core.search': T2
+        'core.setupSteps': T3
+        'core.sidebarAfterCalendars': T4
+        'core.sidebarAfterLabels': T5
+        'core.sidebarAfterNavigation': T6
+        'core.sidebarAfterNew': T7
+        'core.sidebarAfterReports': T8
+        'core.sidebarAfterTree': T9
+        'core.terms': T10
     }
 }

@@ -4,6 +4,7 @@ import { railWidth } from '@tinycld/core/client/components/workspace/rail-width'
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
 import { UserMenu } from '@tinycld/core/client/internal/components/workspace/UserMenu'
 import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
+import { useOpenSearch } from '@tinycld/core/client/internal/lib/search/use-open-search'
 import { usePanelStore } from '@tinycld/core/client/internal/lib/stores/panel-store'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
 import { appHref, packageReturnHref } from '@tinycld/core/client/lib/org-routes'
@@ -18,6 +19,7 @@ import {
     type LucideIcon,
     PanelLeftClose,
     PanelLeftOpen,
+    Search,
     Settings,
 } from 'lucide-react-native'
 import type { Href } from 'one'
@@ -53,6 +55,7 @@ function Rail() {
 
             <View className="items-center gap-2">
                 <SidebarToggle />
+                <SearchButton />
                 <RailLink testID="nav-help" label="Help" href={appHref('help')} Icon={HelpCircle} />
                 <RailLink
                     testID="nav-settings"
@@ -99,6 +102,24 @@ function SidebarToggle() {
             accessibilityLabel={isSidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
         >
             <Icon size={20} color={color} />
+        </Pressable>
+    )
+}
+
+/** A tablet with no keyboard has no / and no More drawer. */
+function SearchButton() {
+    const color = useThemeColor('rail-text')
+    const { canSearch, openSearch } = useOpenSearch()
+    if (!canSearch) return null
+    return (
+        <Pressable
+            testID="nav-search"
+            onPress={openSearch}
+            className="h-11 w-11 items-center justify-center rounded-xl"
+            accessibilityRole="button"
+            accessibilityLabel="Search"
+        >
+            <Search size={22} color={color} />
         </Pressable>
     )
 }

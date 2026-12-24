@@ -1,4 +1,5 @@
-import { type Href, Link } from 'one'
+import { PressableLink } from '@tinycld/core/client/components/PressableLink'
+import type { Href } from 'one'
 import { Pressable, Text, View } from 'react-native'
 
 interface EmptyStateActionPress {
@@ -28,9 +29,9 @@ export function EmptyState({ message, action }: EmptyStateProps) {
 function EmptyStateAction({ action }: { action: EmptyStateActionPress | EmptyStateActionHref }) {
     if ('href' in action) {
         return (
-            <Link href={action.href}>
+            <PressableLink href={action.href}>
                 <Text className="text-lg font-semibold text-link">{action.label}</Text>
-            </Link>
+            </PressableLink>
         )
     }
 

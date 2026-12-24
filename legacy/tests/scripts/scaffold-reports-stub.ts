@@ -21,7 +21,7 @@
  * preset ships a migration, a Go module and collections together. The screen,
  * the migration and the Go source are kept as .txt templates in
  * tests/scripts/reports-stub/ and copied as they are. The Go module pins the Go and
- * PocketBase versions core's go.mod uses, as scaffold-search-stubs.ts explains.
+ * PocketBase versions core's go.mod uses.
  *
  * Invocation mirrors the other scaffolders:
  *   - CI: `pnpm exec tsx tinycld/tests/scripts/scaffold-reports-stub.ts` from the

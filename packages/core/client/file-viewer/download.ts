@@ -22,9 +22,22 @@ export const downloadFile = (source: FilePreviewSource): Promise<void> =>
         return saveFromAddress(address, nameOnDisk(source.displayName, source.mimeType), signal)
     })
 
-/** `downloadFile` for an address that needs no sign-in. On native it must be a full one. */
-export const downloadFromUrl = (url: string, name: string, mimeType: string): Promise<void> =>
-    tellFailure(signal => saveFromAddress(async () => url, nameOnDisk(name, mimeType), signal))
+/**
+ * `downloadFile` for an address that needs no sign-in. On native it must be a full one. A function asks for the address: it
+ * runs one time for the download, also when native loads the file in parts, and its failure shows as that of the download.
+ */
+export function downloadFromUrl(
+    url: string | (() => Promise<string>),
+    name: string,
+    mimeType: string
+): Promise<void> {
+    let asked: Promise<string> | undefined
+    const address = () => {
+        asked ??= typeof url === 'string' ? Promise.resolve(url) : url()
+        return asked
+    }
+    return tellFailure(signal => saveFromAddress(address, nameOnDisk(name, mimeType), signal))
+}
 
 async function signedAddress(id: string): Promise<string> {
     const db = currentDb()
