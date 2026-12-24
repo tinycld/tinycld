@@ -5,17 +5,16 @@ import { login, openUserMenu, PHONE } from './helpers'
 import { serverSwitch } from './server-switch'
 
 const WIDE = { width: 1280, height: 720 }
-const SETTINGS_FILE = /\/assets\/route-a-settings-(?!package)[^/]+\.js$/
+// The page of the package that is first in the rail: the fixture `shortcutstub`, and not one of its further pages
+const LANDING_FILE = /\/assets\/route-shortcutstub-(?!guard)[^/]+\.js$/
+const LANDING_PAGE = /\/shortcutstub$/
 
-/**
- * Holds the file of the settings page, where the start page sends a user of an app with no package. The first
- * `failures` requests for it fail at once.
- */
-async function holdSettings(page: Page, failures: number) {
+/** Holds the file of the landing page. The first `failures` requests for it fail at once. */
+async function holdLanding(page: Page, failures: number) {
     const { promise: isReleased, resolve: release } = Promise.withResolvers<void>()
     const { promise: isAsked, resolve: ask } = Promise.withResolvers<void>()
     let requests = 0
-    await page.route(SETTINGS_FILE, async route => {
+    await page.route(LANDING_FILE, async route => {
         requests += 1
         if (requests <= failures) return route.abort()
         ask()
@@ -25,18 +24,18 @@ async function holdSettings(page: Page, failures: number) {
     return { isAsked, release }
 }
 
-/** Signs in, and gives the app at its start page, which waits for the file of the settings. */
+/** Signs in, and gives the app at its start page, which waits for the file of the landing page. */
 async function loginAtStart(page: Page, { failures = 0 } = {}) {
-    const held = await holdSettings(page, failures)
-    await login(page)
+    const held = await holdLanding(page, failures)
+    await login(page, { startAt: '/' })
     await held.isAsked
     await expect(page).toHaveURL(/\/$/)
     return held
 }
 
 /** Releases the file, and waits until the app had the time to act on it: a move that must not come has come by then. */
-async function expectFileOfSettings(page: Page, release: () => void) {
-    const answer = page.waitForResponse(SETTINGS_FILE)
+async function expectFileOfLanding(page: Page, release: () => void) {
+    const answer = page.waitForResponse(LANDING_FILE)
     release()
     const url = (await answer).url()
     await page.evaluate(async file => {
@@ -46,7 +45,7 @@ async function expectFileOfSettings(page: Page, release: () => void) {
     }, url)
 }
 
-const settings = (page: Page) => page.getByTestId('settings-index')
+const landing = (page: Page) => page.getByTestId('shortcutstub-landing')
 
 for (const { name, size, menuOf } of [
     {
@@ -65,12 +64,12 @@ for (const { name, size, menuOf } of [
             const { release } = await loginAtStart(page)
             await openUserMenu(page)
             release()
-            await expect(settings(page)).toBeAttached()
-            await expect(page).toHaveURL(/\/a\/settings$/)
+            await expect(landing(page)).toBeAttached()
+            await expect(page).toHaveURL(/\/shortcutstub$/)
             const menu = menuOf(page)
             await menu.getByText('Settings', { exact: true }).click()
             await expect(menu).toHaveCount(0)
-            await expect(settings(page)).toBeVisible()
+            await expect(page.getByTestId('settings-index')).toBeVisible()
         })
 
         test('stays open while the start page sends the user on, and its Sign out works', async ({
@@ -79,7 +78,7 @@ for (const { name, size, menuOf } of [
             const { release } = await loginAtStart(page)
             await openUserMenu(page)
             release()
-            await expect(settings(page)).toBeAttached()
+            await expect(landing(page)).toBeAttached()
             await menuOf(page).getByText('Sign out', { exact: true }).click()
             await expect(page.getByTestId('identifier')).toBeVisible()
         })
@@ -89,7 +88,7 @@ for (const { name, size, menuOf } of [
             await openUserMenu(page)
             await menuOf(page).getByText('Sign out', { exact: true }).click()
             await expect(page.getByTestId('identifier')).toBeVisible()
-            await expectFileOfSettings(page, release)
+            await expectFileOfLanding(page, release)
             await expect(page).toHaveURL(/\/$/)
             await expect(page.getByTestId('identifier')).toBeVisible()
         })
@@ -99,7 +98,7 @@ for (const { name, size, menuOf } of [
 test.describe('on a phone', () => {
     test.use({ viewport: PHONE })
 
-    test('the page that the user chose stays when the file of the settings comes', async ({
+    test('the page that the user chose stays when the file of the landing page comes', async ({
         page,
     }) => {
         const { release } = await loginAtStart(page)
@@ -107,7 +106,7 @@ test.describe('on a phone', () => {
         await page.getByTestId('drawer-add-server').click()
         const back = page.getByTestId('connect-back')
         await expect(back).toBeVisible()
-        await expectFileOfSettings(page, release)
+        await expectFileOfLanding(page, release)
         await expect(page).toHaveURL(/\/a\/connect$/)
         await expect(back).toBeVisible()
     })
@@ -120,7 +119,7 @@ test.describe('on a phone', () => {
         await page.getByTestId('drawer-add-server').click()
         const address = page.getByTestId('server-address')
         await address.fill('cloud.example.com')
-        await expectFileOfSettings(page, release)
+        await expectFileOfLanding(page, release)
         await expect(page).toHaveURL(/\/a\/connect$/)
         await expect(address).toHaveValue('cloud.example.com')
     })
@@ -128,13 +127,13 @@ test.describe('on a phone', () => {
     test('the app opens when the file fails one time', async ({ page }) => {
         const { release } = await loginAtStart(page, { failures: 1 })
         release()
-        await expect(settings(page)).toBeVisible()
+        await expect(landing(page)).toBeVisible()
     })
 
-    test('the slow page that the user chose comes, also when the file of the settings is gone', async ({
+    test('the slow page that the user chose comes, also when the file of the landing page is gone', async ({
         page,
     }) => {
-        const gone = await loseSettings(page)
+        const gone = await loseLanding(page)
         const { promise: isReleased, resolve: release } = Promise.withResolvers<void>()
         const { promise: isAsked, resolve: ask } = Promise.withResolvers<void>()
         await page.route(CONNECT_FILE, async route => {
@@ -142,7 +141,7 @@ test.describe('on a phone', () => {
             await isReleased
             await route.continue()
         })
-        await login(page)
+        await login(page, { startAt: '/' })
         await openUserMenu(page)
         await page.getByTestId('drawer-add-server').click()
         await isAsked
@@ -160,20 +159,20 @@ const CONNECT_FILE = /\/assets\/route-a-connect[^/]*\.js$/
 const LONGER_THAN_DOCUMENT_MS = 7_000
 
 /**
- * The file of the settings page is not on the server, as after a new version. The app gets this answer only from
+ * The file of the landing page is not on the server, as after a new version. The app gets this answer only from
  * `answer()` on, so its time to the document starts after the steps of the test. `restore` gives the file back.
  */
-async function loseSettings(page: Page) {
+async function loseLanding(page: Page) {
     const { promise: isAnswering, resolve: answer } = Promise.withResolvers<void>()
     let isLost = true
     const requests: number[] = []
     let documents = 0
-    await page.route(SETTINGS_FILE, async route => {
+    await page.route(LANDING_FILE, async route => {
         await isAnswering
         requests.push(Date.now())
         return isLost ? route.fulfill({ status: 404 }) : route.fallback()
     })
-    await page.route(/\/a\/settings$/, route => {
+    await page.route(LANDING_PAGE, route => {
         if (route.request().isNavigationRequest()) documents += 1
         return route.fallback()
     })
@@ -197,15 +196,15 @@ async function loseSettings(page: Page) {
 test('the page opens as a document when the server answers and its file is gone', async ({
     page,
 }) => {
-    const gone = await loseSettings(page)
+    const gone = await loseLanding(page)
     // The new document has the files of the new version
-    await page.route(/\/a\/settings$/, route => {
+    await page.route(LANDING_PAGE, route => {
         if (route.request().isNavigationRequest()) gone.restore()
         return route.fallback()
     })
-    await login(page)
+    await login(page, { startAt: '/' })
     gone.answer()
-    await expect(settings(page)).toBeVisible({ timeout: 25_000 })
+    await expect(landing(page)).toBeVisible({ timeout: 25_000 })
     expect(gone.documents()).toBe(1)
 })
 
@@ -213,8 +212,8 @@ test('the app stays and says that it has no connection while the server does not
     page,
 }) => {
     const down = await serverSwitch(page)
-    const gone = await loseSettings(page)
-    await login(page)
+    const gone = await loseLanding(page)
+    await login(page, { startAt: '/' })
     await down.start()
     gone.answer()
     await gone.expectMoreTries()
@@ -224,6 +223,6 @@ test('the app stays and says that it has no connection while the server does not
 
     gone.restore()
     await down.stop()
-    await expect(settings(page)).toBeVisible({ timeout: 10_000 })
+    await expect(landing(page)).toBeVisible({ timeout: 10_000 })
     expect(gone.documents()).toBe(0)
 })

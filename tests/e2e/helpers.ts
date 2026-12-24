@@ -39,8 +39,14 @@ export async function layoutSizeOf(target: Locator): Promise<{ width: number; he
 export const appShell = (page: Page): Locator =>
     page.getByTestId('nav-home').or(page.getByTestId('nav-more')).first()
 
+/**
+ * The start page of the specs of core. Not `/`: the start of the app opens the first package, and an e2e run has the
+ * fixture packages. A spec of the start itself gives `startAt: '/'`.
+ */
+export const SETTINGS_PATH = '/a/settings'
+
 interface SignInOptions {
-    /** The page to open. The sign-in form shows in its place. */
+    /** The page to open. The sign-in form shows in its place. The default is the settings page. */
     startAt?: string
     /** What must be on the screen after the sign-in. The default is the shell, which a page of the setup does not have. */
     landed?: Locator
@@ -57,7 +63,7 @@ export async function loginAs(
     page: Page,
     email: string,
     password: string,
-    { startAt = '/', landed = appShell(page) }: SignInOptions = {}
+    { startAt = SETTINGS_PATH, landed = appShell(page) }: SignInOptions = {}
 ): Promise<void> {
     await page.goto(startAt)
     await signInWith(page, email, password)
@@ -122,6 +128,15 @@ export async function signOut(page: Page): Promise<void> {
 
 /** The email of the signed-in user, on the settings page. */
 export const shellUser = (page: Page): Locator => page.getByTestId('shell-user')
+
+/**
+ * Checks who is signed in, from any page of the app: it opens the settings. A page that came to the app without
+ * `loginAs`, as after an invite or a change of the server, shows the first package.
+ */
+export async function expectSignedInAs(page: Page, email: string): Promise<void> {
+    await openSettings(page)
+    await expect(shellUser(page)).toHaveText(email)
+}
 
 /** The frame while a page of this package shows. The address changes before the page does, so wait for this. */
 export const packageScreen = (page: Page, name: string): Locator =>

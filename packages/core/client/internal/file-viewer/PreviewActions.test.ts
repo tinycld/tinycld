@@ -1,14 +1,15 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { registerPreviewAction } from '@tinycld/core/client/file-viewer/preview-action-registry'
 import type { PreviewAction } from '@tinycld/core/client/file-viewer/types'
 import { PreviewToolbar } from '@tinycld/core/client/internal/file-viewer/PreviewToolbar'
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
+import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import { Box } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 
 const source = { fileId: 'f1', displayName: 'a.csv', mimeType: 'text/csv', size: 1 }
@@ -24,13 +25,38 @@ const actionOf = (id: string, more: Partial<PreviewAction> = {}): PreviewAction 
 afterEach(cleanup)
 
 function show(width: number, actions: PreviewAction[]) {
-    act(() => useWindowSizeStore.getState().setSize(width, 844))
-    const props = { source, onClose: () => {}, onNext: () => {}, actions }
-    const toolbar = h(PreviewToolbar, props)
-    return render(h(GestureHandlerRootView, null, h(OverlayProvider, null, toolbar)))
+    setWidth(width)
+    // In a dialog, as in the viewer: the page itself is inert while the sheet of the menu is open
+    const viewerWith = (shown: PreviewAction[], other: React.ReactNode = null) => {
+        const props = { source, onClose: () => {}, onNext: () => {}, actions: shown }
+        const viewer = h(
+            Dialog,
+            {
+                isOpen: true,
+                onClose: () => {},
+                title: 'a.csv',
+                header: null,
+                presentation: 'dialog',
+            },
+            other,
+            h(PreviewToolbar, props)
+        )
+        return h(GestureHandlerRootView, null, h(OverlayProvider, null, viewer))
+    }
+    const { rerender } = render(viewerWith(actions))
+    return (next: PreviewAction[], other?: React.ReactNode) => rerender(viewerWith(next, other))
 }
 
-const buttons = () => screen.getAllByRole('button').map(button => button.getAttribute('aria-label'))
+const setWidth = (width: number) => act(() => useWindowSizeStore.getState().setSize(width, 844))
+const focused = () => document.activeElement?.getAttribute('aria-label')
+const openMenu = () => fireEvent.click(screen.getByLabelText('More actions'))
+const row = (name: string) => screen.getByRole('menuitem', { name })
+const sheet = () => screen.getByRole('dialog', { name: 'More actions' })
+
+const buttons = () =>
+    within(screen.getByRole('dialog'))
+        .getAllByRole('button')
+        .map(button => button.getAttribute('aria-label'))
 
 it('puts what does not fit on a phone in a menu, and keeps the other buttons', () => {
     show(390, [actionOf('One'), actionOf('Two')])
@@ -64,10 +90,8 @@ it('puts what does not fit on a phone in a menu, and keeps the other buttons', (
 
 it('gives the focus to the first action that works when the menu with the focus goes away', () => {
     show(390, [actionOf('One', { isPending: true }), actionOf('Two'), actionOf('Three')])
-    const focused = () => document.activeElement?.getAttribute('aria-label')
-    const setWidth = (width: number) => act(() => useWindowSizeStore.getState().setSize(width, 844))
-    fireEvent.click(screen.getByLabelText('More actions'))
-    act(() => screen.getByRole('menuitem', { name: 'Three' }).focus())
+    openMenu()
+    act(() => row('Three').focus())
     setWidth(1400)
     expect(focused()).toBe('Two')
 
@@ -81,6 +105,69 @@ it('gives the focus to the first action that works when the menu with the focus 
     act(() => screen.getByLabelText('Download').focus())
     setWidth(1400)
     expect(focused()).toBe('Download')
+})
+
+const namesOf = (count: number) => ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].slice(0, count)
+const actionsOf = (count: number) => namesOf(count).map(name => actionOf(name))
+
+it('has the focus in a sheet with a name on a phone, and gives it back also from the sheet itself', () => {
+    show(390, actionsOf(4))
+    openMenu()
+    expect(sheet().contains(document.activeElement)).toBe(true)
+    // As after a press on the handle
+    act(() => sheet().focus())
+    setWidth(1400)
+    expect(focused()).toBe('One')
+})
+
+it('gives the focus to the first action when the menu of a wide screen goes away', () => {
+    const update = show(1400, actionsOf(5))
+    openMenu()
+    act(() => row('Five').focus())
+    expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull()
+    update(actionsOf(4))
+    expect(focused()).toBe('One')
+})
+
+it('keeps the focus in the open menu when the row that has it goes away', () => {
+    show(390, actionsOf(5))
+    openMenu()
+    act(() => row('Two').focus())
+    setWidth(844)
+    expect(screen.queryByRole('menuitem', { name: 'Two' })).toBeNull()
+    expect(sheet().contains(document.activeElement)).toBe(true)
+    cleanup()
+
+    const update = show(1400, actionsOf(6))
+    openMenu()
+    act(() => row('Six').focus())
+    update(actionsOf(5))
+    expect(document.activeElement).toBe(row('Four'))
+})
+
+it('never takes the focus from a field that comes when the menu goes away', () => {
+    const update = show(1400, actionsOf(5))
+    openMenu()
+    act(() => row('Five').focus())
+    const took: unknown[] = []
+    const note = ({ target }: FocusEvent) =>
+        took.push((target as Element).getAttribute('aria-label'))
+    document.addEventListener('focusin', note)
+    onTestFinished(() => document.removeEventListener('focusin', note))
+    update(actionsOf(4), h('input', { autoFocus: true, 'aria-label': 'New name' }))
+    expect(took).toEqual(['New name'])
+    expect(focused()).toBe('New name')
+})
+
+it('leaves the focus alone after a menu that closed', () => {
+    const update = show(1400, actionsOf(5))
+    openMenu()
+    act(() => row('Five').focus())
+    fireEvent.keyDown(row('Five'), { key: 'Escape' })
+    expect(screen.queryByRole('menuitem')).toBeNull()
+    act(() => (document.activeElement as HTMLElement).blur())
+    update(actionsOf(6))
+    expect(document.activeElement).toBe(document.body)
 })
 
 it('runs the hook of each action one time, also for an action in the menu', () => {
