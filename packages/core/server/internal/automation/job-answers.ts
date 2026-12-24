@@ -15,6 +15,8 @@ export async function storedAnswer<T>(db: Db, key: string): Promise<{ answer: T 
         return { answer: await db.transaction(look, { key }) }
     } catch (error) {
         if (isFree) return null
+        // The refusal of a hook is stored as the answer too, and that transaction wrote nothing
+        if (error instanceof Error && 'code' in error && error.code === 'rejected') return null
         throw error
     }
 }

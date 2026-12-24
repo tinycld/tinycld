@@ -24,6 +24,7 @@ import {
     type Run,
     STEP_JOB,
     type StepPayload,
+    TOO_SLOW,
 } from '@tinycld/core/server/internal/automation/runs'
 
 // One text for each cause: another one would tell the owner of a personal rule that a record of another person exists
@@ -36,6 +37,8 @@ export const START_JOB = 'automation-start'
 export const START_ATTEMPTS = 5
 /** With its answer, the functions of the package that say if the record is an event did their work. */
 const EVENT_KEY = 'the-event-is-known'
+/** With its answer, the last try evaluated the rule, and only its write failed. */
+const EVALUATED_KEY = 'rule-is-evaluated'
 
 export interface StartPayload {
     runId: string
@@ -153,10 +156,12 @@ async function evaluateRequest(
 }
 
 /**
- * The end of a run that no attempt could start. It counts as a failure of the rule, or a rule with a schedule would try
- * for ever. An error of the functions of the package about the record is no fault of the rule.
+ * The end of a run that no attempt could start. When the evaluation of the rule failed, it counts as a failure of the
+ * rule, or a rule with a schedule would try for ever. An error of the functions of the package about the record is no
+ * fault of the rule, and a write that takes too long is none too.
  */
 async function notStarted({ record_id }: Run, db: Db): Promise<Requested> {
+    if ((await storedAnswer(db, EVALUATED_KEY)) !== null) return ended({ error: TOO_SLOW })
     const isOfRule = !record_id || (await storedAnswer(db, EVENT_KEY)) !== null
     return ended({ error: NOT_STARTED, ...(isOfRule && { isFailure: true }) })
 }
@@ -185,6 +190,7 @@ export async function startRequested(
     const evaluated: Requested = isLast
         ? await notStarted(run, db)
         : await evaluateRequest(run, rule, payload, attempt, db, server)
+    if (attempt === START_ATTEMPTS - 1) await storeAnswer(db, EVALUATED_KEY, true)
     let isWritten = false
     await db.transaction(
         async tx => {

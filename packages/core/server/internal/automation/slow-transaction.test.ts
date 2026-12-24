@@ -5,12 +5,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
-import {
-    insert,
-    rows,
-    type SignedInClient,
-    testClients,
-} from '@tinycld/core/server/internal/schema-client'
+import { TOO_SLOW } from '@tinycld/core/server/internal/automation/runs'
+import { rows, type SignedInClient, testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import {
     settleJobs,
@@ -102,7 +98,7 @@ afterAll(async () => {
 const runsOf = async (client: SignedInClient) =>
     (await rows(client, 'core/rule_runs')) as (Row & { rule: string })[]
 
-/** Rules in this order. The action of each one notes its name. */
+/** Rules in this order, in one write. The action of each one notes its name. */
 async function addRules(client: SignedInClient, given: readonly string[], scope = 'personal') {
     const made = given.map((name, position) => ({
         id: newId(),
@@ -114,8 +110,10 @@ async function addRules(client: SignedInClient, given: readonly string[], scope 
         actions: [{ uid: 'a', ref: 'gadgets:note', params: { text: name } }],
         position,
     }))
-    // One after the other: the client sends a write that a busy server ended again only when no later one is stored
-    for (const row of made) await insert(client, 'core/rules', row)
+    await client.connection.write(
+        made.map(row => ({ op: 'insert', collection: 'core/rules', row })),
+        { jsonFields: new Set(['conditions', 'actions']) }
+    )
     return made.map(({ id }) => id)
 }
 
@@ -168,32 +166,43 @@ test('a run that the server can never write is in the history as an error', asyn
     const byName = (name: string) => rules.find(rule => rule.name === name)
     const runOf = (name: string) => runs.filter(({ rule }) => rule === byName(name)?.id)
     expect(runs).toHaveLength(3)
-    expect(runOf('stuck')).toMatchObject([
-        { matched: false, error: 'The server could not finish this rule in time.', results: [] },
-    ])
-    expect(byName('stuck')).toMatchObject({ enabled: true, failed_runs: 1 })
+    expect(runOf('stuck')).toMatchObject([{ matched: false, error: TOO_SLOW, results: [] }])
     for (const name of ['rule 000', 'rule 002']) {
         expect(runOf(name)).toMatchObject([{ matched: true, error: null }])
-        expect(byName(name)).toMatchObject({ failed_runs: 0 })
     }
+    // It was the write that failed, and not the evaluation of the rule
+    for (const rule of rules) expect(rule).toMatchObject({ enabled: true, failed_runs: 0 })
     expect(await notesOf(member)).toEqual(['rule 000', 'rule 002'])
 })
 
 test('a package that ends each job takes no run from the next record, and no rule has the fault', async () => {
     const admin = await clients.signIn('admin')
-    const [rule] = await addRules(admin, ['of the organization'], 'org')
+    const ids = [
+        ...(await addRules(admin, ['of the organization'], 'org')),
+        ...(await addRules(admin, ['of the owner of the label'])),
+    ]
     const [slow, good] = await addLabels(admin, ['no end', 'a label'])
     await settleJobs(server)
     const runs = await runsOf(admin)
     const error = 'The server could not find out if this event is for this rule.'
-    expect(runs).toHaveLength(2)
-    expect(runs.find(run => run.record_id === slow)).toMatchObject({ rule, matched: false, error })
-    expect(runs.find(run => run.record_id === good)).toMatchObject({
-        rule,
-        matched: true,
-        error: null,
-        results: [{ status: 'ok' }],
-    })
+    expect(runs).toHaveLength(4)
     const rules = await rows(admin, 'core/rules')
-    expect(rules.find(({ id }) => id === rule)).toMatchObject({ failed_runs: 0 })
+    for (const id of ids) {
+        const ofRule = runs.filter(({ rule }) => rule === id)
+        expect(ofRule.find(run => run.record_id === slow)).toMatchObject({ matched: false, error })
+        expect(ofRule.find(run => run.record_id === good)).toMatchObject({
+            matched: true,
+            error: null,
+            results: [{ status: 'ok' }],
+        })
+        expect(rules.find(rule => rule.id === id)).toMatchObject({ failed_runs: 0 })
+    }
+    // With the name of the package and of the trigger, and no value of the record
+    expect(await rows(admin, 'core/notifications')).toMatchObject([
+        {
+            type: 'automation_disabled',
+            title: 'Some rules do not run',
+            body: 'The app “gadgets” has a problem with the trigger “Added”. The rules with this trigger did not run for some events.',
+        },
+    ])
 })

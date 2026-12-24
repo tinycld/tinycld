@@ -18,7 +18,8 @@ const STOPPED = 'the server stopped'
 async function prepare(
     parts: TriggerParts = {},
     stored: object | null = null,
-    rules: readonly object[] = [RULE]
+    rules: readonly object[] = [RULE],
+    ofRun: object = {}
 ) {
     vi.resetModules()
     const registry = await import('@tinycld/core/server/automation/registry')
@@ -49,7 +50,7 @@ async function prepare(
             triggers: { 'card-added': parts },
         }
     )
-    const run = { id: 'run', rule: 'r', collection: 'stub/cards', record_id: 'c' }
+    const run = { id: 'run', rule: 'r', collection: 'stub/cards', record_id: 'c', ...ofRun }
     const update = vi.fn()
     const create = vi.fn(async (_collection: string, _values: object) => run)
     const tx = {
@@ -199,8 +200,8 @@ describe('a dispatch with no more time', () => {
         const { dispatch, db, server } = await prepare({ accepts }, { id: 'c' })
         const { enqueue } = server.jobs
         let attempt = 0
-        const run = () => {
-            attempt += 1
+        const run = (given = attempt + 1) => {
+            attempt = given
             return dispatch(payload, attempt, db, server)
         }
         return { run, seen, time, enqueue: vi.mocked(enqueue) }
@@ -231,6 +232,17 @@ describe('a dispatch with no more time', () => {
         expect(new Set(seen)).toEqual(new Set(['c0', 'c1']))
         // The change with no runs goes on in a job of its own, also in the third attempt one time only
         await expect(run()).rejects.toThrow('not now')
+        expect(enqueue.mock.calls).toEqual([rest, ownJob(1)])
+    })
+
+    test('loses no change when the first attempt runs again and is slower', async () => {
+        const { run, seen, time, enqueue } = await start()
+        await run()
+        time.each = 6_000
+        // The server ended the attempt for another job, and does not count it
+        await expect(run(1)).rejects.toThrow('no more time')
+        expect(seen).toEqual(['c0', 'c1', 'c0'])
+        await run()
         expect(enqueue.mock.calls).toEqual([rest, ownJob(1)])
     })
 
@@ -269,7 +281,8 @@ describe('a dispatch with no more time', () => {
         await expect(run()).rejects.toThrow('the disk is full')
         enqueue.mockClear()
         await run()
-        expect(enqueue.mock.calls).toEqual([1, 2, 3, 4].map(ownJob))
+        // This attempt keeps the change with which it found that the package works
+        expect(enqueue.mock.calls).toEqual([0, 2, 3, 4].map(ownJob))
     })
 })
 
@@ -528,10 +541,13 @@ test('a run that cannot start ends with an error at the last attempt', async () 
     expect(update).not.toHaveBeenCalledWith('core/rules', expect.anything(), expect.anything())
 })
 
+const down = () => Promise.reject(new Error('down'))
+const TOO_LATE = 'The server was too slow to run this rule. The rule did not cause this.'
+
 test.each([
-    ['the write of its run', 1, {}],
-    ['a function of the package', 0, { accepts: () => Promise.reject(new Error('down')) }],
-])('a run that cannot start because of %s counts %i for the rule', async (_, count, parts) => {
+    ['the write of its run', 0, TOO_LATE, {}],
+    ['a function of the package', 0, 'The run could not start.', { accepts: down }],
+])('a run that cannot start because of %s counts %i for the rule', async (_, count, error, parts) => {
     const { startRequested, db, server, update } = await prepare(parts, { id: 'c' })
     update.mockRejectedValue(new Error('down'))
     const payload = { runId: 'run', depth: 0, evenIfOff: false }
@@ -540,4 +556,14 @@ test.each([
     await startRequested(payload, 5, db, server)
     const counted = update.mock.calls.filter(([collection]) => collection === 'core/rules')
     expect(counted).toHaveLength(count)
+    expect(update).toHaveBeenCalledWith('core/rule_runs', 'run', expect.objectContaining({ error }))
+})
+
+test('a run of a schedule that no try could evaluate counts for the rule', async () => {
+    const ofSchedule = { record_id: null }
+    const { startRequested, db, server, update } = await prepare({}, null, [RULE], ofSchedule)
+    const payload = { runId: 'run', depth: 0, evenIfOff: false }
+    // The server ended each try, so none of them left an answer
+    await startRequested(payload, 5, db, server)
+    expect(update).toHaveBeenCalledWith('core/rules', 'r', { failed_runs: 1 })
 })

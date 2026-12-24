@@ -15,7 +15,7 @@ import {
 import type { Entry, findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { countEnd } from '@tinycld/core/server/internal/automation/failed-runs'
-import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
+import type { EngineServer, EventChange } from '@tinycld/core/server/internal/automation/on-changes'
 import { type Actor, ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import type {
     DynamicField,
@@ -80,6 +80,18 @@ export async function storedRow(
     id: string
 ): Promise<Row | null> {
     return await parts.server.db.get(collection as Address, id)
+}
+
+/**
+ * The record with its values at the event, also when another write changed the row since then. Null when they are lost:
+ * the event was too large for the job, and the row is gone.
+ */
+export async function recordAtEvent(
+    entry: Entry,
+    { id, collection, operation, snapshot }: EventChange
+): Promise<Row | null> {
+    const stored = operation === 'delete' ? null : await storedRow(entry, collection, id)
+    return stored === null && snapshot === null ? null : { ...stored, ...snapshot, id }
 }
 
 /**

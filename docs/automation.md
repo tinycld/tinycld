@@ -373,18 +373,30 @@ One job starts the rules for an event. It has five attempts, in about 150 s.
 - **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next
   job does the rest, and its size grows again when the writes are fast. The
   rules and their actions keep their order.
-- **A slow record does not stop the others.** From the second attempt on, each
-  record of the job has a job of its own.
+- **A slow record does not stop the others.** After a failure, each record of the
+  job gets a job of its own. This needs one record for which `accepts` and
+  `owners` work. If they fail for each record that the attempts ask for, the
+  records stay in one job.
 - **The last attempt evaluates no rule.** It starts the rules that come next.
-  The rule at which the attempts ended gets the error "The server could not
-  finish this rule in time." in its history. The error counts as a failure of
-  the rule.
+  The rule at which the attempts ended gets an error in its history:
+  - "The server could not finish this rule in time." The evaluation of the rule
+    ended the attempts. This counts as a failure of the rule.
+  - "The server was too slow to run this rule. The rule did not cause this." The
+    write of the run ended the attempts. This does not count.
+
+  A rule that went off in this time gets no error, and the other rules go on.
+- **`accepts` and `owners` have 2 s for each call.** The number is `PACKAGE_TIME`
+  in `limits.ts`. A loop with no wait does not see this limit. The server ends
+  it after 1 s.
 - **An error of `accepts` or `owners` is no failure of a rule.** When all the
-  attempts end in one of them, the event ends. Each rule of the organization
-  for this trigger gets the error "The server could not find out if this event is
-  for this rule." It does not count. A personal rule gets no error, because
-  nobody knows if the person may hear of the event. The log has the id of the
-  record.
+  attempts end in one of them, the events of the job end. The rules get the error
+  "The server could not find out if this event is for this rule." It does not
+  count. Each rule gets it one time in an hour at most.
+  - A personal rule gets it only if `owners` works, and if its owner can read the
+    record. If `owners` fails, only the log says it.
+  - The owner and the admins of the organization get a notification of the type
+    `automation_disabled`. It comes one time in a day at most for each trigger.
+    It names the package and the trigger, and no record.
 - **A run that no job can end gets an error after 30 days.** A job of each day
   does this. It does not count.
 

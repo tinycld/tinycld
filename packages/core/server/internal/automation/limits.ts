@@ -1,5 +1,5 @@
-// How many rules a person has, and how much the rules send out of the server in one hour. To change a limit, change its
-// number here: its text and the tests follow.
+// How many rules a person has, how much the rules send out of the server in one hour, and how long a package can take. To
+// change a limit, change its number here: its text and the tests follow.
 
 import type { Budget, Limit } from '@tinycld/core/server/internal/automation/budget'
 
@@ -20,6 +20,12 @@ function hourly(name: Budget['name'], thing: string, { rule, person }: Counts): 
 
 export const EMAILS = hourly('email', 'email', { rule: 20, person: 60 })
 export const POSTS = hourly('webhook', 'webhook post', { rule: 60, person: 300 })
+
+/**
+ * For one call of `accepts` or `owners`, in ms. A job has 10 s, and there are few places for jobs: a function that does
+ * not end must not hold them.
+ */
+export const PACKAGE_TIME = 2_000
 
 /**
  * The personal rules of one person that are on for one trigger. One transaction writes all their runs for an event, so
