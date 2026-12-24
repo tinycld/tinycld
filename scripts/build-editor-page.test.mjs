@@ -15,8 +15,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { Window } from 'happy-dom'
-import { buildEditorPage, CORE_PAGE, editorPageHtml } from './build-editor-page.mjs'
+import { buildEditorPage, editorPageHtml, findEditorPages, pageIn } from './build-editor-page.mjs'
 
+const APP = join(import.meta.dirname, '..')
+const CORE_PAGE = pageIn(join(APP, 'packages/core/client/internal/editor-page'))
 const HTML =
     '<!DOCTYPE html><html><head><meta charset="UTF-8" /></head><body><div id="root"></div><script src="entry.ts"></script></body></html>'
 
@@ -36,6 +38,11 @@ function pageOf(name, { html = HTML, script = '' }) {
 }
 
 const inlineScript = html => /<script>([\s\S]*)<\/script>/.exec(html)[1]
+
+test('core has its page in the form of a package, below internal/', () => {
+    const { pages } = findEditorPages(APP)
+    assert.ok(pages.some(({ outFile }) => outFile === CORE_PAGE.outFile))
+})
 
 test('the page is one file, and names no file of this machine', async () => {
     const html = await editorPageHtml(CORE_PAGE)
@@ -86,8 +93,7 @@ test('a reader never sees a half file, and two builds at one time leave only the
     ])
 })
 
-// The page of a package that does not exist. It imports core by name, as a file of a feature does. A feature has a
-// `tsconfig.json`, which gives esbuild the files of core.
+// The page of a package that does not exist. It imports core by name, as a file of a feature does.
 const PACKAGE_ENTRY = `
 import { buildRichEditorExtensions, EditorImage, getEditorMarkdown } from '@tinycld/core/client/lib/editor/rich/extensions'
 import { Editor } from '@tiptap/core'
@@ -103,10 +109,7 @@ window.result = { html: editor.getHTML(), markdown: getEditorMarkdown(editor) }
 `
 
 test('the page of a package can have an image node of its own', async () => {
-    const app = join(import.meta.dirname, '..')
-    symlinkSync(join(app, 'node_modules'), join(directory, 'node_modules'))
-    const project = JSON.stringify({ extends: join(app, 'tsconfig.json') })
-    writeFileSync(join(directory, 'tsconfig.json'), project)
+    symlinkSync(join(APP, 'node_modules'), join(directory, 'node_modules'))
     const html = await editorPageHtml(pageOf('package', { script: PACKAGE_ENTRY }))
     // The warning is about a script of another person, and this one is ours
     const settings = {
@@ -158,9 +161,9 @@ test('a page with no script tag or no head is refused', async () => {
     await assert.rejects(editorPageHtml(noHead), /<head>/)
 })
 
-test('a warning of the build is a failure', async () => {
+test('a warning of the build is a failure, with its file', async () => {
     const page = pageOf('warning', {
         script: 'const x = globalThis.x; console.log(typeof x === "strin")',
     })
-    await assert.rejects(editorPageHtml(page), /strin/)
+    await assert.rejects(editorPageHtml(page), /warning\.ts:1:\d+: .*strin/)
 })

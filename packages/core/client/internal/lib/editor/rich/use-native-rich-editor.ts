@@ -1,3 +1,4 @@
+import { editorHtml } from '@tinycld/core/client/internal/editor-page/page.generated'
 import { followLink } from '@tinycld/core/client/internal/lib/editor/native-host/open-link'
 import { registerEditorOverlay } from '@tinycld/core/client/internal/lib/editor/overlay/editor-overlay-registry'
 import { publishUiMessage } from '@tinycld/core/client/internal/lib/editor/overlay/ui-message-bus'
@@ -19,7 +20,6 @@ import type { UseRichEditorOptions } from './options'
 import { createRichPageHost, type PageKey } from './rich-page-host'
 import { richToolbarStateOf } from './toolbar-state'
 import type { PageConfig } from './webview/messages'
-import { editorHtml } from './webview/page.generated'
 
 let instances = 0
 
