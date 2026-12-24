@@ -174,11 +174,24 @@ export async function openSettings(page: Page): Promise<void> {
     await expect(page.getByTestId('settings-index')).toBeVisible()
 }
 
-/** Opens one settings screen by its label. */
-export async function openSettingsItem(page: Page, label: string): Promise<void> {
+/**
+ * A link of the settings page by its label. A package can give its screen the same label as core, so the test id tells
+ * whose it is. By role: a group can have the same text as a link.
+ */
+export const settingsLink = (page: Page, label: string, pkg = 'core') =>
+    page
+        .getByTestId('settings-index')
+        .getByTestId(
+            pkg === 'core'
+                ? /^settings-link-/
+                : new RegExp(`^settings-(account|org|system)-${pkg}-`)
+        )
+        .and(page.getByRole('link', { name: label, exact: true }))
+
+/** Opens one settings screen by its label. For a screen of a package, give the name of the package too. */
+export async function openSettingsItem(page: Page, label: string, pkg = 'core'): Promise<void> {
     await openSettings(page)
-    // By role: a group can have the same text as a link
-    await page.getByTestId('settings-index').getByRole('link', { name: label, exact: true }).click()
+    await settingsLink(page, label, pkg).click()
 }
 
 /** Opens the screen with the password, the second factor, the signed-in devices and the app passwords of the own account. */
@@ -186,6 +199,10 @@ export async function openAccountSecurity(page: Page): Promise<void> {
     await openSettingsItem(page, 'Security')
     await expect(page.getByTestId('change-password')).toBeVisible()
 }
+
+/** The link to a help topic of core. By address, because a package can have a topic with the same title. */
+export const helpTopicLink = (page: Page, id: string) =>
+    page.getByTestId('help-topics').locator(`a[href$="/a/help/core/${id}"]`)
 
 /** Opens the list of members. Only an owner or an admin gets it. */
 export async function openMembers(page: Page): Promise<void> {

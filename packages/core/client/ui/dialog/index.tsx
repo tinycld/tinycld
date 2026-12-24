@@ -570,17 +570,23 @@ interface DialogActionButtonProps {
      * false for an action that stays on the device (Done, Print, Open).
      */
     requiresServer?: boolean
+    /** Pass false when an action before this one in the footer shows the reason, so that it shows one time. */
+    showsReason?: boolean
     /** A keyboard shortcut for the action; the button then shows it (see ShortcutButton). */
     shortcut?: ButtonShortcut
     testID?: string
 }
 
-function DialogActionButton({ requiresServer = true, ...props }: DialogActionButtonProps) {
+function DialogActionButton({
+    requiresServer = true,
+    showsReason = true,
+    ...props
+}: DialogActionButtonProps) {
     const writes = useWritesAvailable()
     return (
         <>
             <WritesUnavailableHint
-                isVisible={requiresServer && !writes.available}
+                isVisible={showsReason && requiresServer && !writes.available}
                 reason={writes.reason}
             />
             <ActionButtonControl requiresServer={requiresServer} {...props} />
@@ -596,7 +602,7 @@ function ActionButtonControl({
     requiresServer,
     shortcut,
     testID,
-}: DialogActionButtonProps & { requiresServer: boolean }) {
+}: Omit<DialogActionButtonProps, 'showsReason'> & { requiresServer: boolean }) {
     const variant = isDestructive ? 'destructive' : 'default'
     const className = useTouchTarget()
     if (shortcut) {

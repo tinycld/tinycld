@@ -201,7 +201,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   keyboard: it rises, and its body scrolls. A `full` dialog does not do this.
 - `Dialog.Footer` is the button row. `Dialog.CancelButton` and
   `Dialog.ActionButton` (`isDestructive`, `isDisabled`, `testID`) are the
-  buttons; other content is allowed (a left-aligned "Add people").
+  buttons; other content is allowed (a left-aligned "Add people"). While a
+  change cannot reach the server, an action button shows the reason before it.
+  With two such actions, give `showsReason={false}` to the second one.
 - `presentation`: `auto` (default), `dialog`, `sheet`. On the mobile
   breakpoint `auto` renders the same title, body and footer as a bottom sheet
   with a drag handle. Pin `dialog` only for something that must stay centered

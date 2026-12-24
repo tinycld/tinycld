@@ -3,7 +3,8 @@ import { isPageAddress } from '@tinycld/core/client/internal/lib/is-page-address
 /** The part of a web view that the host of an editor uses. */
 export interface PageView {
     postMessage(data: string): void
-    requestFocus(): void
+    /** `isFirst` until the page had the focus in this edit. After that, the user can be typing. */
+    requestFocus(isFirst: boolean): void
 }
 
 export interface PageSource {
@@ -81,8 +82,8 @@ export function createPagePool() {
             view?.postMessage(data)
             return view !== undefined
         },
-        focus(key: string) {
-            views.get(key)?.requestFocus()
+        focus(key: string, isFirst: boolean) {
+            views.get(key)?.requestFocus(isFirst)
         },
         /** A message counts only when it comes from the page itself, and from its last start. */
         receive(key: string, boot: number, url: string, data: string) {
