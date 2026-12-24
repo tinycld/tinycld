@@ -2939,6 +2939,19 @@ hooks.offboard(async ({ user, to, db }) => {
 - **So an `after` hook that sends a mail or a notification also does it here,** for each row that goes to the new owner. Look at each `after` hook of a marked collection. The hook cannot know that the write is a part of an offboard. A mark for that is planned in Ferrobase.
 - **What a `beforeCommit` hook keeps does not follow,** because no such hook sees these rows. Do that work in `hooks.offboard`, which is in the transaction. It runs after the marked fields change: a query there for the rows of the leaver finds none, and a query by the new owner also gets the rows that the new owner had before. So work for each record must read the rows in `hooks.offboard.before`. An `after` hook can lose its work when the server stops, and a `notifyUsers` in it needs a `key`: see "`after` is wrong for it" in the recipe of `notifyUsers`. This is so for a row that goes to the new owner and for a write of `hooks.offboard`. **No `notifyUsers` in a `beforeCommit` hook runs, so no such notification goes out, and no automation rule starts.** The audit log gets no entry for these rows. The storage counter of `registerStorageSources` stays with the leaver until the recount of the night: when a marked field is its `ownerField`, enqueue `storage-recount` in `hooks.offboard`.
 
+**The unread notifications of the leaver** (lane 1a). The one `hooks.offboard` of core calls the function of lane 1e. It makes a job in the transaction of the delete: a stop of the server does not lose it, and a refusal or a dry run drops it.
+
+```ts
+import { hooks } from 'ferrobase:server'
+import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
+
+hooks.offboard(async ({ user }) => {
+    await offboardNotifications({ user })
+})
+```
+
+In the same PR, remove the `after` hook on `users` at the end of `deleted-user.ts`, and `removeAfterHook` of `deleted-user.test.ts`. With both hooks nothing breaks: the job has one key for each user, and a second run finds nothing. A feature package has nothing to do here.
+
 **The calls**
 
 | Who | Client | HTTP |
