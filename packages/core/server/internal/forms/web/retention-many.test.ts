@@ -10,25 +10,29 @@ import {
 } from '@tinycld/core/server/internal/test-web-forms'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
-// The delete of old submissions when there are more forms than one run of a job can start.
+// The delete of old submissions when there are more forms than one run of the night job starts, and the start for one
+// of them always fails.
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
-// With the slow enqueue, more than one run of a job can start in the second that it has here
-const EMPTY_FORMS = 150
-// Some 10 ms more for each start of a delete: with so few forms the test is short also on a busy machine
-const SLOW_ENQUEUE = `CREATE TRIGGER probe_slow_enqueue BEFORE INSERT ON _jobs
-    WHEN NEW.name = 'forms.retention.link'
-    BEGIN
-        SELECT count(*) FROM (
-            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000) SELECT i FROM n
-        );
-    END`
+// With the two forms of the test: four runs of the night job
+const EMPTY_FORMS = 30
+// The 6th form of the night: the start of its delete fails each time
+const FAULTY = String(5).padStart(26, '0')
+// `probe_nights` gets each run of the night job that is enqueued
+const TRIGGERS = `
+    CREATE TRIGGER probe_faulty_form BEFORE INSERT ON _jobs
+    WHEN NEW.name = 'forms.retention.link' AND instr(NEW.payload, '${FAULTY}') > 0
+    BEGIN SELECT RAISE(ABORT, 'the probe fails the enqueue'); END;
+    CREATE TABLE probe_nights (payload TEXT);
+    CREATE TRIGGER probe_nights AFTER INSERT ON _jobs
+    WHEN NEW.name = 'forms.retention'
+    BEGIN INSERT INTO probe_nights VALUES (NEW.payload); END`
 
 let forms: Awaited<ReturnType<typeof startFormsServer>>
 let clients: ReturnType<typeof testClients>
 
 beforeAll(async () => {
-    forms = await startFormsServer({ FERROBASE_SERVER_CODE_CALL_LIMIT_MS: '1000' })
+    forms = await startFormsServer()
     clients = testClients(forms.server)
 })
 
@@ -73,7 +77,7 @@ function copyForm({ id, publication }: Form, count: number) {
             )
         }
         database.exec('COMMIT')
-        database.exec(SLOW_ENQUEUE)
+        database.exec(TRIGGERS)
     } finally {
         database.close()
     }
@@ -96,11 +100,11 @@ const notices = ({ id }: Form) =>
 
 async function pass(ms: number) {
     await forms.server.clock.advance(ms)
-    await settleJobs(forms.server)
+    await settleJobs(forms.server, { expected: 'the probe fails the enqueue' })
 }
 const night = async () => pass(DAY - (((await now()) - 3.5 * HOUR) % DAY))
 
-test('each night reaches the last form, and looks at its rows', async () => {
+test('a night reaches the last form and looks at its rows, also after a page that always fails', async () => {
     const admin = await clients.signIn('admin')
     const gone = await publishForm(admin, { retention_days: 1 })
     const stuck = await publishForm(admin, { retention_days: 1 })
@@ -116,8 +120,8 @@ test('each night reaches the last form, and looks at its rows', async () => {
     expect([count(gone), count(stuck)]).toEqual([0, 1])
     await pass(3 * HOUR)
     expect([notices(gone), notices(stuck)]).toEqual([0, 1])
-
-    await oldRow(gone, 'second')
-    await night()
-    expect(count(gone)).toBe(0)
+    // A new try of a page does not enqueue the next page again, also when that one has run. 32 forms are 4 pages, and
+    // the last one enqueues a run that finds none
+    const runs = query(forms.directory, 'SELECT payload FROM probe_nights').map(row => row.payload)
+    expect([runs.length, new Set(runs).size]).toEqual([5, 5])
 })

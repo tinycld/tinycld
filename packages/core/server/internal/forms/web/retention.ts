@@ -3,7 +3,7 @@
 // Visitors choose the number and the size of the submissions, so each publication has a job of its own: a form whose
 // rows are many, slow or impossible to delete does not stop another form. A submission can be 900 KB, and a run of a job
 // has 16 MiB. So the job reads ids only, and deletes one row at a time.
-import { cron, type Db, jobs, log } from 'ferrobase:server'
+import { cron, type Db, jobs, kv, log } from 'ferrobase:server'
 import {
     cutoffOf,
     type Old,
@@ -19,6 +19,7 @@ const RUN_BUDGET_MS = 5_000
 const TRIES = 5
 // The publications that one run of the night job starts: so few that it ends long before its time does
 const NIGHT_PAGE = 10
+const DAY_MS = 24 * 60 * 60 * 1000
 // The write did not happen, and it can pass later: the codes that the client of Ferrobase sends again
 const PASSING_CODES = new Set(['storage', 'hook_timeout', 'server_busy'])
 // A busy server is often busy for more than one try, so the rows that it left get rounds with a growing wait
@@ -142,21 +143,36 @@ interface Night {
     after: string
 }
 
-// One page for each run: a run that the server ends starts at its page again, and not at the first publication
-jobs.define<Night | null>(NIGHT_JOB, async ({ payload, db }) => {
+/**
+ * Enqueues the next run of the night one time for this run, also over its tries. The key of a job is not enough: it holds
+ * only while the job waits, and the next run can be over before this one is tried again.
+ */
+async function enqueueNext(db: Db, run: string, next: Night) {
+    const mark = `forms.retention.next:${run}`
+    // In one transaction: the mark is there exactly when the next run is
+    await db.transaction(async () => {
+        if ((await kv.get(mark)) !== null) return
+        // Longer than all tries of a run take
+        await kv.set(mark, true, { ttl: DAY_MS })
+        await jobs.enqueue(NIGHT_JOB, next, { key: next.after })
+    })
+}
+
+// One page for each run: a run that the server ends starts at its page again, and not at the first publication. The next
+// run is enqueued before the work of the page, so a page that always fails does not end the night
+jobs.define<Night | null>(NIGHT_JOB, async ({ payload, job, db }) => {
     const pages = idPagesOf(db, 'core/form_publications', {
         after: payload?.after,
         size: NIGHT_PAGE,
     })
     for await (const ids of pages) {
+        await enqueueNext(db, job.id, { after: ids[ids.length - 1] })
         for (const publication of ids) {
             // Here and not in the job of the publication: the look at the rows must not need a job that may never run
             await planRetentionCheck(db, publication)
             const first: Round = { publication, after: null, round: 0, left: 0 }
             await jobs.enqueue(JOB, first, { key: publication })
         }
-        const next: Night = { after: ids[ids.length - 1] }
-        await jobs.enqueue(NIGHT_JOB, next, { key: next.after })
         return
     }
 })
