@@ -60,13 +60,25 @@ export interface EventChange {
     }
 }
 
+/** What all the events that the hook puts in one job have in common. */
+interface EventFacts extends Pick<EventChange, 'collection' | 'operation'> {
+    /** The names of the values, in their order in each `EventRow`. */
+    keys: string[]
+}
+
+/** An `EventChange` of the hook, without its `EventFacts`. `values` is null when the snapshot is. */
+type EventRow = [id: string, values: unknown[] | null, changed?: string[]]
+
 export interface DispatchPayload {
     triggerRef: string
     /**
-     * The JSON of a list of `EventChange`. `jobs.enqueue` walks each value of a payload in JS, which takes too long in
-     * the hook of a write of many records. A text is one value.
+     * The JSON of a list of `EventChange`, or of `EventRow` when there are `facts`. Read it with `eventsOf`.
+     * `jobs.enqueue` walks each value of a payload in JS, which takes too long in the hook of a write of many records. A
+     * text is one value.
      */
     changes: string
+    /** Only in a job of the hook. `jobs.enqueue` takes most of the time there, and its time grows with the bytes. */
+    facts?: EventFacts
     /** How many rules came before, each of which started the next one. */
     depth: number
     /** The rule whose action made the change. It does not start itself. */
@@ -79,6 +91,16 @@ export interface DispatchPayload {
 export interface Mark {
     ruleId: string
     depth: number
+}
+
+export function eventsOf({ changes, facts }: Pick<DispatchPayload, 'changes' | 'facts'>) {
+    if (facts === undefined) return JSON.parse(changes) as EventChange[]
+    const { collection, operation, keys } = facts
+    return (JSON.parse(changes) as EventRow[]).map(([id, values, changed = []]): EventChange => {
+        const snapshot =
+            values && Object.fromEntries(keys.map((key, index) => [key, values[index]]))
+        return { id, collection, operation, snapshot, changed }
+    })
 }
 
 export const DISPATCH_JOB = 'automation-dispatch'
@@ -210,57 +232,47 @@ async function marksOf(collection: string, changes: readonly Change[], kv: Engin
     return marks
 }
 
-function withCutTexts(event: EventChange, maxBytes: number): EventChange {
-    const snapshot = Object.entries(event.snapshot ?? {}).map(([key, value]) => [
-        key,
-        typeof value === 'string' ? cutText(value, maxBytes) : value,
-    ])
-    return { ...event, snapshot: Object.fromEntries(snapshot) }
-}
-
 /** The event of a deleted record. No read can give its values later, so a long text loses its end. */
-function fittedText(event: EventChange): string {
+function fittedText(id: string, values: readonly unknown[]): string {
+    const cutTo = (maxBytes: number) => {
+        const cut = values.map(value =>
+            typeof value === 'string' ? cutText(value, maxBytes) : value
+        )
+        return JSON.stringify([id, cut] satisfies EventRow)
+    }
     let limit = MAX_DELETED_TEXT
-    let json = JSON.stringify(withCutTexts(event, limit))
+    let json = cutTo(limit)
     while (!fits(json) && limit > 1) {
         limit = Math.floor(limit / 2)
-        json = JSON.stringify(withCutTexts(event, limit))
+        json = cutTo(limit)
     }
     return json
 }
 
 /**
- * What makes the events of a trigger, each as the JSON of an `EventChange`. It puts the text together itself: with an
- * object and `JSON.stringify` for each event, the hook takes three times as long for them. The facts of the schema are
- * read one time, and not for each record.
+ * What makes the events of a trigger, each as the JSON of an `EventRow`. The facts of the schema are read one time, and
+ * not for each record.
  */
 function eventMaker({ entry, trigger }: BoundTrigger) {
     const { schema } = entry.parts
-    const { collection } = trigger
+    const { collection, on } = trigger
     // The event belongs to the owner at this time. A later owner must not get its values, and a deleted record has none.
     const keys = eventFields(schema, trigger, entry.triggerParts.get(trigger.id))
     const fields = Object.keys(schema[collection]?.fields ?? {})
-    const names = keys.map((key, index) => `${index === 0 ? '' : ','}${JSON.stringify(key)}:`)
-    // The operation is the one of the trigger for each change that it is for
-    const facts = `,"collection":${JSON.stringify(collection)},"operation":"${trigger.on}","snapshot":`
 
-    return ({ operation, id, record, old }: Change): string => {
+    const rowOf = ({ id, record, old }: Change): string => {
         const values = record ?? old ?? {}
-        const changed =
-            operation === 'update' ? fields.filter(key => isChanged(old, values, key)) : []
-        const start = `{"id":${JSON.stringify(id)}${facts}`
-        const end = `,"changed":${changed.length === 0 ? '[]' : JSON.stringify(changed)}}`
-        let snapshot = ''
-        for (let index = 0; index < keys.length; index += 1) {
-            snapshot += names[index] + JSON.stringify(values[keys[index]] ?? null)
-        }
-        const json = `${start}{${snapshot}}${end}`
-        if (operation === 'delete') {
+        const given = keys.map(key => values[key] ?? null)
+        const changed = on === 'update' ? fields.filter(key => isChanged(old, values, key)) : []
+        const json = JSON.stringify(changed.length === 0 ? [id, given] : [id, given, changed])
+        if (on === 'delete') {
             // So short that no text in it is too long
-            return json.length * 3 <= MAX_DELETED_TEXT ? json : fittedText(JSON.parse(json))
+            return json.length * 3 <= MAX_DELETED_TEXT ? json : fittedText(id, given)
         }
-        return fits(json) ? json : `${start}null${end}`
+        return fits(json) ? json : JSON.stringify([id, null, changed] satisfies EventRow)
     }
+    // The operation is the one of the trigger for each change that it is for
+    return { facts: { collection, operation: on, keys } satisfies EventFacts, rowOf }
 }
 
 const listOf = (texts: readonly string[]) => `[${texts.join(',')}]`
@@ -368,10 +380,12 @@ export async function onChanges(
                 })
                 continue
             }
-            for (const pack of packed(ofChain.map(eventMaker(bound)))) {
+            const { facts, rowOf } = eventMaker(bound)
+            for (const pack of packed(ofChain.map(rowOf))) {
                 const payload: DispatchPayload = {
                     triggerRef: bound.ref,
                     changes: pack,
+                    facts,
                     depth,
                     sourceRule,
                 }

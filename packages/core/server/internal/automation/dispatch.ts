@@ -35,6 +35,7 @@ import {
     type DispatchPayload,
     type EngineServer,
     type EventChange,
+    eventsOf,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Row } from '@tinycld/core/server/internal/automation/parts'
 import {
@@ -259,7 +260,7 @@ async function goOn(
 
 const enqueueChanges = (
     changes: readonly EventChange[],
-    payload: DispatchPayload,
+    { facts: _facts, ...payload }: DispatchPayload,
     jobs: EngineServer['jobs']
 ) => jobs.enqueue(DISPATCH_JOB, { ...payload, changes: JSON.stringify(changes) })
 
@@ -592,7 +593,7 @@ export async function dispatch(
     const end = Date.now() + JOB_TIME
     const { triggerRef, sourceRule } = payload
     const trigger = findTrigger(triggerRef)
-    const changes = JSON.parse(payload.changes) as EventChange[]
+    const changes = eventsOf(payload)
     if (trigger === undefined) return startWaiting(changes, db, server)
     if (changes.length > MAX_CHANGES) {
         await db.transaction(() => split(payload, changes, server), { key: 'split-the-changes' })

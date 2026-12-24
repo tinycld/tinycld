@@ -3,6 +3,7 @@ import {
     type ChangeContext,
     type DispatchPayload,
     type EventChange,
+    eventsOf,
     markWrite,
     onChanges,
 } from '@tinycld/core/server/internal/automation/on-changes'
@@ -77,7 +78,9 @@ const person: ChangeContext['user'] = {
 /** The objects of the server, with a store for `kv` and a list of the jobs. */
 function fakeServer({ hasRule = true } = {}) {
     const store = new Map<string, unknown>()
-    const payloads: (Omit<DispatchPayload, 'changes'> & { changes: EventChange[] })[] = []
+    const payloads: (Omit<DispatchPayload, 'changes' | 'facts'> & { changes: EventChange[] })[] = []
+    /** The bytes of each payload. */
+    const sizes: number[] = []
     const find = vi.fn(async () => (hasRule ? [{ id: 'rule' }] : []))
     const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
     const kv = {
@@ -100,14 +103,17 @@ function fakeServer({ hasRule = true } = {}) {
     const jobs = {
         enqueue: vi.fn(async (_name: string, payload: DispatchPayload) => {
             // The limit of the server for one payload
-            expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(256 * 1024)
-            payloads.push({ ...payload, changes: JSON.parse(payload.changes) })
+            const size = Buffer.byteLength(JSON.stringify(payload))
+            expect(size).toBeLessThan(256 * 1024)
+            sizes.push(size)
+            const { facts: _facts, ...others } = payload
+            payloads.push({ ...others, changes: eventsOf(payload) })
             return 'job'
         }),
     }
     const server = { kv, jobs, log } as unknown as Parameters<typeof onChanges>[2]
     const db = { find } as unknown as ChangeContext['db']
-    return { server, db, find, kv, log, store, payloads }
+    return { server, db, find, kv, log, store, payloads, sizes }
 }
 
 async function run(
@@ -300,12 +306,13 @@ describe('the jobs', () => {
 
     test('are few for a write of many records, and each has at most 200 KiB', async () => {
         const many = Array.from({ length: 5000 }, (_, index) => created(`c${index}`))
-        const jobs = await run(many)
+        const fake = fakeServer()
+        const jobs = await run(many, { fake })
         expect(jobs.length).toBeLessThan(20)
         expect(jobs.flatMap(({ changes }) => changes.map(({ id }) => id))).toEqual(
             many.map(({ id }) => id)
         )
-        for (const job of jobs) expect(JSON.stringify(job).length).toBeLessThan(200 * 1024)
+        for (const size of fake.sizes) expect(size).toBeLessThan(200 * 1024)
         const large = ['a', 'b', 'c'].map(id => created(id, { title: 'é'.repeat(45 * 1024) }))
         expect((await run(large)).map(({ changes }) => changes.length)).toEqual([2, 1])
         // A quote mark takes four bytes in the payload
@@ -341,21 +348,7 @@ describe('the jobs', () => {
         expect(Object.keys(job?.changes[0]?.snapshot ?? {})).toHaveLength(40)
     })
 
-    /** The text of each payload, as the hook gives it to the server. */
-    async function textsOf(changes: Change[], triggers = [bound()]) {
-        const fake = fakeServer()
-        const texts: string[] = []
-        vi.spyOn(fake.server.jobs, 'enqueue').mockImplementation(async (_name, payload) => {
-            texts.push((payload as DispatchPayload).changes)
-            return 'job'
-        })
-        await run(changes, { triggers, fake })
-        return texts
-    }
-    const bytesInPayload = (text: string) => Buffer.byteLength(JSON.stringify(text))
-
-    // The hook puts the text together itself
-    test('have the same text as `JSON.stringify` gives', async () => {
+    test('have each value as the record has it', async () => {
         const hard = '"\\ \n\t\u0000\u001f\u007f\u2028 é € 😀 \ud800 {},[]:'
         for (const values of [
             { title: hard, points: -1.5e-7, owner: 'u' },
@@ -373,10 +366,10 @@ describe('the jobs', () => {
             ]
             for (const { changed, ...change } of changes) {
                 const { id, operation } = change
-                const [text = ''] = await textsOf([change], [bound({ id: 'x', on: operation })])
+                const triggers = [bound({ id: 'x', on: operation })]
+                const [payload] = await run([change], { triggers })
                 const event = { id, collection: 'stub/cards', operation, snapshot, changed }
-                expect(JSON.parse(text)).toEqual([event])
-                expect(text).toBe(JSON.stringify(JSON.parse(text)))
+                expect(payload?.changes).toEqual([event])
             }
         }
     })
@@ -389,9 +382,11 @@ describe('the jobs', () => {
         ['a letter', 'x'.repeat(60)],
     ])('have at most 200 KiB each, and each change one time in the order, for texts of %s', async (_name, title) => {
         const many = Array.from({ length: 3000 }, (_, index) => created(`c${index}`, { title }))
-        const texts = await textsOf(many)
-        expect(Math.max(...texts.map(bytesInPayload))).toBeLessThanOrEqual(200 * 1024 + 100)
-        const events = texts.flatMap(text => JSON.parse(text) as EventChange[])
+        const fake = fakeServer()
+        const payloads = await run(many, { fake })
+        // The facts of the trigger come on top of the 200 KiB
+        expect(Math.max(...fake.sizes)).toBeLessThanOrEqual(201 * 1024)
+        const events = payloads.flatMap(({ changes }) => changes)
         expect(events.map(({ id }) => id)).toEqual(many.map(({ id }) => id))
         expect(events.every(({ snapshot }) => snapshot?.title === title)).toBe(true)
     })
@@ -407,8 +402,8 @@ describe('the jobs', () => {
         ['of control characters that fits', '\u0001'.repeat(28 * 1024), true],
         ['of control characters that does not fit', '\u0001'.repeat(29 * 1024), false],
     ])('a text %s', async (_name, title, isThere) => {
-        const texts = await textsOf([created('b'), created('c', { title }), created('d')])
-        const events = texts.flatMap(text => JSON.parse(text) as EventChange[])
+        const payloads = await run([created('b'), created('c', { title }), created('d')])
+        const events = payloads.flatMap(({ changes }) => changes)
         expect(events.map(({ id }) => id)).toEqual(['b', 'c', 'd'])
         expect(events[1]?.snapshot?.title).toBe(isThere ? title : undefined)
     })
@@ -416,8 +411,8 @@ describe('the jobs', () => {
     test('a text of a deleted record that has 8 KiB in fewer characters', async () => {
         const triggers = [bound({ id: 'x', on: 'delete', fields: ['title'] })]
         const titleOf = async (title: string) => {
-            const [text = '[]'] = await textsOf([deleted('c', { title })], triggers)
-            return (JSON.parse(text) as EventChange[])[0]?.snapshot?.title
+            const [payload] = await run([deleted('c', { title })], { triggers })
+            return payload?.changes[0]?.snapshot?.title
         }
         expect(await titleOf('€'.repeat(2730))).toBe('€'.repeat(2730))
         expect(await titleOf('€'.repeat(2731))).toBe('€'.repeat(2730))
