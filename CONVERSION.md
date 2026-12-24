@@ -2212,6 +2212,7 @@ defineSearch({ rpc, log, reject }, 'widgets', async (request, { db }) => {
 - **Write it after G59.** At the pin `6fcd7676`, `find` in server code has no `search`, so this example does not run. Until then, a feature has no search function: put it in the list of open work of its lane. Do not read many rows and filter them in code. Only the tests of core do this, with a few rows.
 - **`db` has the rules of the caller,** also for an owner of the organization. `run` gets no `admin`. Never read for a search with full authority: the title of a hidden record is content.
 - **Ask for `request.limit + 1` rows, the newest first.** The helper cuts the last one and sets `more`. The answer has no number of matches.
+- **Give each text and json field of a searched collection a largest size,** also a field that the search does not show. `find` has no list of fields, so one search reads up to 101 full rows in the memory of one call. With very large rows, the call ends, and each user who finds them has no search. A field of the schema has no maximum, so refuse a longer text in `hooks.before` for `create` and `update`: `if ((record.note ?? '').length > NOTE_MAX) throw reject('note_too_long', …, { field: 'note' })`. For a json field, measure `JSON.stringify(value).length`. `length` counts an emoji as two or more characters. Example: `packages/core/server/internal/classifier/labels-guard.ts`.
 - **`request` is checked.** It has 1 to 16 terms in all, at most 256 bytes in the text of `searchText`, and a limit from 1 to 100 (20 when the client gives none). Another request gets `rejected` with the reason `bad_search`. The terms have no quotes, no hyphen at the start, and none is empty. With no included term the answer is empty, and `run` is not called. The limits and their check, `isInSearchLimits`, are in `@tinycld/core/shared/lib/search/request-limits`, so the client can refuse a text before it asks each package.
 - **`searchText` needs `prefix: true`, and is for the analyzer `words`,** the default. The last included term then also matches the start of a word, when the last word of the term has two or more letters or digits. Each other term is a whole word. A term with white space matches its words side by side, and also as the last term it has only whole words.
 - **With `trigram`,** a term matches a part of a word. The index ignores a term of 1 or 2 characters, so it does not limit the result, and alone it finds nothing.
@@ -2576,7 +2577,7 @@ hooks.offboard(async ({ user, to, db }) => {
   - An open session of a visitor goes on after a transfer. After a delete with no transfer, its next request gets 410 `link_gone`. The row stays, with its `created_by` and its `owner`.
   - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`.
   - One hook closes many links. On a busy development machine, 1,500 took 0.3 to 0.4 s, and 9,999 took 0.8 to 2.5 s. A transfer of 9,999 took 0.3 s. All writes wait for this time. The hooks of a delete have 5 s together: above it the delete fails, and no link changes.
-  - `find` with no `limit` gives every row. It never gives a part: above 10,000 open links it throws `too_many_rows`, and then the delete fails with `offboard_failed`. The transfer has no such limit.
+  - This `find` must have no `limit`: the links after the limit would stay open, and nobody would know. The rows are small, because only the server writes a link. If you add a text that a user writes, give it a largest size. `find` with no `limit` gives every row and never a part: above 10,000 open links it throws `too_many_rows`, and then the delete fails with `offboard_failed`. The transfer has no such limit.
 
 - **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
 - **The order in a route:** the limit of the network, the link or the session, the limit of the network on this link, the work of the route. `answerShareRequest` does the first three. The check of a link is a check of its shape and one indexed read. A route that takes a ticket uses `answerTicketRequest`: the ticket, the link and the file, the limit of the good tickets, the bytes. `files` does not work in a transaction.
@@ -2646,7 +2647,7 @@ export function SharedPhoto({ token }: { token: string }) {
 
 - **Until a package can have a public page (G33),** its page is behind the sign-in. `tests/fixtures/packages/sharestub` is the example that runs.
 - **The page needs no user, and uses none.** A person who is signed in gets the same page, with the access of the link only.
-- **A type that shows with `useRenderedHtml` needs `renderPreview` here.** That hook needs a signed-in user, so its viewer shows only "Could not show this file." on this page. In `renderPreview`, call `fetchRenderedHtml` with a `serverFetch` that uses `request`, and with your own `source`: the one of the page has no `record`.
+- **A type that shows with `useRenderedHtml` needs `renderPreview` here.** That hook needs a signed-in user, so its viewer shows only "Could not show this file." on this page. In `renderPreview`, call `fetchRenderedHtml` with a `serverFetch` that uses `request`, and with your own `source`: the one of the page has no `record`. The path that your `renderedHtml` function gives must then be a public route that checks the session of the link.
 - **The page reads the link again** when the person comes back to it, at the end of the link and a minute before the end of the address of the file. When the server refuses the link, the file goes from the screen and from the memory. When the server does not answer, the file stays, with a line that says so.
 - **Throw `PublicShareError` only for a link that is gone.** `request` does it for 404 and 410. Each other error shows "Could not open this link" with "Try again". Let the error of `request` through, and do not make a new one: with one of your own, the session, which has the name of the file, stays in the memory for a minute after the page, and the log gets a warning.
 - **Give `updated`** when the content of the record can change under an open page: a new value loads the file again.
@@ -3396,15 +3397,16 @@ const print = useMutation({
 | `renderPrintEnvelope(fragment, css)` | `renderPrintEnvelope(fragment, css, title)`. The title is a plain text. A browser offers it as the name of a PDF |
 | `handlePrint(page)` of the package | `printHtml(page)`. Show the button only when `canPrintHtml` is true |
 
-- **On Android, the document is in a sandboxed frame inside the web view,** so it cannot load an address. Your code needs no check of the platform. When the document says nothing in the 3 s after the end of its load, "This document cannot be shown here. Download it, or open it in a browser." is in its place, with **Try again**: the web view is too old, or `html-surface.js` did not come. The toolbar of the viewer has the download. **A share editor or a page of yours with an `HtmlSurface` must give a download too (`downloadFile`),** or the sentence tells the user to do what they cannot do.
-- **On web and on iOS, there is no such sentence yet.** When `html-surface.js` does not come, the document is 120 points high, its rest scrolls in the frame, and its links do nothing.
-- **In `ferrobase dev`, no document works** (G117 in `FERROBASE-GAPS.md`): the server refuses `html-surface.js` and the images of `/api/files/…` to the frame. On web, the document is as with no script, and a link with a `target="_self"` of its own loads its page in the frame, because the page of `dev` has no policy. On Android, the sentence shows. Look at a document with `ferrobase serve` or `ferrobase test-server`.
+- **On Android, the document is in a sandboxed frame inside the web view,** so it cannot load an address. Your code needs no check of the platform.
+- **When the document says nothing in the 3 s after the end of its load,** "This document cannot be shown here. Download it, or open it in a browser." is in its place, with **Try again**, on web (with no "or open it in a browser") and on both devices: `html-surface.js` did not come, or the browser or the web view is too old. Until then, the document is 120 points high, and its links do nothing. The toolbar of the viewer has the download. **A share editor or a page of yours with an `HtmlSurface` must give a download too (`downloadFile`),** or the sentence tells the user to do what they cannot do.
+- **In `ferrobase dev`, no document works** (G117 in `FERROBASE-GAPS.md`): the server refuses `html-surface.js` and the images of `/api/files/…` to the frame. So the sentence shows after 3 s. In that time, on web, a link with a `target="_self"` of its own loads its page in the frame, because the page of `dev` has no policy. Look at a document with `ferrobase serve` or `ferrobase test-server`.
 - **The fragment has the text of other users.** The route must still escape it. As a second protection, no script and no event handler of the fragment runs, a form sends nothing, and a `<meta>`, a `<link>`, an `<iframe>` or a `<template>` has no effect.
 - Images come from our server, or as `data:` or `blob:`. An image of another server is blocked, also in the print, because that server would see who reads the document. Above the document, the user reads "Some images are not shown." The frame sends no token and no cookie that you can rely on, so the route gives an image of a file in one of the two ways below.
-- **Give an image as `data:`.** This works with each server, with a bucket, on each platform and in the print. `images: 'embed'` is the option of the caller for it, and your route must read it. **Core has no limit for these images today, so your route must have one:** a largest size for one image, and for all images of the document. Base64 makes an image a third larger, and the bytes, the base64 and the HTML are together in the memory of the call: 16 MiB, or `routeMemoryMb` of your manifest. For an image over the limit, use its signed address or its text. A route cannot read a thumbnail yet, so it reads the full file (G119).
+- **Give an image as `data:`.** This works with each server, with a bucket, on each platform and in the print. `images: 'embed'` is the option of the caller for it, and your route must read it. `embedImages` of `@tinycld/core/server/file-viewer/embed-images` reads the files and has the limits. See "The images of a document as `data:`" below.
 - A signed address of `/api/files/…` is permitted for a large image. It does not show with a bucket that has `files.s3.redirect` (next point). Until the pin that has G117, it does not show in `ferrobase dev` either.
 - **An image that can come from a bucket.** With `files.s3.redirect`, the signed address of a file sends the browser to the bucket, and the document and the print block that image. No setting changes this: `http.csp` is for the page of the app, and the policy of a document is fixed. So the route gives such an image as `data:`, or the package answers it from its own route with no redirect.
 - A pressed link opens in a new tab, or in the browser of the device. Only `http`, `https` and `mailto` open, and at most one link in a second.
+- On web, each new `html` or `css` gives a new frame. So the place is empty for a moment, and a focus in the old frame goes to the `body` of the page.
 - `HtmlSurface` is as high as its document, so put it in a `ScrollView`. Do not use `vh` in its CSS: the height of the frame follows the document. When the height goes on changing by itself, or is over 100,000 points, the frame keeps a height, and the rest scrolls in the frame. A change that no event tells, as one of `:hover`, comes after a second.
 - With no `color-scheme` in your CSS, the document is light, also when the app is dark. The old CSS of the previews has `color-scheme: light dark` and rules for `prefers-color-scheme: dark`. With these, the document can be dark, and it does not follow the theme that the user chose in the app. Remove both to keep it light.
 - The route gives an `ETag`. The hook sends it at the next request, and a 304 keeps the document. The user is in the key of the cache.
@@ -3412,6 +3414,57 @@ const print = useMutation({
 - `useRenderedHtml` needs a signed-in user. On the page of a share, call `fetchRenderedHtml` with a `serverFetch` for the visitor.
 - **A package that needs a click on a part of the document** (a cell, a comment) cannot give a script as a text: the page policy refuses it. Its script must be a file with an address on our server, and `HtmlSurface` must get a prop for that address, which puts it in the frame with the nonce. No lane needed it until now. Ask the owner of core first.
 - `printHtml` resolves when the print dialog closes, also when the user cancels it. On native, it rejects until G21.
+
+**The images of a document as `data:`.** The route proves first which files the user can read, and gives their ids:
+
+```ts
+import { files, routes } from 'ferrobase:server'
+import { embedImages } from '@tinycld/core/server/file-viewer/embed-images'
+
+routes.get('/render/:id', async (request, { db, params, user }) => {
+    // Your code: the order that this user can read, with its images as { fileId, alt }
+    const order = await readableOrder(db, user, params.id)
+    const readableFileIds = order.images.map(({ fileId }) => fileId)
+    const images = await embedImages({ files }, readableFileIds)
+
+    const parts = [orderHtml(order)]
+    for (const { fileId, alt } of order.images) {
+        const image = images.get(fileId)
+        if (image && 'data' in image) {
+            parts.push(`<img alt="${escaped(alt)}" src="`, image.data, '">')
+        } else if (image?.reason === 'too_large' || image?.reason === 'over_total') {
+            // The signed address. With `files.s3.redirect`, use the text as below
+            parts.push(`<img alt="${escaped(alt)}" src="${escaped(await files.url(fileId))}">`)
+        } else {
+            // The text of the image
+            parts.push(`<p>${escaped(alt)}</p>`)
+        }
+    }
+    return new Response(new Blob(parts), { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+})
+```
+
+- `escaped` is your function. It also escapes `"`, because the text is in an attribute.
+- **Never give an id only because the text of the document or the request names it.** `files.get` reads each file of the server, and `embedImages` checks no access.
+- For an image without `data`, `reason` tells why:
+
+| `reason` | Why | What the route can do |
+|---|---|---|
+| `too_large` | Over the limit for one image or for all images | A signed address, or the text of the image. The address does not show with a bucket that has `files.s3.redirect` |
+| `over_total` | The images before it left no place, or it is after the largest number of images | The same. Give the important images first |
+| `not_an_image` | The bytes are no PNG, JPEG, GIF, WebP or AVIF. An SVG is refused, because it can hold a script and addresses of other servers | The text of the image |
+| `missing` | No file has this id | The text of the image |
+
+- An id with a wrong form throws, and so does a store of files that fails. Then the call answers 500.
+- **The limits** are the options `maxImageBytes`, `maxTotalBytes` (512 KiB each, of the files) and `maxImages` (100). They are for a call of 16 MiB that makes one text of the document, with up to 100 KiB of other HTML: beside it, a call held 768 KiB of images, also with a `€`. With 512 KiB of images and more than 416 KiB of HTML, the call can fail. 100 files on a local disk took about 0.3 s. `maxImages` was not measured with files in a bucket. A limit that is not a whole number of 0 or more throws. A photo of a phone is larger, so a package with photos needs higher limits, and one or both of these: `new Blob(parts)` as in the recipe, and `routeMemoryMb` in the manifest.
+- **How much a call holds,** in KiB of images beside 512 KiB of HTML, measured on 2026-12-24. Stay at three quarters of it or less, because your route needs memory too. "One text" is `parts.join('')` or `+=`: with one character such as `€` or `“` in the document, each character of the text has two bytes.
+
+| Memory of the call | One text | One text with a `€` | `new Blob(parts)`, with a `€` too |
+|---|---|---|---|
+| 16 MiB (default) | 1,552 | 432 | 2,064 |
+| 32 MiB | 4,624 | 1,792 | 6,160 |
+
+- A route cannot read a thumbnail yet, so it reads the full file (G119).
 
 **A drop of files, and the list of the uploads.** `DropZone` takes files that the user drags from the computer, and `useUploadStore` has the uploads that run or failed:
 
@@ -3820,7 +3873,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
     - **Hooks, routes and jobs** are in `server/internal/<area>/`, and `server/index.ts` imports them. Example: the route in `packages/core/server/internal/shell/public-config.ts`, with the line `import './internal/shell/public-config'` in `packages/core/server/index.ts`.
     - **A public pure function** is in `server/<area>/`, with a line in `packages/core/exports/<area>.txt`. Example: `packages/core/server/quota/storage-source.ts`, which lane 1f adds and a feature imports as `@tinycld/core/server/quota/storage-source`. It does not reach `ferrobase:server`: the hook of the feature gives it `ctx`. Only the type of `ctx` comes from there, with `import type { RouteContext } from 'ferrobase:server'`. `import { type RouteContext }` is refused.
 - To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell and, for the texts of `server/` and `shared/`, the server code of core. The shell may import more than a feature: `packages/core/server/internal/package-imports.test.ts` shows what the build refuses to a feature.
-- `pnpm run check` proves the texts of `packages/core/exports/` with the type check, the web build and the server build. The CI job `import-proof` also makes the iOS and Android bundles. The texts that only Node loads are in `scripts/import-texts-testing.txt`.
+- `pnpm run check` proves the texts of `packages/core/exports/` with the type check, the web build and the server build. In the CI, the job `import-proof` does this, and it also makes the iOS and Android bundles. The texts that only Node loads are in `scripts/import-texts-testing.txt`, and the job `import-proof-testing` proves them.
 - **The proof checks the paths, not the names.** A path can be there without a name that your code imports. `tsc` shows it when the feature is in `packages/`.
 
 ## UI kit
@@ -3992,7 +4045,9 @@ onCommit={text => {
 - **A screen with an editor** has `EditorScrollView` in place of `ScrollView`, also when the screen has other fields. Without it, the keyboard covers the line in which the user types.
 - **What ends an edit:** a save or a cancel button of the screen, a press on another surface, or a change to another page. A phone has no Escape key, so each surface shows its own buttons to save and to cancel. A press outside and the back button of Android only close the keyboard, or do nothing.
 - **Keep the surface of an open edit in one parent, and change only its styles**, for example for a wide window. In another parent, the web view moves.
-- **Keys during a move** to another surface are lost, and on Android they can go into another text input (G22 in `FERROBASE-GAPS.md`). Until G22 closes or core has a correction, the window of a native editor has no other text input, also not in the shell of the app. With a hardware keyboard this is not sufficient, because a button can get the focus too. See "Open items".
+- **Keys during a move** to another surface are lost, and on Android they can go into another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the second part: while the page has the focus or will get it, a hidden input (`EditorFocusInput`) takes the focus and these keys, and they are then lost. The trial on the emulator is good, but not complete. Until the block in "Open items" ends, the window of a native editor has no other text input, also not in the shell of the app. The correction does not work for an editor in a native `Modal`, which is another window: put no other text input in it, also after that.
+- **`editable` of `useWebViewEditor` must be true only while the user can write.** The hidden input goes at once when it becomes false. An editor that waits outside the screen has `editable: false`.
+- **A page of your own must answer each `focus` of the host with a `stateUpdate`**, also when its state is the same. The hidden input of Android waits for this answer.
 - **A page of a feature**, for an editor with a schema of its own: `buildEditorPage` of `scripts/build-editor-page.mjs` builds it, and `useWebViewEditor` shows it. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token. The page must stop each press on a link itself (`preventDefault` in a `click` listener for `a[href]`): on Android, a web view that gets no answer from the app in 250 ms loads the address, and the text is gone.
 
 **An image node of a feature.** The image of core is a block: an image in a line of Markdown moves to its own line. A feature that needs an image in the line, or more fields on it, builds an editor of its own with the extension list of core and its own node. The web editor and the native page use the same list, so a text is the same on both. `LazyEditor` and `useRichEditor` do not take a node: the native page of core is built before the app runs, and it does not have the node.
@@ -4056,7 +4111,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 
 | Item | When, and by whom |
 |---|---|
-| **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it can put them in another text input (G22 in `FERROBASE-GAPS.md`). With a hardware keyboard, a button can get the focus too, and Space or Enter then presses it: this is from the source of Android, and nobody saw it. The block ends when G22 is merged, or when core has a correction with a trial on a device (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
+| **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). TalkBack does not go past "Link" in an open edit, also with the old code (Task 4j). Not run yet: a press in an open edit, a kept draft that shows, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
+| The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | Move the focus at a change of page. After a press on a settings row, or after `Agree` in the terms of an app, the focus is on `body`, so a user of the keyboard or of a screen reader starts at the top of the page again | The lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
@@ -4066,9 +4122,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | `HtmlSurface` on a device, what the two runs of 2026-12-24 did not prove: "The document could not be shown." after the third end of the process, with the present code (step 10), the words that TalkBack says, the end of a document of 4 MB, and the name of the document in VoiceOver on iOS. See "A rendered document on Android" in `docs/v1/native-trial.md` | Lane 1f, in the next native run |
-| `HtmlSurface` on web and on iOS when `html-surface.js` does not come: the sentence and **Try again** of Android (`use-silence.ts`), in place of a cut document with dead links | Lane 1f: the sentence passed on an Android device (2026-12-24), so this can start |
-| A helper of core for the server that puts the images of a document in it as `data:`, with a limit for one image and for all of them. Today each route needs its own limit | Lane 1f, before the first package with `renderedHtml` |
-| `HtmlSurface` in Safari and Firefox: the policy of a `srcdoc` frame, and a link in MathML. Only Chromium ran | Before the switch |
+| `HtmlSurface` on iOS when `html-surface.js` does not come: the sentence and **Try again** have unit tests and did not run on a device. The steps are in "A document that says nothing on iOS" of `docs/v1/native-trial.md` | Lane 1f, in the next native run |
+| `HtmlSurface` in Safari and Firefox: the policy of a `srcdoc` frame, a link in MathML, and a document that loads in a hidden tab: it must not get the sentence. Only Chromium ran, and the browser of the specs cannot hide a tab | Before the switch |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
