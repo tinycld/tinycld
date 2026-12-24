@@ -20,11 +20,11 @@ const nameOf = ({ name }: InstalledPackage) => name
 
 /** The settings page: the account, then the screens of core and of the open packages that the role can open. */
 export function SettingsIndex() {
-    const { role, isReady, isError } = useCurrentRole()
+    const { role, isSuperuser, isReady, isError } = useCurrentRole()
     const areAppsKnown = useAreAppsKnown()
     const isRoleLoading = !isReady && !isError
     const packages = useOpenPackages(usePackages(), nameOf)
-    const sections = settingsSections(role, coreSettingsLinks, packages)
+    const sections = settingsSections(role, coreSettingsLinks, packages, isSuperuser)
     const account = sections.find(section => section.key === 'Account')
     const others = sections.filter(section => section !== account)
     return (

@@ -24,6 +24,9 @@ The first time, the sign-in asks you to set it up:
 1. Select **Use an authenticator app**.
 2. Scan the QR code with your authenticator app, or type the key into the app.
 3. Type the 6-digit code that the app shows, and select **Turn on**.
+4. Save the 10 recovery codes, then select **Continue**. You will not see them again.
+
+If the connection stops at step 3, two-step verification may be on already. Sign in again. If the sign-in asks for a code, use the code in your authenticator app. Then open **Settings → Security** and select **New recovery codes**.
 
 ## If you forgot your password
 

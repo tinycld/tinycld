@@ -14,6 +14,7 @@ import {
 import { createPortal } from 'react-dom'
 import { Platform, StyleSheet, View, type ViewInstance } from 'react-native'
 import { useCarriedValues, withCarriedValues } from './carried-contexts'
+import { useErrorRelay } from './error-relay'
 import {
     applyInertSiblings,
     clearInertSiblings,
@@ -29,13 +30,16 @@ import { useIsModalLayerOpen } from './layer-stack'
  * is the mobile chrome's content region, which ends at the top of the tab
  * bar — a bottom sheet rests on the bottom edge of ITS host, so rendering it
  * there is what keeps it above the bar. A sheet falls back to `root` when no
- * sheet host is mounted (desktop, a public share page).
+ * sheet host is mounted (desktop, a public share page). `notices` is above
+ * the root host, and only for what the user must see and press above each
+ * layer: the messages and the notice of the connection.
  *
  * Popovers and menus on native use an RN `Modal` instead of a host (see
  * PopoverLayer): a full-screen, status-bar-translucent Modal shares
- * `measureInWindow`'s coordinate space and stacks above every host.
+ * `measureInWindow`'s coordinate space and stacks above every host, also above
+ * the notices.
  */
-export type OverlayHostName = 'root' | 'sheet'
+export type OverlayHostName = 'root' | 'sheet' | 'notices'
 
 interface HostItem {
     id: string
@@ -80,7 +84,7 @@ const StateContext = createContext<HostState | null>(null)
 const ItemsContext = createContext<HostItems>({})
 
 /**
- * Mounts the registry and the root host. Wrap the app once, above every
+ * Mounts the registry, the root host and the one of the notices. Wrap the app once, above every
  * screen; MobileLayout mounts the `sheet` host inside its content region.
  */
 export function OverlayProvider({ children }: { children: ReactNode }) {
@@ -164,6 +168,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
                     <ModalInertGate domNodes={domNodes} />
                     {children}
                     <OverlayHost name="root" />
+                    {/* The last one: native draws in the order of the tree */}
+                    <OverlayHost name="notices" />
                 </ItemsContext.Provider>
             </StateContext.Provider>
         </ActionsContext.Provider>
@@ -247,7 +253,7 @@ export function OverlayHost({ name }: { name: OverlayHostName }) {
         <View
             ref={setRef}
             pointerEvents="box-none"
-            style={[StyleSheet.absoluteFill, name === 'root' ? ROOT_HOST_STYLE : undefined]}
+            style={[StyleSheet.absoluteFill, HOST_STYLE[name]]}
             // An empty host must stay in the tree so a layer can portal into
             // it on the very next commit.
             collapsable={false}
@@ -268,13 +274,18 @@ function HostItemBoundary({ children }: { children: ReactNode }) {
 
 // Above gluestack's own overlay layer (9999 — its drawers still live there,
 // and a menu opened from inside one must paint over it), the sidebar drawer
-// (201) and the mobile sheet chrome (250); below the toast renderer
-// (10000), which must stay readable over any dialog. `fixed` so the root
-// host covers the viewport, not the scrolled document; it is a web-only
+// (201) and the mobile sheet chrome (250); below the host of the notices
+// (10000), which must stay readable over any dialog. `fixed` so the two
+// cover the viewport, not the scrolled document; it is a web-only
 // position react-native's types do not know. The sheet host stays absolute:
 // it must fill its region of the mobile chrome, not the screen.
-const ROOT_HOST_STYLE: object | undefined =
-    Platform.OS === 'web' ? { zIndex: 9999, position: 'fixed' } : undefined
+const HOST_STYLE: Partial<Record<OverlayHostName, object>> =
+    Platform.OS === 'web'
+        ? {
+              root: { zIndex: 9999, position: 'fixed' },
+              notices: { zIndex: 10000, position: 'fixed' },
+          }
+        : {}
 
 export interface OverlayPlace {
     id: string
@@ -296,7 +307,8 @@ export interface OverlayPlace {
 export function useOverlayPlace(wanted: OverlayHostName): OverlayPlace {
     const { hosts, keptInRoot } = useHostState()
     const id = useId()
-    const isInSheetHost = wanted === 'sheet' && hosts.sheet === true && !keptInRoot.has(id)
+    if (wanted !== 'sheet') return { id, wanted, host: wanted }
+    const isInSheetHost = hosts.sheet === true && !keptInRoot.has(id)
     return { id, wanted, host: isInSheetHost ? 'sheet' : 'root' }
 }
 
@@ -324,6 +336,7 @@ export function PlacedPortal({ place, children }: { place: OverlayPlace; childre
     const { domNodes } = useHostState()
     const { id, wanted, host: resolvedHost } = place
     const carriedValues = useCarriedValues()
+    const relayErrors = useErrorRelay()
 
     useEffect(() => {
         if (wanted === 'sheet') return settle(resolvedHost, id)
@@ -332,7 +345,7 @@ export function PlacedPortal({ place, children }: { place: OverlayPlace; childre
     // Re-published on every render so the host shows the latest children.
     useLayoutEffect(() => {
         if (Platform.OS === 'web') return
-        mount(resolvedHost, id, withCarriedValues(carriedValues, children))
+        mount(resolvedHost, id, relayErrors(withCarriedValues(carriedValues, children)))
     })
     useLayoutEffect(() => {
         if (Platform.OS === 'web') return

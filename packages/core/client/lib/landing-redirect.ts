@@ -85,8 +85,8 @@ interface UserReaders {
 }
 
 /**
- * Makes the move, and notes it until the router has the full path, or another one, or is back. The landing page is gone
- * before that.
+ * Makes the move, and notes it until One has the full path, or another one, or is back. The landing page is gone before
+ * that.
  */
 function moveOn(from: string, to: string, href: Href, readPath: () => string): void {
     noteLandingStep(from, to)

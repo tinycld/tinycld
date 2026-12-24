@@ -20,13 +20,6 @@ import {
 } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
-// The hook of core that calls the function. A package has at most one: when core has its own, delete this one.
-const HOOK = `
-import { hooks } from 'ferrobase:server'
-import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
-
-hooks.offboard(({ user, to, db }) => offboardRules({ user, to, db }))
-`
 // No client reads a secret or the personal rule of another user, and no package can import the engine. So the server code
 // of core in the copy of the app does these, and registers a fictional package.
 const PROBE = `
@@ -124,10 +117,8 @@ beforeAll(async () => {
     addPage(app)
     const directory = join(app.dir, 'packages/core/server')
     const entry = join(directory, 'index.ts')
-    const imports = "import './probe'\nimport './probe-hook'\n"
-    writeFileSync(entry, readFileSync(entry, 'utf8') + imports)
+    writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(directory, 'probe.ts'), PROBE)
-    writeFileSync(join(directory, 'probe-hook.ts'), HOOK)
     server = await startWithJobs(() =>
         startServer({ app: app.dir, binary: app.binary, env: 'test' })
     )
@@ -290,10 +281,11 @@ describe('the rules of a user who is deleted', () => {
         expect(await secretsOf(ids.personal)).toEqual([])
     })
 
-    test.each(['member', 'guest'] as const)('a %s gets no rule of the organization', async role => {
+    // A guest gets nothing at all: `offboard/offboard.test.ts` has that
+    test('a member gets no rule of the organization', async () => {
         const leaver = await clients.signIn('admin')
         const ids = await makeEach(leaver)
-        const heir = await clients.signIn(role)
+        const heir = await clients.signIn('member')
         expect(await removeUser(leaver, { to: heir })).toMatchObject(
             counted({
                 personalRulesOff: 1,

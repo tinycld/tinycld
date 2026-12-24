@@ -14,4 +14,6 @@ export interface CoreSettingsLink {
     isVisible?: () => boolean
     /** False hides an `account-…` screen from a guest, and while the role is not known. The screen still refuses one. */
     isForGuests?: boolean
+    /** True shows a `system-…` screen only to an owner who also manages the server (G16). The screen still refuses others. */
+    isForSuperusers?: boolean
 }
