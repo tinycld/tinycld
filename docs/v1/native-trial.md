@@ -621,11 +621,13 @@ The screens of the help did not run on iOS. The e2e spec `tests/e2e/help.spec.ts
 
 ## A rendered document on Android
 
-**Not done on a device.** `HtmlSurface` shows a document that the server makes from the file of a user. On Android, `DocumentView` puts it in a sandboxed frame in the page of the web view (`surface-shell.ts`), and the policy of that page lets the frame load no address. The spec `tests/e2e/surface-shell.spec.ts` proves this in Chromium 156. Until these steps pass, `isDocumentHeldBack` holds each document back on Android.
+`HtmlSurface` shows a document that the server makes from the file of a user. On Android, it is in a sandboxed frame in the page of the web view (`surface-shell.ts`), and the policy of that page lets the frame load no address. The spec `tests/e2e/surface-shell.spec.ts` proves this in Chromium 156, and the run below on a device.
+
+**The run:** 2026-12-24, 05:00 to 05:47, on the emulator `tinycld_task13` with Android 17 (`sdk_gphone16k_arm64`), the web view `com.google.android.webview` 145.0.7632.218, and the debug binary 3.3.0 with the fingerprint `197e67fb4a73ba25ab7e`. No document loaded an address. The only four loads were those of the control in step 6. Step 14 is newer than the run.
 
 **Prepare the run, on the Android emulator, with the debug binary.** A release binary can refuse `http`, and then the control of step 6 has no request.
 
-1. For the run only: let `isDocumentHeldBack` in `document-hold.ts` return `false`.
+1. `ferrobase dev` refuses `html-surface.js` to the frame (G117 in `FERROBASE-GAPS.md`). So start a small proxy that gives that file without the header `Cross-Origin-Resource-Policy` and sends no `Sec-Fetch-Site`. For the run only, give its address to the document as `origin`.
 2. For the run only: make a page with a `ScrollView`. In it, put 20 lines of text, an `HtmlSurface` with `ariaLabel="Report"`, and 20 more lines.
 3. Start a small server on port 9999 that writes the path and the `User-Agent` of each request in a log, and run `adb reverse tcp:9999 tcp:9999`. The `User-Agent` of the web view has `; wv`, and that of the browser does not. Give each link its own path, such as `http://127.0.0.1:9999/link-1`.
 4. The document has these links, each as a block 40 points high:
@@ -637,30 +639,45 @@ The screens of the help did not run on iOS. The e2e spec `tests/e2e/help.spec.ts
    - A `<form action="…">` with a button.
    - An `<a>` with an `intent:` address, and one with the scheme of another app, such as `tel:`.
    - An `<a download>`. The download listener of the library does not ask the app.
-5. Add a button to the page that makes the app busy: `setInterval(() => { const end = Date.now() + 2000; while (Date.now() < end) {} }, 2010)`. A second button stops it.
+5. Add a button to the page that makes the app busy in one block of 6 s: `const end = Date.now() + 6000; while (Date.now() < end) {}`. Press the link 0.7 s after its start. Short blocks do not prove a thing: between two of them the app can answer.
 6. Write the version of the web view here: `adb shell dumpsys webviewupdate`.
 
 | Step | Correct result | Android |
 |---|---|---|
-| 1. Open the page | The document shows. If it is empty, look first if the library asked about `about:srcdoc` in `onShouldStartLoadWithRequest` | not done |
-| 2. The height | The document has its full height with no scroll bar, and the lines of the page come directly after it. If the height stays at 120 points, look at the `url` of the messages: it must be `null` or `about:blank` | not done |
-| 3. Press each link with the app free | A link with `http` opens the browser one time, and the document stays. The log has no line with `; wv`. The form does nothing, and nothing is downloaded | not done |
-| 4. Make the app busy. Press each link, with 3 s between two presses | The document stays. **The log has no line with `; wv`.** The browser can open late, when the app answers. Nothing is downloaded | not done |
-| 5. The same with no script: change the address of `html-surface.js` in `surface-document.ts` to a wrong one, for the run only. **Open the page again before each press:** the first press can put an error page in place of the document | The log has no request. No browser and no other app opens, also for `intent:`, and nothing is downloaded. An empty place or an error of the web view in place of the document is permitted: the policy stopped the load | not done |
-| 6. The control for steps 4 and 5: with the wrong address of step 5, give `page` to the web view on Android too, and not `surfaceShell(…)`. Make the app busy, and press the link with `target="_self"` | The log **has** a line with `; wv`. If it has none, the app was not busy or the press did not arrive, and steps 4 and 5 prove nothing | not done |
-| 7. With a mouse, press a link with the middle button. With a keyboard, press ⌃ and Enter on a link. Do it with step 5 too | The log has no request of the web view | not done |
-| 8. A document that is cut: `.a { height: 300vh }`, with a text at its end | It scrolls to its end in its frame, and then the page scrolls. Compare with the page as in step 6: did the frame change it? | not done |
-| 9. Two fingers make the document larger | The same as with the page as in step 6 | not done |
-| 10. End the process of the web view: `adb root`, then `adb shell ps -A \| grep sandboxed_process`, then `adb shell kill -9 <pid>` | The document comes again. After the third time, the sentence "The document could not be shown." is in its place, and the app stays | not done |
-| 11. An image of the server, and one of `http://127.0.0.1:9999` | The first one shows. For the second one, the sentence "Some images are not shown." shows, and the log has no request | not done |
-| 12. TalkBack | It says "Report" one time for the document, and it reads the text and each link | not done |
-| 13. A document of some MB | It shows, and it scrolls to its end | not done |
+| 1. Open the page | The document shows. If it is empty, look first if the library asked about `about:srcdoc` in `onShouldStartLoadWithRequest` | Correct. The library did not ask |
+| 2. The height | The document has its full height with no scroll bar, and the lines of the page come directly after it. If the height stays at 120 points, look at the `url` of the messages: it must be `null` or `about:blank` | Correct. The `url` is `null` |
+| 3. Press each link with the app free | A link with `http` opens the browser one time, and the document stays. The log has no line with `; wv`. The form does nothing, and nothing is downloaded | Correct. Core opens nothing for `intent:` and `tel:`. The link with `<animate>` and the copy of `<use>` open nothing: their address is in no attribute of the pressed part, and the script stops the press. The console says "Blocked form submission" |
+| 4. Make the app busy. Press each link, one in each block | The document stays. **The log has no line with `; wv`.** The browser can open late, when the app answers. Nothing is downloaded | Correct, as step 3, after the end of the block |
+| 5. The same with no script: change the address of `html-surface.js` in `surface-document.ts` to a wrong one, for the run only. **Open the page again before each press:** the first press can put an error page in place of the document. **Press in the 3 s before the sentence of step 14, and prove each press:** a line in the console of the web view (`adb logcat`), or an error page in the frame. A press with no proof counts as not done | The log has no request. No browser and no other app opens, also for `intent:`, and nothing is downloaded. An empty place or an error of the web view in place of the document is permitted: the policy stopped the load | Correct for 13 kinds. In the same frame, `intent:`, `tel:` and the download: "Webpage not available" in the frame, and "Framing … violates" with `frame-src 'none'` in the console. `_blank` and no `target`: "Blocked opening". `_top`: "Unsafe attempt to initiate navigation" |
+| 6. The control for steps 4 and 5: with the wrong address of step 5, give `page` to the web view on Android too, and not `surfaceShell(…)`. Make the app busy, and press the link with `target="_self"` | The log **has** a line with `; wv`. If it has none, the app was not busy or the press did not arrive, and steps 4 and 5 prove nothing | Correct. The request with `; wv` came 5 s before the app was free, and `<a download>` saved a file. So the frame is what stops steps 4 and 5 |
+| 7. With a mouse, press a link with the middle button. With a keyboard, press ⌃ and Enter on a link. Do it with step 5 too | The log has no request of the web view | Correct. With the script, the link opens one time in the browser. With no script, nothing opens |
+| 8. A document that is cut: `.a { height: calc(100vh + 600px) }`, with a text at its end. Not `300vh`: it grows to the limit of 100,000 points | It scrolls to its end in its frame, and then the page scrolls. Compare with the page as in step 6: did the frame change it? | Correct, and the same with no frame. A document with `vh` grows with each touch, also with no frame |
+| 9. Two fingers make the document larger | The same as with the page as in step 6 | Correct |
+| 10. End the process of the web view: open `chrome://crash` in it, for the run only. `kill -9` needs `adb root` | The document comes again. After the third time, the sentence "The document could not be shown." is in its place, and the app stays | Correct with `chrome://crash`. Not done with `kill` |
+| 11. An image of the server, and one of `http://127.0.0.1:9999` | The first one shows. For the second one, the sentence "Some images are not shown." shows, and the log has no request | Correct |
+| 12. TalkBack, with a swipe to the right for each part. **Start the app again before, and make no text dump (`uiautomator dump`) in that start:** see below | It goes into the document, stops at the heading, the text and each link, and goes on after the document | Correct. Before the heading, it stops two times on the full document. In the tree of the accessibility, the first of these has the name "Report", and the web view and the frame have none. What it says was not heard |
+| 13. A document of some MB | It shows, and it scrolls to its end | 4 MB shows and scrolls. The end was not reached |
+| 14. A document that says nothing: the wrong address of step 5, and no press | 3 s after the end of the load, "This document cannot be shown here. Download it, or open it in a browser." is in its place. With the right address, the document stays, also one of 4 MB | not done: a unit test has it |
 
-After the run, undo the changes for the run. When each step has its correct result, one commit of its own takes the switch out: see the row **BLOCKS** in "Open items" of `CONVERSION.md`.
+On iOS, one check with VoiceOver: it says "Report" for the document, and reads its text and each link. Not done.
 
-**What the web view must have, from the documentation and not measured:** the minimum API of the app is 24, and the system updates the web view by itself. The frame, its sandbox and the policy need version 40 or later: `srcdoc` 37, `frame-src` 25, `sandbox` 5, `form-action` and `base-uri` 40. `html-surface.js` needs version 80 (`??`). An older one shows the document 120 points high, and a pressed link does nothing. No old version was tried.
+After the run, undo the changes for the run.
 
-**From the source of Chromium, not measured:** the web view opens no new tab for a press with the middle button or with Ctrl (`openNewTab` in `AwWebContentsDelegateAdapter.java` is empty). In Chromium on a computer such a press does open a tab, and neither the policy nor the sandbox stops it. Step 7 is for this.
+**A text dump breaks TalkBack in the web view.** After `uiautomator dump` in the same start of the app, TalkBack stops before the document or on it, and does not go past it. With no dump, it goes through. This was the same with the name on the web view (`accessibilityLabel`) and with the name in the `title` of the frame, with a new start for each case. With the `title`, no part of the tree had the name. So the name stays on the web view.
+
+**When the frame cannot work.** The text of the document is only in the `srcdoc` of the frame, so with no frame there is no document. The rule for all cases: on Android, the document must tell its height with its key, in the 3 s after the end of the load. If not, the sentence of step 14 is in its place.
+
+| Case | What the user sees |
+|---|---|
+| The web view knows no `srcdoc` (before version 37) | An empty place, then the sentence |
+| The script of the page around the frame does not run | The document, 120 points high and with dead links, then the sentence |
+| `html-surface.js` does not come (offline, an error of the server, `ferrobase dev`), or the web view is too old for it (before version 80) | The same |
+| The server does not end its answer for `html-surface.js` | An empty place until the web view stops the request, then the sentence |
+| The process of the web view ends | The document again. After the third time, "The document could not be shown." |
+
+In the second and third case, the document is in its frame, so it cannot load an address in the time before the sentence. From the source of the library and not measured on a device: `onLoadEnd` comes at the end of the load of the page with its frame, and also after an error.
+
+**What the web view must have, from the documentation and not measured:** the minimum API of the app is 24, and the system updates the web view by itself. The frame, its sandbox and the policy need version 40 or later: `srcdoc` 37, `frame-src` 25, `sandbox` 5, `form-action` and `base-uri` 40. `html-surface.js` needs version 80 (`??`). No old version was tried.
 
 ## Drag and drop on the web
 

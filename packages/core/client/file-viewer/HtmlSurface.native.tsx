@@ -1,8 +1,4 @@
 import {
-    DOCUMENT_HELD_BACK,
-    isDocumentHeldBack,
-} from '@tinycld/core/client/internal/file-viewer/document-hold'
-import {
     DOCUMENT_FAILED,
     DOCUMENT_SILENT,
     IMAGES_MISSING,
@@ -18,18 +14,8 @@ import { useMemo, useState } from 'react'
 import { Platform, View } from 'react-native'
 import { WebView } from 'react-native-webview'
 
-/**
- * As `HtmlSurface.tsx`, in a web view. On Android, a sentence is in its place until `DocumentView` was tried on a device:
- * see `document-hold.ts`.
- */
+/** As `HtmlSurface.tsx`, in a web view. */
 export function HtmlSurface(props: HtmlSurfaceProps) {
-    // Here too, for a page or a share editor of a package, which the viewer does not choose
-    if (isDocumentHeldBack()) return <SurfaceNotice isVisible text={DOCUMENT_HELD_BACK} />
-    return <DocumentView {...props} />
-}
-
-/** It has an export only for its test on Android, where `HtmlSurface` does not draw it yet. */
-export function DocumentView(props: HtmlSurfaceProps) {
     const { page, key, origin, isHeard, height, isCut, isMissingImages, onMessage } =
         useHtmlSurface(props)
     // Of the document only, and not of its name: a new source loads the document again

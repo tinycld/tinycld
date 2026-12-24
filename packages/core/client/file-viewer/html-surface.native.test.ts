@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render } from '@testing-library/react'
-import { DocumentView, HtmlSurface } from '@tinycld/core/client/file-viewer/HtmlSurface.native'
+import { HtmlSurface } from '@tinycld/core/client/file-viewer/HtmlSurface.native'
 import { canPrintHtml, printHtml } from '@tinycld/core/client/lib/print/print-html.native'
 import { useServersStore } from '@tinycld/core/client/lib/servers'
 import { Platform } from 'react-native'
@@ -102,10 +102,10 @@ function useAndroid() {
     Platform.OS = 'android'
 }
 
-// Below the switch that holds each document back. `tests/e2e/surface-shell.spec.ts` has the page in a browser.
+// `tests/e2e/surface-shell.spec.ts` has the page in a browser.
 it('has the document in a frame on Android, and takes its messages', () => {
     useAndroid()
-    render(h(DocumentView, { html: '<p>x</p>', css: '' }))
+    render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
     const { html } = shown().source
     expect(html).toContain('<iframe sandbox="allow-scripts" srcdoc="')
     expect(html).not.toContain('<p>x</p>')
@@ -122,10 +122,10 @@ it('has the document in a frame on Android, and takes its messages', () => {
 it('does not load the document again for a new name', () => {
     useAndroid()
     const document = { html: '<p>x</p>', css: '' }
-    const { rerender } = render(h(DocumentView, document))
+    const { rerender } = render(h(HtmlSurface, document))
     expect(shown().accessibilityLabel).toBe('Document')
     const { source } = shown()
-    rerender(h(DocumentView, { ...document, ariaLabel: 'Preview of "a" <b>' }))
+    rerender(h(HtmlSurface, { ...document, ariaLabel: 'Preview of "a" <b>' }))
     expect(shown().accessibilityLabel).toBe('Preview of "a" <b>')
     expect(shown().source).toBe(source)
     expect(device.mounted).toHaveBeenCalledTimes(1)
@@ -144,7 +144,7 @@ function useClock() {
 it('shows a sentence on Android when the load ended and the document said nothing', async () => {
     useAndroid()
     useClock()
-    const { container, rerender } = render(h(DocumentView, { html: '<p>x</p>', css: '' }))
+    const { container, rerender } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
     act(() => shown().onLoadEnd())
     // Only with its key: another page can speak too
     message({ type: 'height', height: 420, key: 'wrong' }, 'null')
@@ -152,7 +152,7 @@ it('shows a sentence on Android when the load ended and the document said nothin
     expect(container.textContent).toBe('')
     await act(() => vi.advanceTimersByTimeAsync(1))
     expect(container.textContent).toBe(SILENT)
-    rerender(h(DocumentView, { html: '<p>y</p>', css: '' }))
+    rerender(h(HtmlSurface, { html: '<p>y</p>', css: '' }))
     expect(container.textContent).toBe('')
     expect(device.mounted).toHaveBeenCalledTimes(2)
 })
@@ -160,7 +160,7 @@ it('shows a sentence on Android when the load ended and the document said nothin
 it('keeps a document on Android that told its height, before or after the end of the load', async () => {
     useAndroid()
     useClock()
-    const { container } = render(h(DocumentView, { html: '<p>x</p>', css: '' }))
+    const { container } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
     const key = /&lt;script nonce=&quot;([^&]*)&quot;/.exec(shown().source.html)?.[1]
     act(() => shown().onLoadEnd())
     message({ type: 'height', height: 420, key }, 'null')
@@ -181,15 +181,6 @@ it('has the document itself as the page on iOS', () => {
     render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
     expect(shown().source.html).toContain('<p>x</p>')
     expect(shown().source.html).not.toContain('<iframe')
-})
-
-it('shows a sentence and no web view on Android', () => {
-    useAndroid()
-    const { container } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
-    expect(container.textContent).toBe(
-        'This document cannot be shown on Android yet. Download it, or open it in a browser.'
-    )
-    expect(device.views).toEqual([])
 })
 
 it('has a new web view when the system ends the process of the old one', () => {
