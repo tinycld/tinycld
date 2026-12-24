@@ -2,6 +2,7 @@ import { SortableDragHandle, SortableList } from '@tinycld/core/client/component
 import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
+import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
 import { mergeOrder } from '@tinycld/core/client/internal/lib/package-order'
 import { useSavedPackageOrder } from '@tinycld/core/client/internal/lib/use-saved-package-order'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
@@ -9,18 +10,21 @@ import { type NavPackage, useSortedPackages } from '@tinycld/core/client/lib/pac
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { RotateCcw } from 'lucide-react-native'
-import { useMemo } from 'react'
 import { Text, View } from 'react-native'
 
 const keyOf = (entry: NavPackage) => entry.package
 const labelOf = (entry: NavPackage) => entry.label
 
-/** The order of the apps in the rail and the tab bar. With fewer than two apps there is nothing to put in order. */
+/**
+ * The order of the apps in the rail and the tab bar. With fewer than two apps there is nothing to put in order. A hidden
+ * app is not in the list, and `mergeOrder` keeps its saved place for the day it comes back.
+ */
 export function AppOrder() {
-    const packages = useSortedPackages()
+    const apps = useOpenApps()
+    const installed = useSortedPackages().map(keyOf)
     const { names, setNames, isReady, isError, retry } = useSavedPackageOrder()
-    const data = useMemo(() => [...packages], [packages])
-    if (packages.length < 2) return null
+    const save = (order: NavPackage[]) => setNames(mergeOrder(names, installed, order.map(keyOf)))
+    if (apps.length < 2) return null
     return (
         <SettingsGroup title="Order of the apps">
             <Text className="px-4 pt-3.5 text-sm text-muted-foreground">
@@ -29,10 +33,10 @@ export function AppOrder() {
             </Text>
             <LoadFailure testID="app-order-failure" isVisible={isError} onRetry={retry} />
             <SortableList
-                data={data}
+                data={apps}
                 keyExtractor={keyOf}
                 labelOf={labelOf}
-                onReorder={order => setNames(mergeOrder(names, order.map(keyOf)))}
+                onReorder={save}
                 renderItem={({ item }) => <AppRow entry={item} isDisabled={!isReady} />}
             />
             <ResetButton isVisible={names.length > 0} onPress={() => setNames([])} />

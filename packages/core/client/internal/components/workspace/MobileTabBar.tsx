@@ -1,7 +1,8 @@
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
+import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
 import { packageReturnHref } from '@tinycld/core/client/lib/org-routes'
-import { type NavPackage, useSortedPackages } from '@tinycld/core/client/lib/packages'
+import type { NavPackage } from '@tinycld/core/client/lib/packages'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
@@ -15,14 +16,14 @@ export const MAX_VISIBLE_TABS = 4
 
 /** The bar at the bottom of a phone: the first packages, and More. */
 export function MobileTabBar({ isVisible }: { isVisible: boolean }) {
-    const packages = useSortedPackages()
+    const apps = useOpenApps()
     const isMoreOpen = useWorkspaceStore(s => s.isMoreOpen)
     const setMoreOpen = useWorkspaceStore(s => s.setMoreOpen)
     const { bottom, left, right } = useDeviceInsets()
     const behindLayer = useBehindLayer()
     if (!isVisible) return null
 
-    const tabs = packages
+    const tabs = apps
         .slice(0, MAX_VISIBLE_TABS)
         .map(entry => <PackageTab key={entry.package} entry={entry} />)
     return (

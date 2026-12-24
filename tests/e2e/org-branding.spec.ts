@@ -489,9 +489,18 @@ test('when the server deleted the file before the save, "Try again" uploads it a
 
 /** `surface-secondary`, which is also behind the picture in the frame. */
 const SURFACES = [
-    ['light', Array(5).fill([248, 250, 252])],
-    ['dark', Array(5).fill([18, 24, 40])],
+    ['light', [248, 250, 252]],
+    ['dark', [18, 24, 40]],
 ] as const
+
+/** In light, the surface is almost the color of the page. So the pixels alone do not show that it is there. */
+async function expectSurface(logo: Locator): Promise<void> {
+    for (const [colorScheme, surface] of SURFACES) {
+        await logo.page().emulateMedia({ colorScheme })
+        await expectColors(logo, Array(5).fill(surface))
+        await expect(logo).toHaveCSS('background-color', `rgb(${surface.join(', ')})`)
+    }
+}
 
 test('the neutral surface of the frame is behind a transparent logo', async ({
     page,
@@ -505,24 +514,16 @@ test('the neutral surface of the frame is behind a transparent logo', async ({
     const clear = await drawPicture(page, { width: 40, height: 40, fill: 'nothing' })
     await chooseLogo(page, clear)
     await fileIn(preview(page))
-    const expectSurface = async (logo: Locator) => {
-        await fileIn(logo)
-        for (const [colorScheme, surface] of SURFACES) {
-            await page.emulateMedia({ colorScheme })
-            await expectColors(logo, surface)
-        }
-    }
     await expectSurface(preview(page))
+    await fileIn(railLogo(page))
     await expectSurface(railLogo(page))
     await button(page, 'Reposition').click()
     await expect(pictureInFrame(page)).toBeVisible()
-    for (const [colorScheme, surface] of SURFACES) {
-        await page.emulateMedia({ colorScheme })
-        await expectColors(page.getByTestId('avatar-cropper-viewport'), surface)
-    }
+    await expectSurface(page.getByTestId('avatar-cropper-viewport'))
     await button(page, 'Cancel').click()
     await page.setViewportSize(PHONE)
     await openUserMenu(page)
+    await fileIn(drawerLogo(page))
     await expectSurface(drawerLogo(page))
     await button(page, 'Close menu').click()
     await button(page, 'Remove').click()
@@ -533,6 +534,7 @@ test('the neutral surface of the frame is behind a transparent logo', async ({
     await chooseLogo(page, clear)
     await fileIn(preview(page))
     await signOut(page)
+    await fileIn(signInLogo(page))
     await expectSurface(signInLogo(page))
 })
 

@@ -7,7 +7,12 @@ import {
     isSvgAddress,
 } from '@tinycld/core/client/internal/lib/markdown/image-address'
 import { openLink } from '@tinycld/core/client/internal/lib/markdown/links'
-import { ImageLabel, MarkdownImage } from '@tinycld/core/client/internal/lib/markdown/MarkdownImage'
+import {
+    ImageLabel,
+    MarkdownImage,
+    PictureWords,
+} from '@tinycld/core/client/internal/lib/markdown/MarkdownImage'
+import { MarkdownLink, PictureLink } from '@tinycld/core/client/internal/lib/markdown/MarkdownLink'
 import {
     firstTopMargin,
     markerBoxWidth,
@@ -17,15 +22,9 @@ import { looksLikeShortcutTable } from '@tinycld/core/client/internal/lib/markdo
 import { TaskMark } from '@tinycld/core/client/internal/lib/markdown/TaskMark'
 import { MarkdownTable } from '@tinycld/core/client/internal/lib/markdown/table'
 import { DONE, NOT_DONE } from '@tinycld/core/client/internal/lib/markdown/task-list'
-import { isValidElement, type ReactNode } from 'react'
-import {
-    type ImageStyle,
-    Pressable,
-    Text,
-    type TextStyle,
-    View,
-    type ViewStyle,
-} from 'react-native'
+import { getResolvedAddress } from '@tinycld/core/client/lib/server-address'
+import { cloneElement, isValidElement, type ReactNode } from 'react'
+import { type ImageStyle, Text, type TextStyle, View, type ViewStyle } from 'react-native'
 import { Renderer } from 'react-native-marked'
 
 type Content = string | ReactNode[]
@@ -37,9 +36,24 @@ interface TokenRendererOptions {
     onLinkPress?: LinkPressHandler
     transformImageUri?: ImageUriTransform
     imageMaxHeight?: number
+    /** For the words in the place of a picture that does not load. The library gives no style with a picture. */
+    textStyle?: TextStyle
+    linkStyle?: TextStyle
+    /** The line below a heading of the first two levels. */
+    headingRuleStyle?: TextStyle
     /** How far the text of a list is from the margin. */
     listIndent: number
     bodySize: number
+}
+
+/** Gives the words of a picture this style. The library draws the parts of a link first, and tells them no style. */
+function withWordsIn(text: Content, style?: TextStyle): Content {
+    if (typeof text === 'string') return text
+    return text.map(part =>
+        isValidElement<{ style?: TextStyle }>(part) && part.type === PictureWords
+            ? cloneElement(part, { style })
+            : part
+    )
 }
 
 /**
@@ -74,33 +88,38 @@ export class TokenRenderer extends Renderer {
         return super.del(this.prose(text), styles)
     }
 
-    override heading(text: Content, styles?: TextStyle, depth?: number): ReactNode {
+    override heading(text: Content, styles?: TextStyle, depth = 1): ReactNode {
+        const rule = depth <= 2 ? this.options.headingRuleStyle : undefined
         return (
             <Text
                 key={this.getKey()}
                 selectable
                 accessibilityRole="header"
                 aria-level={depth}
-                style={styles}
+                style={{ ...styles, ...rule }}
             >
                 {this.prose(text)}
             </Text>
         )
     }
 
-    // A screen reader says the text of the link, so there is no label
     override link(text: Content, href: string, styles?: TextStyle, title?: string): ReactNode {
+        // Its one part was a picture that shows nothing
+        if (text.length === 0) return null
         return (
-            <Text
+            <MarkdownLink
                 key={this.getKey()}
-                accessibilityRole="link"
-                accessibilityHint={title || undefined}
+                hint={title || undefined}
                 onPress={() => openLink(href, this.options.onLinkPress)}
                 style={styles}
             >
-                {this.prose(text)}
-            </Text>
+                {withWordsIn(this.prose(text), styles)}
+            </MarkdownLink>
         )
+    }
+
+    private addressOf(uri: string): string | null {
+        return imageAddress(uri, getResolvedAddress(), this.options.transformImageUri)
     }
 
     // The one of the library opens each scheme
@@ -111,21 +130,33 @@ export class TokenRenderer extends Renderer {
         style?: ImageStyle,
         title?: string
     ): ReactNode {
+        if (this.addressOf(uri) === null) {
+            const words = alt || title
+            if (!words) return null
+            const { textStyle, linkStyle } = this.options
+            // In a text of its own, so that the place to press is only as wide as the words
+            return this.text([this.link(words, href, linkStyle)], textStyle)
+        }
         return (
-            <Pressable
+            <PictureLink
                 key={this.getKey()}
-                accessibilityRole="link"
-                accessibilityLabel={alt || title || 'Link'}
+                label={alt || title || 'Link'}
                 onPress={() => openLink(href, this.options.onLinkPress)}
             >
                 {this.image(uri, alt, style, title)}
-            </Pressable>
+            </PictureLink>
         )
     }
 
     override image(uri: string, alt?: string, style?: ImageStyle, title?: string): ReactNode {
-        const { transformImageUri, imageMaxHeight } = this.options
-        const address = imageAddress(uri, transformImageUri)
+        const { imageMaxHeight, textStyle } = this.options
+        const address = this.addressOf(uri)
+        const words = alt || title
+        if (address === null) {
+            return words ? (
+                <PictureWords key={this.getKey()} words={this.prose(words)} style={textStyle} />
+            ) : null
+        }
         const isOfLibrary = imageMaxHeight === undefined && isSvgAddress(address)
         const picture = isOfLibrary ? (
             super.image(address, alt, style, title)
@@ -133,7 +164,7 @@ export class TokenRenderer extends Renderer {
             <MarkdownImage uri={address} maxHeight={imageMaxHeight} />
         )
         return (
-            <ImageLabel key={this.getKey()} label={alt || title}>
+            <ImageLabel key={this.getKey()} label={words}>
                 {picture}
             </ImageLabel>
         )

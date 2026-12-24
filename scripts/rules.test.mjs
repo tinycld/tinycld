@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { OUTSIDE_WORDS } from './outside-words.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const read = file => readFileSync(join(APP_DIR, file), 'utf8')
@@ -23,10 +24,8 @@ const anchorsOf = markdown =>
 test('names no part of the old stack', () =>
     assert.doesNotMatch(text, /pbtsdb|PocketBase|tinycld-pkg|packages:generate|Metro|useStore/))
 
-test('names nothing outside this repo that serves more than one organization', () => {
-    assert.doesNotMatch(text, /hosting|saas|tenant/i)
-    assert.doesNotMatch(text.replaceAll('`expo-router`', ''), /router/i)
-})
+test('names nothing outside this repo that serves more than one organization', () =>
+    assert.doesNotMatch(text.replaceAll('`expo-router`', ''), OUTSIDE_WORDS))
 
 test('is short enough to read in full', () => {
     const lines = text.trimEnd().split('\n').length

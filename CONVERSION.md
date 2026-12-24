@@ -293,7 +293,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 | `useRouter()`, `router` of `expo-router` | `router` of `one`: `push`, `replace`, `navigate`, `back` |
 | `usePathname`, `useSegments`, `useGlobalSearchParams` | `useUrl()` of `@tinycld/core/client/lib/use-url`. Lint refuses the hooks of `one` |
 | `useLocalSearchParams` for the parameters of its own route | `useParams` of `one` |
-| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit, and loads a file that did not come again. Do not use `router.replace` in an effect: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed |
+| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit. When the file of the target does not come, it loads the file again, for as long as the server does not answer. When the server answers and the file still does not come, the last way is `location.replace`: the target opens as a new document. It does not do that while a page that the user chose loads. So the landing page shows `LoadingState` while it waits, and not an empty page. Do not use `router.replace` in an effect: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed |
 | `<Link asChild>` around a `Pressable` | `PressableLink` of `@tinycld/core/client/components/PressableLink`. With `<Link asChild>`, the browser loads the whole app again |
 | `<Link>` with text | `Link` of `one` |
 | `orgHref('<package>')`, `/a/<package>` as text | `packageHref('<package>')` |
@@ -358,6 +358,14 @@ export default function WidgetsLayout() {
 | Each other id | An owner or an admin |
 
   Another role gets no link. At the address of the screen it gets a sentence, and the screen does not mount. This check is no access control: the rules of the collection protect the data.
+- **The owner can hide an app** (Settings → Apps). A hidden app is closed for each user, the owner too. The frame does all of this, and a package has no code for it:
+  - The app is not in the rail, the tab bar, the start page, the list of the settings or the help.
+  - At an address of the app, the user reads "This app is turned off." The pages of the package do not mount, also when the owner hides the app while a page is open. The page then loses text that is not saved.
+  - The data stays, and the rules of its collections do not change. Hiding is no access control.
+- **A list of packages in core leaves the closed ones out** with `useOpenPackages(entries, nameOf)` of `client/internal/lib/closed-packages`: for example the sources of a search, or the commands of a palette. For a client slot it depends on the slot:
+  - **A slot that is drawn** leaves the closed packages out. `SlotEntries` and `SidebarSlot` do it. An owner that places its entries itself, such as tabs, calls `useOpenPackages(entries, nameOf)` with `const nameOf = (entry: SlotEntry<…>) => entry.package` outside the component. That hook is internal to core: the first feature that needs it asks for a public path.
+  - **A slot that core reads as data**, such as `core.issueAddress`, keeps all packages. A package whose terms wait must still give its terms.
+- `useOpenApps()` is the same for the apps of the rail, in the order of the user. Do not read `hidden_apps` in another place. Until the hidden apps are known, the list has only the entries of core, for 2 seconds at most: `useAreAppsKnown()` is false in that time, so do not show an "empty" text then. A list that must show each installed package (Settings → Apps, About) uses `usePackages`.
 - The provider, the event source and the setup step of the old manifest become entries of a client slot. The lane that owns the part of core declares the slot: see "Client slot".
 - A package with a `nav` entry must have `routes/index.tsx`.
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
@@ -525,7 +533,7 @@ import { HelpSearchButton } from '@tinycld/core/client/components/help/HelpSearc
 
 `HelpIcon` stands beside the title or the control that the topic explains, also in a dialog. `HelpSearchButton` is for the toolbar of a package.
 
-**On web, the body of a topic is plain text with its Markdown marks** until lane 1g deletes `HelpBody.web.tsx` (G79 is in the pin). A link in the body does not work there, and an image does not show. So write no e2e spec that needs one. On native, `MarkdownRenderer` shows the body.
+`MarkdownRenderer` shows the body of a topic, on web and on native. A spec can press its links and read its headings by their level: `tests/e2e/help-markdown.spec.ts` has examples.
 
 The files stay in `help/` of the package, one `<id>.md` for each topic. The manifest needs no key for them. An example, `packages/widgets/help/orders.md`:
 
@@ -557,6 +565,7 @@ The address is `{{server-host}}`, and the shop is at `{{widgets-host}}`.
   ```
 
 - **Images** are below `help/`. The dark version of `images/order.png` is `images/order.dark.png`, and the viewer takes it by itself.
+- **An image of another server does not load,** on web and on native. Its text shows in its place, and with no text nothing shows. This is so for each text of `MarkdownRenderer`: the policy of the web page permits only images of its own server, and another server would learn who reads the text. `transformImageUri` does not get such an address. On web, the address that it gives must also be one of this server.
 - `ferrobase package check` does not read the topics. `ferrobase build` does, so `pnpm run check` finds these errors:
 
 | Error | Cause |
@@ -728,6 +737,7 @@ resetOnUserChange(useDraftStore)
     - What the user owns (a mailbox, a project, a calendar) goes to a new owner, or stays as it is. Offboard does not delete it. When a row has an owner and an author, give them two fields.
     - Remove access: sessions, tokens, app passwords, invites, access to a package, and a membership that gives access.
     - Remove secrets and registered devices.
+    - The avatar stays: the UI shows it beside the work of the person. The `metadata` of the row in `users` is cleared (owner, 2026-12-23). So never put a value there that the UI needs to show who did something.
 - Do your clean-up for a user when the id of the user changes, not only at a press of "Sign out". Another tab can sign the user out, and another user can sign in with no sign-out before.
 - **Other servers.** The user switches with `useSavedServers()`: `servers`, `activeOrigin`, `switchTo(origin)`, `remove(address)`. `connectToServer(address)` saves a typed address and goes to it.
 - On web, a page saves the server that the user came from with no question. The owner decided this (2026-12-22) and accepts the risk: see `acceptServerHandoff` in `packages/core/client/internal/lib/server-handoff.ts`. Do not add a question.
@@ -929,6 +939,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | Of a `before` or `beforeCommit` hook, in the write of a user | The user | `full` | `hook` |
 | That a job or an `after` hook makes itself | `null` | `full` | `server` |
 | The same, through `db.as(user)` | `null` | `user` | `server` |
+| Of `hooks.offboard`, also when a user made the call | `null` | `full` | `hook` |
 | Of a seed | `null` | `full` | `server` |
 | Of a migration | No hook runs: a migration writes by SQL | | |
 | Of `/api/auth`, such as an admin who changes the role of a user | Only `after` on `users` runs. For a delete of a user, see "Offboard" | | |
@@ -1116,10 +1127,10 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 - When one device has it, it is not sent again.
 - It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. After one hour, also after a stop of the server, it does not go out.
 
-**A second push with the same key.** After no answer, a device can get the push two times. Both have the id of the row as `collapseKey`.
+**A second push with the same key.** Each try with no answer can have reached the device, so a device can get the push up to five times. All have the id of the row as `collapseKey`.
 
-- iOS: the second one replaces the first, because Ferrobase sends the key as `apns-collapse-id`. Core sets no sound. The documents of Apple do not say if the device alerts again.
-- Android: when the first one is still on its way, the second can replace it. When the first one shows, the user sees two. To replace it, FCM needs `notification.tag`, and Ferrobase does not send that. The channel of the app decides about the sound.
+- iOS: the later one replaces the one before, because Ferrobase sends the key as `apns-collapse-id`. Core sets no sound. The documents of Apple do not say if the device alerts again.
+- Android: when one is still on its way, a later one can replace it. When one shows, the next one shows beside it. To replace it, FCM needs `notification.tag`, and Ferrobase does not send that (G109). The channel of the app decides about the sound.
 
 **The state of the push.** Only the server writes `push_state`.
 
@@ -2344,6 +2355,7 @@ export default defineSeed(async ctx => {
 - **Never run `ferrobase seed` or `ferrobase dev --seed` on the data directory of a server: the passwords of the seed users are public.** Core refuses a database that has users and no seeded account. It cannot refuse a server that has no user yet, or a database that a seed filled before: a new run sets the public passwords again.
 - Await each `ctx.put`. Puts in a `Promise.all` are refused.
 - **A form** (`core/forms`): put the parsed definition, `definition: definitionSchema.parse({ … })`, with `definitionSchema` of `@tinycld/core/shared/lib/forms/definition`. The server stores the parsed one, so with another text each run of the seed writes the row again. Example: `packages/core/server/internal/forms/seed-rows.ts`.
+- **A rule** (`core/rules`): an admin who changes an organization rule becomes its owner, and a `ctx.put` that gives it another owner stops the seed with `rule_owner_fixed`. So before the `ctx.put`, read the rule with `ctx.db.get`, and delete it with `ctx.db.delete` when its `owner` is not the one of the seed. Its runs and secrets go with it, so put your own ones after the rule. Do this only for an id that comes from `ctx.id`, or for a fixed id in an environment that has only test data (`test-<word>`). With another id, the delete can remove a rule that a person made, before `ctx.put` can refuse it. Example: `packages/core/server/internal/automation/seed-rule.ts`.
 - Do not read a setting or a variable of the process in a seed. It is not in the key of the snapshot, so a server can start with old rows.
 - A write through `ctx.db` is not recorded. A second run does not set it back or delete it.
 - To seed a new directory by hand: `FERROBASE_HTTP_PUBLIC_URL=http://127.0.0.1:7100 ../ferrobase/ferrobase seed --app . --data ../seed-check --env test`. Without the variable, the command stops.
@@ -3076,6 +3088,43 @@ hooks.offboard(async ({ user, to, db }) => {
 - **So an `after` hook that sends a mail or a notification also does it here,** for each row that goes to the new owner. Look at each `after` hook of a marked collection. The hook cannot know that the write is a part of an offboard. A mark for that is planned in Ferrobase.
 - **What a `beforeCommit` hook keeps does not follow,** because no such hook sees these rows. Do that work in `hooks.offboard`, which is in the transaction. It runs after the marked fields change: a query there for the rows of the leaver finds none, and a query by the new owner also gets the rows that the new owner had before. So work for each record must read the rows in `hooks.offboard.before`. An `after` hook can lose its work when the server stops, and a `notifyUsers` in it needs a `key`: see "`after` is wrong for it" in the recipe of `notifyUsers`. This is so for a row that goes to the new owner and for a write of `hooks.offboard`. **No `notifyUsers` in a `beforeCommit` hook runs, so no such notification goes out, and no automation rule starts.** The audit log gets no entry for these rows. The storage counter of `registerStorageSources` stays with the leaver until the recount of the night: when a marked field is its `ownerField`, enqueue `storage-recount` in `hooks.offboard`.
 
+**A part of core.** Core has one `hooks.offboard` too. So each part of core with rows of a user gives a function, and the hook of core calls it. The example is `offboardRules` in `packages/core/server/internal/automation/offboard.ts`, with its test `offboard.test.ts`:
+
+```ts
+import { hooks } from 'ferrobase:server'
+import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
+
+hooks.offboard(async ({ user, to, db }) => ({
+    ...(await offboardRules({ user, to, db })),
+}))
+```
+
+- The function takes only what it needs of the context, and gives counts. All the counts of core are in one object, so each name says its part: `orgRulesMoved`, not `moved`.
+- The function decides if `to` can own its rows. A member cannot own a rule of the organization, so `offboardRules` then does the same as with no new owner, and counts it in `orgRulesNotMoved`.
+- Use one `db.batch` for many rows. `_in` takes at most 100 values. 100 personal rules with a secret and 50 rules of the organization took about 0.1 s.
+- **A `before` hook that keeps the owner of a row** sees the write of an offboard with `user` null, `authority` `full` and `origin` `hook`. The own write of a job has the origin `server`. A write of a `before` or `beforeCommit` hook looks the same as an offboard when no user made the first write. So also check the new owner, as `checkNewOwner` in `rules-guard.ts` does.
+- **Work that acts as a user can be at work during the delete.** `db.as(user)` does not look if the user is deleted. Read the user again in the transaction of the write, as `markedTransaction` in `marked-tx.ts` does.
+
+**The unread notifications of the leaver** (lane 1a). The hook of core also calls the function of lane 1e. It makes a job in the transaction of the delete: a stop of the server does not lose it, and a refusal or a dry run drops it. It gives no counts:
+
+```ts
+import { hooks } from 'ferrobase:server'
+import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
+
+hooks.offboard(async ({ user }) => {
+    await offboardNotifications({ user })
+})
+```
+
+Put the hook in `packages/core/server/internal/<area>/`, and import that area in `packages/core/server/index.ts`: a hook that this file does not reach never runs.
+
+In the same PR:
+
+- In `deleted-user.ts`, remove the `after` hook on `users` at the end, with its comment and the import of `hooks`.
+- In `deleted-user.test.ts`, remove `removeAfterHook`, the probe, and the call of `offboardNotifications` in `widgets`. If the call stays, the test is green when the hook of core forgets it. Keep the `hooks.offboard` of `widgets` with only its `reject`: core runs before `widgets`, by name, so the refusal still comes after the call. Correct the comment at the start of the test.
+
+With both hooks nothing breaks: the job has one key for each user, and a second run finds nothing. A feature package has nothing to do here.
+
 **The calls**
 
 | Who | Client | HTTP |
@@ -3284,6 +3333,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 - `SortableList` needs `DraxProvider` and `GestureHandlerRootView` above it.
 - **A row of `SortableList` moves with a drag, a keyboard and a screen reader.** Give `labelOf`, the name of a row, and put `<SortableDragHandle/>` in `renderItem`. The handle takes the name from the list, so it has no `label`. It brings two buttons, "Move Shop up" and "Move Shop down", and on native the same two actions for a screen reader. After a step the focus stays on the item, and a screen reader says "Shop, position 2 of 5".
     - Put the handle at the start of the row. Drax measures the grab from the handle and not from the row, so with a handle at the end the dragged copy is beside the list, and the drop changes nothing.
+    - **Open, in the fork `react-native-drax`:** the dragged copy is too far right and too low, by the distance from the corner of the row to the corner of the handle. `DraxHandle.tsx:50` attaches the gesture to the handle, so `event.x` and `event.y` belong to the handle. `hooks/useDragGesture.ts:248` keeps them as the place of the press in the row, and line 285 takes only that from the pointer. Measured in Chromium on 2026-12-23, at 1280 and at 390 px, in the order of the apps: with the handle 16 px from the left edge of the row the copy is 16 px too far right, and with 60 px it is 60 px. It is 15 px too low, and the handle starts 15 px below the top of the row. The fork must add the place of the handle in the row. The order after the drop is correct.
     - The buttons use 88 px of a phone. Do not hide the handle to get the place back: the row then has no way to move.
     - `disabled` of the handle also disables the buttons and the actions. Use it while the order loads. Do not use it during a save: the button with the focus becomes disabled, and the focus is lost. A row for which `isDraggable` is false has no buttons. Another row can go across it, by a drag and by a step.
     - `onReorder` gets the full new array for each step, and the next step starts from that array. Save each one, and do one of these. Change `data` at once, and change it back when the save fails: an optimistic write does this. Or return the promise of the save: when it rejects, the list drops the order. Show the error yourself.
@@ -3412,6 +3462,7 @@ onCommit={text => {
 - **A record** shows its saved text and, below it, the row "You have text that is not saved." with "Continue" and "Discard". When the saved text changed in the meantime, the row says that, and it stays in the edit with "Use the saved text". `LazyEditor` shows the row. **A caller of `useLazyEditor` must show it:** it is `draftNotice`, and its place is below `body`.
 - **A reply** gets its last text back from `useDraft`, with no row. A row shows for an older version (see below) and for two other texts: a message whose answer did not come ("You have a message that was perhaps not sent."), and a text that Markdown cannot hold. So a reply box needs `draftNotice` too. When the box has a newer text, the message comes back after that text is sent.
 - **When the device does not take the last text,** because it is too long or the storage is full, the older copy stays and gets a mark. The row then says "You have an older version of text that is not saved." with "Continue" and "Discard", also in a reply box and in a surface that is open from the start. In an open surface, "Discard" is a cancel, so it calls `onCancel`. Until the user selects "Continue", types or saves, the surface does not save the older version, also not with `commitOnDisplace`: a leave puts it back with its mark. The next copy that the device takes has no mark. The mark needs no more space, so a full `localStorage` takes it. When the storage takes nothing at all, for example because the disk of a phone is full, the older copy stays with no mark, and it looks like the last text.
+- **What holds the copy.** On the web, `localStorage`: a key for each draft. After a removal, no page can read the draft, also not after a new start of the browser. But a browser can keep the bytes in its own files for some time: Chromium still had them in `Local Storage/leveldb` after the removal and a new start. On native, each draft is a file in the folder `tinycld-drafts` of the private data of the app, and `One.Storage` has only the name of the file. The file goes away with the draft and at a sign-out. The files are not encrypted by the app, a backup of an iPhone can have them, and the system does not overwrite the bytes of a deleted file (G104). So do not say to a user that a removed text has left the disk. `draft-device.ts` and `draft-device.native.ts` are the only files that know this.
 - **The copy belongs to `surfaceId`.** So the id must be the same after a reload. An id from `useId` or `newId()` never finds its text again.
 - A save that the page did not see the end of counts as not saved. A message can then go out two times, if the user sends it again.
 - A shared document (`collab`) has no copy, because the server has each character. A text whose HTML has more than 200 K characters gets no new copy. A copy also has the Markdown and the saved text, so it can be some times longer. All copies of a user on one server together have 2 M characters, all parts counted: the oldest go first. During an impersonation there are none.
@@ -3486,8 +3537,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
-| `MarkdownRenderer` on web, with its e2e spec. The confirmation of a public form shows it. A help topic (`HelpBody.web.tsx`) is still plain text there. The files and the cases are in "Open work for what the pin has" of `FERROBASE-GAPS.md` | Lane 1g, with the help screens |
-| `MarkdownRenderer` on Android. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
+| `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
@@ -3499,6 +3549,11 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Settings → Members: on a phone, the keyboard can cover the end of the list during a search. The list is a virtual list, so it does not have `KeyboardScrollView`. From the code, not tested on a device | Lane 1g, with its next native run |
 | The report of G96 to the Reanimated project. The text is in "The text of the report" in `docs/v1/native-trial.md` | The owner files it |
 | **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Only a text of the text editor comes back (see "Text editor"). Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once. Decided by the owner: an update must never delete the local draft of the text editor, in each of the two ways | Open: the owner decides |
+| A change that the user makes just before a load of the page can be lost with no message: the server drops a write whose connection closes before its answer. Measured in Chromium with an old form of `tests/e2e/avatar.spec.ts` (2026-12-23): the page sent five colors, one after the other, and loaded again 11 ms after the last one, before any answer. The row then had the second color, so the last three writes were not done. The spec now waits for the answer to the last write. The app has no such wait: it does not hold the page while a write has no answer | Open: the owner decides if the app or Ferrobase corrects it |
+| Help: the terms of an app, in `installing-packages.md`, with a link to the topic `package-terms` | Lane 1g, Task 15 |
+| Help: the steps after the owner is made (Organization, Apps and Team), in `first-run-setup.md` | Lane 1g, Task 18 |
+| Help: how the server sends mail, in `first-run-setup.md`, and whether an invite mail has the logo, in `organization-branding.md` | The lane that makes the mail settings |
+| Help: a screen that installs, upgrades or removes a package, in `installing-packages.md`. Today there is only the command | The lane that makes that screen |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | **Settings → Storage** loads all users and shows a row for each one, with no pages. Above 10,000 users the server refuses the query, and the list shows only an error. Owed: the server sorts and pages the list | Lane 1f, in its third part, before the lane ends |
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |

@@ -13,10 +13,11 @@ import { resetScopes } from '@tinycld/core/client/lib/shortcuts/scopes'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
 import { useState } from 'react'
-import { Platform, TextInput as RNTextInput } from 'react-native'
+import { Platform } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../../../../tests/element'
+import { setOS } from '../../../../../../../tests/native-os'
 
 const page = vi.hoisted(() => {
     const listeners = new Set<() => void>()
@@ -110,10 +111,7 @@ beforeEach(async () => {
     await currentSession()?.signIn(USER.email, 'a password')
     notices = []
     stopNotices = onErrorNotice(notice => notices.push(notice))
-    Platform.OS = 'ios'
-    // React Native Web has this function only with its older name
-    const state = RNTextInput.State as unknown as Record<string, () => unknown>
-    state.currentlyFocusedInput = () => state.currentlyFocusedField()
+    setOS('ios')
 })
 
 afterEach(async () => {

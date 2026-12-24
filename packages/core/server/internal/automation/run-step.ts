@@ -7,7 +7,7 @@ import { findTrigger, sendOf } from '@tinycld/core/server/internal/automation/en
 import { recordOfRun, tellRunEnded } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import { countFailure, isFailed } from '@tinycld/core/server/internal/automation/failed-runs'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
-import { type Actor, ruleActor } from '@tinycld/core/server/internal/automation/owner'
+import { type Actor, runActor } from '@tinycld/core/server/internal/automation/owner'
 import { type PlannedStep, runAction } from '@tinycld/core/server/internal/automation/run-action'
 import {
     type ActionResult,
@@ -28,7 +28,7 @@ export const STEP_ATTEMPTS = 5
 /** The owner at the event, when the rule may still run. */
 async function actorOf(rule: Rule, { owner, evenIfOff }: RunPlan, db: Db) {
     if (!rule.enabled && !evenIfOff) return { refused: RULE_OFF }
-    return ruleActor(db, { scope: rule.scope, owner })
+    return runActor(db, rule, owner)
 }
 
 // Longer than all the attempts of a step
@@ -106,7 +106,8 @@ async function finishStep(
     const end = { results, error: null }
     await endRun(tx, payload, run, end, server)
     const rule = await tx.get('core/rules', run.rule)
-    if (rule !== null) await countFailure(tx, rule, results, server)
+    // The end of a run of an earlier owner says nothing about the rule of the new one
+    if (rule?.owner === plan.owner) await countFailure(tx, rule, results, server)
     return end
 }
 

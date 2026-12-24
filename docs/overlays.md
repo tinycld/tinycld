@@ -34,6 +34,16 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   `Modal` in place of a host (full-screen, status bar translucent, so
   `measureInWindow` and the layer share a coordinate space). Layers stack in
   mount order, so a menu inside a dialog inside a dialog needs no z-index.
+  A sheet that opens while a layer above the tab bar is open (a centered Dialog,
+  a Drawer, on web also a Popover) goes to the root host, so the last surface to
+  open is on top, also when it is not declared in the other one. It keeps that
+  host until its next open, also while `keepsDraft` hides it. Limits:
+  - On native, a Sheet or a Dialog that opens from a Popover or a Menu with
+    `presentation="popover"` is below it. Close the Popover first.
+  - A sheet that opens in the same render as the centered Dialog around it is
+    below it. Open the outer one first.
+  - A sheet above the tab bar that `keepsDraft` hides stays below a centered
+    Dialog that opens in that time and is still open on the way back.
 - **The screen reader.** While a Dialog, a Sheet or a Drawer is open on native, a
   screen reader reaches only the front one, and the messages and notices of the
   app. A package adds nothing for this. A panel that a package draws over its
@@ -59,15 +69,17 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   changes. On native a page stays mounted below the next one, so its dialog
   would stay on the screen of the new page.
   - The owner can refuse, as a form does while it saves. The surface then hides,
-    and does not show again when the user comes back. It asks again when the
-    owner renders, so it closes when the save ends. An error of the save that
-    comes in this time shows as a message, not in the hidden form.
-  - A refusal must change nothing. `if (isPending) return` is correct; a refusal
-    that sets state renders the owner, which gives the next question. After 20
-    questions the surface asks only when the owner did not render for 500 ms,
-    and at the second of these it logs a warning (`core.overlay.navigate`). So an
-    owner that shows the progress of a long save still closes after it. When such
-    a save is slow, the warning comes too, and is no defect.
+    and does not show again when the user comes back. It asks again after the
+    owner renders, so it closes when the save ends. There is a pause between two
+    questions. It grows from 100 ms to 1.6 s, so after a long save that shows its
+    progress the surface closes not later than 1.6 s after the end. An open of the
+    same surface in this time is lost. An error of the save that comes in this
+    time shows as a message, not in the hidden form.
+  - A refusal must change nothing. `if (isPending) return` is correct. When the
+    question itself renders the owner and the surface stays open, the questions
+    do not end: one each 1.6 s. After 20 questions (about 25 s) the surface logs
+    one warning (`core.overlay.navigate`). A save with progress that is as long
+    gives the same warning, and is no defect.
   - `onClose` must be safe to call again before `isOpen` is false: an owner that
     closes later (after an animation or a request) gets more than one call.
   - A landing page that sends the user on with `useLandingRedirect` is a step of
@@ -116,7 +128,12 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   waits for that start. When a row of one layer closes it and opens another (the
   help search opens the help drawer), the second one gives the focus back to the
   element that opened the first. When a row of a menu in a dialog closes both and
-  opens a third layer, that is the element that opened the dialog.
+  opens a third layer, that is the element that opened the dialog. On native, a
+  surface that starts to close takes the focus from a text input in it, so that
+  the keyboard closes (not proven on a device yet: `docs/v1/native-trial.md`). An
+  input of the page below, or of a surface above, keeps the focus. A drawer does
+  this when it accepts a swipe, before it slides away. An inline Drawer does not
+  do it.
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
   which is why dialogs could not grow with their content. An animated style of
@@ -279,12 +296,19 @@ hand-roll a third one.
 
 On native it can be swiped toward its own edge to dismiss, via
 `useSwipeToDismiss` (`core/client/ui/swipe-dismiss`), which a panel of a feature can
-use too. The hook is anchor-aware, so a drawer on any edge gets the gesture
-from the anchor it already declares. Its thresholds and spring match `Sheet`'s
-so every edge surface settles identically. The gesture's `onEnd` is a worklet: it
+use too. When the owner refuses the close, the panel comes back. So close in
+`onClose` itself: when the owner closes later, for example after a request, the
+panel comes back and then closes. The hook is anchor-aware, so a drawer on any
+edge gets the gesture from the anchor it already declares. Its thresholds and
+spring match `Sheet`'s so every edge surface settles identically. The gesture's `onEnd` is a worklet: it
 runs on the UI thread, and there it can call only other worklets.
 `shouldDismissSwipe` (`should-dismiss.ts`) has the `'worklet'` mark for this
 reason, so all the gestures and the unit test use the same threshold.
+
+On web, do not render `DrawerContent` again in the 200 ms of its enter animation.
+Reanimated then keeps the place of that moment, and a close in this time slides
+out from there, which can be off the screen. A render of a component in its
+content does no harm.
 
 A Drawer closes when the path changes, as the other surfaces do (see
 "Navigation" above). A drawer that its route owns, for example the detail panel
@@ -292,9 +316,10 @@ of a record in the address, passes `closesOnNavigate={false}`. It goes with its
 route, and its `onClose` navigates: a close on the change of the path would
 navigate a second time.
 
-A `Drawer` draws below each Dialog, and an open Dialog makes it inert. The help
-drawer can open from a dialog, so `HelpDrawer` has a portal of its own in the
-root host. Another drawer that opens from a dialog needs the same.
+A `Drawer` draws below each centered Dialog, and below a Sheet that is in the root
+host (one that opened above such a dialog or above a drawer). These also make it
+inert. The help drawer can open from a dialog, so `HelpDrawer` has a portal of its
+own in the root host. Another drawer that opens from one of them needs the same.
 
 Migrating `Drawer` onto the overlay engine is still open; until then it keeps
 its own Escape handling and its own hard unmount on close.
@@ -306,8 +331,12 @@ its own Escape handling and its own hard unmount on close.
 - `packages/core/client/ui/overlay/overlay-dismiss.test.ts` pins the dismissal
   predicate: inside the surface, inside a nested surface, on the trigger,
   outside.
+- `packages/core/client/ui/overlay/layer-order.test.ts` pins that the last surface to
+  open is on top and closes first, for each pair on a phone.
 - `packages/core/client/ui/overlay/front-layer.test.ts` pins what a screen reader
   reaches on native, in the frame of the app.
+- `packages/core/client/ui/overlay/blur-on-close.test.ts` pins which input loses the
+  focus on native when a surface closes.
 - `packages/core/client/ui/dialog/dialog-navigation.test.ts` pins what each
   surface does when the path changes, on web and on native.
 - Every package's e2e suite is the acceptance test; the migration plan
