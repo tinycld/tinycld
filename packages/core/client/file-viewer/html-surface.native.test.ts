@@ -24,7 +24,12 @@ interface WebViewProps {
     onRenderProcessGone: () => void
 }
 
-const device = vi.hoisted(() => ({ views: [] as unknown[], openURL: vi.fn(), mounted: vi.fn() }))
+const device = vi.hoisted(() => ({
+    views: [] as unknown[],
+    openURL: vi.fn(),
+    mounted: vi.fn(),
+    announce: vi.fn(),
+}))
 
 // Node cannot load the native modules
 vi.mock('react-native-webview', async () => {
@@ -39,7 +44,12 @@ vi.mock('react-native-webview', async () => {
 })
 vi.mock('react-native', async () => {
     const web = await import('../../../../tests/react-native-with-class-names')
-    return { ...web, Linking: { openURL: device.openURL }, Platform: { OS: 'ios' } }
+    return {
+        ...web,
+        AccessibilityInfo: { announceForAccessibilityWithOptions: device.announce },
+        Linking: { openURL: device.openURL },
+        Platform: { OS: 'ios' },
+    }
 })
 vi.mock('react-native-svg', () => ({ Svg: 'svg' }))
 vi.mock('one', () => ({ One: { Storage: localStorage } }))
@@ -64,6 +74,7 @@ afterEach(() => {
     device.views.length = 0
     device.openURL.mockReset()
     device.mounted.mockReset()
+    device.announce.mockReset()
 })
 
 it('takes the height, and scrolls itself only while the height is not that of the document', () => {
@@ -172,6 +183,40 @@ it('gives the document that comes next its own time, also when the end of the ol
     expect(container.textContent).toBe('')
     await endLoad()
     expect(container.textContent).toContain(SILENT)
+})
+
+it('leaves no timer when the view goes away', () => {
+    useAndroid()
+    useClock()
+    const { unmount } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    const before = vi.getTimerCount()
+    act(() => shown().onLoadEnd?.())
+    expect(vi.getTimerCount()).toBe(before + 1)
+    unmount()
+    expect(vi.getTimerCount()).toBe(before)
+})
+
+it('tells a screen reader on Android that a document cannot be shown', async () => {
+    useAndroid()
+    useClock()
+    const { getByRole, rerender } = render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    await endLoad()
+    expect(getByRole('alert').textContent).toBe(SILENT)
+    // Android does nothing for the role
+    expect(getByRole('alert').getAttribute('aria-live')).toBe('polite')
+    rerender(h(HtmlSurface, { html: '<p>y</p>', css: '' }))
+    for (let lost = 0; lost < 3; lost++) act(() => shown().onRenderProcessGone())
+    expect(getByRole('alert').textContent).toBe('The document could not be shown.')
+    expect(getByRole('alert').getAttribute('aria-live')).toBe('polite')
+    expect(device.announce).not.toHaveBeenCalled()
+})
+
+it('tells VoiceOver itself that a document could not be shown', () => {
+    render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    for (let lost = 0; lost < 3; lost++) act(() => shown().onContentProcessDidTerminate())
+    expect(device.announce).toHaveBeenCalledExactlyOnceWith('The document could not be shown.', {
+        queue: true,
+    })
 })
 
 it('gives a view that takes the place of an ended one its own time', async () => {

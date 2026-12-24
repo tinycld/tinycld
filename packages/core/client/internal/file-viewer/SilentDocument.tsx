@@ -1,4 +1,4 @@
-import { SurfaceNotice } from '@tinycld/core/client/internal/file-viewer/SurfaceNotice'
+import { SurfaceFailure } from '@tinycld/core/client/internal/file-viewer/SurfaceNotice'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { View } from 'react-native'
@@ -12,7 +12,7 @@ export function SilentDocument({ onRetry }: { onRetry: () => void }) {
     return (
         <View className="w-full items-start">
             <View className="w-full">
-                <SurfaceNotice isVisible text={DOCUMENT_SILENT} />
+                <SurfaceFailure text={DOCUMENT_SILENT} />
             </View>
             <Button variant="outline" className={`m-4 ${touchTarget}`} onPress={onRetry}>
                 <ButtonText>Try again</ButtonText>

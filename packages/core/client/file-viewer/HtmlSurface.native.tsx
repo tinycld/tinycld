@@ -2,6 +2,7 @@ import { SilentDocument } from '@tinycld/core/client/internal/file-viewer/Silent
 import {
     DOCUMENT_FAILED,
     IMAGES_MISSING,
+    SurfaceFailure,
     SurfaceNotice,
 } from '@tinycld/core/client/internal/file-viewer/SurfaceNotice'
 import { surfaceShell } from '@tinycld/core/client/internal/file-viewer/surface-shell'
@@ -27,7 +28,7 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
         [page, key, origin]
     )
     const { view, isFailed, isSilent, onLost, onSilent, onRetry } = useViews(key)
-    if (isFailed) return <SurfaceNotice isVisible text={DOCUMENT_FAILED} />
+    if (isFailed) return <SurfaceFailure text={DOCUMENT_FAILED} />
     if (isSilent) return <SilentDocument onRetry={onRetry} />
     return (
         <View className="w-full">
