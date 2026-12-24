@@ -1585,7 +1585,9 @@ provideClassification('widgets', {
         return { needsFull: settings?.archives ?? false }
     },
 
-    async evidence({ recordId, users }, { stage }) {
+    async evidence({ collection, recordId, users }, { stage }) {
+        // A package that asks for two collections reads the one that `collection` names
+        if (collection !== 'widgets/orders') return []
         const readers: string[] = []
         for (const user of users) {
             if (await db.as(user).get('widgets/orders', recordId)) readers.push(user.id)
@@ -1596,7 +1598,8 @@ provideClassification('widgets', {
         return [
             {
                 users: readers,
-                metadata: { from: order.customer, subject: order.title },
+                // `null` is an error here. An empty text is not sent
+                metadata: { from: order.customer ?? '', subject: order.title ?? '' },
                 body: stage === 'full' ? order.notes : null,
             },
         ]
@@ -1663,7 +1666,12 @@ hooks.beforeCommit('widgets/orders', async ({ changes, db: tx }) => {
 - **`evidence` runs before each request,** so it reads the access of now. A user in no group gets no request and no result. It must not write, and it must not put the texts in a payload, a row or a log.
 - **`onResult` can run two times** for one result, and at most 5 times when it throws. So it must be safe to repeat. An error for one user does not stop the others.
 - **An automatic action needs four things:** `preview` false, `autoAction` of the label, a confidence from `autoActionThreshold(db)`, and `argmaxMismatch` false. The old field was `ArgmaxMismatch`. When it is true, the answer contradicts itself, and a package must not act by itself.
-- **The functions run in a job of core with the `ferrobase:server` of the package.** `db`, `kv` and `jobs` are those of the package. A `fetch` in them would use the grant of core, so do not make one: enqueue a job of the package.
+- **The functions run in a job of core with the `ferrobase:server` of the package.** `db`, `kv` and `jobs` are those of the package. But a `fetch` in them uses the grant of core, `fetch: ['*']`, which is each public host, and the manifest of the package does not show it. A job of the package uses the grant of the package.
+- **Where to call `requestClassification`:** in a `beforeCommit` hook (as in the example) or a `before` hook with the `db` of the hook, in `db.transaction` of a job or an `after` hook, or in `ctx.admin.db.transaction` of a route. In a hook, a write has 100 ms for all its records, so ask for 20 records at most in one write. For a backfill, use a job with a transaction for each record.
+- **`collection` must be one of the package,** or `requestClassification` throws. Core cannot know which package calls it: `app` is what the caller says. The packages trust each other.
+- **A text of `metadata` must not be `null`.** Give an empty text, which is not sent.
+- **An error of `options` or `evidence` is tried again,** five times in all, in 2.5 minutes. Then the result is `package_failed`, or the first answer in the second stage. An error of `options` is only for its user.
+- **A record that changes while its request waits** is not classified again. A second `requestClassification` for the same record and user starts nothing until the result is there.
 - **The registry of `evidence` stops the load** for a second source of one package, a wrong name, a part that is no function, and a call after the load.
 - **A setting is a JSON number.** The old code also took a number in a text. Now a text gives the default.
 
