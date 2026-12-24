@@ -72,7 +72,7 @@ const peopleOf = ({ key, package: owner, request, userIds }: DeliverPayload): Pr
 async function writeRows(
     tx: Tx,
     people: Person[],
-    { package: owner, request, isOwnRequest = false }: Call,
+    { package: owner, request, isOwnRequest }: Call,
     log: NotifyServer['log'],
     { isLost = false } = {}
 ): Promise<string[]> {
