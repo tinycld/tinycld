@@ -50,14 +50,23 @@ export function makeScratchApp(files: Record<string, string>): ScratchApp {
     return app
 }
 
+// The files of a fixture package that `.gitignore` of the app names. A check or an e2e run leaves them there. Without them,
+// the copy is the same as in a new clone.
+const GENERATED = new Set([
+    'tsconfig.ferrobase.json',
+    'ferrobase-optional.d.ts',
+    'ferrobase-slots.ts',
+    'server/ferrobase-env.d.ts',
+    'server/ferrobase-fields.ts',
+    'server/tsconfig.json',
+])
+
 /** A copy of the app with only core and one package of `tests/fixtures/packages`. */
 export function makeFixtureApp(name: string): ScratchApp {
     const app = copyApp()
     const copy = join(app.dir, 'packages', name)
     const fixture = join(root, 'tests/fixtures/packages', name)
-    // The generated files of an e2e run stay there. Without them, the copy is the same as in a new clone
-    const ignored = readFileSync(join(fixture, '.gitignore'), 'utf8').split('\n')
-    const isKept = (path: string) => path === fixture || !ignored.includes(relative(fixture, path))
+    const isKept = (path: string) => !GENERATED.has(relative(fixture, path))
     cpSync(fixture, copy, { recursive: true, filter: isKept })
     // Its `tsconfig.json` extends this generated file (`startProjects` of `scripts/type-files.mjs`)
     writeFileSync(join(copy, 'tsconfig.ferrobase.json'), '{}')

@@ -1,5 +1,5 @@
-# An e2e run links the fixture packages, whose names end in "stub", into packages/. As a part of the workspace, such a link
-# makes `pnpm run` refuse each command, also the one that removes the link of a killed run.
+# A `*stub` directory is the link of a fixture package (scripts/fixture-links.mjs). As a member of the workspace it
+# would change the workspace for pnpm, which then refuses `pnpm run` while a link is there, also the run that removes it.
 packages: ["packages/*", "!packages/*stub"]
 nodeLinker: hoisted
 # Without this, `pnpm run` installs by itself after a manifest changed, and changes node_modules under whoever reads it.

@@ -1,6 +1,6 @@
 // The generated type files: what `ferrobase types` needs before it, and what a check needs after it.
 import { spawnSync } from 'node:child_process'
-import { existsSync, globSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 
 const GENERATED_PROJECT = 'tsconfig.ferrobase.json'
@@ -10,15 +10,18 @@ const GENERATED_PROJECT = 'tsconfig.ferrobase.json'
  * but in a new clone it stops because the file is not there. So it starts from an empty one.
  */
 export function startProjects(appDir) {
-    // Not `packages/*/tsconfig.json`: `globSync` does not go through a link, and a fixture package is one
-    // A unit test imports the schema of a fixture package from its own place, so each one needs the file there too.
-    const configs = globSync(['packages/*', 'tests/fixtures/packages/*'], { cwd: appDir })
-        .map(dir => join(dir, 'tsconfig.json'))
-        .filter(config => existsSync(join(appDir, config)))
-    for (const config of configs) {
-        const file = join(appDir, dirname(config), GENERATED_PROJECT)
-        const isUsed = readFileSync(join(appDir, config), 'utf8').includes(GENERATED_PROJECT)
-        if (isUsed && !existsSync(file)) writeFileSync(file, '{}\n')
+    // Also the fixtures with no link: a test can import their source
+    for (const directory of ['packages', 'tests/fixtures/packages']) {
+        const packagesDir = join(appDir, directory)
+        if (!existsSync(packagesDir)) continue
+        // Not a glob: it does not go through a link, and the e2e run links the fixture packages
+        for (const name of readdirSync(packagesDir)) {
+            const config = join(packagesDir, name, 'tsconfig.json')
+            if (!existsSync(config)) continue
+            const file = join(packagesDir, name, GENERATED_PROJECT)
+            const isUsed = readFileSync(config, 'utf8').includes(GENERATED_PROJECT)
+            if (isUsed && !existsSync(file)) writeFileSync(file, '{}\n')
+        }
     }
 }
 

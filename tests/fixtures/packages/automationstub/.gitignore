@@ -1,7 +1,0 @@
-# `ferrobase types` writes them. Their text depends on the packages that are present
-ferrobase-optional.d.ts
-ferrobase-slots.ts
-tsconfig.ferrobase.json
-server/ferrobase-env.d.ts
-server/ferrobase-fields.ts
-server/tsconfig.json

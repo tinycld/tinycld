@@ -2,7 +2,7 @@ import {
     isOverLimit,
     storageText,
     sumBytes,
-    usersByUse,
+    usersOfPages,
 } from '@tinycld/core/shared/internal/lib/quota/storage-use'
 import { expect, test } from 'vitest'
 
@@ -11,28 +11,18 @@ test('sumBytes adds the counters, and gives 0 for none', () => {
     expect(sumBytes([])).toBe(0)
 })
 
-test('usersByUse adds the packages of a user, and has the largest use first', () => {
-    const rows = usersByUse([
-        { email: 'one@widgets.test', usage: [{ bytes: 5 }] },
-        { email: 'two@widgets.test', usage: [{ bytes: 4 }, { bytes: 3 }] },
-        { email: 'none@widgets.test', usage: [] },
-    ])
-    expect(rows.map(({ email, bytes }) => [email, bytes])).toEqual([
-        ['two@widgets.test', 7],
-        ['one@widgets.test', 5],
-        ['none@widgets.test', 0],
-    ])
+const user = (id: string, bytes: number) => ({ id, bytes })
+
+test('usersOfPages puts the pages in one list', () => {
+    const pages = [{ users: [user('a', 3), user('b', 2)] }, { users: [user('c', 1)] }]
+    expect(usersOfPages(pages)).toEqual([user('a', 3), user('b', 2), user('c', 1)])
+    expect(usersOfPages([])).toEqual([])
 })
 
-test('usersByUse has the order of the emails for an equal use, also with a user who has none', () => {
-    const emails = ['c@widgets.test', null, 'a@widgets.test', 'b@widgets.test']
-    const rows = usersByUse(emails.map(email => ({ email, usage: [] })))
-    expect(rows.map(({ email }) => email)).toEqual([
-        null,
-        'a@widgets.test',
-        'b@widgets.test',
-        'c@widgets.test',
-    ])
+// The use of the user became less after the first page was read
+test('usersOfPages has a user of two pages one time, at the newer place', () => {
+    const pages = [{ users: [user('a', 9), user('b', 8)] }, { users: [user('c', 7), user('a', 1)] }]
+    expect(usersOfPages(pages)).toEqual([user('b', 8), user('c', 7), user('a', 1)])
 })
 
 test('isOverLimit is false at the limit, and with no limit', () => {

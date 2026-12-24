@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { test } from 'node:test'
+import { runSteps, typesWithLinks } from './check-run.mjs'
+import { LOCK_FILE, takeLock } from './clone-lock.mjs'
+import { DEV_PID_FILE, holdFixtures, linkedFixtures } from './fixture-links.mjs'
+import { tempApp } from './temp-app.mjs'
+
+const ok = () => ({ status: 'ok' })
+const quiet = () => {}
+
+test('`check` is refused while an e2e run holds the clone, and runs no step', async t => {
+    const app = tempApp(t)
+    const e2e = holdFixtures(app)
+    const step = () => assert.fail('no step can run')
+    await assert.rejects(runSteps(app, [['types', step]], quiet), /holds packages\//)
+    e2e.release()
+})
+
+test('an e2e run and a build are refused at each step of `check`', async t => {
+    const app = tempApp(t)
+    let refused = 0
+    const step = () => {
+        assert.throws(() => holdFixtures(app), /holds packages\//)
+        assert.throws(() => takeLock(app), /holds packages\//)
+        refused += 1
+        return { status: 'ok' }
+    }
+    const steps = ['first', 'second', 'third'].map(name => [name, step])
+    assert.equal(await runSteps(app, steps, quiet), false)
+    assert.equal(refused, 3)
+    assert.ok(!existsSync(join(app, LOCK_FILE)))
+})
+
+test('a step that fails or throws fails the run, and the other steps still run', async t => {
+    const app = tempApp(t)
+    const lines = []
+    const steps = [
+        [
+            'throws',
+            () => {
+                throw new Error('no types')
+            },
+        ],
+        ['fails', () => ({ status: 'failed' })],
+        ['passes', ok],
+    ]
+    assert.equal(await runSteps(app, steps, line => lines.push(line)), true)
+    assert.deepEqual(lines, ['failed  throws', 'no types', 'failed  fails', 'ok      passes'])
+})
+
+test('removes the links of a run that was killed, before the first step', async t => {
+    const app = tempApp(t)
+    mkdirSync(join(app, 'tests/fixtures/packages/notestub'), { recursive: true })
+    symlinkSync('../tests/fixtures/packages/notestub', join(app, 'packages/notestub'))
+    const seen = []
+    const step = () => {
+        seen.push(...linkedFixtures(app))
+        return { status: 'ok' }
+    }
+    await runSteps(app, [['types', step]], quiet)
+    assert.deepEqual(seen, [])
+})
+
+const recorded = results => {
+    const ran = []
+    const step = name => () => {
+        ran.push(name)
+        return results[name] ?? { status: 'ok' }
+    }
+    const steps = { types: step('types'), migrate: step('migrate'), compile: step('compile') }
+    return { ran, steps }
+}
+
+test('with the fixtures linked, `check` writes the types, checks the migrations and compiles', () => {
+    const { ran, steps } = recorded({})
+    assert.deepEqual(typesWithLinks(steps), { status: 'ok', output: undefined })
+    assert.deepEqual(ran, ['types', 'migrate', 'compile'])
+})
+
+test('types that fail stop the fixture step, and a migration that fails fails it', () => {
+    const stale = recorded({ types: { status: 'failed', output: 'commit them' } })
+    assert.deepEqual(typesWithLinks(stale.steps), { status: 'failed', output: 'commit them' })
+    assert.deepEqual(stale.ran, ['types'])
+
+    const migration = recorded({ migrate: { status: 'failed', output: 'bad migration' } })
+    assert.deepEqual(typesWithLinks(migration.steps), {
+        status: 'failed',
+        output: 'bad migration',
+    })
+    assert.deepEqual(migration.ran, ['types', 'migrate', 'compile'])
+})
+
+test('`check` is refused at its start while a dev server runs, and runs no step', async t => {
+    const app = tempApp(t)
+    mkdirSync(join(app, '.ferrobase'))
+    writeFileSync(join(app, DEV_PID_FILE), `${process.pid}\n`)
+    const step = () => assert.fail('no step can run')
+    await assert.rejects(runSteps(app, [['types', step]], quiet), {
+        message: /a dev server runs.*Stop the dev server, or run this in another lane\./,
+    })
+    assert.ok(!existsSync(join(app, LOCK_FILE)))
+})
+
+// The real `check.mjs`, on a copy of the scripts: `--package` asks for a package that is in packages/
+test('`check --package` is refused too while a dev server runs', t => {
+    const app = tempApp(t)
+    const own = join(import.meta.dirname, '..')
+    cpSync(join(own, 'scripts'), join(app, 'scripts'), { recursive: true })
+    cpSync(join(own, 'ferrobase-version.json'), join(app, 'ferrobase-version.json'))
+    for (const [from, to] of [
+        ['node_modules', join(app, 'node_modules')],
+        ['../ferrobase', join(app, '../ferrobase')],
+    ]) {
+        symlinkSync(join(own, from), to)
+    }
+    mkdirSync(join(app, 'packages/fruit'))
+    writeFileSync(join(app, 'packages/fruit/manifest.ts'), '')
+    mkdirSync(join(app, '.ferrobase'))
+    writeFileSync(join(app, DEV_PID_FILE), `${process.pid}\n`)
+
+    const run = spawnSync(process.execPath, ['scripts/check.mjs', '--package', 'fruit'], {
+        cwd: app,
+        encoding: 'utf8',
+    })
+    assert.match(run.stderr, /a dev server runs/)
+    assert.equal(run.stdout, '')
+    assert.equal(run.status, 1)
+})
+
+test('a signal ends `check` after the step that runs, and it lets go of the clone', async t => {
+    const app = tempApp(t)
+    const source = `import { runSteps } from ${JSON.stringify(import.meta.resolve('./check-run.mjs'))}
+// The step ends when the signal is there, however late it comes
+const slow = () =>
+    new Promise(done => {
+        const alive = setInterval(() => {}, 1000)
+        process.once('SIGTERM', () => {
+            clearInterval(alive)
+            done({ status: 'ok' })
+        })
+        console.log('in step')
+    })
+const next = () => {
+    console.log('next step')
+    return { status: 'ok' }
+}
+await runSteps(${JSON.stringify(app)}, [['slow', slow], ['next', next]])`
+    const child = spawn(process.execPath, ['--input-type=module', '--eval', source], {
+        stdio: ['ignore', 'pipe', 'inherit'],
+    })
+    const seen = []
+    const lines = createInterface({ input: child.stdout })
+    lines.on('line', line => {
+        seen.push(line)
+        if (line === 'in step') child.kill('SIGTERM')
+    })
+    const signal = await new Promise(done => child.once('close', (_code, end) => done(end)))
+    assert.equal(signal, 'SIGTERM')
+    assert.ok(!seen.includes('next step'), seen.join('\n'))
+    assert.ok(!existsSync(join(app, LOCK_FILE)))
+})

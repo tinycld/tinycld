@@ -16,7 +16,8 @@ import {
 } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { clearFixtures } from './link-fixtures.mjs'
+import { stopIfSignalled, throughSignals } from './clone-lock.mjs'
+import { holdFixtures } from './fixture-links.mjs'
 import { startProjects } from './type-files.mjs'
 
 const REMOTE_BASE = 'git@github.com:tinycld/'
@@ -72,6 +73,7 @@ export async function makeLane({ lane, repos, parent, remoteBase = REMOTE_BASE, 
     }
     writeFileSync(join(laneDir, MARKER), lane)
 
+    // No lock of the clone: the lane is new, so no other run works in it
     try {
         fillLane({ laneDir, repos, remoteBase, run })
     } catch (error) {
@@ -95,19 +97,25 @@ function fillLane({ laneDir, repos, remoteBase, run }) {
 
 export async function addRepo({ repo, appDir, remoteBase = REMOTE_BASE, run = execute }) {
     checkRepo(repo)
-    // A new lane has no such link, so `make` does not need this
-    clearFixtures(appDir)
     const dir = `packages/${packageDirFor(repo)}`
-    try {
-        // A clone from a run that failed later stays, so that the same command can finish the work
-        if (!existsSync(join(appDir, dir, '.git'))) clonePackage(run, remoteBase, repo, appDir)
-        assemble(run, appDir)
-    } catch (error) {
-        throw new Error(
-            `${error.message}\nRun "node scripts/lane.mjs add ${repo}" again. It keeps a clone in ${dir}; delete that directory first only if the clone is not complete.`,
-            { cause: error }
-        )
-    }
+    // It changes packages/, which a build or an e2e run of this app reads. The hold also removes the links of a killed
+    // run, which `pnpm install` and `ferrobase types` would else take for features.
+    await throughSignals(async stopped => {
+        const hold = holdFixtures(appDir)
+        try {
+            // A clone from a run that failed later stays, so that the same command can finish the work
+            if (!existsSync(join(appDir, dir, '.git'))) clonePackage(run, remoteBase, repo, appDir)
+            await stopIfSignalled(stopped)
+            assemble(run, appDir)
+        } catch (error) {
+            throw new Error(
+                `${error.message}\nRun "node scripts/lane.mjs add ${repo}" again. It keeps a clone in ${dir}; delete that directory first only if the clone is not complete.`,
+                { cause: error }
+            )
+        } finally {
+            hold.release()
+        }
+    })
 }
 
 // Everything in the lane that exists only there
@@ -214,10 +222,10 @@ function checkRepo(repo) {
     if (repo === 'core' || repo === 'tinycld') {
         throw new Error(`${repo} is a part of the app. Give only feature repos.`)
     }
-    // pnpm would not install the dependencies of such a package, and says nothing
+    // pnpm-workspace.yaml leaves out each `packages/*stub`, so pnpm would install nothing of it and say nothing
     if (packageDirFor(repo).endsWith('stub')) {
         throw new Error(
-            `${repo} ends in "stub". pnpm-workspace.yaml leaves such names out, because they are the fixture packages of the tests. Give the package another name.`
+            `"${repo}" cannot be a feature: a package whose name ends with \`stub\` is a fixture of the tests.`
         )
     }
 }

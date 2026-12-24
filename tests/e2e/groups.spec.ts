@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test'
 import { changeAnswers } from './changed-answers'
 import { disableUser } from './harness/accounts'
 import { expect, test } from './harness/test'
-import { holdWrites } from './held-writes'
+import { holdWrites, watchSaves } from './held-writes'
 import {
     login,
     loginAs,
@@ -239,10 +239,13 @@ test('a save that is refused after the user left the screen gives a message ther
 const isOfMembers = (request: Record<string, unknown>) => request.collection === 'group_members'
 
 test('a group with too many members tells it, and offers no search', async ({ page }) => {
+    const saves = watchSaves(page)
     await login(page)
     await openGroups(page)
     await makeGroup(page, 'Everybody')
     await addPerson(page, TEST_COLLABORATOR_EMAIL)
+    // The member shows before the server has it
+    await expect.poll(() => saves.join()).toContain('"collection":"group_members"')
 
     const withMany = (groups: unknown) =>
         (groups as { key: string[] }[]).map(({ key }) => ({ key, values: { members: 10_001 } }))
@@ -334,7 +337,7 @@ for (const role of ['member', 'guest'] as const) {
         await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
         await expect(button(page, 'New group')).toHaveCount(0)
         await openSettings(page)
-        await expect(page.getByTestId('settings-link-account-labels')).toBeVisible()
+        await expect(settingsLink(page, 'Labels')).toBeVisible()
         await expect(settingsLink(page, 'Groups')).toHaveCount(0)
     })
 }

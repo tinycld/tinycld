@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import {
     existsSync,
+    lstatSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -14,6 +15,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
+import { takeLock } from './clone-lock.mjs'
 import { addRepo, blockersOf, childEnv, main, makeLane, packageDirFor, remove } from './lane.mjs'
 
 // The settings of the person who runs the tests (signing, hooks) must not change the results
@@ -136,6 +138,26 @@ test('the package directory is the repo name, but for the takeout importer', () 
     assert.equal(packageDirFor('mail'), 'mail')
 })
 
+// `pnpm-workspace.yaml` leaves out each `packages/*stub`, so such a feature would get no install and no message
+test('a repo whose name ends with `stub` is refused', async () => {
+    const refused = /"mailstub".*ends with `stub`/
+    await assert.rejects(
+        makeLane({ lane: 'stubs', repos: ['mailstub'], parent, remoteBase, run }),
+        refused
+    )
+    assert.ok(!existsSync(join(parent, 'tinycld-v1-stubs')))
+    await assert.rejects(addRepo({ repo: 'mailstub', appDir: parent, remoteBase, run }), refused)
+    assert.deepEqual(calls, [])
+})
+
+test('add removes the links of a run that was killed', async () => {
+    const appDir = join(await laneWith({}), 'tinycld')
+    mkdirSync(join(appDir, 'packages'), { recursive: true })
+    symlinkSync('../tests/fixtures/packages/notestub', join(appDir, 'packages/notestub'))
+    await addRepo({ repo: 'mail', appDir, remoteBase, run })
+    assert.equal(lstatSync(join(appDir, 'packages/notestub'), { throwIfNoEntry: false }), undefined)
+})
+
 test('make clones the repos and then runs the first commands in order', async () => {
     const laneDir = await makeLane({
         lane: 'order',
@@ -226,17 +248,6 @@ test('make refuses a name that is not one directory', async () => {
     assert.equal(existsSync(join(parent, 'tinycld-v1-ok')), false)
 })
 
-test('make and add refuse a repo that the pnpm workspace leaves out', async () => {
-    const refused = /webstub.*"stub".*fixture packages/
-    await assert.rejects(
-        makeLane({ lane: 'ok', repos: ['webstub'], parent, remoteBase, run }),
-        refused
-    )
-    assert.equal(existsSync(join(parent, 'tinycld-v1-ok')), false)
-    const appDir = join(await laneWith({}), 'tinycld')
-    await assert.rejects(addRepo({ repo: 'webstub', appDir, remoteBase, run }), refused)
-})
-
 test('add clones one repo into the app, installs and checks', async () => {
     const appDir = join(await laneWith({}), 'tinycld')
     calls = []
@@ -251,15 +262,6 @@ test('add clones one repo into the app, installs and checks', async () => {
             '../ferrobase/ferrobase package check --app .',
         ]
     )
-})
-
-test('add first removes the link to a fixture package that a killed e2e run left', async () => {
-    const appDir = join(await laneWith({}), 'tinycld')
-    mkdirSync(join(appDir, 'tests/fixtures/packages/onestub'), { recursive: true })
-    const link = join(appDir, 'packages/onestub')
-    symlinkSync('../tests/fixtures/packages/onestub', link)
-    await addRepo({ repo: 'mail', appDir, remoteBase, run })
-    assert.equal(existsSync(link), false)
 })
 
 test('a clean lane has no blocker', async () => {
@@ -580,6 +582,16 @@ test('a failed add can run again', async () => {
     calls = []
     await addRepo({ repo: 'mail', appDir, remoteBase, run })
     assert.equal(calls.at(-1).line, '../ferrobase/ferrobase package check --app .')
+})
+
+test('add is refused while another run holds the clone, and writes nothing', async () => {
+    const appDir = join(await laneWith({}), 'tinycld')
+    const release = takeLock(appDir)
+    calls = []
+    await assert.rejects(addRepo({ repo: 'mail', appDir, remoteBase, run }), /holds packages\//)
+    release()
+    assert.deepEqual(calls, [])
+    assert.ok(!existsSync(join(appDir, 'packages/mail')))
 })
 
 const doc = readFileSync(new URL('../docs/v1/workspace.md', import.meta.url), 'utf8')

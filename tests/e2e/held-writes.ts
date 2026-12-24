@@ -13,6 +13,14 @@ interface Refusal {
 interface Held {
     accept: () => void
     refuse: (refusal: Refusal) => void
+    loseAnswer: () => void
+}
+
+/** As the client ends a write that got no answer in its wait of a minute. The text is for a developer. */
+const NO_ANSWER: Refusal = {
+    code: 'unknown_outcome',
+    message:
+        'The server did not answer before the write timed out; the write may or may not be stored',
 }
 
 /**
@@ -24,6 +32,21 @@ export async function holdWrites(page: Page) {
     let isHolding = false
     await page.routeWebSocket('**/ws', socket => {
         const server = socket.connectToServer()
+        /** The writes whose answer the page must not get. */
+        const lost = new Set<string>()
+        const refuseWrite = (id: string, refusal: Refusal) => {
+            // As the server refuses a write. An `error` frame has no field.
+            const error = { message: 'text of the server', ...refusal }
+            socket.send(JSON.stringify({ t: 'writeResult', id, ok: false, error }))
+        }
+        server.onMessage(message => {
+            // Without a lost answer there is nothing to read, and a frame can be large
+            const { t, id, ok } = lost.size > 0 ? JSON.parse(String(message)) : {}
+            if (t !== 'writeResult' || !lost.delete(id)) socket.send(message)
+            else if (ok) refuseWrite(id, NO_ANSWER)
+            // A test that loses the answer of a save needs a save
+            else throw new Error(`the server refused the write: ${message}`)
+        })
         socket.onMessage(message => {
             const { t, id } = JSON.parse(String(message))
             if (!isHolding || t !== 'write') {
@@ -32,10 +55,10 @@ export async function holdWrites(page: Page) {
             }
             held.push({
                 accept: () => server.send(message),
-                refuse: refusal => {
-                    // As the server refuses a write. An `error` frame has no field.
-                    const error = { message: 'text of the server', ...refusal }
-                    socket.send(JSON.stringify({ t: 'writeResult', id, ok: false, error }))
+                refuse: refusal => refuseWrite(id, refusal),
+                loseAnswer: () => {
+                    lost.add(id)
+                    server.send(message)
                 },
             })
         })
@@ -60,5 +83,37 @@ export async function holdWrites(page: Page) {
             await arrived()
             held.pop()?.accept()
         },
+        /** The server saves the write, and the page learns only that no answer came. */
+        async loseAnswer() {
+            await arrived()
+            held.pop()?.loseAnswer()
+        },
+        /** The write does not get to the server, and the page learns only that no answer came. */
+        async loseWrite() {
+            await arrived()
+            held.pop()?.refuse(NO_ANSWER)
+        },
     }
+}
+
+/**
+ * The operations of each write that the server accepted, as JSON, in the order of its answers. A load of the page closes
+ * the connection, and the server then drops the writes that it did not do yet: wait for them here first. Call it before
+ * the page loads the app.
+ */
+export function watchSaves(page: Page): string[] {
+    const sent = new Map<string, string>()
+    const saves: string[] = []
+    page.on('websocket', socket => {
+        socket.on('framesent', ({ payload }) => {
+            const { t, id, ops } = JSON.parse(String(payload))
+            if (t === 'write') sent.set(id, JSON.stringify(ops))
+        })
+        socket.on('framereceived', ({ payload }) => {
+            const { t, id, ok } = JSON.parse(String(payload))
+            const write = sent.get(id)
+            if (t === 'writeResult' && ok && write) saves.push(write)
+        })
+    })
+    return saves
 }

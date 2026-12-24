@@ -2,7 +2,7 @@ import { useWindowHeight } from '@tinycld/core/client/components/workspace/useBr
 import { ActionsCard } from '@tinycld/core/client/internal/components/rules/ActionsCard'
 import { ConditionsCard } from '@tinycld/core/client/internal/components/rules/ConditionsCard'
 import { DryRunPanel } from '@tinycld/core/client/internal/components/rules/DryRunPanel'
-import { ScopeChoice } from '@tinycld/core/client/internal/components/rules/ScopeChoice'
+import { FixedScope, ScopeChoice } from '@tinycld/core/client/internal/components/rules/ScopeChoice'
 import { TriggerCard } from '@tinycld/core/client/internal/components/rules/TriggerCard'
 import type {
     DraftStart,
@@ -10,7 +10,7 @@ import type {
 } from '@tinycld/core/client/internal/components/rules/use-rule-session'
 import {
     draftOfRule,
-    isSameDraft,
+    isResultOfSave,
     type Rule,
     type RuleDraft,
 } from '@tinycld/core/client/internal/lib/automation/draft'
@@ -67,7 +67,7 @@ function useRuleBuilder(props: RuleBuilderFormProps) {
 
 /** What happened to the rule on another device since the builder opened it. */
 function noticeOf(
-    { isSaving, isGone, current }: RuleSession,
+    { isSaving, isGone, current, unanswered }: RuleSession,
     stored: RuleDraft | undefined,
     form: RuleForm
 ): string | null {
@@ -75,7 +75,8 @@ function noticeOf(
         return 'This rule was deleted, so you cannot save it any more. Copy what you need, and make a new rule.'
     }
     // Its own save changes the rule too
-    if (isSaving || !isChangedElsewhere(form, stored, current)) return null
+    const known = stored === undefined ? unanswered : [stored, ...unanswered]
+    if (isSaving || !isChangedElsewhere(form, known, current)) return null
     return 'This rule changed after you opened it. If you save, your version replaces it.'
 }
 
@@ -83,7 +84,7 @@ function noticeOf(
 export function RuleBuilderForm(props: RuleBuilderFormProps) {
     const { session, presetPkg } = props
     const { stored } = props.start
-    const { isSaving, requestClose } = session
+    const { isSaving, isMaybeSaved, requestClose } = session
     const { form, catalog, trigger, submit } = useRuleBuilder(props)
     const isNew = stored === undefined
     const isLow = useWindowHeight() < LOW_HEIGHT
@@ -102,13 +103,14 @@ export function RuleBuilderForm(props: RuleBuilderFormProps) {
                         onValueChange={form.check}
                         testID="rule-name"
                     />
-                    <ScopeField isVisible={isNew} form={form} />
+                    <ScopeField isVisible={isNew} isFixed={isMaybeSaved} form={form} />
                 </View>
                 <TriggerCard
                     form={form}
                     catalog={catalog}
                     trigger={trigger}
                     isLocked={!isNew}
+                    isScopeFixed={!isNew || isMaybeSaved}
                     presetPkg={presetPkg}
                 />
                 <ConditionsCard form={form} trigger={trigger} />
@@ -124,7 +126,7 @@ export function RuleBuilderForm(props: RuleBuilderFormProps) {
             </Dialog.Body>
             <PinnedErrors isVisible={!isLow} form={form} />
             <Dialog.Footer>
-                <ErrorNote isVisible={isLow} form={form} />
+                <ErrorNote isVisible={isLow} form={form} isMaybeSaved={isMaybeSaved} />
                 <Dialog.CancelButton onPress={requestClose} isDisabled={isSaving} />
                 <Dialog.ActionButton
                     label={isSaving ? 'Saving…' : 'Save'}
@@ -138,15 +140,16 @@ export function RuleBuilderForm(props: RuleBuilderFormProps) {
     )
 }
 
+/** `known` is what the rule can be with no other person: as it was at the open, or as a save that got no answer sent it. */
 function isChangedElsewhere(
     form: RuleForm,
-    stored: RuleDraft | undefined,
+    known: RuleDraft[],
     current: Rule | undefined
 ): boolean {
-    if (stored === undefined || current === undefined) return false
+    if (known.length === 0 || current === undefined) return false
     const now = draftOfRule(current)
-    // Not after a save, while the dialog closes: the rule is then what the form has
-    return !isSameDraft(now, stored) && !isSameDraft(now, form.draft)
+    // After a save, while the dialog closes, the rule is what the form has
+    return ![...known, form.draft].some(draft => isResultOfSave(now, draft))
 }
 
 function ChangedNotice({ text }: { text: string | null }) {
@@ -166,9 +169,17 @@ function NoticeText({ text }: { text: string | null }) {
     )
 }
 
-function ScopeField({ isVisible, form }: { isVisible: boolean; form: RuleForm }) {
+interface ScopeFieldProps {
+    isVisible: boolean
+    /** The server can have the rule, and it refuses another scope for a rule that it has. */
+    isFixed: boolean
+    form: RuleForm
+}
+
+function ScopeField({ isVisible, isFixed, form }: ScopeFieldProps) {
     const { isAdmin } = useCurrentRole()
     if (!isVisible || !isAdmin) return null
+    if (isFixed) return <FixedScope scope={form.draft.scope} />
     // A trigger can be only for the organization
     return <ScopeChoice control={form.control} onValueChange={form.check} />
 }
@@ -203,21 +214,22 @@ function ErrorList({ isVisible, form }: ErrorsProps) {
 }
 
 /** For a low screen, where the list scrolls with the fields: a refused save must show at once. */
-function ErrorNote({ isVisible, form }: ErrorsProps) {
+function ErrorNote({ isVisible, form, isMaybeSaved }: ErrorsProps & { isMaybeSaved: boolean }) {
     if (!isVisible) return null
     return (
         <View accessibilityLiveRegion="polite" className="min-w-0 flex-1">
             <Text className="text-xs text-danger" numberOfLines={2}>
-                {form.isSubmitted ? errorNoteOf(form.errors) : ''}
+                {form.isSubmitted ? errorNoteOf(form.errors, isMaybeSaved) : ''}
             </Text>
         </View>
     )
 }
 
-function errorNoteOf(errors: RuleForm['errors']): string {
+function errorNoteOf(errors: RuleForm['errors'], isMaybeSaved: boolean): string {
     const places = Object.keys(errors)
     if (places.length === 0) return ''
     // A refusal of the whole rule has no field to correct
-    if (places.every(place => place === 'root')) return 'Not saved. See the message above.'
-    return 'Not saved. Correct the errors above.'
+    const isOfRule = places.every(place => place === 'root')
+    const advice = isOfRule ? 'See the message above.' : 'Correct the errors above.'
+    return isMaybeSaved ? advice : `Not saved. ${advice}`
 }

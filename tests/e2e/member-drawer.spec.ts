@@ -1,6 +1,6 @@
 // The drawer of a member: what a manager does with the account of another person. `org-roles.test.ts` covers which roles the
 // server permits, `members.spec.ts` the list, and `invite-flow.spec.ts` the invites. The mail of a reset link waits for G27.
-// The access to a package uses the fixture package `automationstub`: `use-package-access.test.ts` has the data.
+// The access to a package uses the fixture packages: `use-package-access.test.ts` has the data.
 import type { Browser, Page } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
 import {
@@ -16,6 +16,7 @@ import { reactStatesWith, readableStores, recordPage } from './harness/readable'
 import { expect, type TestServer, test } from './harness/test'
 import {
     appShell,
+    expectSignedInAs,
     login,
     loginAs,
     openMembers,
@@ -23,7 +24,6 @@ import {
     openSettingsItem,
     PHONE,
     settingsLink,
-    shellUser,
     signInWith,
     TEST_USER_EMAIL,
     TEST_USER_NAME,
@@ -178,7 +178,7 @@ test('a disabled member cannot sign in, an enabled one can', async ({
     await expect(page.getByTestId('member-disable')).toBeVisible()
     await expect(page.getByTestId('member-send-reset')).toBeVisible()
     await signInWith(member.page, account.email, account.password)
-    await expect(shellUser(member.page)).toHaveText(account.email)
+    await expectSignedInAs(member.page, account.email)
     await member.close()
 })
 
@@ -258,7 +258,7 @@ test('the reset of two-step verification signs the member out, and the next sign
     await expect(page.getByTestId('member-send-reset')).toBeFocused()
 
     const member = await openAs(browser, account)
-    await expect(shellUser(member.page)).toHaveText(account.email)
+    await expectSignedInAs(member.page, account.email)
     await member.close()
 })
 
@@ -621,6 +621,8 @@ test('the drawer shows the groups of the member, and sets the access to an app',
     await login(page)
     await openMembers(page)
     const drawer = await openMember(page, account.email)
+    // The apps of an e2e run are the fixture packages
+    await expect(drawer.getByRole('radiogroup', { name: 'Access to Shortcut Stub' })).toBeVisible()
     const level = (name: string) => page.getByTestId(`package-access-automationstub-${name}`)
     await expect(level('default')).toHaveText('Default (Full)')
     await expect(level('default')).toBeChecked()

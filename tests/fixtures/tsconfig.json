@@ -1,5 +1,5 @@
-// The `tsconfig.json` of each package here extends `../../tsconfig.json`, as that of a clone in packages/ does. The e2e run
-// links the package into packages/, and the build follows the link, so the path must be right from here too.
+// A fixture package extends `../../tsconfig.json`, as each feature does. `tsc` reads that from the link in packages/, and
+// gets the file of the app. The build of Ferrobase reads it from the real directory, and gets this file.
 {
     "extends": "../../tsconfig.json"
 }

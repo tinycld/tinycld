@@ -11,9 +11,12 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, matchesGlob } from 'node:path'
+import { createInterface } from 'node:readline'
 import { test } from 'node:test'
+import { LOCK_FILE, takeLock } from './clone-lock.mjs'
 import {
     buildErrors,
+    main,
     parseArguments,
     proveApp,
     provenTexts,
@@ -23,6 +26,122 @@ import {
     tscErrors,
     withTemporaryFiles,
 } from './prove-imports.mjs'
+import { tempApp } from './temp-app.mjs'
+
+function textsFile(app) {
+    const file = join(app, 'texts.txt')
+    writeFileSync(file, '@tinycld/core/client/lib/errors\n')
+    return file
+}
+
+test('a proof is refused while another run holds the clone', async t => {
+    const app = tempApp(t)
+    const release = takeLock(app)
+    await assert.rejects(main([textsFile(app)], app), /holds packages\//)
+    release()
+})
+
+/** A script that runs `main` with phases that say where they are. `waits` says what the phase named `at` does. */
+function proofSource(app, at) {
+    const go = JSON.stringify(join(app, 'go'))
+    return `import { existsSync, stat } from 'node:fs'
+import { main } from ${JSON.stringify(import.meta.resolve('./prove-imports.mjs'))}
+const at = ${JSON.stringify(at)}
+const forever = () => new Promise(() => setInterval(() => {}, 1000))
+const isGo = () => new Promise(done => {
+    const timer = setInterval(() => {
+        if (!existsSync(${go})) return
+        clearInterval(timer)
+        done()
+    }, 20)
+})
+const phases = {
+    problemOf: () => undefined,
+    async buildPage() {
+        // Ends in a callback of I/O, as the real build does: the signals of that turn are read by then
+        await new Promise(done => stat('.', done))
+        console.log('page')
+        if (at === 'page') await forever()
+        if (at === 'orphan') await isGo()
+    },
+    makeServerApp() {
+        console.log('server')
+        // As a \`spawnSync\`: the process does nothing else until the parent of the test has sent its signal
+        while (at === 'server' && !existsSync(${go})) {}
+        return { dir: '', remove: () => console.log('removed') }
+    },
+    proof: () => console.log('proof'),
+}
+try {
+    await main([${JSON.stringify(textsFile(app))}], ${JSON.stringify(app)}, phases)
+} catch (error) {
+    console.log(error.message)
+}`
+}
+
+const linesOf = (child, seen, onLine) =>
+    createInterface({ input: child.stdout }).on('line', line => {
+        seen.push(line)
+        onLine(line)
+    })
+
+// Sends a signal when the phase named `at` says that it runs
+async function signalledProof(t, at) {
+    const app = tempApp(t)
+    const child = spawn(process.execPath, ['--input-type=module', '--eval', proofSource(app, at)], {
+        stdio: ['ignore', 'pipe', 'inherit'],
+    })
+    const seen = []
+    linesOf(child, seen, line => {
+        if (line !== at) return
+        child.kill('SIGTERM')
+        writeFileSync(join(app, 'go'), '')
+    })
+    const signal = await new Promise(done => child.once('close', (_code, end) => done(end)))
+    return { signal, seen, isLocked: existsSync(join(app, LOCK_FILE)) }
+}
+
+test('a signal during the build of the editor page stops the proof at once', async t => {
+    const result = await signalledProof(t, 'page')
+    assert.deepEqual(result, { signal: 'SIGTERM', seen: ['page'], isLocked: false })
+})
+
+test('a signal during the copy of the app removes the copy, and runs no proof', async t => {
+    const result = await signalledProof(t, 'server')
+    const seen = ['page', 'server', 'removed']
+    assert.deepEqual(result, { signal: 'SIGTERM', seen, isLocked: false })
+})
+
+test('a proof whose holder was killed starts no further part', async t => {
+    const app = tempApp(t)
+    // As `check`: it holds the lock, and passes the hold to the proof
+    const holder = `import { spawn } from 'node:child_process'
+import { holdOf, takeLock } from ${JSON.stringify(import.meta.resolve('./clone-lock.mjs'))}
+takeLock(${JSON.stringify(app)})
+spawn(process.execPath, ['--input-type=module', '--eval', ${JSON.stringify(proofSource(app, 'orphan'))}], {
+    stdio: 'inherit',
+    env: { ...process.env, ...holdOf(process.pid) },
+})`
+    const child = spawn(process.execPath, ['--input-type=module', '--eval', holder], {
+        stdio: ['ignore', 'pipe', 'inherit'],
+    })
+    const seen = []
+    const lines = linesOf(child, seen, line => {
+        if (line !== 'page') return
+        child.once('exit', () => writeFileSync(join(app, 'go'), ''))
+        child.kill('SIGKILL')
+    })
+    // The proof writes to the pipe of its holder, which closes when both are gone
+    await new Promise(done => lines.once('close', done))
+    assert.equal(seen.length, 2, seen.join('\n'))
+    assert.match(seen[1], /process \d+, which held the lock for this run, is gone/)
+})
+
+test('a proof is refused while a fixture package is linked, and lets go of the clone', async t => {
+    const app = tempApp(t, { isLinked: true })
+    await assert.rejects(main([textsFile(app)], app), /packages\/notestub is a link to a fixture/)
+    assert.ok(!existsSync(join(app, LOCK_FILE)))
+})
 
 const ROUTE = 'app/import-proof.tsx'
 

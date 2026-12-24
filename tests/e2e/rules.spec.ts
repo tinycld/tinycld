@@ -381,6 +381,119 @@ test.describe('Rules', () => {
         await expect(param(page, 'title')).toHaveValue('Hello')
     })
 
+    for (const { lost, isStored } of [
+        { lost: 'answer', isStored: true },
+        { lost: 'save', isStored: false },
+    ]) {
+        test(`a second save after a lost ${lost} makes one rule, with the newest text`, async ({
+            page,
+        }) => {
+            const writes = await holdWrites(page)
+            await openRulesAsOwner(page)
+            await newRule(page)
+            const first = `Lost ${lost}, first text`
+            const newest = `Lost ${lost}, newest text`
+            await nameInput(page).fill(first)
+            await pickTrigger(page, 'core:manual')
+            await addAction(page, 'core:post-webhook')
+            await param(page, 'url').fill('https://example.com/hook')
+            const secret = page.getByTestId('rule-param-secret').locator('input')
+            await secret.fill('the-first-secret')
+
+            writes.start()
+            await save(page).click()
+            if (isStored) await writes.loseAnswer()
+            else await writes.loseWrite()
+            // Soft: a wrong text must not hide a second rule
+            await expect
+                .soft(builder(page))
+                .toContainText(
+                    'The server did not answer. Your change may be saved: look before you try again.'
+                )
+            await expect.soft(builder(page)).not.toContainText('timed out')
+            // The rule can be on the server already, and there it keeps its scope
+            await expect.soft(page.getByTestId('rule-scope-org')).toHaveCount(0)
+            await expect
+                .soft(builder(page))
+                .toContainText('Personal. You cannot change this after a save.')
+            writes.stop()
+
+            await button(builder(page), 'Cancel').click()
+            const leave = page.getByRole('dialog', { name: 'Leave this rule?' })
+            await expect(leave).toContainText('the rule may be saved already')
+            await button(leave, 'Keep editing').click()
+
+            const wide = page.viewportSize()
+            await page.setViewportSize({ width: 1280, height: 400 })
+            const note = builder(page).getByText('See the message above.')
+            await expect(note).toHaveText('See the message above.')
+            if (wide) await page.setViewportSize(wide)
+            await expect(note).toHaveCount(0)
+
+            await nameInput(page).fill(newest)
+            // The rule of the first save comes to this page, and it is no change of another person
+            if (isStored) await expect(row(page, first)).toHaveCount(1)
+            await expect(builder(page)).not.toContainText('This rule changed')
+            await secret.fill('the-newest-secret')
+            await saveRule(page)
+            await expect(row(page, newest)).toHaveCount(1)
+            await expect(row(page, first)).toHaveCount(0)
+            await chooseInMenu(page, newest, 'Edit')
+            await expect(secret).toHaveAttribute(
+                'placeholder',
+                'Saved. Enter a new one to replace it.'
+            )
+        })
+    }
+
+    test('after a lost answer, only a change of another admin gives the notice', async ({
+        page,
+        startSecondServer,
+    }) => {
+        const server = await startSecondServer()
+        const writes = await holdWrites(page)
+        await login(page, { startAt: server.url })
+        await openRules(page)
+        await page.getByTestId('rules-tab-org').click()
+        const other = await signInAsSecondAdmin(page, server)
+        await openRules(other.page)
+        await other.page.getByTestId('rules-tab-org').click()
+        const notice = 'This rule changed after you opened it.'
+        const saveWithNoAnswer = async () => {
+            writes.start()
+            await save(page).click()
+            await writes.loseAnswer()
+            await expect(builder(page)).toContainText('The server did not answer.')
+            writes.stop()
+        }
+
+        await newRule(page)
+        await nameInput(page).fill('Made')
+        await pickTrigger(page, 'core:manual')
+        await addAction(page, 'core:notify')
+        await param(page, 'title').fill('Hello')
+        await saveWithNoAnswer()
+        await nameInput(page).fill('Made, and more')
+        await expect(row(page, 'Made')).toHaveCount(1)
+        await expect(builder(page)).not.toContainText(notice)
+        await chooseInMenu(other.page, 'Made', 'Edit')
+        await nameInput(other.page).fill('Theirs')
+        await saveRule(other.page)
+        await expect(builder(page)).toContainText(notice)
+        await saveRule(page)
+
+        // The same for a rule that was there at the open
+        await chooseInMenu(page, 'Made, and more', 'Edit')
+        await nameInput(page).fill('Edited')
+        await saveWithNoAnswer()
+        await nameInput(page).fill('Edited, and more')
+        await expect(row(page, 'Edited')).toHaveCount(1)
+        await expect(builder(page)).not.toContainText(notice)
+        await saveRule(page)
+        await expect(row(page, 'Edited, and more')).toBeVisible()
+        await other.close()
+    })
+
     test('a move during a save asks, and a refusal finds the text', async ({ page }) => {
         const writes = await holdWrites(page)
         await openRulesAsOwner(page)

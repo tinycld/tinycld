@@ -34,7 +34,7 @@ const searchField = (page: Page) => page.getByRole('combobox', { name: 'Search h
 /** A result of the search, by the id of its topic of core. */
 const option = (page: Page, id: string) =>
     search(page).locator(`[role="option"][id$="-core:${id}"]`)
-/** With no app, the start page opens the settings. That change of the page closes a search that is open. */
+/** `login` opens the settings page. A spec waits for it: a change of the page closes a search that is open. */
 const startPage = (page: Page) => page.getByTestId('settings-index')
 
 for (const { layout, options, isPhone } of LAYOUTS) {

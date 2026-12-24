@@ -1,14 +1,14 @@
-// The settings screens Appearance and Servers, and the links of About. The order of the apps has no case here: it needs
-// two packages with a place in the rail, and the fixture package has none (G33). `package-order.test.ts` and `packages.test.ts` cover the order itself.
+// The settings screens Appearance and Servers, and the links of About. The order of the apps has no case here yet:
+// `package-order.test.ts` and `packages.test.ts` cover the order itself.
 import type { Page } from '@playwright/test'
 import { withSettings } from './harness/operator-settings'
 import { expect, test } from './harness/test'
 import {
+    expectSignedInAs,
     login,
     loginAs,
     openSettingsItem,
     PHONE,
-    shellUser,
     signInWith,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_PASSWORD,
@@ -85,13 +85,13 @@ for (const { layout, options } of LAYOUTS) {
             await page.getByTestId('connect-submit').click()
             await expect(page).toHaveURL(`${second}/`)
             await signInWith(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)
-            await expect(shellUser(page)).toHaveText(TEST_COLLABORATOR_EMAIL)
+            await expectSignedInAs(page, TEST_COLLABORATOR_EMAIL)
 
             // The new server lists the one that the user came from
             await openSettingsItem(page, 'Servers')
             await expect(currentRow(page, second)).toBeDisabled()
             await serverRow(page, server.url).click()
-            await expect(shellUser(page)).toHaveText(TEST_USER_EMAIL)
+            await expectSignedInAs(page, TEST_USER_EMAIL)
             expect(new URL(page.url()).host).toBe(hostOf(server.url))
 
             await openSettingsItem(page, 'Servers')
