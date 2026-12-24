@@ -1,214 +1,232 @@
-# Automation: writing triggers and actions for your package
+# Automation: the triggers and actions of your package
 
-**This describes the old server.** On Ferrobase, a package gives its triggers and actions with `provideAutomation`: see "Registry registration" in `CONVERSION.md`.
+A user makes rules: "when an order is added, send me a notification". Your
+package gives **triggers** (the events of its records) and **actions** (what a
+rule can do) to core. Core does the rest: it shows them in the rule builder,
+finds the rules of an event, runs their actions and keeps the history.
 
-How a package plugs into the workflow-rules system: declare **triggers**
-(events users can build rules on) and **actions** (things rules can do) as
-pure data, and core does the rest — the engine listens, evaluates each
-user's rules, executes actions, and logs every run to `rule_runs`; the
-builder UI renders your catalog with zero package-side UI code.
+This document is for the author of a package. "Registry registration" in
+[CONVERSION.md](../CONVERSION.md) has each detail, and the names of the old Go
+functions. The help of the user is in `packages/core/help/rules.md`.
 
-Reference implementation: mail (`mail/tinycld/mail/automation.ts`,
-`mail/server/automation.go`). User-facing docs live in the in-app help
-(`core:rules`, `mail:rules`); this document is for package authors.
+## A full example
 
-## The one-file declaration
-
-1. Point the manifest at a definitions module:
-
-   ```ts
-   automation: { definitions: 'automation' },
-   ```
-
-2. Add the matching exports-map entry in `package.json`:
-
-   ```json
-   "./automation": "./tinycld/<slug>/automation.ts",
-   ```
-
-3. Write `tinycld/<slug>/automation.ts` — a default-exported, **pure-data**
-   object, typed against your generated schema:
-
-   ```ts
-   import type { AutomationDefinitions } from '@tinycld/core/lib/automation/types'
-   // Relative, NOT the ~/ self-alias: this module is config-reachable
-   // (imported by the generated tinycld.config.ts under the app shell's
-   // tsconfig, where your self-alias doesn't resolve) — same reason
-   // collections.ts imports './types'.
-   import type { MailSchema } from './types'
-
-   const automation = {
-       triggers: [
-           {
-               id: 'message-received',
-               label: 'A message arrives',
-               collection: 'mail_messages',
-               on: 'create',
-               fields: ['subject', { key: 'sender_email', label: 'Sender' }],
-           },
-       ],
-       actions: [ /* … */ ],
-   } satisfies AutomationDefinitions<MailSchema>
-
-   export default automation
-   ```
-
-The schema generic makes collection and column references compile-checked —
-a typo'd field name fails your package's typecheck. The generator
-additionally validates every definition structurally at generate time
-(kebab-case ids, unique ids, param references, no synthetic triggers outside
-core) and **fails the build** on violations, then materializes the merged
-definitions to `server/automation_defs.json` for the Go engine. `import
-type` only; the module must stay JSON-serializable data.
-
-Everything is referenced by qualified ref: `<slug>:<id>`, e.g.
-`mail:message-received`, `core:apply-label`.
-
-## Triggers
-
-A record trigger names a collection and an operation:
-
-| Field | Meaning |
-|---|---|
-| `id`, `label` | kebab-case id; the human sentence ("A message arrives"). |
-| `collection`, `on` | Which collection, and `create` \| `update` \| `delete`. |
-| `watch` | Update triggers only: fire only when one of these columns changed. |
-| `fields` | Curated allowlist of columns exposed to conditions, templates, and run summaries. Entries are bare keys or `{ key, label }` overrides (labels default to humanized column names). **Omit to expose every column** (plus `created`/`updated`). |
-| `ownerField` | Overrides owner auto-detection (see *Personal-rule scoping*). |
-
-Exposure is a **security surface**: hidden and system columns are filtered
-out everywhere (templates, summaries, condition evaluation, the client
-catalog) even if you name them explicitly — autodate timestamps are the one
-sanctioned system exception. Columns with no condition operators (`json`,
-`file`) are skipped automatically. Conditions on non-exposed fields fail
-closed at evaluation time, so curate `fields` freely.
-
-Synthetic triggers (`core:schedule`, `core:manual`) are core-only; the
-generator rejects them in feature packages.
-
-### Trigger filters: when a row is not an event
-
-If your collection carries rows the trigger's *semantics* exclude, register
-a filter from your Go `Register(app)` — it gates the event for **all** rule
-scopes (org and personal):
-
-```go
-automation.RegisterTriggerFilter("mail:message-received", func(app core.App, record *core.Record) bool {
-    return messageIsInbound(record) // drafts and outbound sends are not "received"
-})
-```
-
-Without one, every matching create/update/delete dispatches. Mail's filter
-exists because `mail_messages` rows include drafts and outbound sends —
-"a message arrives" must not fire on them.
-
-### Personal-rule scoping (owner resolution)
-
-A personal rule fires only on events that belong to its owner. The engine
-resolves owners by, in order: a registered resolver, the trigger's declared
-`ownerField`, then auto-detection (the first of `user`/`owner`/`author`
-that is a relation to `users`). If none resolves, **personal rules never
-fire for that trigger** (org rules are unaffected). On Ferrobase, the catalog
-marks such a trigger `orgOnly`. The rule builder then hides it from a member,
-and warns an owner or admin who picks it for a personal rule. The server refuses
-such a personal rule at the save, and when it goes on (`trigger_org_only`).
-
-Collections without a direct user FK (e.g. mail's shared mailboxes) register
-a resolver from `Register(app)`:
-
-```go
-automation.RegisterOwnerResolver("mail:message-received", func(app core.App, record *core.Record) []string {
-    return mailboxMemberIDs(app, record) // thread → mailbox → members; nil on malformed data, never an error
-})
-```
-
-Return every user id the event belongs to; the engine set-matches rule
-owners against it. Returning the wrong owner fires other users' personal
-rules on this data — treat resolvers as security code.
-
-## Actions
-
-Two kinds. **Record-ops** are declarative database writes the core engine
-executes itself — no handler to register, though a relation param still
-needs its authorizer (see **Record-level authorization** below):
+The file is `server/automation.ts` of the package. `server/index.ts` has the line
+`import './automation'`. This is the code of the package `automationstub` in
+`tests/fixtures/packages/`, and the tests of core run it.
 
 ```ts
-{
-    id: 'move-to-folder',
-    label: 'Move to folder',
-    kind: 'record-op',
-    collection: 'mail_messages',
-    op: { type: 'update', target: 'trigger-record', set: { folder: { param: 'folder' } } },
-    params: [{ key: 'folder', field: 'folder' }],
+import { db, hooks, rpc } from 'ferrobase:server'
+import { provideAutomation } from '@tinycld/core/server/automation/registry'
+import type { AutomationDefinitions } from '@tinycld/core/shared/lib/automation/types'
+import { shape } from './shape'
+
+const GIZMOS = 'automationstub/gizmos'
+
+const definitions: AutomationDefinitions = {
+    triggers: [
+        {
+            id: 'gizmo-added',
+            label: 'A gizmo is added',
+            collection: GIZMOS,
+            on: 'create',
+            // The schema has a read rule for the note. A personal rule sees it only when its owner may read it
+            fields: ['title', 'private_note'],
+        },
+        {
+            id: 'gizmo-renamed',
+            label: 'A gizmo gets another title',
+            collection: GIZMOS,
+            on: 'update',
+            watch: ['title'],
+            fields: ['title'],
+        },
+        {
+            id: 'gizmo-deleted',
+            label: 'A gizmo is deleted',
+            collection: GIZMOS,
+            on: 'delete',
+            fields: ['title', 'private_note'],
+        },
+    ],
+    actions: [
+        {
+            id: 'add-gizmo',
+            label: 'Add a gizmo',
+            kind: 'record-op',
+            collection: GIZMOS,
+            op: { type: 'create', set: { title: { param: 'title' }, owner: { param: 'owner' } } },
+            params: [
+                { key: 'title', field: 'title' },
+                { key: 'owner', field: 'owner' },
+            ],
+        },
+        {
+            id: 'rename-gizmo',
+            label: 'Rename the gizmo',
+            kind: 'native',
+            params: [{ key: 'title', type: 'text', required: true }],
+        },
+    ],
+}
+
+const isId = (value: unknown) => typeof value === 'string'
+
+provideAutomation('automationstub', definitions, {
+    server: { db, hooks, rpc },
+    schema: shape,
+    triggers: {
+        // The two other triggers belong to the user in the field `owner`
+        'gizmo-added': {
+            ownerFields: ['watcher'],
+            owners: ({ owner, watcher }) => [owner, watcher].filter(isId),
+        },
+    },
+    actions: {
+        // The create rule of the collection says for whom a user may add a gizmo
+        'add-gizmo': { mayUseRecord: { owner: async () => true } },
+        'rename-gizmo': {
+            async run({ params: { title = '' }, trigger, record, write, skip }) {
+                if (record === null || trigger.collection !== GIZMOS) {
+                    return skip('There is no gizmo.')
+                }
+                if (record.title === title) return skip('The gizmo has this title.')
+                // `write` has the rules of the owner of the rule, so the update rule of the collection decides
+                await write(tx => tx.update(GIZMOS, record.id, { title }))
+            },
+        },
+    },
+    sendGuards: {
+        [GIZMOS]: ({ title }) => (title === 'automatic' ? 'A machine made this gizmo.' : null),
+    },
+    recordLabels: { [GIZMOS]: ({ title }) => `gizmo ${title}` },
+})
+```
+
+The file `server/shape.ts` has the fields that the rules use, because server code
+cannot import the value of `schema.ts`:
+
+```ts
+import type { SchemaShape } from '@tinycld/core/server/automation/registry'
+
+/** The fields that the rules use. Server code cannot import the value of `schema.ts`, so a test compares the two. */
+export const shape: SchemaShape = {
+    'automationstub/gizmos': {
+        fields: {
+            title: { type: 'text' },
+            private_note: { type: 'text', hasReadRule: true },
+            owner: { type: 'relation', target: 'users' },
+            watcher: { type: 'relation', target: 'users' },
+        },
+    },
+    users: { fields: { name: { type: 'text' } } },
 }
 ```
 
-- `op.type`: `create` (a new record in `collection`), or `update`/`delete`
-  with `target: 'trigger-record'`. Trigger-record ops are only offered for
-  triggers on the same collection — cross-package compatibility is
-  structural, never enumerated.
-- `op.set` values: `{ param: '<key>' }` (rule author supplies it),
-  `{ context: 'record-id' | 'collection' | 'owner' }` (engine-provided), or
-  a literal.
-- Params with `field: '<column>'` inherit the column's type, relation
-  target, and select options; novel params declare `type` (`text`,
-  `number`, `boolean`, `date`, `select`, `relation`). A novel `relation`
-  param must also declare `relationTarget: '<collection>'` — the generator
-  rejects one without it (there is no column to inherit a target from, and
-  a targetless relation param renders a picker over nothing). Every text
-  param accepts `{{field}}` placeholders filled from the trigger's exposed
-  fields — no opt-in flag; relation params are never template-substituted
-  (ids are picker-chosen, and letting trigger content pick the id would be
-  an injection channel). A placeholder for a relation field renders the
-  name of the record it points at, not its id — the same name the record
-  picker shows (see **The catalog** below), and a multi relation renders
-  every name, comma-separated. A record that is gone, or that the rule
-  owner's view rule refuses, renders its id. The generator copies every
-  manifest's `recordLabels` into `automation_defs.json` for this. The ids
-  stay in the `core:post-webhook` payload.
+## The definitions
 
-**Native actions** dispatch to a Go handler you register in `Register(app)`
-(mirrors `$`-binding registration — must run before hooks load):
+They are plain data. A rule names a trigger or an action as `<package>:<id>`, so
+do not change an `id` after a release: the rules that use it stop.
 
-```ts
-{ id: 'send-message', label: 'Send a message', kind: 'native',
-  params: [{ key: 'to', type: 'text' }, { key: 'subject', type: 'text' }] }
-```
+- **A trigger** is a create, an update or a delete of a record. `watch` limits an
+  update to a change of these fields. `fields` are the fields that a rule sees.
+- **A record action** (`kind: 'record-op'`) creates a record, or updates or
+  deletes the record of the event. Core does it, and you write no code.
+- **A native action** has the function `run`.
+- **A param** has a `type`, or the type of a `field` of the collection. The user
+  can put a field in the text of a param: `{{title}}`.
 
-```go
-automation.RegisterAction("mail:send-message", func(app core.App, req automation.ActionRequest) error {
-    // req.Params are template-substituted strings; req.Record is the trigger
-    // record (nil for scheduled/manual rules); req.OwnerID is the rule's owner.
-    return sendFrom(app, req.OwnerID, req.Params)
-})
-```
+The types and their comments are in
+`packages/core/shared/lib/automation/types.ts`.
 
-Native-action caveats:
+## The parts of `provideAutomation`
 
-- **Available wherever your package's Go is linked.** Every deployment
-  shape links feature Go — a managed deployment builds a per-org artifact
-  from exactly that org's package set, so your handler exists wherever
-  your package is installed. The catalog marks an
-  action whose handler is absent (package removed / not installed)
-  unavailable and the UI greys it out ("needs <pkg>") —
-  declared-but-unregistered is a supported state, not an error.
-- **Handlers self-enforce access** — see **Record-level authorization**
-  below for what the engine gates for you (relation params, trigger-record
-  writes) and what stays your job (everything else).
-- **A write to a trigger-bound collection must go through
-  `MarkEngineWrite`** or your handler's own output re-fires the trigger that
-  invoked it, with no depth to terminate on. See **Record-level
-  authorization** below.
-- Returning an error records the action as failed in `rule_runs` and
-  continues to the rule's later actions (mail-filter semantics).
-- Returning `automation.Skip(reason)` (wrapped or not) records the action as
-  `skipped` with the reason, for an action that chose not to act. Run
-  history shows "Skipped" and the reason; a skip is not a failure, so it does
-  not count toward auto-disable.
+| Part | Use |
+|---|---|
+| `server` | Your own `db`, `hooks` and `rpc`. Core reads and writes your collections only through them |
+| `schema` | The fields of each collection that the definitions name, and of the target of each relation. Mark a field with a read rule with `hasReadRule`: without the mark, a person can see a value of a deleted record, or a value from before that this person could never read. So write a test that compares it with `schema.ts`, as `package-entry.test.ts` does |
+| `triggers.<id>.owners` | The users to whom an event belongs. Without it, the field `ownerField`, else `user`, `owner` or `author` |
+| `triggers.<id>.accepts` | False when a record is not this event, such as a draft of a mail |
+| `actions.<id>.run` | The code of a native action |
+| `actions.<id>.mayUseRecord` | For each relation param: may the rule use this record? It is necessary, also when the answer is always yes |
+| `sendGuards` | A reason to send no email for a record, such as a mail that a machine wrote |
+| `files`, `recordLabels` | The files of a record, and its name in a text |
+
+The other parts are in the comments of
+`packages/core/server/internal/automation/parts.ts`. An error in an entry stops
+the load of the server code, so you see it at the first start.
+
+## Whose access a rule has
+
+**A rule has the access of its owner, never more.**
+
+- A personal rule runs only for an event that belongs to its owner. The owner
+  must also be able to read the record. So `owners` cannot show a record to a
+  person who may not see it, but a wrong answer starts rules for wrong events.
+- A personal rule sees only the fields that its owner may read. This is true for
+  the conditions, the placeholders, the history, a webhook and the test of the
+  conditions.
+- **The values are those of the event, and the right to read is of the time when
+  the rule starts.** So a personal rule sees a field with a read rule only while
+  its value is still the value of the event. When a person changed the field again
+  before the rule started, the field counts as not there: the value from before
+  can be one that the owner could never read. A field with no read rule has
+  its value of the event for each person who can read the record now.
+- An action writes with the rules of the owner. Put each check in the `create`,
+  `update` and `delete` rules of the collection. In `run`, use `db` and `write` of
+  the context, not `db` of `ferrobase:server`: that one has full authority.
+- **A rule of the organization sees each field that the trigger names,** also a
+  field with a read rule. So name such a field only when a rule needs it. Its
+  actions have the access of the owner or admin who has the rule.
+- For a deleted record, no personal rule sees a field with a read rule.
+- When the access level of a person in your package is not full, the write guard of
+  the package (`guardPackageWrites`) also refuses the actions of this person.
+
+## What runs one time, and what can run again
+
+- **`write` happens one time.** The write and the result of the action are safe
+  against a stop of the server. Do all the writes of an action in one `write`.
+- **Other work in `run` can happen again,** such as a `fetch`. Make it safe to
+  repeat.
+- **`onRun` runs at most one time.** A stop of the server can lose it.
+- **An email or a webhook of core leaves at most one time.**
+- **Write all the records of one event in one transaction.** The rules start
+  after its commit. With two transactions, an action can run between them, and
+  your second write can then undo it.
+- **A rule does not start itself.** Its writes through `write` can start other
+  rules, to a depth of 3. A record that a hook of your package writes because of
+  this write starts at depth 0: do not let it start the same rule again.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| One `accepts` or `owners` | 2 s |
+| The conditions of one rule for one record | 500 ms |
+| The conditions of all the personal rules of one person for one event | 1 s |
+| One action | 8 s. Stop when `signal` aborts |
+| One transaction | 1 s, so keep `write` short |
+| The runs in the history of a rule | 200 |
+| Failures in a row before a rule goes off | 20 |
+
+## The labels of the classifier
+
+The classifier is a different registry: `provideClassification` and
+`requestClassification` of `@tinycld/core/server/classifier`. The package asks for
+a label for a record, and core calls `onResult` with it. `TaxonomyEditor` is the
+screen for the labels. See "The classifier" in `CONVERSION.md`, and
+`server/classify.ts` and `settings/taxonomy.tsx` of `automationstub`.
+
+## Test your package
+
+- Test on the server that a person never gets a record or a field of another
+  person through a rule. `packages/core/server/automation/package-entry.test.ts`
+  has these tests for `automationstub`. Copy them.
+- In an e2e spec, make the rule in the rule builder and the event in your own
+  screen. Then look for the effect that the user sees, not only for the line in
+  the history. `tests/e2e/automation-package.spec.ts` is an example.
 
 ## The two actions of core that leave the server
-
-This section describes the server on Ferrobase.
 
 **`core:send-email`** (`to`, `subject`, `body`) sends one plain text to one
 address.
@@ -314,7 +332,7 @@ export function isFromTinyCld(headers, body, secret, now = Date.now()) {
 
 Keep the id of each post for a time, and ignore a post with an id that you have.
 
-### The limits
+### The numbers of the limits
 
 **The numbers of these limits are in one file,**
 `packages/core/server/internal/automation/limits.ts`. To change a limit, change
@@ -338,12 +356,11 @@ yet. Each one gets the check when G10 closes.
 
 ## The action that sends a notification
 
-This section describes the server on Ferrobase.
-
 **`core:notify`** (`title`, `body`, `url`) sends one notification of the type
 `automation` to the owner of the rule, and to no other person.
 
-- The placeholders give only the values that the owner could read at the event.
+- The placeholders give the values of the event, and only of the fields that the
+  owner may see: see "Whose access a rule has".
   A rule of the organization sees each field that the trigger declares. The
   step sends nothing when the owner is disabled now, or may not use such a rule
   any more.
@@ -368,8 +385,6 @@ This section describes the server on Ferrobase.
   limit for an hour.
 
 ## An event that is slow
-
-This section describes the server on Ferrobase.
 
 One job starts the rules for an event. It has five attempts, in about 150 s.
 
@@ -405,8 +420,6 @@ One job starts the rules for an event. It has five attempts, in about 150 s.
 
 ## A rule that goes off
 
-This section describes the server on Ferrobase.
-
 A rule that fails 20 times in a row goes off. The server then writes a line in
 the log and sends a notification of the type `automation_disabled` to the owner
 of the rule. The text has the name of the rule and says where to turn it on
@@ -416,221 +429,16 @@ disabled or is no owner or admin of the organization any more, each
 administrator gets the notification. A rule that goes off again later tells
 again.
 
-## Record-level authorization
-
-The engine runs actions with system authority: record-ops write with a
-superuser `Save`, and native handlers receive a superuser-powered `app`.
-PocketBase collection rules therefore do NOT protect anything on this path —
-whatever check a write needs has to happen in engine or package Go. The
-division of labor:
-
-**The engine gates two things: relation params, and writes to the trigger
-record.** Everything else is the handler's job.
-
-### Relation params
-
-A relation param's value is a caller-supplied record id (the rule JSON is
-client-authored; the picker is a convenience, not a boundary). Before an
-action of either kind runs, every non-empty relation param passes two
-fail-closed layers:
-
-1. **The floor (engine-owned, generic):** the rule owner must pass the
-   target collection's own `viewRule` for the referenced record, evaluated
-   as the owner (`CanAccessRecord`). Missing record, failed rule, or a
-   locked (nil) rule refuses the action. This proves the owner may *see*
-   the record — nothing more. Rule branches needing request context beyond
-   auth (e.g. a share-link token header) correctly evaluate false:
-   automation acts as the rule owner, never as an anonymous link holder.
-2. **Your registered `RelationAuthorizer` (required):** the write-level
-   question — may this rule file into that folder, assign that user, move
-   to that list — is package semantics the engine cannot know. Declaring a
-   relation param without registering its authorizer is refused at
-   execution and greys the action out in the catalog, so the question gets
-   answered in code, not assumed:
-
-   ```go
-   automation.RegisterRelationAuthorizer("drive:move-to-folder", "parent",
-       func(app core.App, req automation.ActionRequest, id string) error {
-           return destinationWritableBy(app, req.OwnerID, id)
-       })
-   ```
-
-   A deliberate pass is fine when the collection's own model is org-wide —
-   core's `apply-label` authorizer returns nil with a comment saying why
-   (labels are org-wide by design). The point is that the decision is
-   written down where review can see it.
-
-### Trigger-record writes
-
-A record-op with `target: 'trigger-record'` mutates or deletes the record the
-trigger fired on. The record wasn't chosen by the rule author, but the write is
-still a superuser one, so the engine applies its own floor: **the rule owner
-must pass the collection's `updateRule` (or `deleteRule`) for that record.** A
-nil rule means superuser-only in PocketBase and is refused rather than waved
-through.
-
-This is what stops a rule owner who can merely *see* a record from moving or
-deleting it through automation when the same edit through the UI is refused —
-a trigger fires for a whole audience (an org rule, a shared mailbox, a team
-board), so "the owner may write this package" is not the same question.
-`checkPersonalAccess` does not cover it: that is a package-level `pkgaccess`
-floor, never a per-record one.
-
-Register a `TriggerRecordAuthorizer` when the collection's own rules are looser
-than its write semantics — it runs after the floor:
-
-```go
-automation.RegisterTriggerRecordAuthorizer("boards:move-card",
-    func(app core.App, req automation.ActionRequest, record *core.Record) error {
-        return cardMovableBy(app, req.OwnerID, record)
-    })
-```
-
-Unlike a relation param's authorizer this one is optional: the floor is
-meaningful on its own here, because the record came from the trigger rather
-than from client-authored rule JSON.
-
-### Native handlers that write trigger-bound collections
-
-A record-op's writes are stamped with provenance automatically, which is how a
-rule's own output stops re-firing the rule that produced it (`maxChainDepth`).
-The engine cannot do that for a native handler — it hands you an `app` and
-never sees your `Save` — so an unstamped write reads as an ordinary user edit
-and re-fires the trigger with depth 0, forever.
-
-**If your handler writes to a collection any installed trigger watches, perform
-that write through `MarkEngineWrite`:**
-
-```go
-record.Set("id", core.GenerateDefaultRandomId()) // the sentinel is keyed by id
-return automation.MarkEngineWrite(req, record.Id, func() error {
-    return app.Save(record)
-})
-```
-
-It stamps `req`'s rule id and depth, runs the write, and removes the stamp
-again if the write fails (so a failed attempt can't suppress the next genuine
-user edit of that record). `calendar/server/automation.go`'s
-`actionCreateEvent` is the reference: `calendar:event-added` watches
-`calendar_events`, the very collection it creates into.
-
-**Everything else stays the handler's job.** The floor+authorizer pair
-covers ids the *engine* hands you; records your handler looks up itself,
-text params that name things (recipients, addresses), and who an action
-acts *as* are still yours to check — `checkPersonalAccess` applies
-`pkgaccess` to personal-rule record-ops only, deliberately: it is a
-package-level floor that answers "may this user write to this package at
-all", never *which record*, and every real bug this system has produced
-was a which-record bug. Reference implementations worth copying:
-
-- `mail/server/automation_actions.go` — `actionAudience`/`applyToAudience`
-  (org rules act on all mailbox members, personal rules only as a
-  still-current member) and `ruleRecipient` (a rule may not mail the
-  mailbox's own addresses — the self-feeding-loop check).
-- `calendar/server/automation.go` — `ownedCalendarFor` +
-  `writableCalendarRoles` (rule-created events land only on a calendar the
-  owner can write, mirroring the collection's create rule the superuser
-  path bypasses).
-- `text/server/automation.go` / `calc/server/automation.go` — delegate to
-  core's `driveshare.ParticipantIDs` rather than re-deriving sharing rules
-  (a second copy would drift, and an over-reporting resolver fires other
-  users' rules on documents they cannot see).
-- `boards/server/automation.go` — `cardOwnerResolver` (project membership
-  scopes which personal rules fire at all).
-
-## Execution semantics you inherit
-
-Package authors don't implement any of this, but should know it:
-
-- Org rules run before personal rules, each ordered by the user's `order`;
-  `stop_processing` halts downstream rules. Org rules execute with system
-  authority (admin-authored); personal record-ops are pkgaccess-checked as
-  the owner.
-- Engine writes carry provenance: a rule never re-fires on its own write,
-  and action→trigger cascades cap at depth 3 (logged as
-  `chain-depth-exceeded`).
-- Actions time out at 30s (abandoned, not killed — don't write handlers
-  that hold locks past that).
-- Every dispatch writes a `rule_runs` row (matched or not); runs are pruned
-  to 200 per rule; ~20 consecutive fully-failed runs auto-disable the rule
-  and notify its owner.
-- Condition operators are typed (text ops case-insensitive; `is`/`is_not`
-  match any element of multi-value fields; dates accept PB datetime, bare
-  date, or RFC3339).
-
-## Your ingress must finish before it fires a trigger
-
-**If your package writes records around the one a trigger watches, wrap that
-write path in `app.RunInTransaction`.** This is the one execution detail that
-*is* your responsibility, and getting it wrong produces a rule that reports
-success and does nothing visible.
-
-Dispatch is bound to `OnRecordAfterCreateSuccess` (and the update/delete
-equivalents). Outside a transaction that hook fires *the instant the record is
-saved* — while the rest of your ingress function is still running. Rule actions
-then execute on a worker goroutine, concurrently with your remaining writes.
-
-Mail hit this. Its inbound path stored the message (firing the trigger), then
-wrote each recipient's `mail_thread_state` with `folder: "inbox"`. A
-`mail:move-to-folder` action archived the thread, and delivery's write landed
-afterwards and put it back:
-
-```go
-storeMessage(app, thread.Id, stored)   // fires the trigger; actions start
-...
-ensureThreadState(app, thread.Id, userID, "inbox", false)  // clobbers the action
-```
-
-The run logged `matched: true` with `status: "ok"`. Nothing was red — no error,
-no failed test — and the message simply stayed in the inbox.
-
-The fix is structural, because `OnModelAfterCreateSuccess` is *"delayed and
-executed only AFTER the transaction has been committed"* and is **not**
-triggered on rollback:
-
-```go
-return app.RunInTransaction(func(txApp core.App) error {
-    // every write for this delivery, using txApp
-    return nil
-})  // hook fires here, once, over settled state
-```
-
-Two properties you get for free: rules fire exactly once with all related rows
-in place, and a failure partway through means rules never fire at all rather
-than firing against a half-written record.
-
-Reordering so the triggering save comes last also works, but leaves the
-ordering load-bearing — the next person to add a write to that function
-reintroduces the bug. Prefer the transaction.
-
-Worth checking in your package: bulk importers that save in a loop (each
-iteration is a dispatch), and any path that writes a parent/summary record
-after the child rows.
-
-## The catalog (how the UI learns about you)
-
-At boot the engine resolves every declared trigger/action against live
-collection metadata — field types, relation targets with display-field
-heuristics, select options, native availability — and materializes rows
-into the read-only `automation_catalog` collection. The builder UI
-live-queries it; you never write catalog code. Consequences worth knowing:
-relation params and relation-field conditions get a record picker
-automatically. The picker, and a `{{placeholder}}` for a relation field,
-names each record by the `recordLabels` entry the target's package declares
-in its manifest (see [packages.md](packages.md#field-reference)); without
-one, by a display field chosen from
-`name`/`title`/`label`/`subject`/`display_name`/`email`/`username`, else the id;
-an action on a collection that doesn't exist in the deployment shows as
-unavailable rather than vanishing.
-
 ## Receiving webhooks
 
-On Ferrobase, a package receives the webhooks of an outside server with
+A package receives the webhooks of an outside server with
 `provideWebhookSource`: see "Registry registration" in `CONVERSION.md`.
+`server/webhooks.ts` of `automationstub` is a small example.
 
 Core checks the signature, knows a repeat, limits the deliveries and starts the
 job. It writes no record of a package. The package decides what a delivery
-means, because it has the collections and their rules.
+means, because it has the collections and their rules. `handle` can run two
+times for one delivery, so it must be safe to repeat.
 
 **Our own format** is the default. A sender gives these headers:
 
@@ -672,40 +480,3 @@ curl "https://<server>/api/core/webhooks/acme-orders" \
 **The format of an outside sender,** such as GitHub, is for a sender that cannot
 use our own format. The source then has the part `external`. The signature is of
 the body only, so it protects less: see `CONVERSION.md`.
-
-## Verifying your declarations
-
-- `pnpm exec tinycld-pkg typecheck` in your member catches bad
-  collection/field refs; `pnpm run packages:generate` from `tinycld/` runs
-  the structural validation and materializes the defs (inspect
-  `server/automation_defs.json`).
-- Go-side registrations (`RegisterAction`, `RegisterOwnerResolver`,
-  `RegisterTriggerFilter`) are unit-testable against real migrations — see
-  `mail/server/automation_test.go` and core's
-  `core/server/automation/*_test.go` for the `rlstest` idiom.
-- E2E: drive the builder UI and use your package's real ingress (mail uses
-  its inbound webhook helper) — never raw PB writes. `mail/tests/rules.spec.ts`
-  is the reference.
-- **Assert the visible effect, not the run row.** `rule_runs` saying
-  `matched: true` / `status: "ok"` only proves the action was called — it
-  survives the ingress race above, and it survives an action that writes
-  somewhere no view reads. Assert what the user would see: the row appears in
-  the destination, and is gone from where it was.
-
-## Gotchas
-
-- `automation.ts` imports its own types **relatively** (`./types`), never
-  via the `~/` self-alias — the module is loaded under the app shell's
-  tsconfig.
-- Never import another sibling from `automation.ts` (or anywhere) — the
-  lean-shell rule applies; cross-package reach happens through record-ops
-  on your own declared collections and core's built-ins.
-- An action that writes rows some UI never reads is worse than no action:
-  the rule "succeeds" and the user sees nothing. Verify the full loop
-  (trigger → action → visible effect) before declaring — the known
-  `core:apply-label`-on-`mail_messages` gap (message-scoped assignments vs
-  mail's thread-scoped label views) is the cautionary tale.
-- Definitions are data, not migrations — you may evolve them freely within
-  a version, but renaming an `id` orphans existing rules (they surface as
-  "needs <pkg>" / unknown-ref runs). Treat published trigger/action ids as
-  API.
