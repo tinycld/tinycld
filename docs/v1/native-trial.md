@@ -608,9 +608,9 @@ After that, the system back of Android closes the app. On iOS, the swipe has not
 
 | Place | What is behind it |
 |---|---|
-| **The start page of a package, with `useLandingRedirect`** | **The app that the user came from.** The first press on a tab opens the start page, and that page replaces itself with a page that did not load yet. Back then closes the app and does not open the first app again. A later visit is correct |
+| **The start page of a package, with `useLandingRedirect`** | **The app that the user came from.** The first press on a tab opens the start page, and that page replaces itself with a page that did not load yet. Back then closes the app and does not open the first app again. A later visit is correct. On 2026-12-24, no package in this repo has such a start page yet |
 | `/` (`Landing`) | At the start of the app, nothing |
-| `/a` (`Landing`) | After "Go to the start page", the logo of the rail or the end of the terms: the page of that press. It is lost on each move to an app |
+| `/a` (`Landing`) | After "Go to the start page", the logo of the rail or a press that leaves the terms: the page of that press. It is lost on each move to an app |
 | `/a/setup/next`, and a step that is hidden or not known | The step before. It stays: all steps are one page, which loaded already |
 | The end of the setup, and `/a/setup/<step>` for a user who is not an admin, to `/a` | The steps, or the page of the link |
 | `/a/setup` when the server has an owner (`Redirect`) | Usually nothing |
@@ -620,6 +620,15 @@ After that, the system back of Android closes the app. On iOS, the swipe has not
 | `LateLink`: a link that came late, or that opens again | The page that opened before the link |
 | Close of a rule that a notification opened (`RulesScreen`) | The page that the user came from. The page stays the same and only its query goes, so this is the second case on each close |
 | `useNavigateBack` and "Back" of `/a/connect`, with no page to go back to | Nothing |
+
+The moves of the third case, the most frequent first. The order is an estimate from the code, and nobody measured it. The tabs and the links to the settings and the help open a page with `push` or `navigate`, so they are not in this list:
+
+1. A press on the logo of the rail (tablet), from `/a` to the first app.
+2. "Go to the start page" of an app that is turned off, from `/a` to the first app.
+3. A press that leaves the terms of an app with no decision, from `/a` to the first app.
+4. The start of the app when no app shows, or when an owner must decide on terms, from `/` to a page of the settings. Nothing is behind it.
+5. The end of the setup, from `/a/setup/done` to `/a`, and then to the first app. One time for each server.
+6. "Disconnect", from `/a/settings/servers` to `/a/connect`. The pages behind are of the server that goes.
 
 A feature lane that needs the page before must open the last page itself with `openPage`, and not the start page of its package.
 
