@@ -1966,34 +1966,30 @@ read: row => exists(access, grant => and(eq(grant.user, user.id), eq(grant.scope
 
 - **Why.** For one field, the server reads the grants of the user one time, and the rule is then a plain filter: `company IN (…)`. For two fields, the rule stays a subquery that SQLite runs for each row. The server then also puts a barrier around the collection, so that no expression of the statement runs on a hidden row. Because of the barrier, no filter of the statement gets to the table. So SQLite reads all rows of the table (`SCAN`), runs the subquery for each of them, and builds a temporary index of the result, also for a report of one month.
 - **These forms are fast too:** `eq(row.owner, user.id)`, an `or` or an `and` of fast parts, and an `exists` with `through` and one field of the row. Two `exists`, one for the company and one for the branch, are fast, but they are not the same rule: a grant for company A, branch 1 and a grant for company B, branch 2 then also open company A, branch 2.
-- **The two fields of an `exists` must have the same type,** text or integer. Another type gives the slow form.
-- **A slow part that is not used for a role does no harm for that role.** `or(eq(user.role, 'admin'), <slow part>)` is fast for an admin and slow for a member. So check the rule as a member.
+- **`scope` decides who reads the row, so a client must never set it.** Server code sets it in a `before` hook, at each create and each update of the row and of the grant, from the company and the branch. Refuse it to clients with `fieldRules: { scope: { write: () => or() } }` in both collections. When only the company changes and `scope` stays, the wrong readers see the row. So write a test for each of these: a client that sends `scope`, a row that moves to another branch, and a grant that changes.
+- **The two compared fields must be stored in the same way,** both as text or both as an integer (`int`, `date`, `bool`). A `real` gives the slow form.
+- **A slow part that is not used for a role does no harm for that role.** `or(eq(user.role, 'admin'), <slow part>)` is fast for an admin and slow for a member.
 - **A small collection** can have the slow form: the cost is one read of all its rows for each use in the statement.
+- **Open: an error can tell that a hidden row exists.** The fast form has no barrier, so an expression of the statement can run on a hidden row, and its error then shows. For a formula that a user writes in a report, the report engine still needs a decision on this (G126 and Task 6 of the reports plan).
 
 The indexes of a large collection of lines:
 
 - Start with the fields that each report filters: the account, then the date. For totals, add each field that the totals read, and the field of the rule. The totals then come from the index alone. `id` can be only the last field.
 - Do not make an index of the field of the rule for the reports. The server keeps this filter out of the choice of the index.
-- The longer index saves little: the Balance Sheet takes 332 ms with it and 363 ms without it. Start with `(account, date)`, and add the longer one only when a measurement shows a gain.
+- Do not put the field of the rule FIRST in an index: SQLite does not use such an index for the filters of a report. Put it after the account and the date.
+- The longer index saved little in the one report that measured it: the Balance Sheet takes 332 ms with it and 363 ms without it. Other reports are not measured. For a new collection, start with `(account, date)`, and add the longer one when a measurement shows a gain. This is no reason to remove an index that a package has.
 
-**The check.** Each package with a source tests its rule. Put a route in the test app that gives the answer of `slowRuleOf`, and call it as a user who is a member:
+**The check.** `slowRuleOf(schema, collection)` of `@tinycld/core/server/reports/slow-rule` reads the compiled rule in the default export of `schema.ts`. It gives null for a fast rule, and a text with the reason for a slow one. It needs no server, no reader and no rows. It finds a slow part also when the plan of one reader does not show it: for a reader with no grant, or with another role, the server leaves that part out. It does not know the type of a field of another package, and takes it as the same type. The check of core will call it for each source of a package. This is not built yet, and a package has nothing to do for it. `packages/core/server/internal/reports/testing/rule-forms.ts` has an example of each fast and each slow form.
 
-```ts
-import { slowRuleOf } from '@tinycld/core/server/reports/slow-rule'
+The start of the server cannot refuse a slow rule: the build refuses an import of `schema.ts` in server code, and server code cannot use `db` at its load.
 
-routes.get('/slow-rule', async (request, ctx) =>
-    Response.json(await ctx.db.read(read => slowRuleOf(read, read.table('widgets/lines'))))
-)
-```
-
-The answer is null for a fast rule, and the line of the plan for a slow one. The check needs no rows. `packages/core/server/reports/slow-rule.test.ts` shows it with fast and slow rules. The start of the server cannot refuse a slow rule: the build refuses an import of `schema.ts` in server code, and a plan needs a user.
-
-**Look at the plan of a report** with `read.explain(statement)`, as a member:
+**Look at the plan of a report** with `read.explain(statement)`, as a member who has grants:
 
 | In the plan | Meaning |
 |---|---|
 | `SEARCH r USING INDEX …` | Good. `COVERING INDEX`: the table itself is not read |
-| `CORRELATED SCALAR SUBQUERY` below `SCAN r` | The slow form of the rule |
+| `CORRELATED SCALAR SUBQUERY` with the same `parent` as a `SCAN r` | The slow form of the rule |
+| `CORRELATED SCALAR SUBQUERY` with another `parent` | A subquery of the statement itself. It says nothing about the rule |
 | `SEARCH (subquery-N) USING AUTOMATIC COVERING INDEX` | SQLite made a temporary index, because it could not use one of the collection |
 | `SCAN r` alone | All rows are read. This is right for a report of all lines |
 
