@@ -333,12 +333,12 @@ test('builds a formula from its parts', async ({ page }) => {
     await expect(number('0')).toHaveValue('7')
     await expect(page.getByTestId(`${formula}-0-remove`)).toHaveCount(0)
 
-    // A cleared or half-typed number is 0
+    // A cleared number is 0. A half-typed one is no number
     await pick(page, `${formula}-root-part`, 'number')
     await number('root').fill('')
     await expect(summary).toHaveText('= 0')
     await number('root').fill('-')
-    await expect(summary).toHaveText('= 0')
+    await expect(summary).toHaveText('= ?')
     await expect(number('root')).toHaveValue('-')
 
     await pick(page, `${formula}-root-part`, 'count')
@@ -354,6 +354,12 @@ test('builds a formula from its parts', async ({ page }) => {
     await pick(page, `${formula}-root-field`, 'tax')
     await expect(page.getByTestId(`${formula}-error`)).toContainText('formula cycle')
     await pick(page, `${formula}-root-part`, 'number')
+
+    // A text that is no number stays, and the save refuses it
+    await number('root').fill('12,5')
+    await page.getByTestId('form-save').click()
+    await expect(page.getByTestId(`${formula}-error`)).toHaveText('Enter a number')
+    await expect(number('root')).toHaveValue('12,5')
     await number('root').fill('2.5')
     await propControl(page, 'decimals').fill('')
     await saveForm(page)
