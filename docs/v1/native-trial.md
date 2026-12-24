@@ -457,9 +457,13 @@ Not run on Android. Steps 2 to 6 need two packages with a page, and two devices:
 
 iOS, 2026-12-24, one device with the owner only: step 2 passed at the edge of the card, and the list has the name, "checkbox" and its state. Steps 4 and 5 passed, and in step 3 the text and **Go to the start page**, with the page opened after the app was hidden. Not run: step 1, and the change of a page that a member has open. Step 6 passed: the apps showed in about 2 seconds, and with the server stopped, "The server does not answer" showed.
 
+Android, 2026-12-24: only the start of step 6 ran, with the same result: with no server, "The server does not answer" shows.
+
 ### Members, groups, labels and the profile
 
-iOS, 2026-12-24, the device of "The run on iOS of 2026-12-24". Android: not run.
+iOS, 2026-12-24, the device of "The run on iOS of 2026-12-24".
+
+Android, 2026-12-24, the device of "The run on Android of 2026-12-24". These parts work: invite a person and **Withdraw invite**, a reset link, disable and enable a member, create a group, create and delete a label, and an emoji of the profile. The other parts of the table did not run on Android.
 
 | Step | iOS |
 |---|---|
@@ -474,7 +478,7 @@ iOS, 2026-12-24, the device of "The run on iOS of 2026-12-24". Android: not run.
 
 ### The password, the second factor, the devices and the app passwords
 
-**Not run on Android.** The e2e specs `change-password`, `security-mfa`, `signed-in-devices` and `sign-in-security` cover the web at both sizes. The result of iOS is below the steps. By hand on iOS and Android, as a user with a password and no authenticator app:
+The e2e specs `change-password`, `security-mfa`, `signed-in-devices` and `sign-in-security` cover the web at both sizes. The results of iOS and Android are below the steps. By hand on iOS and Android, as a user with a password and no authenticator app:
 
 1. Sign in, and wait 11 minutes, so that the server asks for a proof. Open **Settings**, **Security**, **Change password**. The first field has the focus, and the keyboard is open. Type a new password two times and touch **Change password**. The proof opens above the sheet. Close it: the sheet stays with the two passwords, and the keyboard opens again. Send it again and give the password: the sheet closes and the note shows.
 2. Does the password manager of the phone offer to save the new password, and not the text of another field?
@@ -503,6 +507,21 @@ The run on iOS is of 2026-12-24, on the device and with the plain bundle of "The
 | 10 | The list has the name, and the value 0, then 1 after the change. VoiceOver: not possible on a simulator |
 
 Also passed: the sign-in with a code, **Turn off**, and the look of Security in light and dark and of Sign-in security in light and dark.
+
+Android, 2026-12-24, with the plain bundle of "The run on Android of 2026-12-24", and the codes and the second client made in the same way:
+
+| Step | Android |
+|---|---|
+| 1 | passed. A wrong password in the proof: not run |
+| 2 | not examined |
+| 3 | A hold selects one group of the key, and the menu has **Copy** and **Select all**. The setup is still there after the start screen. The 10 codes show, and **Copy codes** shows "Copied". The content of the clipboard was not read |
+| 4 | passed, with the same user. The panel of the Android clipboard covers a part of the tab bar for some seconds after a copy, and a press there opens Quick Share |
+| 5 | **failed**: the field is above the keyboard, but **Turn on** is not. The return key works |
+| 6 | The row goes. The end of the session on the second client was not examined |
+| 7 | passed |
+| 8 | create, copy, **Done** and **Revoke** passed. The rest: as on iOS |
+| 9 | not run: TalkBack did not run |
+| 10 | The list has a switch with its name and its state "off". The change was not run |
 
 ## The shell
 
@@ -746,23 +765,23 @@ These packages import the npm name: `@react-navigation/elements`, `@react-naviga
 
 **Not done with a screen reader.** The unit test `front-layer.test.ts` proves which views get `aria-hidden`. It does not prove what TalkBack and VoiceOver do with it. Do each step on Android with TalkBack and on iOS with VoiceOver, in the layout of a phone. Swipe right from the first element to the last one, and write down each element.
 
-"List" in the iOS column: the step passed in the list of the accessibility elements, and not with VoiceOver. See "The run on iOS of 2026-12-24".
+"List" in the columns: the step passed in the list of the accessibility elements, and not with VoiceOver or TalkBack. See "The run on iOS of 2026-12-24" and "The run on Android of 2026-12-24". On Android, use `uiautomator dump --compressed`. Without `--compressed`, the dump also shows the views that are hidden from a screen reader.
 
 | Step | The screen reader must reach | iOS | Android |
 |---|---|---|---|
-| No overlay, in the labels of the settings | the page and the tab bar | list | not done |
-| "More" in the tab bar (a sheet) | only the sheet, and not the tab bar below it | list | not done |
-| "New label" (a sheet with a field). The field has the focus | only the sheet | list | not done |
-| A member of a group, then its remove button (a sheet above a drawer) | only the sheet | list | not done |
-| Cancel in that sheet | only the drawer | list | not done |
-| Close the drawer | the page and the tab bar again | list | not done |
-| A menu that opens from a dialog or a drawer | only the menu | list | not done |
-| A dialog, with the server stopped, so that the notice of the connection shows | the dialog and the notice | list. The eye does not see the notice: the drawer covers it | not done |
-| A save in a dialog that fails with a message | the dialog and the message, with its button to close it | list, with a message of a temporary page. The press on its button closes the dialog: failed | not done |
-| The sidebar of a package, open | only the sidebar | list | not done |
-| A tablet: a dialog in the center, then a drawer | only the dialog, only the drawer. Not the rail | list, on the iPhone in landscape. With a sheet of the frame, the rail stays in the list: failed | not done |
-| A member of a group (a drawer). Then read the accessibility list of the screen (Android: `uiautomator dump`, iOS: the Accessibility Inspector) | the page below the drawer is not in the list | passed | not done |
-| "Delete label" (a question). Then read the same list | the page below the question is not in the list | passed | not done |
+| No overlay, in the labels of the settings | the page and the tab bar | list | list |
+| "More" in the tab bar (a sheet) | only the sheet, and not the tab bar below it | list | list |
+| "New label" (a sheet with a field). The field has the focus | only the sheet | list | list, with "Change password" |
+| A member of a group, then its remove button (a sheet above a drawer) | only the sheet | list | list, with a drawer of a temporary page |
+| Cancel in that sheet | only the drawer | list | list, with the same drawer |
+| Close the drawer | the page and the tab bar again | list | list |
+| A menu that opens from a dialog or a drawer | only the menu | list | list |
+| A dialog, with the server stopped, so that the notice of the connection shows | the dialog and the notice | list. The eye does not see the notice: the drawer covers it | list, and the eye sees the notice |
+| A save in a dialog that fails with a message | the dialog and the message, with its button to close it | list, with a message of a temporary page. The press on its button closes the dialog: failed | list, with a message of a temporary page. Its button closes only the message |
+| The sidebar of a package, open | only the sidebar | list | list |
+| A tablet: a dialog in the center, then a drawer | only the dialog, only the drawer. Not the rail | list, on the iPhone in landscape. With a sheet of the frame, the rail stays in the list: failed | list, on the phone in landscape. Also with a sheet of the frame after a turn |
+| A member of a group (a drawer). Then read the accessibility list of the screen (Android: `uiautomator dump --compressed`, iOS: the Accessibility Inspector) | the page below the drawer is not in the list | passed | passed |
+| "Delete label" (a question). Then read the same list | the page below the question is not in the list | passed | passed |
 
 Also look for two faults that a test cannot show:
 
@@ -771,33 +790,33 @@ Also look for two faults that a test cannot show:
 
 ## Order of overlays on a phone
 
-**Not done on Android since the correction.** A sheet that opened from a centered dialog was below it. The unit test `layer-order.test.ts` proves the host of each surface on native, not what the screen shows. For the iOS column, see "The run on iOS of 2026-12-24".
+A sheet that opened from a centered dialog was below it before the correction. The unit test `layer-order.test.ts` proves the host of each surface on native, not what the screen shows. For the columns, see "The run on iOS of 2026-12-24" and "The run on Android of 2026-12-24".
 
 | Step | Correct result | iOS | Android |
 |---|---|---|---|
-| A centered dialog, then a menu with `auto` in it (a sheet) | the sheet is above the dialog, and its rows take a press | passed | not done |
-| The same, with a field in the sheet and the soft keyboard open | the sheet is above the keyboard and clears the home indicator | passed | not done |
-| The back button two times | the first one closes the sheet, the second one the dialog | no button | not done |
-| A drawer, then a sheet that the page opens beside it | the sheet is above the drawer | passed | not done |
-| A swipe on a drawer whose owner refuses the close, as in a save | the drawer comes back | passed, and its field keeps its text | not done |
+| A centered dialog, then a menu with `auto` in it (a sheet) | the sheet is above the dialog, and its rows take a press | passed | passed |
+| The same, with a field in the sheet and the soft keyboard open | the sheet is above the keyboard and clears the home indicator | passed | passed |
+| The back button two times | the first one closes the sheet, the second one the dialog | no button | passed. With the keyboard open, one more press closes it first |
+| A drawer, then a sheet that the page opens beside it | the sheet is above the drawer | passed | passed |
+| A swipe on a drawer whose owner refuses the close, as in a save | the drawer comes back | passed, and its field keeps its text | passed, and its field keeps its text |
 
 ## Keyboard and overlays
 
-**Not done on Android since the correction.** On the Android emulator, the keyboard stayed open after "New group", then "Cancel". An overlay now takes the focus from its own field when it starts to close. The unit test `blur-on-close.test.ts` proves which field gets the blur, not that the keyboard closes. Do each step with the soft keyboard open. For the iOS column, see "The run on iOS of 2026-12-24".
+Before the correction, the keyboard stayed open on the Android emulator after "New group", then "Cancel". An overlay now takes the focus from its own field when it starts to close. The unit test `blur-on-close.test.ts` proves which field gets the blur, not that the keyboard closes. Do each step with the soft keyboard open. For the columns, see "The run on iOS of 2026-12-24" and "The run on Android of 2026-12-24".
 
 | Step | Correct result | iOS | Android |
 |---|---|---|---|
-| "New group" on a phone (a sheet), then Cancel | the keyboard closes with the sheet | passed | not done |
-| The same, with a press on the backdrop | the keyboard closes with the sheet | passed | not done |
-| The same, with a swipe down | the keyboard closes with the sheet | passed | not done |
-| The same, with the back button two times. The first one closes only the keyboard | the sheet closes, and the keyboard does not come back | no button | not done |
-| "New group", a name, then Save | the keyboard closes with the sheet | passed | not done |
-| "New group" on a tablet (a dialog in the center), then Cancel | the keyboard closes with the dialog | failed on the iPhone in landscape: the keyboard covers Cancel and Save. With the X, the keyboard closes. No iPad ran | not done |
-| A drawer with a field that has the focus, then its close button | the keyboard closes with the drawer | passed | not done |
-| A drawer with a field that has the focus, closed by a swipe | the keyboard closes when the finger goes up, and not at the end of the slide | passed | not done |
+| "New group" on a phone (a sheet), then Cancel | the keyboard closes with the sheet | passed | passed |
+| The same, with a press on the backdrop | the keyboard closes with the sheet | passed | passed |
+| The same, with a swipe down | the keyboard closes with the sheet | passed | passed |
+| The same, with the back button two times. The first one closes only the keyboard | the sheet closes, and the keyboard does not come back | no button | passed |
+| "New group", a name, then Save | the keyboard closes with the sheet | passed | **failed**: the keyboard stays open above the drawer of the new group, two times of two. "New label", then Save: passed |
+| "New group" on a tablet (a dialog in the center), then Cancel | the keyboard closes with the dialog | failed on the iPhone in landscape: the keyboard covers Cancel and Save. With the X, the keyboard closes. No iPad ran | **failed** on the phone in landscape: the full-screen editor of the keyboard covers the dialog. After the back button, Cancel works. No tablet ran |
+| A drawer with a field that has the focus, then its close button | the keyboard closes with the drawer | passed | passed |
+| A drawer with a field that has the focus, closed by a swipe | the keyboard closes when the finger goes up, and not at the end of the slide | passed | the keyboard closes. The moment was not examined |
 | A popover with a search field on a tablet, then a press outside | the keyboard closes with the popover | passed on the iPhone in landscape, but the popover turns the app to portrait | not done |
-| "New group", then a link of a notification that opens another page | the sheet and the keyboard close | passed with a `tinycld://` link. No notification ran | not done |
-| A drawer with a field, a question above it, then Cancel in the question | the drawer stays, and its field keeps its text | passed | not done |
+| "New group", then a link of a notification that opens another page | the sheet and the keyboard close | passed with a `tinycld://` link. No notification ran | passed with a `tinycld://` link. No notification ran |
+| A drawer with a field, a question above it, then Cancel in the question | the drawer stays, and its field keeps its text | passed | passed, with the back button in place of Cancel |
 
 ### The corrections of 2026-12-24, on a device
 
@@ -925,7 +944,7 @@ export default function OverlayTrial() {
 - "In the list" is the list of the accessibility elements. Nobody listened to VoiceOver.
 - Two temporary packages and two temporary pages gave the tabs, the sidebar and the overlays that no screen of the app has. They are not in the repo.
 
-Faults. The code has a correction for each one, but for two that are open: the strip of the status bar, and the letters in another order. **No device ran the corrections yet.** Unit tests in `packages/core/client/ui/` prove what a document of a test can show. The strip of the status bar stays as it is: the `sheet` host ends below it, and the tab bar does not get dark either.
+Faults. The code has a correction for each one, but for two that are open: the strip of the status bar, and the letters in another order. **No iOS device ran the corrections yet.** For Android, see "The run on Android of 2026-12-24". Unit tests in `packages/core/client/ui/` prove what a document of a test can show. The strip of the status bar stays as it is: the `sheet` host ends below it, and the tab bar does not get dark either.
 
 | Fault | Weight | Cause | Proposal |
 |---|---|---|---|
@@ -944,6 +963,39 @@ Faults. The code has a correction for each one, but for two that are open: the s
 The phone turned from portrait to landscape and back with an open sheet above a centered dialog: the typed text, the focus and the keyboard stayed, and also the text of the dialog below. A `full` dialog in portrait has its title and its X below the status bar.
 
 The start: the start page goes to **Settings** with no package, and to the first package with one. With the server away, "The server does not answer" shows, **Change server** works, and the app goes on by itself when the server is back. A More drawer that opened during the move stays open, and its links work.
+
+### The run on Android of 2026-12-24
+
+- **Device:** emulator with API 37, 1080 × 2400, Gboard. **Commit:** `7947090a`, which has the corrections of the faults of iOS. **Ferrobase commit:** `6fcd7676`. The debug binary 3.3.0 with a plain bundle.
+- `adb` pressed and typed. `adb shell input text` acts as a hardware keyboard. In landscape this phone is 914 dp wide and gets the layout of a tablet. "Tablet" is that layout here: no tablet ran.
+- "In the list" is `uiautomator dump --compressed`. TalkBack did not run.
+- Two temporary packages and one temporary page gave the tabs, the sidebar and the overlays that no screen of the app has. They are not in the repo.
+
+The corrections of the faults of iOS:
+
+| Correction | Android |
+|---|---|
+| The focus of a field of the page below an overlay | The soft keyboard closes. With an `autoFocus` field in the overlay, the keyboard stays for that field. A hardware keyboard still types in the hidden field: see the faults |
+| A menu and a popover in landscape | passed: no turn, and the rows and the back button work. The user menu was not scrolled to **Sign out** |
+| A message and the notice of the connection above a sheet, a centered dialog and a drawer | The message passed above all three, the notice above a centered dialog. A press on them does not close the overlay. The sheet of the notice opens above the dialog, and the back button closes only that sheet |
+| A centered dialog above the keyboard | passed upright. In landscape: see the faults |
+| The rail beside an open sheet after a turn | passed: it is not in the list, and it comes back with its full height |
+
+Faults. All are open.
+
+| Fault | Weight | Cause | Proposal |
+|---|---|---|---|
+| "New group", a name, **Save**: the keyboard stays open above the drawer of the new group, and also after the drawer closes | high | The hidden `opener` input in `internal/lib/editor/native-host/EditorPages.native.tsx`. The focused field unmounts at once, and Android gives the focus to the first input of the window, which is this one. In a trial with `editable={false}` on it, the keyboard closed (one run) | Let the opener take the focus only while the editor uses it. `editable={false}` alone is not proved: nobody examined the editor with it |
+| **Profile**, touch **Name**, **Choose emoji**, then keys of a hardware keyboard: the hidden name gets the letters, and the soft keyboard comes back | medium | `useBlurOnOpen` in `ui/overlay/hold-native-focus.ts` only blurs. The input manager of Android continues to serve the last input while no other view takes the focus | Make the inputs of the page read-only while an overlay covers them, or give the focus to a view of the overlay |
+| In landscape, the keyboard opens its full-screen editor. It covers the label, Cancel and Save until **DONE** or the back button | medium | No input sets `disableFullscreenUI` | `disableFullscreenUI` in `ui/form/TextInput.tsx` is not sufficient. In a trial, the dialog was above the keyboard with its title, Cancel and Save, but its fields had no height. The dialog also needs a layout for a small height |
+| A press on the card of a message does not reach the button below it. When the message is gone, the same press works | low | Not found. `internal/components/Toast.tsx` gives `box-none` for this | |
+| **Set up an authenticator app**, touch **Code**: the keyboard covers **Turn on**. The return key works | low | not examined | |
+| In landscape, the top of the user menu is below the clock of the status bar | low | not examined | |
+| A sheet has two buttons "Close" in the list: the backdrop is the first one | low | The backdrop is a button with a label | Hide the backdrop from the screen reader when the sheet has a close button |
+
+The phone turned with an open drawer to both landscape positions and back: the drawer and its text stayed. The More drawer goes away at a turn to landscape and does not come back.
+
+The start: with the server away, "The server does not answer" shows, and the app goes to the first package by itself when the server is back. With the live connection held, the first package shows in about 3 seconds. A press on **More** during the start gave no result that proves something: not done.
 
 ## Gestures
 
