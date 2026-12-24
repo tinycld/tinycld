@@ -572,7 +572,7 @@ The screens of the help did not run on iOS. The e2e spec `tests/e2e/help.spec.ts
 
 ## A rendered document on Android
 
-**Not done on a device.** `HtmlSurface` shows a document that the server makes from the file of a user. On Android, `DocumentView` puts it in a sandboxed frame in the page of the web view (`surface-shell.ts`), and the policy of that page lets the frame load no address. The spec `tests/fixture-pages/rendered-html/surface-shell.spec.ts` proves this in Chromium 156. Until these steps pass, `isDocumentHeldBack` holds each document back on Android.
+**Not done on a device.** `HtmlSurface` shows a document that the server makes from the file of a user. On Android, `DocumentView` puts it in a sandboxed frame in the page of the web view (`surface-shell.ts`), and the policy of that page lets the frame load no address. The spec `tests/e2e/surface-shell.spec.ts` proves this in Chromium 156. Until these steps pass, `isDocumentHeldBack` holds each document back on Android.
 
 **Prepare the run, on the Android emulator:**
 

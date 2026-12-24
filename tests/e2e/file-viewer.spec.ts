@@ -1,13 +1,14 @@
 // The viewer of a file: each kind of file, the way through the files, the download, and an address that does not work.
-// The page of this spec is `FileViewerPage.tsx`. See the README.
+// The page is the first one of the fixture package `filestub`. It uploads the files as the user.
 import { readFile } from 'node:fs/promises'
 import type { Locator, Page, Route } from '@playwright/test'
-import { expect, test } from '../../e2e/harness/test'
-import { layoutSizeOf, login, PHONE } from '../../e2e/helpers'
-import { drawPicture, type PictureFile } from '../../e2e/pictures'
+import { expect, test } from './harness/test'
+import { layoutSizeOf, login, PHONE } from './helpers'
 import { pdfOf } from './pdf-file'
+import { drawPicture, type PictureFile } from './pictures'
 
-const PAGE = '/a/file-viewer'
+/** The package has no entry in the rail, so the sign-in opens its page by the address. */
+const PAGE = '/filestub'
 /** The bytes of a file, and not the request that signs its address. */
 const FILE = /\/api\/files\/(?!sign\b)\w+(\?|$)/
 
@@ -85,6 +86,18 @@ test('shows an image, a PDF and a text, with the buttons and the arrow keys', as
 
     await page.keyboard.press('Escape')
     await expect(viewer(page)).toBeHidden()
+})
+
+test('a type of a package shows the document that its route makes', async ({ page }) => {
+    // The viewer and the address of the route come from the slot `core.previews` of `filestub`
+    await openFiles(page, [
+        textFile('order.cog', 'application/x-order', 'Two cogs\n<b>One widget</b>'),
+        textFile('notes.txt', 'text/plain', 'The next file'),
+    ])
+    const lines = viewer(page).frameLocator('iframe[title="order.cog"]').locator('p')
+    await expect(lines).toHaveText(['Two cogs', '<b>One widget</b>'])
+    await button(page, 'Next file').click()
+    await expect(viewer(page).getByText('The next file')).toBeVisible()
 })
 
 test('the actions of the page get the file, and can close the viewer', async ({ page }) => {

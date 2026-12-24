@@ -100,7 +100,7 @@ function useAndroid() {
     Platform.OS = 'android'
 }
 
-// Below the switch that holds each document back. The spec in `tests/fixture-pages/rendered-html/` has the page in a browser.
+// Below the switch that holds each document back. `tests/e2e/surface-shell.spec.ts` has the page in a browser.
 it('has the document in a frame on Android, and takes its messages', () => {
     useAndroid()
     render(h(DocumentView, { html: '<p>x</p>', css: '', ariaLabel: 'Preview of a.stub' }))

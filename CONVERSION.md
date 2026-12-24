@@ -2905,7 +2905,7 @@ export default contribution
 ```ts
 renderedHtml: {
     'application/x-order': ({ record }, options) =>
-        `/api/pkg/widgets/render/${record?.id}?${new URLSearchParams(options)}`,
+        `/api/widgets/render/${record?.id}?${new URLSearchParams(options)}`,
 },
 ```
 

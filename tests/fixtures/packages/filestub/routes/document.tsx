@@ -6,6 +6,8 @@ import { renderPrintEnvelope } from '@tinycld/core/shared/lib/print/render-print
 import { useState } from 'react'
 import { ScrollView, Text } from 'react-native'
 
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
+
 /** Shows and prints the fragment and the CSS of its two fields. */
 export default function RenderedHtmlPage() {
     const [html, setHtml] = useState('')

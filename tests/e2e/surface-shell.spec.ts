@@ -4,7 +4,7 @@
 import type { Browser, Page } from '@playwright/test'
 import { surfaceDocument } from '@tinycld/core/client/internal/file-viewer/surface-document'
 import { surfaceShell } from '@tinycld/core/client/internal/file-viewer/surface-shell'
-import { expect, type TestServer, test } from '../../e2e/harness/test'
+import { expect, type TestServer, test } from './harness/test'
 
 const OUTSIDE = 'https://outside.test'
 /**

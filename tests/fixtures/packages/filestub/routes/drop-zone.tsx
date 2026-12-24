@@ -11,6 +11,8 @@ import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
+
 const OUTER = 'outer'
 const INNER = 'inner'
 

@@ -9,6 +9,8 @@ import { Copy, FolderInput, Star, StarOff } from 'lucide-react-native'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
+
 /** Uploads files, and opens them in the viewer with the actions of the page: two, and two more for a file with a star. */
 export default function FileViewerPage() {
     const { sources, choose } = useUploadedFiles()

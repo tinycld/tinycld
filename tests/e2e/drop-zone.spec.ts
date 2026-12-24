@@ -1,12 +1,13 @@
 // The drop of files from outside the browser: which zone gets it, when the overlay shows, and what a folder gives. The
-// page of this spec is `DropZonePage.tsx`. See the README.
+// page is `routes/drop-zone.tsx` of the fixture package `filestub`.
 import { mkdir, writeFile } from 'node:fs/promises'
 import type { Page, TestInfo } from '@playwright/test'
-import { expect, test } from '../../e2e/harness/test'
-import { login } from '../../e2e/helpers'
 import { dragFiles } from './file-drag'
+import { expect, test } from './harness/test'
+import { login } from './helpers'
 
-const PAGE = '/a/drop-zone'
+/** The package has no entry in the rail, so the sign-in opens its page by the address. */
+const PAGE = '/filestub/drop-zone'
 
 const openPage = (page: Page) =>
     login(page, { startAt: PAGE, landed: page.getByText('Choose files') })

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { PictureFile } from '../../e2e/pictures'
+import type { PictureFile } from './pictures'
 
 interface PdfOptions {
     /** The reader must ask for it. The file then has the oldest encryption of PDF, which needs no library to make. */
