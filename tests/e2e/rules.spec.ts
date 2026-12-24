@@ -415,6 +415,8 @@ test.describe('Rules', () => {
                     'The server did not answer. Your change may be saved: look before you try again.'
                 )
             await expect.soft(builder(page)).not.toContainText('timed out')
+            // There is nothing to correct
+            await expect.soft(builder(page)).not.toContainText('Please fix the following errors:')
             // The rule can be on the server already, and there it keeps its scope
             await expect.soft(page.getByTestId('rule-scope-org')).toHaveCount(0)
             await expect
@@ -796,6 +798,8 @@ test.describe('Rules', () => {
         const from = await boxOf(handle)
         const to = await boxOf(row(page, 'First'))
         await page.mouse.down()
+        // A move of more than 10 px before the drag starts would end it. The lifted copy of the row also has the handle.
+        await expect(handle).toHaveCount(2)
         await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 12 })
         await page.mouse.up()
         await expect.poll(order).toEqual(['Third', 'First', 'Second'])

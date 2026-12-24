@@ -204,8 +204,11 @@ function PinnedErrors({ isVisible, form }: ErrorsProps) {
 
 function ErrorList({ isVisible, form }: ErrorsProps) {
     if (!isVisible) return null
+    // The default title asks for a correction, and an error of the whole rule, such as a lost answer, has none
+    const title = form.errors.root ? null : undefined
     return (
         <FormErrorSummary
+            title={title}
             errors={form.errors}
             isEnabled={form.isSubmitted}
             showFieldNames={false}
