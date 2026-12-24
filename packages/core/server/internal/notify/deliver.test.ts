@@ -13,7 +13,7 @@ import {
     removeSchedules,
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
-import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { linesOf, logOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import {
     connectAs,
     isLimitOfTime,
@@ -327,9 +327,10 @@ let disabledAdmin: User
 const timeOf = new AsyncLocalStorage<AbortSignal>()
 const checkTime = () => timeOf.getStore()?.throwIfAborted()
 const openRequests = new Set<Promise<unknown>>()
+/** An error of it has the log of the call. */
 async function ask<Result>(request: () => Promise<Result>): Promise<Result> {
     checkTime()
-    const answer = request()
+    const answer = withLog(server, request)
     openRequests.add(answer)
     try {
         return await answer
@@ -431,7 +432,7 @@ const storedStatesOf = (rows: { id: string }[]) =>
     })
 
 async function addDevice(user: SignedIn) {
-    const answer = await ask(() =>
+    await textOf(() =>
         user.fetch('/api/push/devices', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -443,15 +444,20 @@ async function addDevice(user: SignedIn) {
             }),
         })
     )
-    expect(answer.ok, await answer.text()).toBe(true)
 }
+
+/** The text of a good answer. Another answer is an error. */
+const textOf = (request: () => Promise<Response>) =>
+    ask(async () => {
+        const answer = await request()
+        const text = await answer.text()
+        if (!answer.ok) throw new Error(text)
+        return text
+    })
 
 async function post<Result = object>(path: string, body: object = {}): Promise<Result> {
     const send = () => server.fetch(`/api/${path}`, { method: 'POST', body: JSON.stringify(body) })
-    const answer = await ask(send)
-    const text = await answer.text()
-    if (!answer.ok) throw new Error(text)
-    return JSON.parse(text)
+    return JSON.parse(await textOf(send))
 }
 
 let logStart = 0
@@ -585,7 +591,7 @@ async function start(limits: Partial<typeof NO_LIMITS> = {}) {
     } finally {
         vi.unstubAllEnvs()
     }
-    original = await server.signIn({ role: 'member' })
+    original = await ask(() => server.signIn({ role: 'member' }))
     await addDevice(original)
     ;[owner] = copyUsers('owner', 1)
     ;[admin] = copyUsers('admin', 1)
@@ -779,13 +785,12 @@ describe('the access', () => {
         const leaver = await ask(() => server.signIn({ role: 'member' }))
         copyDevices([leaver], 1)
         const change = async (request: { method: string; body?: string }) => {
-            const answer = await ask(() =>
+            await textOf(() =>
                 manager.fetch(`/api/auth/admin/users/${leaver.id}`, {
                     ...request,
                     headers: { 'Content-Type': 'application/json' },
                 })
             )
-            expect(answer.ok, await answer.text()).toBe(true)
         }
         const pushesToLeaver = () => pushes().filter(({ user }) => user === leaver.id)
         return { leaver, change, pushesToLeaver }
@@ -1002,7 +1007,9 @@ describe('the transaction of the caller', () => {
 
     test('a write that rolls back sends nothing', async () => {
         const record = { title: 'hook that rolls back', reader: reader.id }
-        await expect(post('widgets/note-that-fails', record)).rejects.toThrow('rolled back')
+        // From the start: the log is in the error too
+        const failure = /^\{"error":"rolled back"\}\n/
+        await expect(post('widgets/note-that-fails', record)).rejects.toThrow(failure)
         await jobsDone()
         expect(await titled('hook that rolls back', reader)).toEqual([])
     })
@@ -1017,7 +1024,8 @@ describe('the transaction of the caller', () => {
 
     test('a wrong request throws at once', async () => {
         await expect(send([reader.id], { type: 'automation', title: 'x' })).rejects.toThrow(
-            /'automation'/
+            // The first line: the log is in the error too
+            /^\{"error":".*'automation'/
         )
     })
 })

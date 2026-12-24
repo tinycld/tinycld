@@ -8,7 +8,7 @@ import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { insert, rows, type SignedInClient } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { linesOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import { startWithJobs, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { vi } from 'vitest'
 
@@ -225,15 +225,16 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
     )
     vi.unstubAllEnvs()
 
-    async function probe(route: string, body: unknown) {
-        const response = await server.fetch(`/api/core/probe/${route}`, {
-            method: 'POST',
-            body: JSON.stringify(body),
+    const probe = (route: string, body: unknown) =>
+        withLog(server, async () => {
+            const response = await server.fetch(`/api/core/probe/${route}`, {
+                method: 'POST',
+                body: JSON.stringify(body),
+            })
+            const answer = await response.text()
+            if (!response.ok) throw new Error(`${route}: ${answer}`)
+            return JSON.parse(answer)
         })
-        const answer = await response.text()
-        if (!response.ok) throw new Error(`${route}: ${answer}`)
-        return JSON.parse(answer)
-    }
 
     async function fits(limit: Limit, { publication }: Form, count: number): Promise<boolean> {
         return (await probe('fill', { limit, publication, count })).passed
