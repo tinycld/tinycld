@@ -168,7 +168,8 @@ export function makeActionContext(
             // After the limit, the run has its result, which says that the action did not end
             signal.throwIfAborted()
             const mark = { ruleId: rule.id, depth }
-            return markedTransaction({ db: parts.server.db, owner, mark, server }, async marked => {
+            const write = { db: parts.server.db, owner, scope: rule.scope, mark, server }
+            return markedTransaction(write, async marked => {
                 const answer = await run(marked)
                 signal.throwIfAborted()
                 return answer

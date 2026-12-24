@@ -147,7 +147,6 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1f search and sharing | `search-palette` | The search, and its fixture packages |
-| 1g settings and help | `help` (the image of a topic) | The topic `themes`, and G79 |
 | 1g settings and help | `package-terms-owner`, `package-terms-blocked`, `admin`, `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 
@@ -218,6 +217,7 @@ These cases wait for the fixture packages, because core has no package with a pa
 - A spec for each of `navigateToPackage`, `packageScreen`, `clickSidebarItem` and `openSettingsItem`.
 - A real settings screen of a package in `PackageSettingsScreen`.
 - The order of the apps on the Appearance screen, which shows only with two or more apps: a drag, and the steps by keyboard only (the order of the rail, the focus after each step, the order after a reload), at both sizes.
+- A hidden app, in two browsers and at both sizes. The owner clears the app in Settings → Apps. For a member with an open page, `nav-<name>` goes with no reload, and the page shows "This app is turned off." The links of its settings and its help go too. The owner shows the app again, and all of it comes back. Also: all apps hidden (the start page opens the settings), the card with the keyboard, and the order of the apps, which leaves a hidden app out and keeps its place.
 - "Back" from `/a/connect` to a private page that is not the landing target. In `public-page-back.spec.ts` the page before is `/a/settings`, which is also the landing target, so that spec looks at each address.
 
 ## CI jobs

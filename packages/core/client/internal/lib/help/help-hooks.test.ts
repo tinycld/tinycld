@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { HelpModule, PackageHelpTopic } from 'ferrobase:packages'
-import { onlineManager } from '@tanstack/react-query'
+import { createCollection, localOnlyCollectionOptions } from '@tanstack/db'
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { useHelpBody } from '@tinycld/core/client/internal/lib/help/use-help-body'
 import { useHelpSearch } from '@tinycld/core/client/internal/lib/help/use-help-search'
@@ -11,6 +12,7 @@ import type { Db } from '@tinycld/core/client/lib/data'
 import { DbProvider } from '@tinycld/core/client/lib/data-context'
 import type { IssueAddress } from '@tinycld/core/client/lib/help/types'
 import { useReportIssue } from '@tinycld/core/client/lib/help/use-report-issue'
+import schema from '@tinycld/core/schema'
 import { createElement, type ReactNode } from 'react'
 import { Image, Linking } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -65,15 +67,22 @@ const valuesOf = (noCards: boolean) =>
 const CHUNK_ERROR = 'Failed to fetch dynamically imported module: https://x.test/assets/a.js'
 const moduleOf = (body: string): HelpModule => ({ default: body, images: {} })
 
+const noHiddenApps = () =>
+    createCollection(
+        localOnlyCollectionOptions({ getKey: (row: { id: string; package: string }) => row.id })
+    )
+
 function openFakeDb(userId = 'u1'): Db {
     const queryClient = createQueryClient()
+    const hiddenApps = noHiddenApps()
     // The failures below come back at once
     queryClient.setDefaultOptions({ queries: { retryDelay: 1 } })
     return {
         url: 'https://one.example.com',
         userId,
         queryClient,
-        context: { connection: null, userId, collection: vi.fn() },
+        // The help reads no other collection
+        context: { connection: null, userId, collection: () => hiddenApps },
         fetch: answered,
     } as unknown as Db
 }
@@ -106,6 +115,27 @@ describe('useHelpGroups', () => {
         expect(result.current).toEqual(['shop:orders', 'shop:cards'])
         await waitFor(() => expect(result.current).toEqual(['shop:orders']))
         expect(answered.mock.calls.map(([path]) => path)).toEqual(['/api/packages/help-values'])
+    })
+
+    it('leaves out the topics of an app that the owner turns off', async () => {
+        const db = openFakeDb()
+        const { result } = render(topicIds, db)
+        expect(result.current).toEqual(['shop:orders', 'shop:cards'])
+        const rows = db.context.collection({ package: 'core', collection: schema.hidden_apps })
+        await act(async () => {
+            rows.insert({ id: 'h1', package: 'shop' })
+        })
+        expect(result.current).toEqual([])
+    })
+
+    it('has each topic where nobody is signed in, such as in the setup of a new server', () => {
+        const client = createQueryClient()
+        const { result } = renderHook(topicIds, {
+            wrapper: ({ children }: { children: ReactNode }) =>
+                createElement(QueryClientProvider, { client }, children),
+        })
+        expect(result.current).toEqual(['shop:orders', 'shop:cards'])
+        expect(answered).not.toHaveBeenCalled()
     })
 
     it('does not find a hidden topic by its id', async () => {

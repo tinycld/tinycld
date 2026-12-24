@@ -1,5 +1,11 @@
 import { MarkdownRenderer } from '@tinycld/core/client/components/MarkdownRenderer'
-import type { HelpBodyProps } from '@tinycld/core/client/internal/components/help/help-body-props'
+
+interface HelpBodyProps {
+    /** The Markdown text of the topic, with its tokens filled in. */
+    body: string
+    /** Gives the address of an image of the topic. One function for each topic and theme. */
+    imageUri: (ref: string) => string
+}
 
 /** The text of a topic. It does not scroll. */
 export function HelpBody({ body, imageUri }: HelpBodyProps) {

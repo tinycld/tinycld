@@ -90,6 +90,7 @@ function makeStub(address, valuesOf) {
                 await kv.set('held', true)
                 while ((await kv.get('released')) === null) signal.throwIfAborted()
                 if (params.text === 'then fail') throw new Error('It failed.')
+                if (params.text === 'then add') await add()
                 return
             }
             case 'wait': {
@@ -305,7 +306,15 @@ globalThis.provideWidgets = server =>
                 },
             },
             files: { 'widgets/parts': async ({ id, pin }, { ownerId }) => [{ field: 'Scan', name: (pin ?? 'hidden') + ' for ' + ownerId, fileId: id }] },
-            recordLabels: { 'widgets/parts': ({ title }) => 'part ' + title },
+            recordLabels: {
+                async 'widgets/parts'({ title }) {
+                    if (title === 'holds') {
+                        await kv.set('held', true)
+                        while ((await kv.get('released')) === null) {}
+                    }
+                    return 'part ' + title
+                },
+            },
             actions: { stub: { run: makeStub('widgets/parts', (ctx, id) => ({ title: 'by ' + ctx.rule.name, owner: ctx.owner.id })) } },
         }
     )
@@ -752,6 +761,63 @@ describe('the owner of a rule', () => {
         expect(await runsOf(boss, id)).toMatchObject([
             { matched: true, results: [OK], error: NOT_ADMIN, run_plan: null },
         ])
+        await remove(boss, 'core/rules', id)
+    })
+
+    const resultsOf = async (id: string) => {
+        const found = await probe({
+            op: 'find',
+            collection: 'core/rule_runs',
+            where: { rule: { _eq: id } },
+        })
+        return (found as Run[]).map(({ results }) => results)
+    }
+
+    // `offboard.test.ts` has the same for one who is deleted
+    test.each<[string, 'member' | 'admin', string, object, string]>([
+        [
+            'is disabled',
+            'member',
+            'personal',
+            { disabled: true },
+            'The author of this rule cannot use rules any more.',
+        ],
+        ['is no admin any more', 'admin', 'org', { role: 'member' }, NOT_ADMIN],
+    ])('who %s during an action writes nothing with it', async (_what, role, scope, set, message) => {
+        const person = await clients.signIn(role)
+        const hold = stub('hold')
+        const id = await makeRule(person, {
+            scope,
+            actions: [{ ...hold, params: { ...hold.params, text: 'then add' } }],
+        })
+        await whileHeld(person, () => changeUser(person.id, set))
+        expect(await resultsOf(id)).toEqual([[{ ref: 'gadgets:stub', status: 'error', message }]])
+        const labels = await probe({
+            op: 'find',
+            collection: 'core/labels',
+            where: { user: { _eq: person.id } },
+        })
+        expect(labels).toMatchObject([{ name: 'a label' }])
+        if (scope === 'org') await remove(boss, 'core/rules', id)
+    })
+
+    test('who loses the role during a record action writes nothing with it', async () => {
+        const admin = await clients.signIn('admin')
+        const ref = 'widgets:make-part'
+        const id = await makeRule(admin, {
+            scope: 'org',
+            trigger_ref: 'widgets:part-linked',
+            // The name of the related part takes time
+            actions: [{ uid: 'a', ref, params: { title: 'made for {{parent}}' } }],
+        })
+        const addHeld = (client: SignedInClient) => {
+            const part = newId()
+            const row = { id: part, title: 'holds', owner: client.id, parent: part }
+            return insert(client, 'widgets/parts', row)
+        }
+        await whileHeld(admin, () => changeUser(admin.id, { role: 'member' }), addHeld)
+        expect(await resultsOf(id)).toEqual([[{ ref, status: 'error', message: NOT_ADMIN }]])
+        expect(await rows(admin, 'widgets/parts')).toMatchObject([{ title: 'holds' }])
         await remove(boss, 'core/rules', id)
     })
 
@@ -1969,33 +2035,47 @@ describe('a feature package', () => {
         expect((await rows(member, 'widgets/parts')).map(part => part.id)).toContain(base)
     })
 
-    test('an action gets the files of the record as the owner of the rule sees it', async () => {
-        const member = await clients.signIn('member')
+    describe('the files that an action gets', () => {
         const files = stub('files', 'b', 'widgets')
-        const actions = [stub('hold', 'a', 'widgets'), files]
-        const personal = await makeRule(member, { trigger_ref, actions })
-        const org = await makeRule(boss, { trigger_ref, scope: 'org', actions: [files] })
         const filesOf = async (rule: string) =>
             (await stored('files')).filter(found => found.rule === rule).map(({ files }) => files)
-        const withPart = async (during: (id: string) => Promise<unknown>) => {
-            for (const key of ['held', 'released', 'files']) await probe({ op: 'delete', key })
+
+        beforeEach(async () => {
+            await probe({ op: 'delete', key: 'files' })
+        })
+
+        test('are of the record as the owner of the rule sees it', async () => {
+            const member = await clients.signIn('member')
+            const personal = await makeRule(member, { trigger_ref, actions: [files] })
+            const org = await makeRule(boss, { trigger_ref, scope: 'org', actions: [files] })
             const { id } = await addPart(member)
-            await untilHeld()
-            await during(id)
-            await probe({ op: 'set', key: 'released', value: true })
             await settle()
-            return id
-        }
-        const id = await withPart(async () => {})
-        const scan = (name: string) => [{ field: 'Scan', name, fileId: id }]
-        // A member may not read the pin
-        expect(await filesOf(personal)).toEqual([scan(`hidden for ${member.id}`)])
-        expect(await filesOf(org)).toEqual([scan('1234 for null')])
-        await withPart(part => update(member, 'widgets/parts', part, { owner: boss.id }))
-        expect(await filesOf(personal)).toEqual([[]])
-        await withPart(part => remove(member, 'widgets/parts', part))
-        expect(await filesOf(personal)).toEqual([[]])
-        await remove(boss, 'core/rules', org)
+            const scan = (name: string) => [{ field: 'Scan', name, fileId: id }]
+            // A member may not read the pin
+            expect(await filesOf(personal)).toEqual([scan(`hidden for ${member.id}`)])
+            expect(await filesOf(org)).toEqual([scan('1234 for null')])
+            await remove(boss, 'core/rules', org)
+        })
+
+        type Change = (member: SignedInClient, part: string) => Promise<unknown>
+        test.each<[string, number, Change]>([
+            // Without it, a run that gets no files after a wait would pass the other two
+            ['stays as it is', 1, async () => {}],
+            [
+                'goes to another person',
+                0,
+                (member, part) => update(member, 'widgets/parts', part, { owner: boss.id }),
+            ],
+            ['is deleted', 0, (member, part) => remove(member, 'widgets/parts', part)],
+        ])('when the record %s before the action: %i', async (_what, count, change) => {
+            const member = await clients.signIn('member')
+            const actions = [stub('hold', 'a', 'widgets'), files]
+            const personal = await makeRule(member, { trigger_ref, actions })
+            await whileHeld(member, ({ id }) => change(member, id), addPart)
+            const found = await filesOf(personal)
+            expect(found).toHaveLength(1)
+            expect(found[0]).toHaveLength(count)
+        })
     })
 
     test('a personal rule on a deleted record gets no field with a read rule', async () => {

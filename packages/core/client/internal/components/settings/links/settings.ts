@@ -1,5 +1,5 @@
 import type { CoreSettingsLink } from '@tinycld/core/client/internal/components/settings/links/link'
-import { Info, Palette, Server } from 'lucide-react-native'
+import { Info, LayoutGrid, Palette, Server } from 'lucide-react-native'
 
 export const settingsSettingsLinks: readonly CoreSettingsLink[] = [
     {
@@ -16,5 +16,6 @@ export const settingsSettingsLinks: readonly CoreSettingsLink[] = [
         icon: Server,
         group: 'This device',
     },
+    { id: 'system-apps', path: 'apps', label: 'Apps', icon: LayoutGrid, group: 'System' },
     { id: 'account-about', path: 'about', label: 'About', icon: Info, group: 'About' },
 ]
