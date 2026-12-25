@@ -43,7 +43,8 @@ function takeSpec(record: Report, text: string, isOfPerson: boolean) {
     }
     if (hasTooManyParts(record.spec)) {
         // `toLocaleString` has no groups of digits in the server runtime
-        const message = `The definition of ${name} has at most ${MOST_DEFINITION_PARTS / 1000},000 parts.`
+        const most = `${MOST_DEFINITION_PARTS / 1000},000 names and values`
+        const message = `The definition of ${name} has at most ${most}. Remove some of its columns, filters or groups.`
         throw reject('spec_too_large', message, { field: 'spec' })
     }
     const source = sourceOf(record.spec)
@@ -84,15 +85,22 @@ function checkTexts(record: Report, old: Report | null, isOfPerson: boolean) {
     }
 }
 
+/**
+ * `published_by` is set exactly on a published report, also after a write of server code: the update rule of a manager
+ * reads it. With no person who publishes, as in a shipped report, it names the owner.
+ */
+function keepPublisher(record: Report) {
+    record.published_by = record.published ? (record.published_by ?? record.owner) : null
+}
+
 hooks.before('core/reports', 'create', ({ record, user, authority }) => {
     const isOfPerson = authority === 'user'
     takeSpec(record, JSON.stringify(record.spec), isOfPerson)
     // Server code can give another time, such as a seed. 0 is the default of the schema
     if (isOfPerson || record.updated === 0) record.updated = Date.now()
     checkTexts(record, null, isOfPerson)
-    if (!isOfPerson) return
-    // In a job, `db.as` acts for a person and gives no `user` here. So such code must not publish: nobody would be named
-    record.published_by = record.published ? (user?.id ?? null) : null
+    if (isOfPerson) record.published_by = record.published ? (user?.id ?? null) : null
+    keepPublisher(record)
 })
 
 // The next build would make a shipped report again. One that cannot run can go, such as after its package is gone
@@ -111,7 +119,7 @@ hooks.before('core/reports', 'update', ({ record, old, user, authority }) => {
     const isNewText = text !== JSON.stringify(old.spec)
     if (isNewText) takeSpec(record, text, isOfPerson)
     checkTexts(record, old, isOfPerson)
-    if (!isOfPerson) return
+    if (!isOfPerson) return keepPublisher(record)
     // The rules let an owner who is also in an editor group of the report do it
     if (record.owner !== old.owner) {
         throw reject('read_only', 'The owner of a report does not change.', { field: 'owner' })
@@ -125,4 +133,5 @@ hooks.before('core/reports', 'update', ({ record, old, user, authority }) => {
     if (record.published !== old.published) {
         record.published_by = record.published ? (user?.id ?? null) : null
     }
+    keepPublisher(record)
 })

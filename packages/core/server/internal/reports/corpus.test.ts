@@ -4,6 +4,7 @@ import { RunRefused } from '@tinycld/core/server/internal/reports/engine/run/ref
 import { type RunInput, runReport } from '@tinycld/core/server/internal/reports/engine/run/run'
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import { nodeRead } from '@tinycld/core/server/internal/reports/engine/testing/node-read'
+import { observed, textProblems } from '@tinycld/core/server/internal/reports/engine/testing/shape'
 import {
     fillZoo,
     type HookAnswers,
@@ -401,7 +402,9 @@ class Corpus {
         const loaded = loadSpec(this.file.specs[one.spec], sources.sources, SHIPPED)
         if ('refusal' in loaded) return { refusal: loaded.refusal }
         const { timeZone, ...rest } = options
-        const reading = nodeRead(this.#database(fixture), visibleTo(this.file, fixture, user))
+        const { read: reading, seen } = observed(
+            nodeRead(this.#database(fixture), visibleTo(this.file, fixture, user))
+        )
         const input: RunInput = {
             spec: loaded.spec,
             params,
@@ -428,6 +431,9 @@ class Corpus {
         } catch (error) {
             if (error instanceof RunRefused) return { refusal: error.refusal }
             throw error
+        } finally {
+            // Also for a refused run: the server got these statements
+            expect(seen.flatMap(textProblems)).toEqual([])
         }
     }
 }

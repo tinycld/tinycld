@@ -24,6 +24,8 @@ export interface ColumnBound {
     canHoldAll(other: ColumnBound): boolean
     /** Two bounds with one text differ in their range only. */
     readonly text: string
+    /** The value of the field is one of these texts. None: the bound is not a list of texts. */
+    readonly values: readonly string[]
     readonly range: Range
 }
 
@@ -62,12 +64,16 @@ export function boundOf(
         other.text === text &&
         (start === undefined || (other.range.start !== undefined && other.range.start >= start)) &&
         (end === undefined || (other.range.end !== undefined && other.range.end <= end))
-    const canHold = ({ columns, values }: TablePart) => {
-        const value = values.get(key)
+    const canHold = ({ columns, values: fixed }: TablePart) => {
+        const value = fixed.get(key)
         return columns.has(key) || (value !== undefined && holds(value))
     }
-    return { key, isLink, test, canHold, canHoldAll, text, range }
+    return { key, isLink, test, canHold, canHoldAll, text, values, range }
 }
+
+/** The bound `one` has each text of the bound `other`, which can be on another field. */
+export const hasTextsOf = (one: ColumnBound, other: ColumnBound) =>
+    other.values.length > 0 && other.values.every(value => one.values.includes(value))
 
 const TEXTS: readonly string[] = ['text', 'select', 'relation']
 

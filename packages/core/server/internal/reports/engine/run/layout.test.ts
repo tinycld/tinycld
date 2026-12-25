@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
+import type { FoldOptions } from '@tinycld/core/server/internal/reports/engine/compile/expansion'
 import { runReport } from '@tinycld/core/server/internal/reports/engine/run/run'
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import {
@@ -65,7 +66,12 @@ const load = (layout: object[], more: object = {}) =>
         sources.sources
     )
 
-async function run(layout: object[], more?: object, params: Record<string, unknown> = {}) {
+async function run(
+    layout: object[],
+    more?: object,
+    params: Record<string, unknown> = {},
+    folds: FoldOptions = {}
+) {
     const loaded = load(layout, more)
     if ('refusal' in loaded) throw new Error(JSON.stringify(loaded.refusal))
     const db = makeDatabase(layout.filter(item => 'section' in item).length)
@@ -73,14 +79,36 @@ async function run(layout: object[], more?: object, params: Record<string, unkno
     const result = await runReport({
         spec: loaded.spec,
         params,
-        options: { today: '2026-12-15' },
+        options: { today: '2026-12-15', ...folds },
         reader: { query: {} } as ReportReader,
         reading: read,
         sources,
     })
     const cells = (id: string) => result.rows.find(one => one.id === `c:${id}`)?.cells
-    return { cells, statements: seen.map(statement => plainStatement(statement)) }
+    return { ...result, cells, statements: seen.map(statement => plainStatement(statement)) }
 }
+
+test('with a pivot and one group, a section opens for the computed rows inside it', async () => {
+    const inside = { ...row('inside', { value: 1000 }), within: 's0' }
+    const runWith = (folds: FoldOptions, layout = [section(0), inside, section(1)]) =>
+        run(layout, { pivot: byMonth }, {}, folds)
+    const open = await runWith({ expandAll: true })
+    const idsOf = ({ rows }: typeof open) => rows.map(({ id }) => id)
+    expect(idsOf(open)).toEqual(['g:["k0"]', 'c:inside', 's:["k0"]', 'g:["k1"]', 's:["k1"]'])
+    const [first, computed, , second] = open.rows
+    expect(first).toMatchObject({ canExpand: true, expanded: true, cells: { grams: 1024 } })
+    expect(computed).toMatchObject({ depth: 1, section: 'g:["k0"]', cells: { grams: 1000 } })
+    expect(second?.canExpand).toBeUndefined()
+    expect(open.page).toBeNull()
+    // The meals of the section are in the columns, so nothing reads them one by one
+    const without = await runWith({ expandAll: true }, [section(0), section(1)])
+    expect(open.statements).toHaveLength(without.statements.length)
+
+    const closed = await runWith({ expandAll: true, collapse: [['k0']] })
+    expect(idsOf(closed)).toEqual(['g:["k0"]', 's:["k0"]', 'g:["k1"]', 's:["k1"]'])
+    expect(closed.rows[0]).toMatchObject({ canExpand: true, cells: { grams: 1024 } })
+    expect(closed.rows[0]?.expanded).toBeUndefined()
+})
 
 /** Each row reads the one above it. */
 const chain = (count: number) => times(count, i => row(`r${i}`, subtotal(i ? `r${i - 1}` : 's0')))
@@ -171,6 +199,18 @@ const doubled = (count: number) =>
     times(count, i =>
         row(`d${i}`, i ? sum([subtotal(`d${i - 1}`), subtotal(`d${i - 1}`)]) : subtotal('s0'))
     )
+
+test('the refusal names the columns of the pivot when fewer of them help', () => {
+    const layout = [
+        section(0),
+        section(1),
+        ...times(40, i => row(`r${i}`, sum([subtotal(i ? `r${i - 1}` : 's0'), subtotal('s1')]))),
+    ]
+    const textOf = (pivot?: object) => JSON.stringify(load(layout, pivot && { pivot }))
+    expect(textOf(byMonth)).toContain('fewer earlier rows, or lower maxColumns of the pivot')
+    expect(textOf({ ...byMonth, maxColumns: 5 })).not.toContain('too large')
+    expect(textOf()).not.toContain('too large')
+})
 
 test.each([
     ['more rows that read the one above', [section(0), ...chain(199)]],

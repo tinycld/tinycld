@@ -1,5 +1,8 @@
 import type { Read } from '@tinycld/core/server/internal/reports/engine/read'
-import type { Statement } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
+import {
+    isFragment,
+    type Statement,
+} from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import {
     type NodeDatabase,
     plainStatement,
@@ -25,6 +28,34 @@ export function observed(read: Read): { read: Read; seen: Statement[] } {
             },
             collections: () => read.collections(),
         },
+    }
+}
+
+const ALIAS = /^[a-z][a-z0-9]{0,30}$/
+const COLLECTION = /^[a-z][a-z0-9_]*(\/[a-z][a-z0-9_]*)?$/
+const FIELD = /^[A-Za-z][A-Za-z0-9_]*$/
+const PLAIN = /^[\n\x20-\x7e]*$/
+
+/** Each name and each text of a statement with a character that the engine does not write. */
+export function textProblems({ shape }: Pick<Statement, 'shape'>): string[] {
+    const unless = (isSound: boolean, text: string) => (isSound ? [] : [text])
+    switch (shape.type) {
+        case 'alias':
+            return unless(ALIAS.test(shape.name), shape.name)
+        case 'table':
+            return unless(COLLECTION.test(shape.collection), shape.collection)
+        case 'field':
+            return [
+                ...unless(COLLECTION.test(shape.collection), shape.collection),
+                ...unless(FIELD.test(shape.field), shape.field),
+            ]
+        case 'list':
+            return shape.items.flatMap(textProblems)
+        case 'text':
+            return [
+                ...shape.strings.filter(text => !PLAIN.test(text)),
+                ...shape.parts.flatMap(part => (isFragment(part) ? textProblems(part) : [])),
+            ]
     }
 }
 

@@ -66,7 +66,25 @@ const CASES: Case[] = [
         shippedKey: '',
         roles: [],
         isAdmin: true,
-        want: { canEdit: false, canShare: false, canPublish: false, canDelete: true },
+        want: { canEdit: true, canShare: false, canPublish: true, canDelete: true },
+    },
+    {
+        name: 'admin viewer of a draft',
+        owner: 'ann',
+        published: false,
+        shippedKey: '',
+        roles: ['viewer'],
+        isAdmin: true,
+        want: { canEdit: false, canShare: false, canPublish: false, canDelete: false },
+    },
+    {
+        name: 'admin with no share on a shipped report',
+        owner: 'ann',
+        published: true,
+        shippedKey: 'zoo.feed_costs',
+        roles: [],
+        isAdmin: true,
+        want: { canEdit: true, canShare: false, canPublish: true, canDelete: false },
     },
     {
         name: 'admin editor of a published report',
@@ -188,7 +206,7 @@ describe('canChangeShare', () => {
         expect(can('s4', [myGroup, otherGroup], ['g1'])).toBe(true)
     })
 
-    it('offers no group editor share to a guest who could be in that group only', () => {
+    it('takes each group editor share as maybe the only one of the editor until the groups load', () => {
         expect(can('s3', [myGroup, otherGroup], null)).toBe(false)
         expect(can('s2', [myGroup, theirs], null)).toBe(true)
         expect(can('s5', [myGroup, viewerGroup], null)).toBe(true)

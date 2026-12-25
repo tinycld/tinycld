@@ -229,7 +229,10 @@ describe('the size of a layout', () => {
     test.each([29, 58])('%i rows that add many sections in each column of a pivot do not', rows => {
         const layout = [...sections, ...totals(rows)]
         expect(problemsOf(statement(layout, { pivot }))).toEqual({
-            'layout.149': { code: 'invalid', message: tooLarge },
+            'layout.149': {
+                code: 'invalid',
+                message: `${tooLarge}, or lower maxColumns of the pivot`,
+            },
         })
     })
 

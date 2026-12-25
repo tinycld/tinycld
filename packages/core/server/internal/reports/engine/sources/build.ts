@@ -112,7 +112,11 @@ function* targetProblems(
         const other = entries.get(target)
         if (!other) yield `link "${key}": there is no source "${target}"`
         const parts = other && partsOf(other)
-        if (backField && parts && !parts.some(({ columns = {} }) => columns[backField]))
+        if (
+            backField &&
+            parts &&
+            !parts.some(({ columns = {} }) => Object.hasOwn(columns, backField))
+        )
             yield `link "${key}": no part of "${target}" has a column for "${backField}"`
     }
 }

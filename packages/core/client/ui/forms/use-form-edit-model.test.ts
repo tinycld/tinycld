@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FerrobaseError } from '@ferrobase/client'
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { fieldNotesOf } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { ANSWERED_SAVE_MS } from '@tinycld/core/shared/internal/lib/forms/live-draft'
@@ -11,6 +12,19 @@ import type { PatchResult } from './use-form-edit'
 // Two or three people edit one record at the same time, each with the real hook and the real inputs, over one database.
 // With nothing to save, the form of a person also goes to another record and back. Each seed is one random order of
 // their acts and of the answers. For a long run, see SEEDS and FROM; ONE seed prints its steps.
+
+/** The rows of a lost write. `look` brings what the server has into the store of the person. */
+interface FakeRow {
+    look: () => void
+}
+vi.mock('@tinycld/core/client/internal/lib/lost-writes', () => ({
+    watchLostWrites: () => {},
+    lostRowsOf: (error: { rows?: FakeRow[] }) => error.rows ?? [],
+    readLostRows: async (rows: FakeRow[], work: (outcomes: Map<FakeRow, string>) => unknown) => {
+        for (const row of rows) row.look()
+        return work(new Map())
+    },
+}))
 
 const { FORM_MODEL_SEEDS, FORM_MODEL_FROM, FORM_MODEL_ONE } = process.env
 // One seed with the real inputs takes about 0.2 s
@@ -146,6 +160,7 @@ interface OpenSave {
 
 class Person {
     snapshot: Stored
+    looks = 0
     open: OpenSave[] = []
     /** The last value that this person typed in each cell, and in the name. */
     typed = new Map<string, unknown>()
@@ -161,6 +176,39 @@ class Person {
     ) {
         this.snapshot = world.server
         this.hook = mount(this.snapshot)
+    }
+
+    /** The look after a lost save. */
+    look = () => {
+        this.looks += 1
+        this.snapshot = this.world.server
+        this.show()
+    }
+
+    notes() {
+        const { control } = this.hook.edit().form
+        return JSON.stringify(['name', 'lines'].map(key => fieldNotesOf(control, key)))
+    }
+
+    /** A look that brings a note of another person stops the first press. The user then saves again. */
+    async patch() {
+        const before = this.notes()
+        const looks = this.looks
+        const result = await this.press()
+        if (result || this.looks === looks) return result
+        if (this.notes() === before) this.world.fail(`${this.id} saves nothing, and sees no note`)
+        return this.press()
+    }
+
+    /** The hook can read the rows of a lost save first. They are drawn at the end of the first `act`, as in the app. */
+    async press() {
+        let result: ReturnType<OrderEdit['patch']> | undefined
+        await act(async () => {
+            result = this.hook.edit().patch()
+            for (let turn = 0; turn < 10; turn++) await Promise.resolve()
+        })
+        await act(() => vi.advanceTimersByTimeAsync(1))
+        return result
     }
 
     get rows() {
@@ -185,7 +233,7 @@ class Person {
         this.hook.rerender(OTHER)
         const shown = JSON.stringify([form.getValues('name'), this.rows])
         if (shown !== '["Other",[]]') world.fail(`${this.id} sees ${shown} in the other record`)
-        const result = await act(() => this.hook.edit().patch())
+        const result = await this.patch()
         const writes = JSON.stringify(result?.written)
         if (writes !== '{}') world.fail(`${this.id} writes ${writes} in the other record`)
         this.show()
@@ -246,7 +294,7 @@ class Person {
 
     /** True when there was something to save. */
     async save(isRefused: boolean) {
-        const result = await act(() => this.hook.edit().patch())
+        const result = await this.patch()
         if (!result) {
             this.world.fail(`${this.id} has a patch that the check refuses`)
             return false
@@ -293,12 +341,19 @@ class Person {
         this.world.server = next ?? server
     }
 
-    answer(random: Random) {
+    /** With `isLost`, the form learns only that no answer came. */
+    answer(random: Random, isLost = false) {
         const done = this.open.filter(({ state }) => state !== 'sent')
         const save = done[this.world.kind.isMixed ? random(done.length || 1) : 0]
         if (!save) return
         const tell = () => {
             const { markSaved, markFailed } = this.hook.edit()
+            if (isLost) {
+                const error = new FerrobaseError('unknown_outcome', 'No')
+                const rows = [{ look: this.look }]
+                act(() => markFailed(save.result.written, Object.assign(error, { rows })))
+                return
+            }
             const mark = save.state === 'saved' ? markSaved : markFailed
             if (save.state === 'saved') this.noteSaved(save)
             act(() => mark(save.result.written))
@@ -309,6 +364,8 @@ class Person {
             this.show()
         }
         for (const step of random(2) ? [tell, takeRows] : [takeRows, tell]) step()
+        // The timer of the form, before the user can do anything
+        if (isLost) act(() => vi.advanceTimersByTime(2))
     }
 
     deliver() {
@@ -361,7 +418,7 @@ class World {
         else if (what === 3) {
             if (person.open.length < kind.saves) await person.save(random(4) === 0)
         } else if (what === 4) person.commit()
-        else if (what === 5) person.answer(random)
+        else if (what === 5) person.answer(random, random(4) === 0)
         else if (what === 6) await person.visitOther(random(2) === 0)
         else person.deliver()
         const names = ['type', 'type', 'type', 'save', 'commit', 'answer', 'visit']

@@ -38,6 +38,18 @@ const NOTHING: MemberActions = {
 /** `auth.managerRoles` in `package.json`. */
 const isManager = (role: string | undefined) => role === 'owner' || role === 'admin'
 
+/** False for a user who can act on no account. */
+export const canManage = (me: ActingUser) => me.isSuperuser || isManager(me.role)
+
+/**
+ * True when `me` can act on the account of another person, also remove it. The server refuses one more removal: that of
+ * the last owner.
+ */
+export const canActOn = (me: ActingUser, member: ActingUser) =>
+    me.id !== member.id &&
+    (me.isSuperuser ||
+        (isManager(me.role) && !member.isSuperuser && outranks(me.role, member.role)))
+
 /**
  * What `me` can do with the account of `member`. `ownerCount` is the number of owners who accepted the invite and are not
  * disabled.
@@ -51,9 +63,7 @@ export function memberActions(
     member: TargetUser,
     ownerCount: number
 ): MemberActions {
-    if (me.id === member.id) return NOTHING
-    const isBelow = isManager(me.role) && !member.isSuperuser && outranks(me.role, member.role)
-    if (!me.isSuperuser && !isBelow) return NOTHING
+    if (!canActOn(me, member)) return NOTHING
 
     const { role, state } = member
     const isLastOwner = role === 'owner' && state === 'active' && ownerCount <= 1

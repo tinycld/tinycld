@@ -79,6 +79,7 @@ const CASES: readonly Case[] = [
     ['month', '50000 lines', 1000],
     ['year', '500000 lines', 2000],
     ['month', '500000 lines', 1000],
+    ['balanceSheet', '500000 lines', 2000],
 ]
 
 /** Ten times the lines takes at most this many times as long. */
@@ -125,6 +126,7 @@ test('these are the cases and their limits', () => {
         'month, 50000 lines: 1000',
         'year, 500000 lines: 2000',
         'month, 500000 lines: 1000',
+        'balanceSheet, 500000 lines: 2000',
         'most growth: 15',
     ])
 })

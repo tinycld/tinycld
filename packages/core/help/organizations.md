@@ -86,13 +86,14 @@ for a time, choose **Disable the account** instead.
 2. Choose **Remove from the organization**.
 3. Choose what happens to the work:
    - **Keep their work**: the records stay, with the name of the person. Published
-     reports go to an owner or an admin. Report drafts stay too, and only people with a
-     share can open them, not each owner or admin. Nobody can open or delete a draft with
-     no share. The shared links of the person close, and the rules that the person owns
-     stop.
-   - **Give their work to another person**: choose the new owner, who also gets the
-     report drafts. The list marks each guest. The app then shows what the removal does
-     in each app, with the number of records.
+     reports go to an owner or an admin. A shared report draft stays, and only the
+     people with a share can open it. **A report draft that is not shared is deleted.**
+     The dialog shows the number of these drafts before the removal. If the app cannot
+     count them, the dialog says so, and you can count again or remove. The shared links of
+     the person close, and the rules that the person owns stop.
+   - **Give their work to another person**: choose the new owner, who also gets all the
+     report drafts. No draft is deleted. The list marks each guest. The app then shows
+     what the removal does in each app, with the number of records.
 4. Type the name of the person, then choose **Remove**. The app can ask for your own
    password first.
 
@@ -122,6 +123,15 @@ guest gets the reports, choose a member, or keep the work: then the published re
 to an owner or an admin.
 
 You can remove only a person whose role is below your own.
+
+## Published reports of other people
+
+An owner or an admin can change, unpublish and delete each published report, also the
+report of another person. Nobody can delete a report that comes with an app.
+
+**When you unpublish the report of another person, you lose all rights to it at once.**
+It is a draft again, and only its owner and the people with a share can open it. You
+cannot publish it again.
 
 ## User limit
 

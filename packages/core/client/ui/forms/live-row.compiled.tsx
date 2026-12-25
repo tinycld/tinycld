@@ -9,6 +9,8 @@ const schema = z.object({
     b: z.string(),
     c: z.string(),
     d: z.string().nullish(),
+    // The ids of files, with no input of its own here
+    files: z.array(z.string()).optional(),
 })
 type Values = z.infer<typeof schema>
 export type RowValues = LiveValues<Values>

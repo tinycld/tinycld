@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type JsonValue, newId, type Row } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
@@ -13,6 +13,7 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { inTime, startWithLog } from '@tinycld/core/server/internal/server-log'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // Writes as the server code that keeps the shipped reports: with full authority
@@ -45,7 +46,12 @@ beforeAll(async () => {
     const entry = join(directory, 'index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(directory, 'probe.ts'), PROBE)
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'firstrun' })
+    // Beside the app, so `app.remove()` removes the log too
+    const logs = join(app.dir, '../logs')
+    mkdirSync(logs)
+    server = await startWithLog(logs, binary =>
+        startServer({ app: app.dir, binary, env: 'firstrun' })
+    )
     clients = testClients(server)
     boss = await clients.signIn('owner')
     publisher = await clients.signIn('admin')
@@ -144,10 +150,13 @@ describe('the definition of a report', () => {
     })
 
     const MOST = 128 * 1024
-    const MOST_PARTS = 16_000
+    const MOST_PARTS = 10_000
+    const FEWER = 'Remove some of its columns, filters or groups.'
     const tooLarge = (message: string) => ({ ...refused('spec_too_large', 'spec'), message })
     const TOO_MANY_BYTES = tooLarge('The definition of a report has at most 128 KiB.')
-    const TOO_MANY_PARTS = tooLarge('The definition of a report has at most 16,000 parts.')
+    const TOO_MANY_PARTS = tooLarge(
+        `The definition of a report has at most 10,000 names and values. ${FEWER}`
+    )
 
     /** A definition of 128 KiB with `count` parts, of values that have `parts` each. `end` is its last character. */
     const dense = (
@@ -170,22 +179,24 @@ describe('the definition of a report', () => {
         ['empty objects', 1, () => ({})],
         ['lists in lists', 5, () => [[[[[]]]]]],
         ['objects with a new key', 3, index => ({ [index.toString(36)]: {} })],
-    ])('128 KiB with 16,000 parts of %s are saved, and one part more is refused', async (_name, parts, valueAt) => {
+    ])('128 KiB with 10,000 parts of %s are saved, and one part more is refused', async (_name, parts, valueAt) => {
+        const save = (id: string, set: Row) =>
+            inTime(server, () => update(publisher, REPORTS, id, set))
         const spec = dense(MOST_PARTS, parts, valueAt)
-        const { id } = await make(publisher, { spec })
+        const { id } = await inTime(server, () => make(publisher, { spec }))
         expect((await stored(publisher, id)).spec_size).toBe(MOST)
-        await update(publisher, REPORTS, id, { title: 'Changed' })
-        await update(publisher, REPORTS, id, { published: true })
-        await serverUpdate(id, { broken: { reason: 'gone' } })
+        await save(id, { title: 'Changed' })
+        await save(id, { published: true })
+        await inTime(server, () => serverUpdate(id, { broken: { reason: 'gone' } }))
         // Only the end differs, so a comparison goes through all parts. A broken report has the most work
-        await update(publisher, REPORTS, id, { spec: dense(MOST_PARTS, parts, valueAt, 'y') })
+        await save(id, { spec: dense(MOST_PARTS, parts, valueAt, 'y') })
         expect((await stored(publisher, id)).broken).toBeNull()
 
         const over = dense(MOST_PARTS + 1, parts, valueAt)
-        await expect(make(publisher, { spec: over })).rejects.toMatchObject(TOO_MANY_PARTS)
-        await expect(update(publisher, REPORTS, id, { spec: over })).rejects.toMatchObject(
-            TOO_MANY_PARTS
-        )
+        const isRefused = { cause: TOO_MANY_PARTS }
+        const saveNew = inTime(server, () => make(publisher, { spec: over }))
+        await expect(saveNew).rejects.toMatchObject(isRefused)
+        await expect(save(id, { spec: over })).rejects.toMatchObject(isRefused)
         await remove(publisher, REPORTS, id)
     })
 
@@ -207,7 +218,9 @@ describe('the definition of a report', () => {
         const { id } = await make(author)
         const spec = { ...SPEC, rows: Array.from({ length: MOST_PARTS }, () => 0) }
         await expect(serverUpdate(id, { spec })).rejects.toMatchObject(
-            tooLarge(`The definition of the report ${id} has at most 16,000 parts.`)
+            tooLarge(
+                `The definition of the report ${id} has at most 10,000 names and values. ${FEWER}`
+            )
         )
     })
 
@@ -331,6 +344,23 @@ describe('the texts', () => {
 })
 
 describe('a write of server code', () => {
+    // The update rule of a manager needs `published_by`: each published report has one, and no draft has one
+    test('a published report names a publisher, and a draft names nobody', async () => {
+        const { id } = report(author)
+        await serverCreate(report(author, { id, published: true }))
+        expect((await stored(author, id)).published_by).toBe(author.id)
+
+        await serverUpdate(id, { published: false })
+        expect((await stored(author, id)).published_by).toBeNull()
+        await expect(update(boss, REPORTS, id, { title: 'Changed' })).rejects.toMatchObject({
+            code: 'not_found',
+        })
+
+        await serverUpdate(id, { published: true })
+        await update(boss, REPORTS, id, { published: false })
+        expect((await stored(author, id)).published).toBe(false)
+    })
+
     test('a shipped report passes with its own values, and gets the source and the size', async () => {
         const values = {
             shipped_key: 'widgets.orders',

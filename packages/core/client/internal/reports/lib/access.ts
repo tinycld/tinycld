@@ -9,10 +9,11 @@ export type ShareRole = (typeof SHARE_ROLES)[number]['value']
 
 export interface ReportAccess {
     isOwner: boolean
-    /** Owner or editor (direct or through a group): may change the report. */
+    /** The owner, an editor (direct or through a group), or an admin on a published report. */
     canEdit: boolean
+    /** The owner or an editor. An admin with no share does not manage the shares. */
     canShare: boolean
-    /** An admin who may also edit (Ruling P4). */
+    /** An admin who may also edit (Ruling P4). After an unpublish, an admin with no share does not see the report. */
     canPublish: boolean
     /** The owner, or an admin on a published report; a shipped report only when it is broken. */
     canDelete: boolean
@@ -39,15 +40,16 @@ export function reportAccess(input: {
     isAdmin: boolean
 }): ReportAccess {
     const isOwner = input.owner === input.userId
-    const canEdit = isOwner || input.roles.includes('editor')
+    const canShare = isOwner || input.roles.includes('editor')
+    const isManaged = input.isAdmin && input.published
+    const canEdit = canShare || isManaged
     const isShipped = Boolean(input.shippedKey)
     return {
         isOwner,
         canEdit,
-        canShare: canEdit,
+        canShare,
         canPublish: input.isAdmin && canEdit,
-        canDelete:
-            (!isShipped || input.isBroken) && (isOwner || (input.isAdmin && input.published)),
+        canDelete: (!isShipped || input.isBroken) && (isOwner || isManaged),
         isShipped,
     }
 }
@@ -55,7 +57,7 @@ export function reportAccess(input: {
 /**
  * Whether a share that the reader can read counts for them. A reader reads their own shares, those of their groups, and
  * each share of a report that they manage. A manager is the owner or an editor, so a group share of another group gives
- * no right that they do not have. A guest reads no membership, so the app cannot ask which groups are theirs.
+ * no right that they do not have.
  */
 export function isMyShare(share: { user: string | null; group_id: string | null }, userId: string) {
     return share.user === userId || share.group_id !== null
@@ -75,7 +77,7 @@ export function canChangeShare(
         userId: string
         /** Each share of the report that the reader can read. */
         shares: readonly Share[]
-        /** The groups of the reader. Null when the app cannot know them, as for a guest, who reads no membership. */
+        /** The groups of the reader. A guest has none. Null until they are loaded. */
         groupIds: ReadonlySet<string> | null
     }
 ): boolean {

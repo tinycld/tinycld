@@ -1,6 +1,12 @@
 // The reports that packages ship, on a real server: when they come, who owns them, and what a new revision changes.
 import { newId } from '@ferrobase/client'
-import { denied, remove, type SignedInClient } from '@tinycld/core/server/internal/schema-client'
+import {
+    denied,
+    remove,
+    type SignedInClient,
+    unseen,
+    update,
+} from '@tinycld/core/server/internal/schema-client'
 import { linesOf } from '@tinycld/core/server/internal/server-log'
 import { settleJobs } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
@@ -46,7 +52,11 @@ let admin: SignedInClient
 let owner: SignedInClient
 
 beforeAll(async () => {
-    world = await startBuildServer({ env: 'firstrun', packageCode: REFUSED })
+    world = await startBuildServer({
+        fixture: 'salesstub',
+        env: 'firstrun',
+        packageCode: REFUSED,
+    })
     member = await world.clients.signIn('member')
 })
 
@@ -185,4 +195,19 @@ test('a manager deletes a shipped report only when it is broken', async () => {
     await expect(remove(member, 'core/reports', gone.id)).rejects.toMatchObject(denied)
     await remove(owner, 'core/reports', gone.id)
     expect((await shipped()).map(report => report.id)).not.toContain(gone.id)
+})
+
+test('a manager who is not the owner changes and unpublishes a shipped report', async () => {
+    const { id, owner: ownerId } = await one('salesstub.by_time')
+    expect(ownerId).not.toBe(admin.id)
+    await update(admin, 'core/reports', id, { title: 'Changed by a manager' })
+    await update(admin, 'core/reports', id, { published: false })
+    expect(await one('salesstub.by_time')).toMatchObject({
+        title: 'Changed by a manager',
+        published: false,
+        published_by: null,
+    })
+    // It is a draft of its owner now
+    const again = update(admin, 'core/reports', id, { published: true })
+    await expect(again).rejects.toMatchObject(unseen)
 })

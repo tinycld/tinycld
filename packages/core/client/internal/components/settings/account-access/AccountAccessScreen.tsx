@@ -42,9 +42,9 @@ function DeleteAccountSection() {
                 <Text className="text-sm text-foreground">
                     You lose the access to the organization at once, on each device. Your name, your
                     picture and your work stay in the organization. Your published reports go to an
-                    owner or an admin. Only people with a share can open your report drafts. To take
-                    your picture away, remove it first in Settings → Profile. The delete is final,
-                    also for your work.
+                    owner or an admin. Your shared report drafts stay. Your report drafts that are
+                    not shared are deleted. To take your picture away, remove it first in Settings →
+                    Profile. The delete is final, also for your work.
                 </Text>
                 <HandOver />
                 <View className="flex-row">
