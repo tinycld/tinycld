@@ -10,6 +10,7 @@ test('has the text, and what a tap needs', () => {
         title: 'A note',
         body: 'Text',
         collapseKey: 'n1',
+        sound: 'default',
         data: { notification_id: 'n1', user: 'u1', path: '/a/stub/1' },
     })
 })

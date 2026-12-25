@@ -36,6 +36,34 @@ export async function withStoredRow<C extends CollectionHandle>(
     }
 }
 
+/**
+ * Asks the server for the rows that have `value` in `column`, and runs `work` with them while the store holds them, which
+ * a change and a removal need.
+ */
+export async function withStoredRows<C extends CollectionHandle>(
+    collection: FerrobaseCollection<C>,
+    column: string,
+    value: string,
+    work: (found: Record<string, unknown>[]) => Promise<void>
+): Promise<void> {
+    // The type of the column is not known here, and its name is a field of each row
+    const rows = collection as unknown as Collection<{ id: string; parent: string }, string>
+    // With an order, it is a subscription of its own, for the reason of `withStoredRow`
+    const found = createLiveQueryCollection({
+        query: q =>
+            q
+                .from({ row: rows })
+                .where(({ row }) => eq(row[column as 'parent'], value))
+                .orderBy(({ row }) => row.id),
+    })
+    try {
+        await answerOf(found.toArrayWhenReady())
+        await work([...found.toArray] as unknown as Record<string, unknown>[])
+    } finally {
+        await found.cleanup()
+    }
+}
+
 /** With no answer, nobody knows more than after the lost save, also when this request itself did not go out. */
 async function answerOf(load: Promise<unknown>): Promise<void> {
     const limit = {

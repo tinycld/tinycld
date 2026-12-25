@@ -1,7 +1,8 @@
-import { type FormHost, useFormHosts } from '@tinycld/core/client/lib/forms/use-form-hosts'
+import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import { Pressable, Text, View } from 'react-native'
 
 export interface FormsHostListProps {
+    hosts: readonly FormHost[]
     onPick: (hostKey: string) => void
 }
 
@@ -19,7 +20,7 @@ function HostRow({ host, onPick }: { host: FormHost; onPick: (hostKey: string) =
     )
 }
 
-export function FormsHostList({ onPick }: FormsHostListProps) {
-    const rows = useFormHosts().map(host => <HostRow key={host.key} host={host} onPick={onPick} />)
+export function FormsHostList({ hosts, onPick }: FormsHostListProps) {
+    const rows = hosts.map(host => <HostRow key={host.key} host={host} onPick={onPick} />)
     return <View>{rows}</View>
 }

@@ -3,6 +3,7 @@ import { NotificationRow } from '@tinycld/core/client/internal/components/notifi
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { UnavailableReason } from '@tinycld/core/client/internal/components/settings/members/MemberSection'
+import { ThisPhonePrompt } from '@tinycld/core/client/internal/components/settings/notifications/ThisPhone'
 import {
     type NotificationItem,
     useNewestNotifications,
@@ -71,6 +72,7 @@ function SheetList(props: ListProps) {
                 <ListHeader {...header} />
             </View>
             <Sheet.Body contentClassName="px-3 pb-5">
+                <ThisPhonePrompt />
                 <ListContent {...content} />
             </Sheet.Body>
         </>
@@ -94,6 +96,7 @@ function DrawerList(props: ListProps) {
         <>
             <ListHeader {...header} />
             <DrawerBody className="mt-2 flex-1">
+                <ThisPhonePrompt />
                 <ListContent {...content} />
             </DrawerBody>
         </>

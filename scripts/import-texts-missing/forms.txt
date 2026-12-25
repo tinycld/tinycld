@@ -1,3 +1,2 @@
 # Lane 1b
-@tinycld/core/lib/packages/derive-form-hosts  as `lib/forms/form-hosts`
 @tinycld/core/ui/forms/fields/RichTextField

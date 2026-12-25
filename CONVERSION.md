@@ -473,7 +473,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -814,6 +814,8 @@ export function useCreateOrder(close: () => void) {
     - `values` has each field that the form can change, as the record has it. `change` gets those that the user changed since the lost save, and writes only these: another person can have changed the others. When `record.isMaybeSaved` is true, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
     - After a save that succeeds, the record gets a new id. So a form that stays open makes a second record with the next save. Give a form that the user can cancel a new `key` at each open: after a lost answer and a cancel, the next draft would else change the first record.
     - Put the rows that belong together in one `atomic` in `insert`. With one `yield` for each row, a lost answer can leave the first row with no second one, and the next save then only changes the first row.
+    - **Rows that the user can change are values too.** Give each list of them in `values`, as whole rows with their ids and without the column of the record, and name its collection in `rows`: `values: { title, lines }`, `rows: { lines: { collection: orderLines, parent: 'parent', position: 'position' } }`. `position` is the column with the place of a row, the one that `positionOf` of your row mapper reads, or `null`. A row that only moved is not inserted again when another person removed it. After a lost answer that stored the record, core then writes the rows that the user changed, added or removed, in one `atomic` with the columns. `change` does not get the lists. A row that the user did not change stays as it is, also when another person changed or removed it. The collection of the rows needs an `update` rule and a `delete` rule for the person who creates. A list with no entry in `rows` that changed stops the save with an error. A list that is not in `values` is lost with no error, so put each one there.
+    - `change` must not call `atomic`: its writes go in the one of core.
     - The form shows its own text for `unknown_outcome` through `handleMutationErrorsWithForm`. Do not write one.
 
 | Old | New |
@@ -1603,10 +1605,12 @@ export default types
 - When one device has it, it is not sent again.
 - It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. After one hour, also after a stop of the server, it does not go out.
 
+**The sound.** Core asks for the default sound of the phone, as the old server did.
+
 **A second push with the same key.** Each try with no answer can have reached the device, so a device can get the push up to five times. All have the id of the row as `collapseKey`.
 
-- iOS: the later one replaces the one before, because Ferrobase sends the key as `apns-collapse-id`. Core sets no sound. The documents of Apple do not say if the device alerts again.
-- Android: when one is still on its way, a later one can replace it. When one shows, the next one shows beside it. To replace it, FCM needs `notification.tag`, and Ferrobase does not send that (G109). The channel of the app decides about the sound.
+- iOS: the later one replaces the one before, because Ferrobase sends the key as `apns-collapse-id`. The documents of Apple do not say if the device alerts again.
+- Android: when one is still on its way, a later one can replace it. When one shows, the next one shows beside it. To replace it, FCM needs `notification.tag`, and Ferrobase does not send that (G109). The channel decides about the sound.
 
 **The state of the push.** Only the server writes `push_state`.
 
@@ -1662,8 +1666,41 @@ export default types
 | `notifications.events` of the manifest | The slot `core.notifyEvents` |
 | `notificationTypes` of the manifest | The slot `core.notificationTypes`. It has no `settings`: put them on a settings screen of the package |
 | `url` of `notify.emit` | `path` |
-| The channel `os` | Nothing yet |
+| The channel `os` | `showOsNotification`: see "Notification on the phone" |
 | `import.*`, `account.*`, `settings.*` and `files.pick_rejected` of core | An event of the package that emits it, when it needs one |
+
+## Notification on the phone
+
+A push of `notifyUsers` needs no code in your package. For a reminder that the app plans itself, use `@tinycld/core/client/lib/notify/local`. It has the names of the old `@tinycld/core/lib/notifications`. Test: `packages/core/client/internal/lib/notify/device-notifications.test.ts`.
+
+```tsx
+import {
+    cancelNotification,
+    requestNotificationPermission,
+    scheduleNotification,
+} from '@tinycld/core/client/lib/notify/local'
+
+// In the press on "Remind me"
+const isAllowed = await requestNotificationPermission()
+
+// Anywhere
+await scheduleNotification({
+    title: event.title,
+    path: `/a/widgets/${event.id}`,
+    triggerAt: event.start,
+    identifier: `widgets-${event.id}`,
+})
+await cancelNotification(`widgets-${event.id}`)
+```
+
+- **Call `requestNotificationPermission` only from a press,** beside a text that says what the notifications are for. The system asks one time, and a refusal is final until the user changes it in the settings of the phone. The old `calendar` called it when it mounted: that must go. The other functions never ask, and with no permission they do nothing.
+- A notification belongs to the signed-in user on the server of the screen. A sign-out takes the planned ones away, and those that show. A press opens `path` only for that user.
+- `path` takes the place of the old `data`. The old `calendar` gave only the id of the event, so a press opened no page.
+- Do not cancel the planned ones when your component unmounts: they must come while the app is closed.
+- The same `identifier` replaces the notification that is planned. Put the name of your package in it: `cancelAllNotifications` cancels those of all packages.
+- iOS keeps the 64 next notifications of the app. Plan only the next days, and plan again when the app opens.
+- Android can show one some minutes late. The web shows one only while the page is open, and Chrome on Android shows none.
+- The time is a moment, not a time on the clock: it does not move with the time zone.
 
 ## Comments
 
@@ -1897,7 +1934,7 @@ hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
 - The column is in each row that the user reads. Leave it out of an insert: a field with a default, or one that can be null, can be left out.
 - The rule refuses a change of the value only. A write that sends the present value passes, and so does a create that sends the default. But a client that sends back an old value after the server changed it gets `rule_denied`. So send only the fields that the user changed, never the computed column.
 
-**A form host MUST have this rule** for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. With no rule, each client can set the total, and nothing tells you. Core cannot see the rule until G84 closes, so write a test for each such column: a client write with a value that is not the default gets `rule_denied`. `formHostHooks` does keep a computed key of the JSON column, which a field rule cannot name. Such a key has the same table as above: a write with the rights of a user does not change it, and one with full authority does. The refusal has no error: the write passes and the key keeps its value.
+**A form host MUST have this rule** for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): the hooks of `bindFormHost` do not protect or compute such a column. With no rule, each client can set the total, and nothing tells you. Core cannot see the rule until G84 closes, so write a test for each such column: a client write with a value that is not the default gets `rule_denied`. They do keep a computed key of the JSON column, which a field rule cannot name. Such a key has the same table as above: a write with the rights of a user does not change it, and one with full authority does. The refusal has no error: the write passes and the key keeps its value.
 
 ## Edit form of a form host
 
@@ -1916,7 +1953,12 @@ const signedIn = { read: () => and(), create: () => and(), update: () => and(), 
 
 export default defineSchema({
     orders: collection({
-        fields: { title: text({ required: true }), form: text(), fields: json() },
+        fields: {
+            title: text({ required: true }),
+            // A relation with `restrict`, so a form that an order uses cannot be deleted
+            form: relation('core/forms', { onDelete: 'restrict' }),
+            fields: json(),
+        },
         rules: signedIn,
     }),
     order_lines: collection({
@@ -2424,7 +2466,7 @@ provideAutomation('widgets', definitions, {
     - For a full text the step holds the full row, so the fields that the action does not use count too. `rowSize` of the plan has the size of the row, so the step knows it before the read.
     - With no room for the full text, the action gets its start with `…`, and with no room for this, the first 500 characters. These short texts have their own room of 50,000 bytes beside the bound, `ROOM_OF_SHORT`, so a long text in one param does not remove a name from the next one. With no room there too, such as for 1,000 copies, the value is only `…`.
     - `cutFields` names only the fields whose text is cut in `record`. A web address always gets the start. The bound is from a measurement: a job has 16 MiB, and texts that are not Latin filled it at 840,000 characters. It can rise when Ferrobase has G118 and G123.
-    - One row must fit in the memory of a job. This is also for the row as it is at the step, which another write can have made larger. The start of a personal rule worked with 3.4 million Latin characters, with 1.1 million others, and with 1 million when only some are not Latin. Above that, the history says that the server could not finish the rule.
+    - One row must fit in the memory of a job. This is also for the row as it is at the step, which another write can have made larger. On Linux, the start of a rule works with 2 million Latin characters and with 800,000 others, and 1 million others fail. A Mac has more room: 3.4 million Latin characters, 1.1 million others, and 1 million when only some are not Latin. Above that, the history says that the server could not finish the rule.
     - One limit stays. When the actions and the values of the `fields` function, such as the answers of a form, are too large together, no row has them. The run ends with an error in the history, and no action runs. This does not count as a failure of the rule: another person chooses the size of the answers, and must not turn off the rule. The actions of a saved rule are never too large alone. Only a rule that was written past the server can have such actions, and then the run counts as a failure.
 - **A step has 6 attempts.** Attempt 5 does not run the action: it writes an error for it, and the run goes on. Attempt 6 is for a run that no attempt could read or write. It ends the run with an error, does not call `onRun`, and starts the next run of the event. It counts as a failure of the rule when attempt 5 left the mark of its start and no error, as when the memory is full. After an error of the server, such as a full disk, it does not count.
 - **A job of each day that does not come to its end tells the administrators.** The prune of old runs and deliveries, and the job that ends runs with no end, count the days in `daily-work.ts`. After three days with no end, or with rows that they could not write, the owner and the admins get one notification, `core.repeated_work.no_end`, which nobody can switch off. One bad day gives none.
@@ -2708,6 +2750,52 @@ provideTerms('widgets', terms)
 - **It closes** when the app loads again with terms that nobody accepted, or with decisions that it cannot read. The same is true after a change of the user or the server, and after the app opens its connection again for the same user. It closes at once when the owner hides the package. When a native app with an old build starts again after the acceptance of a newer version, it shows its old terms, and `Agree` gives `not_current` until the app gets its update.
 - **A link in the terms opens outside the app,** also one to a page of this server. A `help://` link does nothing.
 - **The server does not enforce the terms.** Only the client closes the app (owner decision, 2026-11-23: `docs/plans/2026-11-23-package-terms-part1.md`, line 5, on `main`). The server refuses no record, file, route, search or report because of terms, and the rules, jobs and webhooks of the package run. So the terms are no access control. Core hides in the client what belongs to a closed package, with `usePackageGate` or `useOpenPackages`: a report, for example. One question to the owner is in "Open items".
+
+**Form hosts.** A form host is a kind of record that a person fills with a form that an owner or an admin can change. The old `formHosts` of the manifest is now two calls with the same data. The example is `tests/fixtures/packages/formsstub`.
+
+1. Put the hosts in `packages/widgets/shared/hosts.ts`, as plain data of the type `FormHostDefInput` of `@tinycld/core/shared/lib/forms/host`. Both sides import this file. **In server code, import it by the npm name** (`@tinycld/widgets/shared/hosts`): a relative import makes it server code, and the build of the app then stops with `server_code_imported`.
+2. In the server code, call `bindFormHost` for each host at the top level of a module. It provides the host and binds all its hooks.
+3. In the client, give one entry to the slot `core.formHosts`. Its default export is a `FormHostContribution`: the hosts, and `ui`, which loads the components of the custom built-ins only when a form shows.
+
+```ts
+// packages/widgets/server/index.ts
+import { hooks, log, reject } from 'ferrobase:server'
+import { bindFormHost } from '@tinycld/core/server/forms'
+import { orderHost } from '@tinycld/widgets/shared/hosts'
+
+// Gives the host, which `hostRowProblem` takes
+const order = bindFormHost({ hooks, reject, log }, orderHost)
+```
+
+- **For a host with files, a `beforeCommit` hook of yours that writes the record comes before `bindFormHost`:** the hooks run in the order of their registration, and the other order fails each such write. The log of the server names both collections.
+
+```ts
+// manifest.ts
+peerVersions: { ferrobase: '>=0.0.1 <1', core: '^1.0.0' },
+client: { slots: { 'core.formHosts': 'client/form-slot' } },
+```
+
+```ts
+// packages/widgets/client/form-slot.ts
+import type { FormHostContribution } from '@tinycld/core/client/lib/forms/host-ui'
+import { orderHost } from '../shared/hosts'
+
+const contribution: FormHostContribution = { hosts: [orderHost], ui: () => import('./form-ui') }
+
+export default contribution
+```
+
+- **The hooks of core write nothing.** The record and the rows of its tables are written by your screen, in one `atomic`. See "Edit form of a form host".
+- **The collection of a table is yours, so its checks are yours.** In a `before` hook of the line collection, check each row with `hostRowProblem(host, table, row)` and compute the computed cells: a client can send anything. In a `beforeCommit` hook, compute a computed column over rows.
+- **Such a column needs a field rule,** and a test that a client write with a value that is not the default gets `rule_denied`. See "Computed field".
+- **A bad host.** The server refuses it first: `bindFormHost` throws at its load, so the server does not start. The client leaves such a host out and reports one `log.error` of `core.formHosts`; you see that only when the two sides do not have the same data. Of two hosts with one key, the client keeps the first one.
+- **`useFormHosts()`** of `@tinycld/core/client/lib/forms/use-form-hosts` gives `{ hosts, isReady, isFailed, retry }`. The hosts of core are there at once, those of packages with `isReady`. `useFormHost(key)` gives `undefined` until then.
+- **A new record with rows:** `saveNewRecord` of `@tinycld/core/client/lib/new-record`, with the rows in `values` and in `rows`, and an `atomic` in `insert`. See "Form over a stored row".
+- **The form column is a relation,** `form: relation('core/forms', { onDelete: 'restrict' })`, beside `fields: json()`. With a text column, a form that records use can be deleted, and their custom fields then have no definition.
+- **`hostRowProblem` checks only the required cells and the kind of a row.** Check the options of a choice and the limits of a number in your `before` hook.
+- Guard the collections of your package with `guardPackageWrites` of `@tinycld/core/server/pkgaccess`, as `formsstub` does: see "Package access".
+- **The key of a host starts with the name of its package,** the one of its `collection`. The server refuses another key at its load.
+- **A file of a package that did not come:** `useFormHosts()` has the other hosts, with `isFailed` and `retry`. Show a load error with them, not "not found".
 
 **A source of reports, and a report that comes with a package.** Valid from the pull request of the report engine. `packages/widgets/server/reports.ts`, and `index.ts` has the line `import './reports'`:
 
@@ -3031,7 +3119,7 @@ const share_links = collection({
 `packages/widgets/server/share.ts`, which `server/index.ts` imports:
 
 ```ts
-import { type Db, files, kv, type ReadDb, reject, routes, rpc, tokens } from 'ferrobase:server'
+import { type Db, files, kv, log, type ReadDb, reject, routes, rpc, tokens } from 'ferrobase:server'
 import { eq } from '@ferrobase/client/filter'
 import {
     countDownload,
@@ -3051,6 +3139,7 @@ import {
     resolveShareLink,
     type ShareLinkKey,
 } from '@tinycld/core/server/sharing/link'
+import { shareOwnerCanHold } from '@tinycld/core/server/sharing/owner'
 import { answerShareRequest, answerTicketRequest } from '@tinycld/core/server/sharing/request'
 import {
     checkShareSession,
@@ -3110,6 +3199,8 @@ const findIn =
             isActive: row.is_active,
             expiresAt: row.expires_at,
             target: row.photo,
+            // A link of a guest or of a disabled person is closed: see the points below
+            ownerCanHold: () => shareOwnerCanHold({ db, log }, row.owner, 'widgets.share'),
         }
     }
 
@@ -3298,7 +3389,15 @@ routes.get(
 | `?token=` with the token of the link in the address of a file | `?fileToken=` with a ticket of `signShareFiles`: see "The address of a file" below |
 
 - **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the `owner` of the link: first the person who made it. In `drive` and `boards` it is the owner of the record.
-- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, and at a transfer to a guest, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
+- **A link of a guest or of a disabled person is closed** (owner decision, 2026-12-24). Such a person can neither see nor close the link. Each package with links must give `ownerCanHold` with `shareOwnerCanHold` of `@tinycld/core/server/sharing/owner`, as `findIn` does in the example. **A package that does not use it has open links of disabled people.**
+  - The link is closed (410 `link_gone`) when the row has no owner, and when the owner is not there, is deleted, is disabled, is a guest or has an unknown role.
+  - A read of the owner that fails is not a closed link. `shareOwnerCanHold` writes the warning `share_owner_unreadable`, with the area that you give, and throws the error on. The visitor gets a server error with no data, which the page shows with "Try again".
+  - This is so for each request: the first opening, each request of an open session, each new address of a file, and each GET of an address that was signed before. A link that is closed or ended already costs no read of its owner.
+  - Nothing writes to the link. It opens again when a disabled member is enabled, or when a guest is a member again. For a guest, an enable is not enough.
+  - A route of a link is public, and has no signed-in user. So the read of `users` runs with full authority (`ctx.admin.db`), and the visitor gets nothing of the row: only the answer of a closed link.
+  - It is a read, and not a hook on `users`: the sign-in system writes a role or a disable with no `before` and no `beforeCommit` hook of `users`, and an `after` hook can be lost.
+  - To prove it in your package, give `suspendOwner` to `proveShareContract` (below). Also test that the first opening of the link is refused after a disable, and after a change to guest.
+- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, and at a transfer to a guest, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"). With no such code, `ownerCanHold` still keeps the link closed, but its row says that it is open, and it opens again when that guest becomes a member. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
 
 ```ts
 import { hooks } from 'ferrobase:server'
@@ -3313,7 +3412,7 @@ hooks.offboard(async ({ user, to, db }) => {
 })
 ```
 
-  - The new owner can be a guest. The read rule gives a guest no link, so nobody could close it. For this reason the hook closes the links then, and the row stays with the guest as its `owner`. The dialog that removes a member says this before the delete.
+  - The new owner can be a guest. The read rule gives a guest no link, so nobody could close it. For this reason the hook closes the links then, for good, and the row stays with the guest as its `owner`. The dialog that removes a member says this before the delete.
   - The hook also closes and counts each open link that the guest made before, as a member. Nobody could close these links either. A guest can make no new link, because `sharePhoto` reads the photo with the rules of the caller. A package that shares records which a guest can read must refuse a guest in that function.
   - An open session of a visitor goes on after a transfer to a member. When the link closes, its next request gets 410 `link_gone`. The row stays, with its `created_by` and its `owner`.
   - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`, also those whose link then closes.
@@ -3348,7 +3447,7 @@ hooks.offboard(async ({ user, to, db }) => {
 - **A new token replaces the old one in the same row.** The old token must then find nothing, and an open session of the old token gets 404 `link_not_found`: test it.
 - When a package keeps a deleted record (a trash), `findIn` gives null for it. In the example, the link goes with the photo.
 - For a link to a folder, the request can name a file in it. `findFileIn` proves that this record is below `link.target`, for each signature and for each GET.
-- **Each package with share links runs the contract of core in a test:** `proveShareContract` of `@tinycld/core/server/sharing/share-contract`. When `findFileIn` forgets its first line, all types are correct, and a visitor of one link reads each file of the package. The contract asks the routes for a record outside the link, and for one that was moved out, is in the trash or got another file. It also asks after the link is closed, ended or removed. The package gives the changes, or a sentence that says why one cannot happen. Example: `makeShare` in `packages/core/server/sharing/recipe.test.ts`. For a link to a folder, `record` is a record in a subfolder, and a second run moves and deletes its parent folder. `moveOut` moves the record and does not change the link. A reviewer must read `makeShare`, because a wrong one can pass.
+- **Each package with share links runs the contract of core in a test:** `proveShareContract` of `@tinycld/core/server/sharing/share-contract`. When `findFileIn` forgets its first line, all types are correct, and a visitor of one link reads each file of the package. The contract asks the routes for a record outside the link, and for one that was moved out, is in the trash or got another file. It also asks after the link is closed, ended or removed, and after its owner is disabled or made a guest (`suspendOwner`). The package gives the changes. For each one but `suspendOwner`, it can give a sentence in place of the change, which says why it cannot happen. Example: `makeShare` in `packages/core/server/sharing/recipe.test.ts`. For a link to a folder, `record` is a record in a subfolder, and a second run moves and deletes its parent folder. `moveOut` moves the record and does not change the link. A reviewer must read `makeShare`, because a wrong one can pass. For `suspendOwner`, each call of `makeShare` needs an owner of its own.
 - `findFileIn` can also give the `name` of the record. Give it when a user can rename the record, with the extension.
 - An editor (`ShareMountSession`) also needs `mimeType` in the answer of `/share/open`.
 - The share page has the address of its file from its own route. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
@@ -3796,7 +3895,9 @@ These examples compile. They did not run as a screen, for the reasons in "List s
 image: file({ required: true, types: ['image/*'], maxBytes: 5_000_000 }),
 ```
 
-**2. The choice of a file.** `FileField` comes with lane 1b. Until then, use `pickFiles` of `usePickFiles()`. It works on web, iOS and Android:
+**A file field of a record of a form host needs no code of your screen:** see "Files of a record with a form" below. The steps here are for your own file fields.
+
+**2. The choice of a file.** Use `pickFiles` of `usePickFiles()`. It works on web, iOS and Android:
 
 ```ts
 import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
@@ -4281,6 +4382,42 @@ async function send(id: string, file: UploadFile) {
 
 For the crop of a photo or a logo, see "Avatar".
 
+### Files of a record with a form
+
+A file field of a form host keeps one row for each file in the collection that `files` of the host names. The value of the field is the id of that row, or a list of ids. The id of a row is the id of its file. `tests/fixtures/packages/formsstub` is the example.
+
+```ts
+// schema.ts
+export const widgetFiles = collection(
+    'widget_files',
+    {
+        widget: relation(() => widgets, { required: true, onDelete: 'cascade' }),
+        field: text({ required: true }),
+        name: text(),
+        file: file(),
+        size: int(),
+        uploaded_by: relation(() => users),
+    },
+    {
+        rules: {
+            read: notGuest,
+            create: row => and(notGuest(), eq(row.uploaded_by, user.id)),
+            delete: notGuest,
+        },
+    }
+)
+
+```
+
+- **`bindFormHost` binds the checks of the files** (see "Form hosts"). After a write of a client, a record names no file of another record or field and no row that is gone, and a file field names each of its rows (`invalid_file`). So a single field has one row, and of two people who change one field at the same time, the second is refused, tries again and loses no file of the first.
+- **Give no `update` rule,** so that no row moves to another record. The rules say who reads and writes the files: write them as those of the record.
+- **The stored record needs no code.** `FormRenderer` with a `recordId` shows the files and opens them. Each change saves at once, and not with the Save of the form: the upload, then one write of the row, the removal of the replaced row and the value. An upload goes on when the user leaves the record.
+- **A new record needs `useSaveRecordWithFiles(host)`** of `@tinycld/core/client/ui/forms`, in the place of `saveNewRecord`: the picked files wait in the page, and the save uploads them and writes the record and the rows in one `atomic`. It takes `rows` for the lines of the record, as `saveNewRecord` does, but its `insert` must not call `atomic`. The comment of the hook has the call. `saveNewRecord` refuses a file that waits.
+- **A host with no `files`** cannot have a File field: the builder does not offer it, and a saved form with one is refused.
+- **The server does not check the types that the field takes (`accept`),** because a hook cannot read the data of a file. The app checks them before and after the upload. For a limit that the server must hold, give `types` and `maxBytes` to the `file` field of the collection.
+- A field of a host has no size limit of its own: **Largest file (MB)** is for web forms.
+- A column of `copyColumns` gets the value of the record when the row is made. A column whose value is an array or an object is not copied.
+
 ## Available at this pin
 
 The pin `6fcd7676` has these. No code of core uses them yet, but for the SQL read: `packages/core/server/internal/quota/use-by-user.ts` is an example of it. The lane that needs one uses it, and moves the text to a recipe. The full text is in the `README.md` of Ferrobase, in the section that each part names.
@@ -4383,7 +4520,7 @@ const notes = collection({
 
 Mark only the owner of a thing, never an author, a creator or an actor. For a table of memberships, use the hook.
 
-**Your package must handle a guest as the new owner.** This is a duty of each package with a marked field or with share links: core and Ferrobase refuse no guest, and give the field to the guest. Look at `to?.role === 'guest'` in your `hooks.offboard`, and close, hand over or refuse what a guest cannot see or manage. With no such code, a share link stays open to its visitors, and nobody can close it. The dialog tells the manager that the links close, so each package with links must do it: copy the hook of "Share links".
+**Your package must handle a guest as the new owner.** This is a duty of each package with a marked field or with share links: core and Ferrobase refuse no guest, and give the field to the guest. Look at `to?.role === 'guest'` in your `hooks.offboard`, and close, hand over or refuse what a guest cannot see or manage. The dialog tells the manager that the links close, so each package with links must do it: copy the hook of "Share links". A package with share links has one more duty, also with no delete: its `findIn` gives `ownerCanHold` with `shareOwnerCanHold`. Without it, the links of disabled people and of guests stay open, and nobody can close them (see "A link of a guest or of a disabled person is closed" in "Share links").
 
 **The hook.** At most one `hooks.offboard.before` and one `hooks.offboard` for each package. The first runs before the marked fields change, the second after:
 
@@ -4682,7 +4819,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `useThemePreference()` | It gives `{ preference, resolved, setPreference }`, and works only below `DataProvider`. Before the sign-in, use `useResolvedTheme('system')` |
 | `NavigationThemeProvider` | It needs the prop `resolved` |
 | `SidebarSlot` | The same component with the prop `name`: see "Client slot" |
-| `FileField` | Not moved. Lane 1b moves it. The names of collections that it needs are there: see `useCollectionByName` |
+| `FileField` | Not an import. `FormRenderer` draws it for a file field: see "Files of a record with a form" |
 | `RelationRecordPicker` | Internal to core. It shows labels and members. For the records of a package it shows an input for the id, until core has a slot in which a package names its records (G32) |
 
 **Pictures**
@@ -4742,7 +4879,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `PickMenu` | Lane 1d. Done: `tests/e2e/rules.spec.ts`, but not for a menu that is open when its button goes off |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
-| The form inputs of `@tinycld/core/client/ui/form` | Lane 1b. Done for the inputs that a public form draws: `tests/e2e/web-forms*.spec.ts`. The record modes, the row kinds and the host cells of `client/ui/forms` wait for a record form |
+| The form inputs of `@tinycld/core/client/ui/form` | Lane 1b. Done for the inputs that a public form draws: `tests/e2e/web-forms*.spec.ts`. The record modes, the row kinds and the host cells of `client/ui/forms`: `tests/e2e/forms-*.spec.ts` |
 
 ## Text editor
 
@@ -4954,7 +5091,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A loop of mails between a rule and the automatic reply of another server. The check belongs in `mailproto.filters`, where `reject` or `junk` stops a mail before it is stored. It reads `input.headers['auto-submitted']` and `input.headers['x-tinycld-loop']`. **At `6fcd7676` no filter runs:** the type has `headers`, but nothing in Ferrobase calls the registry. The lane decides which mails are a loop: `Auto-Submitted` alone is not sufficient, because a receipt has it too. The input after the delivery has no headers. Fields after the first 64 KiB are left out, so the header can be missed, and the limit of mails for each rule in an hour stays the last guard. A mail that a person sends gives `autoSubmitted: 'no'` | `mail` lane, at a pin that has G14 and calls `mailproto.filters`. See G14 in `FERROBASE-GAPS.md` |
 | A new try of an email of a rule. Today each failure of a send is final, and the history of the rule shows it. With G14, a new try is safe after the error `mail_deferred`, and after `rate_limited`. After `mail_failed` it is not: the mail was possibly sent. Such a try can need some minutes, and the next actions and rules of an event wait for a step. So the new try is a job of its own, with a later time | Automation, at the pin that has G14 |
 | The delete of a calendar. `calendar` has a trigger on the delete of an event, so with a rule on it, a cascade with more than 2,000 events is refused (see "A large write"). Delete the events in parts of at most 1,000 in a job, and then the calendar | `calendar` lane. Not necessary after the pin with the durable `after` hooks (G88) |
-| Clean-up of the push registration at a sign-out | Lane 1e |
+| Push on a real phone, on iOS and on Android. The steps are in "Notifications of the phone" in `docs/v1/native-trial.md`. They need the credentials of Apple and Google | Before the switch, with the owner |
+| On Android, a press on a push opens the app and not the page, and an open app shows no push (G128). Old pushes can stay on the lock screen after a sign-out. The phone can stay registered after a sign-out with no network, a password change and other ends of a session (G129) | The pins that have G128 and G129: see "Next pin raise" in `FERROBASE-GAPS.md` |
 | A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | An invite of a demo user sends no mail. Today it does. The places are the two calls with `sendMail: true`, in `packages/core/client/lib/members/use-invite-member.ts` and `packages/core/client/internal/components/members/use-invite-link.ts` | Lane 1a, after `isDemoUser` |
 | The release build must refuse a linked fixture package, as the builds of `scripts/` do (`linksProblem` of `scripts/fixture-links.mjs`). A run that was killed leaves the links, and a release built then has the stubs in it. There is no production build script for v1 yet; the old `Dockerfile` builds the old stack | The switch |

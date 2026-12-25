@@ -180,13 +180,14 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | Lane | Specs | They wait for |
 |---|---|---|
 | Base | `password-reset`: the mail goes out, and its link works | G27. `invite-links.spec.ts` covers the link itself, a bad token, and that the form gives the same answer for each address |
-| 1a org | `demo-lead`, `member-lifecycle`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
+| 1a org | `demo-lead` | The demo screens of the lane, and G10 for the start |
+| 1a org | `member-lifecycle`: the removal is done in `member-remove.spec.ts`, but not the case that renames a login | G17 |
 | 1a org | `security-mfa` is done, but not its case with a passkey (old text: `git show origin/main:tests/e2e/security-mfa.spec.ts`) | Passkeys in Ferrobase |
 | 1a org | `admin-sign-in-help` is done in `member-drawer.spec.ts`, but a case that reads the mail of the reset link is not | G27 |
 | A lane of a package with mailboxes | `invite-flow` is done, but one case went away: a person who accepts an invite gets a mailbox. Write it in the package (old text: `git show origin/main:tests/e2e/invite-flow.spec.ts`) | The package |
 | 1a org | The link in the mail that verifies or changes an email: no old spec. `email-links.spec.ts` covers the two pages with an unknown token, and with an answer of the spec | G27 |
 | 1a org | `admin-role-access` (what a member sees) | The settings screens |
-| 1b forms | `forms-table`, `web-forms` (the two cases with a frame), `web-forms-rules` | The screens of the lane, and the fixture package of the forms |
+| 1b forms | `web-forms` (the two cases with a frame), `web-forms-rules` | The screens of the lane, and the fixture package of the forms |
 | 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
 | 1g settings and help | `admin`, `admin-role-access` (the other cases) | The screens of the lane |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
@@ -271,7 +272,7 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 
 The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) and `notestub` (one page), for what needs two packages, and these:
 
-- `notestub` also has server code and a collection: `notestub/notes` has an owner who can hand the notes over (`offboard: 'reassign'`), and the access to the package guards its writes. A person who has a note with the title "The only key" cannot leave with no new owner. `tests/e2e/note-stub.ts` has the steps for its page. Each note has comments, with mentions: `tests/e2e/comment-steps.ts` has the steps for these.
+- `notestub` also has server code and a collection: `notestub/notes` has an owner who can hand the notes over (`offboard: 'reassign'`), and the access to the package guards its writes. A person who has a note with the title "The only key" cannot leave with no new owner. A guest can manage no note, so when a guest is the new owner, the person who removes the leaver gets the notes. `tests/e2e/note-stub.ts` has the steps for its page. Each note has comments, with mentions: `tests/e2e/comment-steps.ts` has the steps for these.
 - `searchalphastub` and `searchbetastub` give rows to the search. In `searchalphastub`, the word `fail-alpha` makes the search fail, and `flood-alpha` gives too many matches.
 - `filestub` has the pages for the file viewer, a drop of files and a rendered document, with a viewer in the slot `core.previews` and a route that makes a document. It has no `nav`, so the rail stays as it is, and its specs open a page by its address at the sign-in.
 - `automationstub` has a schema, server code, a settings screen, a help topic, and one page with a sidebar, for the automation. Its sidebar has the slot `core.sidebarAfterNavigation`, and `notestub` and `termsstub` each have an entry for it.

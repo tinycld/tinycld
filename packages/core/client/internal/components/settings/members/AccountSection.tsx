@@ -17,10 +17,20 @@ interface AccountSectionProps {
 }
 
 const activeText = (name: string) =>
-    `${name} is signed out at once and cannot sign in. The app passwords stop, and they do not come back. A reset link that was sent stops too. The data and the groups stay, and you can enable the account later.`
+    `${name} is signed out at once and cannot sign in. The app passwords stop, and they do not come back. A reset link that was sent stops too. The share links of this person do not work while the account is disabled. The data and the groups stay, and you can enable the account later.`
 
 const invitedText = (name: string) =>
     `${name} cannot join. The invite link that was sent stops at once. The groups stay, and you can enable the account later: then make a new link and send it.`
+
+const DISABLED_TEXT = 'The account is disabled: this person cannot sign in. The data stays.'
+const LINKS_WORK_AGAIN =
+    'When you enable the account, the share links of this person also work again.'
+
+function sectionText({ role }: Member, canEnable: boolean): string {
+    if (!canEnable) return 'A person with a disabled account cannot sign in. The data stays.'
+    // The links of a guest do not work after the enable
+    return role === 'guest' ? DISABLED_TEXT : `${DISABLED_TEXT} ${LINKS_WORK_AGAIN}`
+}
 
 /** Disables and enables the account. */
 export function AccountSection({ member, actions }: AccountSectionProps) {
@@ -37,13 +47,10 @@ export function AccountSection({ member, actions }: AccountSectionProps) {
         if (canEnable) setDisabled.mutate(false)
         else setIsAsking(true)
     }
-    const text = canEnable
-        ? 'The account is disabled: this person cannot sign in. The data stays.'
-        : 'A person with a disabled account cannot sign in. The data stays.'
     // One button for the two actions: it keeps the focus when the action changes
     return (
         <MemberSection title="Account">
-            <SectionText>{text}</SectionText>
+            <SectionText>{sectionText(member, canEnable)}</SectionText>
             <View className="flex-row">
                 <ServerActionButton
                     testID={canEnable ? 'member-enable' : 'member-disable'}
