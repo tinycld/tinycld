@@ -62,6 +62,24 @@ export default defineSchema({
         fieldRules: { subtotal: { write: () => or() } },
         rules: forEachButGuests,
     }),
+    // The files of an order, which has lines too. `order_name` is a copy of the name, which `copyColumns` of the host makes
+    order_files: collection({
+        fields: {
+            parent: relation('orders', { required: true, onDelete: 'cascade' }),
+            order_name: text(),
+            field: text({ required: true }),
+            name: text(),
+            file: file(),
+            size: int(),
+            uploaded_by: relation('users', { onDelete: 'setNull' }),
+        },
+        indexes: [{ fields: ['parent'] }],
+        rules: {
+            read: notGuest,
+            create: row => and(notGuest(), eq(row.uploaded_by, user.id)),
+            delete: notGuest,
+        },
+    }),
     // The rows of the table `lines`
     order_lines: collection({
         fields: {

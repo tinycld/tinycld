@@ -1,9 +1,18 @@
 // The file field of a record of a form host. The page is `/formsstub` of the fixture package: its widgets have the files
 // of the host, and each test builds a form with a file field of its own.
 import type { Locator, Page } from '@playwright/test'
-import { uniqueRecord } from './forms-helpers'
+import {
+    addLine,
+    cell,
+    createOrder,
+    openOrder,
+    pickItem,
+    rowIds,
+    startOrder,
+    uniqueRecord,
+} from './forms-helpers'
 import { expect, test } from './harness/test'
-import { holdWrites } from './held-writes'
+import { holdWrites, watchSaves } from './held-writes'
 import { layoutSizeOf, login, navigateToPackage, PHONE } from './helpers'
 import {
     addField,
@@ -18,12 +27,16 @@ import {
 interface FileForm {
     isRequired?: boolean
     isMultiple?: boolean
+    host?: 'formsstub:widget' | 'formsstub:order'
 }
 
-/** A form of the host Widget with the file field `attachment`. */
-async function buildForm(page: Page, { isRequired, isMultiple }: FileForm = {}) {
+/** A form of a host of the fixture with the file field `attachment`. */
+async function buildForm(
+    page: Page,
+    { isRequired, isMultiple, host = 'formsstub:widget' }: FileForm = {}
+) {
     const name = uniqueRecord('Files')
-    await openFormsSettings(page, 'formsstub:widget')
+    await openFormsSettings(page, host)
     await createForm(page, name)
     const [firstPage = ''] = await pageKeys(page)
     await addField(page, firstPage, 'file', 'Attachment')
@@ -335,6 +348,51 @@ test('a field that a rule hides keeps its files', async ({ page }) => {
     await expect(field(page)).toHaveCount(0)
     await page.getByTestId('form-input-notes').fill('')
     await expectFiles(page, ['kept.txt'])
+})
+
+test('a create with files and lines is one write, also after a lost answer', async ({ page }) => {
+    const writes = await holdWrites(page)
+    const saves = watchSaves(page)
+    await login(page)
+    const form = await buildForm(page, { isMultiple: true, host: 'formsstub:order' })
+    const name = uniqueRecord('Order')
+    await navigateToPackage(page, 'formsstub')
+    await startOrder(page, name)
+    await page.getByRole('radio', { name: form, exact: true }).click()
+    const first = await addLine(page)
+    await pickItem(page, first, 'widget')
+    await cell(page, first, 'qty').fill('1')
+    await choose(page, textFile('first.txt'))
+
+    writes.start()
+    await page.getByTestId('formsstub-order-create').click()
+    await writes.loseAnswer()
+    writes.stop()
+    await expect(page.getByTestId('formsstub-order-create')).toBeEnabled()
+
+    // The server has the order. The next save adds what is new, lines and files together
+    const renamed = uniqueRecord('Renamed order')
+    await page.getByTestId('form-input-name').fill(renamed)
+    const second = await addLine(page)
+    await pickItem(page, second, 'gadget')
+    await cell(page, second, 'qty').fill('2')
+    await choose(page, textFile('second.txt'))
+    saves.length = 0
+    await createOrder(page)
+
+    expect(saves).toHaveLength(1)
+    const ops = JSON.parse(saves[0] ?? '[]') as { collection: string; row?: object }[]
+    const inserted = (collection: string) => ops.filter(op => op.collection === collection)
+    expect(inserted('formsstub/order_lines')).toHaveLength(1)
+    // `copyColumns` of the host gives each new row of a file the name of the order
+    expect(inserted('formsstub/order_files')).toMatchObject([
+        { row: { name: 'second.txt', order_name: renamed } },
+    ])
+
+    await page.reload()
+    await openOrder(page, renamed)
+    await expect.poll(() => rowIds(page)).toEqual([first, second])
+    await expectFiles(page, ['first.txt', 'second.txt'])
 })
 
 test('the last file of a required field stays', async ({ page }) => {

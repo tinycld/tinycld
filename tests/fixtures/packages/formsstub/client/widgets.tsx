@@ -6,7 +6,6 @@ import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
-import { ChoiceGroup } from '@tinycld/core/client/ui/choice'
 import {
     FormRenderer,
     useFormCreate,
@@ -15,9 +14,10 @@ import {
 } from '@tinycld/core/client/ui/forms'
 import type { SplitValues } from '@tinycld/core/shared/lib/forms/values'
 import { useState } from 'react'
-import { Text, View } from 'react-native'
+import { View } from 'react-native'
 import schema from '../schema'
 import { WIDGET_HOST_KEY } from '../shared/hosts'
+import { FormChoice } from './form-choice'
 import { LoadFailed } from './load-failed'
 import { RecordList } from './record-list'
 import { useFormContext } from './use-form-context'
@@ -65,36 +65,6 @@ function useWidgetCreate(host: FormHost, onCreated: () => void) {
         if (split) save.mutate(split)
     }
     return { create, forms, ui, context, onCreate, isSaving: save.isPending }
-}
-
-interface FormChoiceProps {
-    forms: { id: string; name: string }[]
-    chosen: string
-    onChoose: (id: string) => void
-}
-
-/** Which form of the host the new record gets. */
-function FormChoice({ forms, chosen, onChoose }: FormChoiceProps) {
-    const options = forms.map(form => ({
-        value: form.id,
-        label: form.name,
-        testID: `formsstub-form-${form.id}`,
-        className:
-            form.id === chosen
-                ? 'border border-primary rounded-md px-3 py-2'
-                : 'border border-border rounded-md px-3 py-2',
-        content: <Text className="text-foreground text-sm">{form.name}</Text>,
-    }))
-    return (
-        <ChoiceGroup
-            label="Form"
-            options={options}
-            value={chosen}
-            onChoose={onChoose}
-            arrowKeys="choose"
-            className="flex-row flex-wrap gap-1"
-        />
-    )
 }
 
 function WidgetCreate({ host, onCreated }: { host: FormHost; onCreated: () => void }) {

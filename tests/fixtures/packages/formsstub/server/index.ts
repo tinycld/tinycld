@@ -11,10 +11,10 @@ guardPackageWrites({ hooks, reject }, 'formsstub', [
     'formsstub/widget_files',
     'formsstub/orders',
     'formsstub/order_lines',
+    'formsstub/order_files',
 ])
 
 bindFormHost({ hooks, reject, log }, widgetHost)
-const order = bindFormHost({ hooks, reject, log }, orderHost)
 
 const cents = (value: number) => Math.round(value * 100) / 100
 
@@ -56,3 +56,6 @@ hooks.beforeCommit('formsstub/order_lines', async ({ changes, db }) => {
         })
     }
 })
+
+// After the hook above, which writes the order: the `beforeCommit` hooks run in the order of their registration
+const order = bindFormHost({ hooks, reject, log }, orderHost)
