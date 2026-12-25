@@ -14,6 +14,7 @@ import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { NoteComments, NoteRow } from '../client/NoteComments'
+import { SourceList } from '../client/SourceList'
 import schema from '../schema'
 
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
@@ -122,6 +123,7 @@ export default function NoteStubLanding() {
             <Notes />
             <ReplyBox />
             <NoteComments />
+            <SourceList />
         </View>
     )
 }

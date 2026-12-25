@@ -1,6 +1,7 @@
 import { usePackage } from '@ferrobase/client/react'
 import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
+import { PressableLink } from '@tinycld/core/client/components/PressableLink'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { packageHref } from '@tinycld/core/client/lib/org-routes'
@@ -59,6 +60,13 @@ export function NoteRow({ id, title }: { id: string; title: string }) {
                 <Text nativeID={id} testID="notestub-note" className="text-foreground">
                     {title}
                 </Text>
+                <PressableLink
+                    testID={`note-open-${id}`}
+                    accessibilityLabel={`Open ${title}`}
+                    href={`${packageHref(PACKAGE)}/${id}` as Href}
+                >
+                    <Text className="text-link">Open</Text>
+                </PressableLink>
                 <Button
                     size="sm"
                     variant="outline"

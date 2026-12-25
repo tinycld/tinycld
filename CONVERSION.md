@@ -473,7 +473,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.eventSources` (see "Event source" in "Registry registration"), `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -1858,6 +1858,34 @@ checkMentionsDaily({ cron }, { collection, type })
 | `onReply(group, threadId, body)` | `onReply(group, threadId, { body, record })` |
 | `useMentionNames` | Gone: each mention reads its own name |
 
+## The text and the compare of HTML on the server
+
+Core has these two only for server code. Import them only in the package that calls them: the HTML parser takes memory of each call that loads it.
+
+| Old (Go) | New |
+|---|---|
+| `html.PlainText(s)` of `tinycld.org/core/html` | `plainText(s)` of `@tinycld/core/server/text/html` |
+| `htmldiff.Diff(from, to)` of `tinycld.org/core/htmldiff` | `await diffHtml(from, to)` of `@tinycld/core/server/text/htmldiff` |
+| An `error` as the second value | Both throw `HtmlLimitError` for a text that is too large. Catch it by `code`: `html_too_large`, `html_too_many_nodes`, `html_too_deep` |
+
+- **`diffHtml` is `async`.** A call has one second of JavaScript with no wait, so it ends its turn at short intervals with a timer, and other calls go on meanwhile. Call it in a route, an rpc function or a job. Do not call it in a hook or a transaction: timers do not work there.
+- **`plainText` has no wait,** so it also works in a hook. A hook has 100 ms: give it a text of at most 16,000 characters there, and read a longer one in a job.
+- **The limits** of one text: `MAX_HTML_LENGTH` (98,304 characters), `MAX_NODES` (3,000 elements and comments) and `MAX_DEPTH` (100). Go had no limit on a text. A text over two limits gets the code of the one that the parser meets first: a deeply nested text is `html_too_deep`.
+- **Do not give pictures as `data:` addresses.** The old code did, and one picture of about 72 KB is over the limit, so the compare is refused. Give each picture as an address or as a short mark, such as `<img src="asset:1">`, and put the pictures in after the compare. A mark must be the same in both texts for the same picture, and another one for another picture.
+- **At `HtmlLimitError`,** do not let the call fail with status 500. A compare route answers with a `reject` that says that the document is too large to compare, or shows the new version with no marks and says so. A search index leaves the text of that record out.
+- **`diffHtml` is not a sanitizer,** as in Go. Show its result only in `HtmlSurface`.
+
+The result is not always that of Go:
+
+- **Dropped from the output:** comments, `script`, `style`, `template`, `noscript`, `iframe`, `xmp`, `noembed`, `noframes`, `plaintext`, `svg` and `math`. So a change in an `svg` or a formula has no mark.
+- **Limits:** those above. One compare also has one budget of 1,500,000 table cells: blocks by blocks (the equal start is free), then words by words. Over it for the blocks, the document shows with the note and no marks. For 1,000 new blocks on each side that is so from about 1,225. When the words use the rest, a changed block shows as removed and added. Go had a limit of 4,000,000 for each table.
+- **The note** of a too large compare is before the `article`, not in it, and list items keep their list.
+- **Lists:** an item that is now in another kind of list, or in one with another `start`, has `data-changed="format"`. The part of an `ol` after a removed block keeps its numbers, also with `reversed` and `<li value>`. A `reversed` list gets a `start` in the output. A removed item of an `ol` takes a number, so the items after it show a higher one (a lower one with `reversed`).
+- **A long output:** the output has at most 524,288 characters (a list that removed blocks split has its start tag again in each part). Over it, the document shows with the note and no marks. When that is over it too, because the output escapes characters, `diffHtml` throws `html_too_large`.
+- **Attributes:** a formatting element that stays open is made again in each block, with its attributes. The attributes of all elements together count to `MAX_HTML_LENGTH`, so such a text can be `html_too_large` also when it is short.
+- **Text:** a word that is half bold is one word, a text with no element gets its mark, an empty block shows no markup as text, `pre` has no word marks, a no-break space is a part of its word, and `data-diff` and `data-changed` of a document are removed. An `ins` or `del` element of a document stays, and looks like a word mark.
+- **`plainText`:** a block that begins after a text is a new word, `wbr` does not end one, and `iframe`, `noembed` and `noframes` give no text.
+
 ## Computed field
 
 A column that only server code writes, such as a total. It needs a field write rule that no user passes, and no guard hook. Test: `packages/core/server/field-rule.test.ts`.
@@ -2352,6 +2380,35 @@ A Go package called a `Register…` function of core. Now it calls a function of
 | (b) A `provide…` call: it checks the entry, binds its hooks, and adds it to a list of core | A list, which a function of core reads | `provideAutomation`, below |
 
 For client code there is a slot in the manifest: see "Client slot".
+
+**Event source, a registry of client code.** A package gives items to the event grid of another package, its host. The slot is `core.eventSources`, and its default export is a list:
+
+```ts
+// manifest.ts
+client: { slots: { 'core.eventSources': 'client/event-sources' } },
+```
+
+```ts
+// client/event-sources.ts
+import type { EventSources } from '@tinycld/core/client/lib/event-sources/types'
+
+export default [
+    { target: 'sprockets', id: 'due', label: 'Widgets', position: 1, load: () => import('./due-source') },
+] satisfies EventSources
+```
+
+`client/due-source.ts` exports `useEventSource(range)`, which gives `{ items, isLoading }`. The `href` of an item comes from `packageHref`. The host is not a peer, and the source imports nothing of it.
+
+| Old | New |
+|---|---|
+| `eventSources: [{ target, id, label, color, order, module }]` of the manifest | The list above. `module` is `load` |
+| `order`, which was optional | `position`, which each source must have. A list with a source without it does not show |
+| `eventSourceHost: true` of the manifest of the host | Nothing: it goes away. A package is a host when it calls `usePackageEventSources` |
+| `packageEventSources[target]` | `usePackageEventSources(target)` of `@tinycld/core/client/lib/event-sources/registry`. It leaves out the sources of a closed package |
+| `useEventSourceModule(target, id)` | `useEventSourceModule(target, source.key)` of `…/lib/event-sources/use-event-source-module`: two packages can use one `id` |
+| `href: Href`, built with `useOrgHref` | `href: string`, built with `packageHref` |
+
+The host mounts one component for each source, with `key={source.key}`. That component reads the module, and mounts a child that calls `module.useEventSource` when the module is there. `tests/fixtures/packages/notestub/client/SourceList.tsx` is an example. A list or a module that does not load has one line in the log, and the other sources show. A later mount of the host loads it again.
 
 **Example of form (b): the triggers and actions of automation.** `packages/widgets/server/automation.ts`. The file `automation.ts` of the old package becomes `definitions`, and `index.ts` has the line `import './automation'`:
 
@@ -4924,8 +4981,6 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | Behavior | Owner |
 |---|---|
 | `Image` with `fallback` on the web | Base lane, Task 20. Done: `tests/e2e/avatar.spec.ts` |
-| `AvatarStack`: the `+N` badge, the overlap and the empty list | The first lane that shows it |
-| `ResponsiveToolbar`, emoji picker, reaction chip and names of the reactors | Lane 1e |
 | `PickMenu` | Lane 1d. Done: `tests/e2e/rules.spec.ts`, but not for a menu that is open when its button goes off |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
@@ -5009,6 +5064,7 @@ onCommit={text => {
     - A picture with its data in the address (`data:`) goes away with no message. Web pages use `data:` for icons and place holders, so a message would often be false.
     - The editor stops a drop that has something for it, or a text. A page with a drop handler of its own then gets nothing, and the message names the rest. A drop of only files that the editor does not take goes to that handler, when the page also takes the `dragover`.
     - On native, `onImageDrop` never runs, because the page of the editor cannot send a file. The message names the images too.
+    - `onImageDrop` gets no `commands`. Until it does, keep those of `renderEditor` in a ref that you clear when the editor goes. A new edit fills the ref again, so a late upload can go into the wrong edit. So take the `commands` of the ref at the drop, and when the upload ends, insert only if the ref still has the same ones. Else show a message of your own.
 - **A test** finds the editor with the role `textbox` and that name. A press on the read view, or the button `Edit: <name>` with the keyboard, starts the edit.
 
 | Old | New |
@@ -5158,7 +5214,13 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Help: a screen that installs, upgrades or removes a package, in `installing-packages.md`. Today there is only the command | The lane that makes that screen |
 | Passkeys, the list of sign-in methods | Lane 1a |
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
-| The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |
+| Push in a browser does not work: Ferrobase sends none (G8). The old client, the panel of the keys and their test stay in `legacy/`, and `public/sw.js` waits for them. The client also needs the public key: the old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more | Lane 1e, at the pin that has G8 |
+| A new file for a new document, and the render, compare, snapshot and restore of a version (the Go packages `blankfile` and `versionhooks`) | Lane 1e, after G5 |
+| Live documents: the rooms, their client and the presence of real users (G57). `legacy/core/lib/realtime/` and the `realtime-*` tests of `legacy/core/tests/unit/` stay: their cases are the list for the new client. The specs of `PresenceAvatars` and `AvatarStack` use fixed values: none has a real room | Lane 1e with G57, then `text`, `calc` and `boards` |
+| `onImageDrop` of the editor gives no `commands`. An upload that ends after the edit puts its image in no text, and no message shows | Lane 1e |
+| Two behaviors of `ResponsiveToolbar` have no test: its items are not visible and take no press until the row is measured, and an item with a new key is measured again. The component holds both, not `fit-toolbar-items.ts`, so only a browser can show them | Lane 1e |
+| The four conversions between Markdown or HTML and a document on the server (the Go package `markdown`, and the rest of `html`). The same converter as that of the editor misses the size target in the server | The owner answers. Then with G57, in the `boards` lane |
+| The role of the visitor of a share link who is signed in: a guest or a member of the organization. It reads the shares of a document. The old hook is `legacy/core/lib/editor/use-share-visitor-role.tsx` | `drive` lane |
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |
 | Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build. `tests/e2e/source-maps.spec.ts` shows that the maps of a build are right | Before the switch, with the release work |
 | `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |

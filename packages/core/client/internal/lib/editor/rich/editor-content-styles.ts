@@ -41,14 +41,16 @@ export function scopeEditorStyles(css: string, scopeClass = EDITOR_SCOPE_CLASS):
 }
 
 /**
- * React Native Web's default `Text` font stack, as the read view resolves it.
+ * React Native Web's default `Text` font stack, word for word (`createReactDOMStyle.js`), and then the emoji fonts.
+ * The computed value that a browser shows is not the same list: Chrome on a Mac writes `BlinkMacSystemFont` as
+ * `system-ui`, which is another font on Linux, and the text moves when the editor takes the place of the read view.
  *
  * Kept beside the sheet that uses it rather than imported, because the sheet is
  * a plain string shared with the native WebView page — which has no access to
  * RN's runtime and must be handed the same list literally.
  */
 const RN_WEB_FONT_STACK =
-    '-apple-system, "system-ui", "Segoe UI", Roboto, Helvetica, Arial, sans-serif, ' +
+    '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, ' +
     '"Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol"'
 
 export const EDITOR_CONTENT_STYLES = `
