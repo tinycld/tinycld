@@ -20,7 +20,7 @@ hooks.before('core/reports', 'update', async ({ record }) => {
 const REPORTS = 'core/reports'
 const small = ({ spec, ...rest }) => rest
 
-rpc.define('core.probeBuild', async ({ op, id, set, value, where, record, count, size, owner }, ctx) => {
+rpc.define('core.probeBuild', async ({ op, id, set, value, where, record, title, count, size, parts, owner }, ctx) => {
     const db = ctx.admin.db
     if (op === 'ensure') return ensureReportsCurrent()
     if (op === 'reset') {
@@ -32,17 +32,19 @@ rpc.define('core.probeBuild', async ({ op, id, set, value, where, record, count,
     if (op === 'kv') return value === null ? kv.delete(id) : kv.set(id, value)
     if (op === 'parts') return kv.get('probe.parts')
     if (op === 'find') return db.find(REPORTS, { where, orderBy: [{ field: 'id', direction: 'asc' }], limit: 100 })
-    if (op === 'shares') return db.find('core/report_shares', { where: { report: { _eq: id } } })
+    // The rows stay in the call, and only their count goes to the test
+    if (op === 'hold') return (await db.find(REPORTS, { where, limit: count })).length
+    if (op === 'shares')return db.find('core/report_shares', { where: { report: { _eq: id } } })
     if (op === 'share') return db.create('core/report_shares', record)
     if (op === 'create') return db.create(REPORTS, record)
     if (op === 'update') return db.update(REPORTS, id, set).then(small)
     if (op === 'delete') return db.delete(REPORTS, id)
     if (op === 'many') {
         // Many small objects, which take much more memory than their text, and one long text
-        const pad = Array.from({ length: 3000 }, () => ({ a: 1 }))
+        const pad = Array.from({ length: parts }, () => ({ a: 1 }))
         const spec = { version: 4, source: 'salesstub.gone', pad, text: 'x'.repeat(size) }
         await db.transaction(async tx => {
-            for (let index = 0; index < count; index++) await tx.create(REPORTS, { owner, title: 'Large', spec })
+            for (let index = 0; index < count; index++) await tx.create(REPORTS, { owner, title, spec })
         })
         return
     }
