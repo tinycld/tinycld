@@ -1,0 +1,535 @@
+import { shortTurns } from '@tinycld/core/server/internal/new-turn'
+import type { GroupKey } from '@tinycld/core/server/internal/reports/engine/compile/expansion'
+import { withFacts } from '@tinycld/core/server/internal/reports/engine/compile/facts'
+import {
+    compilePage,
+    LEAF,
+    type LeafRows,
+    type PagePlan,
+} from '@tinycld/core/server/internal/reports/engine/compile/flat'
+import {
+    compileGroups,
+    groupKeyOf,
+    LEVEL,
+} from '@tinycld/core/server/internal/reports/engine/compile/group-page'
+import {
+    Assembly,
+    type Entry,
+    type GroupedShape,
+    type OpenGroup,
+} from '@tinycld/core/server/internal/reports/engine/run/assemble'
+import { PastRows, readOpenings } from '@tinycld/core/server/internal/reports/engine/run/grouped'
+import { readLayout, sectionKeyOf } from '@tinycld/core/server/internal/reports/engine/run/layout'
+import { type ChildRows, readChildren } from '@tinycld/core/server/internal/reports/engine/run/nest'
+import {
+    markedPlaces,
+    pivotNotices,
+} from '@tinycld/core/server/internal/reports/engine/run/notices'
+import { PackedRows } from '@tinycld/core/server/internal/reports/engine/run/packed-rows'
+import { readPivot } from '@tinycld/core/server/internal/reports/engine/run/pivot'
+import { type RawRow, wholesOf } from '@tinycld/core/server/internal/reports/engine/run/result'
+import {
+    columnsOf,
+    headerOf,
+    noticesFor,
+    type RunInput,
+    runError,
+    startRun,
+} from '@tinycld/core/server/internal/reports/engine/run/run'
+import { textLength } from '@tinycld/core/server/internal/reports/engine/run/text-length'
+import { TooLarge } from '@tinycld/core/server/internal/reports/packed'
+import { foldedSections } from '@tinycld/core/shared/internal/reports/row-cells'
+import type {
+    Notice,
+    ResultColumn,
+    ResultRow,
+    RunResult,
+} from '@tinycld/core/shared/internal/reports/types'
+
+// A whole report for a file. All that comes before the first row in the file is known from the groups and the totals. Then
+// one statement gives the detail rows, and only some of them are in memory at one time.
+
+export interface ReportFile {
+    readonly head: Pick<RunResult, 'columns' | 'heading' | 'headerLines' | 'params'>
+    /** The ids of the money columns whose rows have more than one currency, without those with `mixedCurrency`. */
+    readonly twoCurrencies: ReadonlySet<string>
+    /** False when the report has no detail row and no group row. */
+    readonly hasRows: boolean
+    /** The number of rows, without those that a folded section hides. */
+    readonly count: number
+    /** The rows in the order of the report. Call it one time. */
+    rows(): AsyncGenerator<readonly ResultRow[]>
+    /** Call it after the last row: some notices are known only then. */
+    notices(): Notice[]
+}
+
+/** The most rows and cells of a batch: a call has little memory beside the groups. */
+const BATCH_ROWS = 200
+const BATCH_CELLS = 1500
+/** A batch whose texts have this length is full. */
+const BATCH_TEXT = 128 * 1024
+/** The most rows of one answer of the server. It can have long texts, and nobody knows before it comes. */
+const ANSWER_ROWS = 20
+/** The text of one row is in the memory about five times: as JSON, as a value, in a line, and as bytes. */
+const MOST_ROW_TEXT = 512 * 1024
+const FEW_KEYS = 500
+const KEYS_TEXT = 64 * 1024
+/** The most child rows of one level in memory, and the most bytes of all levels. */
+const CHILD_ROWS = 4000
+const CHILD_BYTES = 1024 * 1024
+
+/** The length of the texts of a row that the server gave. */
+function lengthOf(row: RawRow): number {
+    const length = textLength(row)
+    if (length > MOST_ROW_TEXT) throw new TooLarge()
+    return length
+}
+
+/** What the rows tell of the file around them. */
+class Tally {
+    readonly mixed = new Set<string>()
+    readonly conditions = new Set<string>()
+    readonly twoCurrencies = new Set<string>()
+    /** All rows, also the hidden ones. */
+    size = 0
+    shown = 0
+    hasRows = false
+    readonly #codes = new Map<string, unknown>()
+    readonly #isFolded = foldedSections()
+    /** The names of the cells with a currency, by the id of their column. */
+    readonly #amounts: ReadonlyMap<string, string>
+
+    constructor(columns: readonly ResultColumn[]) {
+        const amounts = columns.flatMap(column => {
+            const { id, type, totalType, currencyCell: cell, mixedCurrency } = column
+            const isAmount = [type, totalType].includes('money')
+            return cell && isAmount && !mixedCurrency ? [[id, cell] as const] : []
+        })
+        this.#amounts = new Map(amounts)
+    }
+
+    add({ row, mixed }: Entry) {
+        this.size += 1
+        if (!this.#isFolded(row)) this.shown += 1
+        if (row.kind === 'detail' || row.kind === 'group') this.hasRows = true
+        for (const id of mixed) this.mixed.add(id)
+        for (const [id, cell] of this.#amounts) this.addCode(id, row.cells[cell])
+    }
+
+    addCode(id: string, code: unknown) {
+        if (!code || !this.#amounts.has(id)) return
+        const first = this.#codes.get(id)
+        if (first === undefined) this.#codes.set(id, code)
+        else if (first !== code) this.twoCurrencies.add(id)
+    }
+}
+
+/** The open groups in the order of the file. A long list of them is text, because the call has little memory. */
+class OpenKeys {
+    #few: GroupKey[] = []
+    /** The JSON of each of them. */
+    #texts: string[] = []
+    #length = 0
+    readonly #parts: string[] = []
+
+    /** `reserve` counts the text of a long list. */
+    constructor(readonly reserve: (bytes: number) => void) {}
+
+    push(key: GroupKey) {
+        const text = JSON.stringify(key)
+        this.#few.push(key)
+        this.#texts.push(text)
+        this.#length += text.length
+        if (this.#few.length < FEW_KEYS && this.#length < KEYS_TEXT) return
+        this.reserve(this.#length)
+        this.#parts.push(this.#texts.join(','))
+        this.#few = []
+        this.#texts = []
+        this.#length = 0
+    }
+
+    get list(): LeafRows['leaves'] {
+        if (this.#parts.length === 0) return this.#few
+        return `[${[...this.#parts, ...this.#texts].join(',')}]`
+    }
+}
+
+/** Some detail rows with the rows under them. */
+interface Details {
+    readonly rows: readonly RawRow[]
+    readonly children?: ChildRows
+}
+
+/** The detail rows of one statement, taken by the open group that they are in. */
+class DetailRows {
+    readonly #parts: AsyncIterator<Details>
+    #part: Details = { rows: [] }
+    #at = 0
+    #taken = 0
+
+    constructor(parts: AsyncIterable<Details>) {
+        this.#parts = parts[Symbol.asyncIterator]()
+    }
+
+    async #read(): Promise<boolean> {
+        while (this.#at === this.#part.rows.length) {
+            // The next rows need the memory of these
+            this.#part = { rows: [] }
+            this.#at = 0
+            const { value, done } = await this.#parts.next()
+            if (done) return false
+            this.#part = value
+        }
+        return true
+    }
+
+    /** The next rows of the group with this place, or nothing when it has no more. */
+    async take(leaf: number): Promise<Details | undefined> {
+        if (!(await this.#read())) return
+        const { rows, children } = this.#part
+        const start = this.#at
+        while (this.#at < rows.length && Number(rows[this.#at]?.[LEAF] ?? 0) === leaf) this.#at += 1
+        this.#taken += this.#at - start
+        return this.#at > start ? { rows: rows.slice(start, this.#at), children } : undefined
+    }
+
+    /** The groups told how many rows there are. A file with another number of them is wrong. */
+    async check(wanted: number) {
+        if (this.#taken !== wanted || (await this.#read())) {
+            throw new Error(`the file has ${this.#taken} detail rows, and the groups ${wanted}`)
+        }
+    }
+
+    async close() {
+        await this.#parts.return?.()
+    }
+}
+
+const isRow = (item: Entry | OpenGroup): item is Entry => 'row' in item
+const FLAT: OpenGroup = { key: [], place: { depth: 0 }, trail: [] }
+
+type Started = Awaited<ReturnType<typeof startRun>>
+
+class FileRun {
+    readonly #batch: number
+    readonly #answer: number
+
+    constructor(
+        readonly input: RunInput,
+        readonly started: Started,
+        readonly mostRows: number
+    ) {
+        const { length } = input.spec.plan.columns
+        this.#batch = Math.max(1, Math.min(BATCH_ROWS, Math.floor(BATCH_CELLS / length)))
+        this.#answer = Math.min(ANSWER_ROWS, this.#batch)
+    }
+
+    #compileDetails(leaves: LeafRows['leaves'] | undefined, limit: number, wholes?: Wholes) {
+        const { report } = this.started
+        const rows = leaves === undefined ? undefined : { leaves, after: new Map() }
+        const input = { viewSort: report.viewSort, limit, rows, wholes, isFile: true }
+        return withFacts(() => compilePage(report.rows(), input))
+    }
+
+    async #flat() {
+        const { facts, report, parts } = this.started
+        const { rows: totals, level, currencies, wholes, probes } = await report.readTotals()
+        const count = totals.reduce((sum, row) => sum + Number(row.cnt ?? 0), 0)
+        const known = wholesOf(wholes, currencies.length, totals)
+        const page = await this.#compileDetails(undefined, count, known)
+        const shape: GroupedShape = {
+            ...report.shape(page, { levels: [level], currencies }, parts),
+            openings: new Map(),
+            isFilled: () => false,
+        }
+        return {
+            shape,
+            totals,
+            assembly: new Assembly(shape, { totals, under: () => [] }),
+            conditions: markedPlaces(probes, totals),
+            notices: [],
+            // The detail rows are in no group
+            flat: { group: { ...FLAT, trail: [{ cnt: count }] }, page },
+            pageOf: async () => page,
+            reserve: () => {},
+            facts,
+        }
+    }
+
+    async #readLevels(pivot: Awaited<ReturnType<typeof readPivot>>, isEmpty: boolean) {
+        const { facts, report } = this.started
+        const input = {
+            expansion: report.expansion,
+            isEmpty,
+            pivot: pivot?.columns,
+            limit: this.mostRows,
+            readCursor: () => undefined,
+        }
+        const plan = await withFacts(() => compileGroups(report.rows(), input))
+        const rows = new PackedRows(plan.currencies.length)
+        for await (const batch of facts.stream<RawRow>(plan.statement, this.#answer)) {
+            for (const row of batch) {
+                const isOver = Number(row[LEVEL]) > 0 && Number(row.seen) > this.mostRows
+                if (isOver) throw new PastRows({ topics: [] })
+                lengthOf(row)
+                rows.push(row)
+            }
+        }
+        return { plan, rows }
+    }
+
+    async #grouped() {
+        const { facts, report, parts } = this.started
+        const openings = await readOpenings(facts)
+        const pivot = await readPivot(facts)
+        const found = await this.#readLevels(pivot, false)
+        // With no row at all, the sources tell the currency of the total
+        const { plan, rows } =
+            found.rows.totals.length > 0 ? found : await this.#readLevels(pivot, true)
+        const { totals } = rows
+        const { levels, currencies, isFilled } = plan
+        const count = currencies.length
+        const layout = await readLayout(facts, plan, [...totals, ...this.#sections(rows)])
+        const page = await this.#compileDetails([], 0)
+        const shape: GroupedShape = {
+            ...report.shape(page, { levels, currencies, layout }, parts),
+            openings,
+            isFilled,
+            pivot,
+        }
+        return {
+            shape,
+            totals,
+            assembly: new Assembly(shape, rows),
+            conditions: [...markedPlaces(plan.probes, totals), ...(layout?.conditions ?? [])],
+            notices: pivotNotices(pivot),
+            flat: undefined,
+            pageOf: (leaves: LeafRows['leaves'], limit: number) =>
+                this.#compileDetails(leaves, limit, wholesOf(plan.wholes, count, totals)),
+            reserve: (bytes: number) => rows.reserve(bytes),
+            facts,
+        }
+    }
+
+    /** The groups that a layout shows. */
+    *#sections(rows: PackedRows): Generator<RawRow> {
+        const { layout } = this.input.spec.plan.spec
+        if (!layout) return
+        const textOf = (key: GroupKey) => JSON.stringify(key)
+        const named = new Set(
+            rows.totals.flatMap(total =>
+                layout.flatMap(({ section, key }) =>
+                    section ? [textOf(sectionKeyOf(key, total, rows.currencies))] : []
+                )
+            )
+        )
+        for (const row of rows.outer()) {
+            if (named.has(textOf(groupKeyOf(row, 1, rows.currencies)))) yield row
+        }
+    }
+
+    async open(): Promise<ReportFile> {
+        const { input, mostRows } = this
+        const { plan } = input.spec
+        const parts = plan.groups.length > 0 ? await this.#grouped() : await this.#flat()
+        const { shape, totals, assembly, facts, flat } = parts
+        const columns = await columnsOf(shape, totals)
+        const items = function* () {
+            if (flat) yield flat.group
+            yield* assembly.items()
+        }
+        const rowsIn = (group: OpenGroup) =>
+            shape.pivot ? 0 : Number(group.trail.at(-1)?.cnt ?? 0)
+
+        // The groups in the order of the file. The facts that their cells need are read here, so no later pass stops for one
+        const groups = await withFacts(async () => {
+            const turn = shortTurns()
+            const tally = new Tally(columns)
+            const leaves = new OpenKeys(parts.reserve)
+            let details = 0
+            for (const item of items()) {
+                await turn()
+                if (isRow(item)) tally.add(item)
+                else if (rowsIn(item) > 0) {
+                    leaves.push(item.key)
+                    details += rowsIn(item)
+                }
+                if (tally.size + details > mostRows) throw new PastRows({ topics: [] })
+            }
+            return { tally, leaves: leaves.list, details }
+        })
+        const { leaves, details } = groups
+        const page = await parts.pageOf(leaves, details)
+        const walk = () => this.#walk({ items, rowsIn, assembly, details, page })
+
+        let { tally } = groups
+        let [count, hasRows] = [tally.shown + details, tally.hasRows || details > 0]
+        if (plan.nest.length > 0 && details > 0) {
+            // Only the child rows tell how many they are, so they are read two times
+            tally = new Tally(columns)
+            for await (const { entries } of walk()) {
+                for (const entry of entries) tally.add(entry)
+                if (tally.size > mostRows) throw new PastRows({ topics: [] })
+            }
+            ;[count, hasRows] = [tally.shown, tally.hasRows]
+        } else if (details > 0) await this.#addCodes(tally, page, shape)
+        const { twoCurrencies } = tally
+        const last = new Tally(columns)
+        for (const at of parts.conditions) last.conditions.add(at)
+        return {
+            head: { columns, ...(await headerOf(input, facts)) },
+            twoCurrencies,
+            hasRows,
+            count: hasRows ? count : 0,
+            async *rows() {
+                try {
+                    for await (const { entries, conditions } of walk()) {
+                        for (const entry of entries) last.add(entry)
+                        for (const at of conditions) last.conditions.add(at)
+                        yield entries.map(({ row }) => row)
+                    }
+                } catch (error) {
+                    throw runError(error)
+                }
+            },
+            notices: () => {
+                const { mixed, conditions } = last
+                const { notices } = parts
+                return noticesFor(input.spec, { shape, columns }, { mixed, conditions, notices })
+            },
+        }
+    }
+
+    /** The currencies of the detail rows that no total tells. */
+    async #addCodes(tally: Tally, { codes, cells }: PagePlan, shape: GroupedShape) {
+        const { facts } = this.started
+        for (const { plan, code } of cells) {
+            const { id } = plan.column
+            if (!code || !('source' in code) || !shape.carried.has(id)) continue
+            if (plan.column.detail === 'blank') continue
+            tally.addCode(id, await withFacts(() => facts.currencyOf(code.source)))
+        }
+        if (!codes) return
+        const [row = {}] = await facts.all<RawRow>(codes.statement)
+        for (const { id, names } of codes.columns) {
+            for (const name of names) tally.addCode(id, row[name])
+        }
+    }
+
+    async *#parts({ statement }: PagePlan, count: number): AsyncGenerator<Details> {
+        if (count === 0) return
+        const { facts } = this.started
+        let rows: RawRow[] = []
+        let length = 0
+        for await (const answer of facts.stream<RawRow>(statement, this.#answer)) {
+            for (const row of answer) {
+                rows.push(row)
+                length += lengthOf(row)
+            }
+            if (rows.length < this.#batch && length < BATCH_TEXT) continue
+            yield* this.#withChildren(rows)
+            rows = []
+            length = 0
+        }
+        if (rows.length > 0) yield* this.#withChildren(rows)
+    }
+
+    /**
+     * All child rows of these parents, or nothing when they are too many or too long. The rows of a cut read end with this
+     * function: `#withChildren` calls itself, and would have those of each call in memory.
+     */
+    async #childrenOf(rows: readonly RawRow[]): Promise<ChildRows | undefined> {
+        const { facts } = this.started
+        const mostBytes = Math.floor(CHILD_BYTES / facts.plan.nest.length)
+        const children = await readChildren(facts, rows, { cap: CHILD_ROWS, mostBytes })
+        return children.notices.length === 0 ? children : undefined
+    }
+
+    async *#withChildren(rows: readonly RawRow[]): AsyncGenerator<Details> {
+        if (this.started.facts.plan.nest.length === 0) {
+            yield { rows }
+            return
+        }
+        const children = await this.#childrenOf(rows)
+        if (children) {
+            yield { rows, children }
+            return
+        }
+        // Fewer parents at one time
+        if (rows.length === 1) throw new TooLarge()
+        const half = Math.ceil(rows.length / 2)
+        yield* this.#withChildren(rows.slice(0, half))
+        yield* this.#withChildren(rows.slice(half))
+    }
+
+    /** The rows of the file in batches, and the conditions that their detail rows mark. */
+    async *#walk(way: Way): AsyncGenerator<Batch> {
+        const { items, rowsIn, assembly, page } = way
+        const details = new DetailRows(this.#parts(page, way.details))
+        let batch: Batch = { entries: [], conditions: [] }
+        let length = 0
+        const add = (entry: Entry) => {
+            batch.entries.push(entry)
+            length += entry.row.label.length + textLength(entry.row.cells)
+        }
+        const isFull = () => batch.entries.length >= this.#batch || length >= BATCH_TEXT
+        const take = () => {
+            const full = batch
+            batch = { entries: [], conditions: [] }
+            length = 0
+            return full
+        }
+        let leaf = 0
+        const turn = shortTurns()
+        try {
+            for (const item of items()) {
+                await turn()
+                if (isRow(item)) add(item)
+                else if (rowsIn(item) > 0) {
+                    for (;;) {
+                        const part = await details.take(leaf)
+                        if (!part) break
+                        const { rows, children } = part
+                        batch.conditions.push(...markedPlaces(page.probes, rows))
+                        const added = await withFacts(() =>
+                            rows.flatMap(row => assembly.details(item, row, children))
+                        )
+                        for (const entry of added) add(entry)
+                        if (isFull()) yield take()
+                    }
+                    leaf += 1
+                }
+                if (isFull()) yield take()
+            }
+            await details.check(way.details)
+            yield batch
+        } finally {
+            await details.close()
+        }
+    }
+}
+
+type Wholes = ReturnType<typeof wholesOf>
+
+interface Batch {
+    readonly entries: Entry[]
+    readonly conditions: string[]
+}
+
+interface Way {
+    readonly items: () => Generator<Entry | OpenGroup>
+    /** The number of the detail rows of an open group. */
+    readonly rowsIn: (group: OpenGroup) => number
+    readonly assembly: Assembly
+    readonly page: PagePlan
+    readonly details: number
+}
+
+/** Reads what comes before the first row. More than `mostRows` rows, also the hidden ones, is `PastRows`. */
+export async function openReport(input: RunInput, mostRows: number): Promise<ReportFile> {
+    try {
+        return await new FileRun(input, await startRun(input), mostRows).open()
+    } catch (error) {
+        throw runError(error)
+    }
+}

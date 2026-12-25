@@ -85,9 +85,10 @@ async function serve({ dir, binary, build }: LedgerApp, data: string) {
     const closed = once(child, 'close')
     const lines: string[] = []
     createInterface({ input: child.stderr }).on('line', line => lines.push(line))
+    const logEnd = () => lines.slice(-50).join('\n')
     const url = await new Promise<string>((resolve, reject) => {
         child.once('close', code => {
-            reject(new Error(`serve ended with ${code}\n${lines.slice(-50).join('\n')}`))
+            reject(new Error(`serve ended with ${code}\n${logEnd()}`))
         })
         createInterface({ input: child.stdout }).on('line', line => {
             const event = JSON.parse(line)
@@ -98,11 +99,20 @@ async function serve({ dir, binary, build }: LedgerApp, data: string) {
         child.kill('SIGTERM')
         await closed
     }
-    return { url, stop }
+    return { url, logEnd, stop }
 }
 
-/** Starts a server on a new ledger. `run` gives the time of a whole call at the client. */
-export async function startLedger(app: LedgerApp, rows: BulkRows) {
+interface SavedReport {
+    readonly id: string
+    readonly spec: object
+}
+
+/** Starts a server on a new ledger. `run` gives the time of a whole call at the client. The reader owns the `reports`. */
+export async function startLedger(
+    app: LedgerApp,
+    rows: BulkRows,
+    reports: readonly SavedReport[] = []
+) {
     const data = mkdtempSync(join(tmpdir(), 'tinycld-ledger-'))
     const auth = (command: string[]) => {
         const { status, stdout, stderr } = spawnSync(
@@ -134,6 +144,10 @@ export async function startLedger(app: LedgerApp, rows: BulkRows) {
         database
             .prepare("INSERT INTO zoo_grants (id, user, company) VALUES (?, ?, 'own')")
             .run(newId(), reader)
+        const report = database.prepare(
+            "INSERT INTO core_reports (id, owner, title, spec) VALUES (?, ?, 'Lines', ?)"
+        )
+        for (const { id, spec } of reports) report.run(id, reader, JSON.stringify(spec))
     } finally {
         database.close()
     }
@@ -142,17 +156,22 @@ export async function startLedger(app: LedgerApp, rows: BulkRows) {
         authorization: `Bearer ${auth(['token', '--user', reader])}`,
         'content-type': 'application/json',
     }
+    const call = async (route: 'run' | 'export', body: object) => {
+        const start = performance.now()
+        const answer = await fetch(`${server.url}/api/zoo/reports/${route}`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+        })
+        const bytes = new Uint8Array(await answer.arrayBuffer())
+        const ms = performance.now() - start
+        return { status: answer.status, bytes, text: new TextDecoder().decode(bytes), ms }
+    }
     return {
-        async run(body: object) {
-            const start = performance.now()
-            const answer = await fetch(`${server.url}/api/zoo/reports/run`, {
-                method: 'POST',
-                headers,
-                body: JSON.stringify(body),
-            })
-            const text = await answer.text()
-            return { status: answer.status, text, ms: performance.now() - start }
-        },
+        run: (body: object) => call('run', body),
+        exported: (body: object) => call('export', body),
+        /** Only the log says why a call ended with 500 or with a broken answer. */
+        logEnd: server.logEnd,
         async stop() {
             await server.stop()
             rmSync(data, { recursive: true, force: true })
