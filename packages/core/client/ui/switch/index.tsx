@@ -12,6 +12,9 @@ const thumbStyle = tva({
     base: 'w-[22px] h-[22px] rounded-full bg-background shadow-sm',
 })
 
+/** With the height of the track, 44 px for a finger. Not at the sides, where a neighbour can be near. Only on native. */
+const HIT_SLOP = { top: 8, bottom: 8 }
+
 type SwitchProps = Omit<PressableProps, ChoiceOwnedProps | 'children'> & {
     disabled?: boolean | null
     value?: boolean
@@ -44,6 +47,7 @@ export const Switch = React.forwardRef<React.ComponentRef<typeof Pressable>, Swi
 
         return (
             <PressableChoice
+                hitSlop={HIT_SLOP}
                 {...rest}
                 ref={ref}
                 kind="switch"

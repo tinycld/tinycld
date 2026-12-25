@@ -77,6 +77,12 @@ export class TokenRenderer extends Renderer {
         return super.text(this.prose(text), styles)
     }
 
+    // The editor writes a line break in a heading and in a cell of a table so
+    override html(text: Content, styles?: TextStyle): ReactNode {
+        const isBreak = typeof text === 'string' && /^<br\s*\/?>$/i.test(text.trim())
+        return isBreak ? this.br() : super.html(text, styles)
+    }
+
     override strong(text: Content, styles?: TextStyle): ReactNode {
         return super.strong(this.prose(text), styles)
     }

@@ -1,3 +1,4 @@
+import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { currentDb, subscribeDb } from '@tinycld/core/client/lib/data'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -117,6 +118,8 @@ function useBoot(onLoad: (update: () => Booted) => void) {
             } catch (error) {
                 isLoading.current = false
                 log.error('core.editor.warm.load', error)
+                // No page comes that could take the keys
+                focusInput.endPresses()
                 // Nobody waits for the editor when a section only prepares it
                 if (isAwaited()) noteLoadFailure()
             }

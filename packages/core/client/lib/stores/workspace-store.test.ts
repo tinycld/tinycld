@@ -26,6 +26,7 @@ describe('useWorkspaceStore — lastPackageHref', () => {
     it('saves no open drawer on the device', () => {
         useWorkspaceStore.getState().setDrawerOpen(true)
         useWorkspaceStore.getState().setMoreOpen(true)
+        useWorkspaceStore.getState().setNotificationsOpen(true)
         useWorkspaceStore.getState().setLastPackageHref('cogs', '/cogs/xyz')
         const { state } = JSON.parse(localStorage.getItem('tinycld_workspace') ?? '{}')
         expect(state).toEqual({ lastPackageHref: { cogs: '/cogs/xyz' } })
