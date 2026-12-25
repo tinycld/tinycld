@@ -166,6 +166,12 @@ test('a disabled member cannot sign in, an enabled one can', async ({
     const confirm = dialog(page, 'Disable the account')
     await expect(confirm).toContainText('signed out at once')
     await expect(confirm).toContainText('stay')
+    await expect(confirm).toContainText(
+        'The share links of this person do not work while the account is disabled.'
+    )
+    await expect(role(page, 'guest')).toContainText(
+        'The share links of this person do not work while the person is a guest.'
+    )
     await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(page.getByTestId('member-disable')).toBeFocused()
     await expect(appShell(member.page)).toBeVisible()

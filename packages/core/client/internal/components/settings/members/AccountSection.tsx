@@ -17,7 +17,7 @@ interface AccountSectionProps {
 }
 
 const activeText = (name: string) =>
-    `${name} is signed out at once and cannot sign in. The app passwords stop, and they do not come back. A reset link that was sent stops too. The data and the groups stay, and you can enable the account later.`
+    `${name} is signed out at once and cannot sign in. The app passwords stop, and they do not come back. A reset link that was sent stops too. The share links of this person do not work while the account is disabled. The data and the groups stay, and you can enable the account later.`
 
 const invitedText = (name: string) =>
     `${name} cannot join. The invite link that was sent stops at once. The groups stay, and you can enable the account later: then make a new link and send it.`
