@@ -1,8 +1,8 @@
 'use client'
 import { tva } from '@gluestack-ui/utils/nativewind-utils'
-import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
+import { type ChoiceOwnedProps, PressableChoice } from '@tinycld/core/client/ui/choice'
 import React from 'react'
-import { Pressable, type PressableProps, View } from 'react-native'
+import { type Pressable, type PressableProps, View } from 'react-native'
 
 const trackStyle = tva({
     base: 'flex-row items-center justify-start w-[44px] h-[28px] rounded-full px-[3px] bg-border data-[checked=true]:bg-primary data-[checked=true]:justify-end data-[disabled=true]:opacity-40 data-[invalid=true]:border-2 data-[invalid=true]:border-danger web:cursor-pointer',
@@ -15,7 +15,8 @@ const thumbStyle = tva({
 /** With the height of the track, 44 px for a finger. Not at the sides, where a neighbour can be near. Only on native. */
 const HIT_SLOP = { top: 8, bottom: 8 }
 
-type SwitchProps = Omit<PressableProps, 'onPress' | 'children'> & {
+type SwitchProps = Omit<PressableProps, ChoiceOwnedProps | 'children'> & {
+    disabled?: boolean | null
     value?: boolean
     defaultValue?: boolean
     onValueChange?: (next: boolean) => void
@@ -26,18 +27,7 @@ type SwitchProps = Omit<PressableProps, 'onPress' | 'children'> & {
 
 export const Switch = React.forwardRef<React.ComponentRef<typeof Pressable>, SwitchProps>(
     function Switch(
-        {
-            value,
-            defaultValue,
-            onValueChange,
-            disabled,
-            isDisabled,
-            isInvalid,
-            className,
-            accessibilityLabel,
-            onKeyDown,
-            ...rest
-        },
+        { value, defaultValue, onValueChange, disabled, isDisabled, isInvalid, className, ...rest },
         ref
     ) {
         const [internal, setInternal] = React.useState(defaultValue ?? false)
@@ -46,15 +36,9 @@ export const Switch = React.forwardRef<React.ComponentRef<typeof Pressable>, Swi
         const isDisabledFinal = !!(disabled ?? isDisabled)
 
         const onPress = () => {
-            if (isDisabledFinal) return
             const next = !checked
             if (!isControlled) setInternal(next)
             onValueChange?.(next)
-        }
-
-        const handleKeyDown: PressableProps['onKeyDown'] = event => {
-            onKeyDown?.(event)
-            pressOnSpace(event, onPress)
         }
 
         const dataChecked = checked ? 'true' : 'false'
@@ -62,25 +46,21 @@ export const Switch = React.forwardRef<React.ComponentRef<typeof Pressable>, Swi
         const dataInvalid = isInvalid ? 'true' : 'false'
 
         return (
-            <Pressable
+            <PressableChoice
+                hitSlop={HIT_SLOP}
+                {...rest}
                 ref={ref}
-                role="switch"
-                accessibilityRole="switch"
-                accessibilityLabel={accessibilityLabel}
-                aria-checked={checked}
-                aria-disabled={isDisabledFinal}
-                disabled={isDisabledFinal}
+                kind="switch"
+                isChecked={checked}
+                isDisabled={isDisabledFinal}
                 onPress={onPress}
-                onKeyDown={handleKeyDown}
                 data-checked={dataChecked}
                 data-disabled={dataDisabled}
                 data-invalid={dataInvalid}
-                hitSlop={HIT_SLOP}
                 className={trackStyle({ class: className })}
-                {...rest}
             >
                 <View pointerEvents="none" data-checked={dataChecked} className={thumbStyle({})} />
-            </Pressable>
+            </PressableChoice>
         )
     }
 )
