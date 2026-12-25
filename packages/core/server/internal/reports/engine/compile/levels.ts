@@ -1,5 +1,5 @@
 import type { Expansion } from '@tinycld/core/server/internal/reports/engine/compile/expansion'
-import { Fills } from '@tinycld/core/server/internal/reports/engine/compile/fill'
+import { Fills, hidesRows } from '@tinycld/core/server/internal/reports/engine/compile/fill'
 import {
     addProbes,
     type LabelPlan,
@@ -117,12 +117,6 @@ const ALWAYS = sql`1`
 const blankOf = ({ type, code }: SqlValue): SqlValue => ({ type, code, fragment: NOTHING })
 
 const isMoney = ({ type }: Value) => type === 'money'
-
-/** Rows of the level below can be missing, so the level above counts those that show. */
-const hidesRows = ({ groups }: Plan, level: number) => {
-    const { having, blank, hideEmpty } = groups[level - 1]?.group ?? {}
-    return Boolean(having || blank === 'skip' || hideEmpty)
-}
 
 /** The levels of one statement. */
 export class Levels {

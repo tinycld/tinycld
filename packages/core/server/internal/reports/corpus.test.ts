@@ -17,7 +17,7 @@ import {
 } from '@tinycld/core/server/internal/reports/engine/testing/zoo'
 import type { ReportReader } from '@tinycld/core/server/internal/reports/source-types'
 import { loadSpec } from '@tinycld/core/shared/internal/reports/definition/load'
-import type { RunResult } from '@tinycld/core/shared/internal/reports/types'
+import type { ResultRow, RunResult } from '@tinycld/core/shared/internal/reports/types'
 import type { Zone } from '@tinycld/core/shared/internal/reports/zone'
 import { afterAll, describe, expect, test } from 'vitest'
 
@@ -32,6 +32,18 @@ const CHANGED: Record<string, (recorded: Answer) => Answer> = {
     TestARunNamesTheCollectionsItReadRowsFrom: withTopics('zoo/animals'),
     TestClosedToScopes: withTopics('zoo/animals', 'zoo/vault'),
     'TestClosedToScopes #2': withTopics('zoo/animals', 'zoo/vault'),
+    // Go closed also the group with no region when the run closes another one: it was open, and had no rows under it
+    TestCollapseAndExpandTogetherOnTwoLevels: withRowAfter('g:[null]', {
+        id: 'g:[null,"Kit"]',
+        kind: 'group',
+        depth: 1,
+        level: 2,
+        section: 'g:[null]',
+        groupKey: [null, 'Kit'],
+        label: 'Kit',
+        canExpand: true,
+        cells: { region: null, name: 'Kit', weight: 4 },
+    }),
     // Go gave the day of an instant in UTC. For the reader in Chicago it is 2026-10-31, one second before midnight
     'TestDatePartsAndDayBucketsKeepTheUTCDay #2': withText('2026-11-01', '2026-10-31'),
     // No row of the collection `zoo/treats` can have this kind, so we do not read it. Its rule reads `zoo/animals`
@@ -128,6 +140,14 @@ function withTopics(...more: string[]) {
     return ({ result }: Answer & { result?: unknown }): Answer => {
         const { topics, ...others } = result as RunResult
         return { result: { ...others, topics: [...new Set([...topics, ...more])].sort() } }
+    }
+}
+
+function withRowAfter(id: string, row: ResultRow) {
+    return ({ result }: Answer & { result?: unknown }): Answer => {
+        const { rows, ...others } = result as RunResult
+        const more = rows.flatMap(one => (one.id === id ? [one, row] : [one]))
+        return { result: { ...others, rows: more } }
     }
 }
 

@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { ReadOptions } from '@tinycld/core/server/internal/reports/engine/read'
 import { PastRows } from '@tinycld/core/server/internal/reports/engine/run/grouped'
+import { decoded, encoded } from '@tinycld/core/server/internal/reports/engine/run/paging'
 import { RunRefused } from '@tinycld/core/server/internal/reports/engine/run/refused'
 import {
     type RunInput,
@@ -237,6 +238,63 @@ describe('the rows', () => {
         ])
     })
 
+    test('to close one group closes no group with a blank key or a blank currency', async () => {
+        const blanks = `INSERT INTO zoo_feedings VALUES
+            ('b1', 'leo', 5, NULL, 1, 1767225600000, 'b1', '2026-01-04'),
+            ('b2', 'odd', 5, 'USD', 1, 1767225600000, 'b2', '2026-01-04')`
+        const { run } = setUp(twoLevels, { db: makeDatabase(blanks) })
+        const whole = await run()
+        const { rows } = await run({ collapse: [['lion', 'USD']] })
+        const closed = [
+            'g:["lion","leo","USD"]',
+            'd:f1',
+            'd:f2',
+            's:["lion","leo","USD"]',
+            's:["lion","USD"]',
+        ]
+        const shown = idsOf(whole.rows).filter(id => !closed.includes(id))
+        expect(shown).toEqual(expect.arrayContaining(['d:b1', 'd:b2']))
+        expect(idsOf(rows)).toEqual(shown)
+    })
+
+    describe('a closed group whose rows below come from a fill', () => {
+        const count = call('count', field('id'))
+        const unfed = (hideEmpty: boolean) => ({
+            columns: [species, animal, cost],
+            groups: [
+                { id: 's', col: 'species', hideEmpty },
+                {
+                    id: 'a',
+                    col: 'animal',
+                    fill: {},
+                    having: call('eq', count, { value: 0 }),
+                },
+            ],
+        })
+
+        test('can open when the fill has a row that shows', async () => {
+            const { run } = setUp(unfed(false))
+            const { rows } = await run()
+            expect(rows.map(({ id, canExpand }) => [id, canExpand])).toEqual([
+                ['g:["lion","USD"]', true],
+                ['g:["zebra","USD"]', undefined],
+                ['g:[null,"USD"]', true],
+                ['total:["USD"]', undefined],
+            ])
+            const open = await run({ expand: [['lion', 'USD']] })
+            expect(idsOf(open.rows)).toContain('g:["lion","eli","USD"]')
+        })
+
+        test('is there with `hideEmpty`, as when it is open', async () => {
+            const { run } = setUp(unfed(true))
+            const isOuter = ({ depth }: ResultRow) => depth === 0
+            const open = await run({ expandAll: true })
+            const closed = await run()
+            expect(idsOf(closed.rows)).toEqual(idsOf(open.rows.filter(isOuter)))
+            expect(closed.rows).toHaveLength(3)
+        })
+    })
+
     test('a param with no value is blank in a cell, and keeps each group in a condition', async () => {
         const isOver = call('gt', call('sum', field('grams')), { param: 'min' })
         const isFor = call('eq', field('name'), { param: 'who' })
@@ -357,6 +415,23 @@ describe('the pages', () => {
             's:["zebra","USD"]',
             'total:["USD"]',
         ])
+    })
+
+    test('a cursor is refused when a group key has another type than its column', async () => {
+        const { run } = setUp(byNote)
+        const { page } = await run({ limit: 2 })
+        const cursor = decoded(page?.next ?? '') as { g: unknown[] }
+        expect(cursor.g).toEqual(['f2', 'USD'])
+        for (const g of [
+            [1, 'USD'],
+            ['f2', 1],
+        ]) {
+            const changed = encoded({ ...cursor, g })
+            expect(await refusalOf(run({ limit: 2, cursor: changed }))).toMatchObject({
+                status: 400,
+                problems: { 'options.cursor': { code: 'invalid' } },
+            })
+        }
     })
 
     test.each<[string, RunOptions]>([

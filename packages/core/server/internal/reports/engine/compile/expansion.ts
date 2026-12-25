@@ -63,7 +63,8 @@ class KeySet {
 
     /**
      * The row has one of the keys. `IN` never finds a blank, so the keys with blanks in the same places are one list. Each
-     * list is one bound value, which SQLite reads one time.
+     * list is one bound value, which SQLite reads one time. The result is never blank, also for a row with a blank key: a
+     * `NOT` around a blank would close the group.
      */
     test(names: readonly string[]): Expression | null {
         const lists = new Map<string, CellValue[][]>()
@@ -87,7 +88,7 @@ class KeySet {
             }
             return sql`(${sql.join(parts, ' AND ')})`
         })
-        return tests.length > 0 ? sql`(${sql.join(tests, ' OR ')})` : null
+        return tests.length > 0 ? sql`coalesce((${sql.join(tests, ' OR ')}), 0)` : null
     }
 }
 
