@@ -52,15 +52,21 @@ function givenParams({ spec }: Plan, posted: Readonly<Record<string, unknown>>) 
 const conditionsOf = (node: SpecNode): readonly SpecNode[] =>
     node.op === 'and' ? (node.args ?? []).flatMap(conditionsOf) : [node]
 
+/** The param whose whole period the `between` has. With another first or last day, the days of the param are not those of the rows. */
+function periodOfLimits([first, last]: readonly SpecNode[]): string | undefined {
+    if (!last) return first?.bound ? undefined : first?.param
+    const isWhole = first?.bound === 'from' && last.bound === 'to' && first.param === last.param
+    return isWhole ? first.param : undefined
+}
+
 /** The param with the period of the pivot, or the one that the filter keeps the same date in. */
 function periodOf({ spec }: Plan, { path, range }: PivotPlan['pivot']): string | undefined {
     if (range || !spec.filter) return range
     const isSame = ({ path: read }: SpecNode) => JSON.stringify(read) === JSON.stringify(path)
-    const period = conditionsOf(spec.filter).find(
-        ({ op, args: [date, param] = [] }) =>
-            op === 'between' && date && isSame(date) && param?.param
+    const periods = conditionsOf(spec.filter).map(({ op, args: [date, ...limits] = [] }) =>
+        op === 'between' && date && isSame(date) ? periodOfLimits(limits) : undefined
     )
-    return period?.args?.[1]?.param
+    return periods.find(period => period !== undefined)
 }
 
 /** The days of each column of the pivot, inside the period of the report. The column of a blank date has none. */

@@ -240,6 +240,46 @@ test('the rows that a figure opens add up to the figure', async () => {
     expect(notZero).toBeGreaterThan(1000)
 }, 60_000)
 
+const boundOfPeriod = (bound: 'from' | 'to') => ({ ...param('period'), bound })
+const IN_PERIOD = ['2026-01-10 2026-01-31', '2026-02-01 2026-02-15']
+const WHOLE_MONTHS = ['2026-01-01 2026-01-31', '2026-02-01 2026-02-28', '2026-03-01 2026-03-31']
+
+test.each([
+    ['the period', [param('period')], IN_PERIOD],
+    ['its two bounds', [boundOfPeriod('from'), boundOfPeriod('to')], IN_PERIOD],
+    [
+        'a last day after the period',
+        [boundOfPeriod('from'), call('addMonths', boundOfPeriod('to'), { value: 1 })],
+        WHOLE_MONTHS,
+    ],
+    ['a fixed last day', [boundOfPeriod('from'), { value: '2026-03-20' }], WHOLE_MONTHS],
+])('the days that a month of a pivot opens: %s', async (_name, limits, wanted) => {
+    const range = { from: { pivotBound: 'from' }, to: { pivotBound: 'to' } }
+    const [species] = GROUPS.species
+    const drill = { report: TARGET, levels: { species }, pivotCells: { period: { range } } }
+    const definition = {
+        params: PARAMS,
+        filter: call('between', field('day'), ...limits),
+        columns: [
+            { id: 'species', ...field('animal', 'species') },
+            { id: 'figure', ...field('grams'), aggregate: 'sum', drill },
+        ],
+        groups: [{ id: 'species', col: 'species' }],
+        pivot: { ...field('day'), bucket: 'month', cell: 'figure' },
+    }
+    const { rows } = await runFarm(reader, loadFarm(definition, shipped), {
+        params: { period: { from: '2026-01-10', to: '2026-02-15' } },
+        drillTargets,
+    })
+    const days = rows.flatMap(({ cells }) =>
+        Object.values(cells).flatMap(cell => {
+            const { period } = (cell ?? {}) as { period?: { from: string; to: string } }
+            return period ? [`${period.from} ${period.to}`] : []
+        })
+    )
+    expect([...new Set(days)].sort()).toEqual(wanted)
+})
+
 test('a group by an instant opens the day that the clock of the reader shows', async () => {
     const params = [{ id: 'on', type: 'date' }] as unknown as ParamDef[]
     const grams = { id: 'grams', ...field('grams'), aggregate: 'sum' }
