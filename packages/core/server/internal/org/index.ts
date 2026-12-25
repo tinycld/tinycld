@@ -1,4 +1,5 @@
 import './audit'
 import './demo-lead'
+import './group-bounds'
 import './labels'
 import './user-bounds'
