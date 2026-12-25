@@ -170,10 +170,13 @@ export function cropToTransform(
 }
 
 /**
- * The longest texts of an avatar, for the form and for the server. In UTF-16 units and not in characters: one emoji can
- * have 15 of them.
+ * The longest texts of an avatar, for the form and for the server. In code points, as `max` of zod counts: a family with
+ * skin colors is one emoji, and it has 11 of them.
  */
 const AVATAR_TEXT_LENGTHS = { avatar_crop: 200, avatar_color: 20, avatar_emoji: 16 } as const
+
+// `length` can count a code point two times. It comes first, so that nothing splits a very long text
+const isAtMost = (text: string, max: number) => text.length <= 2 * max && [...text].length <= max
 
 export type AvatarTextField = keyof typeof AVATAR_TEXT_LENGTHS
 
@@ -187,7 +190,7 @@ export const avatarTextsSchema = z.object({
 /** Whether the server stores `text` in the field: it is not too long, and it is a crop or the name of a color. */
 export function isAvatarText(field: AvatarTextField, text: string): boolean {
     // First, so that nothing reads a very long text
-    if (text.length > AVATAR_TEXT_LENGTHS[field]) return false
+    if (!isAtMost(text, AVATAR_TEXT_LENGTHS[field])) return false
     if (text === '' || field === 'avatar_emoji') return true
     return field === 'avatar_crop' ? readCrop(text) !== null : isAvatarColor(text)
 }
