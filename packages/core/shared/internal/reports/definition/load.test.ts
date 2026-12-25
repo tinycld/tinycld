@@ -64,6 +64,25 @@ describe('what loads', () => {
         })
     })
 
+    // The client places the cells, and shows a layout that does not fit in another form
+    test.each([
+        ['with no room', [{ line: 1, span: 2 }, { line: 1 }]],
+        [
+            'on each other',
+            [
+                { line: 1, lines: 2 },
+                { line: 2, start: 1 },
+            ],
+        ],
+    ])('cells of a display %s', (_name, places) => {
+        const cells = places.map((place, i) => ({ col: i === 0 ? 'name' : 'b', ...place }))
+        const loaded = load({
+            columns: [name, { id: 'b', path: field('species') }],
+            display: { layouts: [{ width: 'mobile', tracks: 2, cells }] },
+        } as never)
+        expect(loaded).toHaveProperty('spec')
+    })
+
     test('the input does not change', () => {
         const input = { ...valid, columns: [{ id: 'mass', path: field('mass') }], filter: null }
         const before = structuredClone(input)
