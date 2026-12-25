@@ -1905,5 +1905,7 @@ export function specFromDraft(draft: BuilderDraft, catalog: Catalog): ReportSpec
     if (draft.header) spec.header = draft.header
     if (draft.emptyText) spec.emptyText = draft.emptyText
     if (draft.noTotal) spec.noTotal = true
-    return spec
+    // A control that goes back to its default leaves its key with the value undefined, for example the start of a cell of
+    // an arrangement. The client of the server refuses a JSON field that has one, so the save would fail.
+    return JSON.parse(JSON.stringify(spec)) as ReportSpec
 }
