@@ -1,9 +1,6 @@
 import type { ParamDef } from '@tinycld/core/shared/internal/reports/definition/schema'
-import { DEFAULT_DISPLAY, typedLabelText } from '@tinycld/core/shared/internal/reports/format'
 import {
-    type ChoiceLabels,
     choiceCount,
-    groupLabelKey,
     NAMED_CHOICES,
     type ParamValues,
 } from '@tinycld/core/shared/internal/reports/params'
@@ -12,6 +9,8 @@ import type {
     ParamOptionGroup,
     ParamOptionsPage,
 } from '@tinycld/core/shared/internal/reports/types'
+
+export { labelsOfPages, optionText } from '@tinycld/core/shared/internal/reports/option-labels'
 
 // The options of a choice param read from a source (POST /api/<package>/reports/param-options),
 // as the picker and the chips show them.
@@ -22,21 +21,6 @@ export type OptionSection = {
     /** The options of groups the server did not list. */
     isOther?: true
     options: ParamOption[]
-}
-
-const NUMERIC_LABELS = new Set(['number', 'money', 'percent'])
-
-/**
- * An option's or a group's label as it is shown: a typed label (a number, an amount,
- * a percent, a date) formatted as a cell of its type, an amount with its currency.
- * The server sends the stored value as text ("500000", "2019-02-10 00:00:00.000Z").
- */
-export function optionText(option: ParamOption | ParamOptionGroup): string {
-    const { type, label } = option
-    if (!type) return label
-    const value = NUMERIC_LABELS.has(type) ? Number(label) : label
-    if (typeof value === 'number' && !Number.isFinite(value)) return label
-    return typedLabelText(type, value, option.currency ?? '', DEFAULT_DISPLAY)
 }
 
 /**
@@ -94,14 +78,4 @@ export function chipLabelAsks(
         if (choiceCount(value) > NAMED_CHOICES) return []
         return [{ param: def.id, values: value.values, groups: value.groups ?? [] }]
     })
-}
-
-/** The shown labels of the options and groups in these pages, filed as the chips read them. */
-export function labelsOfPages(pages: readonly ParamOptionsPage[]): ChoiceLabels {
-    return new Map([
-        ...pages.flatMap(page => page.options.map(o => [o.value, optionText(o)] as const)),
-        ...pages.flatMap(page =>
-            page.groups.map(g => [groupLabelKey(g.value), optionText(g)] as const)
-        ),
-    ])
 }

@@ -38,3 +38,9 @@ provideReportHandler('param-options', (request, ctx) => {
         (await import('@tinycld/core/server/internal/reports/options-route')).optionsRoute
     return answered('param-options', load, request, ctx)
 })
+
+provideReportHandler('export', (request, ctx) => {
+    const load = async () =>
+        (await import('@tinycld/core/server/internal/reports/export-route')).exportRoute
+    return answered('export', load, request, ctx)
+})

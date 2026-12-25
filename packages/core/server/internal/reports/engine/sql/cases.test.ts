@@ -42,9 +42,10 @@ test('a stream gives batches, and its error has a code of ours too', async () =>
         storedStatement(rowsSql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n
         WHERE i < 1200) SELECT i FROM n`)
     const sizes: number[] = []
-    for await (const batch of read.stream(count, options)) sizes.push(batch.length)
+    const inBatches = { ...options, batch: 500 }
+    for await (const batch of read.stream(count, inBatches)) sizes.push(batch.length)
     expect(sizes).toEqual([500, 500, 200])
     const large = storedStatement(rowsSql`SELECT 1 UNION ALL SELECT abs(-9223372036854775807 - 1)`)
-    const failed = Array.fromAsync(read.stream(large, options))
+    const failed = Array.fromAsync(read.stream(large, inBatches))
     await expect(failed).rejects.toMatchObject({ code: 'amount_too_large' })
 })
