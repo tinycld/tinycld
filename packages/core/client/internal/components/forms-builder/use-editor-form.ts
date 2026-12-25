@@ -21,6 +21,7 @@ import {
     withoutEmptyProps,
 } from '@tinycld/core/shared/internal/lib/forms/builder'
 import { definitionProblems } from '@tinycld/core/shared/internal/lib/forms/check-definition'
+import { definitionSizeProblem } from '@tinycld/core/shared/internal/lib/forms/definition-size'
 import {
     DATE_RE,
     type DefinitionIssue,
@@ -372,6 +373,12 @@ export function useEditorWithSave(row: EditorRow, host: FormHost, saveDefinition
     const save = async (): Promise<boolean> => {
         let isSaved = false
         await form.handleSubmit(async definition => {
+            // Before the send: the server takes half a minute to refuse a very large one
+            const sizeProblem = definitionSizeProblem(definition)
+            if (sizeProblem !== null) {
+                form.setError('root', { type: 'manual', message: sizeProblem })
+                return
+            }
             // The user can go on with the draft while the save runs
             const submitted = canonical(form.getValues())
             try {

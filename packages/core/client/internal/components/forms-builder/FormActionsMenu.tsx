@@ -17,6 +17,8 @@ export interface FormActionsMenuProps {
     form: FormRow
     /** Why the form cannot be deleted, shown on the item; null when it can be. */
     deleteBlockedBy: string | null
+    /** The copy waits for the server. A second press then would open a copy that is not there yet. */
+    isDuplicating: boolean
     onRename: () => void
     onDuplicate: () => void
     onSetDefault: () => void
@@ -47,6 +49,7 @@ export function menuLabels(form: FormRow, deleteBlockedBy: string | null) {
 export function FormActionsMenu({
     form,
     deleteBlockedBy,
+    isDuplicating,
     onRename,
     onDuplicate,
     onSetDefault,
@@ -77,8 +80,9 @@ export function FormActionsMenu({
                 testID={`forms-rename-${form.id}`}
             />
             <Menu.Item
-                label="Duplicate"
+                label={withReason('Duplicate', isDuplicating ? 'saving' : null)}
                 icon={Copy}
+                isDisabled={isDuplicating}
                 onSelect={onDuplicate}
                 testID={`forms-duplicate-${form.id}`}
             />

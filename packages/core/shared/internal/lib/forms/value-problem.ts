@@ -2,6 +2,7 @@
 // values that its owner gives, so that no owner saves a value that each record is then refused for.
 import { DATE_RE } from '@tinycld/core/shared/internal/lib/forms/date-value'
 import type { CustomField } from '@tinycld/core/shared/internal/lib/forms/definition-schema'
+import { grouped } from '@tinycld/core/shared/internal/lib/forms/messages'
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -17,14 +18,50 @@ export interface ValueSpec {
     options?: readonly { value: string }[]
 }
 
-export function textProblem({ label, maxLength }: ValueSpec, value: unknown) {
+/**
+ * The limit of a text and a long text with no `maxLength`. A definition cannot give a larger one.
+ *
+ * An interim limit, as those of `record-size.ts`: raise or remove it with G120 and G123 of Ferrobase.
+ */
+export const TEXT_DEFAULT_MAX = 10_000
+
+/**
+ * By characters, as `[...text]` counts them. A character has one or two UTF-16 units, so the list is made only of a
+ * short text: of a large one it fills the memory of a route.
+ */
+export const isLongerThan = (text: string, max: number) =>
+    text.length > max && (text.length > 2 * max || [...text].length > max)
+
+export const tooLongText = (label: string, max: number) =>
+    `${label} is too long: at most ${grouped(max)} ${max === 1 ? 'character' : 'characters'}`
+
+function lengthProblem(label: string, value: unknown, max: number | undefined) {
     if (typeof value !== 'string') return `${label} must be text`
-    if (maxLength !== undefined && [...value].length > maxLength) return `${label} is too long`
-    return null
+    return max !== undefined && isLongerThan(value, max) ? tooLongText(label, max) : null
+}
+
+/** For a text with a limit of its own only: a rich text, a markdown text and a built-in. */
+export const textProblem = ({ label, maxLength }: ValueSpec, value: unknown) =>
+    lengthProblem(label, value, maxLength)
+
+const plainTextProblem = ({ label, maxLength }: ValueSpec, value: unknown) =>
+    lengthProblem(label, value, maxLength ?? TEXT_DEFAULT_MAX)
+
+type Options = NonNullable<ValueSpec['options']>
+const valuesOfOptions = new WeakMap<Options, ReadonlySet<unknown>>()
+
+/** One set for one list: the check of a definition asks for one long list with each value that a rule sets. */
+function valuesOf(options: Options): ReadonlySet<unknown> {
+    let values = valuesOfOptions.get(options)
+    if (values === undefined) {
+        values = new Set(options.map(option => option.value))
+        valuesOfOptions.set(options, values)
+    }
+    return values
 }
 
 function selectProblem({ label, multiple, options = [] }: ValueSpec, value: unknown) {
-    const allowed = new Set<unknown>(options.map(option => option.value))
+    const allowed = valuesOf(options)
     if (!multiple) return allowed.has(value) ? null : `${label} is not one of its options`
     if (!Array.isArray(value)) return `${label} must be a list`
     return value.every(item => allowed.has(item))
@@ -63,8 +100,8 @@ export const PROBLEM_BY_KIND: Record<
     Exclude<CustomField['kind'], 'table'>,
     (spec: ValueSpec, value: unknown) => string | null
 > = {
-    text: textProblem,
-    textarea: textProblem,
+    text: plainTextProblem,
+    textarea: plainTextProblem,
     richtext: textProblem,
     markdown: textProblem,
     number: numberProblem,

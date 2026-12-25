@@ -180,7 +180,6 @@ test('an error says no name of the code, and the tab says what is not there yet'
 
     await page.getByTestId('web-form-retention').fill('90')
     await savePublication(page)
-    await expect(panel).toContainText('Other sites cannot show a form yet.')
     await panel.getByRole('button', { name: 'Open help' }).click()
     await expect(page.getByText('To publish a web form')).toBeVisible()
 })

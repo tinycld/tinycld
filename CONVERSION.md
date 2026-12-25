@@ -779,15 +779,15 @@ export function useCreateOrder(close: () => void) {
     const create = useMutation({
         mutationFn: ({ title, due }: OrderValues) =>
             saveNewRecord(orders, record, {
+                values: { title, due },
                 insert: id =>
                     atomic(() => {
                         orders.insert({ id, title, due, status: 'open', author: user.id })
                         lines.insert({ id: newId(), order_id: id })
                     }),
-                change: id =>
+                change: (id, changed) =>
                     orders.update(id, draft => {
-                        draft.title = title
-                        draft.due = due
+                        Object.assign(draft, changed)
                     }),
             }),
         onSuccess: close,
@@ -809,9 +809,9 @@ export function useCreateOrder(close: () => void) {
 - "File field" has a full form with its inputs.
 - Import `useForm` from `@tinycld/core/client/ui/form`, and give `handleMutationErrorsWithForm` its own `setError`, not a wrapper of it. Then a refusal that comes after the form left the screen shows as a message. On native a form also counts as left while its page is below another page. Put this handler in the options of `useMutation`: an `onError` of `mutate(values, { onError })` does not run after the form is gone.
 - **A create form uses one id for its record at each try.** The answer of a save can get lost (`unknown_outcome`): the server can have the record, and the form stays open. With a new id for each try, the second save makes a second record.
-    - `useNewRecordId()` gives the record of the form, and `saveNewRecord(collection, record, { insert, change })` does the save. After a lost answer, the next save first looks if the server has the record. If the record is there, it runs `change`, so the newest text wins. If not, it runs `insert`. With no lost answer before it, a save shows a clash of a unique index at once. Both are in `@tinycld/core/client/lib/new-record`. `packages/core/client/internal/components/labels/LabelFormDialog.tsx` with `createLabel` of `client/lib/labels/use-label-mutations.ts` is a full example.
+    - `useNewRecordId()` gives the record of the form, and `saveNewRecord(collection, record, { values, insert, change })` does the save. After a lost answer, the next save first looks if the server has the record. If the record is there, it runs `change`, and with no change of the user it writes nothing. If not, it runs `insert`. With no lost answer before it, a save shows a clash of a unique index at once. Both are in `@tinycld/core/client/lib/new-record`. `packages/core/client/internal/components/labels/LabelFormDialog.tsx` with `createLabel` of `client/lib/labels/use-label-mutations.ts` is a full example.
     - **The collection needs a `read` rule and an `update` rule for the person who creates.** Without `read`, the look never finds the record, and the save ends with a `conflict`. Without `update`, the server refuses each save after a lost answer that stored the record.
-    - `change` writes each field that the form can change. It replaces a change that another person made after the lost save. When `record.isMaybeSaved` is true, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
+    - `values` has each field that the form can change, as the record has it. `change` gets those that the user changed since the lost save, and writes only these: another person can have changed the others. When `record.isMaybeSaved` is true, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
     - After a save that succeeds, the record gets a new id. So a form that stays open makes a second record with the next save. Give a form that the user can cancel a new `key` at each open: after a lost answer and a cancel, the next draft would else change the first record.
     - Put the rows that belong together in one `atomic` in `insert`. With one `yield` for each row, a lost answer can leave the first row with no second one, and the next save then only changes the first row.
     - The form shows its own text for `unknown_outcome` through `handleMutationErrorsWithForm`. Do not write one.
@@ -845,6 +845,7 @@ What the hook does when another person saves:
 - A field that the user did not change follows the row. A changed field stays as typed, and its input shows a note with the other value. A typed value that is equal to that of the row is no change.
 - `changes()` gives only the fields that the user changed. A save writes only these.
 - A text that the user types during a save stays a change. After a refused save, each typed value is still a change.
+- After a lost answer (`unknown_outcome`), the server can have the save or not. So each field of it is a change with any value, also with the old one that the row still shows, until a save of it succeeds or the row comes. The next `changes()` first reads the row from the server. When another person changed the same field since, it gives null: the input shows the note, a text tells the user to look, and the next press saves. This can take seconds, so `isReading` counts as a save: disable the button. Give `onError` the error with its code: a text of your own for `unknown_outcome` takes the code away.
 - With another `name`, the form drops all of the row before.
 
 The hook is for a flat form. It is not for a list of rows with inputs of their own, which move by index: a row that lacks a value can take that of the row that had its place.
@@ -917,7 +918,7 @@ function useWorkshopForm(id: string) {
     }
     return {
         control: live.form.control,
-        canSave: live.isDirty && !save.isPending,
+        canSave: live.isDirty && !save.isPending && !live.isReading,
         onSave: () => void onSave(),
     }
 }
@@ -1000,15 +1001,16 @@ function useBinForm({ id, onClose }: Pick<BinDialogProps, 'id' | 'onClose'>) {
         },
         onError: live.onError,
     })
+    const isSaving = save.isPending || live.isReading
     const onSave = async () => {
-        if (save.isPending) return
+        if (isSaving) return
         const changes = await live.changes()
         if (changes) save.mutate(changes)
     }
     return {
         control: live.form.control,
         refusal: live.form.formState.errors.root?.message,
-        isSaving: save.isPending,
+        isSaving,
         onSave: () => void onSave(),
     }
 }
@@ -1068,7 +1070,7 @@ function ColorField({ control }: { control: Control<BinValues> }) {
 - **Give the result of `changes()` to `mutate` as it is.** `markSaved` and `onError` find the save by that object. `markSaved` throws for a copy. When the write needs more, such as an id, read it in `mutationFn`.
 - **Each save must end with `markSaved` or `onError`.** Put both in the options of `useMutation`.
 - **A dialog closes only when `markSaved(changes).isClean` is true.** The inputs stay open during a save, so the user can type more before the answer. With a plain `onClose()` that text is gone with no word. Do not read `isDirty` in `onSuccess`: it is of the last render. A settings form does not need `isClean`.
-- **Keep Save off while `save.isPending` is true**, also for the Enter key and the shortcut. With two saves open at the same time, the second one can write over a value that another person saved between them, with no note.
+- **Keep Save off while `save.isPending` or `live.isReading` is true**, also for the Enter key and the shortcut. With two saves open at the same time, the second one can write over a value that another person saved between them, with no note.
 - **The schema gives the type that it takes** (`trim()` is right): the form shows the checked values. Do not use `z.coerce`, `z.preprocess` or a `transform` to another type. tsc finds the `transform`. It finds `z.coerce` only when you name the type, as in `useLiveForm<BinValues>({ … })`, and it never finds `z.preprocess`: with no name, the type of the field becomes `unknown`. Change the names or types of the columns in `valuesOf` and in `mutationFn`, and write there only the keys that `changes` has.
 - **Give each key of the schema an input that shows its error.** For a field with no input on the screen, a stored value that the schema refuses stops the save with a message, such as "Note: Too long", and the user cannot correct it.
 - **The note** is in `TextInput`, `TextAreaInput`, `NumberInput`, `SelectInput`, `Toggle`, `RadioInput`, `ButtonGroup` and `MultiSelectInput`. It cuts a long value, and "Show all" shows the rest. For another control use `FieldNote`, as `ColorField`. An input with `hideError` shows no note: then draw it with `FieldNote` too.
@@ -1780,7 +1782,7 @@ export function useOrderEdit(host: FormHost, order: Order, lines: Line[] | undef
         const result = await edit.patch()
         if (result) save.mutate({ ...result, id: order.id })
     }
-    return { edit, onSave, isSaving: save.isPending }
+    return { edit, onSave, isSaving: save.isPending || edit.isReading }
 }
 
 /** A screen with no Save button: each change saves itself. */
@@ -1797,7 +1799,9 @@ export function useOrderAutoSave(host: FormHost, order: Order, lines: Line[] | u
 
 - **The id goes in the variables, not in `write`.** `useMutation` takes the `mutationFn` of the last render. When the user goes to another order while a save waits, a `write` that reads `order.id` puts the changes of the first order in the second one.
 
-- **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written)`. `useAutoPatch` does this for you. The answer is necessary. With no answer, the form waits five minutes. In that time, the next save sends the changed cells again, but it does not insert a new row again. So when the save was refused and nobody told the form, the user loses that new row if they leave the form before the five minutes are over. A refusal after the five minutes still counts: the edits come back.
+- **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written, error)`. `useAutoPatch` does this for you. The answer is necessary. With no answer, the form waits five minutes. In that time, the next save sends the changed cells again, but it does not insert a new row again. So when the save was refused and nobody told the form, the user loses that new row if they leave the form before the five minutes are over. A refusal after the five minutes still counts: the edits come back.
+- **After a lost answer (`unknown_outcome`),** the next `patch()` first asks the server for the rows of that save. When another person changed the same thing since, `patch()` gives null, the field shows the note, and a text asks the user to look and save again. An auto save shows only the note, and goes on with the next change. When the user left the record, such a change is not sent, and a message says so. Write the rows of one save in one `atomic`: of two parallel writes with no answer, the form knows only the rows of the first.
+- **A field that a rule hides:** its value is not sent when it is wrong. It is a change of the user only while it differs from the record, also after a lost answer.
 - Give back the same `written` object. It names the save and its record. The form ignores an object that it does not know, a copy also.
 - The variables of the mutation are the result of `patch()`, with the id of its record. `edit.onError` gets them from TanStack Query, and finds the save by them. Without them, it takes each open save of the record as refused.
 - **Another record in the same form:** the form drops the edits that nobody sent. `useAutoPatch` sends a change that waits to the `save` of its own record. A screen with a Save button asks the user first. An answer for the record before changes nothing in the new one, and its error is a message.
@@ -3519,11 +3523,11 @@ function usePhotoForm(onSaved: () => void) {
             running.current = new AbortController()
             const fileId = await idOf(image, running.current.signal)
             await saveNewRecord(photos, record, {
+                values: { title, image: fileId },
                 insert: id => photos.insert({ id, title, image: fileId }),
-                change: id =>
+                change: (id, changed) =>
                     photos.update(id, draft => {
-                        draft.title = title
-                        draft.image = fileId
+                        Object.assign(draft, changed)
                     }),
             })
         },
@@ -4125,7 +4129,7 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
     - Only server code, or an admin who removes a user, makes a person the owner of a shipped report: no client writes `shipped_key`, and no client changes `owner`. `packages/core/server/internal/reports/schema.test.ts` proves both ("the fields that only the server writes", "create and the owner").
     - The server memory with no bound, for definitions of `{"a":1}` objects: 5 MiB took 1.2 GiB, 20 MiB took 3.4 GiB, and 120 MiB took 12.7 GiB and 24 s.
     - How such a delete can end: when the offboard hooks pass their 5 s, all is taken back. The reassign of Ferrobase has no time limit. The memory grows after the commit. So when it ends, the delete is probably stored, and the admin gets no answer.
-- **The definition of a report** has at most 128 KiB and at most 16,000 parts, also from server code: `spec_too_large`, with a text that names the limit. Each value is a part, and each key of an object is one. Both limits are an interim for G120: the hooks of a write have 100 ms, and the parts set the time, not the bytes. At these limits each write passes in 33 ms, so a server can be three times slower. The largest report of the old packages has 40 KB and 7,253 parts.
+- **The definition of a report** has at most 128 KiB and at most 10,000 parts, also from server code: `spec_too_large`, with a text that names the limit. Each value is a part, and each key of an object is one. Both limits are an interim for G120, and with it the parts go back to 16,000 or have no limit: the hooks of a write have 100 ms of CPU time, and the parts set the time, not the bytes. With 16,000 parts, a save needed about 25 ms on an M4 Pro, and it passed the 100 ms on a slow CI runner. The largest report of the old packages has 40 KB and 7,253 parts.
     - Check both in the client before you send, with `MOST_DEFINITION_BYTES` and `hasTooManyParts` of `@tinycld/core/shared/internal/reports/limits`.
     - On a slow server, a client that sends far more small objects than the limit gets `hook_timeout` after its repeats (about 31 s), and not `spec_too_large`. This is G120. It harms only that client.
 - **A screen writes one report in each write,** also when a person deletes many. The hook of the audit log gets all changes of a write, and has 100 ms. With 128 KiB of small objects in each, 5 renames in one write needed 180 ms, and 20 deletes needed 90 ms.
@@ -4180,7 +4184,9 @@ pages.frameAncestors('/p/widgets/:token', async ({ params }, { admin }) => {
 3. Each path that the pattern matches shows only this screen, also for a wrong token.
 4. The list has only origins of other websites. A page on another subdomain of our own domain gets the session cookie.
 5. In production, the list has only `https` origins.
-6. A message goes to the origin of the host page (`location.ancestorOrigins[0]`, else the origin of `document.referrer`), never to `'*'`.
+6. A message can go to `'*'` only when it has a fixed type and at most a size or a public name, never a value of a person or of a record. The web forms of core send the height of the page and the `slug` of the form, which is a public name, so that a host page that sends no referrer still gets them in Firefox. Each other message goes to the origin of the host page (`location.ancestorOrigins[0]`, else the origin of `document.referrer`).
+
+**The limits of a web form** (`server/internal/forms/web/limits.ts`). Behind a proxy that is not in `--trusted-proxy`, all visitors have the network of the proxy, and all of them then share the 5 submits of one network in 10 minutes. Many networks together, such as those of one IPv6 /48, can still use up the limits of a form.
 
 ### Another origin for the requests of the page
 
@@ -4542,6 +4548,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 
 | Item | When, and by whom |
 |---|---|
+| The list of sites of a web form (`allowed_domains`) does not refuse an origin of the same site as our server, or an `http` origin of an `https` server. The public page uses no session and asks nothing as a signed-in person (`tests/e2e/web-forms-embed.spec.ts`), so such a frame holds nothing of a user. The hook of `core/form_publications` then checks each origin with `isAllowedFrameOrigin` (G99, G113) | Lane 1b, after the pin has G99 and G113 |
+| An upload of a web form with a progress callback goes by `XMLHttpRequest`, and on web it carries the cookie of our own origin, also with `credentials: 'omit'`. No harm now: a public route never reads it | Lane 1b |
 | The form of a group (`GroupFormDialog.tsx`) uses the shared pattern for a form that edits a live record. Today it has its own code: it sends only the fields that the user changed, and it does not show a change of another manager while it is open | Lane 1a, after lane 1b has the shared pattern |
 | **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). TalkBack does not go past "Link" in an open edit, also with the old code (Task 4j). Not run yet: a press in an open edit, a kept draft that shows, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
@@ -4549,6 +4557,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
 | **Two admins can lose a change in the forms that do not use `useLiveForm` yet** (see "Form over a stored row"). The same is true for one user on two devices. (1) The numbers of the classifier (`use-classifier-form.ts`) keep a typed value with no note when another admin saves that field, and the next save writes over the value of the other. (2) The dialog of a label (`LabelFormDialog.tsx`) takes the row one time, at the opening, and saves all fields. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch, with no word. (3) The builder of the automation rules has the fault of (2): it takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1d |
+| **The largest submit of a web form can end the memory of its call.** The server then answers with the status 500 and stores nothing. A call has some 10,015 KiB free (Mac, 2026-12-24). A table of 4,900 rows needs 6,687 KiB, and with a definition of 250,000 bytes 8,463 KiB. With a definition of 64 KB, 4,990 rows with 837 KB of text need 7,506 KiB. A form has at most 32 KB now, an interim limit until G120. One character outside of Latin-1 in a text, such as "€", doubles the memory of that text: 4,990 rows with 787 KB of such texts found no memory. The write takes the most: Ferrobase copies the row two times and gives the stored row back | When the pin has G125 and G118 (`FERROBASE-GAPS.md`): measure again |
 | The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
