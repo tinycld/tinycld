@@ -39,6 +39,7 @@ function shares(broken?: Rule, changes: Partial<ShareChanges> = {}) {
                 close: go('close'),
                 end: go('end'),
                 remove: go('remove'),
+                suspendOwner: go('suspendOwner'),
                 ...changes,
             },
         }
@@ -57,6 +58,10 @@ test.each<[Rule, string]>([
     ['close', 'a closed link: the old address has the status 200'],
     ['end', 'an ended link: the old address has the status 200'],
     ['remove', 'a removed link: the old address has the status 200'],
+    [
+        'suspendOwner',
+        'a link whose owner is disabled or a guest: the old address has the status 200',
+    ],
     ['openLink', 'a new link: its own file has the status 500'],
 ])('says it when the rule "%s" is broken', async (rule, text) => {
     await expect(proveShareContract(shares(rule))).rejects.toThrow(text)
@@ -75,6 +80,14 @@ test('a server error after a change is no refusal', async () => {
         return { ...share, open, changes: { ...share.changes, close } }
     }
     await expect(proveShareContract(failing)).rejects.toThrow('has the status 500')
+})
+
+test('no reason replaces the change of the owner', async () => {
+    // As a caller with no types can pass it
+    const excuse = 'Nobody is disabled here' as unknown as ShareChanges['suspendOwner']
+    await expect(proveShareContract(shares(undefined, { suspendOwner: excuse }))).rejects.toThrow(
+        'a link whose owner is disabled or a guest: a package cannot be without this change'
+    )
 })
 
 test('a change that cannot happen needs its reason', async () => {

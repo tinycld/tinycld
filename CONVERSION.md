@@ -3053,7 +3053,7 @@ const share_links = collection({
 `packages/widgets/server/share.ts`, which `server/index.ts` imports:
 
 ```ts
-import { type Db, files, kv, type ReadDb, reject, routes, rpc, tokens } from 'ferrobase:server'
+import { type Db, files, kv, log, type ReadDb, reject, routes, rpc, tokens } from 'ferrobase:server'
 import { eq } from '@ferrobase/client/filter'
 import {
     countDownload,
@@ -3073,6 +3073,7 @@ import {
     resolveShareLink,
     type ShareLinkKey,
 } from '@tinycld/core/server/sharing/link'
+import { shareOwnerCanHold } from '@tinycld/core/server/sharing/owner'
 import { answerShareRequest, answerTicketRequest } from '@tinycld/core/server/sharing/request'
 import {
     checkShareSession,
@@ -3132,6 +3133,8 @@ const findIn =
             isActive: row.is_active,
             expiresAt: row.expires_at,
             target: row.photo,
+            // A link of a guest or of a disabled person is closed: see the points below
+            ownerCanHold: () => shareOwnerCanHold({ db, log }, row.owner, 'widgets.share'),
         }
     }
 
@@ -3320,7 +3323,15 @@ routes.get(
 | `?token=` with the token of the link in the address of a file | `?fileToken=` with a ticket of `signShareFiles`: see "The address of a file" below |
 
 - **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the `owner` of the link: first the person who made it. In `drive` and `boards` it is the owner of the record.
-- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, and at a transfer to a guest, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
+- **A link of a guest or of a disabled person is closed** (owner decision, 2026-12-24). Such a person can neither see nor close the link. Each package with links must give `ownerCanHold` with `shareOwnerCanHold` of `@tinycld/core/server/sharing/owner`, as `findIn` does in the example. **A package that does not use it has open links of disabled people.**
+  - The link is closed (410 `link_gone`) when the row has no owner, and when the owner is not there, is deleted, is disabled, is a guest or has an unknown role.
+  - A read of the owner that fails is not a closed link. `shareOwnerCanHold` writes the warning `share_owner_unreadable`, with the area that you give, and throws the error on. The visitor gets a server error with no data, which the page shows with "Try again".
+  - This is so for each request: the first opening, each request of an open session, each new address of a file, and each GET of an address that was signed before. A link that is closed or ended already costs no read of its owner.
+  - Nothing writes to the link. It opens again when a disabled member is enabled, or when a guest is a member again. For a guest, an enable is not enough.
+  - A route of a link is public, and has no signed-in user. So the read of `users` runs with full authority (`ctx.admin.db`), and the visitor gets nothing of the row: only the answer of a closed link.
+  - It is a read, and not a hook on `users`: the sign-in system writes a role or a disable with no `before` and no `beforeCommit` hook of `users`, and an `after` hook can be lost.
+  - To prove it in your package, give `suspendOwner` to `proveShareContract` (below). Also test that the first opening of the link is refused after a disable, and after a change to guest.
+- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, and at a transfer to a guest, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"). With no such code, `ownerCanHold` still keeps the link closed, but its row says that it is open, and it opens again when that guest becomes a member. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
 
 ```ts
 import { hooks } from 'ferrobase:server'
@@ -3335,7 +3346,7 @@ hooks.offboard(async ({ user, to, db }) => {
 })
 ```
 
-  - The new owner can be a guest. The read rule gives a guest no link, so nobody could close it. For this reason the hook closes the links then, and the row stays with the guest as its `owner`. The dialog that removes a member says this before the delete.
+  - The new owner can be a guest. The read rule gives a guest no link, so nobody could close it. For this reason the hook closes the links then, for good, and the row stays with the guest as its `owner`. The dialog that removes a member says this before the delete.
   - The hook also closes and counts each open link that the guest made before, as a member. Nobody could close these links either. A guest can make no new link, because `sharePhoto` reads the photo with the rules of the caller. A package that shares records which a guest can read must refuse a guest in that function.
   - An open session of a visitor goes on after a transfer to a member. When the link closes, its next request gets 410 `link_gone`. The row stays, with its `created_by` and its `owner`.
   - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`, also those whose link then closes.
@@ -3370,7 +3381,7 @@ hooks.offboard(async ({ user, to, db }) => {
 - **A new token replaces the old one in the same row.** The old token must then find nothing, and an open session of the old token gets 404 `link_not_found`: test it.
 - When a package keeps a deleted record (a trash), `findIn` gives null for it. In the example, the link goes with the photo.
 - For a link to a folder, the request can name a file in it. `findFileIn` proves that this record is below `link.target`, for each signature and for each GET.
-- **Each package with share links runs the contract of core in a test:** `proveShareContract` of `@tinycld/core/server/sharing/share-contract`. When `findFileIn` forgets its first line, all types are correct, and a visitor of one link reads each file of the package. The contract asks the routes for a record outside the link, and for one that was moved out, is in the trash or got another file. It also asks after the link is closed, ended or removed. The package gives the changes, or a sentence that says why one cannot happen. Example: `makeShare` in `packages/core/server/sharing/recipe.test.ts`. For a link to a folder, `record` is a record in a subfolder, and a second run moves and deletes its parent folder. `moveOut` moves the record and does not change the link. A reviewer must read `makeShare`, because a wrong one can pass.
+- **Each package with share links runs the contract of core in a test:** `proveShareContract` of `@tinycld/core/server/sharing/share-contract`. When `findFileIn` forgets its first line, all types are correct, and a visitor of one link reads each file of the package. The contract asks the routes for a record outside the link, and for one that was moved out, is in the trash or got another file. It also asks after the link is closed, ended or removed, and after its owner is disabled or made a guest (`suspendOwner`). The package gives the changes. For each one but `suspendOwner`, it can give a sentence in place of the change, which says why it cannot happen. Example: `makeShare` in `packages/core/server/sharing/recipe.test.ts`. For a link to a folder, `record` is a record in a subfolder, and a second run moves and deletes its parent folder. `moveOut` moves the record and does not change the link. A reviewer must read `makeShare`, because a wrong one can pass. For `suspendOwner`, each call of `makeShare` needs an owner of its own.
 - `findFileIn` can also give the `name` of the record. Give it when a user can rename the record, with the extension.
 - An editor (`ShareMountSession`) also needs `mimeType` in the answer of `/share/open`.
 - The share page has the address of its file from its own route. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
@@ -4405,7 +4416,7 @@ const notes = collection({
 
 Mark only the owner of a thing, never an author, a creator or an actor. For a table of memberships, use the hook.
 
-**Your package must handle a guest as the new owner.** This is a duty of each package with a marked field or with share links: core and Ferrobase refuse no guest, and give the field to the guest. Look at `to?.role === 'guest'` in your `hooks.offboard`, and close, hand over or refuse what a guest cannot see or manage. With no such code, a share link stays open to its visitors, and nobody can close it. The dialog tells the manager that the links close, so each package with links must do it: copy the hook of "Share links".
+**Your package must handle a guest as the new owner.** This is a duty of each package with a marked field or with share links: core and Ferrobase refuse no guest, and give the field to the guest. Look at `to?.role === 'guest'` in your `hooks.offboard`, and close, hand over or refuse what a guest cannot see or manage. The dialog tells the manager that the links close, so each package with links must do it: copy the hook of "Share links". A package with share links has one more duty, also with no delete: its `findIn` gives `ownerCanHold` with `shareOwnerCanHold`. Without it, the links of disabled people and of guests stay open, and nobody can close them (see "A link of a guest or of a disabled person is closed" in "Share links").
 
 **The hook.** At most one `hooks.offboard.before` and one `hooks.offboard` for each package. The first runs before the marked fields change, the second after:
 
