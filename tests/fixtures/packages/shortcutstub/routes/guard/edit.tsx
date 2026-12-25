@@ -22,6 +22,7 @@ export default function ShortcutStubGuardEdit() {
     return (
         <View className="flex-1 gap-4 bg-background p-4" testID="stub-guard-editor">
             <PlainInput
+                autoFocus
                 className="rounded-lg border border-border p-3 text-foreground"
                 value={draft}
                 onChangeText={setDraft}

@@ -2,6 +2,7 @@
 // used: it hears the browser's Back after `one` has left the screen, restores each move as a Back of one step, and its
 // `proceed` changes the address without the move.
 import { type NavigationAction, useNavigation, usePreventRemove } from '@react-navigation/native'
+import { forgetBack } from '@tinycld/core/client/internal/lib/page-focus'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { type Href, useBlocker, useFocusEffect } from 'one'
 import { useCallback, useEffect, useState } from 'react'
@@ -55,6 +56,7 @@ export function useLeaveGuard(isDirty: boolean) {
     return {
         isConfirming: move !== null,
         cancel: () => {
+            forgetBack()
             blocker.reset?.()
             setHeld(null)
         },
