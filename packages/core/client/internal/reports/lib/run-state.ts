@@ -10,6 +10,7 @@ export type RunState =
     | 'missing'
     | 'no-access'
     | 'timeout'
+    | 'refused'
     | 'ready'
 
 export interface RunQueryState {
@@ -32,6 +33,8 @@ export interface RunView {
      */
     heldRows: readonly ResultRow[]
     problems: Problem[]
+    /** Why a source refuses the reader. Optional, because a hand-built ReportRun (a mockup) has none. */
+    refusedReason?: string
     /** A changed run is loading behind the figures shown (R29). */
     isUpdating: boolean
     /** The topics of the figures received, which keep the run live. */
@@ -82,6 +85,7 @@ export function runView(query: RunQueryState): RunView {
         heldRows: refusal ? NO_ROWS : (shown?.held ?? NO_ROWS),
         problems:
             !isStaleRefusal && refusal && 'problems' in refusal ? refusal.problems : NO_PROBLEMS,
+        refusedReason: refusal?.kind === 'refused' ? refusal.message : undefined,
         isUpdating: query.isPlaceholderData && !refusal,
         topics: shown?.result.topics ?? NO_TOPICS,
         isManual: !refusal && shown?.result.manual === true,

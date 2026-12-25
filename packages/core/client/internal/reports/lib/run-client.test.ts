@@ -71,6 +71,34 @@ describe('refusalOf', () => {
         expect(refusalOf(408, null)).toEqual({ kind: 'timeout' })
     })
 
+    it('keeps the words of a source that refuses the reader, at each 4xx', () => {
+        const answer = { error: { code: 'reader_refused', message: 'Ask for the zoo role.' } }
+        for (const status of [400, 402, 403, 404, 422]) {
+            expect(refusalOf(status, answer)).toEqual({
+                kind: 'refused',
+                message: 'Ask for the zoo role.',
+            })
+        }
+        expect(refusalOf(500, answer)).toBeNull()
+    })
+
+    it('gives the reason of too many rows and of an amount that is too large', () => {
+        const rows = 'The report reads too many rows. Filter it.'
+        expect(refusalOf(400, { error: { code: 'too_many_rows', message: rows } })).toEqual({
+            kind: 'invalid',
+            message: rows,
+            problems: [{ path: 'spec', code: 'too_many_rows', message: rows }],
+        })
+        const problem = { code: 'amount_too_large', message: 'An amount is too large.' }
+        const amount = { error: problem, problems: { spec: problem } }
+        // Not "missing": no name of the report is gone
+        expect(refusalOf(422, amount)).toEqual({
+            kind: 'invalid',
+            message: 'An amount is too large.',
+            problems: [{ path: 'spec', ...problem }],
+        })
+    })
+
     it('leaves every other status to be thrown', () => {
         expect(refusalOf(500, {})).toBeNull()
         expect(refusalOf(404, {})).toBeNull()

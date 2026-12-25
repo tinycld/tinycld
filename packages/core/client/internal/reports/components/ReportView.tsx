@@ -119,6 +119,11 @@ function StateBodies({ model }: { model: ReportViewModel }) {
                 message="You no longer have access to this report"
             />
             <MessageBody
+                isVisible={state === 'refused'}
+                testID="report-refused"
+                message={model.run.refusedReason ?? ''}
+            />
+            <MessageBody
                 isVisible={state === 'incomplete'}
                 testID="report-incomplete"
                 message="Finish the report's design to see it here"
