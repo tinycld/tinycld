@@ -51,6 +51,8 @@ export interface Farm {
         grams: number | null
         cost: number | null
         currency: Text
+        /** The instant half an hour before the end of the day in UTC. */
+        at: number | null
     }[]
 }
 
@@ -86,15 +88,11 @@ export function growFarm({ below, pick, chance }: Random): Farm {
     })
     const meals = times(150, i => {
         const { amount: cost, currency } = amount()
-        return {
-            id: `m${i}`,
-            animal: linkTo(animals),
-            kind: word(),
-            day: chance(0.1) ? null : day(),
-            grams: number(900),
-            cost,
-            currency,
-        }
+        const animal = linkTo(animals)
+        const kind = word()
+        const on = chance(0.1) ? null : day()
+        const at = on === null ? null : Date.parse(`${on}T23:30:00Z`)
+        return { id: `m${i}`, animal, kind, day: on, grams: number(900), cost, currency, at }
     })
     return { sheds, animals, meals }
 }
@@ -124,13 +122,13 @@ export function fillFarm(db: FarmDatabase, farm: Farm) {
             id TEXT PRIMARY KEY, name TEXT, species TEXT, weight INTEGER, shed TEXT, price INTEGER, currency TEXT
         ) STRICT;
         CREATE TABLE zoo_meals (
-            id TEXT PRIMARY KEY, animal TEXT, kind TEXT, day TEXT, grams INTEGER, cost INTEGER, currency TEXT
+            id TEXT PRIMARY KEY, animal TEXT, kind TEXT, day TEXT, grams INTEGER, cost INTEGER, currency TEXT, at INTEGER
         ) STRICT;
         CREATE INDEX meals_animal ON zoo_meals (animal, day);
         CREATE INDEX meals_day ON zoo_meals (day);`)
     const shed = db.prepare('INSERT INTO zoo_sheds VALUES (?, ?)')
     const animal = db.prepare('INSERT INTO zoo_animals VALUES (?, ?, ?, ?, ?, ?, ?)')
-    const meal = db.prepare('INSERT INTO zoo_meals VALUES (?, ?, ?, ?, ?, ?, ?)')
+    const meal = db.prepare('INSERT INTO zoo_meals VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     // The parts of a row are in the order of the columns
     for (const one of farm.sheds) shed.run(...Object.values(one))
     for (const one of farm.animals) animal.run(...Object.values(one))
@@ -160,6 +158,7 @@ const FARM: ReportSource[] = [
         fields: [
             text('kind'),
             { key: 'day', label: 'Day', type: 'date', textDay: true },
+            { key: 'at', label: 'At', type: 'datetime' },
             { ...number('grams'), aggregates: ['sum', 'count'] },
             text('currency'),
             amountOf('cost'),

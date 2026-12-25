@@ -16,7 +16,10 @@ import {
     listOf,
     type RowKeys,
 } from '@tinycld/core/server/internal/reports/engine/compile/keys'
-import { numberOf } from '@tinycld/core/server/internal/reports/engine/compile/operators'
+import {
+    dayOfValue,
+    numberOf,
+} from '@tinycld/core/server/internal/reports/engine/compile/operators'
 import {
     type PivotValue,
     pivotKeyOf,
@@ -946,11 +949,14 @@ export class GroupLevel {
 
     #drillValues(parts: readonly DrillPart[], prefix: string, days?: Days): DrillValues {
         const place = new DrillPlace(this, days)
-        const add = (formula: SpecNode, at: string, name: string) =>
-            this.#select.add(name, cellSql(withBlank(evaluate<SqlValue>(place, formula, at))))
-        const names = parts.map(({ formula, at }, i) =>
-            formula && !this.readsOneRow(formula) ? add(formula, at, `${prefix}${i}`) : undefined
-        )
+        const names = parts.map(({ formula, at, param }, i) => {
+            if (!formula || this.readsOneRow(formula)) return undefined
+            const value = withBlank(evaluate<SqlValue>(place, formula, at))
+            // The param of a date takes the day that the clock of the reader shows
+            const isInstant = value.type === 'datetime' && param.type !== 'choice'
+            const part = isInstant ? dayOfValue(value, this.all.rows.facts) : cellSql(value)
+            return this.#select.add(`${prefix}${i}`, part)
+        })
         return { parts, names }
     }
 
