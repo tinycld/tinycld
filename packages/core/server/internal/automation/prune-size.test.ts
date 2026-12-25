@@ -138,7 +138,7 @@ test('deletes 100 old deliveries of 1 MiB, and the old runs after them', async (
     expect({ deliveries: deliveries(), runs: runsOf(FIRST) }).toEqual({ deliveries: 0, runs: 200 })
 })
 
-// With 75 results, the memory ended inside a `try`: the job ended well, and all runs stayed
+// The memory can end inside a `try`: a job that read the full rows can then end well, and all runs stay (G125)
 test.each([50, 75, 100])('deletes the old runs with %i results each', async actions => {
     addRuns(FIRST, 300, actions)
     expect(await prune()).toEqual([])
