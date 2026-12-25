@@ -7,16 +7,15 @@ import {
     useThisPhoneId,
 } from '@tinycld/core/client/internal/lib/notify/this-phone'
 import { showRefusal } from '@tinycld/core/client/internal/lib/refusals'
+import { useBoxFocus } from '@tinycld/core/client/internal/lib/use-box-focus'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useAccountStep } from '@tinycld/core/client/lib/auth'
 import { isSessionEnd } from '@tinycld/core/client/lib/errors'
-import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { formatTimeAgo } from '@tinycld/core/shared/lib/format-utils'
 import { useFocusEffect } from 'one'
-import { useRef } from 'react'
-import { Text, View, type ViewInstance } from 'react-native'
+import { Text, View } from 'react-native'
 
 const PHONES_KEY = 'settings.phones'
 const REMOVE_PHONE = 'settings.phones.remove'
@@ -68,25 +67,18 @@ function textOf({ isThisPhone, isOff, lastSeenAt }: Phone): string {
 /** The phones of the user, on web too: a lost phone is not there to remove itself. */
 export function PhonesSection() {
     const { data: phones, isError, refetch, refresh } = usePhones()
-    const list = useRef<ViewInstance>(null)
+    const { boxProps, textRef, focus: focusList } = useBoxFocus('Your phones')
     const onRemoved = async () => {
         await refresh()
         // The button that had the focus is gone with its row
-        if (list.current) moveFocus(list.current)
+        focusList()
     }
     const rows = (phones ?? []).map((phone, index) => (
         <PhoneRow key={phone.id} phone={phone} isFirst={index === 0} onRemoved={onRemoved} />
     ))
     return (
-        <SettingsGroup title="Your phones">
-            <View
-                ref={list}
-                // Native drops a plain view, and the cursor of a screen reader needs one
-                collapsable={false}
-                tabIndex={-1}
-                accessibilityLabel="Your phones"
-                className="web:outline-none"
-            >
+        <SettingsGroup title="Your phones" titleRef={textRef}>
+            <View {...boxProps} className="web:outline-none">
                 {rows}
             </View>
             <NoPhones isVisible={phones?.length === 0} />

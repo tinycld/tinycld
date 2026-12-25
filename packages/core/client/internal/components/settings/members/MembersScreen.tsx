@@ -26,7 +26,7 @@ import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { type ButtonShortcut, ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { UserRoundPlus } from 'lucide-react-native'
 import { type Ref, useDeferredValue, useRef, useState } from 'react'
-import { Text, View, type ViewInstance } from 'react-native'
+import { Platform, Text, View, type ViewInstance } from 'react-native'
 
 export function MembersScreen() {
     return (
@@ -61,11 +61,22 @@ function MemberManager() {
     const [search, setSearch] = useState('')
     const inviteButton = useRef<ViewInstance>(null)
     const list = useRef<ViewInstance>(null)
-    const focusList = () => {
-        if (list.current) moveFocus(list.current)
-    }
     const focusInvite = () => {
         if (inviteButton.current) moveFocus(inviteButton.current)
+    }
+    // Android gives no cursor to a box with no name, and a box with a name hides its texts. So on native the list has
+    // no name, and the button above its rows takes the place of the list
+    const isWeb = Platform.OS === 'web'
+    const focusList = () => {
+        if (!isWeb) focusInvite()
+        else if (list.current) moveFocus(list.current)
+    }
+    // Native only: web gives the focus back to the element that opened the drawer
+    const openedRow = useRef<ViewInstance>(null)
+    const openedId = dialog.kind === 'member' ? dialog.row : undefined
+    const focusOpener = () => {
+        if (openedRow.current) moveFocus(openedRow.current)
+        else focusList()
     }
     const found = findMembers(members, useDeferredValue(search))
 
@@ -104,12 +115,14 @@ function MemberManager() {
                 tabIndex={-1}
                 testID="members-list"
                 role="region"
-                accessibilityLabel="Members"
+                accessibilityLabel={isWeb ? 'Members' : undefined}
                 className="flex-1 web:outline-none"
             >
                 <MemberList
                     members={isError ? [] : found}
                     onOpen={openMember}
+                    openedRow={openedRow}
+                    openedId={openedId}
                     header={header}
                     empty={<NoRows isError={isError} isReady={isReady} />}
                     footer={<AloneHint isVisible={isReady && !isError && isAlone} />}
@@ -140,6 +153,7 @@ function MemberManager() {
                 onRemoved={setRemovedId}
                 isMemberGone={isMemberGone}
                 focusList={focusList}
+                focusOpener={focusOpener}
             />
         </View>
     )

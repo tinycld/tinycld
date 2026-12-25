@@ -31,7 +31,7 @@ import type { HostInsertShortcuts, HostRowKind } from '@tinycld/core/shared/lib/
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { EllipsisVertical, Plus } from 'lucide-react-native'
-import { type ComponentType, type ReactNode, useId, useState } from 'react'
+import { type ComponentType, type ReactNode, type Ref, useId, useState } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'
 import { type HostInstance, Platform, Pressable, Text, View, type ViewStyle } from 'react-native'
 import { NARROW_BELOW } from '../widths'
@@ -865,26 +865,8 @@ function FirstKindButton({
     table: TableFieldApi
     kind: HostRowKind
 }) {
-    // The focus target wraps the button: core's Button types its ref as its
-    // props, not the host view it renders, so it cannot take the table's ref.
-    const slotRef = table.refFor(ADD_BUTTON)
-    return (
-        // Android makes no view for a plain box, and the cursor needs one
-        <View ref={slotRef} collapsable={false}>
-            <FirstKindAction base={base} table={table} kind={kind} />
-        </View>
-    )
-}
-
-function FirstKindAction({
-    base,
-    table,
-    kind,
-}: {
-    base: TableBase
-    table: TableFieldApi
-    kind: HostRowKind
-}) {
+    // The button itself is the focus target: Android gives the cursor to no plain box around it
+    const buttonRef = table.refFor(ADD_BUTTON)
     const owner = useScopeOwner() ?? undefined
     const target = useFingerTarget()
     const onPress = () => table.addAfterFocused(kind.key)
@@ -898,6 +880,7 @@ function FirstKindAction({
         }
         return (
             <ShortcutButton
+                ref={buttonRef}
                 label={kind.addLabel}
                 icon={Plus}
                 shortcut={shortcut}
@@ -911,7 +894,15 @@ function FirstKindAction({
         )
     }
     return (
-        <Button onPress={onPress} variant="outline" size="sm" className={target} testID={testID}>
+        <Button
+            // The type of the library says that the ref gets the props, and it gets the view
+            ref={buttonRef as unknown as Ref<never>}
+            onPress={onPress}
+            variant="outline"
+            size="sm"
+            className={target}
+            testID={testID}
+        >
             <ButtonIcon as={Plus} />
             <ButtonText>{kind.addLabel}</ButtonText>
         </Button>
