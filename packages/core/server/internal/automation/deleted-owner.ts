@@ -261,7 +261,7 @@ export async function cleanUp(
 
     const ofUser = personalRulesOf(user, true)
     const rulesOn = await idsOf(db, 'core/rules', ofUser)
-    // A rule with no size counts as too large: raw SQL made it, so nobody knows. But raw SQL that changes the actions of a
+    // A rule with no size counts as too large, because nobody knows: see `size` in the schema. But raw SQL that changes the actions of a
     // rule and leaves its size is not found here, and no other filter finds it
     const where = {
         ...ofUser,

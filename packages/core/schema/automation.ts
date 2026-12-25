@@ -38,7 +38,8 @@ const ruleFields = {
     // Only for a schedule. The server sets it
     next_run_at: date(),
     // About the bytes that the full rule takes in the memory of server code, so that a job can ask before it reads the
-    // rule. The server sets it at each write. Empty only after raw SQL
+    // rule. The server sets it at each write. Empty after raw SQL, and in a rule that no write changed since the
+    // field came with the migration 0015. Nobody then knows the size, so an empty one counts as too large
     size: int(),
 }
 

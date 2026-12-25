@@ -58,8 +58,8 @@ beforeAll(async () => {
     addPage(app)
     change('deadline.ts', [['const TIME = 3_500\n', `const TIME = ${TIME}\n`]])
     // Three slow parts of core, between those that are there
-    const reports = '    const reports = await offboardReports('
-    const rules = '    const rules = await offboardRules('
+    const checks = '    const writeRules = await offboardRules('
+    const reports = '    const reports = await writeReports('
     const notifications = '    await offboardNotifications('
     const use = `const use = (ms: unknown = 0) => {
     const end = Date.now() + Number(ms)
@@ -69,8 +69,8 @@ beforeAll(async () => {
     const start = '// The one `hooks.offboard`'
     change('index.ts', [
         ['hooks.offboard(async ({ user,', 'hooks.offboard(async ({ options, user,'],
-        [reports, `    use(options.first)\n${reports}`],
-        [rules, `    use(options.before)\n${rules}`],
+        [checks, `    use(options.first)\n${checks}`],
+        [reports, `    use(options.before)\n${reports}`],
         [notifications, `    use(options.after)\n${notifications}`],
         [start, `${use}${start}`],
     ])
@@ -90,7 +90,7 @@ afterAll(async () => {
 interface Removal {
     to?: SignedInClient
     isDryRun?: boolean
-    /** The time in ms that the slow parts use: before the reports, before the rules and after them. */
+    /** The time in ms that the slow parts use: before the checks, before the writes of the reports and after them. */
     options?: { first?: number; before?: number; after?: number }
 }
 
@@ -199,9 +199,9 @@ test('many rules and many reports of one person use the same time', async () => 
 })
 
 test.each([
-    ['before the reports', { first: TIME }],
-    ['before the rules', { before: TIME }],
-    ['after the rules', { after: TIME }],
+    ['before the checks', { first: TIME }],
+    ['between the writes of the rules and of the reports', { before: TIME }],
+    ['after the writes', { after: TIME }],
     ['in two parts together', { before: TIME / 2, after: TIME / 2 }],
 ])('all parts have one limit of time, and the refusal takes all back: %s', async (_when, options) => {
     const leaver = await makeLeaver()

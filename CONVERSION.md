@@ -3989,7 +3989,8 @@ hooks.offboard(async ({ user, to, db }) => {
 **A part of core.** Core has one `hooks.offboard` too, in `packages/core/server/internal/offboard/index.ts`. So each part of core with rows of a user gives a function, and this hook calls it. The example is `offboardRules` in `packages/core/server/internal/automation/offboard.ts`, with its test `offboard.test.ts`:
 
 ```ts
-import { hooks } from 'ferrobase:server'
+import { hooks, jobs } from 'ferrobase:server'
+import { startCleanUp } from '@tinycld/core/server/internal/automation/deleted-owner'
 import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
 import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
 import { offboardAccount } from '@tinycld/core/server/internal/offboard/account'
@@ -3999,10 +4000,14 @@ import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 hooks.offboard(async ({ user, to, actor, self, db }) => {
     // One start and one limit for all parts
     const deadline = offboardDeadline({ self, to })
-    // These two first, because they can refuse the delete. The rules come second: their clean-up takes a part of the time
-    // that is left, and a job does the rest of it
-    const reports = await offboardReports({ user, to, actor, self, db, deadline })
-    const rules = await offboardRules({ user, to, self, db, deadline })
+    // Each part first checks all that can refuse the delete, and writes nothing
+    const writeRules = await offboardRules({ user, to, self, db, deadline })
+    const writeReports = await offboardReports({ user, to, actor, self, db, deadline })
+    const rules = await writeRules()
+    const reports = await writeReports()
+    // It takes a part of the time that is left, and a job does the rest of the work
+    await startCleanUp(db, user.id, { jobs, deadline })
+    deadline.check()
     await offboardNotifications({ user })
     deadline.check()
     await offboardAccount({ user, db, deadline })
@@ -4011,6 +4016,7 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
 ```
 
 - **Each part gets `deadline`, and calls `deadline.check()` after each piece of its work:** each read, each write of a large row, each batch. A part has no start and no limit of time of its own. All parts of core have 3.5 s together, from the start of this hook, and the rest of the 5 s is for the packages. Two kinds of hooks run before this start and use the same 5 s: the `hooks.offboard.before` of every package, and the `hooks.offboard` of each package with a name before `core`. A package with a name after `core` gets what is left: 1.5 s when core uses all its time and no other hook used any. `check` refuses the delete with one text for all parts (`offboard_refused`, reason `too_much_work`). When a new part of core has rows that a person can delete, name them in that text. For work that can wait for a job, `deadline.left()` gives the time that is left, in ms: use only a part of it, as `startCleanUp` does.
+- **All checks of all parts come before the first write.** A part that can refuse the delete gives a function that does its writes, and refuses before that. Two refusals can still come after a write: the end of the time, and rules that have too many characters in all, which shows only at their writes. So the rules write before the reports. The rollback of the transaction protects both. `packages/core/server/internal/offboard/order.test.ts` proves the order.
 - `offboardReports` gives the published and shipped reports to an owner or an admin when there is no new owner, and removes the direct shares of the leaver. Its tests are in `packages/core/server/internal/reports/offboard.test.ts`.
 - `checkTransfer` of the same file is in the `hooks.offboard.before` of core. It refuses a new owner when the reports are too large, before the reassign moves them.
 - **A guest as the new owner gets the reports as a member does,** also the published and the shipped ones and the drafts (owner decision, 2026-12-24). The guest can then read, change and share them, and delete each one that is not shipped. A guest cannot publish. The dialog says before the delete that a guest gets the reports. A report on this branch is only a definition, with no result in it. `packages/core/schema/reports.ts` says that each reader runs it with the own rights, but the code that runs a report is not there yet, so nothing here proves that. The lane that adds it must prove it, also for a guest.

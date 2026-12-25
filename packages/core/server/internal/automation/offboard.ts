@@ -1,7 +1,6 @@
 // What happens to the rules of a user who is deleted. "What offboard may delete" in CONVERSION.md is the rule of it.
 
-import { jobs, type OffboardContext, reject, type Tx } from 'ferrobase:server'
-import { startCleanUp } from '@tinycld/core/server/internal/automation/deleted-owner'
+import { type OffboardContext, reject, type Tx } from 'ferrobase:server'
 import { OFFBOARD_LIMITS } from '@tinycld/core/server/internal/automation/limits'
 import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import { idPartsOf } from '@tinycld/core/server/internal/ids'
@@ -48,17 +47,18 @@ async function updateEach(
 }
 
 /**
- * Call it first in the `hooks.offboard` of core, which gives its counts back: it can refuse the delete, and then no other
- * work is done for nothing. It is a part of the transaction of the delete.
+ * Call it in the `hooks.offboard` of core. It checks and reads, with no write, and gives the function that does the writes
+ * and gives the counts. Both are a part of the transaction of the delete.
  *
  * - The rules of the organization go to `to`, and stay on or off. With no `to`, they go off and keep their secrets, and
  *   an admin who turns one on becomes its owner. The same happens when `to` is no owner or admin: the engine refuses each
  *   run of such a rule, so it would stay on and only fill the history with errors. `orgRulesNotMoved` counts these.
  *   Above `OFFBOARD_LIMITS`, it refuses the delete with a text that says what to do. The numbers come before the first
- *   write. The size of the rules shows only at the writes. When the time of all parts of core ends, `deadline` refuses
- *   the delete.
- * - The personal rules stay with the leaver, and stop at the commit. `startCleanUp` turns them off and deletes their
- *   secrets, for the most part in a job, so their number and their size never refuse the delete.
+ *   write. The characters of the rules show only at the writes. The sum of the field `size` is no replacement: it is
+ *   an estimate of the memory, not the characters that this limit counts, and an empty one means too large. When the time of all parts of core ends, `deadline` refuses the delete.
+ * - The personal rules stay with the leaver, and stop at the commit. The hook of core then calls `startCleanUp`, which
+ *   turns them off and deletes their secrets, for the most part in a job. So their number and their size never refuse the
+ *   delete.
  *
  * The runs stay. One that is at work has the leaver as its owner, so its next action does not start.
  *
@@ -66,12 +66,6 @@ async function updateEach(
  */
 export async function offboardRules(context: Context) {
     const { user, to, self, db, deadline } = context
-    let size = 0
-    const added = (ofRule: number) => {
-        size += ofRule
-        if (size > OFFBOARD_LIMITS.size) throw refusal('tooLarge', self)
-        deadline.check()
-    }
     const heir = to && (await ruleActor(db, { scope: 'org', owner: to.id }))
     const newOwner = heir && 'id' in heir ? heir.id : null
     deadline.check()
@@ -92,14 +86,19 @@ export async function offboardRules(context: Context) {
             deadline.check()
         }
     }
-    const set = newOwner === null ? ({ enabled: false } as const) : { owner: newOwner }
-    await updateEach(db, orgIds, set, added)
-    await startCleanUp(db, user.id, { jobs, deadline })
-    deadline.check()
-    return {
-        personalRulesStopped: personalOn,
-        orgRulesMoved: newOwner === null ? 0 : org,
-        orgRulesOff: newOwner === null ? orgOn : 0,
-        orgRulesNotMoved: to !== null && newOwner === null ? org : 0,
+    return async () => {
+        let size = 0
+        const set = newOwner === null ? ({ enabled: false } as const) : { owner: newOwner }
+        await updateEach(db, orgIds, set, ofRule => {
+            size += ofRule
+            if (size > OFFBOARD_LIMITS.size) throw refusal('tooLarge', self)
+            deadline.check()
+        })
+        return {
+            personalRulesStopped: personalOn,
+            orgRulesMoved: newOwner === null ? 0 : org,
+            orgRulesOff: newOwner === null ? orgOn : 0,
+            orgRulesNotMoved: to !== null && newOwner === null ? org : 0,
+        }
     }
 }

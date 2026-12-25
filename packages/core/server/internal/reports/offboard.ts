@@ -234,25 +234,29 @@ async function openReports(userId: string, { db, deadline }: Work) {
 }
 
 /**
- * The published and shipped reports of a leaver with no new owner go to an heir. The others stay with the leaver.
+ * The published and shipped reports of a leaver with no new owner go to an heir. The others stay with the leaver. It
+ * writes nothing: it refuses, or gives the heir and the ids for `moveEach`.
  */
-async function handOver(context: Context) {
+async function planMoves(context: Context) {
     const { user, self, db, deadline } = context
     const all = await ownedBy(user.id, db)
     // A shipped report is never removed: the next start would make it again, published
     const toMove = await ownedBy(user.id, db, OPEN)
     deadline.check()
     const draftsKept = all.count - toMove.count
-    if (toMove.count === 0) return { heir: null, moved: new Set<string>(), draftsKept }
+    if (toMove.count === 0) return { heir: null, open: [], draftsKept }
     const heir = await heirOf(context)
     if (heir === null) throw reject('reports_need_owner', self ? OWN_ACCOUNT : OTHER_PERSON)
-    // Refused here, before a write: the writes of more reports can pass the time limit, and then the work is for nothing
+    // The writes of more reports can pass the time limit, and then the work is for nothing
     if (isTooMuchToMove(toMove)) {
         const { isPossible } = await transferOf(user.id, db)
         throw tooManyToMove(self ? await removerOf(user.id, db) : null, isPossible)
     }
-    const open = await openReports(user.id, context)
-    // One row in each batch: a batch holds its rows in memory, and `Tx` has no update by a filter
+    return { heir, open: await openReports(user.id, context), draftsKept }
+}
+
+/** One row in each batch: a batch holds its rows in memory, and `Tx` has no update by a filter. */
+async function moveEach(open: string[], heir: string, { db, deadline }: Work) {
     for (const [index, id] of open.entries()) {
         await db.batch([{ update: 'core/reports', id, set: { owner: heir } }])
         if (deadline.left() === 0) {
@@ -265,15 +269,15 @@ async function handOver(context: Context) {
         // The refusal takes back each move, because it ends the transaction
         deadline.check()
     }
-    return { heir, moved: new Set(open), draftsKept }
 }
 
 /**
- * Call it in the `hooks.offboard` of core, which gives its counts back. It is a part of the transaction of the delete.
+ * Call it in the `hooks.offboard` of core. It checks and reads, with no write, and gives the function that does the writes
+ * and gives the counts. Both are a part of the transaction of the delete.
  *
  * - With a new owner, the mark `offboard: 'reassign'` of the schema has moved each report before this call. Ferrobase
  *   counts them, so `reportsMoved` is 0.
- * - With no new owner, see `handOver`. It refuses the delete when a report needs an heir and there is none.
+ * - With no new owner, see `planMoves`. It refuses the delete when a report needs an heir and there is none.
  * - The direct share that ownership now covers goes, and each direct share of the leaver. Shares of groups stay.
  * - A guest gets the reports as a member does (owner decision, 2026-12-24).
  *
@@ -281,18 +285,15 @@ async function handOver(context: Context) {
  */
 export async function offboardReports(context: Context) {
     const { user, to, db, deadline } = context
-    const { heir, moved, draftsKept } =
-        to === null
-            ? await handOver(context)
-            : { heir: to.id, moved: await ownedOfShared(to.id, context), draftsKept: 0 }
-    const covered = heir === null ? [] : await directShares(heir, moved, context)
-    const ofLeaver = await sharesOfUser(user.id, context)
-    const removed = [...covered, ...ofLeaver]
-    await db.batch(removed.map(({ id }) => ({ delete: 'core/report_shares', id })))
-    deadline.check()
-    return {
-        reportsMoved: to === null ? moved.size : 0,
-        reportSharesRemoved: removed.length,
-        draftsKept,
+    const { heir, open, draftsKept } =
+        to === null ? await planMoves(context) : { heir: to.id, open: [], draftsKept: 0 }
+    const ofHeir = to === null ? new Set(open) : await ownedOfShared(to.id, context)
+    const covered = heir === null ? [] : await directShares(heir, ofHeir, context)
+    const removed = [...covered, ...(await sharesOfUser(user.id, context))]
+    return async () => {
+        if (heir !== null) await moveEach(open, heir, context)
+        await db.batch(removed.map(({ id }) => ({ delete: 'core/report_shares', id })))
+        deadline.check()
+        return { reportsMoved: open.length, reportSharesRemoved: removed.length, draftsKept }
     }
 }
