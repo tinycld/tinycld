@@ -117,8 +117,8 @@ test('a download has the name of the file, counts one time, and stops at the lim
 })
 
 for (const [change, title] of [
-    ['Close the link', 'Link expired'],
-    ['End the link', 'Link expired'],
+    ['Close the link', 'Link not available'],
+    ['End the link', 'Link not available'],
     ['Delete the file', 'Link not found'],
 ]) {
     test(`"${change}" takes the open file off the screen, and a new visit asks one time`, async ({
