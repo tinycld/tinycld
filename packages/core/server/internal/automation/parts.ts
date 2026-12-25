@@ -40,10 +40,20 @@ export interface TriggerFile {
 
 /** What one rule did with one event. `record` is null for a run by hand or by a schedule. */
 export interface RunOutcome {
+    /** A name of more than 200 bytes has only its start here when the rule is gone before the call. */
     rule: { id: string; name: string }
+    /** The id of the run in the history. */
+    runId: string
     record: Row | null
+    /** The fields of `record` that have only the start of a long text. Empty when the row is still there. */
+    cutFields: readonly string[]
     matched: boolean
     failed: boolean
+    /**
+     * A limit of sends skipped at least one action: that of the rule, that of its owner, or that of the mail server.
+     * Such a skip does not make `failed` true.
+     */
+    limitReached: boolean
 }
 
 export interface ReadContext {
@@ -78,6 +88,12 @@ export interface ActionContext {
     readonly params: Readonly<Record<string, string>>
     /** Null for a run by hand or by a schedule. */
     readonly record: Row | null
+    /**
+     * The fields of `record` that have only the start of a long text, with `…` at the end. `row` and the params have the
+     * full text, as long as the row still has it, the rule may see it, and the texts of the step and the other fields of
+     * the row are not larger than `MAX_STEP_TEXT` together.
+     */
+    readonly cutFields: readonly string[]
     /** It has the rules of the owner. It only reads: `write` gives the one that writes. */
     readonly db: ReadDb
     /** It ends the action at its time limit. */
@@ -85,6 +101,10 @@ export interface ActionContext {
     /**
      * Writes in one transaction, with the rules of the owner. Each record that `tx` writes tells its triggers which rule
      * wrote it. So the rule does not start itself, and rules that start each other stop.
+     *
+     * Call it one time and make all the writes in `run`: a second call is an error, also when the first one failed and
+     * wrote nothing. So catch a `conflict` in `run`, or call `skip` after it. When the step runs again after the write,
+     * `run` does not run, and the answer is the stored one. So the answer must be JSON. A transaction has 1 s.
      *
      * Open: a record that a hook of a package writes because of this write has no such mark. Its triggers start at depth
      * 0, so a hook must not write a record that starts the same rule again.
@@ -104,6 +124,9 @@ export interface ActionContext {
      * An empty value is null, and so is an answer that is no number in a number field. A date is a number, as in a
      * record: milliseconds since 1970 UTC, and a day with no time is its midnight in UTC. A relation is the name of
      * its record, when the owner of the rule may see it.
+     *
+     * The values are of the event. For a field of `cutFields`, this reads the row as it is now: when its text changed, is
+     * gone, is hidden from the owner of a personal rule or is too large, the value is the start with `…`.
      */
     row(): Promise<{ label: string; type: FieldType; value: string | number | boolean | null }[]>
     /** Ends the action. The run shows the reason, and it is no failure. */
@@ -137,8 +160,11 @@ export interface TriggerParts {
     /** Whether this server can fill the extra field. The catalog leaves out the others. */
     offersField?(key: string): boolean
     /**
-     * Told after a run, at most one time. A stop of the server between the end of the run and the call loses it, so no
-     * data may need it.
+     * Told after a run, at least one time: a job makes the call, and it runs again after a stop of the server. So give a
+     * notification a key of its own for each notice, such as one with `runId`, and write data that a second call does not
+     * change. An error that the function throws, or a call of more than `PACKAGE_TIME`, is logged, and no call follows.
+     * A run that the server ends without its normal work, such as one that it refused, lost or gave up, makes no notice.
+     * So a missing notice does not say that there was no run.
      */
     onRun?(outcome: RunOutcome, ctx: ReadContext): void | Promise<void>
 }

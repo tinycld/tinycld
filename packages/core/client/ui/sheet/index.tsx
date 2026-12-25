@@ -120,7 +120,7 @@ interface SheetProps {
     surface?: Parameters<typeof useThemeColor>[0]
     /** Hide the drag-handle pill (shown by default). */
     hideHandle?: boolean
-    /** Focused on open (web) instead of the sheet's first focusable. */
+    /** Focused on open (web) instead of the sheet's first focusable. That one gets the focus when this one cannot take it. */
     initialFocusRef?: RefObject<{ focus: () => void } | null>
     /** Moves the focus on close in place of the default restore (see Dialog's `onRestoreFocus`). */
     onRestoreFocus?: () => void

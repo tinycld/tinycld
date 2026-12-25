@@ -11,14 +11,14 @@ import {
     evaluatedValues,
     isEvent,
     ownersOf,
-    recordOfRun,
     type Subject,
     storedRow,
-    tellRunEnded,
 } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import { storeAnswer, storedAnswer } from '@tinycld/core/server/internal/automation/job-answers'
+import { enqueueNotices } from '@tinycld/core/server/internal/automation/notices'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
+import { headOf } from '@tinycld/core/server/internal/automation/rule-reads'
 import {
     RULE_OFF,
     type Rule,
@@ -27,6 +27,7 @@ import {
     type StepPayload,
     TOO_SLOW,
 } from '@tinycld/core/server/internal/automation/runs'
+import { mayRead, TOO_LARGE } from '@tinycld/core/server/internal/automation/too-large'
 
 // One text for each cause: another one would tell the owner of a personal rule that a record of another person exists
 const NOT_FOR_RECORD = 'The record is gone, or this rule does not run for it.'
@@ -167,6 +168,17 @@ async function notStarted({ record_id }: Run, db: Db): Promise<Requested> {
     return ended({ error: NOT_STARTED, ...(isOfRule && { isFailure: true }) })
 }
 
+/** The read of the rule would end each attempt with no memory, and then the run has no end. */
+async function endTooLarge(runId: string, db: Db) {
+    const write = async (tx: Tx) => {
+        const now = await tx.get('core/rule_runs', runId)
+        if (!now || now.finished_at !== null || now.run_plan !== null) return
+        const values = evaluatedValues(ended({ error: TOO_LARGE.staysOn }))
+        await tx.update('core/rule_runs', runId, values)
+    }
+    await db.transaction(write, { key: `too-large-run-${runId}` })
+}
+
 /**
  * The job of `requestRun`. It is safe to run again. `attempt` is 1 for the first time that it runs.
  *
@@ -181,8 +193,11 @@ export async function startRequested(
 ) {
     const { runId } = payload
     const run = await db.get('core/rule_runs', runId)
-    const rule = run && (await db.get('core/rules', run.rule))
-    if (!run || !rule) return
+    const head = run && (await headOf(db, run.rule))
+    if (!run || !head) return
+    if (!(await mayRead(db, head, server))) return endTooLarge(runId, db)
+    const rule = await db.get('core/rules', head.id)
+    if (!rule) return
     const isLast = attempt >= START_ATTEMPTS
     // Before the write: when it fails too, this line is all that says it, until `endLostRuns` ends the run
     if (isLast && run.finished_at === null && run.run_plan === null) {
@@ -202,7 +217,16 @@ export async function startRequested(
     }
     // What can fail now is only the write
     await noteSlow()
-    let isWritten = false
+    const trigger = findTrigger(rule.trigger_ref)
+    /** For a run that ends here. The last attempt calls no function of a package. */
+    const tell = async () => {
+        if (isLast || evaluated.isRefused || trigger === undefined) return
+        const { collection, record_id: id } = run
+        const record = collection && id ? { collection, id, atEvent: null, gone: null } : null
+        const { matched, error } = evaluated
+        const notice = { rule, runId, matched, failed: error !== null, limitReached: false }
+        await enqueueNotices(trigger, record, [notice], server.jobs)
+    }
     await db.transaction(
         async tx => {
             // The rule can go away with its runs at each moment
@@ -212,14 +236,8 @@ export async function startRequested(
             await countFailedEvaluation(tx, rule.id, evaluated, server)
             const step: StepPayload = { runIds: [runId], action: 0 }
             if (evaluated.plan !== null) await server.jobs.enqueue(STEP_JOB, step)
-            isWritten = true
+            else await tell()
         },
         { key: `start-run-${runId}` }
     )
-    const trigger = findTrigger(rule.trigger_ref)
-    if (isLast || !isWritten || evaluated.plan !== null || trigger === undefined) return
-    if (evaluated.isRefused) return
-    const { matched, error } = evaluated
-    const record = await recordOfRun(trigger, run, null)
-    await tellRunEnded(trigger, rule, { matched, error, failed: error !== null, record }, server)
 }

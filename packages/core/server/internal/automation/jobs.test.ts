@@ -1,5 +1,6 @@
 import type { Db } from 'ferrobase:server'
 import type { TriggerParts } from '@tinycld/core/server/automation/registry'
+import { fakeRuleReads } from '@tinycld/core/server/internal/automation/fake-rule-reads'
 import {
     type EngineServer,
     type EventChange,
@@ -7,7 +8,6 @@ import {
     rowsText,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import { MAX_RUNS } from '@tinycld/core/server/internal/automation/runs'
-import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 const RULE = {
@@ -64,15 +64,16 @@ async function prepare(
         }
     )
     const run = { id: 'run', rule: 'r', collection: 'stub/cards', record_id: 'c', ...ofRun }
+    // At each read, because a test can change the list
+    const known = () => rules.map(rule => ({ ...RULE, ...rule }))
     const update = vi.fn()
     const create = vi.fn(async (_collection: string, _values: object) => run)
     const tx = {
-        aggregate: aggregateUsers(() => rules.map(({ owner }) => ({ id: owner, role: 'admin' }))),
-        async get(collection: string) {
-            if (collection === 'core/rules') return RULE
+        async get(collection: string, id: string) {
+            if (collection === 'core/rules') return known().find(rule => rule.id === id) ?? RULE
             return { ...run, finished_at: null, run_plan: null }
         },
-        find: async () => rules,
+        ...fakeRuleReads(known, () => rules.map(({ owner }) => ({ id: owner, role: 'admin' }))),
         create,
         update,
     }

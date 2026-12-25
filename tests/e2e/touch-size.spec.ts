@@ -33,7 +33,12 @@ async function visitButtons(page: Page, check: (target: Locator) => Promise<void
 
     // The panels of the second factor are in `security-mfa.spec.ts`: this user must keep a sign-in with a password only
     await openAccountSecurity(page)
-    for (const testID of ['change-password', 'totp-start', 'app-password-create']) {
+    for (const testID of [
+        'change-password',
+        'totp-start',
+        'sign-out-everywhere',
+        'app-password-create',
+    ]) {
         await check(page.getByTestId(testID))
     }
     await page.getByTestId('app-password-create').click()

@@ -16,6 +16,7 @@ import {
 import type { Entry, findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { countEnd } from '@tinycld/core/server/internal/automation/failed-runs'
+import { sizeOfRow } from '@tinycld/core/server/internal/automation/memory-cost'
 import type { EngineServer, EventChange } from '@tinycld/core/server/internal/automation/on-changes'
 import { type Actor, ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import type {
@@ -23,12 +24,14 @@ import type {
     FieldsContext,
     Row,
 } from '@tinycld/core/server/internal/automation/parts'
-import type {
-    PlannedField,
-    Rule,
-    Run,
-    RunPlan,
-} from '@tinycld/core/server/internal/automation/runs'
+import {
+    type CutTexts,
+    fittedPlan,
+    hasTooLargeActions,
+    isTooLarge,
+    shortSummary,
+} from '@tinycld/core/server/internal/automation/run-bounds'
+import type { PlannedField, Rule, RunPlan } from '@tinycld/core/server/internal/automation/runs'
 import { withoutSecret } from '@tinycld/core/server/internal/automation/stored-secret'
 import {
     dateOf,
@@ -48,6 +51,8 @@ export interface Subject {
     trigger: NonNullable<ReturnType<typeof findTrigger>>
     /** The record, with all its fields: only the functions of the package get it. Null for a run with no record. */
     record: Row | null
+    /** One for all the rules of the event, so that their plans share the starts of the long texts. */
+    cuts?: CutTexts
     isDeleted: boolean
     /** The fields that an update changed. */
     changed: readonly string[]
@@ -63,7 +68,7 @@ export interface Evaluated {
     summary: Record<string, unknown>
     /** Null for a run that ends here. */
     plan: RunPlan | null
-    /** The rule took too long. It is a failure of the rule: `countFailedEvaluation`. */
+    /** The conditions took too long, or the actions are too large. A failure of the rule: `countFailedEvaluation`. */
     isFailure?: true
 }
 
@@ -72,6 +77,8 @@ const BAD_CONDITIONS = 'The conditions of this rule are not correct.'
 const TOO_LONG = 'The conditions of this rule take too long.'
 const NO_TIME_LEFT = 'Your other rules used the time for this event.'
 const BAD_ACTIONS = 'The actions of this rule are not correct.'
+const TOO_LARGE =
+    'The values of this record and the actions of this rule are too large together. No action was done.'
 export const BAD_VALUES = 'The values of this event are not available.'
 
 /** The row with all its fields, with the access of the package that has the trigger. */
@@ -95,6 +102,14 @@ export async function recordAtEvent(
     return stored === null && snapshot === null ? null : { ...stored, ...snapshot, id }
 }
 
+interface Visible {
+    fields: NamedField[]
+    /** The `sizeOfRow` of the row that a step of the rule can read. */
+    rowSize: number
+}
+
+const NOTHING: Visible = { fields: [], rowSize: 0 }
+
 /**
  * The declared fields that the rule may see, or null when it may not see the event. A rule of a person sees what the
  * person sees. A rule of the organization sees each declared field.
@@ -103,13 +118,16 @@ async function visibleFields(
     { trigger: { entry, trigger }, record, isDeleted, changed }: Subject,
     isPersonal: boolean,
     actor: Actor
-): Promise<NamedField[] | null> {
-    if (record === null || 'synthetic' in trigger) return []
+): Promise<Visible | null> {
+    if (record === null || 'synthetic' in trigger) return NOTHING
     const { schema, server } = entry.parts
     const declared = exposedFields(schema, trigger)
-    if (!isPersonal) return declared
+    // No step can read the row of a deleted record
+    if (!isPersonal) return { fields: declared, rowSize: isDeleted ? 0 : sizeOfRow(record) }
     // Nobody can read a deleted record, so nothing can say who may see a field with a read rule
-    if (isDeleted) return declared.filter(({ shape }) => !shape.hasReadRule)
+    if (isDeleted) {
+        return { fields: declared.filter(({ shape }) => !shape.hasReadRule), rowSize: 0 }
+    }
     const seen = await server.db.as(actor).get(trigger.collection as Address, record.id)
     if (seen === null) return null
     // The server leaves out the key of a field that the user may not read
@@ -122,7 +140,10 @@ async function visibleFields(
     // The value is of the event, and the right to read it is of now. A value from before can be one that the person could
     // never read, so a field with a read rule counts only while the value is the one that the person reads now.
     const isOfNow = (key: string) => isSame((seen as Row)[key] ?? null, record[key] ?? null)
-    return declared.filter(({ key, shape }) => isSeen(key) && (!shape.hasReadRule || isOfNow(key)))
+    const fields = declared.filter(
+        ({ key, shape }) => isSeen(key) && (!shape.hasReadRule || isOfNow(key))
+    )
+    return { fields, rowSize: sizeOfRow(seen) }
 }
 
 /** The value in the form of a record. An answer of a form is a text, also for a number and a date. */
@@ -172,11 +193,15 @@ export const ended = (values: Partial<Evaluated>): Evaluated => ({
  * Who runs the rule, and the fields that it may see. Null when the owner of the rule may not hear of the event. Ask it
  * before the functions of the package: also a run with an error tells the owner about the record.
  */
-export async function accessOf(rule: Rule, subject: Subject, db: AggregateDb) {
+export async function accessOf(
+    rule: Pick<Rule, 'scope' | 'owner'>,
+    subject: Subject,
+    db: AggregateDb
+) {
     const isPersonal = rule.scope === 'personal'
     if (subject.record !== null && isPersonal && !subject.owners.has(rule.owner)) return null
     const actor = await ruleActor(db, rule)
-    const visible = 'refused' in actor ? [] : await visibleFields(subject, isPersonal, actor)
+    const visible = 'refused' in actor ? NOTHING : await visibleFields(subject, isPersonal, actor)
     return visible && { actor, visible }
 }
 
@@ -215,9 +240,9 @@ export async function evaluate(
 
     if ('refused' in actor) return ended({ error: actor.refused })
 
-    const fields = plannedFields(visible, record)
+    const fields = plannedFields(visible.fields, record)
     // Without the dynamic values: the answers of a form go away with the submission, and a copy would stay
-    const summary = summaryOf(fields)
+    const summary = shortSummary(summaryOf(fields))
     try {
         if (record !== null) {
             const { db } = trigger.entry.parts.server
@@ -247,6 +272,9 @@ export async function evaluate(
         return ended({ error: TOO_LONG, summary, isFailure: true })
     }
 
+    const tooLarge = { matched: true, error: TOO_LARGE, summary }
+    // It counts: else a rule that never runs stays on, and tells its owner nothing
+    if (hasTooLargeActions(rule)) return ended({ ...tooLarge, isFailure: true })
     const actions = ruleActionsSchema.safeParse(rule.actions)
     if (!actions.success) return ended({ matched: true, error: BAD_ACTIONS, summary })
     const plan: RunPlan = {
@@ -256,8 +284,15 @@ export async function evaluate(
         evenIfOff,
         actions: actions.data.map(withoutSecret),
         fields: record && fields,
+        rowSize: visible.rowSize,
     }
-    return ended({ matched: true, summary, plan })
+    const fitted = fittedPlan(plan, subject.cuts ?? new Map())
+    if (fitted === null) {
+        // Another person chooses the size of the values, such as the answers of a form, and must not turn off the rule
+        const isOfRule = isTooLarge({ ...plan, fields: null })
+        return ended(isOfRule ? { ...tooLarge, isFailure: true } : tooLarge)
+    }
+    return ended({ matched: true, summary, plan: fitted })
 }
 
 /** Whether the record is the event of the trigger at all, for any rule. `db` is what the function of the package gets. */
@@ -285,7 +320,9 @@ export async function ownersOf(
             record[key] ?? null,
         ])
         const ofEvent = { ...Object.fromEntries(values), id: record.id }
-        return new Set(await given.owners(ofEvent, { db }))
+        // An event before a new field of the package can have no value for it, and a filter refuses null
+        const people: Iterable<unknown> = await given.owners(ofEvent, { db })
+        return new Set([...people].filter(id => typeof id === 'string'))
     }
     const field = ownerFieldOf(parts.schema, trigger)
     const owner = field === undefined ? undefined : record[field]
@@ -313,38 +350,3 @@ export const evaluatedValues = ({ matched, error, summary, plan }: Evaluated) =>
     run_plan: plan,
     finished_at: plan === null ? Date.now() : null,
 })
-
-/** Tells the trigger of a run that ended. An error in its function does not change the run. */
-export async function tellRunEnded(
-    { entry, trigger }: Subject['trigger'],
-    rule: Rule,
-    run: Pick<Run, 'matched' | 'error'> & { failed: boolean; record: Row | null },
-    { log }: EngineServer
-): Promise<void> {
-    const onRun = entry.triggerParts.get(trigger.id)?.onRun
-    if (onRun === undefined) return
-    const outcome = {
-        rule: { id: rule.id, name: rule.name },
-        record: run.record,
-        matched: run.matched === true,
-        failed: run.failed,
-    }
-    try {
-        await onRun(outcome, { db: entry.parts.server.db })
-    } catch (error) {
-        log.error('automation.on_run', 'the trigger could not handle the end of a run', {
-            ruleId: rule.id,
-            ...kindOfError(error),
-        })
-    }
-}
-
-/** The record with all its fields, for `onRun`. The values that the plan has are there when the row is gone. */
-export async function recordOfRun(
-    { entry }: Subject['trigger'],
-    { collection, record_id }: Run,
-    visible: Row | null
-): Promise<Row | null> {
-    if (!collection || !record_id) return null
-    return (await storedRow(entry, collection, record_id)) ?? visible
-}

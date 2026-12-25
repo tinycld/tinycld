@@ -37,7 +37,8 @@ test('each count of a package that is not zero shows with its name as words', ()
 
 test('the title says "no work" only when all counts are zero', () => {
     expect(workTitle(NOTHING)).toContain('owns no work')
-    expect(workTitle(ofCore({ orgRulesMoved: 0, personalRulesOff: 0 }))).toContain('owns no work')
+    const none = { orgRulesMoved: 0, personalRulesStopped: 0 }
+    expect(workTitle(ofCore(none))).toContain('owns no work')
     expect(workTitle(ofCore({ orgRulesNotMoved: 2, orgRulesOff: 1 }))).toContain('No records go')
     expect(workTitle(ofCore({ orgRulesMoved: 1 }))).toContain('What the removal does')
     const ofPackage = { reassigned: {}, packages: { widgets: { boxesHandedOver: 1 } } }
@@ -56,14 +57,17 @@ test('the counts of the reports have their own labels, and only a moved report i
     expect(workTitle(ofCore({ reportSharesRemoved: 1, draftsKept: 1 }))).toContain('No records go')
 })
 
-test('the manager reads how many reports went to another person', () => {
+test('the manager reads how many reports went to another person, and how many drafts stayed', () => {
     expect(removalNews('Ada', ofCore({ reportsMoved: 1, draftsKept: 4 }), null)).toBe(
-        '1 report of Ada went to an owner or an admin.'
+        '1 report of Ada went to an owner or an admin. 4 report drafts of Ada stayed. Only people with a share can open a draft.'
     )
-    expect(removalNews('Ada', ofCore({ reportsMoved: 2, personalRulesOff: 1 }), null)).toBe(
-        '1 rule of Ada went off. 2 reports of Ada went to an owner or an admin.'
+    expect(removalNews('Ada', ofCore({ reportsMoved: 2, personalRulesStopped: 1 }), null)).toBe(
+        '1 rule of Ada stopped. 2 reports of Ada went to an owner or an admin.'
     )
-    expect(removalNews('Ada', ofCore({ draftsKept: 4 }), null)).toBeNull()
+    expect(removalNews('Ada', ofCore({ draftsKept: 1 }), null)).toBe(
+        '1 report draft of Ada stayed. Only people with a share can open a draft.'
+    )
+    expect(removalNews('Ada', ofCore({ reportsMoved: 0, draftsKept: 0 }), null)).toBeNull()
 })
 
 test('the rules that the new owner cannot have are not in the counts', () => {
@@ -73,7 +77,7 @@ test('the rules that the new owner cannot have are not in the counts', () => {
     expect(rulesNotMoved(NOTHING)).toBe(0)
 })
 
-test('the manager reads which rules went off, and that the work changed after the count', () => {
+test('the manager reads how many rules stopped, and that the work changed after the count', () => {
     const parts = { reassigned: { 'widgets/parts.owner': 2 }, packages: {} }
     expect(removalNews('Ada', parts, null)).toBeNull()
     expect(removalNews('Ada', parts, parts)).toBeNull()
@@ -81,10 +85,13 @@ test('the manager reads which rules went off, and that the work changed after th
         'The work changed after the count. The removal did this: Parts: 2.'
     )
     expect(removalNews('Ada', NOTHING, parts)).toContain('did this: nothing.')
-    expect(removalNews('Ada', ofCore({ personalRulesOff: 1 }), null)).toBe(
-        '1 rule of Ada went off.'
+    // A job turns the personal ones off later
+    expect(removalNews('Ada', ofCore({ personalRulesStopped: 1 }), null)).toBe(
+        '1 rule of Ada stopped.'
     )
-    expect(removalNews('Ada', ofCore({ personalRulesOff: 1, orgRulesOff: 2 }), null)).toBe(
-        '3 rules of Ada went off.'
+    expect(removalNews('Ada', ofCore({ personalRulesStopped: 1, orgRulesOff: 2 }), null)).toBe(
+        '3 rules of Ada stopped.'
     )
+    const [ofRules] = workOf(ofCore({ personalRulesStopped: 1 }), INSTALLED)
+    expect(ofRules?.counts).toMatchObject([{ label: 'Personal rules that stop', count: 1 }])
 })

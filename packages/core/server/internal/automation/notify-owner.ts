@@ -2,31 +2,32 @@
 
 import {
     escapedForUrl,
+    hasValue,
+    refusedParam,
     SkippedAction,
 } from '@tinycld/core/server/internal/automation/action-params'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import {
     type CoreSend,
-    currentRecord,
+    hasCurrentRecord,
     type PlannedStep,
 } from '@tinycld/core/server/internal/automation/run-action'
 import { fitTitle } from '@tinycld/core/server/internal/notify/request'
 import { pageLink } from '@tinycld/core/shared/internal/lib/automation/outgoing'
 import { MAX_PATH, safePath } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 
-// The delivery throws for these mistakes too, with a text for a developer
-function titleOf(filled: string) {
-    const title = fitTitle(filled.trim())
-    if (title.trim() === '') throw new Error('The title of this notification is empty.')
-    return title
-}
+/** No error for a title with no text: another person can choose it, and an error counts as a failure of the rule. */
+const titleOf = (filled: string) => fitTitle(filled.trim()).trim() || '(no title)'
 
-function pathOf(filled: string) {
+// The delivery throws for these mistakes too, with a text for a developer
+function pathOf(filled: string, isOfValue: boolean) {
     const path = filled.trim()
     if (path === '') return undefined
-    if (path.length > MAX_PATH) throw new Error('The link of this notification is too long.')
+    if (path.length > MAX_PATH) {
+        throw refusedParam(isOfValue, 'The link of this notification is too long.')
+    }
     if (safePath(path) === null) {
-        throw new Error('The link of this notification is not a page of the app.')
+        throw refusedParam(isOfValue, 'The link of this notification is not a page of the app.')
     }
     return path
 }
@@ -42,7 +43,7 @@ async function subjectOf(step: PlannedStep) {
     const found = findTrigger(trigger.ref)
     if (found === undefined || trigger.collection === null || record === null) return undefined
     if ('on' in found.trigger && found.trigger.on === 'delete') return undefined
-    if ((await currentRecord(step, found.entry)) === null) {
+    if (!(await hasCurrentRecord(step, found.entry))) {
         throw new SkippedAction(
             rule.scope === 'personal'
                 ? 'The record of this notification is gone, or the author of this rule may not see it now.'
@@ -67,7 +68,7 @@ export const notifyOwner: CoreSend = {
         // First, so that a record that is gone never counts as a failure of the rule
         const record = await subjectOf(step)
         const body = params.body?.trim()
-        const path = pathOf(params.url ?? '')
+        const path = pathOf(params.url ?? '', hasValue(step.action.params.url, step.fields))
         const request = {
             type: 'automation',
             title: titleOf(params.title ?? ''),

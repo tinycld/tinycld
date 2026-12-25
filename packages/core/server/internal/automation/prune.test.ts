@@ -214,6 +214,19 @@ describe('the prune', () => {
         })
         const left = await find('core/webhook_deliveries', { source: { _eq: 'widgets' } })
         expect(left.map(row => row.delivery_id).sort()).toEqual(['waiting', 'young'])
+        expect(linesOf(logs, 'automation.daily_work')).toEqual([])
+    })
+
+    test('tells the administrators one time when it leaves rows for three days', async () => {
+        const title = { title: { _eq: 'Old runs of rules are not deleted' } }
+        const oneDay = () => job('automation-prune', { isDaily: true, hasFailed: true })
+        for (let day = 0; day < 3; day++) await oneDay()
+        expect(await count('core/notifications', title)).toBe(0)
+        await oneDay()
+        const told = await count('core/notifications', title)
+        expect(told).toBeGreaterThan(0)
+        await oneDay()
+        expect(await count('core/notifications', title)).toBe(told)
     })
 })
 
@@ -277,7 +290,7 @@ function fake(
         },
     }
     const db = { aggregate, transaction: (work: (handle: typeof tx) => unknown) => work(tx) }
-    const server = { jobs: { enqueue }, log: { error: vi.fn() } }
+    const server = { jobs: { enqueue }, log: { error: vi.fn() }, kv: { delete: vi.fn() } }
     const run = (payload: PrunePayload = {}) =>
         prune(payload, ...([db, server] as unknown as [never, never]))
     return { run, server, pruned, sizes }
@@ -323,6 +336,20 @@ describe('an error in the prune', () => {
             expect.any(String),
             { afterRule: null, error: 'Error: no counts' }
         )
+        vi.restoreAllMocks()
+    })
+
+    test('says that the work of the day has no end, also in a next job', async () => {
+        const good = fake(['r1', 'r2'])
+        await good.run()
+        expect(good.server.kv.delete).toHaveBeenCalledExactlyOnceWith('automation.daily-work:prune')
+        const { run, server } = fake(['r1', 'r2', 'r3'], { time: 6_000, old: 6, stuck: 'r1-1' })
+        await run()
+        const next = { afterRule: 'r1', hasFailed: true } as const
+        expect(server.jobs.enqueue).toHaveBeenCalledExactlyOnceWith('automation-prune', next)
+        const last = fake(['r3'])
+        await last.run(next)
+        expect(last.server.kv.delete).not.toHaveBeenCalled()
         vi.restoreAllMocks()
     })
 

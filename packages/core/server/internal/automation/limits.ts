@@ -2,6 +2,7 @@
 // change a limit, change its number here: its text and the tests follow.
 
 import type { Budget, Limit } from '@tinycld/core/server/internal/automation/budget'
+import { MAX_PLAN_COST } from '@tinycld/core/server/internal/automation/memory-cost'
 
 /** Each number is 1 to 4,000, for the reason in `budget.ts`. That of a person is not below that of a rule. */
 interface Counts {
@@ -64,4 +65,58 @@ const MOST_RULES = 100
 export const RULES_OF_PERSON: Limit = {
     count: MOST_RULES,
     reached: `At most ${MOST_RULES} of your rules can be on for one trigger. Turn one off first.`,
+}
+
+/**
+ * The largest rule that the engine runs, as the bytes of memory that it takes in a job (`size` of the rule). It is above
+ * the largest one that a save takes, so only a write past the server can make a larger one. That one goes off
+ * (`too-large.ts`). A job has 16 MiB, and the end of the memory ends it. At this pin a `catch` can get `null` for it, and
+ * with G125 it gets nothing.
+ *
+ * It is the bound of a plan, because the runs of a larger rule can end as failures (`hasTooLargeActions`). The count of
+ * these failures writes the large rule in the transaction of the event, and that stopped the rules of all other people.
+ */
+export const RULE_COST = MAX_PLAN_COST
+
+/**
+ * The plans and the names that one job of an event keeps until its transaction, in the same bytes. A next job goes on
+ * after them.
+ */
+export const PLANS_COST = 4 * 1024 * 1024
+
+/** A record above this (`sizeOf`) can be what ends the evaluation of a rule. Then no failure is counted. */
+export const LARGE_RECORD = 500_000
+
+const MOST_ORG = 5_000
+
+/**
+ * What the delete of a user can do for the rules of the organization of this user. All offboard hooks of a delete have
+ * 5 s together, and after that the delete fails with no reason. So `offboardRules` refuses more than this with a text.
+ * The personal rules have no limit: `deleted-owner.ts` cleans them up in a job. The limit of the time is one for all parts
+ * of core, in `offboard/deadline.ts`.
+ *
+ * These limits are interim, until G118 is solved: then the commit does not hold each changed rule in memory.
+ *
+ * Measured on an M4 Pro with other work on it (load average 10 to 80), two runs at most for each:
+ * - Time, in dry runs: 5,000 rules went to a new owner in 1.0 to 2.0 s, and 10,000 in 2.6 to 3.3 s. 20,000 took 3.7 s or
+ *   failed at 5 s.
+ * - Memory of the server, in real deletes: the commit holds each changed rule. 8 rules with 1 MiB of small actions added
+ *   about 220 MiB, and 20 added 610 MiB. 40 with one long text added 60 MiB.
+ */
+export const OFFBOARD_LIMITS = {
+    /** The rules that need a write. */
+    org: MOST_ORG,
+    /** The characters of all the rules that need a write, as JSON. */
+    size: 8_000_000,
+    /** `own` is for the delete of the own account. */
+    texts: {
+        org: {
+            own: `You own more than ${MOST_ORG} rules of the organization. First delete some of them in Settings → Rules → Organization, or ask an admin to do it.`,
+            other: `This person owns more than ${MOST_ORG} rules of the organization. First delete some of them in Settings → Rules → Organization: each one shows who it runs as.`,
+        },
+        tooLarge: {
+            own: 'Your rules of the organization are too many or too large to change at one time. First delete some of them in Settings → Rules → Organization, or ask an admin to do it. Rules with many actions or long texts help the most.',
+            other: 'The rules of the organization that run as this person are too many or too large to change at one time. First delete some of them in Settings → Rules → Organization. Rules with many actions or long texts help the most.',
+        },
+    },
 }

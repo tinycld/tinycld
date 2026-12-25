@@ -1,8 +1,13 @@
 // The action `core:send-email`.
 
 import { mail } from 'ferrobase:server'
-import { SkippedAction } from '@tinycld/core/server/internal/automation/action-params'
-import { NotSent, sendOnce } from '@tinycld/core/server/internal/automation/budget'
+import {
+    AnswerToValue,
+    hasValue,
+    refusedParam,
+    SkippedAction,
+} from '@tinycld/core/server/internal/automation/action-params'
+import { RateLimited, sendOnce } from '@tinycld/core/server/internal/automation/budget'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import { cutText } from '@tinycld/core/server/internal/automation/cut-text'
 import { allEntries } from '@tinycld/core/server/internal/automation/entries'
@@ -21,21 +26,29 @@ const MAX_BODY_BYTES = 1024 * 1024
 // A line end would start a new header, and the others change how a text looks. `mail.send` refuses all of them.
 const NOT_IN_A_SUBJECT = /[\p{Cc}\u2028\u2029\u200b-\u200d\ufeff\u202a-\u202e\u2066-\u2069]+/gu
 
-function recipientOf(to: string) {
+const CUT = '…'
+const bytesOf = (text: string) => new TextEncoder().encode(text).length
+
+const NO_ADDRESS = 'The recipient is not one email address.'
+
+function recipientOf(to: string, isOfValue: boolean) {
     const address = emailAddress.safeParse(to)
     if (address.success) return address.data
-    throw new Error('The recipient is not one email address.')
+    throw refusedParam(isOfValue, NO_ADDRESS)
 }
 
 function subjectOf(subject: string) {
-    const line = subject.toWellFormed().replace(NOT_IN_A_SUBJECT, ' ').trim()
+    // The start is enough. In a long text with many line ends, the `replace` fills the memory
+    const start = cutText(subject.toWellFormed(), 8 * MAX_SUBJECT_BYTES)
+    const line = start.replace(NOT_IN_A_SUBJECT, ' ').trim()
     return cutText(line, MAX_SUBJECT_BYTES).trimEnd() || '(no subject)'
 }
 
+/** No error for a long text: another person can choose its size, and an error counts as a failure of the rule. */
 function textOf(body: string) {
     const text = body.toWellFormed()
-    if (new TextEncoder().encode(text).length <= MAX_BODY_BYTES) return text
-    throw new Error('The email is too long.')
+    if (bytesOf(text) <= MAX_BODY_BYTES) return text
+    return `${cutText(text, MAX_BODY_BYTES - bytesOf(CUT))}${CUT}`
 }
 
 /** Asks the packages that know the record. No answer means that the email is not sent. */
@@ -65,20 +78,38 @@ async function checkGuards(step: PlannedStep) {
     }
 }
 
-async function send(message: { to: string; subject: string; text: string }, step: PlannedStep) {
+/**
+ * A failed send with a filled param does not count as a failure of the rule. The mail server can refuse an address or a
+ * content for good or for a time, and a mail server that is down is no fault of the rule.
+ */
+const failedSend = (text: string, { action, fields }: PlannedStep) =>
+    Object.values(action.params).some(param => hasValue(param, fields))
+        ? new AnswerToValue(text)
+        : new Error(text)
+
+async function send(
+    message: { to: string; subject: string; text: string },
+    step: PlannedStep,
+    isOfValue: boolean
+) {
     try {
         await mail.send(message)
     } catch (error) {
         const kind = kindOfError(error)
         if (kind.code === 'rate_limited') {
-            throw new NotSent('The server sends too many emails now, so this one was not sent.')
+            throw new RateLimited('The server sends too many emails now, so this one was not sent.')
         }
-        if (kind.code === 'mail_refused') throw new Error('The mail server refused this email.')
+        if (kind.code === 'mail_refused') {
+            throw failedSend('The mail server refused this email.', step)
+        }
+        // `mail.send` can refuse an address that our check takes
+        if (kind.code === 'invalid_request' && isOfValue) throw new SkippedAction(NO_ADDRESS)
         step.server.log.error('automation.email', 'an email of a rule was not sent', {
             ruleId: step.rule.id,
             ...kind,
         })
-        throw new Error('The email could not be sent.')
+        const failed = 'The email could not be sent.'
+        throw kind.code === 'mail_failed' ? failedSend(failed, step) : new Error(failed)
     }
 }
 
@@ -86,14 +117,15 @@ export const sendEmail: CoreSend = {
     // The server continues the send, because `mail.send` takes no signal
     tooLate: 'The mail server did not answer in time. The email can still arrive.',
     async run(step, { params, signal }) {
+        const isOfValue = hasValue(step.action.params.to, step.fields)
         const message = {
-            to: recipientOf(params.to ?? ''),
+            to: recipientOf(params.to ?? '', isOfValue),
             subject: subjectOf(params.subject ?? ''),
             text: textOf(params.body ?? ''),
         }
         // Owed: here an email of a rule of the demo user is skipped, with `isDemoUser` of `server/demo` (G10). Before the
         // guards and the claim, so that it takes no place in the hour.
         await checkGuards(step)
-        await sendOnce(step, EMAILS, signal, () => send(message, step))
+        await sendOnce(step, EMAILS, signal, () => send(message, step, isOfValue))
     },
 }

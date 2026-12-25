@@ -48,6 +48,24 @@ globalThis.provideWidgets = server =>
                 { id: 'part-gone', label: 'Gone', collection: 'widgets/parts', on: 'delete', fields: ['title'] },
                 { id: 'person-added', label: 'A person', collection: 'users', on: 'create', fields: ['name', 'username'] },
             ],
+            actions: [
+                {
+                    id: 'set-count',
+                    label: 'Count',
+                    kind: 'record-op',
+                    collection: 'widgets/parts',
+                    op: { type: 'update', target: 'trigger-record', set: { count: { param: 'count' } } },
+                    params: [{ key: 'count', field: 'count', label: 'Count' }],
+                },
+                {
+                    id: 'retitle',
+                    label: 'Retitle',
+                    kind: 'record-op',
+                    collection: 'widgets/parts',
+                    op: { type: 'update', target: 'trigger-record', set: { title: { param: 'title' } } },
+                    params: [{ key: 'title', field: 'title' }],
+                },
+            ],
         },
         {
             server,
@@ -58,9 +76,21 @@ globalThis.provideWidgets = server =>
                         pin: { type: 'text', hasReadRule: true },
                         owner: { type: 'relation', target: 'users' },
                         whole: { type: 'relation', target: 'widgets/parts' },
-                    },
+                        count: { type: 'number' },                    },
                 },
                 users: { fields: { name: { type: 'text' }, username: { type: 'text', hasReadRule: true } } },
+            },
+            triggers: {
+                'part-added': {
+                    async onRun({ rule, runId, matched, failed, limitReached }, { db }) {
+                        const key = 'ended:' + rule.id
+                        const notice = { matched, failed, limitReached }
+                        // The jobs of two runs can call at the same time
+                        await db.transaction(async () => kv.set(key, [...((await kv.get(key)) ?? []), notice]), {
+                            key: 'ended-' + runId,
+                        })
+                    },
+                },
             },
             sendGuards: {
                 async 'widgets/parts'(record) {
@@ -92,19 +122,24 @@ rpc.define('core.probeOutgoing', async ({ op, key, id, count, value }, ctx) => {
 })
 `
 const WIDGETS_SCHEMA = `
-import { and, collection, defineSchema, eq, inList, or, relation, text, user } from '@ferrobase/client/schema'
+import { and, collection, defineSchema, eq, inList, int, or, relation, text, user } from '@ferrobase/client/schema'
 const isBoss = () => inList(user.role, ['owner', 'admin'])
 export default defineSchema({
     parts: collection({
-        fields: { title: text(), pin: text(), owner: relation('users'), whole: relation('parts') },
-        rules: { read: row => or(eq(row.owner, user.id), isBoss()), create: () => and(), delete: () => and() },
+        fields: { title: text(), pin: text(), owner: relation('users'), whole: relation('parts'), count: int() },
+        rules: { read: row => or(eq(row.owner, user.id), isBoss()), create: () => and(), update: () => and(), delete: () => and() },
         fieldRules: { pin: { read: isBoss, write: () => and() } },
     }),
 })
 `
 const WIDGETS_SERVER = `
-import { db, hooks, rpc } from 'ferrobase:server'
+import { db, hooks, reject, rpc } from 'ferrobase:server'
 globalThis.provideWidgets({ db, hooks, rpc })
+hooks.beforeCommit('widgets/parts', ({ changes }) => {
+    if (changes.some(({ old, record }) => old && record?.title.endsWith('!'))) {
+        throw reject('bad_title', 'A title has no mark at its end.', { field: 'title' })
+    }
+})
 `
 
 const LOOPBACK = { FERROBASE_FETCH_ALLOW_CIDR: '127.0.0.1/32' }
@@ -179,6 +214,21 @@ interface Mail {
     data: string
 }
 
+/** The text of a mail with one part, without its encoding for the way. */
+function textOfMail(data: string) {
+    const end = data.indexOf('\n\n')
+    const [head, body] = [data.slice(0, end), data.slice(end + 2).trimEnd()]
+    const [, encoding = ''] = head.match(/^Content-Transfer-Encoding: *(\S+)/im) ?? []
+    if (encoding === 'base64') return Buffer.from(body, 'base64').toString()
+    if (encoding !== 'quoted-printable') return body
+    const bytes = body
+        .replaceAll('=\n', '')
+        .replace(/=([0-9A-F]{2})/g, (_escaped, hex) =>
+            String.fromCharCode(Number.parseInt(hex, 16))
+        )
+    return Buffer.from(bytes, 'latin1').toString()
+}
+
 /** It refuses the address `refused@x.test`. A silent one takes a connection and says nothing. */
 async function smtpServer({ isSilent = false } = {}) {
     const smtp = { messages: [] as Mail[], connections: 0, port: 0 }
@@ -196,6 +246,10 @@ async function smtpServer({ isSilent = false } = {}) {
                     return
                 }
                 isData = false
+                if (mail.data.includes('SPAMMY')) {
+                    mail = { to: [], data: '' }
+                    return void say('554 5.7.1 content refused')
+                }
                 smtp.messages.push(mail)
                 mail = { to: [], data: '' }
                 say('250 ok')
@@ -205,6 +259,7 @@ async function smtpServer({ isSilent = false } = {}) {
             if (command === 'RCPT') {
                 const [, address = ''] = line.match(/<(.*)>/) ?? []
                 if (address === 'refused@x.test') return void say('550 no such person')
+                if (address === 'later@x.test') return void say('450 4.1.2 try again later')
                 mail.to.push(address)
             }
             if (command === 'DATA') {
@@ -296,6 +351,20 @@ async function run(client: Client, action: Action, values: Row = {}, rule: Row =
 
 const probe = ({ connection }: Client, args: Record<string, unknown>) =>
     connection.call('core.probeOutgoing', args) as Promise<unknown>
+
+interface Ended {
+    matched: boolean
+    failed: boolean
+    limitReached: boolean
+}
+
+/** What `onRun` got of the rule, when it got `count` notices. */
+const endedOf = (client: Client, ruleId: string, count: number) =>
+    untilPasses(async () => {
+        const ended = (await probe(client, { op: 'get', key: `ended:${ruleId}` })) as Ended[] | null
+        expect(ended).toHaveLength(count)
+        return ended ?? []
+    })
 
 /** Fills an hour but for a few places, so that a test is as fast with each limit. Gives the number of free places. */
 async function leaveFree(client: Client, hour: string, { count }: { count: number }) {
@@ -428,9 +497,10 @@ describe('on a server that reaches the test servers', () => {
 
         test('goes to exactly one address', async () => {
             const before = smtp.connections
+            // The value of the record is the cause, so the action is skipped
             const refused = {
                 ref: 'core:send-email',
-                status: 'error',
+                status: 'skipped',
                 message: 'The recipient is not one email address.',
             }
             const none = ['a@x.test, b@x.test', 'a@x.test;b@x.test', 'Ada <a@x.test>', 'a', '']
@@ -438,26 +508,46 @@ describe('on a server that reaches the test servers', () => {
                 const result = await run(member, emailTo('{{title}}'), { title: to })
                 expect(result, to).toEqual(refused)
             }
+            expect(await run(member, emailTo('a@x.test;b@x.test'))).toEqual({
+                ...refused,
+                status: 'error',
+            })
             expect(smtp.connections).toBe(before)
         })
 
         test('says that the mail server refused it, and not why', async () => {
-            expect(await run(member, emailTo('refused@x.test'))).toEqual({
+            expect(await run(member, emailTo('refused@x.test', { subject: 'New' }))).toEqual({
                 ref: 'core:send-email',
                 status: 'error',
                 message: 'The mail server refused this email.',
             })
         })
 
-        test('is not sent when it is too long', async () => {
-            const before = smtp.connections
-            const body = '{{title}}'.repeat(60)
-            const title = 'x'.repeat(20_000)
-            expect(await run(member, emailTo('ada@x.test', { body }), { title })).toMatchObject({
-                status: 'error',
-                message: 'The email is too long.',
+        // Another person can choose the size, and an error would count as a failure of the rule
+        // No Latin text is too long: an action gets 625,000 characters at most, and the rule has about 300,000
+        test.each([
+            ['not Latin', '漢', 40, 349_524],
+            // The limit is inside a pair of surrogates
+            ['of pairs', '😀', 30, 262_143],
+        ])('loses the end of a text that is too long, %s', async (_what, char, copies, count) => {
+            const body = '{{title}}'.repeat(copies)
+            // The check of the package keeps the record in one value of `kv`, which has at most 64 KiB
+            const title = char.repeat(10_000)
+            const action = emailTo('ada@x.test', { subject: 'Long', body })
+            expect(await run(member, action, { title })).toEqual({
+                ref: 'core:send-email',
+                status: 'ok',
             })
-            expect(smtp.connections).toBe(before)
+            const text = textOfMail(lastMail()?.data ?? '')
+            expect(text === `${char.repeat(count)}…`, text.slice(-10)).toBe(true)
+        })
+
+        test('a subject from a text with many line ends is sent', async () => {
+            const action = emailTo('ada@x.test', { subject: '{{title}}'.repeat(5) })
+            expect(await run(member, action, { title: 'a\n'.repeat(20_000) })).toMatchObject({
+                status: 'ok',
+            })
+            expect(lastMail()?.data).toMatch(/^Subject: a a a a/m)
         })
 
         test('the package of the record can say no', async () => {
@@ -520,8 +610,14 @@ describe('on a server that reaches the test servers', () => {
                 ref: 'core:send-email',
                 status: 'skipped',
                 message: EMAILS.ofRule.reached,
+                limitReached: true,
             })
             expect(mails()).toBe(free)
+            // `onRun` hears of the limit, and not of the skip of the package
+            const notices = await endedOf(member, rule.id, free + 2)
+            expect(notices.filter(({ limitReached }) => limitReached)).toEqual([
+                { matched: true, failed: false, limitReached: true },
+            ])
             // Each rule has its own limit. The person can have the same number, so that hour starts again
             await probe(member, { op: 'fill', key: `budget:email:person:${member.id}`, count: 0 })
             expect(await run(member, emailTo('other@x.test'))).toMatchObject({ status: 'ok' })
@@ -532,6 +628,7 @@ describe('on a server that reaches the test servers', () => {
                 ref: 'core:send-email',
                 status: 'skipped',
                 message: EMAILS.ofPerson.reached,
+                limitReached: true,
             }
             const free = await leaveFree(member, `email:person:${member.id}`, EMAILS.ofPerson)
             const rules: { id: string }[] = []
@@ -657,6 +754,13 @@ describe('on a server that reaches the test servers', () => {
             expect(lastPost()?.body).toMatchObject({ record: { title: 'a part', pin: '1234' } })
         })
 
+        test('has the full text of a field that is too long for the plan', async () => {
+            const title = `${'x'.repeat(400_000)} the end`
+            expect(await run(member, webhookTo(hook.url), { title })).toEqual(OK)
+            const { record } = lastPost()?.body as { record: Row }
+            expect([String(record.title).length, record.title === title]).toEqual([400_008, true])
+        })
+
         test('has only the rule when the run has no record', async () => {
             const { id, name } = await makeRule(member, webhookTo(hook.url), {
                 trigger_ref: 'core:manual',
@@ -696,7 +800,7 @@ describe('on a server that reaches the test servers', () => {
             const before = hook.requests.length
             expect(await run(member, webhookTo(`${hook.url}${path}`), { title })).toEqual({
                 ref: 'core:post-webhook',
-                status: 'error',
+                status: 'skipped',
                 message: 'A value of the record changes the path of the web address.',
             })
             expect(hook.requests).toHaveLength(before)
@@ -834,6 +938,7 @@ describe('on a server that reaches the test servers', () => {
                     ref: 'core:post-webhook',
                     status: 'skipped',
                     message: POSTS.ofRule.reached,
+                    limitReached: true,
                 },
             ])
             expect(target.requests).toHaveLength(free)
@@ -848,8 +953,154 @@ describe('on a server that reaches the test servers', () => {
                 ref: 'core:post-webhook',
                 status: 'skipped',
                 message: POSTS.ofPerson.reached,
+                limitReached: true,
             })
             expect(hook.requests).toHaveLength(before + 1)
+        })
+    })
+
+    // A public form lets a visitor choose the values, and a visitor must not turn a rule off
+    describe('a failure that a value of the record causes', () => {
+        const ruleOf = async (client: Client, id: string) => {
+            const found = (await rows(client, 'core/rules')).find(rule => rule.id === id)
+            return { enabled: found?.enabled, failedRuns: found?.failed_runs ?? 0 }
+        }
+
+        /** Makes the rule, fires the parts in one write, and gives the results and the rule after them. */
+        async function fired(action: Action, values: Row = {}, count = 1) {
+            const { id } = await makeRule(member, action)
+            await fire(
+                member,
+                Array.from({ length: count }, () => part(member, values))
+            )
+            const results = await resultsOf(member, id, count)
+            const rule = await ruleOf(member, id)
+            await remove(member, 'core/rules', id)
+            return { results, ...rule }
+        }
+
+        async function deadAddress() {
+            const closed = createTcpServer()
+            closed.listen(0, '127.0.0.1')
+            await once(closed, 'listening')
+            const { port } = closed.address() as AddressInfo
+            closed.close()
+            await once(closed, 'close')
+            return `http://127.0.0.1:${port}/`
+        }
+
+        test.each([
+            ['an email', () => emailTo('{{title}}'), 'nobody'],
+            ['a webhook', () => webhookTo(`${hook.url}/a/{{title}}`), '..'],
+        ])('20 bad values leave %s rule on', async (_what, action, title) => {
+            const { results, enabled, failedRuns } = await fired(action(), { title }, 20)
+            expect(new Set(results.map(({ status }) => status))).toEqual(new Set(['skipped']))
+            expect({ enabled, failedRuns }).toEqual({ enabled: true, failedRuns: 0 })
+        })
+
+        test.each([
+            ['a wrong address of an email', async () => emailTo('nobody')],
+            ['a placeholder of no field', async () => emailTo('{{titel}}')],
+            ['a dead host', async () => webhookTo(await deadAddress())],
+        ])('20 runs with %s turn the rule off', async (_what, action) => {
+            const { results, enabled, failedRuns } = await fired(await action(), {}, 20)
+            expect(new Set(results.map(({ status }) => status))).toEqual(new Set(['error']))
+            expect({ enabled, failedRuns }).toEqual({ enabled: false, failedRuns: 20 })
+        })
+
+        test.each([
+            [400, '/in', 0],
+            [413, '/in', 0],
+            [422, '/in', 0],
+            [404, '/in/{{title}}', 0],
+            [404, '/in', 1],
+            // A value only in the query or the fragment does not excuse a receiver that is gone
+            [404, '/in?name={{title}}', 1],
+            [404, '/in#{{title}}', 1],
+            [409, '/in/{{title}}', 0],
+            [409, '/in?name={{title}}', 1],
+            [410, '/in/{{title}}', 0],
+            [410, '/in', 1],
+            [302, '/in/{{title}}', 0],
+            [302, '/in?name={{title}}', 1],
+            [414, '/in/{{title}}', 0],
+            [414, '/in?name={{title}}', 0],
+            [414, '/in', 1],
+            [431, '/in#{{title}}', 0],
+            [431, '/in', 1],
+            [401, '/in/{{title}}', 1],
+            [403, '/in/{{title}}', 1],
+            [500, '/in/{{title}}', 1],
+        ])('status %i of the address %s counts %i failures', async (status, path, count) => {
+            const refusing = await httpServer(response => response.writeHead(status).end())
+            const { results, failedRuns } = await fired(webhookTo(`${refusing.url}${path}`))
+            // The action was tried, so the history has the error
+            expect(results).toMatchObject([
+                { status: 'error', message: `The address answered with status ${status}.` },
+            ])
+            expect(failedRuns).toBe(count)
+        })
+
+        const REFUSED = 'The mail server refused this email.'
+        const NOT_SENT = 'The email could not be sent.'
+        const fixed = { subject: 'New', body: 'It is here.' }
+
+        // The mail server refuses `refused@` and a text with `SPAMMY` for good, and `later@` for now
+        test.each([
+            ['a filled recipient, for good', '{{title}}@x.test', {}, 'refused', REFUSED, 0],
+            ['a filled recipient, for now', '{{title}}@x.test', {}, 'later', NOT_SENT, 0],
+            ['a filled body', 'a@x.test', { body: '{{title}}' }, 'SPAMMY', REFUSED, 0],
+            ['a filled subject', 'refused@x.test', { subject: '{{title}}' }, 'x', REFUSED, 0],
+            ['no filled param, for good', 'refused@x.test', {}, 'x', REFUSED, 1],
+            ['no filled param, for now', 'later@x.test', {}, 'x', NOT_SENT, 1],
+        ])('a failed send with %s', async (_what, to, params, title, message, count) => {
+            const action = emailTo(to, { ...fixed, ...params })
+            const { results, failedRuns } = await fired(action, { title })
+            expect(results).toMatchObject([{ status: 'error', message }])
+            expect(failedRuns).toBe(count)
+        })
+
+        const setCount = (count: string): Action => ({
+            uid: 'a',
+            ref: 'widgets:set-count',
+            params: { count },
+        })
+        const retitle = (title: string): Action => ({
+            uid: 'a',
+            ref: 'widgets:retitle',
+            params: { title },
+        })
+
+        test.each([
+            [setCount('{{title}}'), 'abc', 'The value of "Count" is no number.'],
+            // No number of the type of the field, so the server refuses the row
+            [setCount('{{title}}'), '1.5', 'The record does not accept these values.'],
+            [retitle('{{title}}!'), 'a part', 'A title has no mark at its end.'],
+        ])('a record action is skipped: %o with %s', async (action, title, message) => {
+            const { results, failedRuns } = await fired(action, { title })
+            expect(results).toEqual([{ ref: action.ref, status: 'skipped', message }])
+            expect(failedRuns).toBe(0)
+        })
+
+        test.each([
+            // A placeholder of no field, so no value of the record is in the text
+            [setCount('{{titel}}abc'), 'The value of "Count" is no number.'],
+            [setCount('1.5{{titel}}'), 'The record does not accept these values.'],
+            [retitle('wrong!'), 'A title has no mark at its end.'],
+        ])('a record action with the fault in the rule counts: %o', async (action, message) => {
+            const { results, failedRuns } = await fired(action)
+            expect(results).toEqual([{ ref: action.ref, status: 'error', message }])
+            expect(failedRuns).toBe(1)
+        })
+
+        test('the link of a notification', async () => {
+            const notify = (url: string): Action => ({
+                uid: 'a',
+                ref: 'core:notify',
+                params: { title: 'Look', url },
+            })
+            const skipped = await fired(notify('/a/x/{{title}}'), { title: '..' })
+            expect(skipped).toMatchObject({ results: [{ status: 'skipped' }], failedRuns: 0 })
         })
     })
 
@@ -991,9 +1242,13 @@ describe('on a server with no open range and a small limit of mails', () => {
             const skipped = {
                 status: 'skipped',
                 message: 'The server sends too many emails now, so this one was not sent.',
+                limitReached: true,
             }
             expect(await resultsOf(member, id)).toEqual([
                 { ref: 'core:send-email', ...(isSent ? { status: 'ok' } : skipped) },
+            ])
+            expect(await endedOf(member, id, 1)).toEqual([
+                { matched: true, failed: false, limitReached: !isSent },
             ])
             for (const key of [`rule:${id}`, `person:${member.id}`]) {
                 const budget = await probe(member, { op: 'get', key: `budget:email:${key}` })
@@ -1065,6 +1320,7 @@ test('a server that starts again still counts the emails of the last hour', asyn
             ref: 'core:send-email',
             status: 'skipped',
             message: EMAILS.ofRule.reached,
+            limitReached: true,
         },
     ])
 })

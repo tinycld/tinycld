@@ -37,6 +37,10 @@ const ruleFields = {
     failed_runs: int({ default: 0 }),
     // Only for a schedule. The server sets it
     next_run_at: date(),
+    // About the bytes that the full rule takes in the memory of server code, so that a job can ask before it reads the
+    // rule. The server sets it at each write. Empty after raw SQL, and in a rule that no write changed since the
+    // field came with the migration 0015. Nobody then knows the size, so an empty one counts as too large
+    size: int(),
 }
 
 const isMine = (row: RowProxy<typeof ruleFields>) => eq(row.owner, user.id)
@@ -53,9 +57,12 @@ const isNamed = (row: RowProxy<typeof ruleFields>) => and(ne(row.name, ''), ne(r
 const rules = collection({
     fields: ruleFields,
     indexes: [
-        { fields: ['trigger_ref', 'enabled'] },
-        { fields: ['owner'] },
-        { fields: ['enabled', 'next_run_at'] },
+        // With all fields that the job of an event counts, lists and sorts by, for the same reason as the next one
+        { fields: ['trigger_ref', 'enabled', 'scope', 'owner', 'position', 'size', 'id'] },
+        // With all fields that the delete of a user counts and lists by, so that it reads no rule: they can be large
+        { fields: ['owner', 'scope', 'enabled', 'id'] },
+        // With all fields that the job of the schedules lists by
+        { fields: ['enabled', 'next_run_at', 'scope', 'owner', 'size', 'id'] },
     ],
     rules: {
         read: row => and(notGuest(), or(eq(row.scope, 'org'), isMine(row))),
