@@ -138,6 +138,29 @@ describe('the uploads of a form at one time', () => {
         expect(storedNames()).not.toContain('slow.txt')
     })
 
+    // Else one network could keep each other visitor out, with slow uploads and no other work
+    test('are at most 4 of one network, and another network still uploads', async () => {
+        const visit = await opened()
+        const headers = { 'X-Forwarded-For': '203.0.113.9' }
+        const one = { ...visit, upload: { ...visit.upload, headers } }
+        const open = Array.from({ length: PLACES }, () => held(one))
+        await places(visit, 4)
+        const refused = await send(one, 'a')
+        expect(refused.status).toBe(503)
+        expect(refused.headers.get('retry-after')).toBe('10')
+        expect((await send(visit, 'a')).status).toBe(200)
+        for (const upload of open) upload.drop()
+        await places(visit, 0)
+        expect((await send(one, 'a')).status).toBe(200)
+    })
+
+    // A request with no address has no network: all visitors then share only the limits of the form
+    test('have no limit of a network when the address is not known', async () => {
+        const visit = await opened()
+        expect(await forms.anonymous(visit.form)).toEqual({ places: PLACES, allowed: [true, true] })
+        await places(visit, 0)
+    })
+
     test('free their place when they end', async () => {
         const visit = await opened()
         expect((await send(visit, 'a')).status).toBe(200)

@@ -1,8 +1,13 @@
 import { hooks, type Rec, reject, type Tx } from 'ferrobase:server'
 import { ensureDefaultForm } from '@tinycld/core/server/internal/forms/default-form'
 import { formHost } from '@tinycld/core/server/internal/forms/hosts'
+import { hasRows } from '@tinycld/core/server/internal/has-rows'
 import { keyFromLabel } from '@tinycld/core/shared/internal/lib/forms/builder/key'
 import { definitionProblems } from '@tinycld/core/shared/internal/lib/forms/check-definition'
+import {
+    DEFINITION_MAX_BYTES,
+    isDefinitionTooLarge,
+} from '@tinycld/core/shared/internal/lib/forms/definition-size'
 import { reconcileDefinition } from '@tinycld/core/shared/internal/lib/forms/reconcile'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
@@ -14,7 +19,8 @@ const NAME_MAX = 120
 const HOST_MAX = 120
 const SLUG_MAX = 60
 const SLUG = /^[a-z][a-z0-9_-]*$/
-const DEFINITION_MAX_BYTES = 1_000_000
+/** The most values that one `_in` can have. */
+const SLUGS_PER_QUERY = 100
 
 type Form = Rec<'core/forms'>
 
@@ -59,41 +65,55 @@ function checkRow(
     return found
 }
 
+function checkSize(json: string) {
+    if (!isDefinitionTooLarge(json)) return
+    throw reject(
+        'definition_too_large',
+        `The definition is too large. It can have at most ${DEFINITION_MAX_BYTES / 1024} KB.`,
+        { field: 'definition' }
+    )
+}
+
 /**
  * The definition to store. `json` is the JSON text of `value`. A refusal names the first problem; the builder shows all
  * of them before it saves.
  */
 function checkedDefinition(value: unknown, json: string, host: FormHostDef): FormDefinition {
-    // Before any parse, which takes long for a large value. `Blob` counts the bytes of UTF-8
-    if (new Blob([json]).size > DEFINITION_MAX_BYTES) {
-        throw reject('definition_too_large', 'The definition is too large.', {
-            field: 'definition',
-        })
-    }
+    // Before any parse, which takes long for a large value
+    checkSize(json)
     const { definition, problems } = definitionProblems(value, host)
-    if (definition !== null) return definition
+    if (definition !== null) {
+        // The schema adds its defaults, and the stored text has the limit too
+        checkSize(JSON.stringify(definition))
+        return definition
+    }
     const [field = 'definition', message = 'The definition is not valid.'] =
         Object.entries(problems)[0] ?? []
     throw reject('invalid_definition', message, { field })
 }
 
-async function isSlugTaken(db: Tx, host: string, slug: string) {
-    const found = await db.find('core/forms', {
-        where: { host: { _eq: host }, slug: { _eq: slug } },
-        limit: 1,
-    })
-    return found.length > 0
-}
+const isSlugTaken = (db: Tx, host: string, slug: string) =>
+    hasRows(db, 'core/forms', { host: { _eq: host }, slug: { _eq: slug } })
 
 // The client takes a slug from the forms that it has, so two users who add a form of one name at the same time send the
 // same one. A write holds the only writer, so no other form comes between this check and the insert.
 async function freeSlug(db: Tx, host: string, base: string) {
-    let slug = base
-    for (let n = 2; await isSlugTaken(db, host, slug); n++) {
-        const suffix = `_${n}`
-        slug = `${base.slice(0, SLUG_MAX - suffix.length)}${suffix}`
+    const numbered = (n: number) => {
+        const suffix = n === 1 ? '' : `_${n}`
+        return `${base.slice(0, SLUG_MAX - suffix.length)}${suffix}`
     }
-    return slug
+    for (let first = 1; ; first += SLUGS_PER_QUERY) {
+        const slugs = Array.from({ length: SLUGS_PER_QUERY }, (_, index) => numbered(first + index))
+        // The groups have only the slugs: a whole row has a definition, which can be large
+        const found = await db.aggregate('core/forms', {
+            where: { host: { _eq: host }, slug: { _in: slugs } },
+            groupBy: ['slug'],
+            measures: [{ fn: 'count', as: 'count' }],
+        })
+        const taken = new Set(found.map(({ group }) => String(group[0])))
+        const free = slugs.find(slug => !taken.has(slug))
+        if (free !== undefined) return free
+    }
 }
 
 async function clearOtherDefaults(db: Tx, { id, host }: Form) {
@@ -150,15 +170,19 @@ hooks.before('core/forms', 'update', async ({ record, old, db }) => {
             field: 'slug',
         })
     }
-    // A stored definition follows the built-ins that its host has now, and this save stores the result. A definition
-    // that the write sends is checked as it is
+    // A stored definition follows the built-ins that its host has now, and this save stores the result.
+    // `reconcileDefinition` gives the old object itself when it changes nothing
     const definition = isSameDefinition
         ? reconcileDefinition(old.definition, host)
         : record.definition
-    // `reconcileDefinition` gives the old object itself when it changes nothing, and `sent` is its text
-    const isChanged = isSameDefinition && definition !== old.definition
-    const json = isChanged ? JSON.stringify(definition) : sent
-    record.definition = checkedDefinition(definition, json, host)
+    // A write that changes nothing in the definition does not check it: the check takes most of the time of a hook.
+    // It also leaves a definition that would be above the limit: a form from before the limit stays usable
+    if (definition !== old.definition) {
+        const json = isSameDefinition ? JSON.stringify(definition) : sent
+        if (!isSameDefinition || !isDefinitionTooLarge(json)) {
+            record.definition = checkedDefinition(definition, json, host)
+        }
+    }
     if (record.is_default && !old.is_default) await clearOtherDefaults(db, record)
 })
 
@@ -172,11 +196,7 @@ hooks.before('core/forms', 'delete', async ({ record, db }) => {
     }
     // Only for the submissions of core. The collection of another package is not in the reach of core: its relation
     // refuses the delete (`onDelete: 'restrict'`)
-    const used = await db.find('core/form_submissions', {
-        where: { form: { _eq: record.id } },
-        limit: 1,
-    })
-    if (used.length > 0) {
+    if (await hasRows(db, 'core/form_submissions', { form: { _eq: record.id } })) {
         throw reject('form_in_use', 'This form is in use. Archive it instead.', { field: 'id' })
     }
 })
@@ -190,8 +210,7 @@ hooks.beforeCommit('core/forms', async ({ changes, db }) => {
             limit: 2,
         })
         if (defaults.length === 1) continue
-        const anyForm = await db.find('core/forms', { where: { host: { _eq: host } }, limit: 1 })
-        if (anyForm.length > 0) {
+        if (await hasRows(db, 'core/forms', { host: { _eq: host } })) {
             throw reject('default_required', 'Set another form as the default first.', {
                 field: 'is_default',
             })
