@@ -95,6 +95,29 @@ for (const { lost, isStored } of LOSSES) {
         await expect(message).toHaveValue('Newest words')
         await expect(days).toHaveValue('90')
     })
+
+    test(`the old value that the user puts back after a lost ${lost} is saved`, async ({
+        page,
+    }) => {
+        const { lose } = await openList(page)
+        await createForm(page, unique('Put back'))
+        await page.getByTestId('form-tab-publish').click()
+        const days = page.getByTestId('web-form-retention')
+        await savePublication(page)
+        await expect(page.getByTestId('web-form-embed-code')).toBeVisible()
+        await expect(days).toHaveValue('90')
+        await days.fill('30')
+        await lose(isStored, () => page.getByTestId('web-form-save').click())
+
+        await days.fill('90')
+        // With the value of the row that the page has, it is still a change
+        await expect(page.getByTestId('web-form-save')).toBeEnabled()
+        await savePublication(page)
+        // What the server has, and not what this page believes
+        await page.reload()
+        await page.getByTestId('form-tab-publish').click()
+        await expect(days).toHaveValue('90')
+    })
 }
 
 test('a new name after a cancel makes its own form', async ({ page }) => {

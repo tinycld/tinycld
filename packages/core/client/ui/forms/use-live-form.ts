@@ -106,9 +106,19 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
             showError(new UserError(isLoaded() ? GONE : LOADING))
             return null
         }
+        const reading = live.readLost()
+        if (reading) {
+            try {
+                await reading
+            } catch (error) {
+                if (!live.hasLeft()) showError(error)
+                return null
+            }
+            if (live.hasLeft()) return null
+        }
         // Both before the check, which waits: a value that comes during it is no change of the user
         const typed = { ...live.typed() } as T
-        const known = live.expected()
+        const startOf = live.expected()
         let checked: T | undefined
         let unseen: string[] = []
         await form.handleSubmit(
@@ -126,6 +136,8 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
         }
         if (unseen.length > 0) showError(new UserError(unseen.join('\n')))
         if (!checked) return null
+        // Of the checked values: after a lost save, it depends on what goes out
+        const known = startOf({ ...typed, ...checked })
         const changes: Partial<T> = {}
         for (const key of Object.keys(known) as Path<T>[]) {
             if (sameValue(typed[key], known[key])) continue
@@ -163,13 +175,11 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
             if (!written) throw new Error('markSaved needs the same object that changes() gave')
             live.noteSaved(written)
             if (live.hasLeft() || live.isOfLeftRecord(written)) return { isClean: false }
-            const typed = live.typed()
-            const saved = Object.entries(live.draft().state.base)
-            return { isClean: saved.every(([key, value]) => sameValue(typed[key], value)) }
+            return { isClean: live.isClean() }
         },
         /**
-         * The server refused the save, or did not answer: its values are changes again, but for those that the row
-         * keeps after a lost answer. The user sees the error.
+         * The server refused the save, or did not answer: its values are changes again. After a lost answer, a field is a
+         * change with any value, also the old one, until a save of it succeeds or the row comes. The user sees the error.
          */
         onError: (error: unknown, changes?: unknown) => {
             const written = writtenOf(changes)

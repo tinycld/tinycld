@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
+import { QueryClient } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { fieldNotesOf } from '@tinycld/core/client/internal/lib/forms/live-notes'
+import type { Db } from '@tinycld/core/client/lib/data'
+import { DbProvider } from '@tinycld/core/client/lib/data-context'
 import { ANSWERED_SAVE_MS } from '@tinycld/core/shared/internal/lib/forms/live-draft'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { createElement } from 'react'
@@ -11,6 +14,13 @@ import type { PatchResult } from './use-form-edit'
 // Two or three people edit one record at the same time, each with the real hook and the real inputs, over one database.
 // With nothing to save, the form of a person also goes to another record and back. Each seed is one random order of
 // their acts and of the answers. For a long run, see SEEDS and FROM; ONE seed prints its steps.
+
+/** What the store of each person does to read the rows of its lost writes from the server. */
+const readers = vi.hoisted(() => new Map<unknown, () => void>())
+vi.mock('@tinycld/core/client/internal/lib/lost-writes', () => ({
+    watchLostWrites: () => {},
+    readLostRows: async (connection: unknown) => readers.get(connection)?.(),
+}))
 
 const { FORM_MODEL_SEEDS, FORM_MODEL_FROM, FORM_MODEL_ONE } = process.env
 // One seed with the real inputs takes about 0.2 s
@@ -102,15 +112,21 @@ function written(stored: Stored, result: PatchResult, isStrict: boolean): Stored
     return { name: String(result.columns.name ?? stored.name), rows: [...rows.values()] }
 }
 
-function mount(stored: Stored) {
+function mount(stored: Stored, readLost: () => void) {
     let edit: OrderEdit | undefined
+    const db = { connection: {}, queryClient: new QueryClient(), context: {} } as unknown as Db
+    readers.set(db.connection, readLost)
     const element = (props: OrderEditProps) =>
-        createElement(OrderEditPage, {
-            ...props,
-            onRender: now => {
-                edit = now
-            },
-        })
+        createElement(
+            DbProvider,
+            { db },
+            createElement(OrderEditPage, {
+                ...props,
+                onRender: now => {
+                    edit = now
+                },
+            })
+        )
     const page = render(element(propsOf(stored)))
     const typeIn = (input: HTMLElement, value: unknown) =>
         act(async () => {
@@ -160,7 +176,21 @@ class Person {
         readonly id: string
     ) {
         this.snapshot = world.server
-        this.hook = mount(this.snapshot)
+        this.hook = mount(this.snapshot, () => {
+            this.snapshot = world.server
+            this.show()
+        })
+    }
+
+    /** The hook can read the rows of a lost save first. They are drawn at the end of the first `act`, as in the app. */
+    async patch() {
+        let result: ReturnType<OrderEdit['patch']> | undefined
+        await act(async () => {
+            result = this.hook.edit().patch()
+            for (let turn = 0; turn < 10; turn++) await Promise.resolve()
+        })
+        await act(() => vi.advanceTimersByTimeAsync(1))
+        return result
     }
 
     get rows() {
@@ -185,7 +215,7 @@ class Person {
         this.hook.rerender(OTHER)
         const shown = JSON.stringify([form.getValues('name'), this.rows])
         if (shown !== '["Other",[]]') world.fail(`${this.id} sees ${shown} in the other record`)
-        const result = await act(() => this.hook.edit().patch())
+        const result = await this.patch()
         const writes = JSON.stringify(result?.written)
         if (writes !== '{}') world.fail(`${this.id} writes ${writes} in the other record`)
         this.show()
@@ -246,7 +276,7 @@ class Person {
 
     /** True when there was something to save. */
     async save(isRefused: boolean) {
-        const result = await act(() => this.hook.edit().patch())
+        const result = await this.patch()
         if (!result) {
             this.world.fail(`${this.id} has a patch that the check refuses`)
             return false
@@ -293,12 +323,17 @@ class Person {
         this.world.server = next ?? server
     }
 
-    answer(random: Random) {
+    /** With `isLost`, the form learns only that no answer came. */
+    answer(random: Random, isLost = false) {
         const done = this.open.filter(({ state }) => state !== 'sent')
         const save = done[this.world.kind.isMixed ? random(done.length || 1) : 0]
         if (!save) return
         const tell = () => {
             const { markSaved, markFailed } = this.hook.edit()
+            if (isLost) {
+                act(() => markFailed(save.result.written, { isUnknown: true }))
+                return
+            }
             const mark = save.state === 'saved' ? markSaved : markFailed
             if (save.state === 'saved') this.noteSaved(save)
             act(() => mark(save.result.written))
@@ -309,6 +344,8 @@ class Person {
             this.show()
         }
         for (const step of random(2) ? [tell, takeRows] : [takeRows, tell]) step()
+        // The timer of the form, before the user can do anything
+        if (isLost) act(() => vi.advanceTimersByTime(2))
     }
 
     deliver() {
@@ -361,7 +398,7 @@ class World {
         else if (what === 3) {
             if (person.open.length < kind.saves) await person.save(random(4) === 0)
         } else if (what === 4) person.commit()
-        else if (what === 5) person.answer(random)
+        else if (what === 5) person.answer(random, random(4) === 0)
         else if (what === 6) await person.visitOther(random(2) === 0)
         else person.deliver()
         const names = ['type', 'type', 'type', 'save', 'commit', 'answer', 'visit']
@@ -466,6 +503,7 @@ beforeEach(() => {
 })
 afterEach(() => {
     cleanup()
+    readers.clear()
     vi.useRealTimers()
 })
 

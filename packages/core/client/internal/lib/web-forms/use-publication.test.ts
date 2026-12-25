@@ -14,6 +14,26 @@ import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-
 import type { PublicationValues } from '@tinycld/core/shared/internal/lib/web-forms/publication-schema'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
+/** Takes the place of the next write of the client itself, below all that the app adds to a write. */
+const network = vi.hoisted(() => ({
+    loseNext: undefined as ((send: () => Promise<void>) => Promise<void>) | undefined,
+}))
+vi.mock('@ferrobase/client', async importOriginal => {
+    const client = await importOriginal<typeof import('@ferrobase/client')>()
+    const connect = (options: Parameters<typeof client.connect>[0]) => {
+        const connection = client.connect(options)
+        const { write } = connection
+        connection.write = (...args) => {
+            const { loseNext } = network
+            network.loseNext = undefined
+            const send = () => write(...args)
+            return loseNext ? loseNext(send) : send()
+        }
+        return connection
+    }
+    return { ...client, connect }
+})
+
 let server: TestServer
 let db: Db
 let notices: ErrorNotice[] = []
@@ -106,7 +126,8 @@ async function openTab(formId: string) {
         },
         { db }
     )
-    await until(({ canSave }) => expect(canSave).toBe(true))
+    // With the link there, the button waits for a change
+    await until(({ canSave, embed }) => expect(canSave || embed !== null).toBe(true))
     return {
         until,
         shown: () => result.current.form.getValues(),
@@ -125,6 +146,52 @@ async function openTab(formId: string) {
 const FIRST = { confirmation: 'First words', retentionDays: 30 }
 // The days are again those of a new link, so the form alone does not know this change
 const NEWEST = { confirmation: 'Newest words', retentionDays: 90 }
+
+describe('the old value again after a lost answer', () => {
+    // The page has no row with the sent value, so for its store the old value is no difference
+    test.each([
+        true,
+        false,
+    ])('is on the server after the save, first save stored: %s', async isStored => {
+        const formId = await newWebForm()
+        await insert(reader(), 'core/form_publications', {
+            id: newId(),
+            form: formId,
+            token: '',
+            enabled: true,
+            allowed_domains: '',
+            require_pow: false,
+            confirmation: 'Thanks',
+            retention_days: 90,
+            max_upload_mb: 25,
+        })
+        const release = holdChanges()
+        const tab = await openTab(formId)
+        network.loseNext = async send => {
+            if (isStored) await send()
+            throw NO_ANSWER
+        }
+        const daysOnServer = async () => (await savedLinks(formId))[0]?.retention_days
+        tab.type({ retentionDays: 30 })
+        tab.save()
+        await tab.until(({ isSaving }) => {
+            expect(notices).toMatchObject([{ body: UNKNOWN_OUTCOME_MESSAGE }])
+            expect(isSaving).toBe(false)
+        })
+        await vi.waitFor(async () => expect(await daysOnServer()).toBe(isStored ? 30 : 90))
+
+        tab.type({ retentionDays: 90 })
+        await tab.until(({ isDirty }) => expect(isDirty).toBe(true))
+        tab.save()
+        await tab.until(({ isDirty, isSaving }) =>
+            expect({ isDirty, isSaving }).toEqual({ isDirty: false, isSaving: false })
+        )
+        expect(await daysOnServer()).toBe(90)
+        release()
+        expect(tab.shown().retentionDays).toBe(90)
+        expect(notices).toHaveLength(1)
+    })
+})
 
 describe('a second save of a new link after a lost answer', () => {
     // The slow connection: the second save starts before the page has the row of the first one

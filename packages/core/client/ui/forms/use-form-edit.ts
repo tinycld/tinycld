@@ -1,6 +1,7 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import { withoutFilled } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { markFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
+import { hasCode } from '@tinycld/core/client/internal/lib/refusals'
 import { isRecord } from '@tinycld/core/client/lib/errors'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { useForm } from '@tinycld/core/client/ui/form'
@@ -61,7 +62,9 @@ import { useTableErrors } from './use-table-errors'
  * invalid. It does not mark anything saved: the host writes the result, then
  * calls `markSaved(result.written)` in the mutation's `onSuccess`, and gives
  * `onError` to the mutation, whose variables are the result. A host that catches
- * the error itself calls `markFailed(result.written)`. Each save must get one of
+ * the error itself calls `markFailed(result.written, { isUnknown })`, where `isUnknown`
+ * is true for the code `unknown_outcome`: the server can then have the save, so the old
+ * value that the user types again is a change too. Each save must get one of
  * the two: until then its changes count as edits of the user, and its new rows as
  * rows that the server has, for five minutes at most. After a failed write everything is
  * still an edit, and the next patch sends it again. `written` holds only the
@@ -253,10 +256,20 @@ export function useEditFromChoices(
 
     const plan = async (by: SavedBy): Promise<PatchResult | null> => {
         if (!definition) return null
+        const reading = live.readLost()
+        try {
+            if (reading) await reading
+        } catch (error) {
+            // `useAutoPatch` logs it, and tries again with the next change
+            if (by === 'form') throw error
+            if (live.hasLeft()) showErrorOfLeft(error)
+            else showError(error)
+            return null
+        }
         // Taken before the check, which waits: the user can type during it
         const typed = copyValues(live.typed())
         const draft = completeTables(definition, host, typed)
-        const known = live.expected()
+        const known = live.expected()(draft)
         const ruled = { def: definition, host, ctx: context }
         const { state, sentOf } = settleRecord(ruled, draft, known)
         const sent = sentOf(draft)
@@ -333,7 +346,7 @@ export function useEditFromChoices(
         markFailed: live.noteFailed,
         onError: (error: unknown, result?: unknown) => {
             const written = writtenOf(result)
-            live.noteFailed(written)
+            live.noteFailed(written, { isUnknown: hasCode('unknown_outcome')(error) })
             if (written && live.isOfLeftRecord(written)) showErrorOfLeft(error)
             else showError(error)
         },

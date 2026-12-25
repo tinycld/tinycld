@@ -814,7 +814,8 @@ What the hook does when another person saves:
 
 - A field that the user did not change follows the row. A changed field stays as typed, and its input shows a note with the other value. A typed value that is equal to that of the row is no change.
 - `changes()` gives only the fields that the user changed. A save writes only these.
-- A text that the user types during a save stays a change. After a refused save, each typed value is still a change. After a lost answer (`unknown_outcome`) too, until the row comes with the same value: the server has it then.
+- A text that the user types during a save stays a change. After a refused save, each typed value is still a change.
+- After a lost answer (`unknown_outcome`), the server can have the save or not. So each field of it is a change with any value, also with the old one that the row still shows, until a save of it succeeds or the row comes. The next `changes()` first reads the row from the server when that is necessary, because the store sends no update that is equal to its row. Give `onError` the error with its code: a text of your own for `unknown_outcome` takes the code away.
 - With another `name`, the form drops all of the row before.
 
 The hook is for a flat form. It is not for a list of rows with inputs of their own, which move by index: a row that lacks a value can take that of the row that had its place.
@@ -1754,7 +1755,7 @@ export function useOrderAutoSave(host: FormHost, order: Order, lines: Line[] | u
 
 - **The id goes in the variables, not in `write`.** `useMutation` takes the `mutationFn` of the last render. When the user goes to another order while a save waits, a `write` that reads `order.id` puts the changes of the first order in the second one.
 
-- **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written)`. `useAutoPatch` does this for you. The answer is necessary. With no answer, the form waits five minutes. In that time, the next save sends the changed cells again, but it does not insert a new row again. So when the save was refused and nobody told the form, the user loses that new row if they leave the form before the five minutes are over. A refusal after the five minutes still counts: the edits come back.
+- **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written, { isUnknown })`, where `isUnknown` is true for the code `unknown_outcome`. `useAutoPatch` does this for you. The answer is necessary. With no answer, the form waits five minutes. In that time, the next save sends the changed cells again, but it does not insert a new row again. So when the save was refused and nobody told the form, the user loses that new row if they leave the form before the five minutes are over. A refusal after the five minutes still counts: the edits come back.
 - Give back the same `written` object. It names the save and its record. The form ignores an object that it does not know, a copy also.
 - The variables of the mutation are the result of `patch()`, with the id of its record. `edit.onError` gets them from TanStack Query, and finds the save by them. Without them, it takes each open save of the record as refused.
 - **Another record in the same form:** the form drops the edits that nobody sent. `useAutoPatch` sends a change that waits to the `save` of its own record. A screen with a Save button asks the user first. An answer for the record before changes nothing in the new one, and its error is a message.

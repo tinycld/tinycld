@@ -81,6 +81,7 @@ export function usePublication(formId: string, formName: string) {
         schema: publicationSchema,
         name: formId,
         values: isReady ? toValues(row) : undefined,
+        operation: 'web-forms.publication',
     })
     const record = useNewRecordId()
     const save = useMutation({

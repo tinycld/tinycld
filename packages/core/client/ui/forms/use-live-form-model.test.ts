@@ -66,9 +66,16 @@ interface Mine {
     hasLeft?: boolean
     /** The value that the user saw when they began to change the field. Its keys are the changed fields. */
     began: Map<Field, string>
+    /** The values of the saves that ended with "no answer came". The row does not tell yet if the server has them. */
+    lost: Map<Field, RowValues[Field][]>
 }
 
-const mineOf = (row: RowValues): Mine => ({ known: row, live: row, began: new Map() })
+const mineOf = (row: RowValues): Mine => ({
+    known: row,
+    live: row,
+    began: new Map(),
+    lost: new Map(),
+})
 
 function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
     const all: Record<RowName, Mine> = { r1: mineOf(first.r1), r2: mineOf(first.r2) }
@@ -105,11 +112,30 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
         return theirs === shown(field) ? undefined : theirs
     }
     const draw = () => act(() => page.rerender(element()))
-    /** A field with the value of the row is no change of the user. */
+    /** A field with the value of the row is no change of the user, but for one that the server can have changed. */
     const forget = () => {
-        const { save, known, began } = all[at]
+        const { save, known, began, lost } = all[at]
         if (save || isLoading) return
-        for (const field of FIELDS) if (shown(field) === textOf(known[field])) began.delete(field)
+        for (const field of FIELDS)
+            if (!lost.has(field) && shown(field) === textOf(known[field])) began.delete(field)
+    }
+    /** The row comes, and tells what became of the lost values. */
+    const take = (mine: Mine, values: RowValues) => {
+        for (const [field, sent] of mine.lost) {
+            if (values[field] === mine.live[field]) continue
+            mine.lost.delete(field)
+            // The user knows the value that they sent
+            if (sent.includes(values[field])) mine.began.set(field, textOf(values[field]))
+        }
+        Object.assign(mine, { live: values, known: values })
+    }
+    /** The store took the save back. A user who typed over their own value saw the one that the save replaced. */
+    const takeBack = (mine: Mine, changes: Partial<RowValues>) => {
+        for (const field of Object.keys(changes) as Field[])
+            if (mine.began.get(field) === textOf(changes[field]))
+                mine.began.set(field, textOf(mine[isOptimistic ? 'live' : 'known'][field]))
+        // A late row can lack an earlier save that got its answer, and the user knows that one
+        if (isOptimistic) mine.known = mine.live
     }
     const begin = (field: Field) => {
         const { began, known } = all[at]
@@ -156,9 +182,15 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
                     mine.began.set(field, textOf(mine.save?.[field]))
             mine.save = undefined
         },
+        /** A field whose save got no answer, with the text that the row had before it. */
+        lostField: () => {
+            const [field] = all[at].lost.keys()
+            return field && { field, old: textOf(all[at].live[field]) }
+        },
         settle: forget,
         go: (row: RowName, values: RowValues, isLoaded: boolean) => {
             all[at].began.clear()
+            all[at].lost.clear()
             all[at].hasLeft = true
             at = row
             isLoading = !isLoaded
@@ -170,9 +202,23 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
         sync: (values: RowValues) => {
             isLoading = false
             // A row that comes during a save is the one before it
-            if (!all[at].save) Object.assign(all[at], { live: values, known: values })
+            if (!all[at].save) take(all[at], values)
             draw()
             forget()
+        },
+        /** The client gives the save up: the store takes it back, and the form learns that the server can have it. */
+        giveUp: (row: RowName) => {
+            const mine = all[row]
+            const { save: changes, lost } = mine
+            if (!changes) throw new Error(`${name}: no save of ${row}`)
+            mine.save = undefined
+            takeBack(mine, changes)
+            draw()
+            act(() => hook().onError(new FerrobaseError('unknown_outcome', 'No'), changes))
+            if (!mine.hasLeft)
+                for (const field of Object.keys(changes) as Field[])
+                    lost.set(field, [...(lost.get(field) ?? []), changes[field]])
+            if (row === at) forget()
         },
         startSave: async () => {
             const { began, known } = all[at]
@@ -188,6 +234,9 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
                 const seen = [began.get(field), before[field]]
                 expect(seen, `${what} over a value with no note`).toContain(textOf(known[field]))
             }
+            // Also with the value of the row: the server can have the lost one
+            for (const field of all[at].lost.keys())
+                expect(changes, `${name} does not write ${field}`).toHaveProperty(field)
             if (Object.keys(changes).length === 0) return
             Object.assign(all[at], { save: changes, hasLeft: false })
             draw()
@@ -198,13 +247,15 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
             if (!changes) throw new Error(`${name}: no save of ${row}`)
             mine.save = undefined
             if (isRefused) {
-                mine.known = mine.live
+                takeBack(mine, changes)
                 draw()
                 act(() => hook().onError(new FerrobaseError('forbidden', 'No'), changes))
             } else {
                 if (!mine.hasLeft) {
-                    for (const field of Object.keys(changes) as Field[])
+                    for (const field of Object.keys(changes) as Field[]) {
+                        mine.lost.delete(field)
                         mine.began.set(field, textOf(changes[field]))
+                    }
                     mine.known = { ...mine.known, ...changes }
                 }
                 // The answer of the store of the app brings the row of the server. Else it comes later
@@ -246,6 +297,13 @@ async function run(seed: number, kind: Kind) {
         if (!isRefused) rows[row] = { ...rows[row], ...person.saveOf(row) }
         person.answer(row, rows[row], isRefused)
     }
+    /** The client tells that no answer came. The server can have the save or not. */
+    const giveUp = (person: Person, row: RowName) => {
+        const isTaken = random(2) === 0
+        steps.push(`${person.name} loses the answer for ${row}${isTaken ? ', taken' : ''}`)
+        if (isTaken) rows[row] = { ...rows[row], ...person.saveOf(row) }
+        person.giveUp(row)
+    }
     /** Each save on its way gets no answer for minutes. The server can have it or not. */
     const loseAnswers = () => {
         for (const person of people) {
@@ -265,11 +323,17 @@ async function run(seed: number, kind: Kind) {
             check(person, rows[person.at()], 'after minutes')
         }
     }
+    /** After a lost answer, the user often types the old text again. */
+    const toType = (person: Person) => {
+        const lost = random(2) === 0 ? person.lostField() : undefined
+        if (lost) return { field: lost.field, text: lost.old }
+        return { field: FIELDS[random(FIELDS.length)], text: TEXTS[random(TEXTS.length)] }
+    }
     const step = async () => {
         const person = people[random(people.length)]
         const what = random(10)
         if (what < 2) {
-            const [field, text] = [FIELDS[random(FIELDS.length)], TEXTS[random(TEXTS.length)]]
+            const { field, text } = toType(person)
             steps.push(`${person.name} types "${text}" in ${field}`)
             await person.type(field, text)
         } else if (what === 2 && !person.saveOf(person.at()) && !person.isLoading()) {
@@ -278,6 +342,7 @@ async function run(seed: number, kind: Kind) {
         } else if (what === 3) {
             const row = ROWS.find(name => person.saveOf(name))
             if (!row) return
+            if (random(3) === 0) return giveUp(person, row)
             const isRefused = random(3) === 0
             steps.push(`${person.name} gets ${isRefused ? 'a refusal' : 'the answer'} for ${row}`)
             answer(person, row, isRefused)

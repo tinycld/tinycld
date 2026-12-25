@@ -50,11 +50,16 @@ interface Save {
      * `sent`: the store can show the changes and take them back, so they stay changes of the user.
      * `failed`: the same, until the store took them back.
      * `saved`: the server has them, so live values without them are only late.
+     * `lost`: the client gave the save up with no answer, and the store took it back. The server can have it, so each of
+     * its fields is a change, also with the value that the store shows. No time ends this, because the live values can be
+     * old for as long as there is no network: a later save, the row that comes, or `noteRead` does.
      * `expired`: no answer came in time, so the live values say what the server has. It stays for a late refusal.
      */
-    state: 'sent' | 'failed' | 'saved' | 'expired'
+    state: 'sent' | 'failed' | 'lost' | 'saved' | 'expired'
     /** The time of the save, and then of its answer. */
     at: number
+    /** For a failed save: no answer came. */
+    isUnknown?: boolean
 }
 
 /** What a form over a live record must remember between two values of the record. The draft itself is in the form. */
@@ -95,18 +100,35 @@ export function knownValues({ live, saves }: LiveDraft): FormValues {
 /**
  * What the next save starts from: `knownValues`, with the rows that a save on its way inserts and removes. A cell can be
  * written two times, but a second insert of a row is an error or a second row.
+ *
+ * Where `draft` does not have the value of a lost save, the server can have that value, so the next save starts from it
+ * and sends what the user has. The store has no row to remove for a lost insert, so that one waits for the row.
  */
-export function expectedValues({ live, saves }: LiveDraft, computedOf: ComputedCells): FormValues {
+export function expectedValues(
+    { live, saves }: LiveDraft,
+    draft: FormValues,
+    computedOf: ComputedCells
+): FormValues {
+    const lost = lostChanges(saves).filter(change => !isOfWholeRow(change))
+    return startValues({ live, saves }, notIn(draft, lost), computedOf)
+}
+
+/** `expectedValues`, where the server has the changes `lost` too. */
+function startValues(
+    { live, saves }: Pick<LiveDraft, 'live' | 'saves'>,
+    lost: readonly SentChange[],
+    computedOf: ComputedCells
+): FormValues {
     const changes = saves.flatMap(save => {
         if (save.state === 'saved') return save.changes
         if (save.state !== 'sent') return []
-        return save.changes.filter(({ kind }) => kind === 'insert' || kind === 'remove')
+        return save.changes.filter(isOfWholeRow)
     })
     // The store can still show a refused save, and the server does not have it
     const failed = saves.filter(({ state }) => state === 'failed')
     const taken = withoutUnanswered(failed, live)
     // A changed cell does not name the computed cells that followed from it, so nobody knows them now
-    for (const change of failed.flatMap(save => save.changes)) {
+    for (const change of [...failed.flatMap(save => save.changes), ...lost]) {
         const rows = change.kind === 'cell' ? rowsOf(taken[change.field]) : undefined
         if (change.kind !== 'cell' || !rows) continue
         const computed = computedOf(change.field)
@@ -114,7 +136,44 @@ export function expectedValues({ live, saves }: LiveDraft, computedOf: ComputedC
             row.id === change.row ? withoutCells(row, computed) : row
         )
     }
-    return withChanges(changes, taken)
+    return withChanges([...lost, ...changes], taken)
+}
+
+const isOfWholeRow = ({ kind }: SentChange) => kind === 'insert' || kind === 'remove'
+
+const lostChanges = (saves: readonly Save[]) =>
+    saves.filter(({ state }) => state === 'lost').flatMap(({ changes }) => changes)
+
+/** The changes whose result `draft` does not have: the user changed the same thing again. */
+const notIn = (draft: FormValues, changes: readonly SentChange[]) =>
+    changes.filter(change => !showsChange(change, draft[change.field]))
+
+/** The fields that a lost save changed. Each one is a change of the user, whatever value it has. */
+export const lostFields = ({ saves }: LiveDraft): ReadonlySet<string> =>
+    new Set(lostChanges(saves).map(({ field }) => field))
+
+/** True when the store must have the rows of the server for a right save of `draft`. */
+export const needsRead = ({ saves }: LiveDraft, draft: FormValues): boolean => {
+    const lost = lostChanges(saves)
+    return lost.some(({ kind }) => kind === 'insert') || notIn(draft, lost).length > 0
+}
+
+/**
+ * The store has read the rows of the server since the lost saves, and the live values are from after that. So a row that
+ * they lack is not on the server. A value stays a change until its save ends, because the live values can still be late.
+ */
+export function noteRead(
+    state: LiveDraft,
+    draft: FormValues,
+    computedOf: ComputedCells,
+    now: number
+): Merged {
+    const isStillUnknown = (change: SentChange) =>
+        !isOfWholeRow(change) || isWrittenAgain(change, state.saves)
+    const saves = state.saves.map(save =>
+        save.state === 'lost' ? { ...save, changes: save.changes.filter(isStillUnknown) } : save
+    )
+    return receive({ ...state, saves }, draft, state.live, computedOf, now)
 }
 
 const withoutCells = ({ id, ...cells }: TableRow, keys: ReadonlySet<string>): TableRow => ({
@@ -143,7 +202,7 @@ export function possiblePositions(
 /** The time of the next limit of a save. At that time, `receive` with the same live values can change the form. */
 export function nextLimit({ saves }: LiveDraft): number | undefined {
     const limits = saves
-        .filter(({ state }) => state !== 'expired')
+        .filter(({ state }) => state !== 'expired' && state !== 'lost')
         .map(save => save.at + limitOf(save))
     return limits.length > 0 ? Math.min(...limits) + 1 : undefined
 }
@@ -161,6 +220,12 @@ function isOfUnansweredRow(change: SentChange, saves: readonly Save[]): boolean 
             )
     )
 }
+
+/** True while a save on its way writes the same thing: what the store shows there can be of that save. */
+const isWrittenAgain = (change: SentChange, saves: readonly Save[]) =>
+    sentChanges(saves).some(
+        c => targetOf(c) === targetOf(change) || targetOf(c) === rowKeyOf(change)
+    )
 
 /**
  * The saves without the refused inserts whose row another person put back: the live row is that person's row, not the
@@ -201,27 +266,43 @@ function openSaves(saves: readonly Save[], live: FormValues, now: number): Save[
     // A save starts from the result of the one before it, so each one is laid over the live values before the next
     const values = { ...live }
     const out: Save[] = []
+    /** The changes that `under` can still get. It lays each one over `under`. */
+    const lateIn = (
+        under: FormValues,
+        changes: readonly SentChange[],
+        isOpen: (change: SentChange) => boolean
+    ) =>
+        changes.filter(change => {
+            if (isOpen(change)) return true
+            const value = under[change.field]
+            // An order of rows that are gone can show both
+            const isLate = showsChange(inverseOf(change), value) && !showsChange(change, value)
+            if (isLate) under[change.field] = withChange(change, value)
+            return isLate
+        })
     for (const save of saves) {
-        const isOver = now - save.at > limitOf(save)
+        const isOver = save.state !== 'lost' && now - save.at > limitOf(save)
         if (save.state === 'expired' || (isOver && save.state === 'sent')) {
             out.push({ ...save, state: 'expired' })
             continue
         }
-        if (isOver) continue
-        if (save.state === 'saved') {
-            const late = save.changes.filter(change => {
-                if (isOfUnansweredRow(change, saves)) return true
-                const value = values[change.field]
-                // An order of rows that are gone can show both
-                const isLate = showsChange(inverseOf(change), value) && !showsChange(change, value)
-                if (!isLate) return false
-                values[change.field] = withChange(change, values[change.field])
-                return true
-            })
-            if (late.length > 0) out.push({ ...save, changes: late })
+        const isShown = save.changes.some(change => showsChange(change, values[change.field]))
+        if (save.state === 'lost' || (save.isUnknown && (isOver || !isShown))) {
+            // One that is over now ends in this round, and no later limit looks at the lost one again
+            const later = saves
+                .slice(saves.indexOf(save) + 1)
+                .filter(({ state, at }) => state === 'sent' && now - at <= UNANSWERED_SAVE_MS)
+            // Over a copy: the save after a lost one starts from the value of the store, and not from the lost one
+            const changes = lateIn({ ...values }, save.changes, c => isWrittenAgain(c, later))
+            if (changes.length > 0) out.push({ ...save, changes, state: 'lost' })
             continue
         }
-        const isShown = save.changes.some(change => showsChange(change, values[change.field]))
+        if (isOver) continue
+        if (save.state === 'saved') {
+            const changes = lateIn(values, save.changes, c => isOfUnansweredRow(c, saves))
+            if (changes.length > 0) out.push({ ...save, changes })
+            continue
+        }
         if (save.state === 'sent' || isShown) out.push(save)
     }
     // Late saves that together change nothing (a value that went back) must not hide what another person writes next
@@ -238,6 +319,7 @@ function openSaves(saves: readonly Save[], live: FormValues, now: number): Save[
 function withoutUnanswered(saves: readonly Save[], values: FormValues): FormValues {
     const out = { ...values }
     for (const save of [...saves].reverse()) {
+        // A lost save too: a later save on its way can have removed the row that the lost one added
         if (save.state === 'saved' || save.state === 'expired') continue
         for (const back of inOrder(save.changes.map(inverseOf))) {
             const isShown = showsChange(inverseOf(back), out[back.field])
@@ -291,6 +373,46 @@ const addedRows = (saves: readonly Save[], field: string) =>
         )
     )
 
+/**
+ * The changes with no answer that the live values tell about now, and that the user changed again. What the user has there
+ * is a change of the sent value, so it stays when that value comes, also when it is the value from before the save. An
+ * added row that comes was the row that was sent, so only the cells that differ from that one are changes of the user.
+ */
+function settledChanges(
+    before: readonly Save[],
+    after: readonly Save[],
+    draft: FormValues
+): SentChange[] {
+    const open = new Set(after.flatMap(({ changes }) => changes))
+    const unknown = before.filter(save => save.isUnknown).flatMap(({ changes }) => changes)
+    return unknown.filter(
+        change =>
+            !open.has(change) &&
+            (change.kind === 'insert' || !showsChange(change, draft[change.field]))
+    )
+}
+
+/**
+ * Where a save expired and another person wrote a third value: the value that the save replaced, which the user saw. The
+ * third value gets a note then, also when it is the value from before the first edit.
+ */
+function replacedValues(
+    before: readonly Save[],
+    after: readonly Save[],
+    live: FormValues
+): SentChange[] {
+    const old = new Set(before.filter(({ state }) => state === 'expired').map(s => s.written))
+    return after
+        .filter(({ state, written }) => state === 'expired' && !old.has(written))
+        .flatMap(({ changes }) => changes)
+        .filter(({ kind }) => kind === 'value' || kind === 'cell')
+        .map(change => ({ change, back: inverseOf(change) }))
+        .filter(({ change, back }) =>
+            [change, back].every(c => !showsChange(c, live[change.field]))
+        )
+        .map(({ back }) => back)
+}
+
 /** Takes new live values into the form. */
 export function receive(
     state: LiveDraft,
@@ -305,10 +427,18 @@ export function receive(
     const base = withoutUnanswered(saves, knownValues(next))
     const origin: FormValues = {}
     const values = { ...draft }
+    const settled = settledChanges(state.saves, saves, draft)
+    const before = {
+        base: withChanges(settled, state.base),
+        origin: withChanges(
+            [...settled, ...replacedValues(state.saves, saves, live)],
+            state.origin
+        ),
+    }
     for (const field of Object.keys(base)) {
         const merged = mergeField(
-            state.base[field],
-            state.origin[field],
+            before.base[field],
+            before.origin[field],
             draft[field],
             base[field],
             computedOf(field),
@@ -344,7 +474,27 @@ export function noteSent(
     computedOf: ComputedCells,
     now: number
 ): LiveDraft {
-    return { ...state, saves: [...state.saves, sentSave(from, sent, computedOf, now)] }
+    const save = sentSave(from, sent, computedOf, now)
+    const lost = new Set(lostChanges(state.saves).map(targetOf))
+    // The store goes back to its own value, and not to the lost one that the save starts from
+    const stored = startValues(state, [], computedOf)
+    const changes = save.changes.map(change =>
+        lost.has(targetOf(change)) ? startingIn(change, stored) : change
+    )
+    return { ...state, saves: [...state.saves, { ...save, changes }] }
+}
+
+/** The same change from what `values` have. */
+function startingIn(change: SentChange, values: FormValues): SentChange {
+    const value = values[change.field]
+    if (change.kind === 'value') return startingFrom(change, value)
+    const rows = rowsOf(value) ?? []
+    if (change.kind === 'order') {
+        const ids = new Set(change.from)
+        return { ...change, from: rows.map(({ id }) => id).filter(id => ids.has(id)) }
+    }
+    const row = change.kind === 'cell' && rows.find(({ id }) => id === change.row)
+    return row ? startingFrom(change, row[change.cell]) : change
 }
 
 function sentSave(from: FormValues, sent: Sent, computedOf: ComputedCells, now: number): Save {
@@ -445,6 +595,7 @@ function reopened(state: LiveDraft, draft: FormValues, save: Save, now: number):
  *
  * With `isUnknown`, no answer came, so the server can have the save. Its limit is then over with the next change of the
  * live values, or a moment later: by then the store took the save back, and what it still shows is what the server has.
+ * The rest of the save is `lost`.
  */
 export function noteFailed(
     state: LiveDraft,
@@ -472,8 +623,10 @@ export function noteFailed(
         })
         const isFailed = save.state === 'sent' && (!written || save.written === written)
         if (!isFailed) return { ...save, changes }
-        for (const c of changes) if (c.kind === 'insert') missing.set(rowKeyOf(c), [])
-        return { ...save, changes, state: 'failed' as const, at }
+        // With no answer the server can have the row, and the later saves get answers of their own
+        if (!isUnknown)
+            for (const c of changes) if (c.kind === 'insert') missing.set(rowKeyOf(c), [])
+        return { ...save, changes, state: 'failed' as const, at, isUnknown }
     })
     const withLost = (change: SentChange) =>
         change.kind === 'insert' ? [change, ...(missing.get(rowKeyOf(change)) ?? [])] : [change]

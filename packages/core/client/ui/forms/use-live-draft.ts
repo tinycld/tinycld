@@ -1,14 +1,21 @@
 import { setFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { fillMissing, withoutFilled } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { draftsInSaves } from '@tinycld/core/client/internal/lib/forms/record-saves'
+import { withUnknown } from '@tinycld/core/client/internal/lib/forms/unknown-values'
+import { readLostRows } from '@tinycld/core/client/internal/lib/lost-writes'
+import type { Db } from '@tinycld/core/client/lib/data'
+import { useDb } from '@tinycld/core/client/lib/data-context'
 import {
     type ComputedCells,
     expectedValues,
     type LiveDraft,
+    lostFields,
     type Merged,
+    needsRead,
     nextLimit,
     noteEarlierFailed,
     noteFailed,
+    noteRead,
     noteSaved,
     noteSent,
     notesOf,
@@ -95,7 +102,10 @@ function asTyped(raw: unknown, draft: unknown, merged: unknown): unknown {
     })
 }
 
-/** Gives the form the merged values, and `base` as its default values: a field that differs from them is dirty. */
+/**
+ * Gives the form the merged values, and `base` as its default values: a field that differs from them is dirty. A field
+ * of a lost save gets a default value that no value is equal to, so it is dirty also with the value that the store shows.
+ */
 function show(form: Form, before: FormValues, { state, draft }: Merged) {
     for (const field of Object.keys(draft)) moveCellErrors(form, field, before[field], draft[field])
     if (!sameValue(before, draft)) {
@@ -110,10 +120,11 @@ function show(form: Form, before: FormValues, { state, draft }: Merged) {
     const held = form.getValues()
     const missingIn = (key: string) => (held[key] === undefined ? undefined : null)
     const missing = Object.keys(held).filter(key => state.base[key] === undefined)
-    form.resetDefaultValues({
+    const base = {
         ...copyValues(state.base),
         ...Object.fromEntries(missing.map(key => [key, missingIn(key)])),
-    })
+    }
+    form.resetDefaultValues(withUnknown(base, lostFields(state)))
 }
 
 type Rules = Pick<Input, 'complete' | 'computedOf'>
@@ -160,7 +171,10 @@ function change(draft: RecordDraft, step: Step, isNew = false) {
     const values = rules.complete(copyValues(raw))
     const merged = step(draft.state, values, rules.computedOf, Date.now())
     const isShown =
-        !isNew && sameValue(merged.state.base, draft.state.base) && sameValue(merged.draft, values)
+        !isNew &&
+        sameValue(merged.state.base, draft.state.base) &&
+        sameValue([...lostFields(merged.state)], [...lostFields(draft.state)]) &&
+        sameValue(merged.draft, values)
     draft.state = merged.state
     if (left) {
         draft.left = { ...left, values: merged.draft }
@@ -170,6 +184,13 @@ function change(draft: RecordDraft, step: Step, isNew = false) {
     if (!isShown) show(place.form, values, merged)
     setFieldNotes(place.form.control, notesOf(merged.state, rules.computedOf))
     place.onChange()
+}
+
+async function readLost(db: Db, draft: RecordDraft) {
+    await readLostRows(db.connection)
+    // The rows are in the store now, and a render brings them into the form
+    await new Promise(resolve => setTimeout(resolve))
+    change(draft, noteRead)
 }
 
 function leave(draft: RecordDraft, { complete, computedOf }: Rules) {
@@ -203,6 +224,8 @@ type Step = (state: LiveDraft, draft: FormValues, computedOf: ComputedCells, now
  */
 export function useLiveDraft(input: Input) {
     const { form, recordKey, values } = input
+    // Null in a test with no server
+    const db = useDb()
     const [held, hold] = useState(() => startVisit(recordKey, values))
     const visit = held.recordKey === recordKey ? held : startVisit(recordKey, values)
     if (visit !== held) hold(visit)
@@ -281,19 +304,40 @@ export function useLiveDraft(input: Input) {
         )
     })
 
+    const typed = () => {
+        const { left, place, state } = visit.draft
+        return left?.values ?? valuesIn(place?.form ?? form, state)
+    }
+
     return {
         draft: () => visit.draft,
         /** What the user has in the form now, or had when the form went to another record. */
-        typed: () => {
-            const { left, place, state } = visit.draft
-            return left?.values ?? valuesIn(place?.form ?? form, state)
+        typed,
+        /** True when a save would write nothing, and no lost save is open. */
+        isClean: () => {
+            const { state } = visit.draft
+            const now = typed()
+            if (lostFields(state).size > 0) return false
+            return Object.entries(state.base).every(([key, value]) => sameValue(now[key], value))
+        },
+        /**
+         * Reads the rows of the lost writes from the server. Undefined when the next plan needs none, so that a plan
+         * reads the form in the same moment. After a lost save, the store can have an old row, and it sends no update
+         * that is equal to it. It rejects when no answer comes.
+         */
+        readLost: () => {
+            const { draft } = visit
+            return db && needsRead(draft.state, typed()) ? readLost(db, draft) : undefined
         },
         /** `typed` for `held`, which is what the form gives to its resolver. */
         read: (held: FormValues) => readFrom(held, visit.draft.state),
         /** True when this form does not show the draft: it left the record. */
         hasLeft: () => visit.draft.place?.form !== form,
-        /** What the next save starts from. */
-        expected: () => expectedValues(visit.draft.state, input.computedOf),
+        /** What a save of the values `given` starts from. It knows the live values of this call, and none that come later. */
+        expected: () => {
+            const { state } = visit.draft
+            return (given: FormValues) => expectedValues(state, given, input.computedOf)
+        },
         possiblePositions: (field: string, live: Readonly<Record<string, number>>) =>
             possiblePositions(visit.draft.state, field, live),
         /** Runs `task` after the one before it, so that two plans never start from the same values. */

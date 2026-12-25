@@ -1,8 +1,8 @@
-import { type FerrobaseCollection, FerrobaseError, newId } from '@ferrobase/client'
+import { type FerrobaseCollection, newId } from '@ferrobase/client'
 import type { CollectionHandle } from '@ferrobase/client/schema'
-import { type Collection, createLiveQueryCollection, eq, type Transaction } from '@tanstack/db'
+import type { Transaction } from '@tanstack/db'
 import { hasCode, saved } from '@tinycld/core/client/internal/lib/refusals'
-import { withTimeLimit } from '@tinycld/core/client/internal/lib/time-limit'
+import { withStoredRow } from '@tinycld/core/client/internal/lib/stored-row'
 import { useState } from 'react'
 import { createStore, type StoreApi, useStore } from 'zustand'
 
@@ -29,8 +29,6 @@ export function useNewRecordId(): NewRecord {
     const { id, isMaybeSaved } = useStore(store)
     return { id, isMaybeSaved, store }
 }
-
-export const LOOK_MS = 15_000
 
 interface NewRecordWrites {
     /** Inserts the record with this id. With other rows that belong to it, give an `atomic`. */
@@ -101,49 +99,5 @@ async function saveAgain<C extends CollectionHandle>(
     } catch (error) {
         // The lost write can come between the look and the insert
         if (!isConflict(error) || !(await changeStored())) throw error
-    }
-}
-
-/** Runs `work` while the store holds the row, which a change needs. False when the server does not have the row. */
-async function withStoredRow<C extends CollectionHandle>(
-    collection: FerrobaseCollection<C>,
-    id: string,
-    work: () => Promise<void>
-): Promise<boolean> {
-    // TypeScript cannot see the fields of a row of the generic `C`, but each row has an id
-    const rows = collection as unknown as Collection<{ id: string }, string>
-    // With an order and a limit, it is a subscription of its own. A query of the screen for the same id would share its
-    // answer, which can be older than the record
-    const found = createLiveQueryCollection({
-        query: q =>
-            q
-                .from({ row: rows })
-                .where(({ row }) => eq(row.id, id))
-                .orderBy(({ row }) => row.id)
-                .limit(1),
-    })
-    try {
-        await answerOf(found.toArrayWhenReady())
-        if (!collection.has(id)) return false
-        await work()
-        return true
-    } finally {
-        await found.cleanup()
-    }
-}
-
-/** With no answer, nobody knows more than after the lost save, also when this request itself did not go out. */
-async function answerOf(load: Promise<unknown>): Promise<void> {
-    const limit = {
-        ms: LOOK_MS,
-        signal: new AbortController().signal,
-        errorAtLimit: () => new Error('the server did not tell in time if it has the record'),
-    }
-    try {
-        await withTimeLimit(limit, () => load)
-    } catch (cause) {
-        const error = new FerrobaseError('unknown_outcome', 'the record can be stored')
-        error.cause = cause
-        throw error
     }
 }

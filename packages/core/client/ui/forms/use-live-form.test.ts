@@ -4,7 +4,8 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { fieldNotesOf } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { useController, z } from '@tinycld/core/client/ui/form'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { UNANSWERED_SAVE_MS } from '@tinycld/core/shared/internal/lib/forms/live-draft'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useLiveForm } from './use-live-form'
 
 const schema = z.object({
@@ -180,6 +181,112 @@ it('after a lost answer, the typed value stays a change when the store takes it 
     expect(page.now().isDirty).toBe(false)
     page.type('name', 'Gears')
     expect(await page.changes()).toEqual({ name: 'Gears' })
+})
+
+/** A save of the name `Cogs` gets no answer, and the store takes it back. */
+async function loseSave(page: Page) {
+    page.type('name', 'Cogs')
+    const changes = await changesOf(page)
+    page.row({ name: 'Cogs' })
+    page.row({ name: 'Gears' })
+    act(() => page.now().onError(noAnswer(), changes))
+}
+
+it('after a lost answer, the old value is a change, and the save sends it', async () => {
+    const page = open()
+    await loseSave(page)
+    page.type('name', 'Gears')
+    expect(page.now().isDirty).toBe(true)
+    const changes = await changesOf(page)
+    expect(changes).toEqual({ name: 'Gears' })
+    let isClean = false
+    act(() => {
+        isClean = page.now().markSaved(changes).isClean
+    })
+    expect(isClean).toBe(true)
+    expect(page.now().isDirty).toBe(false)
+    page.row({ name: 'Nuts' })
+    expect(page.shown().name).toBe('Nuts')
+})
+
+it('after a lost answer, a dialog with the old value does not close with nothing sent', async () => {
+    const page = open()
+    page.type('about', 'New text')
+    const other = await changesOf(page)
+    await loseSave(page)
+    page.type('name', 'Gears')
+    expect(page.now().markSaved(other).isClean).toBe(false)
+})
+
+it('after a lost answer, the typed old value stays when the row comes with the sent one', async () => {
+    const page = open()
+    await loseSave(page)
+    page.type('name', 'Gears')
+    page.row({ about: 'New text' })
+    page.row({ name: 'Cogs' })
+    expect(page.shown().name).toBe('Gears')
+    expect(page.now().isDirty).toBe(true)
+    expect(page.note('name')).toBeUndefined()
+    expect(await page.changes()).toEqual({ name: 'Gears' })
+})
+
+it.each([
+    'Cogs',
+    'Gears',
+])('after a lost answer, "%s" stays with a note when another person writes the field', async typed => {
+    const page = open()
+    await loseSave(page)
+    page.type('name', typed)
+    page.row({ name: 'Nuts' })
+    expect(page.shown().name).toBe(typed)
+    expect(page.note('name')).toBe('Nuts')
+    expect(await page.changes()).toEqual({ name: typed })
+})
+
+it('a third value after a lost answer has no note about the own save', async () => {
+    const page = open()
+    await loseSave(page)
+    page.type('name', 'Bolts')
+    page.row({ name: 'Cogs' })
+    expect(page.shown().name).toBe('Bolts')
+    expect(page.note('name')).toBeUndefined()
+    expect(await page.changes()).toEqual({ name: 'Bolts' })
+})
+
+it('after a lost answer, the sent value with a space that the schema removes goes out', async () => {
+    const page = open()
+    await loseSave(page)
+    page.type('name', ' Cogs ')
+    expect(await page.changes()).toEqual({ name: 'Cogs' })
+})
+
+it('after a lost answer, no time takes the typed old value away', async () => {
+    vi.useFakeTimers()
+    try {
+        const page = open()
+        await loseSave(page)
+        page.type('name', 'Gears')
+        act(() => vi.advanceTimersByTime(2 * UNANSWERED_SAVE_MS))
+        expect(page.now().isDirty).toBe(true)
+        page.row({ name: 'Cogs' })
+        expect(page.shown().name).toBe('Gears')
+        expect(page.now().isDirty).toBe(true)
+    } finally {
+        vi.useRealTimers()
+    }
+})
+
+it('the old value that the user types before the lost answer stays too', async () => {
+    const page = open()
+    page.type('name', 'Cogs')
+    const changes = await changesOf(page)
+    page.row({ name: 'Cogs' })
+    page.type('name', 'Gears')
+    act(() => page.now().onError(noAnswer(), changes))
+    // The row came during the save, so the store does not go back
+    await act(() => new Promise(resolve => setTimeout(resolve, 10)))
+    expect(page.shown().name).toBe('Gears')
+    expect(page.now().isDirty).toBe(true)
 })
 
 it('the row goes away: the text stays, and a save says so', async () => {

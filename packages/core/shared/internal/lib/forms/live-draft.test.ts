@@ -5,13 +5,17 @@ import {
     ANSWERED_SAVE_MS,
     expectedValues,
     type LiveDraft,
+    lostFields,
     type Merged,
+    needsRead,
     noteFailed,
+    noteRead,
     noteSaved,
     noteSent,
     notesOf,
     receive,
     startDraft,
+    UNANSWERED_SAVE_MS,
 } from './live-draft'
 import { sameValue } from './same-value'
 import { rowsOf } from './sent-changes'
@@ -110,8 +114,18 @@ class Session {
         }
     }
 
+    /** Before a save, the store reads the rows of the lost writes. */
+    read() {
+        const { state, draft } = this
+        if (!needsRead(state, { lines: draft })) return
+        this.live = this.withOpenSaves()
+        this.show()
+        this.take(noteRead(this.state, { lines: this.draft }, noneOf, this.now))
+    }
+
     save(isRefused: boolean) {
-        const from = expectedValues(this.state, noneOf)
+        this.read()
+        const from = expectedValues(this.state, { lines: this.draft }, noneOf)
         if (sameValue(from.lines, this.draft)) return
         const plan = planTableWrites(rowsOf(from.lines) ?? [], this.draft, [])
         for (const { cells } of plan.update) expect(Object.keys(cells)).not.toContain('note')
@@ -134,19 +148,33 @@ class Session {
         this.server = next ?? this.server
     }
 
-    answer() {
+    /** With `isLost`, the form learns only that no answer came. */
+    answer(isLost = false) {
         const save = this.saves.find(s => s.isDone)
         if (!save) return
         this.saves = this.saves.filter(s => s !== save)
-        const { state } = this
+        const { state, now } = this
         const draft = { lines: this.draft }
-        const note = save.isRefused ? noteFailed : noteSaved
-        this.take(note(state, draft, save.written, noneOf, this.now))
-        if (!this.isShownAtOnce) return
-        // The store takes back a refused write, and still shows the ones on their way
-        const open = this.saves.map(({ plan }) => plan)
-        this.live = open.reduce((rows, plan) => written(rows, plan) ?? rows, this.server)
+        if (isLost) this.take(noteFailed(state, draft, save.written, noneOf, now, true))
+        else {
+            const note = save.isRefused ? noteFailed : noteSaved
+            this.take(note(state, draft, save.written, noneOf, now))
+        }
+        if (this.isShownAtOnce) {
+            // The store takes back a refused write, and still shows the ones on their way
+            this.live = this.withOpenSaves()
+            this.show()
+        }
+        if (!isLost) return
+        // The timer of the form, before the user can do anything
+        this.now += 2
         this.show()
+    }
+
+    /** The rows of the server, as the store shows them. */
+    withOpenSaves() {
+        const open = this.isShownAtOnce ? this.saves.map(({ plan }) => plan) : []
+        return open.reduce((rows, plan) => written(rows, plan) ?? rows, this.server)
     }
 
     deliver() {
@@ -181,6 +209,81 @@ class Session {
     }
 }
 
+describe('one value after a lost answer', () => {
+    const OLD = { name: 'old' }
+    const SENT = { name: 'sent' }
+    /** The save of `SENT` got no answer, and the user typed `draft` then. */
+    function lost(draft: { name: string }) {
+        const sent = noteSent(startDraft(OLD), OLD, { written: SENT, values: SENT }, noneOf, 0)
+        const { state } = noteFailed(sent, SENT, SENT, noneOf, 1, true)
+        return receive(state, draft, OLD, noneOf, 10)
+    }
+    const startOf = ({ state, draft }: Merged) => expectedValues(state, draft, noneOf)
+
+    it('the old value is a change, and no time ends that', () => {
+        const { state } = lost(OLD)
+        const late = receive(state, OLD, OLD, noneOf, 10 * ANSWERED_SAVE_MS)
+        expect([...lostFields(late.state)]).toEqual(['name'])
+        expect(startOf(late)).toEqual(SENT)
+    })
+
+    it('the old value stays when the row with the sent value comes, with no note', () => {
+        const came = receive(lost(OLD).state, OLD, SENT, noneOf, 20)
+        expect(came.draft).toEqual(OLD)
+        expect(startOf(came)).toEqual(SENT)
+        expect(notesOf(came.state, noneOf)).toEqual({})
+        expect(lostFields(came.state).size).toBe(0)
+    })
+
+    it('the sent value is no change when the row comes with it', () => {
+        const came = receive(lost(SENT).state, SENT, SENT, noneOf, 20)
+        expect(came.draft).toEqual(SENT)
+        expect(startOf(came)).toEqual(SENT)
+        expect(lostFields(came.state).size).toBe(0)
+    })
+
+    it('a save of the old value that succeeds ends it', () => {
+        const typed = lost(OLD)
+        const again = { ...OLD }
+        const change = { written: again, values: again }
+        const sent = noteSent(typed.state, startOf(typed), change, noneOf, 20)
+        const saved = noteSaved(sent, OLD, again, noneOf, 21)
+        const shown = receive(saved.state, saved.draft, OLD, noneOf, 22)
+        expect(shown.draft).toEqual(OLD)
+        expect(startOf(shown)).toEqual(OLD)
+        expect(lostFields(shown.state).size).toBe(0)
+    })
+
+    it('the value of another person gives a note, and the typed value stays', () => {
+        const other = receive(lost(OLD).state, OLD, { name: 'other' }, noneOf, 20)
+        expect(other.draft).toEqual(OLD)
+        expect(Object.keys(notesOf(other.state, noneOf))).toEqual(['name'])
+    })
+})
+
+it('a lost answer ends when a later save of the same value expires', () => {
+    const [old, sent] = [{ name: 'old' }, { name: 'sent' }]
+    const again = { ...sent }
+    const first = noteSent(startDraft(old), old, { written: sent, values: sent }, noneOf, 0)
+    const lost = noteFailed(first, sent, sent, noneOf, 1, true)
+    const known = expectedValues(lost.state, sent, noneOf)
+    const second = noteSent(lost.state, known, { written: again, values: again }, noneOf, 2)
+    const came = receive(second, sent, sent, noneOf, 3)
+    const over = receive(came.state, came.draft, sent, noneOf, UNANSWERED_SAVE_MS + 3)
+    expect(lostFields(over.state).size).toBe(0)
+})
+
+it('a value that another person sets back to the first one during a save with no answer gets a note', () => {
+    const [empty, mine] = [{ name: '' }, { name: 'mine' }]
+    const theirs = receive(startDraft(empty), mine, { name: 'theirs' }, noneOf, 0)
+    const known = expectedValues(theirs.state, mine, noneOf)
+    const sent = noteSent(theirs.state, known, { written: mine, values: mine }, noneOf, 1)
+    const back = receive(sent, mine, empty, noneOf, 2)
+    const over = receive(back.state, back.draft, empty, noneOf, UNANSWERED_SAVE_MS + 2)
+    expect(over.draft).toEqual(mine)
+    expect(Object.keys(notesOf(over.state, noneOf))).toEqual(['name'])
+})
+
 describe('a form over live rows', () => {
     for (const isShownAtOnce of [true, false])
         it(`loses no edit and writes each one time, with a store that shows a write ${isShownAtOnce ? 'at once' : 'when it is done'}`, () => {
@@ -192,7 +295,7 @@ describe('a form over live rows', () => {
                     if (what < 2) session.type()
                     else if (what === 2) session.save(random(4) === 0)
                     else if (what === 3) session.commit()
-                    else if (what === 4) session.answer()
+                    else if (what === 4) session.answer(random(4) === 0)
                     else if (what === 5) session.deliver()
                     else session.other()
                 }
@@ -212,7 +315,7 @@ describe('a form over live rows', () => {
                     expect(rows.has(id), `${label}: the removed row ${id}`).toBe(false)
                 const inForm = new Map(session.draft.map(row => [row.id, row] as const))
                 expect(inForm, `${label}: the form shows the server`).toEqual(rows)
-                const { lines } = expectedValues(session.state, noneOf)
+                const { lines } = expectedValues(session.state, { lines: session.draft }, noneOf)
                 expect(sameValue(lines, session.draft)).toBe(true)
                 expect(notesOf(session.state, noneOf), `${label}: no note is left`).toEqual({})
                 expect(session.state.saves, `${label}: no save is left`).toEqual([])
