@@ -288,11 +288,15 @@ class LayoutSizes {
             return size
         }
         for (const { column } of plan.columns) this.#all += cell(column.id)
+        // A period of the run chooses the columns of a pivot, so here only the most that it can have is known
         this.#all += (plan.pivot?.most ?? 0) * cell('')
-        if (Math.max(...cells.values()) > MOST_ROW_NODES || this.#all > MOST_LAYOUT_NODES) {
+        const isRowTooLarge = Math.max(...cells.values()) > MOST_ROW_NODES
+        if (isRowTooLarge || this.#all > MOST_LAYOUT_NODES) {
+            const isOfPivot = plan.pivot && !isRowTooLarge
+            const orColumns = isOfPivot ? ', or lower maxColumns of the pivot' : ''
             throw new Refused(
                 at,
-                "the layout's computed rows are too large; reference fewer earlier rows"
+                `the layout's computed rows are too large; reference fewer earlier rows${orColumns}`
             )
         }
         const { row = '' } = item
