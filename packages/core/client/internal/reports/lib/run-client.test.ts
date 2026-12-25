@@ -95,6 +95,8 @@ describe('isTransientRunError', () => {
         expect(isTransientRunError(await failureOf(503))).toBe(true)
         expect(isTransientRunError(await failureOf(500))).toBe(true)
         expect(isTransientRunError(await failureOf(404))).toBe(false)
+        // The server has no such thing: a second request gets the same answer
+        expect(isTransientRunError(await failureOf(501))).toBe(false)
         expect(isTransientRunError(new Error('boom'))).toBe(false)
     })
 })

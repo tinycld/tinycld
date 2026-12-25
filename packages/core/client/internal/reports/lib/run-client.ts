@@ -203,10 +203,15 @@ async function failureOf(response: Response): Promise<Error> {
     return new RouteFailure(response.status, error.code, error.message)
 }
 
-/** The server could not be reached, or failed (5xx, including the read-only 503). */
+const NOT_IMPLEMENTED = 501
+
+/**
+ * The server could not be reached, or failed (5xx, including the read-only 503). A 501 and each 4xx are final: the same
+ * request gets the same answer.
+ */
 export function isTransientRunError(error: unknown): boolean {
     if (error instanceof ServerUnreachableError) return true
-    return error instanceof RouteFailure && error.status >= 500
+    return error instanceof RouteFailure && error.status >= 500 && error.status !== NOT_IMPLEMENTED
 }
 
 /** A route that only reads, so its request can go out again. */

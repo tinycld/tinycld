@@ -364,14 +364,17 @@ test('a report that the reader cannot read says so', async ({ page }) => {
     await expect(page).toHaveURL(/\/a\/reports$/)
 })
 
-// Until the run has its route, the server answers 501. The run tries such an answer 3 times, with waits of 1 s and 2 s,
-// so this test and the next one take about 4 s.
+// The answer of the run for the two tests of a refusal: one that the run does not try again
+const refuseRuns = (page: Page) =>
+    page.route('**/api/salesstub/reports/run**', route => route.fulfill({ status: 501, json: {} }))
+
 test('a refused run shows a message, and the report can still be shared', async ({
     page,
     server,
 }) => {
     const title = uniqueName('Refused')
     const [id = ''] = await seedReports(server, [{ title, source: 'salesstub.sales' }])
+    await refuseRuns(page)
     await login(page, { startAt: `${HUB}/${id}` })
 
     await expect(page.getByTestId('report-title')).toHaveText(title)
@@ -389,6 +392,7 @@ test('on a phone the report screen has its actions in a menu', async ({ page, se
     const title = uniqueName('Phone screen')
     const [id = ''] = await seedReports(server, [{ title, source: 'salesstub.sales' }])
     await page.setViewportSize(PHONE)
+    await refuseRuns(page)
     await login(page, { startAt: `${HUB}/${id}` })
 
     await expect(page.getByTestId('report-title')).toHaveText(title)
