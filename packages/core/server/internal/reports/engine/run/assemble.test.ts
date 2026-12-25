@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { ReadOptions } from '@tinycld/core/server/internal/reports/engine/read'
 import { PastRows } from '@tinycld/core/server/internal/reports/engine/run/grouped'
+import { decoded, encoded } from '@tinycld/core/server/internal/reports/engine/run/paging'
 import { RunRefused } from '@tinycld/core/server/internal/reports/engine/run/refused'
 import {
     type RunInput,
@@ -414,6 +415,23 @@ describe('the pages', () => {
             's:["zebra","USD"]',
             'total:["USD"]',
         ])
+    })
+
+    test('a cursor is refused when a group key has another type than its column', async () => {
+        const { run } = setUp(byNote)
+        const { page } = await run({ limit: 2 })
+        const cursor = decoded(page?.next ?? '') as { g: unknown[] }
+        expect(cursor.g).toEqual(['f2', 'USD'])
+        for (const g of [
+            [1, 'USD'],
+            ['f2', 1],
+        ]) {
+            const changed = encoded({ ...cursor, g })
+            expect(await refusalOf(run({ limit: 2, cursor: changed }))).toMatchObject({
+                status: 400,
+                problems: { 'options.cursor': { code: 'invalid' } },
+            })
+        }
     })
 
     test.each<[string, RunOptions]>([

@@ -63,12 +63,25 @@ export const groupCursorText = (print: string, { key, path, isIn, detail, held }
 const isValues = (value: unknown): value is KeyValue[] =>
     Array.isArray(value) && value.every(one => isKeyValue(one))
 
-function readHeld(value: unknown, keys: number): ShownGroup[] {
+/** The key of a group of one level: each part has the type of its column. The key is the last sort value of its level. */
+function isKeyAt(
+    key: unknown,
+    level: number,
+    levels: readonly LevelPlan[],
+    currencies: number
+): key is GroupKey {
+    if (!isGroupKey(key) || key.length !== level + currencies) return false
+    return key.every((part, i) =>
+        isKeyValue(part, i < level ? levels[i + 1]?.order.at(-1) : { kind: 'text' })
+    )
+}
+
+function readHeld(value: unknown, isKey: (key: unknown) => key is GroupKey): ShownGroup[] {
     if (value === undefined) return []
     if (!Array.isArray(value) || value.length > MOST_HELD) throw badCursor()
     return value.map((one: unknown) => {
         const [key, values]: unknown[] = Array.isArray(one) ? one : []
-        if (isGroupKey(key) && key.length === keys && isValues(values)) return { key, values }
+        if (isKey(key) && isValues(values)) return { key, values }
         throw badCursor()
     })
 }
@@ -86,7 +99,7 @@ export function readGroupCursor(
     if (f !== print || !Array.isArray(path) || path.length < 1 || path.length > groups) {
         throw badCursor()
     }
-    if (!isGroupKey(key) || key.length !== path.length + currencies) throw badCursor()
+    if (!isKeyAt(key, path.length, levels, currencies)) throw badCursor()
     const values = path.map((one: unknown, n) => {
         const order = levels[n + 1]?.order ?? []
         const isPath =
@@ -97,8 +110,8 @@ export function readGroupCursor(
         throw badCursor()
     })
     const isIn = i === 1
-    if (detail === undefined)
-        return { key, path: values, isIn, held: readHeld(h, groups + currencies) }
+    const held = readHeld(h, (one): one is GroupKey => isKeyAt(one, groups, levels, currencies))
+    if (detail === undefined) return { key, path: values, isIn, held }
     if (!isValues(detail) || !isIn || path.length !== groups) throw badCursor()
-    return { key, path: values, isIn, detail, held: readHeld(h, groups + currencies) }
+    return { key, path: values, isIn, detail, held }
 }
