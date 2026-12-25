@@ -93,7 +93,7 @@ async function* headPartsOf(db: AggregateDb, where: RulesOn) {
 /**
  * The rules of the organization that are on for the trigger. The job has all of them in memory at one time, because they
  * run in the order of their positions. Measured at `6fcd7676`: 10,000 fit in a job, and 20,000 do not. Of the personal
- * rules, 20,000 fit and 50,000 do not. Above that, the event starts no rule: see "Open items" in `CONVERSION.md`.
+ * rules of the people of one event, 20,000 fit and 50,000 do not. Above that, the event starts no rule: see "Open items" in `CONVERSION.md`.
  */
 export async function rulesOfOrg(db: AggregateDb, triggerRef: string): Promise<RuleHead[]> {
     const heads: RuleHead[] = []

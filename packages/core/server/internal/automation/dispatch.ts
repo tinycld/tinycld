@@ -68,7 +68,7 @@ import {
 } from '@tinycld/core/server/internal/automation/runs'
 import { mayRead } from '@tinycld/core/server/internal/automation/too-large'
 import { withinTime } from '@tinycld/core/server/internal/time-limit'
-import { countOf, LARGEST_SIZE } from '@tinycld/core/shared/internal/lib/automation/rule-size'
+import { LARGEST_SIZE, sizeOf } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 
 const MAX_CHANGES = 50
 export const DISPATCH_ATTEMPTS = 5
@@ -114,8 +114,8 @@ const TRIED_TTL = 30 * 24 * 60 * 60 * 1000
 interface Tried {
     ruleId: string
     step: 'evaluates' | 'reads' | 'writes' | 'done'
-    /** How many the texts of the record have. The last attempt does not read the record, which can be too large for it. */
-    characters: number
+    /** The `sizeOf` of the record. The last attempt does not read the record, which can be too large for it. */
+    recordSize: number
 }
 
 interface Part {
@@ -164,9 +164,9 @@ const usedTimeOf = ({ after, cut }: EventChange, place: Place) =>
 /** Gives the function that keeps, for the last attempt, at which rule the last try is. */
 async function noteOf({ record }: Subject, db: Db, { kv }: EngineServer) {
     const key = await storeAnswer(db, TRIED_KEY, `automation.tried:${crypto.randomUUID()}`)
-    const { characters } = countOf(record)
-    return (at: Omit<Tried, 'characters'>) => {
-        const tried: Tried = { ...at, characters }
+    const recordSize = sizeOf(record)
+    return (at: Omit<Tried, 'recordSize'>) => {
+        const tried: Tried = { ...at, recordSize }
         return kv.set(key, tried, { ttl: TRIED_TTL })
     }
 }
@@ -455,7 +455,7 @@ async function giveUpRule(
 function errorOf({ size }: RuleHead, tried: Tried | null): FailedEventPayload['error'] {
     if (tried?.step !== 'evaluates') return 'server'
     const isSaved = size !== null && size <= LARGEST_SIZE
-    return isSaved && tried.characters > LARGE_RECORD ? 'record' : 'rule'
+    return isSaved && tried.recordSize > LARGE_RECORD ? 'record' : 'rule'
 }
 
 /**

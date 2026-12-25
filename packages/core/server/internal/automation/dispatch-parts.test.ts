@@ -452,20 +452,40 @@ test('only the rule at which the tries end gets the error', async () => {
     expect(world.rules.map(({ failed_runs }) => failed_runs)).toEqual([0, 1, 0, 0])
 })
 
-const cardOf = (characters: number) => ({ id: 'c', title: 'now', body: 'x'.repeat(characters) })
+const LARGE_TEXT = 'x'.repeat(250_000)
 
 test.each([
-    { size: LARGEST_SIZE, characters: 250_001, error: OF_RECORD, count: 0 },
-    { size: LARGEST_SIZE, characters: 200_000, error: NOT_FINISHED, count: 1 },
-    { size: LARGEST_SIZE + 1, characters: 250_001, error: NOT_FINISHED, count: 1 },
-])('a rule of size $size that ends the tries for a record of $characters characters has $count failures', async ({
+    { what: 'a long text', size: LARGEST_SIZE, body: LARGE_TEXT, error: OF_RECORD, count: 0 },
+    // Few characters, but each value takes memory
+    {
+        what: 'many numbers',
+        size: LARGEST_SIZE,
+        body: Array.from({ length: 5_000 }, () => 0),
+        error: OF_RECORD,
+        count: 0,
+    },
+    {
+        what: 'a shorter text',
+        size: LARGEST_SIZE,
+        body: 'x'.repeat(200_000),
+        error: NOT_FINISHED,
+        count: 1,
+    },
+    {
+        what: 'a long text',
+        size: LARGEST_SIZE + 1,
+        body: LARGE_TEXT,
+        error: NOT_FINISHED,
+        count: 1,
+    },
+])('a rule of size $size that ends the tries for a record with $what has $count failures', async ({
     size,
-    characters,
+    body,
     error,
     count,
 }) => {
     const { runAll, runs, world } = await start([ofOrg('org-1', { size })], { fields: hang })
-    world.card = cardOf(characters)
+    world.card = { id: 'c', title: 'now', body }
     await runAll()
     expect(runs).toMatchObject([{ rule: 'org-1', error }])
     expect(world.rules).toMatchObject([{ failed_runs: count }])
@@ -474,7 +494,7 @@ test.each([
 // The engine evaluates no rule with an unknown size, but the rule can change between two attempts
 test('a rule whose size is unknown at the end of the tries has a failure', async () => {
     const { runAll, runs, world } = await start([ofOrg('org-1', { size: 1 })], { fields: hang })
-    world.card = cardOf(250_001)
+    world.card = { id: 'c', title: 'now', body: LARGE_TEXT }
     world.beforeTransaction = (_key, attempt) => {
         if (attempt === ATTEMPTS) Object.assign(world.rules[0] ?? {}, { size: null })
     }

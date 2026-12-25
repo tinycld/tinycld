@@ -409,8 +409,9 @@ One job starts the rules for an event. It has five attempts, in about 150 s.
   The rule at which the attempts ended gets an error in its history:
   - "The server could not run this rule for this item. The item can be too large.
     This does not count as a failure of the rule." The evaluation of the rule
-    ended the attempts, the rule is not larger than a save permits, and the texts
-    of the record have more than 250,000 characters (`LARGE_RECORD`).
+    ended the attempts, the rule is not larger than a save permits, and the record
+    takes more than about 500,000 bytes of memory (`LARGE_RECORD`). That is a text
+    of 250,000 characters, or a JSON value with about 2,000 numbers.
   - "The server could not finish this rule in time." The same, for a larger rule
     or a smaller record. For example, a function of the package does not end for
     this rule. This counts as a failure of the rule.
