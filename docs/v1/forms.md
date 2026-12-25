@@ -15,17 +15,18 @@ A web form is a host of core. A package has no web form of its own.
 | The hosts and the forms, in the client | `useFormHosts` of `client/lib/forms/use-form-hosts`, `useFormsOfHost` of `client/lib/forms/use-forms-of-host` |
 | The components of a host | `FormHostUi` and `FormHostContribution` of `client/lib/forms/host-ui` |
 | The renderer and the hooks of a record | `FormRenderer`, `useFormCreate`, `useFormEdit`, `useAutoPatch` of `@tinycld/core/client/ui/forms` |
+| The save of a new record with files | `useSaveRecordWithFiles` of `@tinycld/core/client/ui/forms` |
 | The builder | Settings, then Forms. A package adds nothing to it |
 
 Core makes the default form of a host when a client or a write first needs it.
 
 ## The order of work
 
-1. **The schema.** Each record has a relation to `core/forms` and a JSON column for the custom fields. The rows of a table are in a collection of your package. A computed column over rows needs a field rule. See "Form hosts" in "Registry registration", "Computed field" and "Package access".
+1. **The schema.** Each record has a relation to `core/forms` and a JSON column for the custom fields. The rows of a table are in a collection of your package, and so are the rows of the files (see "The files"). A computed column over rows needs a field rule. See "Form hosts" in "Registry registration", "Computed field" and "Package access".
 2. **The declaration,** in `shared/`, because the server and the client both read it. See "Form hosts".
-3. **The server code.** Give the host to `provideFormHost`, and bind `formHostHooks` to its collection. Check the rows of each table with `hostRowProblem`. See "Form hosts". Test that the server refuses a wrong write of a client.
+3. **The server code.** Give the host to `bindFormHost`, which binds all its hooks. Check the rows of each table with `hostRowProblem`. See "Form hosts". Test that the server refuses a wrong write of a client.
 4. **The client slot** `core.formHosts`. See "Form hosts".
-5. **The screen of a new record:** `useFormCreate`, `FormRenderer` and one `atomic`. See "Form hosts" and "Form over a stored row".
+5. **The screen of a new record:** `useFormCreate`, `FormRenderer` and one `atomic`. For a host with files, `useSaveRecordWithFiles` makes the `atomic`. See "Form hosts", "Form over a stored row" and "Files of a record with a form".
 6. **The screen of a stored record.** See "Edit form of a form host".
 7. **The help** of your package, and e2e specs for the screens.
 
@@ -103,7 +104,11 @@ All of these are in `@tinycld/core/server/forms`.
 
 ## The files
 
-A host with `files` names the collection that keeps one row for each file of a file field, and the columns of that row. See `formsstub` and "File field". A host with no `files` has nothing for a file field to write to.
+A host with `files` names the collection that keeps one row for each file of a file field, and the columns of that row. `bindFormHost` checks the files, `FormRenderer` shows them on a stored record, and `useSaveRecordWithFiles` saves them with a new record. A host with no `files` cannot have a File field. See `formsstub` and "Files of a record with a form" in `CONVERSION.md`.
+
+For a host with files, a `beforeCommit` hook of yours that writes the record comes before `bindFormHost`.
+
+Person, Rich text and Markdown fields are not built yet, so no host offers them.
 
 ## Limits
 

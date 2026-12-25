@@ -43,7 +43,9 @@ In the phone app, **More**, then **Settings** also asks nothing, because it keep
 
 A form has the **built-in fields** of its record and the **custom fields** that you add. You can rename, move, hide or give a default to a built-in field, but you cannot delete it. You cannot hide a field that the record requires or locks.
 
-A custom field can be text, long text, a number, a date, a toggle, a choice list, a checklist, a file, a **table** or a **calculated value**. The feature of a record can offer more kinds or fewer.
+A custom field can be text, long text, a number, a date, a toggle, a choice list, a checklist, a file, a **table** or a **calculated value**. The feature of a record can offer fewer kinds. It offers **File** only when it can keep files.
+
+A file that you add to a record that exists, or remove from it, is saved at once, also when you do not select **Save**. A file that you choose for a new record is saved with the record. You cannot remove the last file of a required field: add the new one first, or for a field with one file, choose a new one.
 
 On a narrow screen a quarter becomes a half, halves and thirds become full width, and a fit field keeps the width of its content. A field can have its own width for narrow screens.
 

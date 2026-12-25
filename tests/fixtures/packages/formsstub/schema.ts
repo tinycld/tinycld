@@ -1,6 +1,8 @@
 import {
+    and,
     collection,
     defineSchema,
+    eq,
     file,
     inList,
     int,
@@ -33,7 +35,7 @@ export default defineSchema({
         },
         rules: forEachButGuests,
     }),
-    // The columns that `files` of the host names. No screen writes a file yet, so no rule lets a client write one
+    // The columns that `files` of the host names. With no update rule, a row cannot move to another record or field
     widget_files: collection({
         fields: {
             widget: relation('widgets', { required: true, onDelete: 'cascade' }),
@@ -44,7 +46,11 @@ export default defineSchema({
             uploaded_by: relation('users', { onDelete: 'setNull' }),
         },
         indexes: [{ fields: ['widget'] }],
-        rules: { read: notGuest },
+        rules: {
+            read: notGuest,
+            create: row => and(notGuest(), eq(row.uploaded_by, user.id)),
+            delete: notGuest,
+        },
     }),
     orders: collection({
         fields: {
@@ -55,6 +61,24 @@ export default defineSchema({
         // A computed column over rows: `formHostHooks` does not protect it
         fieldRules: { subtotal: { write: () => or() } },
         rules: forEachButGuests,
+    }),
+    // The files of an order, which has lines too. `order_name` is a copy of the name, which `copyColumns` of the host makes
+    order_files: collection({
+        fields: {
+            parent: relation('orders', { required: true, onDelete: 'cascade' }),
+            order_name: text(),
+            field: text({ required: true }),
+            name: text(),
+            file: file(),
+            size: int(),
+            uploaded_by: relation('users', { onDelete: 'setNull' }),
+        },
+        indexes: [{ fields: ['parent'] }],
+        rules: {
+            read: notGuest,
+            create: row => and(notGuest(), eq(row.uploaded_by, user.id)),
+            delete: notGuest,
+        },
     }),
     // The rows of the table `lines`
     order_lines: collection({

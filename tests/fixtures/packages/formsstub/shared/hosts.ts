@@ -97,4 +97,12 @@ export const orderHost: FormHostDefInput = {
             expression: { sumOf: [{ var: 'lines' }, 'amount'] },
         },
     ],
+    files: {
+        collection: 'formsstub/order_files',
+        recordColumn: 'parent',
+        fieldColumn: 'field',
+        sizeColumn: 'size',
+        uploaderColumn: 'uploaded_by',
+        copyColumns: { order_name: 'name' },
+    },
 }
