@@ -42,6 +42,8 @@ export interface TriggerFile {
 export interface RunOutcome {
     rule: { id: string; name: string }
     record: Row | null
+    /** The fields of `record` that have only the start of a long text. Empty when the row is still there. */
+    cutFields: readonly string[]
     matched: boolean
     failed: boolean
 }
@@ -78,6 +80,12 @@ export interface ActionContext {
     readonly params: Readonly<Record<string, string>>
     /** Null for a run by hand or by a schedule. */
     readonly record: Row | null
+    /**
+     * The fields of `record` that have only the start of a long text, with `…` at the end. `row` and the params have the
+     * full text, as long as the row still has it, the rule may see it, and the texts of the step and the other fields of
+     * the row are not larger than `MAX_STEP_TEXT` together.
+     */
+    readonly cutFields: readonly string[]
     /** It has the rules of the owner. It only reads: `write` gives the one that writes. */
     readonly db: ReadDb
     /** It ends the action at its time limit. */
@@ -85,6 +93,10 @@ export interface ActionContext {
     /**
      * Writes in one transaction, with the rules of the owner. Each record that `tx` writes tells its triggers which rule
      * wrote it. So the rule does not start itself, and rules that start each other stop.
+     *
+     * Call it one time and make all the writes in `run`: a second call is an error, also when the first one failed and
+     * wrote nothing. So catch a `conflict` in `run`, or call `skip` after it. When the step runs again after the write,
+     * `run` does not run, and the answer is the stored one. So the answer must be JSON. A transaction has 1 s.
      *
      * Open: a record that a hook of a package writes because of this write has no such mark. Its triggers start at depth
      * 0, so a hook must not write a record that starts the same rule again.
@@ -104,6 +116,9 @@ export interface ActionContext {
      * An empty value is null, and so is an answer that is no number in a number field. A date is a number, as in a
      * record: milliseconds since 1970 UTC, and a day with no time is its midnight in UTC. A relation is the name of
      * its record, when the owner of the rule may see it.
+     *
+     * The values are of the event. For a field of `cutFields`, this reads the row as it is now: when its text changed, is
+     * gone, is hidden from the owner of a personal rule or is too large, the value is the start with `…`.
      */
     row(): Promise<{ label: string; type: FieldType; value: string | number | boolean | null }[]>
     /** Ends the action. The run shows the reason, and it is no failure. */

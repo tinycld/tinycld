@@ -179,6 +179,21 @@ interface Mail {
     data: string
 }
 
+/** The text of a mail with one part, without its encoding for the way. */
+function textOfMail(data: string) {
+    const end = data.indexOf('\n\n')
+    const [head, body] = [data.slice(0, end), data.slice(end + 2).trimEnd()]
+    const [, encoding = ''] = head.match(/^Content-Transfer-Encoding: *(\S+)/im) ?? []
+    if (encoding === 'base64') return Buffer.from(body, 'base64').toString()
+    if (encoding !== 'quoted-printable') return body
+    const bytes = body
+        .replaceAll('=\n', '')
+        .replace(/=([0-9A-F]{2})/g, (_escaped, hex) =>
+            String.fromCharCode(Number.parseInt(hex, 16))
+        )
+    return Buffer.from(bytes, 'latin1').toString()
+}
+
 /** It refuses the address `refused@x.test`. A silent one takes a connection and says nothing. */
 async function smtpServer({ isSilent = false } = {}) {
     const smtp = { messages: [] as Mail[], connections: 0, port: 0 }
@@ -449,15 +464,31 @@ describe('on a server that reaches the test servers', () => {
             })
         })
 
-        test('is not sent when it is too long', async () => {
-            const before = smtp.connections
-            const body = '{{title}}'.repeat(60)
-            const title = 'x'.repeat(20_000)
-            expect(await run(member, emailTo('ada@x.test', { body }), { title })).toMatchObject({
-                status: 'error',
-                message: 'The email is too long.',
+        // Another person can choose the size, and an error would count as a failure of the rule
+        // No Latin text is too long: an action gets 625,000 characters at most, and the rule has about 300,000
+        test.each([
+            ['not Latin', '漢', 40, 349_524],
+            // The limit is inside a pair of surrogates
+            ['of pairs', '😀', 30, 262_143],
+        ])('loses the end of a text that is too long, %s', async (_what, char, copies, count) => {
+            const body = '{{title}}'.repeat(copies)
+            // The check of the package keeps the record in one value of `kv`, which has at most 64 KiB
+            const title = char.repeat(10_000)
+            const action = emailTo('ada@x.test', { subject: 'Long', body })
+            expect(await run(member, action, { title })).toEqual({
+                ref: 'core:send-email',
+                status: 'ok',
             })
-            expect(smtp.connections).toBe(before)
+            const text = textOfMail(lastMail()?.data ?? '')
+            expect(text === `${char.repeat(count)}…`, text.slice(-10)).toBe(true)
+        })
+
+        test('a subject from a text with many line ends is sent', async () => {
+            const action = emailTo('ada@x.test', { subject: '{{title}}'.repeat(5) })
+            expect(await run(member, action, { title: 'a\n'.repeat(20_000) })).toMatchObject({
+                status: 'ok',
+            })
+            expect(lastMail()?.data).toMatch(/^Subject: a a a a/m)
         })
 
         test('the package of the record can say no', async () => {
@@ -655,6 +686,13 @@ describe('on a server that reaches the test servers', () => {
             expect(lastPost()?.raw).not.toContain('1234')
             await run(boss, webhookTo(hook.url), { pin: '1234' }, { scope: 'org' })
             expect(lastPost()?.body).toMatchObject({ record: { title: 'a part', pin: '1234' } })
+        })
+
+        test('has the full text of a field that is too long for the plan', async () => {
+            const title = `${'x'.repeat(400_000)} the end`
+            expect(await run(member, webhookTo(hook.url), { title })).toEqual(OK)
+            const { record } = lastPost()?.body as { record: Row }
+            expect([String(record.title).length, record.title === title]).toEqual([400_008, true])
         })
 
         test('has only the rule when the run has no record', async () => {

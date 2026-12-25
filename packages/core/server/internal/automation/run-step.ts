@@ -2,13 +2,18 @@
 // runs of one event keep their order and a job that runs again repeats no step.
 
 import type { Db, Tx } from 'ferrobase:server'
-import { dropClaim } from '@tinycld/core/server/internal/automation/budget'
+import { CLAIM_TTL_MS, dropClaim } from '@tinycld/core/server/internal/automation/budget'
 import { findTrigger, sendOf } from '@tinycld/core/server/internal/automation/entries'
 import { recordOfRun, tellRunEnded } from '@tinycld/core/server/internal/automation/evaluate-rule'
-import { countFailure, isFailed } from '@tinycld/core/server/internal/automation/failed-runs'
+import {
+    countEnd,
+    countFailure,
+    isFailed,
+} from '@tinycld/core/server/internal/automation/failed-runs'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { type Actor, runActor } from '@tinycld/core/server/internal/automation/owner'
 import { type PlannedStep, runAction } from '@tinycld/core/server/internal/automation/run-action'
+import { boundedResult } from '@tinycld/core/server/internal/automation/run-bounds'
 import {
     type ActionResult,
     planOf,
@@ -23,7 +28,14 @@ import {
 } from '@tinycld/core/server/internal/automation/runs'
 import type { RuleActionItem } from '@tinycld/core/shared/internal/lib/automation/api'
 
-export const STEP_ATTEMPTS = 5
+/** The attempt that does not run the action again. The run goes on with its next action. */
+const LAST_OF_ACTION = 5
+/** One more, for a run that no attempt could go on with: it ends the run before it reads anything that can be large. */
+export const STEP_ATTEMPTS = LAST_OF_ACTION + 1
+// An action can do its work and then lose its result, so no text says that it was not done
+const NO_END = 'The action did not end. It is not known if it was done.'
+const NOT_FINISHED =
+    'The server could not finish this run. It is not known if the last action was done.'
 
 /** The owner at the event, when the rule may still run. */
 async function actorOf(rule: Rule, { owner, evenIfOff }: RunPlan, db: Db) {
@@ -31,20 +43,26 @@ async function actorOf(rule: Rule, { owner, evenIfOff }: RunPlan, db: Db) {
     return runActor(db, rule, owner)
 }
 
-// Longer than all the attempts of a step
-const STARTED_TTL_MS = 60 * 60 * 1000
-
 /**
  * Starts the run after the first one. When a rule is deleted, its run cannot say that it started the next one, and two
  * jobs can see that the run is gone. So a mark in the same transaction says it.
  */
 async function startNextRun([runId, ...runIds]: readonly string[], { jobs, kv }: EngineServer) {
     if (runIds.length === 0) return
-    const options = { ifAbsent: true, ttl: STARTED_TTL_MS }
+    const options = { ifAbsent: true, ttl: CLAIM_TTL_MS }
     if (!(await kv.set(`after-run:${runId}`, true, options))) return
     const step: StepPayload = { runIds, action: 0 }
     await jobs.enqueue(STEP_JOB, step)
 }
+
+/** Says that a step has its result, for `endUnread`: the results themselves can be too large to read. */
+const doneKey = (runId: string, action: number) => `step-done:${runId}:${action}`
+
+/** Says that attempt 5 started. A server that cannot write, as with a full disk, leaves no mark. */
+const startedKey = (runId: string, action: number) => `step-started:${runId}:${action}`
+
+/** Says that attempt 5 ended with an error. One that has not enough memory has only the mark of its start. */
+const errorKey = (runId: string, action: number) => `step-error:${runId}:${action}`
 
 interface End {
     results: ActionResult[]
@@ -96,9 +114,11 @@ async function finishStep(
     const open = await openRun(tx, payload, runId, server)
     if (open === null) return null
     const { run, plan } = open
-    const results = [...resultsOf(run), result]
+    const before = resultsOf(run)
+    const results = [...before, boundedResult(before, result)]
     if (results.length < plan.actions.length) {
         await tx.update('core/rule_runs', runId, { results })
+        await server.kv.set(doneKey(runId, action), true, { ttl: CLAIM_TTL_MS })
         const next: StepPayload = { runIds, action: action + 1 }
         await server.jobs.enqueue(STEP_JOB, next)
         return null
@@ -126,6 +146,79 @@ async function refuseStep(
     return end
 }
 
+/**
+ * Ends a run whose step failed in each attempt, and starts the next one. An attempt that has not enough memory ends with
+ * no error that code can catch, and a large run or rule gives each attempt this end. So it reads neither of them before
+ * the run has its end.
+ *
+ * When attempt 5 started and left no error, the end counts as a failure of the rule: else a rule that is too large would
+ * take all the attempts at each event, for ever. A server that stops in attempt 5, or whose disk gets full in it, looks
+ * the same, and counts one time. A disk that was full before it leaves no mark of the start, and does not count.
+ */
+async function endUnread(
+    { runIds, action }: StepPayload,
+    runId: string,
+    db: Db,
+    server: EngineServer
+) {
+    let isLogged = false
+    const logEnd = () => {
+        if (!isLogged) {
+            server.log.error('automation.step', 'a run could not go on', { runId, action })
+        }
+        isLogged = true
+    }
+    const end = async (tx: Tx): Promise<{ failedRule: string | null }> => {
+        const [found] = await tx.aggregate('core/rule_runs', {
+            where: { id: { _eq: runId } },
+            groupBy: ['finished_at', 'rule'],
+            measures: [{ fn: 'count', as: 'runs' }],
+        })
+        if (found === undefined) {
+            // The rule was deleted, and its runs with it. The other rules of the event go on.
+            await startNextRun(runIds, server)
+            return { failedRule: null }
+        }
+        const [finishedAt, rule] = found.group
+        const isDone = (await server.kv.get(doneKey(runId, action))) !== null
+        if (finishedAt !== null || isDone) return { failedRule: null }
+        // Before the write, which can end this attempt too
+        logEnd()
+        await tx.update('core/rule_runs', runId, {
+            error: NOT_FINISHED,
+            run_plan: null,
+            finished_at: Date.now(),
+        })
+        await dropClaim(server.kv, { runId, index: action })
+        await startNextRun(runIds, server)
+        const isStarted = (await server.kv.get(startedKey(runId, action))) !== null
+        const hasError = (await server.kv.get(errorKey(runId, action))) !== null
+        return { failedRule: isStarted && !hasError ? String(rule) : null }
+    }
+    try {
+        const { failedRule } = await db.transaction(end, { key: `step-end-${runId}-${action}` })
+        if (failedRule !== null) await countUnread(failedRule, { runId, action }, db, server)
+    } catch (error) {
+        // No attempt comes after this one, so this line is all that says it, until `endLostRuns` ends the run
+        logEnd()
+        throw error
+    }
+}
+
+/** On its own: the read of the rule can fill the memory too, and the run must have its end before it. */
+async function countUnread(
+    ruleId: string,
+    { runId, action }: { runId: string; action: number },
+    db: Db,
+    server: EngineServer
+) {
+    const count = async (tx: Tx) => {
+        const rule = await tx.get('core/rules', ruleId)
+        if (rule !== null) await countEnd(tx, rule, true, server)
+    }
+    await db.transaction(count, { key: `step-count-${runId}-${action}` })
+}
+
 /** Whether the run still waits for the result of this step. */
 async function isStepOpen(tx: Tx, runId: string, index: number) {
     const run = await tx.get('core/rule_runs', runId)
@@ -151,6 +244,7 @@ function plannedStep(
         trigger: { ref: plan.trigger, collection },
         record: visibleRecord(run, plan),
         fields: plan.fields,
+        rowSize: plan.rowSize,
         depth: plan.depth,
         db,
         server,
@@ -163,9 +257,8 @@ async function tellEnd({ results, error }: End, run: Run, rule: Rule, server: En
     const plan = planOf(run)
     const trigger = plan && findTrigger(plan.trigger)
     if (!plan || !trigger) return
-    const record = await recordOfRun(trigger, run, visibleRecord(run, plan))
-    const failed = error !== null || results.some(isFailed)
-    await tellRunEnded(trigger, rule, { matched: true, error, failed, record }, server)
+    const outcome = { matched: true, failed: error !== null || results.some(isFailed) }
+    await tellRunEnded(trigger, rule, outcome, () => recordOfRun(trigger, run, plan), server)
 }
 
 /** `attempt` is 1 for the first time that the job runs. */
@@ -175,9 +268,30 @@ export async function runStep(
     db: Db,
     server: EngineServer
 ): Promise<void> {
-    const { runIds, action: index } = payload
-    const [runId] = runIds
+    const [runId] = payload.runIds
     if (runId === undefined) return
+    if (attempt >= STEP_ATTEMPTS) return endUnread(payload, runId, db, server)
+    if (attempt < LAST_OF_ACTION) return tryStep(payload, runId, attempt, db, server)
+    // A server that cannot write a mark still does the attempt, and still gives the job the error of the attempt
+    const mark = (key: string) =>
+        server.kv.set(key, true, { ttl: CLAIM_TTL_MS }).catch(() => undefined)
+    await mark(startedKey(runId, payload.action))
+    try {
+        await tryStep(payload, runId, attempt, db, server)
+    } catch (error) {
+        await mark(errorKey(runId, payload.action))
+        throw error
+    }
+}
+
+async function tryStep(
+    payload: StepPayload,
+    runId: string,
+    attempt: number,
+    db: Db,
+    server: EngineServer
+): Promise<void> {
+    const { runIds, action: index } = payload
     const run = await db.get('core/rule_runs', runId)
     const rule = run && (await db.get('core/rules', run.rule))
     if (!run || !rule) {
@@ -207,15 +321,14 @@ export async function runStep(
         const step = plannedStep(planned, actor, db, server, async (tx, result) =>
             keep(await finishStep(tx, payload, runId, result, server))
         )
-        const isLast = attempt >= STEP_ATTEMPTS
-        // Before the write: when it fails too, this line is all that says it, until `endLostRuns` ends the run
+        const isLast = attempt >= LAST_OF_ACTION
         if (isLast) {
             const ids = { ruleId: rule.id, runId, action: action.ref }
             server.log.error('automation.step', 'an action did not end', ids)
         }
         // An action that ends its job each time would keep its values in the row, and hold back the next rules
         const result: ActionResult = isLast
-            ? { ref: action.ref, status: 'error', message: 'The action did not end.' }
+            ? { ref: action.ref, status: 'error', message: NO_END }
             : await runAction(step)
         await db.transaction(
             async tx => {

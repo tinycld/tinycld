@@ -454,7 +454,7 @@ describe('a deleted comment', () => {
 
     // A `beforeCommit` hook of the comments, also one that does nothing, has no memory for these 150 MB of text
     test('of a record with the most and the longest comments can go with it', async () => {
-        // 100 in one call need nearly all of its memory
+        // 5,000 in all. On Linux, 100 of them in one call do not fit in its memory
         const remarks = { note, author: by.member.id, body: 'Long ', count: 50 }
         for (let made = 0; made < 4950; made += remarks.count) await post('remarks', remarks)
         await post('remarks', { ...remarks, count: 49 })

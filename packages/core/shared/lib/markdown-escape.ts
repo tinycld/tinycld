@@ -22,6 +22,16 @@
  */
 const MARKDOWN_PUNCTUATION = /[\\`*_{}[\]()#+\-.!<>|~:]/g
 
+/**
+ * The engine of the server keeps an object for each match until the end of a `replace`. 48,000 matches filled the memory
+ * of a job, and a value with only punctuation has one for each character.
+ */
+const SLICE = 4096
+
 export function escapeMarkdown(value: string): string {
-    return value.replace(MARKDOWN_PUNCTUATION, '\\$&')
+    const parts: string[] = []
+    for (let from = 0; from < value.length; from += SLICE) {
+        parts.push(value.slice(from, from + SLICE).replace(MARKDOWN_PUNCTUATION, '\\$&'))
+    }
+    return parts.join('')
 }

@@ -6,14 +6,16 @@ import {
 import { expect, test } from 'vitest'
 
 /**
- * The least memory in KiB that the server code of core leaves for the data of a call. The number comes from what a real call
- * needs: the list of persons with 4,300 users takes 7,805 KiB on a Mac and about 8,641 on Linux. A submit of a form with a
- * very large definition needs more than any floor here gives: see `docs/v1/call-memory.md`. A server on Linux leaves about
- * 660 KiB less than one on macOS, so a change can pass on a Mac and fail in CI.
+ * The least memory in KiB that the server code of core leaves for the data of a call: 8,500 by the owner's decision of
+ * 2026-12-25, interim until the pin has Ferrobase gap G125. The largest need of a real call that the floor was made for is
+ * the list of persons with 4,300 users: 7,805 KiB, measured on a Mac, and about 8,641 expected on Linux. So between 8,500
+ * and that need, the check no longer proves that this call fits: it only bounds the growth of the code. A submit of a form
+ * with a very large definition needs more still: see `docs/v1/call-memory.md`. A server on Linux leaves about 660 KiB less
+ * than one on macOS, so a change can pass on a Mac and fail in CI.
  *
  * Remove or raise when the pin has G125.
  */
-const FLOOR = 9000
+const FLOOR = 8500
 
 const tooLittle = (
     free: number
