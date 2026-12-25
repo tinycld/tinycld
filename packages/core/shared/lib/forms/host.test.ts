@@ -1,6 +1,6 @@
 import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
 import { describe, expect, it } from 'vitest'
-import { validateDefinitionForHost } from './definition'
+import { hostAllowsKind, validateDefinitionForHost } from './definition'
 import { defaultDefinitionFor, hostDefSchema, resolveFragment } from './host'
 
 describe('hostDefSchema', () => {
@@ -87,6 +87,32 @@ describe('validateDefinitionForHost', () => {
     const ok = defaultDefinitionFor(widgetHost)
     it('accepts the default definition', () => {
         expect(validateDefinitionForHost(ok, widgetHost)).toEqual([])
+    })
+    it('refuses a file field for a host with no file storage', () => {
+        const file = {
+            key: 'scan',
+            kind: 'file' as const,
+            page: 'main',
+            label: 'Scan',
+            width: 'full' as const,
+            required: false,
+            hidden: false,
+            multiple: false,
+            accept: [],
+            maxSizeMb: 10,
+        }
+        const def = { ...ok, fields: [...ok.fields, file] }
+        expect(validateDefinitionForHost(def, widgetHost)).toEqual([])
+        const bare = { ...widgetHost, files: undefined }
+        expect(validateDefinitionForHost(def, bare)).toEqual([
+            {
+                path: ['fields', ok.fields.length, 'kind'],
+                message: `${widgetHost.label} has no file storage, so it cannot have a File field`,
+            },
+        ])
+        expect(hostAllowsKind(bare, 'file')).toBe(false)
+        expect(hostAllowsKind(bare, 'text')).toBe(true)
+        expect(hostAllowsKind(widgetHost, 'file')).toBe(true)
     })
     it('reports a missing builtin', () => {
         const def = { ...ok, fields: ok.fields.filter(f => f.key !== 'due') }

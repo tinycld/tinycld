@@ -498,6 +498,15 @@ export function definitionIssues(def: CheckedDefinition): DefinitionIssue[] {
 }
 
 /**
+ * False for a custom kind that a form of this host cannot have. The files of a record are rows of a collection of the
+ * host, so a host that names none has nowhere to keep them.
+ */
+export function hostAllowsKind(host: FormHostDef, kind: CustomKind): boolean {
+    if (kind === 'file' && host.files === undefined) return false
+    return host.kinds?.includes(kind) ?? true
+}
+
+/**
  * Checks a definition against the host it belongs to.
  * Callers pass a definition that already passed `definitionSchema`; this function relies on it for
  * unique field keys, so "every builtin present exactly once" holds only after that check.
@@ -529,11 +538,15 @@ export function validateDefinitionForHost(
             seen.add(f.key)
             return
         }
-        if (host.kinds && !host.kinds.includes(f.kind))
+        if (!hostAllowsKind(host, f.kind)) {
+            const isListed = host.kinds?.includes(f.kind) ?? true
             issues.push({
                 path: ['fields', i, 'kind'],
-                message: `${KIND_NAMES[f.kind]} fields are not allowed in ${host.label}`,
+                message: isListed
+                    ? `${host.label} has no file storage, so it cannot have a File field`
+                    : `${KIND_NAMES[f.kind]} fields are not allowed in ${host.label}`,
             })
+        }
         if (builtins.has(f.key))
             issues.push({
                 path: ['fields', i, 'key'],
