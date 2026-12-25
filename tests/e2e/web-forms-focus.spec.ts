@@ -7,6 +7,7 @@ import { expect, test } from './harness/test'
 import { login } from './helpers'
 import {
     answerOfSubmit,
+    otherSite,
     publishDraft,
     savePublication,
     tabTo,
@@ -111,24 +112,16 @@ test('a form in a frame of another site does not take the focus at its load', as
     await buildTwoPages(page, 'Framed')
     const url = await publishDraft(page)
 
-    const context = await browser.newContext()
-    const site = await context.newPage()
-    await site.route('http://other.example/', route =>
+    const site = await otherSite(browser, 'http://localhost:4999/')
+    // Another site than the `127.0.0.1` of the server
+    await site.route('http://localhost:4999/', route =>
         route.fulfill({
             contentType: 'text/html',
             body: `<button>Of the site</button><iframe title="Form" src="${url}" width="600" height="500"></iframe>`,
         })
     )
-    // The server lets no other site show a form yet (the Publish tab says it), so the test takes that rule away
-    await site.route(url, async route => {
-        const response = await route.fetch()
-        const headers = response.headers()
-        delete headers['content-security-policy']
-        delete headers['x-frame-options']
-        await route.fulfill({ response, headers })
-    })
     // The one legitimate goto: the first load of a new context
-    await site.goto('http://other.example/')
+    await site.goto('http://localhost:4999/')
     const form = site.frameLocator('iframe[title="Form"]')
     await expect(form.getByRole('heading', { level: 2, name: FIRST })).toBeVisible()
     await expect(form.getByLabel('Name', { exact: true })).toBeVisible()

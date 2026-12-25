@@ -27,6 +27,8 @@ const TOKEN_LENGTH = 32
 const TOKEN_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
 // The bytes from here would give the first characters of the list more often than the others
 const BYTE_LIMIT = 256 - (256 % TOKEN_CHARS.length)
+/** A text with only the characters that a token has. */
+export const TOKEN_SHAPE = new RegExp(`^[${TOKEN_CHARS}]+$`)
 
 function newToken() {
     let token = ''
