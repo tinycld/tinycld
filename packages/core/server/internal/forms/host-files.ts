@@ -26,16 +26,17 @@ const PAGE = 200
 // The most values of one `_in`
 const MOST_IN = 100
 
-/** True when each id is of a row of the files of this record and this field. */
-export async function areFilesOf(
+/** How many of the ids are of a row of the files of this record and this field. */
+export async function countFilesOf(
     db: ReadDb,
     files: NonNullable<FormHostDef['files']>,
     recordId: string,
     field: string,
     ids: string[]
-): Promise<boolean> {
+): Promise<number> {
     const find = db.find.bind(db) as unknown as FindByColumn
     const unique = [...new Set(ids)]
+    let count = 0
     for (let start = 0; start < unique.length; start += MOST_IN) {
         const part = unique.slice(start, start + MOST_IN)
         const found = await find(files.collection as Address, {
@@ -47,9 +48,9 @@ export async function areFilesOf(
             orderBy: [{ field: 'id', direction: 'asc' }],
             limit: part.length,
         })
-        if (found.length < part.length) return false
+        count += found.length
     }
-    return true
+    return count
 }
 
 /** True when each row of the files of this record and this field has its id in `ids`. */

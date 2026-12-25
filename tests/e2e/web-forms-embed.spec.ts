@@ -136,12 +136,14 @@ test('a visitor over the limit of their network reads when to try again, and kee
     await visitor.context().setExtraHTTPHeaders({ 'X-Forwarded-For': address })
     const name = visitor.getByLabel('Name', { exact: true })
     await name.fill('Ada')
-    await visitor.getByTestId('form-wizard-next').click()
+    // Send from the field, which the lock of the form during a send takes the focus from
+    await name.press('Enter')
 
     await expect(visitor.getByTestId('form-error-summary')).toContainText(
         'Too many submissions from your network. Try again in 10 minutes.'
     )
     await expect(name).toHaveValue('Ada')
+    await expect(name).toBeFocused()
     // The browser logs the refused request, and the page logs nothing else
     expect(visitorErrors(visitor).filter(text => !text.includes('429'))).toEqual([])
 })

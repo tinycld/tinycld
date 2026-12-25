@@ -121,6 +121,46 @@ describe('the limits of one network on one form', () => {
         expect(await forms.fits('submits', visit.form, 1)).toBe(false)
     })
 
+    test('count only the stored submissions in the 5', async () => {
+        const visit = await opened()
+        const invalid = () => submit(visit, ONE, { ...bodyOf(visit), answers: { name: '' } })
+        for (let i = 0; i < 6; i++) expect((await invalid()).status).toBe(400)
+        expect(await statuses(visit, ONE, 6)).toEqual([200, 200, 200, 200, 200, 429])
+        // The refused ones are not of the 200 of the form either
+        await forms.fill('submits', visit.form, 195)
+        expect(await forms.fits('submits', visit.form, 1)).toBe(false)
+    })
+
+    test('take 30 tries in 10 minutes, stored or refused', async () => {
+        const visit = await opened()
+        const invalid = () => submit(visit, ONE, { ...bodyOf(visit), answers: { name: '' } })
+        for (let i = 0; i < 30; i++) expect((await invalid()).status).toBe(400)
+        expect((await invalid()).status).toBe(429)
+        expect(await statuses(visit, ONE, 1)).toEqual([429])
+        expect(await statuses(visit, OTHER, 1)).toEqual([200])
+    })
+
+    test('a form takes 1,000 tries in an hour, of all networks together', async () => {
+        const visit = await opened()
+        const invalid = (address: string) =>
+            submit(visit, address, { ...bodyOf(visit), answers: { name: '' } })
+        await forms.fill('tries', visit.form, 999)
+        expect((await invalid(ONE)).status).toBe(400)
+        expect(await refusalOf(await invalid(OTHER))).toEqual({
+            status: 429,
+            retryAfter: '3600',
+            code: 'too_many_requests',
+            message: 'This form has received too many submissions. Try again in an hour.',
+        })
+    })
+
+    test('store no more than 5 of the submissions that come at one time', async () => {
+        const visit = await opened()
+        const answers = await Promise.all(Array.from({ length: 12 }, () => submit(visit, ONE)))
+        const all = answers.map(answer => answer.status).sort()
+        expect(all).toEqual([200, 200, 200, 200, 200, 429, 429, 429, 429, 429, 429, 429])
+    })
+
     test('keep no address: no column and no log has it', async () => {
         const visit = await opened()
         await statuses(visit, '198.51.100.77', 6)

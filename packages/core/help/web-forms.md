@@ -64,8 +64,9 @@ If another admin saves the **Publish** tab while you edit it, your changes stay.
 
 Each web form has a hidden trap field and a minimum time to fill it. It also has limits:
 
-- One network can send 5 times in 10 minutes to one form, and upload 200 files or 200 MB in an hour. People behind one network address, such as an office, share these limits.
+- One network can send 5 submissions in 10 minutes to one form, and upload 200 files or 200 MB in an hour. People behind one network address, such as an office, share these limits.
 - One form takes 200 submissions, 400 files or 2 GB of files in an hour, from all visitors together.
+- A submission that the form refuses is not one of these. A higher limit stops many refused tries.
 
 A visitor over a limit reads when to try again, and the answers stay in the form. For more protection, turn on **Ask the browser to prove it is not a bot**. The browser of the visitor then does about one second of work before it sends. The visitor sees no puzzle. This needs the server on https.
 

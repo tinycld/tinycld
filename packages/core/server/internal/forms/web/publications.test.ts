@@ -23,7 +23,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 // that is no web form. The raw writes make states that no hook lets a write make.
 const PROBE = `
 import { rpc } from 'ferrobase:server'
-import { provideFormHost } from '@tinycld/core/server/forms'
+import { provideFormHost } from '@tinycld/core/server/internal/forms/hosts'
 import { livePublication } from '@tinycld/core/server/internal/forms/web/publications'
 
 provideFormHost({

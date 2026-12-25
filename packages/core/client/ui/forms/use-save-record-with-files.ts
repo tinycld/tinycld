@@ -15,7 +15,7 @@ import {
     copiedColumns,
     fileRowOf,
 } from '@tinycld/core/client/internal/lib/forms/write-record-files'
-import { withStoredRows } from '@tinycld/core/client/internal/lib/stored-row'
+import { withStoredRow, withStoredRows } from '@tinycld/core/client/internal/lib/stored-row'
 import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pending-files-store'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { atomic } from '@tinycld/core/client/lib/mutations'
@@ -71,10 +71,27 @@ function pickedIn(host: FormHost, definition: FormDefinition, split: SplitValues
     )
 }
 
+type Sent = PickedForField & { file: SentFile }
+
+const fileRowsOf = (values: object) => (values as { [FILE_ROWS]?: { id: string }[] })[FILE_ROWS]
+
+/**
+ * The files that another person removed from the stored record, or replaced: each lost save had them, so the record that
+ * one of them stored had them too.
+ */
+function takenAway(sent: Sent[], lost: readonly object[], stored: Record<string, unknown>[]) {
+    const there = new Set(stored.map(row => String(row.id)))
+    return sent.filter(
+        ({ file }) =>
+            !there.has(file.id) &&
+            lost.every(values => fileRowsOf(values)?.some(row => row.id === file.id))
+    )
+}
+
 /** `split` with the id of each uploaded file in the place of its id in the page. */
-function withSentIds(split: SplitValues, sent: (PickedForField & { file: SentFile })[]) {
+function withSentIds(split: SplitValues, picked: PickedForField[], sent: Sent[]) {
     const out = { ...split, columns: { ...split.columns }, fields: { ...split.fields } }
-    for (const { field } of sent) {
+    for (const { field } of picked) {
         const ids = sent.filter(s => s.field === field).map(s => s.file.id)
         sectionOf(out, field)[field.key] = fileValueOf(ids, field.multiple)
     }
@@ -94,19 +111,17 @@ function keepOthers(
 ) {
     const { files } = host
     if (!files) return
-    const mine = new Set(
-        sentBefore.flatMap(values =>
-            ((values as { [FILE_ROWS]?: { id: string }[] })[FILE_ROWS] ?? []).map(row => row.id)
-        )
-    )
+    const mine = new Set(sentBefore.flatMap(values => (fileRowsOf(values) ?? []).map(r => r.id)))
     for (const field of fileFieldsOf(host, definition)) {
-        if (!field.multiple) continue
+        const section = sectionOf(split, field)
+        const own = fileIdsOf(section[field.key])
+        // A single field keeps the file of the user. When another person took it away, the field has what they put there
+        if (!field.multiple && own.length > 0) continue
         const others = stored
             .filter(row => row[files.fieldColumn] === field.key && !mine.has(String(row.id)))
             .map(row => String(row.id))
         if (others.length === 0) continue
-        const section = sectionOf(split, field)
-        section[field.key] = [...fileIdsOf(section[field.key]), ...others]
+        section[field.key] = fileValueOf([...own, ...others], field.multiple)
     }
 }
 
@@ -174,6 +189,8 @@ export function useSaveRecordWithFiles(host: FormHost) {
     const ferrobase = useFerrobase()
     const { user } = useAuth()
     const uploads = useSendPicked()
+    // The ids in the page of the files that another person took away. The form still has them in its values
+    const goneRef = useRef(new Set<string>())
 
     return async function save<C extends CollectionHandle, V extends object>(
         collection: FerrobaseCollection<C>,
@@ -184,14 +201,15 @@ export function useSaveRecordWithFiles(host: FormHost) {
         const { files } = host
         const named = files && ferrobase.collectionByName(files.collection)
         const fileRows = named as unknown as FerrobaseCollection<CollectionHandle> | undefined
-        const picked = pickedIn(host, definition, split)
+        const inValues = pickedIn(host, definition, split)
+        const picked = inValues.filter(({ pendingId }) => !goneRef.current.has(pendingId))
         try {
             const sent = await uploads.send(picked)
             const { id: recordId, sent: lost } = record.store.getState()
 
             /** `stored` are the rows that the server has, which are read after a lost answer only. */
             const attempt = (stored: Record<string, unknown>[]) => {
-                const ids = withSentIds(split, sent)
+                const ids = withSentIds(split, inValues, sent)
                 if (files) keepOthers(host, definition, ids, stored, [...lost, sentRows(files)])
                 const next = values(ids)
                 // The rows of the files are rows of the record, as `saveNewRecord` knows them: after a lost answer it
@@ -228,7 +246,13 @@ export function useSaveRecordWithFiles(host: FormHost) {
             }
             // After a lost answer the server can have the record and its rows
             if (lost.length > 0 && files && fileRows) {
-                await withStoredRows(fileRows, files.recordColumn, recordId, attempt)
+                await withStoredRows(fileRows, files.recordColumn, recordId, async stored => {
+                    const gone = takenAway(sent, lost, stored)
+                    // With no record, no save was stored, and each file is still to be sent
+                    const isStored = () => withStoredRow(collection, recordId, async () => {})
+                    if (gone.length > 0 && (await isStored())) throw tellGone(gone)
+                    await attempt(stored)
+                })
             } else await attempt([])
             for (const { pendingId } of picked) usePendingFiles.getState().remove(pendingId)
             uploads.forget()
@@ -239,5 +263,17 @@ export function useSaveRecordWithFiles(host: FormHost) {
         } finally {
             uploads.end(picked)
         }
+    }
+
+    /** Takes the files out of the form. The next save then keeps what the server has. */
+    function tellGone(gone: Sent[]) {
+        for (const { pendingId } of gone) {
+            goneRef.current.add(pendingId)
+            usePendingFiles.getState().remove(pendingId)
+        }
+        const lines = gone.map(
+            ({ field, file }) => `Another person removed ${file.name} from ${field.label}.`
+        )
+        return new UserError(`${lines.join(' ')} Check the files, and save again.`)
     }
 }

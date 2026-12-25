@@ -35,7 +35,8 @@ function usePendingFileField(p: PendingFileFieldProps) {
     const add = usePendingFiles(s => s.add)
     const remove = usePendingFiles(s => s.remove)
     const uploads = useFileUploads(s => s.uploads)
-    const ids = idsOf(p.value)
+    // A save takes a file out of the page when another person removed it from the record, and the value still has its id
+    const ids = idsOf(p.value).filter(id => files[id] !== undefined)
     const emit = (next: string[]) => {
         if (p.multiple) p.onChange(next.length ? next : null)
         else p.onChange(next[0] ?? null)

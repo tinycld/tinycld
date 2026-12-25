@@ -9,12 +9,14 @@ import {
     type Row,
 } from '@tinycld/core/server/internal/forms/check-record'
 import { ensureDefaultForm } from '@tinycld/core/server/internal/forms/default-form'
-import { areFilesOf, isEachFileRowIn } from '@tinycld/core/server/internal/forms/host-files'
+import { countFilesOf, isEachFileRowIn } from '@tinycld/core/server/internal/forms/host-files'
 import { storedDefinition } from '@tinycld/core/server/internal/forms/stored-definition'
 import { fileFieldsOf, fileIdsOf } from '@tinycld/core/shared/internal/lib/forms/file-fields'
 import { NOT_IN_FORM } from '@tinycld/core/shared/internal/lib/forms/messages'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import { type FormHostDef, findBuiltin } from '@tinycld/core/shared/lib/forms/host'
+
+type Files = NonNullable<FormHostDef['files']>
 
 const SIBLING_PAGE = 10
 
@@ -24,10 +26,10 @@ function fileValueIn(host: FormHostDef, key: string, isColumn: boolean, row: Rea
 }
 
 /**
- * The ids that a write adds to each file field of the record. An id is new when it is new to the field as a file field:
- * a field that was a text in the form before the write had no file, whatever it said.
+ * The ids that a write adds to each file field of the record, and those that it takes out of it. An id is new when it is
+ * new to the field as a file field: a field that was a text in the form before the write had no file, whatever it said.
  */
-function newFileIds(
+function fileIdChanges(
     host: FormHostDef,
     definition: FormDefinition,
     oldDefinition: FormDefinition | null,
@@ -43,11 +45,11 @@ function newFileIds(
                 ? fileIdsOf(fileValueIn(host, key, isColumn, old))
                 : []
         )
-        const ids = fileIdsOf(fileValueIn(host, key, isColumn, record)).filter(
-            id => !before.has(id)
-        )
-        if (ids.length === 0) return []
-        return { key, column: isColumn ? key : `${host.fieldsColumn}.${key}`, ids }
+        const now = new Set(fileIdsOf(fileValueIn(host, key, isColumn, record)))
+        const added = [...now].filter(id => !before.has(id))
+        const dropped = [...before].filter(id => !now.has(id))
+        if (added.length === 0 && dropped.length === 0) return []
+        return { key, column: isColumn ? key : `${host.fieldsColumn}.${key}`, added, dropped }
     })
 }
 
@@ -259,19 +261,29 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
             const stored = await definitionOf(db, host, old[formColumn])
             oldDefinition = typeof stored === 'string' ? null : stored
         }
-        const added = newFileIds(host, definition, oldDefinition, record, old)
-        for (const { key, column, ids } of added) {
-            if (await areFilesOf(db, host.files, String(record.id), key, ids)) continue
-            throw reject(
-                'invalid_file',
-                `${labelOf(definition, key)} names a file that is not of this record.`,
-                { field: column }
-            )
+        const changes = fileIdChanges(host, definition, oldDefinition, record, old)
+        for (const { key, column, added, dropped } of changes) {
+            const count = (ids: string[]) =>
+                countFilesOf(db, host.files as Files, String(record.id), key, ids)
+            if ((await count(added)) < added.length) {
+                throw reject(
+                    'invalid_file',
+                    `${labelOf(definition, key)} names a file that is not of this record.`,
+                    { field: column }
+                )
+            }
+            // A form that was filled before the file was there: with no name in the record, the row is lost
+            if ((await count(dropped)) > 0) {
+                throw reject('invalid_file', changedMeanwhile(definition, key), { field: column })
+            }
         }
     }
 
     const labelOf = (definition: FormDefinition | null, key: string) =>
         definition?.fields.find(f => f.key === key)?.label ?? key
+
+    const changedMeanwhile = (definition: FormDefinition, key: string) =>
+        `The files of ${labelOf(definition, key)} changed in the meantime. Try again.`
 
     async function checkFileRows(
         db: Tx,
@@ -298,11 +310,7 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
         if (!hasNew || definition === null) return
         if (!fileFieldsOf(host, definition).some(f => f.key === field)) return
         if (await isEachFileRowIn(db, files, recordId, field, named)) return
-        throw reject(
-            'invalid_file',
-            `The files of ${labelOf(definition, field)} changed in the meantime. Try again.`,
-            at
-        )
+        throw reject('invalid_file', changedMeanwhile(definition, field), at)
     }
 
     return {
