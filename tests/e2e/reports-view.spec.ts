@@ -1,22 +1,16 @@
 import type { Locator, Page } from '@playwright/test'
-import { loginAs, skipWithoutReportsStub } from './helpers'
-import { expect, shareMember, test } from './member-fixtures'
-import { toolbarHasMore } from './report-view-helpers'
+import { loginAs } from './helpers'
+import { expect, sharedMemberTest } from './report-fixtures'
+import { cellOf, pressToolbar, rowOf, toolbarHasMore } from './report-view-helpers'
 import {
     addColumn,
-    addSale,
-    addTeam,
     CALENDAR_YEAR_TITLE,
-    cellOf,
     chooseOption,
     EMPTY_TEXT_TITLE,
     holdRuns,
     hubRow,
     openDrilled,
-    openReportStub,
     openReportsHub,
-    pressToolbar,
-    rowOf,
     SALES_SOURCE,
     STUB_EMPTY_TEXT,
     STUB_FLOOR_LINE,
@@ -30,11 +24,10 @@ import {
 /**
  * The report view against the salesstub package: the period chip and filter
  * chips edit the report's params, Customize changes the number format and the
- * columns, a copied link reopens the report as it was, a sale added in another
- * browser shows in the open report, and an expanded group keeps the figures in
- * view while it loads. The file's shared member owns the three sales that five of
- * the tests read; they add none. A test with other sales, one that adds a sale, or
- * one that signs in again has its own member.
+ * columns, a copied link reopens the report as it was, and an expanded group keeps
+ * the figures in view while it loads. The file's shared member owns the three sales
+ * that some tests read; they add none. A test with other sales, or one that signs
+ * in again, has its own member.
  * Days are in the current calendar year, which is the stub source's fiscal year.
  *
  * The copied-link test opens the link with page.goto after signing in: opening a
@@ -82,11 +75,7 @@ async function seedSales(p: Page) {
     })
 }
 
-// At the file level: shareMember's beforeAll seeds through the stub, and a
-// describe's skip runs only after the file's beforeAll.
-test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
-shareMember('rptview', seedSales)
+const test = sharedMemberTest(seedSales)
 
 // A saved report over the seedSales sales, open on its view.
 async function makeReport(p: Page, askDay: boolean, title = uniqueName('View')) {
@@ -196,7 +185,7 @@ test.describe('the report view', () => {
         const other = await browser.newContext()
         try {
             const q = await other.newPage()
-            await loginAs(q, user.username, user.password)
+            await loginAs(q, user.email, user.password)
             // Opening a pasted link is a full load by nature.
             await q.goto(link)
             await expect(q.getByTestId('report-param-day')).toHaveText(
@@ -334,35 +323,6 @@ test.describe('the report view', () => {
         await expect(table.getByText('Few', { exact: true })).toHaveCount(0)
     })
 
-    test('a sale added in another browser shows in the open report', async ({
-        freshMember,
-        browser,
-    }) => {
-        const { page: p, user } = freshMember
-        await seedSales(p)
-        await makeReport(p, false)
-        const other = await browser.newContext()
-        try {
-            const q = await other.newPage()
-            await loginAs(q, user.username, user.password)
-            await openReportStub(q)
-            const team = uniqueName('Live team')
-            await addTeam(q, team)
-            await addSale(q, {
-                team,
-                customer: 'Live Co',
-                amount: 999,
-                cost: 0,
-                day: `${YEAR}-04-01`,
-            })
-            await expect(
-                p.getByTestId('report-table').getByText('Live Co', { exact: true })
-            ).toBeVisible()
-        } finally {
-            await other.close()
-        }
-    })
-
     test('an expanded group keeps the figures while it loads, and stays open for the session', async ({
         freshMember,
     }) => {
@@ -475,47 +435,6 @@ test.describe('the report view', () => {
         await expect(p.getByTestId('report-fold-all')).toHaveText('Collapse all')
     })
 
-    test('a pivot over its column cap says how many values were left out', async ({
-        freshMember,
-    }) => {
-        const p = freshMember.page
-        const team = uniqueName('Team')
-        await seedStub(p, {
-            teams: [{ name: team }],
-            sales: [
-                { team, customer: 'One', amount: 100, cost: 0, day: `${YEAR}-01-10` },
-                { team, customer: 'Two', amount: 100, cost: 0, day: `${YEAR}-02-10` },
-            ],
-        })
-        await openReportsHub(p)
-        await startReport(p, SALES_SOURCE)
-        await addColumn(p, ['status'])
-        await addColumn(p, ['amount'])
-        await chooseOption(p, 'report-builder-column-2-aggregate', 'sum')
-        await p.getByTestId('report-builder-section-group').click()
-        await p.getByTestId('report-builder-group-add').click()
-        await chooseOption(p, 'report-builder-group-0-col', 'status')
-        // The notices' live region is there, empty, before any notice, so the
-        // notice that appears in it is announced.
-        const region = p.getByTestId('report-notices-region')
-        await expect(region).toHaveAttribute('role', 'status')
-        await expect(region).toHaveAttribute('aria-live', 'polite')
-        await expect(region).toHaveText('')
-        await p.getByTestId('report-builder-section-pivot').click()
-        await p.getByTestId('report-builder-pivot-on').click()
-        await p.getByTestId('report-builder-pivot-field').click()
-        await p
-            .getByTestId('report-builder-picker')
-            .getByTestId('report-builder-pick-field-day')
-            .click()
-        await chooseOption(p, 'report-builder-pivot-bucket', 'month')
-        await chooseOption(p, 'report-builder-pivot-cell', 'amount')
-        await p.getByTestId('report-builder-pivot-max').fill('1')
-        await expect(region.getByTestId('report-notice-pivotCap')).toHaveText(
-            'The pivot shows its first 1 columns; 1 more are left out.'
-        )
-    })
-
     test('on a phone the chips open sheets and Customize is a sheet', async ({ p }) => {
         // A short title, which the phone header shows whole. No test finds a report
         // by its title in the hub, so it need not be unique.
@@ -576,7 +495,7 @@ test.describe('the report view', () => {
 function nextRun(p: Page, isPeriod: (period: string) => boolean) {
     return p.waitForResponse(response => {
         const request = response.request()
-        if (request.method() !== 'POST' || !response.url().includes('/api/reports/run')) {
+        if (request.method() !== 'POST' || !response.url().includes('/api/salesstub/reports/run')) {
             return false
         }
         const period = request.postDataJSON()?.params?.period

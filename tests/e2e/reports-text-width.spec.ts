@@ -1,10 +1,13 @@
-import { expect, test } from '@playwright/test'
-import { type TextStyle, textWidth } from '../../core/reports/lib/text-width'
+import {
+    type TextStyle,
+    textWidth,
+} from '../../packages/core/client/internal/reports/lib/text-width'
+import { expect, test } from './harness/test'
 import { login } from './helpers'
 
 /**
  * The report column measure estimates text widths from a character table
- * (core/reports/lib/text-width.ts) instead of measuring the screen. This holds
+ * (client/internal/reports/lib/text-width.ts) instead of measuring the screen. This holds
  * the table to the font the app really draws with on this machine: every
  * estimate is at least the drawn width (so a figure sized by it is never cut),
  * and the samples together are not more than 35% over.

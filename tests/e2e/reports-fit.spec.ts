@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
-import { skipWithoutReportsStub, waitForTableFit } from './helpers'
-import { expect, test } from './member-fixtures'
+import { expect, test } from './report-fixtures'
+import { waitForTableFit } from './report-view-helpers'
 import {
     addColumn,
     chooseOption,
@@ -69,8 +69,6 @@ async function fitProblems(p: Page) {
 }
 
 test.describe('report fit at four widths', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
     test('a ledger-like report fits 390, 768, 1024 and 1280 with nothing cut that must not be', async ({
         freshMember,
     }) => {

@@ -1,10 +1,10 @@
 import type { Locator, Page } from '@playwright/test'
-import { login, skipWithoutReportsStub } from './helpers'
-import { expect, test } from './member-fixtures'
+import { login } from './helpers'
+import { expect, test } from './report-fixtures'
+import { cellOf } from './report-view-helpers'
 import {
     addSale,
     addTeam,
-    cellOf,
     chooseOption,
     openReportStub,
     openReportsHub,
@@ -38,8 +38,6 @@ async function expectShares(p: Page, labels: string[], shares: string[]) {
 }
 
 test.describe('sales-reports: percent places', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
     test('a percent of the total prints the places its formula chooses', async ({ page }) => {
         await login(page)
         const stem = uniqueName('Pct')

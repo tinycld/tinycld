@@ -1,12 +1,10 @@
 import type { Page } from '@playwright/test'
-import { skipWithoutReportsStub } from './helpers'
-import { expect, test } from './member-fixtures'
+import { expect, test } from './report-fixtures'
+import { pressToolbar, rowOf } from './report-view-helpers'
 import {
     addColumn,
     chooseOption,
     openReportsHub,
-    pressToolbar,
-    rowOf,
     SALES_SOURCE,
     saveNewReport,
     seedStub,
@@ -55,8 +53,6 @@ async function labelsOf(p: Page, ids: string[]): Promise<string[]> {
 }
 
 test.describe('tab order on web', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
     test('Tab follows the screen order after a sort change and a fold', async ({ freshMember }) => {
         const p = freshMember.page
         const team = uniqueName('Team')

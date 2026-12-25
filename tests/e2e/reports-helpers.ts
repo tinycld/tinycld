@@ -8,7 +8,7 @@ import { strFromU8, unzipSync } from 'fflate'
 import { newUserId as newRowId } from './harness/accounts'
 import { expect, type TestServer } from './harness/test'
 import { login, navigateToPackage, TEST_USER_EMAIL } from './helpers'
-import { chooseParamOption, inStatement } from './report-view-helpers'
+import { chooseParamOption, inStatement, rowOf } from './report-view-helpers'
 
 export const SALES_SOURCE = 'salesstub.sales'
 export const TEAMS_SOURCE = 'salesstub.teams'
@@ -410,6 +410,96 @@ export function rowIds(page: Page) {
 
 export function detailLabels(page: Page) {
     return page.getByTestId('report-table').locator('[data-testid^="report-row-d:"]')
+}
+
+// The page size of the client (RUN_PAGE_SIZE) and the most of the server, which a fold run asks for while it looks for
+// the group in view
+const USUAL_PAGE = 200
+const MAX_PAGE = 1000
+
+export interface PagedTeamsOptions {
+    /** A year that no other test uses: the report then shows the sales of this test only. */
+    year: number
+    /** Teams of one sale each, after the two teams of six. */
+    smallTeams?: number
+    /** A next page (a request with a cursor) waits for it. */
+    nextPages?: Promise<void>
+    /** The rows that a page holds once the route shrinks the sizes of the client. */
+    pageRows?: number
+    /** Refuses (400) the first next page of the run of the year, once. */
+    refuseFirstNextPage?: boolean
+    /**
+     * The window height that the report opens at (default 1600, which draws every row of two teams). A short window
+     * loads no next page until the reader scrolls.
+     */
+    height?: number
+}
+
+const CURSOR_REFUSAL = {
+    status: 400,
+    json: { error: { code: 'invalid_report', message: 'The page cursor is not valid.' } },
+}
+
+/**
+ * Signs in as the owner of the shipped reports, saves two teams of six sales each (team A first) and `smallTeams` more
+ * teams of one sale each, and opens "Stub team balance" on their year, in pages of `pageRows` rows. A page counts group,
+ * opening, detail and subtotal rows, so team A alone is 9 rows and a small team 4.
+ */
+export async function openPagedTeams(page: Page, prefix: string, opts: PagedTeamsOptions) {
+    const { year, smallTeams = 0, nextPages, pageRows = 5, height = 1600 } = opts
+    let isRefusing = opts.refuseFirstNextPage === true
+    await loginAsShippedOwner(page)
+    const stem = uniqueName(prefix)
+    const letters = 'ABCDEFGH'.slice(0, 2 + smallTeams)
+    const teams = [...letters].map(letter => `${stem} ${letter}`)
+    // The first two teams have six sales, from 1 February, a day apart and a cent up each; the others have one
+    const sales = teams.flatMap((team, i) =>
+        Array.from({ length: i < 2 ? 6 : 1 }, (_, n) => ({
+            team,
+            customer: `${stem}${letters[i]} ${String(n).padStart(2, '0')}`,
+            amount: 100 * (i + 1) + n,
+            cost: 0,
+            quantity: 1,
+            day: `${year}-02-${String(n + 1).padStart(2, '0')}`,
+        }))
+    )
+    await seedStub(page, { teams: teams.map(name => ({ name })), sales })
+    const cursors: string[] = []
+    // Only the run of the year: the first run of the report has the default period
+    const isYearRun = (body: { params?: { period?: unknown } }) =>
+        JSON.stringify(body.params?.period ?? '').includes(String(year))
+    await page.route('**/api/salesstub/reports/run', async route => {
+        const body = route.request().postDataJSON()
+        const cursor: string | undefined = body.options?.cursor
+        if (cursor && isRefusing && isYearRun(body)) {
+            isRefusing = false
+            await route.fulfill(CURSOR_REFUSAL)
+            return
+        }
+        if (cursor && nextPages) await nextPages
+        if (cursor && isYearRun(body)) cursors.push(cursor)
+        // The page sizes of the client become pageRows. A fold run asks for max(200, the rows in view), which is 200
+        // here, and then for the most of the server, so it also gets pages of pageRows and joins them.
+        const asked = body.options?.limit
+        const limit = asked === USUAL_PAGE || asked === MAX_PAGE ? pageRows : asked
+        await route.continue({
+            postData: JSON.stringify({ ...body, options: { ...body.options, limit } }),
+        })
+    })
+    // By default tall enough that the list draws every row of both teams at once, so one snapshot holds the whole list
+    await page.setViewportSize({ width: 1280, height })
+    await openTeamBalance(page)
+    const yearRun = page.waitForResponse(
+        response =>
+            response.url().includes('/api/salesstub/reports/run') &&
+            isYearRun(response.request().postDataJSON())
+    )
+    await setPeriod(page, `${year}-01-01`, `${year}-12-31`)
+    await yearRun
+    await expect(page.getByTestId('report-updating')).toHaveCount(0)
+    const firstSale = rowOf(page, `${stem}A 00`)
+    await expect(firstSale).toBeVisible()
+    return { stem, teams, cursors, firstSale }
 }
 
 export async function chooseOption(page: Page, selectTestId: string, value: string) {

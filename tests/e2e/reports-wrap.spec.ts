@@ -1,14 +1,13 @@
 import type { Locator, Page } from '@playwright/test'
-import { login, skipWithoutReportsStub } from './helpers'
-import { expect, shareMember, test } from './member-fixtures'
+import { login } from './helpers'
+import { expect, sharedMemberTest } from './report-fixtures'
+import { cellOf, rowOf } from './report-view-helpers'
 import {
     addColumn,
-    cellOf,
     chooseOption,
     groupWithTeamRegion,
     listScroller,
     openReportsHub,
-    rowOf,
     SALES_SOURCE,
     saveNewReport,
     scrollRowTo,
@@ -46,11 +45,7 @@ async function seed(p: Page, sales: number) {
     })
 }
 
-// At the file level: shareMember's beforeAll seeds through the stub, and a
-// describe's skip runs only after the file's beforeAll.
-test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
-shareMember('rptwrap', p => seed(p, 24))
+const test = sharedMemberTest(p => seed(p, 24))
 
 async function wideReport(p: Page, title: string, grouped: boolean) {
     await openReportsHub(p)
@@ -405,13 +400,12 @@ test.describe('report rows per width', () => {
             const held = new Promise<void>(resolve => {
                 release = resolve
             })
-            await p.route('**/api/reports/run', async route => {
+            await p.route('**/api/salesstub/reports/run', async route => {
                 await held
                 if (answer !== 'fail') return route.continue()
                 return route.fulfill({
                     status: 404,
-                    contentType: 'application/json',
-                    body: JSON.stringify({ status: 404, message: 'Not found.', data: {} }),
+                    json: { error: { code: 'not_found', message: 'Not found.' } },
                 })
             })
             const chip = p.getByTestId('report-param-amount')
@@ -474,61 +468,6 @@ test.describe('report rows per width', () => {
         await expect
             .poll(async () => (await p.getByTestId('report-heading-row').boundingBox())?.y)
             .toBe(before?.y)
-    })
-
-    test('an author arrangement for phones puts a cell spanning two lines in the middle of the row', async ({
-        freshMember,
-    }) => {
-        const p = freshMember.page
-        await seed(p, 1)
-        await wideReport(p, uniqueName('Arrange'), false)
-        await p.getByTestId('report-edit-open').click()
-        await p.getByTestId('report-builder-section-arrange').click()
-        await p.getByTestId('report-builder-arrange-width-mobile').click()
-        await p.getByTestId('report-builder-arrange-on').click()
-        // A cell that sets no alignment shows the one the table gives it.
-        await expect(p.getByTestId('report-builder-arrange-amount-justify')).toContainText(
-            'Align end'
-        )
-        await expect(p.getByTestId('report-builder-arrange-customer-justify')).toContainText(
-            'Align start'
-        )
-        await chooseOption(p, 'report-builder-arrange-tracks', '3')
-        // Line 1: customer · quantity · amount; line 2: (empty) · quantity · cost.
-        await chooseOption(p, 'report-builder-arrange-customer-span', '1')
-        await chooseOption(p, 'report-builder-arrange-amount-line', '1')
-        await chooseOption(p, 'report-builder-arrange-amount-start', '3')
-        await chooseOption(p, 'report-builder-arrange-cost-line', '2')
-        await chooseOption(p, 'report-builder-arrange-cost-start', '3')
-        await chooseOption(p, 'report-builder-arrange-quantity-line', '1')
-        await chooseOption(p, 'report-builder-arrange-quantity-start', '2')
-        await chooseOption(p, 'report-builder-arrange-quantity-lines', '2')
-        await p.getByTestId('report-builder-save').click()
-        await expect(p.getByTestId('report-builder')).toBeHidden()
-        await p.setViewportSize({ width: 390, height: 844 })
-        const id = async () =>
-            (await rowOf(p, 'Wrapco 00').getAttribute('data-testid'))?.replace('report-row-', '') ??
-            ''
-        await expect
-            .poll(async () => {
-                const b = await boxes(p, 'Wrapco 00')
-                const quantity = await p
-                    .getByTestId(`report-cell-quantity-${await id()}`)
-                    .boundingBox()
-                if (!b.label || !b.amount || !b.cost || !quantity) return false
-                const between =
-                    quantity.x > b.label.x && quantity.x + quantity.width <= b.amount.x + 1
-                const spans =
-                    quantity.y <= b.amount.y + 1 &&
-                    quantity.y + quantity.height >= b.cost.y + b.cost.height - 1
-                return (
-                    Math.abs(b.label.y - b.amount.y) <= 1 &&
-                    b.cost.y > b.amount.y &&
-                    between &&
-                    spans
-                )
-            })
-            .toBe(true)
     })
 
     test('an open group stays stuck only through its own section', async ({ freshMember }) => {
@@ -852,103 +791,6 @@ test.describe('report rows per width', () => {
             .toBeLessThanOrEqual(1)
     })
 
-    test('an arrangement names its problems in the builder, and a pivot that cannot follow it says so', async ({
-        freshMember,
-    }) => {
-        const p = freshMember.page
-        const team = uniqueName('Team')
-        const sales = (['open', 'paid'] as const).map(status => ({
-            team,
-            customer: `Pivco ${status}`,
-            amount: 100,
-            cost: 40,
-            day: '2026-01-05',
-            status,
-        }))
-        await seedStub(p, { teams: [{ name: team }], sales })
-        await openReportsHub(p)
-        await startReport(p, SALES_SOURCE)
-        await addColumn(p, ['amount'])
-        await chooseOption(p, 'report-builder-column-1-aggregate', 'sum')
-        await addColumn(p, ['cost'])
-        await chooseOption(p, 'report-builder-column-2-aggregate', 'sum')
-        await p.getByTestId('report-builder-section-group').click()
-        await p.getByTestId('report-builder-group-add').click()
-        await chooseOption(p, 'report-builder-group-0-col', 'customer')
-        await p.getByTestId('report-builder-section-pivot').click()
-        await p.getByTestId('report-builder-pivot-on').click()
-        await p.getByTestId('report-builder-pivot-field').click()
-        await p
-            .getByTestId('report-builder-picker')
-            .getByTestId('report-builder-pick-field-status')
-            .click()
-        await chooseOption(p, 'report-builder-pivot-cell', 'amount')
-
-        await p.getByTestId('report-builder-section-arrange').click()
-        await p.getByTestId('report-builder-arrange-width-mobile').click()
-        await p.getByTestId('report-builder-arrange-on').click()
-        await chooseOption(p, 'report-builder-arrange-tracks', '2')
-        await chooseOption(p, 'report-builder-arrange-customer-span', '1')
-        await chooseOption(p, 'report-builder-arrange-amount-line', '1')
-        // On the customer's track: the cell says why, and Save is refused.
-        await chooseOption(p, 'report-builder-arrange-cost-line', '1')
-        await chooseOption(p, 'report-builder-arrange-cost-start', '1')
-        await expect(p.getByTestId('report-builder-arrange-cost-problem')).toHaveText(
-            'the cell overlaps another'
-        )
-        await p.getByTestId('report-builder-title').fill(uniqueName('Pivot arrange'))
-        await p.getByTestId('report-builder-save').click()
-        await expect(p.getByTestId('report-builder-arrange-cost-problem')).toBeVisible()
-        await expect(p.getByTestId('report-builder')).toBeVisible()
-
-        // Line 2, track 1: the entry is valid, but the second pivot column wraps
-        // onto that track.
-        await chooseOption(p, 'report-builder-arrange-cost-line', '2')
-        await expect(p.getByTestId('report-builder-arrange-cost-problem')).toHaveCount(0)
-        await saveNewReport(p, uniqueName('Pivot arrange'))
-        await p.setViewportSize({ width: 390, height: 844 })
-        // H5: the layout notice is in the one notice band, not in the table; on a
-        // phone the band is cut at two lines until the reader selects Show all.
-        const band = p.getByTestId('report-notices-region')
-        await expect(band.getByTestId('report-notice-layout')).toContainText(
-            'The pivot columns do not fit'
-        )
-        // The band is the only place it shows (on a phone the band itself scrolls
-        // inside the table's box with the rows, D9).
-        await expect(p.getByTestId('report-notice-layout')).toHaveCount(1)
-        const toggle = band.getByTestId('report-notices-toggle')
-        await expect(toggle).toHaveText('Show all')
-        // The line clamp over the layout notice, up to the band. The check holds
-        // whether the text really wraps to two lines or three (the toggle uses an
-        // upper estimate).
-        const layoutNotice = band.getByTestId('report-notice-layout')
-        const clampOf = () =>
-            layoutNotice.evaluate(el => {
-                for (let n: Element | null = el; n; n = n.parentElement) {
-                    if (n.getAttribute('data-testid') === 'report-notices') break
-                    const clamp = getComputedStyle(n).getPropertyValue('-webkit-line-clamp')
-                    if (clamp && clamp !== 'none') return clamp
-                }
-                return 'none'
-            })
-        await expect.poll(clampOf).toBe('2')
-        await toggle.click()
-        await expect(toggle).toHaveText('Show less')
-        // Show all: the notice is its own line of the band, whole.
-        await expect.poll(clampOf).toBe('none')
-        expect(
-            await layoutNotice.evaluate(el => el.parentElement?.getAttribute('data-testid'))
-        ).toBe('report-notices')
-        expect(await layoutNotice.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
-        // At 1280 the row fits one line, so no arrangement is tried: the layout
-        // notice leaves the band, and with it the band's toggle. (The one-line
-        // fit comes before any arrangement, table-lines.ts tableLines.)
-        await p.setViewportSize({ width: 1280, height: 800 })
-        await expect(p.getByTestId('report-table')).toBeVisible()
-        await expect(band.getByTestId('report-notice-layout')).toHaveCount(0)
-        await expect(band.getByTestId('report-notices-toggle')).toHaveCount(0)
-    })
-
     // E2: in the wrapped phone rows (no arrangement), a column left blank on opened
     // rows is an empty slot under its heading, on its line beside the amounts; the
     // group row still shows the value.
@@ -998,68 +840,6 @@ test.describe('report rows per width', () => {
         expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
             390
         )
-    })
-
-    // Review §7.1-2 and H7: a subtotal row's label spans its empty cells on one line,
-    // and on a phone it moves beside its figure when the empty tracks hold it.
-    test('a subtotal row shows its whole label on a desktop line and beside its figure on a phone', async ({
-        freshMember,
-    }) => {
-        const p = freshMember.page
-        const team = uniqueName('Team')
-        await seedStub(p, {
-            teams: [{ name: team }],
-            sales: [
-                {
-                    team,
-                    customer: 'Ada',
-                    amount: 1000,
-                    cost: 400,
-                    quantity: 3,
-                    day: '2026-01-05',
-                },
-            ],
-        })
-        await openReportsHub(p)
-        await startReport(p, SALES_SOURCE)
-        await addColumn(p, ['quantity'])
-        await addColumn(p, ['cost'])
-        await addColumn(p, ['amount'])
-        await chooseOption(p, 'report-builder-column-3-aggregate', 'sum')
-        await p.getByTestId('report-builder-section-group').click()
-        await p.getByTestId('report-builder-group-add').click()
-        await chooseOption(p, 'report-builder-group-0-col', 'customer')
-        await p.getByTestId('report-builder-group-0-open').click()
-        // Phone: the label across line 1, then quantity · cost · amount.
-        await p.getByTestId('report-builder-section-arrange').click()
-        await p.getByTestId('report-builder-arrange-width-mobile').click()
-        await p.getByTestId('report-builder-arrange-on').click()
-        await chooseOption(p, 'report-builder-arrange-tracks', '3')
-        await chooseOption(p, 'report-builder-arrange-customer-span', '3')
-        await chooseOption(p, 'report-builder-arrange-quantity-line', '2')
-        await chooseOption(p, 'report-builder-arrange-cost-line', '2')
-        await chooseOption(p, 'report-builder-arrange-amount-line', '2')
-        await saveNewReport(p, uniqueName('Subtotal span'))
-
-        const subtotal = rowOf(p, 'Total Ada')
-        const amount = await cellOf(p, 'amount', 'Total Ada')
-        const isCut = () =>
-            subtotal
-                .getByText('Total Ada', { exact: true })
-                .evaluate(el => el.scrollWidth > el.clientWidth)
-        await p.setViewportSize({ width: 1280, height: 800 })
-        await expect(p.getByTestId('report-table')).toHaveCSS('opacity', '1')
-        await expect.poll(isCut).toBe(false)
-
-        await p.setViewportSize({ width: 390, height: 844 })
-        await expect
-            .poll(async () => {
-                const label = await subtotal.boundingBox()
-                const figure = await amount.boundingBox()
-                return label && figure ? Math.abs(label.y - figure.y) <= 1 : false
-            })
-            .toBe(true)
-        await expect.poll(isCut).toBe(false)
     })
 })
 

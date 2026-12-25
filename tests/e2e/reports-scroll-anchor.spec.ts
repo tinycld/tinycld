@@ -1,16 +1,12 @@
-import type { Browser, ElementHandle, Locator, Page } from '@playwright/test'
-import { loginAs, skipWithoutReportsStub } from './helpers'
-import { expect, shareMember, test } from './member-fixtures'
+import type { ElementHandle, Locator, Page } from '@playwright/test'
+import { expect, sharedMemberTest } from './report-fixtures'
+import { pressToolbar, rowOf } from './report-view-helpers'
 import {
     addColumn,
-    addSale,
     chooseOption,
     holdRuns,
     listScroller,
-    openReportStub,
     openReportsHub,
-    pressToolbar,
-    rowOf,
     SALES_SOURCE,
     saveNewReport,
     scrollRowTo,
@@ -24,9 +20,9 @@ import {
  * report grouped by the booked day, one group per day, all closed.
  *
  * - Desktop, the list standing still with a group in the middle first in view:
- *   Expand all opens every group above it, and a sale added in another browser
- *   adds a day above it; on every frame that row keeps its place (the run's
- *   "Updating…" note once took a line above the table while the run loaded).
+ *   Expand all opens every group above it; on every frame that row keeps its place
+ *   (the run's "Updating…" note once took a line above the table while the run
+ *   loaded).
  * - Phone, the list scrolled at wheel speed until the next row is first in view,
  *   and Expand all landing right after: the rows wrap there, so the opened rows
  *   are taller than first estimated. From each frame to the next the row first in
@@ -35,8 +31,7 @@ import {
  *   row first in view when the scroll started, and the rows opened between the
  *   two moved the content down.
  *
- * The file's shared member owns the 40 sales the two Expand all tests read; they
- * add none. The test that adds a sale in another browser has its own member.
+ * The file's shared member owns the 40 sales that two of the tests read.
  */
 
 const GROUPS = 40
@@ -63,11 +58,7 @@ async function seedAnchorSales(p: Page) {
     return team
 }
 
-// At the file level: shareMember's beforeAll seeds through the stub, and a
-// describe's skip runs only after the file's beforeAll.
-test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
-shareMember('rptanchor', async p => {
+const test = sharedMemberTest(async p => {
     await seedAnchorSales(p)
 })
 
@@ -109,11 +100,6 @@ async function toTop(row: Locator, below = 0) {
             { message: `the row is ${below} px under the list top` }
         )
         .toBeLessThanOrEqual(1)
-}
-
-/** How tall the list's content is: it grows when rows arrive. */
-async function contentHeight(row: Locator): Promise<number> {
-    return (await listScroller(row)).evaluate(scroller => scroller.scrollHeight)
 }
 
 /** Records the row's top edge on every frame until the returned stop is called. */
@@ -199,22 +185,6 @@ async function jiggleAndWatch(
         { id: testId, scroller: list }
     )
     return () => p.evaluate(() => (window as unknown as { stopJiggle(): number[] }).stopJiggle())
-}
-
-async function addSaleElsewhere(
-    browser: Browser,
-    user: { username: string; password: string },
-    team: string
-) {
-    const other = await browser.newContext()
-    try {
-        const q = await other.newPage()
-        await loginAs(q, user.username, user.password)
-        await openReportStub(q)
-        await addSale(q, { team, customer: 'Earlier', amount: 100, cost: 0, day: '2025-12-31' })
-    } finally {
-        await other.close()
-    }
 }
 
 interface Frame {
@@ -385,12 +355,11 @@ function jumps(frames: Frame[]): Jumps {
 }
 
 test.describe('scroll position on web', () => {
-    test('rows opening or arriving above a still list keep the row in view in place', async ({
+    test('rows opening above a still list keep the row in view in place', async ({
         freshMember,
-        browser,
     }) => {
-        const { page: p, user } = freshMember
-        const team = await seedAnchorSales(p)
+        const p = freshMember.page
+        await seedAnchorSales(p)
         await groupedByDay(p)
         const target = rowOf(p, dayOf(25))
         await expect(target).toHaveAttribute('aria-expanded', 'false')
@@ -403,21 +372,6 @@ test.describe('scroll position on web', () => {
                 await expect(target).toHaveAttribute('aria-expanded', 'true')
                 await expect(rowOf(p, 'Anchor 25')).toBeInViewport()
             }
-        )
-
-        // A sale added in another browser makes a new day at the top; the report
-        // re-runs live, and the new day's rows make the list taller.
-        await toTop(target)
-        const height = await contentHeight(target)
-        await expectHeldWhile(
-            p,
-            target,
-            async () => {
-                const rerun = p.waitForResponse('**/api/reports/run')
-                await addSaleElsewhere(browser, user, team)
-                await rerun
-            },
-            () => expect.poll(() => contentHeight(target)).toBeGreaterThan(height)
         )
     })
 

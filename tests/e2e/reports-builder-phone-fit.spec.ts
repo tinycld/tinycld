@@ -1,5 +1,5 @@
-import { expect, type Locator, type Page, test } from '@playwright/test'
-import { skipWithoutReportsStub } from './helpers'
+import type { Locator, Page } from '@playwright/test'
+import { expect, test } from './harness/test'
 import { pressToolbar } from './report-view-helpers'
 import { loginAsShippedOwner, openTeamBalance } from './reports-helpers'
 
@@ -9,8 +9,6 @@ import { loginAsShippedOwner, openTeamBalance } from './reports-helpers'
  * phone, so the user can see what is open and close it. The shipped "Stub team
  * balance" report is only opened and closed, never changed.
  */
-
-test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
 
 const DESKTOP = { width: 1600, height: 900 }
 const PHONES = [
