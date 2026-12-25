@@ -88,6 +88,8 @@ const REFUSALS: Partial<Record<string, Partial<Refusal>>> = {
     seat_refused: {},
     // The text of the package: see `refusalTextOf`
     offboard_refused: {},
+    // The text of the server has byte counts and the name of a setting. The dialogs of a delete give their own text.
+    write_too_large: { text: 'This change is too large to save in one step. Nothing changed.' },
     last_owner: {
         text: 'This is the last owner. Make another person an owner first.',
     },

@@ -37,8 +37,9 @@ export async function refusalOf(
     const answer: unknown = await response.json().catch(() => null)
     const error = isRecord(answer) && isRecord(answer.error) ? answer.error : {}
     const given = typeof error.code === 'string' ? error.code : 'server_error'
-    // A proxy in front of the server can have a limit of its own
-    const code = status === 413 ? 'too_large' : given
+    // A proxy in front of the server can have a limit of its own. `write_too_large` is a 413 of the server about the
+    // rows of a write, and not about the size of the request.
+    const code = status === 413 && given !== 'write_too_large' ? 'too_large' : given
     const message = typeof error.message === 'string' ? error.message : fallback
     return new FerrobaseError(code, textOf?.(code, error.limit) ?? message)
 }

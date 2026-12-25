@@ -19,6 +19,8 @@ const TEXTS: Readonly<Record<string, string>> = {
     offboard_failed:
         'An app could not do its part of the delete, so nothing changed. Try again later.',
     server_busy: 'The server is busy, and nothing changed. Try again.',
+    write_too_large:
+        'Your account has too much data to delete in one step. Nothing changed. Delete some of your content first.',
 }
 
 const PROBABLY_DELETED =
