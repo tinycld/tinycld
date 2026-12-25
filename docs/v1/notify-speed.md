@@ -136,40 +136,40 @@ The benchmark files are not in a repository. Three test servers ran at one time:
 
 ## The text and the compare of HTML
 
-`diffHtml` of two texts of 500 blocks has a target of 300 ms in the server: **met.** A call has one second of JavaScript, and the limits of the two functions come from that and from its memory. The slowest input that we found takes about 430 ms in all, almost all of it in the two parses (a text that is all `&`). `diffHtml` ends its turn after 40 ms of work, and the longest turn that we measured has 54 ms. A CI machine with Linux takes about 3 times as long as this Mac. The parser of parse5 takes a text one character at a time; our parser takes the rest of a text in one step, which took the 500 blocks from 116 to 64 ms. Three limits hold this and the memory: one budget of table cells for each compare, one limit of 524,288 characters for the output, and the attributes of all elements together count to the limit of a text.
+`diffHtml` of two texts of 500 blocks has a target of 300 ms in the server: **met on this Mac** (81 ms in the output below). In 19 runs on CI machines the middle one of seven times was from 144 to 346 ms. So no test has a limit for this time: `turns.test.ts` counts the work of the compare. A call has one second of JavaScript, and the limits of the two functions come from that and from its memory. The slowest input that we found takes about 490 ms in all. Both functions end their turn after 40 ms of work, at the end of a step. The longest step has 17 ms, so a turn has less than 60 ms. A CI machine with Linux takes 2 to 6 times as long as this Mac: there, `plainText` of the text that is all `&` had no end after one second, when it did its work in one turn. The parser of parse5 takes a text one character at a time; our parser takes the rest of a text in one step, which took the 500 blocks from 116 to 64 ms. Three limits hold this and the memory: one budget of table cells for each compare, one limit of 524,288 characters for the output, and the attributes of all elements together count to the limit of a text.
 
-The raw output of `pnpm exec vitest run packages/core/server/text-runtime.test.ts`, on 2026-12-25, with a test server that has 13 of the 16 MiB for a call. The same machine as above, load 12 to 13 (of 1 minute).
+The raw output of `pnpm exec vitest run packages/core/server/text-runtime.test.ts`, on 2026-12-25, with a test server that has 13 of the 16 MiB for a call. The same machine as above, load 51 (of 1 minute). The time of a step is its shortest one of three calls. The test now writes the steps on lines of their own.
 
 **Memory.** A server on Linux needs more memory than one on macOS for the same work: the engine adds 8 bytes to each allocation there. So the test gives a call 13 MiB on macOS and 15 MiB on Linux. On 2026-12-25 on macOS, each case had at least 2.6 MiB of 15 MiB free. A parsed tree is free part by part as its blocks are made, so a call does not hold a whole tree and all its blocks.
 
 Ferrobase is the pin `6fcd7676`. The time is that of the function in a route, and each line after the first is one run:
 
 ```
-diffHtml of 500 blocks, 44340 characters each, ms: 63,64,64,64,64,65,65
-one text: 98304 characters, diffHtml 3 ms, plainText 1 ms, longest turn 4 ms of 1
-one block of words: 98303 characters, diffHtml 27 ms, plainText 13 ms, longest turn 27 ms of 1
-one block of words that all differ: 58897 characters, diffHtml 7 ms, plainText 3 ms, longest turn 7 ms of 1
-text that is not Latin: 98304 characters, diffHtml 2 ms, plainText 1 ms, longest turn 3 ms of 1
-text to escape: 98304 characters, diffHtml 427 ms, plainText 211 ms, longest turn 46 ms of 10
-the most nodes, as blocks: 64890 characters, diffHtml 107 ms, plainText 38 ms, longest turn 41 ms of 3
-the most nodes, as inline parts: 37884 characters, diffHtml 104 ms, plainText 42 ms, longest turn 52 ms of 3
-the most nodes, as list items: 73874 characters, diffHtml 164 ms, plainText 61 ms, longest turn 42 ms of 4
-the most nodes and the most text: 88869 characters, diffHtml 118 ms, plainText 43 ms, longest turn 41 ms of 3
-the largest table of blocks: 13290 characters, diffHtml 142 ms, plainText 14 ms, longest turn 41 ms of 4
-the most blocks with word marks: 16890 characters, diffHtml 154 ms, plainText 15 ms, longest turn 40 ms of 4
-the most work of all limits together: 98294 characters, diffHtml 342 ms, plainText 151 ms, longest turn 45 ms of 8
-the most work of a compare that is made: 98294 characters, diffHtml 429 ms, plainText 165 ms, longest turn 49 ms of 11
-many elements with attributes: 82380 characters, diffHtml 197 ms, plainText 81 ms, longest turn 42 ms of 5
-the most comments: 34886 characters, diffHtml 49 ms, plainText 25 ms, longest turn 40 ms of 2
-the deepest elements: 503 characters, diffHtml 2 ms, plainText 1 ms, longest turn 2 ms of 1
-blocks as deep as they can be: 32700 characters, diffHtml 72 ms, plainText 33 ms, longest turn 54 ms of 2
-one element with many attributes: 86899 characters, diffHtml 154 ms, plainText 64 ms, longest turn 41 ms of 5
-many blocks with many words each: 90530 characters, diffHtml 63 ms, plainText 12 ms, longest turn 40 ms of 2
-a list with a long attribute: 109918 characters out, diffHtml 199 ms
-a list with many attributes: 50399 characters out, diffHtml 121 ms
-a list that many removed blocks split: 89114 characters out, diffHtml 155 ms
-the longest output of a split list: 510780 characters out, diffHtml 110 ms
+diffHtml of 500 blocks, 44340 characters each, ms: 79,79,80,81,86,91,117
+one text: 98304 characters, diffHtml 5 ms, longest step 1 ms, plainText 3 ms, longest step 2 ms
+one block of words: 98303 characters, diffHtml 36 ms, longest step 17 ms, plainText 16 ms, longest step 13 ms
+one block of words that all differ: 58897 characters, diffHtml 9 ms, longest step 4 ms, plainText 5 ms, longest step 3 ms
+text that is not Latin: 98304 characters, diffHtml 2 ms, longest step 1 ms, plainText 1 ms, longest step 0 ms
+text to escape: 98304 characters, diffHtml 480 ms, longest step 10 ms, plainText 232 ms, longest step 10 ms
+the most nodes, as blocks: 64890 characters, diffHtml 117 ms, longest step 4 ms, plainText 41 ms, longest step 4 ms
+the most nodes, as inline parts: 37884 characters, diffHtml 123 ms, longest step 17 ms, plainText 49 ms, longest step 6 ms
+the most nodes, as list items: 73874 characters, diffHtml 180 ms, longest step 4 ms, plainText 71 ms, longest step 5 ms
+the most nodes and the most text: 88869 characters, diffHtml 123 ms, longest step 3 ms, plainText 46 ms, longest step 4 ms
+the largest table of blocks: 13290 characters, diffHtml 151 ms, longest step 5 ms, plainText 16 ms, longest step 5 ms
+the most blocks with word marks: 16890 characters, diffHtml 184 ms, longest step 4 ms, plainText 18 ms, longest step 4 ms
+the most work of all limits together: 98294 characters, diffHtml 359 ms, longest step 9 ms, plainText 171 ms, longest step 10 ms
+the most work of a compare that is made: 98294 characters, diffHtml 493 ms, longest step 10 ms, plainText 169 ms, longest step 10 ms
+many elements with attributes: 82380 characters, diffHtml 190 ms, longest step 3 ms, plainText 75 ms, longest step 4 ms
+the most comments: 34886 characters, diffHtml 52 ms, longest step 4 ms, plainText 27 ms, longest step 4 ms
+the deepest elements: 503 characters, diffHtml 2 ms, longest step 1 ms, plainText 1 ms, longest step 0 ms
+blocks as deep as they can be: 32700 characters, diffHtml 71 ms, longest step 5 ms, plainText 34 ms, longest step 5 ms
+one element with many attributes: 86899 characters, diffHtml 148 ms, longest step 13 ms, plainText 63 ms, longest step 4 ms
+many blocks with many words each: 90530 characters, diffHtml 61 ms, longest step 1 ms, plainText 13 ms, longest step 11 ms
+a list with a long attribute: 109918 characters out, diffHtml 193 ms
+a list with many attributes: 50399 characters out, diffHtml 125 ms
+a list that many removed blocks split: 89114 characters out, diffHtml 159 ms
+the longest output of a split list: 510780 characters out, diffHtml 113 ms
 the longest output of text to escape: 491585 characters out, diffHtml 9 ms
 ```
 
-Not measured: a server on Linux, and the Go code.
+The only times of a server on Linux are those of the CI machine above. Not measured: the Go code.
