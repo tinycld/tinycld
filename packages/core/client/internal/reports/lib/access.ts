@@ -50,7 +50,16 @@ export function reportAccess(input: {
     }
 }
 
-/** A reader's share roles per report: one report may hold a direct and a derived row. */
+/**
+ * Whether a share that the reader can read counts for them. A reader reads their own shares, those of their groups, and
+ * each share of a report that they manage. A manager is the owner or an editor, so a group share of another group gives
+ * no right that they do not have. A guest reads no membership, so the app cannot ask which groups are theirs.
+ */
+export function isMyShare(share: { user: string | null; group_id: string | null }, userId: string) {
+    return share.user === userId || share.group_id !== null
+}
+
+/** A reader's share roles per report: one report may hold a direct and a group share. */
 export function rolesByReport(
     shares: readonly { report: string; role: ShareRole }[]
 ): Map<string, ShareRole[]> {

@@ -73,8 +73,9 @@ const hasEditorShare = (reportId: ReportId): RuleExpr =>
         })
     )
 
-// The rules of the two collections name each other, so TypeScript needs one type
-const reports: CollectionDefinition<typeof reportFields> = collection({
+// The rules of the two collections name each other, so TypeScript needs one type. No field has a read rule: without the
+// `never`, the type says that each field can be absent, and an aggregate can name none
+const reports: CollectionDefinition<typeof reportFields, never, never, never> = collection({
     fields: reportFields,
     indexes: [{ fields: ['owner'] }, { fields: ['source'] }, { fields: ['published'] }],
     fieldRules: {
@@ -134,7 +135,7 @@ const hasOneTarget = (row: Pick<RowProxy<typeof shareFields>, 'user' | 'group_id
 const isForOwner = (row: Pick<RowProxy<typeof shareFields>, 'report' | 'user'>) =>
     exists(reports, report => and(eq(report.id, row.report), eq(report.owner, row.user)))
 
-const report_shares: CollectionDefinition<typeof shareFields> = collection({
+const report_shares: CollectionDefinition<typeof shareFields, never, never, never> = collection({
     fields: shareFields,
     indexes: [
         { fields: ['report', 'user'], unique: true },

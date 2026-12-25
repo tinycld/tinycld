@@ -66,11 +66,39 @@ export default defineSeed(async ctx => {
     if (ctx.env === 'test-automation') await seedAutomation(ctx)
     if (ctx.env === 'test-rules') await seedRules(ctx)
     if (ctx.env === 'test-reports') await seedReports(ctx)
+    // Not in `test`: the tests of the reports count each report of that database
+    if (ctx.env === 'test-reports-hub') await seedBrokenReport(ctx)
     if (ctx.env === 'test-avatar') await putAvatars(ctx)
     if (ctx.env === 'test-storage') await seedStorage(ctx)
     if (ctx.env === 'test-many-users') await seedManyUsers(ctx)
     if (ctx.env === 'test-many-labels') await seedManyLabels(ctx)
 })
+
+/**
+ * A report whose source no package has, with the mark of the check, for `tests/e2e/reports-shell.spec.ts`. A server
+ * marks a report when a package goes away, which a test cannot do, and no client can write the mark.
+ */
+async function seedBrokenReport(ctx: SeedContext): Promise<void> {
+    const owner = await ctx.users.get('user@tinycld.org')
+    if (owner === null) throw new Error('the seed made no user user@tinycld.org')
+    const source = 'salesstub.gone'
+    await ctx.put('core/reports', {
+        id: ctx.id('broken-report'),
+        owner: owner.id,
+        title: 'Broken report',
+        spec: { version: 4, source, columns: [{ id: 'name', path: [{ field: 'name' }] }] },
+        broken: {
+            status: 422,
+            problems: {
+                source: {
+                    code: 'unknown_source',
+                    message: `the source "${source}" does not exist`,
+                },
+            },
+        },
+        updated: ctx.clock.at('-1d'),
+    })
+}
 
 /** Shared labels, `Label 001` to `Label 300`: far more than one screen of the list shows. */
 async function seedManyLabels(ctx: SeedContext): Promise<void> {
