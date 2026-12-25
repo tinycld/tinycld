@@ -2449,6 +2449,17 @@ provideReportSource(
         aliases: { amount: 'total' },
     }
 )
+// The target of the link. Without this source, `widgets.orders` is left out too
+provideReportSource(
+    { routes },
+    {
+        key: 'widgets.teams',
+        label: 'Teams',
+        reads: { collection: 'widgets/teams' },
+        fields: [{ key: 'name', label: 'Name', type: 'text' }],
+        links: [],
+    }
+)
 provideShippedReport({
     key: 'widgets.orders_by_team',
     title: 'Orders by team',
@@ -2467,11 +2478,12 @@ provideShippedReport({
 | `CheckSources` in a Go test | Nothing: `pnpm run check` does it |
 
 - **A report runs at an address of the package of its source,** such as `/api/widgets/reports/run`, because only the package can read its collections. So give the `routes` of the package. The first call makes the addresses.
-- **The key of a source never changes:** saved reports hold it. For a new key of a field or a link, put the old key in `aliases`. An old key names a key of now, and never another old key.
+- **A person sees only the sources of the packages that this person can open** (`packageAccessOf` is not `none`), and no link to another source.
+- **The key of a source starts with the name of its package, and never changes:** saved reports hold it. For a new key of a field or a link, put the old key in `aliases`. An old key names a key of now, and never another old key.
 - **A field of type `money` is an `int` with the cents.** Its currency comes from the text field that `currency` names, or from the function `currency` of the source. With neither, the source is refused.
 - **A field of type `date` or `datetime` reads a `date`.** For a day that is stored as the text `2026-08-11`, add `textDay: true`.
 - **A field with a `read` rule can be in a source.** It is null for a person who may not read it.
-- **A source with an error is left out,** with each source that links to it, and the log has the reason (`reports.sources`). `pnpm run check` finds the same errors. It also finds a collection, a field or a relation that the schema does not have, which the server cannot see. Only a wrong key, a key that is there two times and a call after the load stop the load.
+- **A source with an error is left out,** with each source that links to it, and the log has the reason (`reports.sources`). The other sources stay. `pnpm run check` finds the same errors. It also finds what the server cannot see: a collection, a field or a relation that the schema does not have, a field with the name of a table such as `users`, and a key that starts with the name of another package. Only a key that is not `<package>.<name>`, a key that is there two times and a call after the load stop the load.
 - **An amount of a summary and an amount of its lines** are in one currency for the engine only when the currency field of one has `sameCurrencyAs: '<source>.<field>'`.
 
 **A read rule that keeps the indexes.** Valid from the pull request of the report engine. A report reads the collection of a source with `read.table`, so the read rule of the collection is a part of each statement. One form of the rule lets SQLite use the indexes, and the other form stops all of them for this collection. On 500,000 lines ("The speed gate" in `docs/v1/reports-baseline.md`), whole call in ms:

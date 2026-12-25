@@ -28,6 +28,9 @@ const reads = { collection: 'widgets/teams' }
 const fields = [{ key: 'title', label: 'Title', type: 'text', column: 'name' }]
 provideReportSource({ routes }, { key: 'widgets.teams', label: 'Teams', reads, fields, links: [] })
 provideReportSource({ routes }, { key: 'widgets.broken', label: '', reads, fields, links: [] })
+provideReportSource({ routes }, { key: 'widgets.bare', label: 'Bare' })
+// The key of another package does not stop the start of the server
+provideReportSource({ routes }, { key: 'yaks.broken', label: '', reads, fields, links: [] })
 provideShippedReport({
     key: 'widgets.all_teams',
     title: 'All teams',
@@ -62,7 +65,27 @@ afterAll(async () => {
     app?.remove()
 })
 
-test('core lists the source of the package, and leaves out the one with an error', async () => {
+test('a person sees only the sources of the packages that this person can open', async () => {
+    const [owner, member, guest] = [
+        await clients.signIn('owner'),
+        await clients.signIn('member'),
+        await clients.signIn('guest'),
+    ]
+    const keysOf = async ({ fetch }: typeof member) => {
+        const { sources } = await (await fetch('/api/core/reports/sources')).json()
+        return sources.map(({ key }: { key: string }) => key)
+    }
+    expect(await keysOf(member)).toEqual(['widgets.teams'])
+    expect(await keysOf(guest)).toEqual([])
+    const setAccess = (user: string, access: string) =>
+        insert(owner, 'core/org_pkg_access', { id: newId(), user, pkg: 'widgets', access })
+    await setAccess(member.id, 'none')
+    await setAccess(guest.id, 'readonly')
+    expect(await keysOf(member)).toEqual([])
+    expect(await keysOf(guest)).toEqual(['widgets.teams'])
+})
+
+test('core lists the source of the package, and leaves out each one with an error', async () => {
     const answer = await ann.fetch('/api/core/reports/sources')
     expect(answer.status).toBe(200)
     const { sources } = await answer.json()
