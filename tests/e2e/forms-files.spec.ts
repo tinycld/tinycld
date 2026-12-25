@@ -254,6 +254,8 @@ test('a file of a new record is stored with it, also after a lost answer', async
 
     await page.getByTestId('formsstub-widget-create').click()
     await expect(field(page)).toContainText('Attachment is required')
+    // The name says what the button does, and to which field
+    await expect(part(page, 'pick')).toHaveAccessibleName('Add files, Attachment')
 
     await choose(page, [textFile('a.txt'), textFile('b.txt')])
     writes.start()
