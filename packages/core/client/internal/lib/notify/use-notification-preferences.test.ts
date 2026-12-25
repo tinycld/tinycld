@@ -49,8 +49,11 @@ async function openTab({ id, token }: User) {
         { db }
     )
     await view.until(({ isReady }) => expect(isReady).toBe(true))
-    const settled = () =>
-        act(() => Promise.allSettled(write.mock.results.map(({ value }) => value)))
+    const settled = async () => {
+        // A mutation sends its write some microtasks after the call, so at first there is nothing to wait for
+        await act(() => new Promise(done => setTimeout(done)))
+        await act(() => Promise.allSettled(write.mock.results.map(({ value }) => value)))
+    }
     const set = (type: string, isOn: boolean) => view.result.current.setTypeOn(type, isOn)
     const off = () => [...view.result.current.offTypes].toSorted()
     return { ...view, settled, set, off }
