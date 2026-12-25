@@ -103,8 +103,7 @@ abstract class Picked {
     }
 
     /** The rows with these conditions. The parts come from a step of their own, so SQLite takes no total for one around. */
-    protected from(conditions: readonly Condition[]): Expression {
-        const where = allOf(conditions.map(testOf))
+    protected from(where: Expression): Expression {
         return sql`(SELECT ${partList(this.#columns)} FROM ${this.parts.rows.name} WHERE ${where})`
     }
 
@@ -138,16 +137,19 @@ class Correlated extends Picked {
 
     total(make: (own: Expression) => Expression): Expression {
         const total = make(this.own)
-        return this.#put(sql`(SELECT ${total} FROM ${this.from(this.parts.conditions)})`)
+        return this.#put(sql`(SELECT ${total} FROM ${this.#rows()})`)
+    }
+
+    #rows() {
+        return this.from(allOf(this.parts.conditions.map(testOf)))
     }
 
     ofRow(part: Expression): Expression {
         const column = this.column(part)
         if (this.tie) this.#tieName ??= this.column(this.tie)
         const order = rowOrder(this.parts, this.own, this.#tieName)
-        const rows = this.from(this.parts.conditions)
         return this.#put(
-            sql`(SELECT ${column} FROM ${rows} WHERE ${this.own} IS NOT NULL ORDER BY ${order} LIMIT 1)`
+            sql`(SELECT ${column} FROM ${this.#rows()} WHERE ${this.own} IS NOT NULL ORDER BY ${order} LIMIT 1)`
         )
     }
 
@@ -204,7 +206,9 @@ class Grouped extends Picked {
             [...keys, ...this.#totals.map(({ name, total }) => sql`${total} AS ${name}`)],
             ', '
         )
-        const rows = this.from(this.parts.conditions.filter(({ key }) => !key))
+        // One read of the rows makes all groups. Without the `+`, SQLite first makes an index on them for this read
+        const tests = this.parts.conditions.filter(({ key }) => !key).map(testOf)
+        const rows = this.from(sql`+${allOf(tests)}`)
         const on = allOf(this.#keys.map(({ name, other }) => sql`${name} IS +${other}`))
         const groups = this.isRow
             ? sql`(SELECT ${list} FROM ${this.#firstRows(rows, keys)} WHERE place = 1)`
