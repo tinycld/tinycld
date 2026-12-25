@@ -1,12 +1,12 @@
 import type { Auth } from '@ferrobase/client/auth'
 import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
+import { showSignInNotice } from '@tinycld/core/client/internal/lib/tell-at-sign-in'
 import {
     currentSession,
     subscribeSession,
     subscribeTabSignOuts,
     subscribeUsers,
 } from '@tinycld/core/client/lib/session'
-import { AccessibilityInfo, Platform } from 'react-native'
 
 /** The server does not tell the app why a session ended. The next sign-in tells it: "This account is disabled." */
 const SESSION_ENDED =
@@ -19,14 +19,10 @@ const ended = new Set<string>()
 function showNotice(): void {
     const url = currentSession()?.url
     const isEnded = url !== undefined && ended.has(url)
-    const { notice, setNotice, clear } = useSignInNoticeStore.getState()
+    const { notice, clear } = useSignInNoticeStore.getState()
     if (!isEnded && notice === SESSION_ENDED) clear()
     // Another notice tells more, as after the delete of the own account
-    if (!isEnded || notice !== null) return
-    setNotice(SESSION_ENDED)
-    // The role `alert` of the notice is sufficient on web
-    if (Platform.OS === 'web') return
-    AccessibilityInfo.announceForAccessibilityWithOptions(SESSION_ENDED, { queue: true })
+    if (isEnded && notice === null) showSignInNotice(SESSION_ENDED)
 }
 
 /**
