@@ -1,9 +1,10 @@
+import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
 import { DETAIL_PANEL_WIDTH } from '@tinycld/core/client/lib/detail-surface'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { useOrgHref } from '@tinycld/core/client/lib/org-routes'
 import { useDetailSurface } from '@tinycld/core/client/lib/use-detail-surface'
 import { UNREADABLE_SPEC } from '@tinycld/core/shared/internal/reports/definition/broken'
-import { router, useParams } from 'one'
+import { useParams } from 'one'
 import { useCallback } from 'react'
 import { firstOf, fullReportHref } from '../lib/drill'
 import { type FocusTarget, focusFigure, focusNode, rowFocusKey } from '../lib/figure-focus'
@@ -40,13 +41,14 @@ export function useDrillPanel({ targetId, sourceId, sourceTitle }: DrillPanelInp
     const orgHref = useOrgHref()
     const base = useReportBase()
     const search = useParams<SearchParams>()
+    const setParams = useSetPageParams()
     const surface = useDetailSurface()
     const record = useReportRecord(targetId)
     // Closing is a view change on the source's route, as opening was: no history entry.
     // ✕, Escape and the page's back link send the focus back to the figure that
     // opened the panel, when it is still drawn.
     const onClose = () => {
-        router.setParams(clearedDrillKeys(search))
+        setParams(clearedDrillKeys(search))
         focusFigure(useReportUIStore.getState().drillOrigin)
     }
     const view = useReportView({
@@ -110,6 +112,7 @@ export interface RecordPanelInput {
  */
 export function useRecordPanel({ open, sourceTitle }: RecordPanelInput) {
     const search = useParams<SearchParams>()
+    const setParams = useSetPageParams()
     const surface = useDetailSurface()
     const openScreen = useOpenRecordScreen()
     const panels = useReportPanels()
@@ -143,7 +146,7 @@ export function useRecordPanel({ open, sourceTitle }: RecordPanelInput) {
         // Closing is a view change on the source's route; the focus goes back to the
         // pressed row's label when it is still drawn (R12).
         onClose: () => {
-            router.setParams(clearedDrillKeys(search))
+            setParams(clearedDrillKeys(search))
             const row = useReportUIStore.getState().openedRow
             focusFigure(row === null ? null : rowFocusKey('main', row))
         },

@@ -3,6 +3,7 @@ import {
     useBreakpoint,
 } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { copyText } from '@tinycld/core/client/internal/lib/copy-text'
+import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
@@ -49,7 +50,7 @@ import type {
     ResultRow,
     RunResult,
 } from '@tinycld/core/shared/internal/reports/types'
-import { router, useFocusEffect, useIsFocused, useParams } from 'one'
+import { useFocusEffect, useIsFocused, useParams } from 'one'
 import { useCallback, useEffectEvent, useMemo } from 'react'
 import type { ReportAccess } from '../lib/access'
 import { panelSurface } from '../lib/panel-surface'
@@ -235,6 +236,7 @@ export function useReportView(input: ReportViewInput) {
     const scope = input.uiScope ?? 'main'
     const { user } = useAuth()
     const search = useParams<SearchParams>()
+    const setParams = useSetPageParams()
     const options = parseViewOptions(defs, search, prefix)
     const expansion = useReportUIStore(s => s.expansion[reportKey]) ?? DEFAULT_EXPANSION
     const setExpansion = useReportUIStore(s => s.setExpansion)
@@ -290,8 +292,8 @@ export function useReportView(input: ReportViewInput) {
         resolved: run.result?.params ?? NO_RESOLVED,
     })
 
-    // setParams replaces the history entry, so a change adds none; defaults are left out.
-    const write = (next: ViewOptions) => router.setParams(serializeViewOptions(defs, next, prefix))
+    // A change of the params adds no history entry; defaults are left out.
+    const write = (next: ViewOptions) => setParams(serializeViewOptions(defs, next, prefix))
     // A preset or a picked value closes its popover; a typed custom date keeps it open,
     // so a date error stays in view.
     const onApplyParam = (id: string, value: ParamValue, keepOpen = false) => {
@@ -348,15 +350,15 @@ export function useReportView(input: ReportViewInput) {
         (row: ResultRow) => setExpansion(reportKey, toggleGroup(expansion, row, rows)),
         [setExpansion, reportKey, expansion, rows]
     )
-    // Changes only with the sort, so the table's headings redraw only then. setParams
-    // keeps the other params, so the press writes the sort key alone.
+    // Changes only with the sort, so the table's headings redraw only then. The other
+    // params stay, so the press writes the sort key alone.
     const sortText = options.sort ? encodeSort(options.sort) : undefined
     const onSortColumn = useCallback(
         (col: string) => {
             const next = nextSort(decodeSort(sortText), col)
-            router.setParams({ [`${prefix}${SORT_KEY}`]: next ? encodeSort(next) : undefined })
+            setParams({ [`${prefix}${SORT_KEY}`]: next ? encodeSort(next) : undefined })
         },
-        [sortText, prefix]
+        [sortText, prefix, setParams]
     )
 
     return {
@@ -424,7 +426,7 @@ export function useReportView(input: ReportViewInput) {
         // (a figure press closes Customize, useOpenDrill).
         onOpenCustomize: () => {
             openCustomize(scope)
-            if (scope === 'main') router.setParams(clearedDrillKeys(search))
+            if (scope === 'main') setParams(clearedDrillKeys(search))
         },
         onCloseCustomize: () => closeCustomize(scope),
         onDisplayChange: (display: DisplayOptions) => write({ ...options, display }),

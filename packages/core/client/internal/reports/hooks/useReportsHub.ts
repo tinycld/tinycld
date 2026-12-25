@@ -1,6 +1,7 @@
 import { usePackage } from '@ferrobase/client/react'
 import { eq, isNull, not, or } from '@tanstack/db'
 import { useClosedPackages } from '@tinycld/core/client/internal/lib/closed-packages'
+import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { logFailure } from '@tinycld/core/client/lib/errors'
@@ -11,7 +12,7 @@ import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import { useReportCatalog } from '@tinycld/core/client/reports/hooks/useReportCatalog'
 import schema from '@tinycld/core/schema'
-import { router, useParams } from 'one'
+import { useParams } from 'one'
 import { type ReportAccess, reportAccess, rolesByReport } from '../lib/access'
 import { hubRows } from '../lib/hub-rows'
 import { useReportUIStore } from '../stores/report-ui-store'
@@ -77,6 +78,7 @@ function ofView(view: HubView, reports: HubReport[], myShares: readonly { report
 
 export function useReportsHub() {
     const search = useParams<{ tab?: string; package?: string }>()
+    const setParams = useSetPageParams()
     const tab = tabOf(search.tab)
     const packageName =
         typeof search.package === 'string' && PACKAGE_NAME.test(search.package)
@@ -117,7 +119,7 @@ export function useReportsHub() {
     return {
         view,
         tab,
-        setTab: (next: HubTab) => router.setParams({ tab: next === 'mine' ? undefined : next }),
+        setTab: (next: HubTab) => setParams({ tab: next === 'mine' ? undefined : next }),
         rows: isError ? [] : rows,
         state: isError ? ('error' as const) : (loadState as 'ready' | 'loading'),
         retry: () => {
@@ -128,7 +130,7 @@ export function useReportsHub() {
         sourceLabel: (key: string) => catalog.byKey.get(key)?.label ?? key,
         packageName,
         packageLabel: apps.find(app => app.package === packageName)?.label ?? packageName ?? '',
-        onShowAll: () => router.setParams({ package: undefined }),
+        onShowAll: () => setParams({ package: undefined }),
         onOpen: (report: HubReport) => {
             startVisit()
             openPage(orgHref('reports/[id]', { id: report.id }))

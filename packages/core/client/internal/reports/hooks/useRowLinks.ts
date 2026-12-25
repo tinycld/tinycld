@@ -1,10 +1,11 @@
 import { packages } from 'ferrobase:packages'
+import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { useOrgHref } from '@tinycld/core/client/lib/org-routes'
 import { useDetailSurface } from '@tinycld/core/client/lib/use-detail-surface'
 import { openTargetOf } from '@tinycld/core/client/reports/lib/report-hosts'
 import type { ResultColumn, ResultRow } from '@tinycld/core/shared/internal/reports/types'
-import { type Href, router, useParams } from 'one'
+import { type Href, useParams } from 'one'
 import { useMemo, useRef } from 'react'
 import { drillHref, firstOf, isDrillShown, shownDrillParams, useOpenDrill } from '../lib/drill'
 import { figureKey, rowFocusKey } from '../lib/figure-focus'
@@ -60,13 +61,14 @@ function openRecordScreen(path: string) {
  */
 function useOpenRecordPanel(hasPanel: boolean) {
     const search = useParams<SearchParams>()
+    const setParams = useSetPageParams()
     const surface = useDetailSurface()
     const panels = useReportPanels()
     const openRecord = useReportUIStore(s => s.openRecord)
     return (row: ResultRow): boolean => {
         const open = row.open
         if (!open || !rowOpensInPanel({ open, surface, hasPanel, panels })) return false
-        router.setParams(recordPanelParams(open, search))
+        setParams(recordPanelParams(open, search))
         openRecord(row.id)
         return true
     }

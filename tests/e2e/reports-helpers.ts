@@ -87,14 +87,13 @@ const reportRow = (input: {
     title: string
     description?: string
     source?: string
+    params?: readonly unknown[]
 }) => {
-    const { source = 'widgets.orders', ...row } = input
+    const { source = 'widgets.orders', params, ...row } = input
+    const columns = [{ id: 'name', path: [{ field: 'name' }] }]
     return {
         collection: 'core/reports',
-        row: {
-            ...row,
-            spec: { version: 4, source, columns: [{ id: 'name', path: [{ field: 'name' }] }] },
-        },
+        row: { ...row, spec: { version: 4, source, columns, params } },
     }
 }
 
@@ -104,7 +103,12 @@ const reportRow = (input: {
  */
 export async function seedReports(
     server: TestServer,
-    reports: readonly { title: string; source?: string; description?: string }[],
+    reports: readonly {
+        title: string
+        source?: string
+        description?: string
+        params?: readonly unknown[]
+    }[],
     email?: string
 ): Promise<string[]> {
     const rows = reports.map(report => ({ id: newRowId(), ...report }))

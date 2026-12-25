@@ -180,7 +180,7 @@ function flag(on: boolean, fallback: boolean): string | undefined {
     return on ? FLAG_ON : FLAG_OFF
 }
 
-// Every key is present; a default is undefined so router.setParams removes it.
+// Every key is present; a default is undefined so useSetPageParams removes it.
 export function serializeViewOptions(
     defs: readonly ParamDef[],
     options: ViewOptions,
@@ -206,7 +206,7 @@ export function serializeViewOptions(
 
 /**
  * Every key of the side panel, cleared (a drill's and a record's: one side surface
- * at a time, R7). router.setParams removes an undefined key.
+ * at a time, R7). useSetPageParams removes an undefined key.
  */
 export function clearedDrillKeys(search: SearchParams): Record<string, undefined> {
     const out: Record<string, undefined> = {}

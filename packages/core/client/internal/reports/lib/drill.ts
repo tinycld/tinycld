@@ -1,3 +1,4 @@
+import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { useOrgHref } from '@tinycld/core/client/lib/org-routes'
 import { useDetailSurface } from '@tinycld/core/client/lib/use-detail-surface'
@@ -8,7 +9,7 @@ import type {
     ResultColumn,
     ResultRow,
 } from '@tinycld/core/shared/internal/reports/types'
-import { router, useParams } from 'one'
+import { useParams } from 'one'
 import { useReportUIStore } from '../stores/report-ui-store'
 import { REPORTS_BASE, useReportBase } from './report-base'
 import {
@@ -123,8 +124,8 @@ const DRILL_PARAM_PREFIX = `${DRILL_PREFIX}${paramKey('')}`
 
 /**
  * The panel's report and params the route holds. The panel's sort and display keys
- * are left out: only a change of the panel's chips unmarks the figure. router.setParams
- * keeps a cleared key as undefined, so those are left out too.
+ * are left out: only a change of the panel's chips unmarks the figure. A key with no
+ * value is left out too.
  */
 export function shownDrillParams(search: SearchParams): SearchParams {
     return Object.fromEntries(
@@ -155,6 +156,7 @@ export function useOpenDrill({ sourceId, hasPanel }: { sourceId: string; hasPane
     const orgHref = useOrgHref()
     const base = useReportBase()
     const search = useParams<SearchParams>()
+    const setParams = useSetPageParams()
     const surface = useDetailSurface()
     const closeCustomize = useReportUIStore(s => s.closeCustomize)
     const noteDrillOpen = useReportUIStore(s => s.noteDrillOpen)
@@ -162,7 +164,7 @@ export function useOpenDrill({ sourceId, hasPanel }: { sourceId: string; hasPane
         if (hasPanel && surface === 'panel') {
             const next = drillPanelParams(column, row, search)
             if (!next) return
-            router.setParams(next)
+            setParams(next)
             noteDrillOpen()
             closeCustomize('main')
             return
