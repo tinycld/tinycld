@@ -41,7 +41,7 @@ const TEXTS = {
     remove: { rule_denied: DENIED },
 }
 
-/** The groups of the reader, or null for a guest, who reads no membership. */
+/** The groups of the reader, or null until they are loaded. A guest is in no group. */
 function useMyGroupIds(): ReadonlySet<string> | null {
     const members = useFerrobaseCollection({ collection: ferrobaseSchema.group_members })
     const { isGuest } = useCurrentRole()
@@ -50,7 +50,8 @@ function useMyGroupIds(): ReadonlySet<string> | null {
             q.from({ member: members }).where(({ member }) => eq(member.user, userId)),
         { queryKey: ['reports.shares.my-groups'] }
     )
-    if (isGuest || !mine.isReady) return null
+    if (isGuest) return new Set()
+    if (!mine.isReady) return null
     return new Set((mine.data ?? []).map(member => member.group_id))
 }
 

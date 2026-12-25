@@ -57,7 +57,7 @@ export function reportAccess(input: {
 /**
  * Whether a share that the reader can read counts for them. A reader reads their own shares, those of their groups, and
  * each share of a report that they manage. A manager is the owner or an editor, so a group share of another group gives
- * no right that they do not have. A guest reads no membership, so the app cannot ask which groups are theirs.
+ * no right that they do not have.
  */
 export function isMyShare(share: { user: string | null; group_id: string | null }, userId: string) {
     return share.user === userId || share.group_id !== null
@@ -77,7 +77,7 @@ export function canChangeShare(
         userId: string
         /** Each share of the report that the reader can read. */
         shares: readonly Share[]
-        /** The groups of the reader. Null when the app cannot know them, as for a guest, who reads no membership. */
+        /** The groups of the reader. A guest has none. Null until they are loaded. */
         groupIds: ReadonlySet<string> | null
     }
 ): boolean {

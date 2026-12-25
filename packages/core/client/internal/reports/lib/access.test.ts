@@ -206,7 +206,7 @@ describe('canChangeShare', () => {
         expect(can('s4', [myGroup, otherGroup], ['g1'])).toBe(true)
     })
 
-    it('offers no group editor share to a guest who could be in that group only', () => {
+    it('takes each group editor share as maybe the only one of the editor until the groups load', () => {
         expect(can('s3', [myGroup, otherGroup], null)).toBe(false)
         expect(can('s2', [myGroup, theirs], null)).toBe(true)
         expect(can('s5', [myGroup, viewerGroup], null)).toBe(true)

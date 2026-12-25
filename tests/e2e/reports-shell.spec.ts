@@ -187,8 +187,8 @@ test('a shared report shows for a person and for a member of a group, until the 
 }) => {
     const title = uniqueName('Shared')
     const group = uniqueName('Crew')
-    // A guest: no published report reaches them, and a share does
-    const inGroup = await newMember('guest')
+    // The report is a draft, so only a share gives it to this member
+    const inGroup = await newMember('member')
     await seedReports(server, [{ title }])
     await seedGroup(server, group, inGroup.id)
     await login(page, { startAt: HUB })
@@ -258,18 +258,22 @@ test('an editor changes the other shares, and reads their own role as text', asy
 }) => {
     const title = uniqueName('Edited')
     const group = uniqueName('Editors')
-    // A guest reads no group and no membership
-    const inGroup = await newMember('guest')
+    const inGroup = await newMember('member')
+    // A guest is in no group, and reads no group and no membership
+    const invited = await newMember('guest')
     const [report = ''] = await seedReports(server, [{ title }])
     const groupId = await seedGroup(server, group, inGroup.id)
-    // The owner's side of the dialog has its test above; this one starts with two editors
+    // The owner's side of the dialog has its test above; this one starts with three editors
     const collaborator = await server.signInAs(TEST_COLLABORATOR_EMAIL)
+    const guestId = (await server.signInAs(invited.email)).id
     const [direct = ''] = await seedShares(server, [
         { report, user: collaborator.id, role: 'editor' },
         { report, group_id: groupId, role: 'editor' },
+        { report, user: guestId, role: 'editor' },
     ])
     const person = await signInAsCollaborator(page, { startAt: `${HUB}?tab=shared` })
     const grouped = await openAs(browser, inGroup)
+    const guest = await openAs(browser, invited)
     try {
         const ownRow = person.page.getByTestId(`report-share-row-${direct}`)
         const ownRole = person.page.getByTestId(`report-share-row-role-${direct}`)
@@ -301,7 +305,17 @@ test('an editor changes the other shares, and reads their own role as text', asy
         )
         await expect(
             shareDialog(grouped.page).getByRole('button', { name: 'Add group', exact: true })
+        ).toBeVisible()
+
+        // A guest who is an editor adds no group, and sees the grant without the name of the group
+        await tab(guest.page, 'shared').click()
+        await openShare(guest.page, title)
+        await expect(groupRow(guest.page)).toContainText('Editor')
+        await expect(shareDialog(guest.page).getByText(group, { exact: true })).toHaveCount(0)
+        await expect(
+            shareDialog(guest.page).getByRole('button', { name: 'Add group', exact: true })
         ).toHaveCount(0)
+
         // An editor through a group writes the share of a person
         await grouped.page.getByTestId(`report-share-row-role-${direct}`).click()
         await grouped.page.getByTestId(`report-share-row-role-${direct}-viewer`).click()
@@ -317,6 +331,7 @@ test('an editor changes the other shares, and reads their own role as text', asy
     } finally {
         await person.close()
         await grouped.close()
+        await guest.close()
     }
 })
 
