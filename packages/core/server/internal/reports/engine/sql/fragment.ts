@@ -84,6 +84,8 @@ function isTemplate(strings: unknown): strings is TemplateStringsArray {
     return Array.isArray(strings) && Object.isFrozen(strings) && Object.hasOwn(strings, 'raw')
 }
 
+const STAR = /\(\s*\*\s*\)/
+
 function checkValue(value: unknown) {
     if (value === null || typeof value === 'string' || typeof value === 'boolean') return
     if (Number.isFinite(value)) return
@@ -96,6 +98,9 @@ function tagOf<K extends Kind, P extends Value | AnyFragment>(kind: K, takes: re
     }
     function tag(strings: TemplateStringsArray, ...parts: readonly P[]): Fragment<K> {
         if (!isTemplate(strings)) throw new TypeError('the text of a statement is a template')
+        // In a subquery of `sql/numbers` it would count the one row of the subquery
+        if (kind !== 'rows' && strings.some(text => STAR.test(text)))
+            throw new TypeError('write count(<a column>)')
         for (const part of parts) {
             if (isFragment(part)) checkFragment(part)
             else checkValue(part)
@@ -122,7 +127,7 @@ export const sql = tagOf<'sql', ExpressionPart>('sql', [...STORED, 'sql'])
 export const rowsSql = tagOf<'rows', RowsPart>('rows', [...STORED, 'table', 'rows'])
 
 /** Only for `statement`: these take the rows and the formulas. */
-const barrier = tagOf<'statement', Name | Rows>('statement', ['alias', 'rows'])
+const barrier = tagOf<'statement', Name | Rows | Expression>('statement', ['alias', 'rows', 'sql'])
 const whole = tagOf<'statement', Statement | Expression | Rows>('statement', [
     'statement',
     'sql',
@@ -135,6 +140,12 @@ export interface Source {
     readonly rows: Rows
 }
 
+/** Values that more than one place reads, computed one time for each row. It reads sources and the steps before it. */
+export interface Step {
+    readonly name: Name
+    readonly select: Expression
+}
+
 /**
  * The one form of a statement with a formula: `WITH v AS MATERIALIZED (… LIMIT -1) SELECT … FROM v`. The formula sees only the
  * rows that passed the read rules. Without this, an error of a formula can tell that a hidden row exists.
@@ -142,11 +153,17 @@ export interface Source {
  * `MATERIALIZED` and `LIMIT -1` each keep SQLite from moving a condition into the rows. Both are always there, for each
  * source: each collection that a lookup or a link reads is a source of its own.
  */
-export function statement(sources: readonly Source[], select: Expression): Statement {
+export function statement(
+    sources: readonly Source[],
+    select: Expression,
+    steps: readonly Step[] = []
+): Statement {
     if (sources.length === 0) throw new TypeError('a statement reads one or more sources')
-    const parts = sources.map(
-        ({ name, rows }) => barrier`${name} AS MATERIALIZED (${rows} LIMIT -1)`
-    )
+    const parts = [
+        ...sources.map(({ name, rows }) => barrier`${name} AS MATERIALIZED (${rows} LIMIT -1)`),
+        // SQLite would write the text of a step again in each place that reads it
+        ...steps.map(step => barrier`${step.name} AS MATERIALIZED (${step.select} LIMIT -1)`),
+    ]
     const list: Statement = new Fragment(MAKE, 'statement', {
         type: 'list',
         items: Object.freeze(parts),

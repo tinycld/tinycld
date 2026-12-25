@@ -79,6 +79,12 @@ describe('no text from a variable makes a fragment', () => {
         expect(() => alias(name)).toThrow('is no alias')
     })
 
+    // In a subquery of `sql/numbers` it would count the one row of the subquery
+    test('a count names its column', () => {
+        expect(() => sql`count(*)`).toThrow('count(<a column>)')
+        expect(() => storedSql`count( * ) > 1`).toThrow('count(<a column>)')
+    })
+
     test('a separator is one of the list', () => {
         expect(() => sql.join([sql`1`], '; ' as never)).toThrow('separator')
         expect(() => sql.join([], ', ')).toThrow('not empty')
@@ -119,6 +125,16 @@ describe('a formula gets no table', () => {
         )
         expect(plainStatement(made).text.replaceAll(/\s+/g, ' ').trim()).toBe(
             'WITH "v" AS MATERIALIZED ( SELECT * FROM "zoo_teams" LIMIT -1) , "l" AS MATERIALIZED ( SELECT * FROM "zoo_sales" LIMIT -1) SELECT "v" .name || ? FROM "v"'
+        )
+    })
+
+    test('a step has a formula, and it stands after the sources', () => {
+        const rows = rowsSql`SELECT * FROM ${teams}`
+        const made = statement([{ name: v, rows }], sql`SELECT a FROM ${alias('s1')}`, [
+            { name: alias('s1'), select: sql`SELECT ${formula} AS a FROM ${v}` },
+        ])
+        expect(plainStatement(made).text.replaceAll(/\s+/g, ' ').trim()).toBe(
+            'WITH "v" AS MATERIALIZED ( SELECT * FROM "zoo_teams" LIMIT -1) , "s1" AS MATERIALIZED ( SELECT "v" .name || ? AS a FROM "v" LIMIT -1) SELECT a FROM "s1"'
         )
     })
 

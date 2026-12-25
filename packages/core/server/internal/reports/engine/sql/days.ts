@@ -3,6 +3,7 @@ import {
     type ExpressionPart,
     sql,
 } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
+import type { Zone } from '@tinycld/core/shared/internal/reports/zone'
 
 // Days in SQL. A day is a text `YYYY-MM-DD`. What is no day, such as an empty text, gives null.
 
@@ -12,6 +13,26 @@ const DAY = '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
 export const dayOf = (text: ExpressionPart): Expression =>
     sql`(SELECT CASE WHEN d GLOB ${DAY} AND date(d, '+0 days') = d THEN d END
         FROM (SELECT substr(${text}, 1, 10) AS d))`
+
+const MINUTE = 60_000
+const DAY_MS = 24 * 60 * MINUTE
+
+/** The minutes that the clock is ahead at the instant `x` of the row around it: a search in halves of the changes. */
+function offsetAt(changes: Zone['changes'], from: number, to: number): Expression {
+    const middle = (from + to) >> 1
+    if (middle === from) return sql`${changes[from]?.[1] ?? 0}`
+    return sql`CASE WHEN x < ${changes[middle]?.[0] ?? 0} THEN ${offsetAt(changes, from, middle)}
+        ELSE ${offsetAt(changes, middle, to)} END`
+}
+
+/** The day that the clock of the reader shows at an instant, which is a number of milliseconds. `dayBounds` is its inverse. */
+export function dayOfInstant(instant: ExpressionPart, { changes }: Pick<Zone, 'changes'>) {
+    // A change that keeps the offset has no effect
+    const real = changes.filter(([, offset], i) => i === 0 || offset !== changes[i - 1]?.[1])
+    // The remainder of a negative number is negative, and 1969 has days too
+    return sql`(SELECT date((y - (y % ${DAY_MS} + ${DAY_MS}) % ${DAY_MS}) / 1000, 'unixepoch')
+        FROM (SELECT x + ${MINUTE} * (${offsetAt(real, 0, real.length)}) AS y FROM (SELECT ${instant} AS x)))`
+}
 
 /** The day `months` later. The last day of a shorter month takes the place of a day that this month does not have. */
 export const addMonths = (day: ExpressionPart, months: ExpressionPart): Expression =>

@@ -1,6 +1,7 @@
 import {
     addMonths,
     dayOf,
+    dayOfInstant,
     fiscalPeriod,
     fiscalYear,
 } from '@tinycld/core/server/internal/reports/engine/sql/days'
@@ -13,9 +14,17 @@ import {
     statement,
     type Value,
 } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
-import { divide, percent, round } from '@tinycld/core/server/internal/reports/engine/sql/numbers'
+import {
+    add,
+    divide,
+    multiply,
+    percent,
+    round,
+    subtract,
+} from '@tinycld/core/server/internal/reports/engine/sql/numbers'
 import { foldText, naturalText } from '@tinycld/core/server/internal/reports/engine/sql/text'
 import { naturalKey } from '@tinycld/core/shared/internal/reports/natural'
+import type { Zone } from '@tinycld/core/shared/internal/reports/zone'
 
 // The values of the SQL functions of the engine. A unit test runs them in the SQLite of Node, and another test in the
 // SQLite of the server, which is older.
@@ -106,6 +115,47 @@ const DAYS: [text: Value, want: Value][] = [
 ]
 const TEXTS = ['A-02', 'Bin 007x', 'Straße', 'ÉTAGÈRE', '', `x${'9'.repeat(120)}`]
 
+const ARITHMETIC = { '+': add, '-': subtract, '*': multiply }
+const SUMS: [a: Value, sign: keyof typeof ARITHMETIC, b: Value, want: Value][] = [
+    [2, '+', 3, 5],
+    [2, '-', 3, -1],
+    [2, '*', 3, 6],
+    [0.5, '+', 1, 1.5],
+    // An amount that was a real number before stays one
+    [1e20, '*', 2, 2e20],
+    [null, '+', 1, null],
+]
+const WHOLE_LIMITS: [name: string, value: Expression, want: Value | { code: string }][] = [
+    ['the largest integer less itself', subtract(MOST, MOST), 0],
+    ['a sum past the largest integer', add(MOST, 1), tooLarge],
+    ['a difference past the smallest integer', subtract(sql`-${MOST}`, 2), tooLarge],
+    ['a product past the largest integer', multiply(MOST, 2), tooLarge],
+    // The last step is a real number, and the step before it was not
+    ['a sum of a sum past the largest integer', add(add(MOST, 1), 0.5), tooLarge],
+]
+
+const NEW_YORK: Zone['changes'] = [
+    [Date.parse('2025-11-02T06:00Z'), -300],
+    [Date.parse('2026-03-08T07:00Z'), -240],
+    [Date.parse('2026-11-01T06:00Z'), -300],
+]
+const INSTANTS: [instant: string | null, changes: Zone['changes'], want: Value][] = [
+    // The night of the change in March: the day starts at 05:00, and the next one at 04:00
+    ['2026-03-08T04:59:59.999Z', NEW_YORK, '2026-03-07'],
+    ['2026-03-08T05:00Z', NEW_YORK, '2026-03-08'],
+    ['2026-03-09T03:59:59.999Z', NEW_YORK, '2026-03-08'],
+    ['2026-03-09T04:00Z', NEW_YORK, '2026-03-09'],
+    ['2026-11-02T04:59Z', NEW_YORK, '2026-11-01'],
+    ['2026-11-02T05:00Z', NEW_YORK, '2026-11-02'],
+    // The first offset also holds before it, and the last one after it
+    ['1960-07-01T04:30Z', NEW_YORK, '1960-06-30'],
+    ['2040-07-01T05:00Z', NEW_YORK, '2040-07-01'],
+    ['1969-12-31T23:59:59.999Z', [], '1969-12-31'],
+    ['1970-01-01T00:00Z', [], '1970-01-01'],
+    ['2026-01-01T22:00Z', [[0, 180]], '2026-01-02'],
+    [null, NEW_YORK, null],
+]
+
 const lines = rowsSql`SELECT 8 AS amount, 2 AS part UNION ALL SELECT 1, 1 UNION ALL SELECT NULL, 1`
 const amount = sql`${v}.amount`
 
@@ -195,4 +245,15 @@ export const sqlCases: SqlCase[] = [
         statement: select(percent(sql`sum(${amount})`, sql`sum(${v}.part)`, 0), lines),
         want: 225,
     },
+    ...SUMS.map(([a, sign, b, want]) => ({
+        name: `${a} ${sign} ${b}`,
+        statement: select(ARITHMETIC[sign](a, b)),
+        want,
+    })),
+    ...WHOLE_LIMITS.map(([name, value, want]) => ({ name, statement: select(value), want })),
+    ...INSTANTS.map(([instant, changes, want]) => ({
+        name: `the day of ${instant} with ${changes.length} changes`,
+        statement: select(dayOfInstant(instant === null ? null : Date.parse(instant), { changes })),
+        want,
+    })),
 ]
