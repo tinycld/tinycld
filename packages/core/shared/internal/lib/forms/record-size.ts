@@ -9,7 +9,8 @@ import { utf8Size } from '@tinycld/core/shared/internal/lib/utf8-size'
  *
  * An interim limit: the owner wants no limits of the form engine. Raise or remove it with G120 and G123 of Ferrobase.
  *
- * A write of this size passes with a third of the time of a hook, because a slower machine must pass too.
+ * On a developer machine, a write of this size needs less than a third of the time of a hook. A slower server has less
+ * room than that.
  */
 export const RECORD_FIELDS_MAX_VALUES = 7_000
 

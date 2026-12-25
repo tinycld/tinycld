@@ -10,8 +10,8 @@ import { utf8Size } from '@tinycld/core/shared/internal/lib/utf8-size'
  * hook (G120), so the hook cannot finish its check of a much larger form in its time. Raise or remove it with G120 and
  * G123.
  *
- * A save of each kind of form of this size passes with a third of the time of a hook, because a slower machine must
- * pass too.
+ * On a developer machine, a save of each kind of form of this size needs less than a third of the time of a hook. A
+ * slower server has less room than that.
  */
 export const DEFINITION_MAX_BYTES = 64 * 1024
 
