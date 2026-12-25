@@ -1,12 +1,10 @@
 import type { Page } from '@playwright/test'
-import { skipWithoutReportsStub } from './helpers'
-import { expect, shareMember, test } from './member-fixtures'
+import { expect, sharedMemberTest } from './report-fixtures'
+import { cellOf, rowOf } from './report-view-helpers'
 import {
     addColumn,
-    cellOf,
     chooseOption,
     openReportsHub,
-    rowOf,
     SALES_SOURCE,
     seedStub,
     startReport,
@@ -22,13 +20,9 @@ import {
  * teams are scoped by a name stem.
  */
 
-// At the file level: shareMember's beforeAll seeds through the stub, and a
-// describe's skip runs only after the file's beforeAll.
-test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
-shareMember('rptlayout', async p => {
+const test = sharedMemberTest(async page => {
     const team = uniqueName('Team')
-    await seedStub(p, {
+    await seedStub(page, {
         teams: [{ name: team }],
         sales: [
             { team, customer: 'Owed', amount: 3000, cost: 0, day: '2026-01-05' },
@@ -131,7 +125,7 @@ test.describe('formulas, related rows and layouts', () => {
             await expect(await cellOf(p, 'sales_customer', customer)).toBeEmpty()
         }
 
-        // Child rows keep their own order (bind.go sort): the sort menu offers the
+        // Child rows keep their own order: the sort menu offers the
         // total per row, never the child rows column.
         await p.getByTestId('report-builder-section-group').click()
         await p.getByTestId('report-builder-sort-add-menu').click()

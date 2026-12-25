@@ -1,14 +1,11 @@
 import type { Page } from '@playwright/test'
-import { skipWithoutReportsStub, waitForTableFit } from './helpers'
-import { expect, test } from './member-fixtures'
+import { expect, test } from './report-fixtures'
+import { cellOf, pressToolbar, rowOf, waitForTableFit } from './report-view-helpers'
 import {
     addColumn,
-    cellOf,
     chooseOption,
     hubRow,
     openReportsHub,
-    pressToolbar,
-    rowOf,
     SALES_SOURCE,
     type StubSale,
     saveNewReport,
@@ -19,8 +16,8 @@ import {
 
 /**
  * The statement parts (G1, G3, G4, G5, G7, G8, G9) on the shipped "Stub statement"
- * (tests/scripts/reports-stub/server/register.go.txt), and the builder controls that
- * write them. A fresh invited member owns every sale it reads, so the figures are exact.
+ * (tests/fixtures/packages/salesstub/server/shipped.ts), and the builder controls that
+ * write them. A new member owns every sale it reads, so the figures are exact.
  */
 
 const STATEMENT = 'Stub statement'
@@ -121,8 +118,6 @@ async function seedStatement(p: Page, large?: number) {
 }
 
 test.describe('reports: statements', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
     test('a statement on a desktop: ragged levels, dated headings, a row inside a section', async ({
         freshMember,
     }) => {

@@ -1,12 +1,16 @@
+/**
+ * Group levels with subtotals, folding on the report view, and a pivot, against
+ * the salesstub package. The file's shared member owns the three sales every test
+ * but one reads; no test adds a sale to them. The pivot by team has its own member,
+ * because its columns are the teams.
+ */
 import type { Locator, Page } from '@playwright/test'
-import { skipWithoutReportsStub } from './helpers'
-import { expect, shareMember, test } from './member-fixtures'
+import { expect, sharedMemberTest } from './report-fixtures'
+import { cellOf, rowOf } from './report-view-helpers'
 import {
     addColumn,
-    cellOf,
     chooseOption,
     openReportsHub,
-    rowOf,
     SALES_SOURCE,
     saveNewReport,
     seedStub,
@@ -14,19 +18,9 @@ import {
     uniqueName,
 } from './reports-helpers'
 
-/**
- * Group levels with subtotals, folding on the report view, and a pivot, against
- * the salesstub package. The file's shared member owns the three sales every test
- * but one reads; no test adds a sale to them. The pivot by team has its own member,
- * because its columns are the teams.
- */
-// At the file level: shareMember's beforeAll seeds through the stub, and a
-// describe's skip runs only after the file's beforeAll.
-test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
-shareMember('rptgroup', async p => {
+const test = sharedMemberTest(async page => {
     const team = uniqueName('Team')
-    await seedStub(p, {
+    await seedStub(page, {
         teams: [{ name: team }],
         sales: [
             { team, customer: 'Alpha', amount: 1000, cost: 0, day: '2026-01-10' },
@@ -82,7 +76,7 @@ test.describe('grouping and pivoting a report', () => {
         await expect(table.getByText('Alpha', { exact: true })).toBeVisible()
         await expect(await cellOf(p, 'amount', 'Total Open')).toHaveText('$30.00')
         // An open group with a subtotal row shows no figures of its own: it draws
-        // no cells, and its label spans the row (F10).
+        // no cells, and its label spans the row.
         await expect(await cellOf(p, 'amount', 'Open')).toHaveCount(0)
         await expect(await cellOf(p, 'status', 'Open')).toHaveCount(0)
         const width = async (locator: Locator) => (await locator.boundingBox())?.width ?? 0
@@ -138,8 +132,8 @@ test.describe('grouping and pivoting a report', () => {
         await expectMonthPivot(p)
     })
 
-    // pivot.go: a pivot over a link names its columns by the records' label field,
-    // which "Show as" picks.
+    // A pivot over a link names its columns by the records' label field, which
+    // "Show as" picks.
     test('a pivot by a linked team names its columns by the team, or by another field', async ({
         freshMember,
     }) => {

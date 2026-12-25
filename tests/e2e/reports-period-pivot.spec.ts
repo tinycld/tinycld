@@ -1,13 +1,11 @@
 import type { Page } from '@playwright/test'
-import { skipWithoutReportsStub, waitForTableFit } from './helpers'
-import { expect, shareMember, test } from './member-fixtures'
+import { expect, sharedMemberTest } from './report-fixtures'
+import { cellOf, rowOf, waitForTableFit } from './report-view-helpers'
 import {
     addColumn,
-    cellOf,
     chooseOption,
     hubRow,
     openReportsHub,
-    rowOf,
     SALES_SOURCE,
     saveNewReport,
     seedStub,
@@ -19,7 +17,7 @@ import {
  * A percent of a section (P1) on the shipped "Stub period statement", and a month
  * pivot over every month of a period (P2) with its total after the months (P3) and
  * the months in words (P4) on the shipped "Stub period pivot"
- * (tests/scripts/reports-stub/server/register.go.txt). The file's shared member owns
+ * (tests/fixtures/packages/salesstub/server/shipped.ts). The file's shared member owns
  * the two sales of the first quarter, which the three month pivot tests read; none
  * of them adds a sale. The two percent tests have a member each, with their own
  * sales. A member owns every sale it reads, so the figures are exact.
@@ -71,11 +69,7 @@ const QUARTER_SALES: readonly Sale[] = [
     { customer: 'Bo', amount: 2500, day: '2026-03-10' },
 ]
 
-// At the file level: shareMember's beforeAll seeds through the stub, and a
-// describe's skip runs only after the file's beforeAll.
-test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
-shareMember('rptpd', p => seed(p, QUARTER_SALES))
+const test = sharedMemberTest(page => seed(page, QUARTER_SALES))
 
 async function expectMonthHeadings(p: Page) {
     for (const [i, month] of MONTHS.entries()) {
