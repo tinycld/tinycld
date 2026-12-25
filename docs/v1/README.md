@@ -19,6 +19,7 @@ Phase 0 documents. Paths are from the root of this repo.
 - `docs/v1/automation-speed.md`: the speed of automation: the times of the Go code and of the new code, and the targets.
 - `docs/v1/notify-speed.md`: the speed of notifications: the times of the Go code and of the new code.
 - `docs/v1/call-memory.md`: the memory of a call: what the server code takes, and why a read of many rows goes in pages.
+- `docs/v1/reports-baseline.md`: the results of the Go report engine, their form, and the Go tests with no result.
 
 The conversion guide is `CONVERSION.md`. Its section "Open items" lists work that is decided but not done. The section "Next pin raise" of `FERROBASE-GAPS.md` lists the work for the next version of Ferrobase.
 
@@ -36,7 +37,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | Base | `approutes`, `emoji`, `pb_migrations` | `settings`, `user_preferences`, `users` | `ui`, `data`, `shell` (the frame, sign-in, navigation), `lib`, `testing`, the upload part of `files`, and from `org` only `components/Avatar`, `components/AvatarStack`, `lib/avatar` and `lib/use-avatar-url` (Plan 1, Task 20) | `static.go` (public config) | G3, G9, G25, G33. Interim in Plan 1: G20, G22, G23, G26, G27, G28 |
 | 1a org | `audit`, `offboard`, `pkgaccess`, `usernames` | `audit_logs`, `demo_leads`, `label_assignments`, `labels`, `oauth_clients`, `oauth_grants`, `org_pkg_access`, `passkeys` | `org` (without the logo and the name of the organization, and without the four avatar paths of the base lane) | `account_delete.go`, `admin_offboard.go`, `audit.go`, `demo.go`, `demo_lead.go`, `demo_start.go`, `users_guard.go` | G3, G5, G6, G7, G10, G17, G18, G19, G26, G27, G35 |
 | 1b forms | `forms`, `webforms` | `form_publications`, `form_submission_files`, `form_submissions`, `forms` | `forms` | - | G5, G11, G19, G20, G25, G33 |
-| 1c reports | `reports` | `report_shares`, `reports` | `reports` | - | G5, G13, G14, G25, G27, G33, G35 |
+| 1c reports | `reports` | `report_shares`, `reports` | `reports` | - | G5, G13, G14, G25, G27, G33, G35, G64, G65, G67 |
 | 1d automation | `automation`, `classifier`, `webhookin` | `classifications`, `classifier_labels`, `classifier_usage`, `rule_runs`, `rules`, `webhook_deliveries` | `automation` | - | G5, G14, G16, G32, G35, G84 |
 | 1e notify and editor | `blankfile`, `html`, `htmldiff`, `markdown`, `notify`, `versionhooks` | `comment_mentions`, `notifications`, `push_subscriptions` | `notify`, `editor`, `comments` | - | G5, G8, G22 |
 | 1f search and sharing | `addressbook`, `quota`, `search`, `sharelink`, `sharequota` | - | `search`, `sharing`, `files` (the viewer, download and print) | `seats_endpoint.go`, `storage_usage.go` | G5, G10, G19, G21, G25, G31 (the limit part of `sharequota`), G33, G35 |

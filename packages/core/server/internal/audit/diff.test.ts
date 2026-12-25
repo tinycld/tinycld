@@ -1,4 +1,4 @@
-import { diffOf, snapshotOf } from '@tinycld/core/server/internal/audit/diff'
+import { diffOf, isSame, snapshotOf } from '@tinycld/core/server/internal/audit/diff'
 import { describe, expect, test } from 'vitest'
 
 describe('diffOf', () => {
@@ -49,6 +49,18 @@ describe('diffOf', () => {
             expect(diffOf(tags(before), tags(after), [])).toEqual({})
         }
     })
+})
+
+test.each<[string, unknown, unknown, boolean]>([
+    ['a longer list', [1], [1, 2], false],
+    ['a longer list in an object', { a: [1] }, { a: [1, 2] }, false],
+    ['a list and an object with the same elements', ['a'], { 0: 'a' }, false],
+    ['an empty list and an empty object', [], {}, false],
+    ['another order of keys', { a: 1, b: [2] }, { b: [2], a: 1 }, true],
+    ['another order of elements', [1, 2], [2, 1], false],
+])('isSame: %s, in both orders', (_name, a, b, expected) => {
+    expect(isSame(a, b)).toBe(expected)
+    expect(isSame(b, a)).toBe(expected)
 })
 
 describe('a long value', () => {
