@@ -53,8 +53,9 @@ function addressOf(ofRule: unknown, filled: string, isOfValue: boolean) {
     return address.replaceAll(VALUE_DOT, '.')
 }
 
-// The statuses with which a receiver refuses the content of a request
-const OF_CONTENT = new Set([400, 413, 422])
+// The statuses with which a receiver refuses the content of a request. A receiver that has an error for one value answers
+// with 500 too. With 502, 503 and 504, no receiver is there
+const OF_CONTENT = new Set([400, 413, 422, 500])
 // Too long an address, or too long headers, which the address is part of
 const OF_LENGTH = new Set([414, 431])
 // The answers about the thing at a path. A 3xx is one too
