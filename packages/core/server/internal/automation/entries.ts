@@ -47,9 +47,9 @@ function checkLoading(what: string) {
 }
 
 // The sign-in system makes a user with no `before` and no `beforeCommit` hook, so an event on `users` comes from an
-// `after` hook, and can be lost: when the server stops between the commit and the hook, when the hook reaches its time
-// limit, or when Ferrobase gives up the shared thread that runs it, which a burst of new users can cause (G105). The
-// rule then does not run, and the history has no row. Each other collection has the sure hook.
+// `after` hook, which `engine.ts` binds. It can be lost: when the server stops between the commit and the hook, when the
+// hook reaches its time limit, or when Ferrobase gives up the shared thread that runs it, which a burst of new users can
+// cause (G105). The rule then does not run, and the history has no row. Each other collection has the sure hook.
 export const COLLECTION_OF_SIGN_IN = 'users'
 
 /** A trigger of a changed record, with the entry that defines it. */
@@ -99,7 +99,7 @@ function defineDryRun(pkg: string, { rpc }: AutomationParts['server']) {
 const recordTriggers = ({ triggers = [] }: AutomationDefinitions) =>
     triggers.filter((trigger): trigger is RecordTriggerDef => !('synthetic' in trigger))
 
-/** The function runs with the access of the package that bound the hook. The engine has the jobs of core. */
+/** `db` has the access of the package that bound the hook. The engine has the jobs of core. */
 async function onChange(collection: string, context: ChangeContext) {
     if (startRules === undefined) throw new Error('automation: core gave no engine')
     const triggers = allEntries().flatMap(entry =>
@@ -110,37 +110,36 @@ async function onChange(collection: string, context: ChangeContext) {
     await startRules(triggers, context)
 }
 
+/** What an `after` hook of `users` gives. Only an update has `old`. */
+interface ChangedUser extends Pick<ChangeContext, 'user'> {
+    record: Row
+    old?: Row | null
+    seq: number
+    db: ChangeContext['db'] & NonNullable<ChangeContext['commit']>['db']
+}
+
+/** Starts the rules of all packages for a change of a user. The row of a user is never deleted. */
+export const onUserChange = (
+    operation: 'create' | 'update',
+    { record, old = null, user, seq, db }: ChangedUser
+): Promise<void> =>
+    onChange(COLLECTION_OF_SIGN_IN, {
+        changes: [{ operation, id: record.id, record, old }],
+        user,
+        db,
+        commit: { seq, db },
+    })
+
 // One hook for a collection, also when two packages have a trigger on it: the hook starts the rules of all of them, so a
 // second hook would start each rule two times
-const bound = new Set<string>()
+const bound = new Set([COLLECTION_OF_SIGN_IN])
 
 function bindHooks({ hooks }: AutomationParts['server'], definitions: AutomationDefinitions) {
-    for (const { collection, on } of recordTriggers(definitions)) {
-        const isOfSignIn = collection === COLLECTION_OF_SIGN_IN
-        const key = isOfSignIn ? `${collection} ${on}` : collection
-        if (bound.has(key)) continue
-        bound.add(key)
-        if (!isOfSignIn) {
-            // Ferrobase refuses an address that the package cannot use
-            hooks.beforeCommit(collection as Address, context => onChange(collection, context))
-            continue
-        }
-        // The types have one signature for each operation, and only an update has `old`
-        hooks.after(COLLECTION_OF_SIGN_IN, on as 'update', ({ record, old, user, seq, db }) =>
-            onChange(collection, {
-                changes: [
-                    {
-                        operation: on,
-                        id: record.id,
-                        record: on === 'delete' ? null : record,
-                        old: on === 'delete' ? record : (old ?? null),
-                    },
-                ],
-                user,
-                db,
-                commit: { seq, db },
-            })
-        )
+    for (const { collection } of recordTriggers(definitions)) {
+        if (bound.has(collection)) continue
+        bound.add(collection)
+        // Ferrobase refuses an address that the package cannot use
+        hooks.beforeCommit(collection as Address, context => onChange(collection, context))
     }
 }
 

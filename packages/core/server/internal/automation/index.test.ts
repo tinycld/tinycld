@@ -159,8 +159,8 @@ hooks.beforeCommit('users', async ({ changes, db }) => {
 hooks.after('users', 'create', ({ record, db }) => note(db, 'after ' + record.id))
 `
 
-// The registry binds an `after` hook for a trigger on `users`. When this fails because `beforeCommit` runs too, the
-// registry can bind the sure hook for `users` as for each other collection.
+// So `engine.ts` binds `after` hooks for `users`. When this fails because `beforeCommit` runs too, the registry can bind
+// the sure hook for `users` as for each other collection.
 test('the sign-in system makes a user with only the after hook', async () => {
     const app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
     onTestFinished(() => app.remove())

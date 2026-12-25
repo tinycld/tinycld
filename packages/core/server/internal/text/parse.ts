@@ -51,7 +51,8 @@ const NOT_A_WORD = new Set([0, 9, 10, 12, 13, 32, 38, 60])
 
 /**
  * The tokenizer of parse5 takes each character of a text in a step of its own, which is most of the time of a parse. After
- * the first character of a word, this takes the rest of the text in one step, spaces too: the tree is the same.
+ * the first character of a word, this takes the rest of the text in one step, spaces too. The tree is the
+ * same, but for the white space of some texts in a `template`, which no reader of the tree uses.
  */
 function takeTextAtOnce(tokenizer: TextState): void {
     const stateData = tokenizer._stateData.bind(tokenizer)
