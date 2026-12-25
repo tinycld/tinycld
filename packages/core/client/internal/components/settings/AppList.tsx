@@ -1,13 +1,12 @@
 import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
-import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { useHiddenApps } from '@tinycld/core/client/internal/lib/use-hidden-apps'
-import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
 import { type NavPackage, useSortedPackages } from '@tinycld/core/client/lib/packages'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { PressableChoice } from '@tinycld/core/client/ui/choice'
 import { Square, SquareCheckBig } from 'lucide-react-native'
-import { Pressable, type PressableProps, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 
 /** Why the terms keep an app closed: nobody accepted them, or the app cannot read them. */
 export type TermsBlock = 'pending' | 'unreadable'
@@ -71,21 +70,17 @@ function AppCard({ app, isShown, block, onPress }: AppCardProps) {
     const mutedColor = useThemeColor('muted-foreground')
     const Icon = getIcon(app.icon)
     const Mark = isShown ? SquareCheckBig : Square
-    const isDisabled = block === 'unreadable'
-    const onKeyDown: PressableProps['onKeyDown'] = event => {
-        if (!isDisabled) pressOnSpace(event, onPress)
-    }
     return (
         <View className="w-full p-1.5 md:w-1/2">
-            <Pressable
+            <PressableChoice
                 testID={`setup-app-${app.package}`}
-                {...choiceA11y('checkbox', isShown, isDisabled)}
+                kind="checkbox"
+                isChecked={isShown}
+                isDisabled={block === 'unreadable'}
                 accessibilityLabel={app.label}
                 accessibilityHint={block && BLOCK_TEXT[block]}
-                disabled={isDisabled}
                 onPress={onPress}
-                onKeyDown={onKeyDown}
-                className="min-h-14 flex-row items-center gap-3 rounded-lg border border-border bg-background px-3 py-2 web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring"
+                className="min-h-14 flex-row items-center gap-3 rounded-lg border border-border bg-background px-3 py-2"
             >
                 <Icon size={20} color={isShown ? color : mutedColor} />
                 <View className="min-w-0 flex-1">
@@ -97,7 +92,7 @@ function AppCard({ app, isShown, block, onPress }: AppCardProps) {
                     <BlockText block={block} />
                 </View>
                 <Mark size={20} color={isShown ? color : mutedColor} />
-            </Pressable>
+            </PressableChoice>
         </View>
     )
 }
