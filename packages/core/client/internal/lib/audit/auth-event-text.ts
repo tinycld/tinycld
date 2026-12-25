@@ -54,6 +54,10 @@ const NAMES: Record<AuthEventName, string> = {
     'token.cli': 'Session made on the server',
     'mail.failed': 'An email was not sent',
     'mail.dropped': 'An email was dropped',
+    'session.package_start': 'Signed in through an app',
+    'user.created': 'Account made',
+    'user.demo_set': 'Demo account turned on',
+    'user.demo_cleared': 'Demo account turned off',
 }
 
 /** The words for an event. A server that is newer than the app can send one that the app does not know. */

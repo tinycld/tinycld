@@ -75,6 +75,7 @@ function Person({ entry, typeName }: HeadProps) {
 const VIA_TEXTS: Readonly<Record<string, string>> = {
     api_token: 'with an API token',
     impersonation: 'by an administrator who worked as this person',
+    package: 'in a session that an app started',
 }
 
 function Via({ via }: { via: string | null }) {
