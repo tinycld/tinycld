@@ -818,7 +818,6 @@ describe('the collections of a feature package', () => {
         expect(noteOf(byHook)).toBe(`hook full ${member.id}`)
     })
 
-    // G82: the hook cannot tell which manager made the change
     test('an after hook gets the manager who changes or deletes a user', async () => {
         const user = await server.signIn({ role: 'member' })
         const request = (method: string, body: object) =>

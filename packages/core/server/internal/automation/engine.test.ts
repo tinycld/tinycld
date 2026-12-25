@@ -462,14 +462,14 @@ const probe = (args: Record<string, unknown>) =>
     boss.connection.call('core.probeEngine', args) as Promise<unknown>
 const stored = async (key: string) => ((await probe({ op: 'get', key })) ?? []) as Row[]
 
-// The stub actions add to this list, and one value of `kv` holds at most 64 KiB: over the whole file the list comes
-// near that size, and then an action fails
 /** A new session of the owner: a test can move the clock of the server past the end of the old one. */
 const freshBoss = async () => {
     boss = await clients.signInAgain(boss)
     return boss
 }
 
+// The stub actions add to this list, and one value of `kv` holds at most 64 KiB: over the whole file the list comes
+// near that size, and then an action fails
 beforeEach(async () => {
     await freshBoss()
     await probe({ op: 'delete', key: 'seen' })
