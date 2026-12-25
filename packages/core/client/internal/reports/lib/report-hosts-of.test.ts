@@ -56,6 +56,7 @@ describe('the open targets', () => {
             },
         ])
         expect(hosts.openTargetOf('zoo/animals/a1')).toBe('zoo/animals/a1?pen=north')
+        expect(hosts.openTargetOf('zoo')).toBe('zoo?pen=north')
         expect(hosts.openTargetOf('zookeepers/k1')).toBe('zookeepers/k1')
         expect(hosts.openTargetOf('farm/cows/c1')).toBe('farm/cows/c1')
     })

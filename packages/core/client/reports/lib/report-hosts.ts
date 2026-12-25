@@ -29,7 +29,8 @@ export interface ReportHostContribution {
     /** The hub lists none of these reports, and core's address of one moves to the route of the package. */
     routes?: ReportRoutes
     /**
-     * The params that each call of a report of these sources has (a run, a param's options or labels, a record picker):
+     * The params that each call of a report of these sources has (a run, an export, a param's options or labels, a record
+     * picker):
      * for a package whose sources read a param of the request, such as one that picks which records the reader sees.
      */
     query?: () => ReportQuery

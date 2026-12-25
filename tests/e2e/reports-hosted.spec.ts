@@ -55,6 +55,33 @@ test('a copied link opens on the route of the package, and its run has the query
     for (const query of queries) expect(query).toEqual({ region: 'north' })
 })
 
+test('a link keeps its sort on the route of the package', async ({ page, server }) => {
+    const id = await seedHosted(server, uniqueName('Hosted sort'))
+    await login(page)
+    const first = uniqueName('A team')
+    const last = uniqueName('B team')
+    await seedStub(page, { teams: [{ name: first }, { name: last }] })
+
+    await page.goto(`/a/reports/${id}?s=name%3Adesc`)
+
+    await expect(page).toHaveURL(new RegExp(`/salesstub/reports/${id}\\?s=name%3Adesc$`))
+    const cells = page.getByTestId('report-table').getByText(/^[AB] team /)
+    await expect(cells).toHaveText([last, first])
+})
+
+test('a link to the builder keeps it open on the route of the package', async ({
+    page,
+    server,
+}) => {
+    const id = await seedHosted(server, uniqueName('Hosted edit'))
+    await login(page)
+
+    await page.goto(`/a/reports/${id}?edit=1`)
+
+    await expect(page).toHaveURL(new RegExp(`/salesstub/reports/${id}\\?edit=1$`))
+    await expect(page.getByTestId('report-builder')).toBeVisible()
+})
+
 test('the hub lists no report of a source that a package hosts', async ({ page, server }) => {
     const hosted = uniqueName('Hosted unlisted')
     await seedHosted(server, hosted)

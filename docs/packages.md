@@ -1860,10 +1860,11 @@ property that is necessary.
   - Core's report route (`/a/reports/<id>`) and New report route move to the
     package's routes. So a copied share link, which is a core URL, opens in the
     package. Only core's own route moves: a screen drawn with a `basePath` does not.
+    The move keeps the search params of the address (filters, sort, `?edit=1`).
 - `query` — for a package whose sources read a request param that it owns (for
   example, a param that picks which of its records the reader sees). Core adds the
-  params to every report call on such a source (a run, a param's options or labels,
-  a record picker) and keys its caches by them. On the server, `scope(query)` of the
+  params to every report call on such a source (a run, an export, a param's options
+  or labels, a record picker) and keys its caches by them. On the server, `scope(query)` of the
   source reads them.
 - `openTargets` — rewrites a row's open target (`detail.open`) whose first path
   segment is `prefix`. The server builds the target and cannot know what only the
