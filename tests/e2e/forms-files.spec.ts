@@ -1,0 +1,308 @@
+// The file field of a record of a form host. The page is `/formsstub` of the fixture package: its widgets have the files
+// of the host, and each test builds a form with a file field of its own.
+import type { Locator, Page } from '@playwright/test'
+import { uniqueRecord } from './forms-helpers'
+import { expect, test } from './harness/test'
+import { holdWrites } from './held-writes'
+import { layoutSizeOf, login, navigateToPackage, PHONE } from './helpers'
+import {
+    addField,
+    createForm,
+    openFormsSettings,
+    pageKeys,
+    propControl,
+    saveForm,
+} from './web-forms-helpers'
+
+interface FileForm {
+    isRequired?: boolean
+    isMultiple?: boolean
+}
+
+/** A form of the host Widget with the file field `attachment`. */
+async function buildForm(page: Page, { isRequired, isMultiple }: FileForm = {}) {
+    const name = uniqueRecord('Files')
+    await openFormsSettings(page, 'formsstub:widget')
+    await createForm(page, name)
+    const [firstPage = ''] = await pageKeys(page)
+    await addField(page, firstPage, 'file', 'Attachment')
+    if (isRequired) await propControl(page, 'required').click()
+    if (isMultiple) await propControl(page, 'multiple').click()
+    await saveForm(page)
+    return name
+}
+
+const textFile = (name: string, content = 'a note') => ({
+    name,
+    mimeType: 'text/plain',
+    buffer: Buffer.from(content),
+})
+
+/** 8 MB, so that a slow upload shows its progress */
+const BIG = { name: 'big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(8 << 20) }
+
+const field = (page: Page) => page.getByTestId('form-field-attachment')
+const progress = (page: Page) => field(page).getByRole('progressbar')
+const part = (page: Page, name: string) => page.getByTestId(`form-input-attachment-${name}`)
+
+async function choose(
+    page: Page,
+    files: ReturnType<typeof textFile> | ReturnType<typeof textFile>[]
+) {
+    const chooser = page.waitForEvent('filechooser')
+    await part(page, 'pick').click()
+    await (await chooser).setFiles(files)
+}
+
+/** A slow line to the server, for the upload only: the browser measures what it sends. */
+async function slowUploads(page: Page) {
+    const session = await page.context().newCDPSession(page)
+    const send = (uploadThroughput: number) =>
+        session.send('Network.emulateNetworkConditions', {
+            offline: false,
+            latency: 0,
+            downloadThroughput: -1,
+            uploadThroughput,
+        })
+    await send(1 << 20)
+    return () => send(-1)
+}
+
+async function startWidget(page: Page, form: string, name: string) {
+    await navigateToPackage(page, 'formsstub')
+    await page.getByTestId('formsstub-widget-new').click()
+    await page.getByRole('radio', { name: form, exact: true }).click()
+    await page.getByTestId('form-input-name').fill(name)
+    await expect(part(page, 'pick')).toBeVisible()
+}
+
+async function create(page: Page) {
+    await page.getByTestId('formsstub-widget-create').click()
+    await expect(page.getByTestId('formsstub-widget-create')).toHaveCount(0)
+}
+
+async function openWidget(page: Page, name: string) {
+    await page.getByTestId('formsstub-widget-list').getByText(name, { exact: true }).click()
+    await expect(page.getByTestId('form-input-name')).toHaveValue(name)
+    await expect(field(page)).toBeVisible()
+}
+
+/** A new form, and a widget of it that is open. */
+async function openNewWidget(page: Page, options: FileForm = {}) {
+    const form = await buildForm(page, options)
+    const name = uniqueRecord('Widget')
+    await startWidget(page, form, name)
+    await create(page)
+    await openWidget(page, name)
+    return name
+}
+
+/** What the server has, as a new load of the page shows it. */
+async function reopen(page: Page, name: string) {
+    await page.reload()
+    await openWidget(page, name)
+}
+
+async function expectFiles(page: Page, names: string[]) {
+    await expect(field(page).locator('[data-testid="form-input-attachment-open"]')).toHaveText(
+        names
+    )
+}
+
+const open = (page: Page, name: string): Locator =>
+    field(page).getByRole('button', { name: `Open ${name}`, exact: true })
+
+test('a file field shows the progress of the upload, then the file', async ({ page }) => {
+    await login(page)
+    const name = await openNewWidget(page)
+    const restore = await slowUploads(page)
+    await choose(page, BIG)
+    await expect(progress(page)).toHaveAttribute('aria-valuenow', /^[1-9]\d?$/)
+    // The rest of the 8 MB goes at full speed
+    await restore()
+    await expectFiles(page, ['big.bin'])
+    await expect(progress(page)).toHaveCount(0)
+    await reopen(page, name)
+    await expectFiles(page, ['big.bin'])
+})
+
+test('cancel stops the upload and leaves no row', async ({ page }) => {
+    await login(page)
+    const name = await openNewWidget(page)
+    const restore = await slowUploads(page)
+    await choose(page, BIG)
+    await expect(progress(page)).toBeVisible()
+    await part(page, 'cancel').click()
+    await expect(progress(page)).toHaveCount(0)
+    await expectFiles(page, [])
+    await expect(part(page, 'pick')).toBeEnabled()
+    await restore()
+    await reopen(page, name)
+    await expectFiles(page, [])
+})
+
+test('a new file in a single field takes the place of the old one', async ({ page }) => {
+    await login(page)
+    const name = await openNewWidget(page)
+    await choose(page, textFile('first.txt'))
+    await expectFiles(page, ['first.txt'])
+    await choose(page, textFile('second.txt'))
+    await expectFiles(page, ['second.txt'])
+
+    // A save of the form after it does not take the old value back
+    const renamed = uniqueRecord('Renamed')
+    await page.getByTestId('form-input-name').fill(renamed)
+    await page.getByTestId('formsstub-widget-save').click()
+    await expect(page.getByTestId('formsstub-widget-list')).toContainText(renamed)
+    await expect(page.getByTestId('formsstub-widget-save')).toBeEnabled()
+    await reopen(page, renamed)
+    await expectFiles(page, ['second.txt'])
+    expect(renamed).not.toBe(name)
+})
+
+test('Cancel of a create makes no record, and the file stays chosen', async ({ page }) => {
+    await login(page)
+    const form = await buildForm(page)
+    const name = uniqueRecord('Widget')
+    await startWidget(page, form, name)
+    await choose(page, BIG)
+    const restore = await slowUploads(page)
+    await page.getByTestId('formsstub-widget-create').click()
+    await expect(progress(page)).toBeVisible()
+    await part(page, 'cancel').click()
+    await restore()
+    await expect(progress(page)).toHaveCount(0)
+    await expect(field(page)).toContainText('big.bin')
+    await expect(page.getByTestId('toast-card')).toHaveCount(0)
+    await expect(page.getByTestId('formsstub-widget-list')).not.toContainText(name)
+    await create(page)
+    await openWidget(page, name)
+    await expectFiles(page, ['big.bin'])
+})
+
+test('an upload that fails names the reason and keeps the old file', async ({ page }) => {
+    await login(page)
+    const name = await openNewWidget(page)
+    await choose(page, textFile('first.txt'))
+    await expectFiles(page, ['first.txt'])
+
+    await page.route('**/api/files', route =>
+        route.fulfill({ status: 507, json: { error: { code: 'no_space', message: 'full' } } })
+    )
+    await choose(page, textFile('second.txt'))
+    await expect(field(page)).toContainText('The server has no space left for this file.')
+    await expectFiles(page, ['first.txt'])
+
+    await page.unroute('**/api/files')
+    await part(page, 'retry').click()
+    await expectFiles(page, ['second.txt'])
+    await expect(field(page)).not.toContainText('no space')
+    await reopen(page, name)
+    await expectFiles(page, ['second.txt'])
+})
+
+test('a lost answer makes no second file', async ({ page }) => {
+    const writes = await holdWrites(page)
+    await login(page)
+    const name = await openNewWidget(page, { isMultiple: true })
+    writes.start()
+    await choose(page, textFile('once.txt'))
+    await writes.loseAnswer()
+    writes.stop()
+    await part(page, 'retry').click()
+    await expect(part(page, 'retry')).toHaveCount(0)
+    await expectFiles(page, ['once.txt'])
+    await reopen(page, name)
+    await expectFiles(page, ['once.txt'])
+})
+
+test('a file of a new record is stored with it, also after a lost answer', async ({ page }) => {
+    const writes = await holdWrites(page)
+    await login(page)
+    const form = await buildForm(page, { isRequired: true, isMultiple: true })
+    const name = uniqueRecord('Widget')
+    await startWidget(page, form, name)
+
+    await page.getByTestId('formsstub-widget-create').click()
+    await expect(field(page)).toContainText('Attachment is required')
+
+    await choose(page, [textFile('a.txt'), textFile('b.txt')])
+    writes.start()
+    await page.getByTestId('formsstub-widget-create').click()
+    await writes.loseAnswer()
+    writes.stop()
+    await expect(page.getByTestId('formsstub-widget-create')).toBeEnabled()
+    await create(page)
+
+    await openWidget(page, name)
+    await expectFiles(page, ['a.txt', 'b.txt'])
+    await reopen(page, name)
+    await expectFiles(page, ['a.txt', 'b.txt'])
+})
+
+test('the last file of a required field stays', async ({ page }) => {
+    await login(page)
+    const form = await buildForm(page, { isRequired: true })
+    const name = uniqueRecord('Widget')
+    await startWidget(page, form, name)
+    await choose(page, textFile('needed.txt'))
+    await create(page)
+    await openWidget(page, name)
+    await field(page).getByRole('button', { name: 'Remove needed.txt', exact: true }).click()
+    await expect(page.getByTestId('toast-card')).toContainText('Attachment is required')
+    await expectFiles(page, ['needed.txt'])
+    await reopen(page, name)
+    await expectFiles(page, ['needed.txt'])
+})
+
+test('a view that changes nothing shows the files and opens them', async ({ page }) => {
+    await login(page)
+    await openNewWidget(page)
+    await choose(page, textFile('read.txt', 'the text of the file'))
+    await expectFiles(page, ['read.txt'])
+    await page.getByTestId('formsstub-widget-view').click()
+    await expect(part(page, 'pick')).toHaveCount(0)
+    await expect(field(page).getByRole('button', { name: 'Remove read.txt' })).toHaveCount(0)
+    await open(page, 'read.txt').click()
+    await expect(page.getByRole('dialog')).toContainText('the text of the file')
+})
+
+test('the upload goes on when the user leaves the record', async ({ page }) => {
+    await login(page)
+    const name = await openNewWidget(page)
+    const restore = await slowUploads(page)
+    await choose(page, BIG)
+    await expect(progress(page)).toBeVisible()
+    await page.getByTestId('formsstub-widget-new').click()
+    await expect(page.getByTestId('formsstub-widget-create')).toBeVisible()
+    await openWidget(page, name)
+    // The upload is of the record, and not of the field on the screen
+    await expect(progress(page)).toBeVisible()
+    await restore()
+    await expectFiles(page, ['big.bin'])
+    await reopen(page, name)
+    await expectFiles(page, ['big.bin'])
+})
+
+test.describe('on a phone', () => {
+    test.use({ hasTouch: true })
+
+    test('files are chosen and removed with a finger', async ({ page }) => {
+        await login(page)
+        const form = await buildForm(page)
+        const name = uniqueRecord('Widget')
+        await startWidget(page, form, name)
+        await create(page)
+        await page.setViewportSize(PHONE)
+        await openWidget(page, name)
+        await choose(page, textFile('finger.txt'))
+        await expectFiles(page, ['finger.txt'])
+
+        const remove = field(page).getByRole('button', { name: 'Remove finger.txt', exact: true })
+        for (const target of [open(page, 'finger.txt'), remove, part(page, 'pick')])
+            expect((await layoutSizeOf(target)).height).toBeGreaterThanOrEqual(44)
+        await remove.click()
+        await expectFiles(page, [])
+        await expect(part(page, 'pick')).toBeFocused()
+    })
+})

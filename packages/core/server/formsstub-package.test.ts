@@ -204,7 +204,11 @@ async function widgetWithFile(form: string, client = member) {
     const file = await upload(client)
     await client.connection.write(
         [
-            { op: 'insert', collection: WIDGETS, row: { id, name: 'w', form, fields: { doc: file } } },
+            {
+                op: 'insert',
+                collection: WIDGETS,
+                row: { id, name: 'w', form, fields: { doc: file } },
+            },
             { op: 'insert', collection: WIDGET_FILES, row: fileRow(client, id, file) },
         ],
         { jsonFields: new Set(['fields']) }
@@ -243,9 +247,7 @@ test('a user reads the file of a record that they can read, and a guest does not
     expect(await sign(guest, file)).toEqual([])
     expect((await guest.fetch(`/api/files/${file}`)).status).toBe(404)
     await expect(remove(guest, WIDGET_FILES, file)).rejects.toThrow()
-    await expect(
-        insert(guest, WIDGET_FILES, fileRow(guest, newId(), newId()))
-    ).rejects.toThrow()
+    await expect(insert(guest, WIDGET_FILES, fileRow(guest, newId(), newId()))).rejects.toThrow()
 })
 
 test('a file of another record cannot be put in a record', async () => {
@@ -257,9 +259,9 @@ test('a file of another record cannot be put in a record', async () => {
         insert(member, WIDGET_FILES, fileRow(member, second, first.file, { id: newId() }))
     ).rejects.toMatchObject({ code: 'invalid_row' })
     // Its row cannot move, to another record or another field
-    await expect(update(member, WIDGET_FILES, first.file, { widget: second })).rejects.toMatchObject(
-        denied
-    )
+    await expect(
+        update(member, WIDGET_FILES, first.file, { widget: second })
+    ).rejects.toMatchObject(denied)
     // The value of the field cannot name it
     for (const doc of [first.file, newId()]) {
         await expect(update(member, WIDGETS, second, { fields: { doc } })).rejects.toMatchObject({
