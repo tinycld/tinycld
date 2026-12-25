@@ -17,7 +17,8 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // No client writes a result
 const PROBE = `
-import { hooks, jobs, rpc } from 'ferrobase:server'
+import { hooks, jobs, log, rpc } from 'ferrobase:server'
+import { deleteOldResults } from './internal/classifier/old-results'
 
 jobs.define('probe-rows', async ({ payload: { collection, rows }, db }) => {
     for (let start = 0; start < rows.length; start += 500) {
@@ -26,20 +27,27 @@ jobs.define('probe-rows', async ({ payload: { collection, rows }, db }) => {
     }
 })
 
+// The job for old results, with a new result of the row between its read of the ids and its delete
+jobs.define('probe-again', async ({ payload: { id }, db }) => {
+    const between = {
+        aggregate: (...args) => db.aggregate(...args),
+        transaction: async (work, options) => {
+            await db.update('core/classifications', id, { created: Date.now() })
+            return db.transaction(work, options)
+        },
+    }
+    await deleteOldResults({}, between, { jobs, log })
+})
+
 rpc.define('core.probeOld', async ({ op, payload, collection, where }, ctx) => {
     if (op === 'job') return jobs.enqueue('probe-rows', payload)
+    if (op === 'again') return jobs.enqueue('probe-again', payload)
     return ctx.admin.db.find(collection, { where, limit: 1000 })
 })
 
-// A delete fails for a row of a 'stuck' record. The delete of the 'first' record classifies the 'again' record again
-hooks.beforeCommit('core/classifications', async ({ changes, db }) => {
-    const deleted = changes.flatMap(({ record, old }) => (record ? [] : [old.record_id]))
-    if (deleted.includes('stuck')) throw new Error('this row stays')
-    if (!deleted.includes('first')) return
-    const { user } = changes[0].old
-    const again = { record_id: { _eq: 'again' }, user: { _eq: user } }
-    const [row] = await db.find('core/classifications', { where: again, limit: 1 })
-    if (row) await db.update('core/classifications', row.id, { created: Date.now() })
+// A delete fails for a row of a 'stuck' record
+hooks.beforeCommit('core/classifications', async ({ changes }) => {
+    if (changes.some(({ record, old }) => !record && old.record_id === 'stuck')) throw new Error('this row stays')
 })
 `
 
@@ -141,24 +149,17 @@ describe('the daily job for old results', () => {
 
     // Before the test of a part that fails, whose rows stay and would be in the same part
     test('keeps a result that was made again after the job read its id', async () => {
-        const others = Array.from({ length: 99 }, (_, index) => `before-${index}`)
-        const records = ['first', ...others, 'again']
-        const attempt = async () => {
-            const { id: user } = await clients.signIn('owner')
-            const at = (await server.clock.advance(0)) - 200 * DAY
-            await add(
-                'core/classifications',
-                records.map((record, index) => result(user, record, at + index))
-            )
-            const busy = await runDaily()
-            return { busy, left: await recordsLeft(user) }
-        }
-        // When the delete of the first part gets a limit of time, its write of `again` rolls back and the next part
-        // deletes the row. That run says nothing, so it is made again with new rows
-        let run = await attempt()
-        for (let runs = 1; run.busy.length > 0 && runs < 5; runs++) run = await attempt()
+        const { id: user } = await clients.signIn('owner')
+        const at = (await server.clock.advance(0)) - 200 * DAY
+        const again = { id: newId(), ...result(user, 'again', at) }
+        await add('core/classifications', [result(user, 'old', at), again])
 
-        expect(run).toEqual({ busy: [], left: ['again'] })
+        await probe({ op: 'again', payload: { id: again.id } })
+        await settleJobs(server)
+        // When the delete got a limit of time, a next round does it
+        for (const wait of ROUND_WAITS) await pass(wait)
+
+        expect(await recordsLeft(user)).toEqual(['again'])
     })
 
     test('deletes more rows than one part, also when one part fails', async () => {

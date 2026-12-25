@@ -183,6 +183,8 @@ The steps of core:
 - **A row stays 90 days** after its last result. A daily job then deletes it, and
   the labels on the records stay. So a screen must work with no row for an old
   record. A new result for such a record makes a new row, not an update.
+  So a rule on a created result can fire again for a record that is classified
+  again after 90 days.
 - **`argmaxMismatch`** is true when the model chose a label that does not have its
   highest probability. The answer contradicts itself, so a package must not act by
   itself then, also with a high confidence.
