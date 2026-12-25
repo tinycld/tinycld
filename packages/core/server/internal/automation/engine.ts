@@ -26,6 +26,12 @@ import {
     LOST_RUNS_JOB,
     type LostRunsPayload,
 } from '@tinycld/core/server/internal/automation/lost-runs'
+import {
+    NOTICE_ATTEMPTS,
+    NOTICE_JOB,
+    type NoticePayload,
+    runNotices,
+} from '@tinycld/core/server/internal/automation/notices'
 import { checkOffRule } from '@tinycld/core/server/internal/automation/off-rule'
 import {
     DISPATCH_JOB,
@@ -88,6 +94,9 @@ jobs.define<StepPayload>(
     { attempts: STEP_ATTEMPTS }
 )
 
+jobs.define<NoticePayload>(NOTICE_JOB, ({ payload, db }) => runNotices(payload, db, server), {
+    attempts: NOTICE_ATTEMPTS,
+})
 jobs.define<TooLargePayload>(
     TOO_LARGE_JOB,
     ({ payload, job, db }) => turnOff(payload, job.attempt, db, server),

@@ -1,6 +1,11 @@
 // The action `core:post-webhook`.
 
-import { escapedForUrl } from '@tinycld/core/server/internal/automation/action-params'
+import {
+    AnswerToValue,
+    escapedForUrl,
+    hasValue,
+    refusedParam,
+} from '@tinycld/core/server/internal/automation/action-params'
 import { sendOnce } from '@tinycld/core/server/internal/automation/budget'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { POSTS } from '@tinycld/core/server/internal/automation/limits'
@@ -35,16 +40,37 @@ function keepsPath(address: string) {
     return withLetters(new URL(marked).pathname) === new URL(withLetters(marked)).pathname
 }
 
+const BAD_ADDRESS = 'The web address of this action is not correct.'
+
 /** `filled` has the values of the record. The check is on the text of the rule, where the host must be fixed. */
-function addressOf(ofRule: unknown, filled: string) {
+function addressOf(ofRule: unknown, filled: string, isOfValue: boolean) {
     const address = filled.trim()
-    if (!webhookAddress.safeParse(ofRule).success || !URL.canParse(address)) {
-        throw new Error('The web address of this action is not correct.')
-    }
+    if (!webhookAddress.safeParse(ofRule).success) throw new Error(BAD_ADDRESS)
+    if (!URL.canParse(address)) throw refusedParam(isOfValue, BAD_ADDRESS)
     if (!keepsPath(address)) {
-        throw new Error('A value of the record changes the path of the web address.')
+        throw refusedParam(isOfValue, 'A value of the record changes the path of the web address.')
     }
     return address.replaceAll(VALUE_DOT, '.')
+}
+
+// The statuses with which a receiver refuses the content of a request
+const OF_CONTENT = new Set([400, 413, 422])
+// Too long an address, or too long headers, which the address is part of
+const OF_LENGTH = new Set([414, 431])
+// The answers about the thing at a path. A 3xx is one too
+const OF_PATH = new Set([404, 409, 410])
+
+/** Whether a value of the record can be why the address answered with this status. */
+function isAnswerToValue(status: number, { action, fields }: PlannedStep) {
+    // With no record, the post has no value
+    if (fields === null) return false
+    if (OF_CONTENT.has(status)) return true
+    const address = String(action.params.url)
+    if (OF_LENGTH.has(status)) return hasValue(address, fields)
+    if (!OF_PATH.has(status) && (status < 300 || status >= 400)) return false
+    // Not the query or the fragment: a value there does not choose what the receiver looks for
+    const [path] = address.split(/[?#]/)
+    return hasValue(path, fields)
 }
 
 /** What the rule may see of the event, and no more. */
@@ -73,7 +99,8 @@ async function signedHeaders(
     return { ...headers, [OWN_HEADERS.signature]: await signatureOf(secret, bytes) }
 }
 
-async function post(url: string, init: RequestInit, { rule, server }: PlannedStep) {
+async function post(url: string, init: RequestInit, step: PlannedStep) {
+    const { rule, server } = step
     let response: Response
     try {
         response = await fetch(url, init)
@@ -86,7 +113,10 @@ async function post(url: string, init: RequestInit, { rule, server }: PlannedSte
         })
         throw new Error(NO_ANSWER)
     }
-    if (!response.ok) throw new Error(`The address answered with status ${response.status}.`)
+    if (response.ok) return
+    const answered = `The address answered with status ${response.status}.`
+    const isOfValue = isAnswerToValue(response.status, step)
+    throw isOfValue ? new AnswerToValue(answered) : new Error(answered)
 }
 
 export const postWebhook: CoreSend = {
@@ -95,7 +125,8 @@ export const postWebhook: CoreSend = {
     // A value is data of another person. It stays one part of the path, the query or the fragment
     escapes: { url: value => escapedForUrl(value).replaceAll('.', VALUE_DOT) },
     async run(step, { params, values, signal }) {
-        const url = addressOf(step.action.params.url, params.url ?? '')
+        const ofRule = step.action.params.url
+        const url = addressOf(ofRule, params.url ?? '', hasValue(ofRule, step.fields))
         // Owed: here a webhook of a rule of the demo user is skipped, with `isDemoUser` of `server/demo` (G10). Before
         // the claim, so that it takes no place in the hour.
         const body = new TextEncoder().encode(JSON.stringify(await bodyOf(step, values)))
