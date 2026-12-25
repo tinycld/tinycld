@@ -161,8 +161,13 @@ test('a destination with a condition on a form answer saves again unchanged', as
     await saveRule(page)
 })
 
-test('an auto-reply to a form address needs proof of work', async ({ page }) => {
+test('an auto-reply to a form address needs proof of work, which the builder turns on', async ({
+    page,
+}) => {
     await buildAndPublish(page, 'Reply')
+    // Not saved: it must still be there after the builder closes
+    const message = page.getByTestId('web-form-confirmation-input')
+    await message.fill('See you soon')
     await newDestination(page)
     await addAction(page, 'core:send-email')
     await fillParam(page, 'to', '{{fields.name}}')
@@ -175,6 +180,13 @@ test('an auto-reply to a form address needs proof of work', async ({ page }) => 
             .getByText(/Turn on "Ask the browser to prove it is not a bot"/)
             .first()
     ).toBeVisible()
+
+    await page.getByTestId('rule-builder-turn-on-pow').click()
+    await expect(ruleBuilder(page).getByText('The proof is on. Save the rule.')).toBeVisible()
+    await saveRule(page)
+    await expect(destinations(page).getByTestId('rule-row')).toBeVisible()
+    await expect(message).toHaveValue('See you soon')
+    await expect(page.getByTestId('web-form-pow')).toBeChecked()
 })
 
 // One call reads the delivery state of the whole page of submissions, not one for each row
@@ -188,11 +200,18 @@ test('the submissions list reads delivery status in one request', async ({ page,
     )
     const url = await buildAndPublish(page, 'Batch')
     for (const name of ['Batch One', 'Batch Two']) await send(browser, url, name)
+    await addNotifyDestination(page, 'A lead')
+    for (const name of ['Batch Three', 'Batch Four']) await send(browser, url, name)
     await openTab(page, 'submissions')
-    await expect(rows(page)).toHaveCount(2)
-    await expect.poll(() => calls.length).toBeGreaterThan(0)
-    // Longer than the list waits to collect its signals
-    await page.waitForTimeout(3_000)
+    const delivered = ['1 of 1 delivered', '1 of 1 delivered']
+    await expect(delivery(page)).toHaveText(delivered)
+
+    // A fresh load, with each run at its end: a call for each row would send all its calls before the states show
+    calls.length = 0
+    await page.reload()
+    await openTab(page, 'submissions')
+    await expect(rows(page)).toHaveCount(4)
+    await expect(delivery(page)).toHaveText(delivered)
     expect(calls).toHaveLength(1)
 })
 

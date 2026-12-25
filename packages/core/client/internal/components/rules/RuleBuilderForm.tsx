@@ -2,6 +2,7 @@ import { useWindowHeight } from '@tinycld/core/client/components/workspace/useBr
 import { ActionsCard } from '@tinycld/core/client/internal/components/rules/ActionsCard'
 import { ConditionsCard } from '@tinycld/core/client/internal/components/rules/ConditionsCard'
 import { DryRunPanel } from '@tinycld/core/client/internal/components/rules/DryRunPanel'
+import { ProofOffer } from '@tinycld/core/client/internal/components/rules/ProofOffer'
 import { FixedScope, ScopeChoice } from '@tinycld/core/client/internal/components/rules/ScopeChoice'
 import { TriggerCard } from '@tinycld/core/client/internal/components/rules/TriggerCard'
 import type {
@@ -115,6 +116,9 @@ export function RuleBuilderForm(props: RuleBuilderFormProps) {
                 />
                 <ConditionsCard form={form} trigger={trigger} />
                 <ActionsCard form={form} catalog={catalog} trigger={trigger} stored={stored} />
+                <ProofOffer
+                    formId={session.needsProof ? (form.draft.triggerConfig.form ?? null) : null}
+                />
                 <DryRunPanel form={form} trigger={trigger} />
                 <Toggle
                     control={form.control}

@@ -74,6 +74,26 @@ function useCopied() {
     }
 }
 
+/** For a screen that was refused because the form asks for no proof of work, and that has not the Publish tab. */
+export function useProofOfWork(formId: string) {
+    const { collection, row } = usePublicationRow(formId)
+    const turnOn = useMutation({
+        mutationFn: function* (id: string) {
+            yield collection.update(id, draft => {
+                draft.require_pow = true
+            })
+        },
+    })
+    return {
+        isOn: row?.require_pow === true,
+        canTurnOn: row !== undefined && browserCanSolvePow(),
+        isTurningOn: turnOn.isPending,
+        turnOn: () => {
+            if (row) turnOn.mutate(row.id)
+        },
+    }
+}
+
 export function usePublication(formId: string, formName: string) {
     const { collection, row, isReady } = usePublicationRow(formId)
     const origin = useServerAddress()
