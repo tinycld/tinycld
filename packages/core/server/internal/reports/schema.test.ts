@@ -12,12 +12,8 @@ import {
     unseen,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import {
-    connectAs,
-    startCoreServer,
-    type TestServer,
-} from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 let server: TestServer
 let clients: ReturnType<typeof testClients>
@@ -37,8 +33,7 @@ let editor: SignedInClient
 let adminEditor: SignedInClient
 
 beforeAll(async () => {
-    // The seed has a shipped report, which no client can make
-    server = await startCoreServer('test-reports')
+    server = await startCoreServer()
     clients = testClients(server)
     const signIn = (role: Role) => clients.signIn(role)
     ;[author, publisher, boss, admin, member, guest, viewer, editor, adminEditor] =
@@ -325,24 +320,6 @@ describe('delete', () => {
         const { id } = await makeReport()
         expect(await reads(adminEditor, id)).toBe(true)
         await expect(remove(adminEditor, REPORTS, id)).rejects.toMatchObject(denied)
-    })
-
-    test('a shipped report is not deleted, not by its owner and not by an admin', async () => {
-        const { token } = await server.signInAs('user@tinycld.org')
-        const connection = await connectAs(server, { token })
-        onTestFinished(() => connection.close())
-        const found = await rows(admin, REPORTS)
-        const shipped = found.find(row => row.shipped_key === 'widgets.orders')
-        expect(shipped).toBeDefined()
-        const id = String(shipped?.id)
-        const owner = { id: String(shipped?.owner), connection }
-        for (const client of [owner, admin, boss]) {
-            await expect(remove(client, REPORTS, id)).rejects.toMatchObject({
-                code: 'rejected',
-                reason: 'shipped',
-            })
-        }
-        expect(await reads(member, id)).toBe(true)
     })
 
     test('the shares of a deleted report go away', async () => {

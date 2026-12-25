@@ -174,10 +174,14 @@ test('a manager deletes a shipped report only when it is broken', async () => {
     await probe('update', { id: gone.id, set: { shipped_key: 'gone.report', spec } })
     await build()
     expect((await one('gone.report')).broken).toMatchObject({ status: 422 })
-    await expect(remove(owner, 'core/reports', sound.id)).rejects.toMatchObject({
-        code: 'rejected',
-        reason: 'shipped',
-    })
+    // Not its owner, and no other manager
+    expect(sound.owner).toBe(owner.id)
+    for (const manager of [owner, admin]) {
+        await expect(remove(manager, 'core/reports', sound.id)).rejects.toMatchObject({
+            code: 'rejected',
+            reason: 'shipped',
+        })
+    }
     await expect(remove(member, 'core/reports', gone.id)).rejects.toMatchObject(denied)
     await remove(owner, 'core/reports', gone.id)
     expect((await shipped()).map(report => report.id)).not.toContain(gone.id)
