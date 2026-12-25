@@ -2,6 +2,7 @@
 // in one table for each set of columns. `convert.file` makes the PDF from it. The layout needs all rows, so the
 // writer keeps their texts (a PDF holds a few thousand rows) and gives the file at `finish`.
 
+import { PackedList, TooLarge } from '@tinycld/core/server/internal/reports/packed'
 import { formatDateTimeAt } from '@tinycld/core/shared/internal/reports/date-time'
 import {
     cellDisplay,
@@ -18,7 +19,9 @@ import {
 } from '@tinycld/core/shared/internal/reports/types'
 import { headerText } from './format'
 import { INDENT_PT, labelWidth, pdfLayout, textWidth } from './pdf-layout'
-import { cellFormat, type ExportSheet, type ExportWriter, rowView } from './sheet'
+import { replaceEach } from './replace-each'
+import { cellFormat, type ExportSheet, type ExportWriter, noticeLines, rowView } from './sheet'
+import { concatBytes } from './zip'
 
 /** What the page shows beside the report. */
 export interface PdfPage {
@@ -46,7 +49,11 @@ const ENTITIES: Readonly<Record<string, string>> = {
 const CONTROL = /(?![\t\n\r])\p{Cc}/gu
 
 const escapeHtml = (text: string) =>
-    text.replace(CONTROL, '\ufffd').replace(/[&<>"']/g, ch => ENTITIES[ch] ?? ch)
+    replaceEach(
+        replaceEach(text, CONTROL, () => '\ufffd'),
+        /[&<>"']/g,
+        ch => ENTITIES[ch] ?? ch
+    )
 
 // A CSS string: letters, digits, spaces and , . : as they are, any other character as a hex escape.
 function cssString(text: string): string {
@@ -71,16 +78,12 @@ const isFigure = (column: ResultColumn) =>
 const classes = (names: readonly string[]) =>
     names.length > 0 ? ` class="${names.join(' ')}"` : ''
 
-// One line for each code, with each sentence of the code one time.
-function noticeLines(notices: readonly Notice[]): string[] {
-    const byCode = new Map<string, Set<string>>()
-    for (const notice of notices) {
-        const sentences = byCode.get(notice.code) ?? new Set<string>()
-        for (const sentence of notice.parts ?? [notice.message]) sentences.add(sentence)
-        byCode.set(notice.code, sentences)
-    }
-    return [...byCode.values()].map(sentences => [...sentences].join(' ')).filter(Boolean)
-}
+// The memory of a call has the rows, then the document two times: its parts and their sum. On a Mac 1.8 MB of each fits and
+// 2 MB does not, and Linux has about 650 KiB less for the three
+const MOST_ROW_BYTES = 1.5 * 1024 * 1024
+const MOST_HTML = 1.5 * 1024 * 1024
+/** The length of the text that becomes bytes at one time. */
+const PART = 32 * 1024
 
 interface PrintedRow {
     className: string
@@ -134,7 +137,7 @@ export function createPdfWriter(sheet: ExportSheet, page: PdfPage): ExportWriter
     const view = rowView(sheet)
     const headings = figures.map(column => headingText(column, format))
     const widths = headings.map(textWidth)
-    const printed: PrintedRow[] = []
+    const printed = new PackedList<PrintedRow>(MOST_ROW_BYTES)
 
     const cellMarkup = (column: ResultColumn, row: ResultRow, i: number) => {
         const names = isFigure(column) ? ['num'] : []
@@ -158,25 +161,24 @@ export function createPdfWriter(sheet: ExportSheet, page: PdfPage): ExportWriter
         })
     }
 
-    const table = (set: readonly number[], heading: string, width: number, isNext: boolean) => {
+    function* table(set: readonly number[], heading: string, width: number, isNext: boolean) {
         const cells = set.map(i => {
             const column = figures[i]
             const names = column && isFigure(column) ? ['num'] : []
             return `<th${classes(names)}>${escapeHtml(headings[i] ?? '')}</th>`
         })
-        const rows = printed.map(row => {
+        yield `<table${isNext ? ' class="next"' : ''}>\n<thead><tr><th style="width: ${width}pt">${escapeHtml(heading)}</th>${cells.join('')}</tr></thead>\n<tbody>`
+        for (const row of printed) {
             const indent = `padding-left: ${INDENT_PT * row.depth}pt`
             const label = `<td style="${indent}">${escapeHtml(row.label)}</td>`
             const name = row.className ? ` class="${row.className}"` : ''
-            return `<tr${name}>${label}${set.map(i => row.cells[i]).join('')}</tr>`
-        })
-        return (
-            `<table${isNext ? ' class="next"' : ''}>\n<thead><tr><th style="width: ${width}pt">${escapeHtml(heading)}</th>` +
-            `${cells.join('')}</tr></thead>\n<tbody>\n${rows.join('\n')}\n</tbody>\n</table>`
-        )
+            yield `<tr${name}>${label}${set.map(i => row.cells[i]).join('')}</tr>`
+        }
+        yield '</tbody>\n</table>'
     }
 
-    const document = () => {
+    /** The lines of the document. */
+    function* document(notices: readonly Notice[]) {
         const header = headerText(sheet)
         const heading = labelColumn ? headingText(labelColumn, format) : ''
         const label = labelWidth(heading, printed)
@@ -196,30 +198,48 @@ export function createPdfWriter(sheet: ExportSheet, page: PdfPage): ExportWriter
             page.logo && LOGO.test(page.logo)
                 ? `\n<img class="logo" src="${page.logo}" alt="">`
                 : ''
-        const tables =
-            printed.length === 0
-                ? [`<p class="empty">${escapeHtml(header.empty)}</p>`]
-                : plan.sets.map((set, i) => table(set, heading, Math.round(label(plan.pt)), i > 0))
-        return [
-            '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">',
-            `<style>${styleSheet(plan.landscape ? 'landscape' : 'portrait', plan.pt, brand, made)}</style>`,
-            '</head>\n<body>',
-            `<div class="header">${logo}`,
-            `<p class="heading">${escapeHtml(sheet.heading)}</p>`,
-            `<p class="title">${escapeHtml(sheet.title)}</p>`,
-            ...lines.map(line => `<p class="line">${escapeHtml(line)}</p>`),
-            '</div>',
-            ...noticeLines(sheet.notices).map(line => `<p class="notice">${escapeHtml(line)}</p>`),
-            ...tables,
-            '</body>\n</html>\n',
-        ].join('\n')
+        yield '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">'
+        yield `<style>${styleSheet(plan.landscape ? 'landscape' : 'portrait', plan.pt, brand, made)}</style>`
+        yield '</head>\n<body>'
+        yield `<div class="header">${logo}`
+        yield `<p class="heading">${escapeHtml(sheet.heading)}</p>`
+        yield `<p class="title">${escapeHtml(sheet.title)}</p>`
+        for (const line of lines) yield `<p class="line">${escapeHtml(line)}</p>`
+        yield '</div>'
+        for (const line of noticeLines(notices)) yield `<p class="notice">${escapeHtml(line)}</p>`
+        if (printed.length === 0) yield `<p class="empty">${escapeHtml(header.empty)}</p>`
+        else {
+            const width = Math.round(label(plan.pt))
+            for (const [i, set] of plan.sets.entries()) yield* table(set, heading, width, i > 0)
+        }
+        yield '</body>\n</html>'
     }
 
     return {
         write(batch) {
             for (const row of batch) if (view.keeps(row)) keep(row)
-            return new Uint8Array()
+            return []
         },
-        finish: () => new TextEncoder().encode(document()),
+        finish: notices => encoded(document(notices)),
     }
+}
+
+/** The lines as bytes. It joins them in parts, because one text of a whole report does not fit beside its bytes. */
+function encoded(lines: Iterable<string>): Uint8Array {
+    const encoder = new TextEncoder()
+    const parts: Uint8Array[] = []
+    let [text, size] = ['', 0]
+    const take = () => {
+        const part = encoder.encode(text)
+        size += part.length
+        if (size > MOST_HTML) throw new TooLarge()
+        parts.push(part)
+        text = ''
+    }
+    for (const line of lines) {
+        text += `${line}\n`
+        if (text.length > PART) take()
+    }
+    take()
+    return concatBytes(parts)
 }

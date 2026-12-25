@@ -22,6 +22,7 @@ describe('a line', () => {
         ['@keeper', "'@keeper"],
         ['\tTab', "'\tTab"],
         ['\rCR', "'\rCR"],
+        ['\n=1+1', "'\n=1+1"],
         ['Leo', 'Leo'],
         ['', ''],
         ['a=b', 'a=b'],
@@ -92,6 +93,20 @@ describe('a file', () => {
         const file = joined(createCsvWriter(sheet), [[row('t', 'total', 'Total', { amount: 0 })]])
         expect(new TextDecoder().decode(file)).toBe('Feed,Amount\r\n')
         expect(new TextDecoder().decode(joined(createCsvWriter(sheet), []))).toBe('Feed,Amount\r\n')
+    })
+
+    it('has the notices as its last lines, after an empty one', () => {
+        const file = joined(
+            createCsvWriter(sheetOf()),
+            [[row('1', 'detail', 'Hay', { amount: 100 })]],
+            [
+                { code: 'a', message: 'One, two.' },
+                { code: 'b', message: '=x' },
+            ]
+        )
+        expect(new TextDecoder().decode(file)).toBe(
+            'Feed,Amount\r\nHay,1.00\r\n\r\n"One, two."\r\n\'=x\r\n'
+        )
     })
 
     it('leaves out a hidden column, a write-in cell, a group figure and the label cell', () => {

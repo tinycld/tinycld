@@ -1,5 +1,5 @@
 // The CSV file (GO export_csv.go): UTF-8 with a byte order mark, commas, CRLF lines, quoted by RFC 4180. One line of
-// headings, then one line for each row: the row's label, then the raw value of each cell.
+// headings, then one line for each row: the row's label, then the raw value of each cell. The notices are the last lines.
 
 import { cellCurrency, rowLabelText } from '@tinycld/core/shared/internal/reports/format'
 import type { ResultRow } from '@tinycld/core/shared/internal/reports/types'
@@ -10,12 +10,14 @@ import {
     type ExportSheet,
     type ExportWriter,
     fileColumns,
+    noticeLines,
+    PART,
     rowView,
 } from './sheet'
 
 const BOM = '\ufeff'
 // A spreadsheet runs a text that starts with one of these as a formula.
-const FORMULA = /^[=+\-@\t\r]/
+const FORMULA = /^[=+\-@\t\r\n]/
 const NEEDS_QUOTES = /[",\r\n]|^\p{White_Space}|^\\\.$/u
 
 export function csvGuard(text: string): string {
@@ -25,7 +27,9 @@ export function csvGuard(text: string): string {
 // Each line break in a field is written as CRLF, also a lone carriage return.
 function csvField(text: string): string {
     if (!NEEDS_QUOTES.test(text)) return text
-    return `"${text.replace(/"/g, '""').replace(/\r\n|\r|\n/g, '\r\n')}"`
+    // Texts and no patterns: see `replaceEach`
+    const lines = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').replaceAll('\n', '\r\n')
+    return `"${lines.replaceAll('"', '""')}"`
 }
 
 // Only a text is guarded: a negative amount stays a number.
@@ -66,11 +70,20 @@ export function createCsvWriter(sheet: ExportSheet): ExportWriter {
     }
 
     return {
-        write(batch) {
+        *write(batch) {
             let text = ''
-            for (const row of batch) if (rows.keeps(row)) text += line(row)
-            return take(text)
+            for (const row of batch) {
+                if (rows.keeps(row)) text += line(row)
+                if (text.length < PART) continue
+                yield take(text)
+                text = ''
+            }
+            if (pending + text !== '') yield take(text)
         },
-        finish: () => take(''),
+        finish(notices) {
+            const lines = noticeLines(notices).map(text => `${textField(text)}\r\n`)
+            // The empty line keeps them apart from the rows
+            return take(lines.length > 0 ? `\r\n${lines.join('')}` : '')
+        },
     }
 }

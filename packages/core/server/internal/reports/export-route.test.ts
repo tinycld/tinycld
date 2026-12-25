@@ -20,7 +20,10 @@ const FORMATS = ['csv', 'xlsx', 'pdf'] as const
 /** The words for the zone of a request can start one of the failures below. */
 const SHORT = 'short time'
 const NO_AUDIT = 'no audit'
-const BROKEN = 'Broken'
+/** The total of a report whose read breaks. */
+const BROKEN = 7731
+/** The memory for the groups of a report. */
+const MOST_BYTES = 20_000
 
 let world: RouteWorld
 
@@ -39,13 +42,18 @@ beforeAll(async () => {
                 `resourceId: body.zoneWords === '${NO_AUDIT}' ? null : reportId`,
             ],
         ],
-        'reports/export/rows.ts': [
-            ['BATCH_ROWS = 500', 'BATCH_ROWS = 2'],
+        'reports/packed.ts': [['BLOCK = 64', 'BLOCK = 1']],
+        'reports/engine/run/packed-rows.ts': [
+            ['MOST_BYTES = 2.75 * 1024 * 1024', `MOST_BYTES = ${MOST_BYTES}`],
+        ],
+        'reports/engine/run/file.ts': [
+            ['BATCH_ROWS = 200', 'BATCH_ROWS = 2'],
+            // The total is the first row of its batch
             [
-                'yield rows.slice(at, at + BATCH_ROWS)',
+                'yield entries.map(({ row }) => row)',
                 `{
-                    if (at > 0 && rows[0].cells.title === '${BROKEN}') throw new Error('the read broke')
-                    yield rows.slice(at, at + BATCH_ROWS)
+                    if (entries[0]?.row.cells.amount === ${BROKEN}) throw new Error('the read broke')
+                    yield entries.map(({ row }) => row)
                 }`,
             ],
         ],
@@ -236,6 +244,15 @@ describe('a file tells nothing of a hidden row', () => {
         sort: [{ col: 'name' }],
     }
     const squared = { id: 'square', formula: square, format: 'number' }
+    const byKind = {
+        version: 4,
+        source: 'widgets.parts',
+        columns: [
+            { id: 'kind', path: [{ field: 'kind' }] },
+            { ...squared, aggregate: 'sum' },
+        ],
+        groups: [{ id: 'byKind', col: 'kind' }],
+    }
 
     test.each<[string, object]>([
         ['a condition', { ...plain, filter: isPositive }],
@@ -253,6 +270,11 @@ describe('a file tells nothing of a hidden row', () => {
                 ],
                 groups: [{ id: 'byKind', col: 'kind', subtotals: true }],
             },
+        ],
+        ['a pivot', { ...byKind, pivot: { path: [{ field: 'branch' }], cell: 'square' } }],
+        [
+            'a statement',
+            { ...byKind, layout: [{ section: 'one', title: 'One kind', key: 'secret' }] },
         ],
         [
             'a condition of the options of a choice',
@@ -272,6 +294,94 @@ describe('a file tells nothing of a hidden row', () => {
             status: 422,
             body: { error: { code: 'amount_too_large' } },
         })
+    })
+})
+
+describe('a file with a pivot, a statement, child rows or a link to another report', () => {
+    const amount = { id: 'amount', path: [{ field: 'amount' }], aggregate: 'sum' }
+    const byTeam = (rest: object) => ({
+        version: 4,
+        source: 'widgets.orders',
+        columns: [{ id: 'team', path: [{ link: 'team' }] }, amount],
+        groups: [{ id: 'byTeam', col: 'team' }],
+        ...rest,
+    })
+    /** The whole file of each person. */
+    const filesOf = async (spec: object) => {
+        const { admin, member, guest, addReport } = world
+        const reportId = await addReport(admin, spec, { published: true })
+        await insert(admin, 'core/report_shares', {
+            id: newId(),
+            report: reportId,
+            user: guest.id,
+            role: 'viewer',
+        })
+        const textOf = async (who: Who) => new TextDecoder().decode(await bytesOf(who, reportId))
+        const files = { admin: '', member: '', guest: '' }
+        files.admin = await textOf(admin)
+        files.member = await textOf(member)
+        files.guest = await textOf(guest)
+        return files
+    }
+
+    test('the columns of a pivot are those of the orders that the reader sees', async () => {
+        const files = await filesOf(
+            byTeam({ pivot: { path: [{ field: 'title' }], cell: 'amount' } })
+        )
+        const headings = (text: string) =>
+            ['Alpha', 'Beta', 'Delta', 'Epsilon', 'Gamma', 'Zeta'].filter(title =>
+                text.split('\r\n')[0]?.includes(title)
+            )
+        expect(headings(files.admin)).toEqual(['Alpha', 'Beta', 'Epsilon'])
+        expect(headings(files.member)).toEqual(['Alpha', 'Beta', 'Delta'])
+        expect(headings(files.guest)).toEqual(['Gamma', 'Zeta'])
+    })
+
+    test('the lines of a statement have the amounts of the reader', async () => {
+        const twice = { op: 'add', args: [{ subtotal: 'blue' }, { subtotal: 'blue' }] }
+        const files = await filesOf(
+            byTeam({
+                layout: [
+                    { section: 'blue', title: 'Blue', key: world.teams.blue },
+                    { row: 'twice', label: 'Twice', formula: twice },
+                ],
+            })
+        )
+        const amountOf = (text: string) => /^Twice,(.*)$/m.exec(text)?.[1]?.trim()
+        expect(amountOf(files.admin)).toBe('4.00')
+        expect(amountOf(files.member)).toBe('4.80')
+        // The guest has an order of this team and cannot see the team, so the order has no team
+        expect(amountOf(files.guest)).toBe('0.00')
+    })
+
+    test('the child rows are those that the reader sees', async () => {
+        const files = await filesOf({
+            version: 4,
+            source: 'widgets.teams',
+            noTotal: true,
+            columns: [
+                { id: 'name', path: [{ field: 'name' }] },
+                { id: 'order', path: [{ link: 'orders', mode: 'nest' }, { field: 'title' }] },
+            ],
+            sort: [{ col: 'name' }],
+        })
+        const orders = (text: string) =>
+            text.match(/Alpha|Beta|Delta|Epsilon|Gamma|Zeta/g)?.map(String)
+        expect(orders(files.admin)).toEqual(['Beta', 'Alpha', 'Epsilon'])
+        expect(orders(files.member)).toEqual(['Beta', 'Delta', 'Alpha'])
+        expect(orders(files.guest)).toEqual(['Gamma'])
+    })
+
+    test('a figure that opens another report is the figure alone', async () => {
+        const drill = {
+            report: 'widgets.of_team',
+            levels: { byTeam: { team: { groupKey: 'byTeam' } } },
+        }
+        const [team] = byTeam({}).columns
+        const files = await filesOf(byTeam({ columns: [team, { ...amount, drill }] }))
+        expect(files).toEqual(await filesOf(byTeam({})))
+        expect(files.member).toContain('2.40')
+        expect(files.member).not.toContain(world.teams.blue)
     })
 })
 
@@ -412,6 +522,29 @@ describe('what stops a file', () => {
         }
     })
 
+    test('a report that does not fit in the memory is refused before its file starts', async () => {
+        const { clients, addReport } = world
+        const busy = await clients.signIn('member')
+        await insert(busy, 'widgets/orders', {
+            ...{ id: newId(), owner: busy.id, open: false },
+            ...{ title: 'x'.repeat(MOST_BYTES), amount: 1 },
+        })
+        const [title, , amount] = plainOrders().columns
+        const reportId = await addReport(busy, {
+            ...plainOrders('widgets.orders', { columns: [title, amount] }),
+            groups: [{ id: 'byTitle', col: 'title' }],
+        })
+        for (const [format, message] of [
+            ['csv', 'This report is too large to export. Choose a shorter period.'],
+            ['pdf', 'This report is too large for a PDF. Choose a shorter period or download CSV.'],
+        ]) {
+            expect(await refusalOf(busy, bodyOf(reportId, { format }))).toMatchObject({
+                status: 422,
+                body: { error: { code: 'too_large', message } },
+            })
+        }
+    })
+
     test('an export past its time is 408', async () => {
         const { member, addReport } = world
         const reportId = await addReport(member, plainOrders('widgets.slow'))
@@ -444,10 +577,11 @@ describe('what stops a file', () => {
     test('an error after the first bytes breaks the stream, and no file is cut short', async () => {
         const { clients, addReport, logs } = world
         const reader = await clients.signIn('guest')
-        for (const title of [BROKEN, 'C', 'D']) {
+        // Two batches of two rows, and then the total
+        for (const amount of [1, 2, 3, BROKEN - 6]) {
             await insert(reader, 'widgets/orders', {
                 ...{ id: newId(), owner: reader.id, open: false },
-                ...{ title, amount: 1 },
+                ...{ title: 'C', amount },
             })
         }
         const reportId = await addReport(reader, plainOrders())

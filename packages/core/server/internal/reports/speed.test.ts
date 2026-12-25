@@ -1,8 +1,9 @@
-// The speed of a run through its route. The times count only on a quiet machine with a release build of the server, so an
+// The speed of a run and of an export through their routes. The times count only on a quiet machine with a release build of the server, so an
 // ordinary run holds the list of the cases and that each one runs, and `node scripts/reports-speed.mjs` measures.
 import { appendFileSync, readFileSync } from 'node:fs'
 import { loadavg } from 'node:os'
 import { join } from 'node:path'
+import { newId } from '@ferrobase/client'
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import {
     type RecordedFile,
@@ -53,17 +54,96 @@ const screen = (params: object, today = '2025-07-15'): Definition => ({
 })
 const between = (from: string, to: string) => ({ period: { from, to } })
 
+const date = { path: [{ field: 'date' }] }
+const debit = { path: [{ field: 'debit' }] }
+const credit = { path: [{ field: 'credit' }] }
+const net = { op: 'sub', args: [debit, credit] }
+const ofAccount = (field: string) => ({ record: 'byAccount', path: [{ field }] })
+/** The report of the Go times of an export (`docs/v1/reports-baseline.md`), with a period: a file has at most 50,000 rows. */
+const exportSpec = {
+    version: 4,
+    source: 'zoo.ledger_lines',
+    params: [{ id: 'period', type: 'dateRange', label: 'Period' }],
+    columns: [
+        { id: 'account', label: 'Account', path: [{ link: 'account' }], labelField: 'full_name' },
+        { id: 'date', ...date },
+        { id: 'entry', path: [{ link: 'entry' }], labelField: 'number' },
+        { id: 'memo', path: [{ link: 'entry' }, { field: 'memo' }] },
+        { id: 'type', path: [{ link: 'account' }, { field: 'type' }] },
+        { id: 'position', path: [{ field: 'position' }] },
+        { id: 'posted', path: [{ field: 'posted' }] },
+        {
+            id: 'debit',
+            ...debit,
+            aggregate: 'sum',
+            tone: { when: { op: 'gt', args: [debit, { value: 2500 }] }, tone: 'warning' },
+        },
+        { id: 'credit', ...credit, aggregate: 'sum' },
+        {
+            id: 'balance',
+            label: 'Balance',
+            formula: { op: 'runningSum', args: [net] },
+            rollup: { op: 'sum', args: [net] },
+        },
+    ],
+    filter: { op: 'between', args: [date, { param: 'period' }] },
+    groups: [
+        {
+            id: 'byAccount',
+            col: 'account',
+            open: true,
+            subtotals: true,
+            label: ofAccount('full_name'),
+        },
+    ],
+    sort: [
+        { formula: ofAccount('number') },
+        { formula: date },
+        { formula: { path: [{ field: 'position' }] } },
+    ],
+}
+
+/** Of the 500,000 lines, so many are in the period of the file. */
+const LINES_IN_FILE = 47_620
+const fileOf = (format: 'csv' | 'xlsx') => ({
+    spec: exportSpec,
+    params: between('2025-03-01', '2025-06-04'),
+    options: { today: '2025-07-15' },
+    format,
+})
+
 const DEFINITIONS = {
     trialBalance: layout('trialBalance'),
     balanceSheet: layout('balanceSheet'),
     ledger: screen(between('2025-03-01', '2025-08-31')),
     year: screen(between('2025-01-01', '2025-12-31')),
     month: screen({ ...between('2025-03-01', '2025-03-31'), accounts: ['bacc00000000054'] }),
+    exportCsv: fileOf('csv'),
+    exportExcel: fileOf('xlsx'),
 }
 
 type Name = keyof typeof DEFINITIONS
+
+/** Only a saved report has an export. */
+const EXPORTED = { id: newId(), spec: exportSpec }
+
+function callOf(ledger: Ledger, name: Name) {
+    const definition = DEFINITIONS[name]
+    if (!('format' in definition)) return ledger.run(definition)
+    const { format, params, options } = definition
+    return ledger.exported({ reportId: EXPORTED.id, format, params, options, hour12: false })
+}
+
+/** An answer with too few rows would be fast and prove nothing. */
+function rowsIn(name: Name, text: string): number {
+    if (name === 'exportCsv') return text.trimEnd().split('\n').length
+    // The sheet is not compressed in the file
+    if (name === 'exportExcel') return text.split('<row ').length - 1
+    return JSON.parse(text).rows.length
+}
+
 type Size = `${number} lines` | `${number} accounts`
-/** `limit` is in milliseconds. A case with none has a time of the Go engine beside it. */
+/** `limit` is in milliseconds. A case with none has a result of the Go engine beside it. */
 type Case = readonly [definition: Name, size: Size, limit: number | null]
 
 const CASES: readonly Case[] = [
@@ -80,6 +160,8 @@ const CASES: readonly Case[] = [
     ['year', '500000 lines', 2000],
     ['month', '500000 lines', 1000],
     ['balanceSheet', '500000 lines', 2000],
+    ['exportCsv', '500000 lines', 5000],
+    ['exportExcel', '500000 lines', null],
 ]
 
 /** Ten times the lines takes at most this many times as long. */
@@ -127,6 +209,8 @@ test('these are the cases and their limits', () => {
         'year, 500000 lines: 2000',
         'month, 500000 lines: 1000',
         'balanceSheet, 500000 lines: 2000',
+        'exportCsv, 500000 lines: 5000',
+        'exportExcel, 500000 lines: no limit',
         'most growth: 15',
     ])
 })
@@ -146,13 +230,13 @@ describe('on a server', () => {
     // Without this, a change could break the measurement, and nobody would see it before the next quiet window
     test('each definition runs on a small ledger', async () => {
         // With 107 accounts, the account of `month` is there and has a line in that month
-        const ledger = await startLedger(app, benchLedger({ lines: 3000, accounts: 107 }))
+        const rows = benchLedger({ lines: 3000, accounts: 107 })
+        const ledger = await startLedger(app, rows, [EXPORTED])
         try {
-            for (const [name, body] of Object.entries(DEFINITIONS)) {
-                const { status, text } = await ledger.run(body)
+            for (const name of Object.keys(DEFINITIONS) as Name[]) {
+                const { status, text } = await callOf(ledger, name)
                 expect(status, `${name}: ${text.slice(0, 300)}`).toBe(200)
-                // A run with no row would be fast and prove nothing
-                expect(JSON.parse(text).rows.length, name).toBeGreaterThan(1)
+                expect(rowsIn(name, text), name).toBeGreaterThan(1)
             }
         } finally {
             await ledger.stop()
@@ -167,7 +251,7 @@ describe('on a server', () => {
             let ledger: Ledger
             // The largest ledger has 500,000 lines to write
             beforeAll(async () => {
-                ledger = await startLedger(app, rowsOf(size))
+                ledger = await startLedger(app, rowsOf(size), [EXPORTED])
             }, 300_000)
             afterAll(() => ledger?.stop())
 
@@ -177,16 +261,21 @@ describe('on a server', () => {
                 async (name, one) => {
                     const limit = one[2]
                     const times: number[] = []
+                    let rows = 0
                     const load = loadavg()[0]
                     // The first run warms the caches up, and it does not count
                     for (let i = 0; i < 6; i++) {
-                        const { status, text, ms } = await ledger.run(DEFINITIONS[name])
+                        const { status, text, ms } = await callOf(ledger, name)
                         expect(status, text.slice(0, 300)).toBe(200)
+                        rows = rowsIn(name, text)
+                        expect(rows).toBeGreaterThan(
+                            'format' in DEFINITIONS[name] ? LINES_IN_FILE : 1
+                        )
                         if (i > 0) times.push(Math.round(ms * 10) / 10)
                     }
                     const found = median(times)
                     medians.set(nameOf(one), found)
-                    const line = { case: nameOf(one), limit, median: found, times, load }
+                    const line = { case: nameOf(one), limit, median: found, times, rows, load }
                     if (TIMES) appendFileSync(TIMES, `${JSON.stringify(line)}\n`)
                     if (limit !== null) expect(found).toBeLessThanOrEqual(limit)
                 },

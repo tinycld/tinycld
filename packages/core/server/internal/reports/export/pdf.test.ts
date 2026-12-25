@@ -1,4 +1,5 @@
-import type { ResultRow } from '@tinycld/core/shared/internal/reports/types'
+import { TooLarge } from '@tinycld/core/server/internal/reports/packed'
+import type { Notice, ResultRow } from '@tinycld/core/shared/internal/reports/types'
 import { describe, expect, it } from 'vitest'
 import { createPdfWriter, type PdfPage } from './pdf'
 import type { ExportSheet } from './sheet'
@@ -49,16 +50,21 @@ const feeding = (over: Partial<ExportSheet> = {}) =>
             { id: 'rows', type: 'choice', value: 'nonzero' },
             { id: 'accounts', type: 'choice', value: 'all' },
         ],
-        notices: [
-            { code: 'first', message: 'The first notice.' },
-            { code: 'second', message: 'The second notice.' },
-        ],
         display: { ...sheetOf().display, negativeRed: true },
         ...over,
     })
 
-const htmlOf = (sheet = feeding(), batches: ResultRow[][] = [rows], over: Partial<PdfPage> = {}) =>
-    new TextDecoder().decode(joined(createPdfWriter(sheet, page(over)), batches))
+const NOTICES: Notice[] = [
+    { code: 'first', message: 'The first notice.' },
+    { code: 'second', message: 'The second notice.' },
+]
+
+const htmlOf = (
+    sheet = feeding(),
+    batches: ResultRow[][] = [rows],
+    over: Partial<PdfPage> = {},
+    notices = NOTICES
+) => new TextDecoder().decode(joined(createPdfWriter(sheet, page(over)), batches, notices))
 
 const rowMarkup = (html: string, label: string) => {
     const found = (html.match(/<tr\b.*?<\/tr>/gs) ?? []).find(tr => tr.includes(label))
@@ -237,18 +243,29 @@ describe('the HTML of the PDF', () => {
     })
 
     it('keeps the folds of the reader and joins the notices of one code', () => {
-        const sheet = feeding({
-            notices: [
-                { code: 'a', message: 'One.' },
-                { code: 'a', message: 'Two.' },
-                { code: 'a', message: 'One.' },
-            ],
-        })
-        const html = htmlOf(sheet, [
+        const batches = [
             [row('g', 'group', 'Grain', {}, { expanded: false })],
             [row('c', 'computed', 'Inside', {}, { section: 'g' })],
-        ])
+        ]
+        const notices = ['One.', 'Two.', 'One.'].map(message => ({ code: 'a', message }))
+        const html = htmlOf(feeding(), batches, {}, notices)
         expect(html).not.toContain('Inside')
         expect(html).toContain('<p class="notice">One. Two.</p>')
+    })
+
+    it('is refused when it is too large for the memory, in its rows and in its tables', () => {
+        const long = row('d', 'detail', 'x'.repeat(5000), { amount: 1, share: 1 })
+        const many = (count: number) => Array.from({ length: count }, () => long)
+        expect(() => htmlOf(feeding(), [many(64)])).not.toThrow()
+        expect(() => htmlOf(feeding(), [many(2000)])).toThrow(TooLarge)
+        // The label is in each table, so the tables are larger than the rows
+        const wide = Array.from({ length: 200 }, (_, i) => ({
+            id: `c${i}`,
+            label: 'A long heading of a column',
+            type: 'text' as const,
+        }))
+        const [name] = feeding().columns
+        const columns = name ? [name, ...wide] : []
+        expect(() => htmlOf(feeding({ columns }), [many(64)])).toThrow(TooLarge)
     })
 })

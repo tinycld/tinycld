@@ -50,18 +50,33 @@ export interface ExportSheet {
     /** The definition's own header lines that print. */
     specLines: readonly string[]
     emptyText?: string
-    notices: readonly Notice[]
     display: DisplayOptions
     reader: ExportReader
 }
 
 /**
- * Writes one file in parts. Each `write` takes the next rows of the report in order and gives the next bytes of the
+ * Writes one file in parts. Each `write` takes the next rows of the report in order and gives the next parts of the
  * file; `finish` gives the last bytes. Join all the bytes in order. A writer is for one file.
  */
 export interface ExportWriter {
-    write(rows: readonly ResultRow[]): Uint8Array
-    finish(): Uint8Array
+    /** Take each part before the next one: the memory of a call does not have the text of many long rows. */
+    write(rows: readonly ResultRow[]): Iterable<Uint8Array>
+    /** `notices`: some are known only after the last row, so a file with its rows in parts has them all at its end. */
+    finish(notices: readonly Notice[]): Uint8Array
+}
+
+/** A text of the file with this length becomes bytes. */
+export const PART = 128 * 1024
+
+/** One line for each code, with each sentence of the code one time. */
+export function noticeLines(notices: readonly Notice[]): string[] {
+    const byCode = new Map<string, Set<string>>()
+    for (const notice of notices) {
+        const sentences = byCode.get(notice.code) ?? new Set<string>()
+        for (const sentence of notice.parts ?? [notice.message]) sentences.add(sentence)
+        byCode.set(notice.code, sentences)
+    }
+    return [...byCode.values()].map(sentences => [...sentences].join(' ')).filter(Boolean)
 }
 
 export interface SheetColumn {

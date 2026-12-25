@@ -28,7 +28,6 @@ export function sheetOf(over: Partial<ExportSheet> = {}): ExportSheet {
         params: [],
         labels: new Map(),
         specLines: [],
-        notices: [],
         display: {
             divideBy1000: false,
             withoutCents: false,

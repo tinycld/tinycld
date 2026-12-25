@@ -931,9 +931,28 @@ The last step has three parts: one read of the lines for the four lookups, each 
 
 ### The speed of the real route
 
-`FERROBASE_BIN=<release build> node scripts/reports-speed.mjs` measures the route `reports/run` in a quiet window and prints the lines for the tables of this page. A time is the whole call at the client: the session, the check of the definition, the statements with the read rule, and the JSON. It is the median of 5 calls after one warm-up call. `packages/core/server/internal/reports/speed.test.ts` has the cases and their limits. Without the script, it does not measure: it holds the list, and it runs each definition on 3,000 lines.
+`FERROBASE_BIN=<release build> node scripts/reports-speed.mjs` measures the routes `reports/run` and `reports/export` in a quiet window and prints the lines for the tables of this page. A time is the whole call at the client: the session, the check of the definition, the statements with the read rule, and the JSON or the file, to the last byte. It is the median of 5 calls after one warm-up call. `packages/core/server/internal/reports/speed.test.ts` has the cases and their limits. Without the script, it does not measure: it holds the list, and it runs each definition on 3,000 lines.
 
-Not measured yet. The cases of `balanceSheet` need the layout of a statement, which the engine does not have yet.
+The cases of `reports/run` are not measured yet. The two exports were measured on 2026-12-25 at 06:53, with a release build of the pin `6fcd7676a`:
+
+| Case | Limit, ms | v1, median of 5, ms | Slowest, ms | Rows in the file | Load before the case |
+|---|---|---|---|---|---|
+| CSV, 500,000 lines | 5,000 | **2,264** | 2,286 | 47,836 | 3.7 |
+| Excel, 500,000 lines | none | 4,334 | 4,353 | 47,838 | 4.5 |
+
+- The load was 3.9 before the run and 4.1 after it. One slot of the machine was taken, not both, so this was not a quiet window.
+- **The report is the one of "The engine: an export", with a period added.** The report of Go has no filter, and a file has at most 50,000 rows. The period 2025-03-01 to 2025-06-04 has 47,620 of the 500,000 lines. The ledger has 107 accounts.
+- **There is no Go time for this case.** The nearest one is the CSV of a ledger of 48,000 lines (48,560 rows): 1,196 ms for the engine and 1,211 ms for the whole call, in the window of the speed gate. That ledger is about ten times smaller, so the two times are not a ratio of the engines. Go refused the Excel file of 48,000 lines after 60 s.
+- Not measured: the memory peak, the time of each statement, and Linux.
+
+**Files of about 48,000 rows from a ledger of 48,000 lines (information, not a measurement of speed).** These are single calls of `export/size.test.ts` on a busy machine. The load was not recorded. They are from before the change that made the parts of a file smaller for long texts:
+
+| Report | CSV, s | Excel, s |
+|---|---|---|
+| 48,000 rows, 3 columns | 0.8 | 1.6 |
+| 48,000 rows, 15 columns | 2.4 | 4.9 |
+| 16,663 groups, 49,990 rows, 3 columns | 2.1 | 2.9 |
+| Ledger with a running balance, 44,630 rows | 3.2 | 4.9 |
 
 ### Make the data again
 

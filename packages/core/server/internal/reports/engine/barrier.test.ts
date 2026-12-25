@@ -73,7 +73,9 @@ routes.post('/by-note', async (request, ctx) => {
     const answers = {}
     for (const [name, id] of lines) {
         await ctx.admin.db.update('widgets/' + name, id, { note })
-        Object.assign(answers, await reports(ctx, name, true))
+        for (const isFile of [false, true]) {
+            Object.assign(answers, await reports(ctx, name, { isByNote: true, isFile }))
+        }
     }
     return Response.json(answers)
 })
@@ -82,14 +84,17 @@ routes.post('/grant', async (request, ctx) => {
     return new Response(null, { status: 204 })
 })
 routes.get('/forms', async (request, ctx) => {
-    const name = new URL(request.url).searchParams.get('lines')
-    return Response.json({ ...await rawForms(ctx, 'widgets/' + name), ...await reports(ctx, name) })
+    const query = new URL(request.url).searchParams
+    const name = query.get('lines')
+    if (query.has('file')) return Response.json(await reports(ctx, name, { isFile: true }))
+    return Response.json({ ...await rawForms(ctx, 'widgets/' + name), ...await reports(ctx, name, {}) })
 })
 routes.get('/lines', () => Response.json(LINES))
 `
 
 const PROBE = `
 import { serverRead } from '@tinycld/core/server/internal/reports/engine/server-read'
+import { openReport } from '@tinycld/core/server/internal/reports/engine/run/file'
 import { runReport } from '@tinycld/core/server/internal/reports/engine/run/run'
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import { alias, field, rowsSql, sql, statement, table } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
@@ -151,8 +156,8 @@ const account = { id: 'account', path: [{ field: 'account' }] }
 const isPositive = node => ({ op: 'gt', args: [node, { value: 0 }] })
 const onAccount = { op: 'eq', args: [{ path: [{ field: 'account' }] }, { value: 'a1' }] }
 
-/** Whole reports. The square of the hidden amount is too large. */
-export async function reports(ctx, name, isByNote) {
+/** Whole reports, as a run or as a file, which has statements of its own. The square of the hidden amount is too large. */
+export async function reports(ctx, name, { isByNote = false, isFile = false }) {
     const lines = 'widgets.' + name
     const sources = buildSources([
         {
@@ -307,15 +312,24 @@ export async function reports(ctx, name, isByNote) {
     }
     const answers = {}
     for (const [title, spec] of Object.entries(isByNote ? { 'a lookup by a note': byNote } : specs)) {
-        answers[name + ': ' + title] = await answerOf(async () => {
+        // The figures of a file open nothing
+        if (isFile && title === 'a drill value') continue
+        answers[name + (isFile ? ': a file with ' : ': ') + title] = await answerOf(async () => {
             const loaded = loadSpec(spec, sources.sources, shipped)
             if (loaded.refusal) throw new Error('refused ' + JSON.stringify(loaded.refusal))
             const reader = { user: ctx.user, db: ctx.db, query: {} }
-            const result = await ctx.db.read(read =>
-                runReport({
-                    spec: loaded.spec, params: {}, options: {}, reader, reading: serverRead(read), sources, drillTargets,
-                }))
-            return result.rows.map(row => row.cells)
+            const input = { spec: loaded.spec, params: {}, options: {}, reader, sources }
+            return ctx.db.read(async read => {
+                const reading = serverRead(read)
+                if (!isFile) {
+                    const result = await runReport({ ...input, reading, drillTargets })
+                    return result.rows.map(row => row.cells)
+                }
+                const file = await openReport({ ...input, reading }, 1000)
+                const cells = []
+                for await (const rows of file.rows()) cells.push(...rows.map(row => row.cells))
+                return cells
+            })
         })
     }
     return answers
@@ -338,9 +352,9 @@ const addRow = (id: number, company: string, value: number, hasEntry = true) =>
 async function answersOf(who: SignedIn): Promise<Record<string, string>> {
     const lines: string[] = await (await who.fetch('/api/widgets/lines')).json()
     const answers = {}
-    // One call for each collection: all of them together are too much for one call
-    for (const name of lines) {
-        const answer = await who.fetch(`/api/widgets/forms?lines=${name}`)
+    // Two calls for each collection: all of them together are too much for one call
+    for (const query of lines.flatMap(name => [name, `${name}&file=1`])) {
+        const answer = await who.fetch(`/api/widgets/forms?lines=${query}`)
         expect(answer.ok ? '' : await answer.text()).toBe('')
         Object.assign(answers, await answer.json())
     }
@@ -408,7 +422,7 @@ describe('a formula that fails for a hidden row only', () => {
 
     test('gives the same answer as before the row was there', () => {
         const answers = named(after, true)
-        expect(Object.keys(answers)).toHaveLength(6 * 57)
+        expect(Object.keys(answers)).toHaveLength(6 * (57 + 45))
         expect(Object.values(answers).filter(answer => answer.startsWith('FAILS'))).toEqual([])
         expect(answers).toEqual(named(before, true))
     })
@@ -418,7 +432,7 @@ describe('a formula that fails for a hidden row only', () => {
         // Each form that reads a link finds the record for a reader who sees it
         const readsLink = /: (link|lookup|.* (on|of) a link)$/
         const answers = Object.entries(linkedWhoSees).filter(([name]) => readsLink.test(name))
-        expect(answers).toHaveLength(6 * 15)
+        expect(answers).toHaveLength(6 * (15 + 13))
         expect(answers.filter(([, answer]) => !answer.includes('amount_too_large'))).toEqual([])
     })
 
@@ -428,7 +442,7 @@ describe('a formula that fails for a hidden row only', () => {
             day: `2026-03-0${id}`,
             found: id === 6 ? 0 : 2,
         }))
-        expect(Object.values(otherNote)).toEqual(Array(6).fill(JSON.stringify(counts)))
+        expect(Object.values(otherNote)).toEqual(Array(12).fill(JSON.stringify(counts)))
         expect(hiddenNote).toEqual(otherNote)
     })
 

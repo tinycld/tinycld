@@ -117,6 +117,23 @@ describe('the Excel file', () => {
         expect(own.value('A7')).toBe('Nothing fed')
     })
 
+    it('has the notices below the table, after an empty row', () => {
+        const notices = [
+            { code: 'a', message: 'One.' },
+            { code: 'b', message: 'Two.' },
+        ]
+        const file = joined(
+            createXlsxWriter(sheetOf()),
+            [[row('1', 'detail', 'Hay', { amount: 100 })]],
+            notices
+        )
+        const cells = (sheet: ReturnType<typeof readSheet>) =>
+            ['A7', 'A8', 'A9', 'A10', 'A11'].map(sheet.value)
+        expect(cells(readSheet(file))).toEqual(['Hay', null, 'One.', 'Two.', null])
+        const empty = joined(createXlsxWriter(sheetOf({ hasRows: false })), [], notices)
+        expect(cells(readSheet(empty))).toEqual(['No rows', null, 'One.', 'Two.', null])
+    })
+
     it('is valid XML for each character, and cuts a text at 32,767', () => {
         const memo = 'a<b>&"c\td\ne\r\u0001\u000b\ufffe\ud800 _x0041_x0042_ 🦁 עברית'
         const long = `${'x'.repeat(32_766)}🦁tail`
