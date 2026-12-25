@@ -5,12 +5,18 @@ import {
     type SqlValue,
     withBlank,
 } from '@tinycld/core/server/internal/reports/engine/compile/value'
-import { type Expression, sql } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
+import {
+    aliasText,
+    type Expression,
+    sql,
+} from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import type { SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
 
 // The SQL of a lookup: one value from the rows of another source. Those rows are a set of their own behind the barrier
-// (`RowSet`), and each formula of the lookup is outside of it. There are two forms:
-//   grouped     the rows are read one time and grouped by the values that the `where` compares with the row around. Each row
+// (`RowSet`), and each formula of the lookup is outside of it. There are three forms:
+//   together    lookups with one value for all rows around, over the same rows but for their conditions: one read of the rows
+//               gives all of them
+//   grouped    the rows are read one time and grouped by the values that the `where` compares with the row around. Each row
 //               joins its group, so many rows that ask for one value compute it one time
 //   correlated  for each row around, a subquery reads the rows. Only for a lookup that compares in another way than `eq`
 
@@ -26,6 +32,8 @@ export interface LookupParts {
     readonly id: string
     readonly names: Names
     readonly rows: RowSet
+    /** It is a sum or a count, and other lookups read the same set. */
+    readonly isShared: boolean
     readonly pick: SpecNode['pick']
     readonly value: SqlValue
     readonly valueReadsAround: boolean
@@ -45,29 +53,47 @@ const allOf = (tests: readonly Expression[]) =>
 const testOf = ({ key, value }: Condition) =>
     key ? sql`(${key.own} IS +${key.other})` : value.fragment
 
+interface NamedPart {
+    readonly name: Expression
+    readonly part: Expression
+}
+const partList = (parts: readonly NamedPart[]) =>
+    sql.join(
+        parts.map(({ name, part }) => sql`${part} AS ${name}`),
+        ', '
+    )
+
 /** What is read of the looked-up rows. A lookup of one row also gives other parts of that row. */
 abstract class Picked {
     readonly names: Names
     /** The value on each looked-up row. */
     readonly value: SqlValue
-    /** The parts of each row, by the name that the picks read. */
-    readonly #columns: { readonly name: Expression; readonly part: Expression }[] = []
+    readonly #columns: NamedPart[]
     readonly own: Expression
     readonly mixed?: Expression
 
-    constructor(readonly parts: LookupParts) {
+    constructor(
+        readonly parts: LookupParts,
+        /** The parts of each row, by the name that the picks read. */
+        columns: NamedPart[] = [],
+        /** The other rows have no value. */
+        only?: Expression
+    ) {
+        this.#columns = columns
         this.names = parts.names
         const { value, pick } = parts
         const { isMixed } = value
         this.value = withBlank(value)
+        const inside = (part: Expression) =>
+            this.column(only ? sql`(CASE WHEN ${only} THEN ${part} END)` : part)
         // A blank amount of two currencies is a value, only not one to show
         const isCounted = pick === 'count' && isMixed
-        this.own = this.column(
+        this.own = inside(
             isCounted
                 ? sql`(CASE WHEN ${isMixed} THEN 1 ELSE ${value.fragment} END)`
                 : this.value.fragment
         )
-        if (isMixed && !isCounted) this.mixed = this.column(isMixed)
+        if (isMixed && !isCounted) this.mixed = inside(isMixed)
     }
 
     column(part: Expression): Expression {
@@ -78,9 +104,8 @@ abstract class Picked {
 
     /** The rows with these conditions. The parts come from a step of their own, so SQLite takes no total for one around. */
     protected from(conditions: readonly Condition[]): Expression {
-        const list = this.#columns.map(({ name, part }) => sql`${part} AS ${name}`)
         const where = allOf(conditions.map(testOf))
-        return sql`(SELECT ${sql.join(list, ', ')} FROM ${this.parts.rows.name} WHERE ${where})`
+        return sql`(SELECT ${partList(this.#columns)} FROM ${this.parts.rows.name} WHERE ${where})`
     }
 
     /** One figure over the rows. */
@@ -196,6 +221,45 @@ class Grouped extends Picked {
     }
 }
 
+/** The totals of all lookups that read one set. Its text is made last, so it has all of them. */
+class Together {
+    readonly columns: NamedPart[] = []
+    readonly totals: NamedPart[] = []
+
+    constructor(readonly rows: RowSet) {}
+
+    join(): Expression {
+        // The limit makes SQLite compute each part one time for a row, not one time for each total that reads it
+        const rows = sql`(SELECT ${partList(this.columns)} FROM ${this.rows.name} LIMIT -1)`
+        return sql`LEFT JOIN (SELECT ${partList(this.totals)} FROM ${rows}) ON 1`
+    }
+}
+
+/** A row outside of the conditions has no value, and a total does not count it. */
+class OneOfAll extends Picked {
+    constructor(
+        parts: LookupParts,
+        readonly all: Together
+    ) {
+        super(parts, all.columns, allOf(parts.conditions.map(testOf)))
+    }
+
+    total(make: (own: Expression) => Expression): Expression {
+        const name = sql`${this.names.next('u')}`
+        this.all.totals.push({ name, part: make(this.own) })
+        return name
+    }
+
+    ofRow(): Expression {
+        throw new Error('a sum has no parts of one row')
+    }
+
+    isAnyMixed() {
+        const { mixed } = this
+        return mixed && this.total(() => sql`max(${mixed})`)
+    }
+}
+
 /** The currency that an amount has from its own row. One of the row around or of a param is the same for each row. */
 const ownCode = ({ type, code }: SqlValue) =>
     type === 'money' && code && 'id' in code && !code.isParam && !code.isAround ? code : undefined
@@ -217,7 +281,8 @@ function pickedValue(picked: Picked, { pick, value, id }: LookupParts, isRow: bo
         // Amounts with no currency are apart from those with one, as in the totals
         const isApart = picked.total(name => {
             const isUnset = sql`(${name} IS NOT NULL AND ${codeName} IS NULL)`
-            return sql`(count(DISTINCT ${known(name)}) + coalesce(max(${isUnset}), 0) > 1)`
+            const [first, last] = [sql`min(${known(name)})`, sql`max(${known(name)})`]
+            return sql`(${first} IS NOT ${last} OR (${first} IS NOT NULL AND max(${isUnset})))`
         })
         return withBlank({
             type,
@@ -259,7 +324,7 @@ function pickedValue(picked: Picked, { pick, value, id }: LookupParts, isRow: bo
 
 /** Compiles a lookup for the rows of `computed`. Without it, all of the SQL is in the value itself. */
 export function lookupValue(parts: LookupParts, computed: Computed | undefined): LookupValue {
-    const { conditions, value, pick, valueReadsAround, rows } = parts
+    const { conditions, value, pick, valueReadsAround, rows, isShared } = parts
     const { shown, label } = value
     const isPick = pick !== 'count' && pick !== 'sum'
     const own = ownCode(value)
@@ -269,6 +334,14 @@ export function lookupValue(parts: LookupParts, computed: Computed | undefined):
     const unknown = anyOf(conditions.map(condition => condition.value.isUnknown))
     const isGrouped =
         !valueReadsAround && !unknown && conditions.every(one => one.key || !one.readsAround)
+    if (computed && isGrouped && isShared) {
+        const all = computed.keep(`together:${aliasText(rows.name)}`, () => {
+            const made = new Together(rows)
+            computed.join(() => made.join())
+            return made
+        })
+        return { value: pickedValue(new OneOfAll(parts, all), parts, false) }
+    }
     if (computed && isGrouped) {
         const groups = new Grouped(parts, isRow, tie)
         computed.join(() => groups.join())

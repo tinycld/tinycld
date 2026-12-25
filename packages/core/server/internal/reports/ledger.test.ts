@@ -187,7 +187,7 @@ describe.each(['n60', 'n200', 'mixed45'])('%s', name => {
         expect(cursor).toBeUndefined()
     })
 
-    test('no statement reads all the lines, except for the lines of the period', async () => {
+    test('no statement reads all the lines, except for all the lines up to a day', async () => {
         const [one] = recorded.runs.filter(({ name: run }) => run === 'default')
         if (!one) throw new Error('there is no such run')
         seen.length = 0
@@ -195,7 +195,14 @@ describe.each(['n60', 'n200', 'mixed45'])('%s', name => {
         expect(seen.length).toBeLessThanOrEqual(6)
         const steps = seen.flatMap(statement => tableSteps(db, statement, 'zoo_ledger_lines'))
         expect(steps.length).toBeGreaterThan(0)
-        expect(steps.filter(step => !/^SEARCH \S+ USING (COVERING )?INDEX /.test(step))).toEqual([])
+        const texts = seen.map(statement => plainStatement(statement).text.replace(/\s+/g, ' '))
+        // An index makes the read of most lines slower
+        const upToDay = [...texts.join().matchAll(/WHERE \+ ?"(\w+)" ?\. ?"date" < \? LIMIT/g)]
+        const wanted = upToDay.map(([, name]) => `SCAN ${name}`)
+        const others = steps.filter(step => !wanted.includes(step))
+        expect(others.length).toBeGreaterThan(0)
+        const isByIndex = (step: string) => /^SEARCH \S+ USING (COVERING )?INDEX /.test(step)
+        expect(others.filter(step => !isByIndex(step))).toEqual([])
     })
 })
 
@@ -209,14 +216,14 @@ describe('the statements of a ledger of 300 lines', () => {
         expect(withoutCursor(await run(one))).toEqual(wantedPage(recorded, page))
     })
 
-    test('a balance sheet reads the lines one time for its groups and one time for each lookup', async () => {
+    test('a balance sheet reads the lines one time for its groups and one time for all lookups', async () => {
         const [sheet] = recorded.runs
         if (!sheet) throw new Error('there is no such run')
         seen.length = 0
         await run(sheet)
         const texts = seen.map(statement => plainStatement(statement).text)
         const reads = texts.flatMap(text => [...text.matchAll(/"zoo_ledger_lines"\s+AS/g)])
-        expect(reads).toHaveLength(5)
+        expect(reads).toHaveLength(2)
         expect(Buffer.byteLength(texts.join(''))).toBeLessThanOrEqual(80_000)
     })
 })

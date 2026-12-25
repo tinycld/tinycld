@@ -1,6 +1,9 @@
-import type {
-    ColumnBound,
-    StoredField,
+import {
+    boundOf,
+    type ColumnBound,
+    hasMostRows,
+    type StoredField,
+    widest,
 } from '@tinycld/core/server/internal/reports/engine/compile/bounds'
 import {
     linkColumn,
@@ -91,7 +94,7 @@ export class RowSet {
     readonly name: Name
     readonly #places = new Map<string, Place>()
     readonly #columns = new Map<string, { name: Name; value: Stored }>()
-    readonly #bounds: ColumnBound[] = []
+    #bounds: readonly ColumnBound[] = []
     readonly #parent?: Parent
     #known?: Known
     /** The field with the id of the parent. */
@@ -183,25 +186,34 @@ export class RowSet {
 
     /** Only the rows inside the bound: an index can find them. */
     bound(bound: ColumnBound) {
-        this.#bounds.push(bound)
+        this.#bounds = [...this.#bounds, bound]
+    }
+
+    /** Also the rows inside these bounds, when they have all rows up to now or the rows up to now have all of them. */
+    widen(bounds: readonly ColumnBound[]): boolean {
+        const wide = widest(this.#bounds, bounds)
+        if (wide) this.#bounds = wide
+        return Boolean(wide)
     }
 
     /** Only the rows whose value `own` is one of `ids` in the rows `name`, for an index on its stored field. */
     within(stored: StoredField, own: Name, { name, ids }: Pick<Parent, 'name' | 'ids'>) {
         if (this.#known) return
         const { key, isLink } = stored
-        const bound: ColumnBound = {
-            key,
-            isLink,
-            test: column => storedSql`${column} IN (SELECT ${ids} FROM ${name})`,
-            canHold: ({ columns, values }) => columns.has(key) || values.has(key),
-        }
+        const test = (column: Stored) => storedSql`${column} IN (SELECT ${ids} FROM ${name})`
+        const bound = boundOf({ key, isLink }, test, {})
         this.#known = { name, ids, own, bound }
     }
 
     #parentTest(column: Stored): Rows[] {
         const parent = this.#parent
         return parent ? [rowsSql`${column} IN (SELECT ${parent.ids} FROM ${parent.name})`] : []
+    }
+
+    #test(bound: ColumnBound, column: Stored, all: readonly ColumnBound[]): Rows {
+        // The `+` keeps SQLite from the index
+        const isFullRead = !this.#parent && hasMostRows(all)
+        return rowsSql`${bound.test(isFullRead ? storedSql`+${column}` : column)}`
     }
 
     #unionRows({ table, union }: Place, bounds: readonly ColumnBound[], isBase: boolean): Rows {
@@ -211,7 +223,7 @@ export class RowSet {
         const selects = parts.map(part => {
             const tests: Rows[] = bounds
                 .filter(({ key }) => part.columns.has(key))
-                .map(bound => rowsSql`${bound.test(partValue(part, bound.key))}`)
+                .map(bound => this.#test(bound, partValue(part, bound.key), bounds))
             if (isBase && this.#parent) {
                 tests.push(...this.#parentTest(partValue(part, this.#parent.backField)))
             }
@@ -235,8 +247,8 @@ export class RowSet {
 
     #tests(base: Place, bounds: readonly ColumnBound[]): Rows[] {
         if (base.table.isUnion) return []
-        const tests = bounds.map(
-            bound => rowsSql`${bound.test(this.#column(base, bound.key, !bound.isLink))}`
+        const tests = bounds.map(bound =>
+            this.#test(bound, this.#column(base, bound.key, !bound.isLink), bounds)
         )
         const parent = this.#parent
         if (parent) tests.push(...this.#parentTest(this.#column(base, parent.backField)))
