@@ -82,7 +82,7 @@ function SheetList(props: ListProps) {
 function SidePanel({ isOpen, ...list }: PanelProps) {
     return (
         <Drawer isOpen={isOpen} onClose={list.onClose} anchor="right">
-            <DrawerBackdrop />
+            <DrawerBackdrop hasOwnClose />
             <DrawerContent aria-label={TITLE}>
                 <DrawerList {...list} />
             </DrawerContent>

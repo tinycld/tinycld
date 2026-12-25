@@ -56,7 +56,7 @@ function OpenDrawer({ hasReadAllLink }: Required<HelpDrawerProps>) {
     const size = useBreakpoint() === 'mobile' ? 'full' : 'md'
     return (
         <Drawer isOpen onClose={close} anchor="right" size={size}>
-            <DrawerBackdrop />
+            <DrawerBackdrop hasOwnClose />
             <DrawerContent aria-label={title}>
                 <Header title={title} />
                 <DrawerBody className="flex-1">

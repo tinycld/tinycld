@@ -17,6 +17,7 @@ import {
 } from '@tinycld/core/client/internal/lib/members/use-member-account'
 import { type Member, memberName } from '@tinycld/core/client/internal/lib/members/use-members'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useReauth } from '@tinycld/core/client/lib/use-reauth'
 import { Button, ButtonIcon, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
@@ -141,7 +142,7 @@ function SignInHelp({ member, actions }: SignInHelpSectionProps) {
                     // The reset takes away the button that opened the dialog, which can still be there now
                     const opener = wasReset ? null : mfaButton.current
                     const target = opener ?? mailButton.current
-                    target?.focus()
+                    if (target) moveFocus(target)
                 }}
             />
             <ConfirmDialog

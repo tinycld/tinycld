@@ -55,7 +55,7 @@ export function MemberDrawer({ onClose, isMemberGone, focusList, ...props }: Mem
             anchor="right"
             size={isMobile ? 'full' : 'md'}
         >
-            <DrawerBackdrop />
+            <DrawerBackdrop hasOwnClose />
             <OpenedMember key={member?.id} {...props} />
         </Drawer>
     )

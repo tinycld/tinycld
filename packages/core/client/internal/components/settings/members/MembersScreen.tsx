@@ -64,6 +64,9 @@ function MemberManager() {
     const focusList = () => {
         if (list.current) moveFocus(list.current)
     }
+    const focusInvite = () => {
+        if (inviteButton.current) moveFocus(inviteButton.current)
+    }
     const found = findMembers(members, useDeferredValue(search))
 
     const memberId = dialog.isOpen && dialog.kind === 'member' ? dialog.row : undefined
@@ -126,7 +129,7 @@ function MemberManager() {
                 onClose={close}
                 onGone={dropSecret}
                 // The form that opened it is gone
-                onRestoreFocus={() => inviteButton.current?.focus()}
+                onRestoreFocus={focusInvite}
             />
             <MemberDrawer
                 member={member}
