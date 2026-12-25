@@ -43,8 +43,10 @@ const STEP_OF_SIZE = 10_000
 
 /**
  * About the bytes of a row in the memory of a step. A text counts with no escapes: it is no JSON there. The owner of the
- * rule reads this number in the plan, and it has the fields that no action shows. So it is a round one, which does not
- * say how long a short secret is.
+ * rule reads this number in the plan, and it has the fields that no action shows. So it is a round one, which hides the
+ * length of a short secret in one plan. It does not hide it in a rule of the organization: an owner or an admin who can
+ * write the row can make another field longer step by step, and see at which length the number changes. This gives only the
+ * length, and nobody else reads the plan.
  */
 export function sizeOfRow(row: Readonly<Record<string, unknown>>): number {
     let size = 0

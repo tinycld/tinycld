@@ -2,6 +2,7 @@
 // change a limit, change its number here: its text and the tests follow.
 
 import type { Budget, Limit } from '@tinycld/core/server/internal/automation/budget'
+import { MAX_PLAN_COST } from '@tinycld/core/server/internal/automation/memory-cost'
 
 /** Each number is 1 to 4,000, for the reason in `budget.ts`. That of a person is not below that of a rule. */
 interface Counts {
@@ -72,11 +73,10 @@ export const RULES_OF_PERSON: Limit = {
  * (`too-large.ts`). A job has 16 MiB, and the end of the memory ends it. At this pin a `catch` can get `null` for it, and
  * with G125 it gets nothing.
  *
- * A small action takes about 1 KiB, so this is about 1,900 of them. The job of an action is what needs the room: it has
- * the rule, its plan and its results at one time. Measured at `6fcd7676`: that job passed with 3,000 small actions of
- * `core:notify`, and did not with 5,000.
+ * It is the bound of a plan, because each run of a larger rule would end as a failure (`hasTooLargeActions`). The count of
+ * these failures writes the large rule in the transaction of the event, and that stopped the rules of all other people.
  */
-export const RULE_COST = 2 * 1024 * 1024
+export const RULE_COST = MAX_PLAN_COST
 
 /**
  * The plans and the names that one job of an event keeps until its transaction, in the same bytes. A next job goes on

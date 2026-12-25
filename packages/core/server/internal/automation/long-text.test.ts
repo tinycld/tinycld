@@ -395,12 +395,6 @@ describe('a rule of another person', () => {
             end: 'xxxxxxxx…',
         })
     })
-
-    test('goes off after 20 events when its own actions are too large', async () => {
-        const text = 'x'.repeat(LARGE)
-        const stored = await sendTwenty([{ ...keep('body'), params: { text } }], 10)
-        expect(stored).toMatchObject({ enabled: false, failed_runs: 20 })
-    })
 })
 
 test('each of 100 rules starts for a text of 2 MiB', async () => {

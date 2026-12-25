@@ -346,7 +346,7 @@ describe('an error in the prune', () => {
         const good = fake(['r1', 'r2'])
         await good.run()
         expect(good.server.kv.delete).toHaveBeenCalledExactlyOnceWith('automation.daily-work:prune')
-        const { run, server } = fake(['r1', 'r2', 'r3'], { time: 6_000, old: 6, stuck: 'r1-5' })
+        const { run, server } = fake(['r1', 'r2', 'r3'], { time: 6_000, old: 6, stuck: 'r1-1' })
         await run()
         const next = { afterRule: 'r1', hasFailed: true } as const
         expect(server.jobs.enqueue).toHaveBeenCalledExactlyOnceWith('automation-prune', next)

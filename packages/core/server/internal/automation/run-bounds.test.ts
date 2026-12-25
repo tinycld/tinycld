@@ -6,6 +6,7 @@ import {
     shortSummary,
 } from '@tinycld/core/server/internal/automation/run-bounds'
 import type { ActionResult, Rule, RunPlan } from '@tinycld/core/server/internal/automation/runs'
+import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { describe, expect, test } from 'vitest'
 
 const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
@@ -119,8 +120,7 @@ describe('the plan of a run', () => {
         texts: Record<string, string>,
         { actions = [HELLO], answer, cuts = new Map() }: Given = {}
     ) {
-        const user = { id: 'ada', role: 'admin' }
-        const db = { get: async () => user } as never
+        const db = { aggregate: aggregateUsers(() => [{ id: 'ada', role: 'admin' }]) } as never
         const names = Object.keys(texts)
         const fields = Object.fromEntries(names.map(name => [name, { type: 'text' }]))
         const schema = { 'gadgets/notes': { fields } }

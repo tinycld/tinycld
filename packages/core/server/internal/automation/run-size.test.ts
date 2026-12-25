@@ -17,6 +17,7 @@ import {
     startWithJobs,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
+import { sizeOfRule } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
 // No write of the engine makes such a row now, so SQL makes it. `size` is the characters of the text in the plan, and
@@ -28,6 +29,8 @@ import { startRun } from '@tinycld/core/server/internal/automation/engine'
 rpc.define('core.probeSize', async ({ op, name, payload, rule, count, size, at, ended }, { admin: { db } }) => {
     if (op === 'job') return jobs.enqueue(name, payload)
     if (op === 'rule') return void (await db.create('core/rules', payload))
+    // Past the save, which refuses a rule that is so large
+    if (op === 'actions') return void (await db.sql\`UPDATE core_rules SET actions = \${payload}, size = \${size} WHERE id = \${rule}\`)
     if (op === 'start') return db.transaction(tx => startRun(tx, { ruleId: rule, record: null, depth: 0 }))
     if (op === 'failures') return db.sql\`SELECT enabled, failed_runs AS failed FROM core_rules WHERE id = \${rule}\`
     if (op === 'runs') return db.sql\`
@@ -106,6 +109,14 @@ async function addRule(letter: string, values: Row = {}) {
     return id
 }
 
+/** A rule with more or longer actions than a save takes. */
+async function addLargeRule(letter: string, actions: Row[], values: Row = {}) {
+    const id = await addRule(letter, values)
+    const size = sizeOfRule({ name: 'rule', actions })
+    await probe({ op: 'actions', rule: id, payload: JSON.stringify(actions), size })
+    return id
+}
+
 const smallActions = (count: number) =>
     Array.from({ length: count }, (_, index) => ({
         uid: `${index}`,
@@ -152,8 +163,11 @@ async function start(rule: string) {
     return [...errors]
 }
 
-test('a rule with too many small actions does nothing, and goes off after 20 runs', async () => {
-    const rule = await addRule('J', { actions: smallActions(5_000), failed_runs: 18 })
+// The size of a rule does not count that a control character has six characters in JSON, and the cost of a plan does
+test('a rule whose actions do not fit in a plan does nothing, and goes off after 20 runs', async () => {
+    const params = { title: '\u0001'.repeat(120_000) }
+    const actions = [{ uid: 'a', ref: 'core:notify', params }]
+    const rule = await addLargeRule('J', actions, { failed_runs: 18 })
     expect(await start(rule)).toEqual([])
     expect(await failuresOf(rule)).toEqual({ enabled: 1, failed: 19 })
     expect(await start(rule)).toEqual([])
@@ -193,7 +207,7 @@ test.each([
     ['C', 'text', 1, MAX_PLAN_COST],
     ['K', 'small actions', Math.floor((2 * MAX_PLAN_COST) / memoryCost(smallActions(1))), 2],
 ])('a run with two times the largest plan does its last action (%s, %s)', async (letter, _what, actions, size) => {
-    const rule = await addRule(letter, { actions: smallActions(actions) })
+    const rule = await addLargeRule(letter, smallActions(actions))
     await addRuns(rule, 1, size)
     await probe({ op: 'done', rule, count: actions - 1 })
     const runIds = (await runsOf(rule)).map(({ id }) => id)

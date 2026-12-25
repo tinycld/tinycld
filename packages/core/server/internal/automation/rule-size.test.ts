@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
-import { RULE_COST } from '@tinycld/core/server/internal/automation/limits'
+import { PLANS_COST, RULE_COST } from '@tinycld/core/server/internal/automation/limits'
 import {
     insert,
     remove,
@@ -633,10 +633,17 @@ describe('a rule that is too large to run', () => {
 })
 
 /** Past the save. A character that is not Latin makes each character of the text take two bytes in memory. */
-describe('rules with 900,000 characters each do not stop the rule of another person', () => {
-    const text = `漢${'x'.repeat(900_000)}`
-    const largeActions = [{ uid: 'a', ref: 'core:notify', params: { title: 'x', body: text } }]
-    const makeLarge = async (count: number, size: number | null, values: object) => {
+describe('rules with a long text do not stop the rule of another person', () => {
+    const withText = (characters: number) => {
+        const body = `漢${'x'.repeat(characters)}`
+        return [{ uid: 'a', ref: 'core:notify', params: { title: 'x', body } }]
+    }
+    const makeLarge = async (
+        count: number,
+        size: number | null,
+        values: object,
+        largeActions = withText(900_000)
+    ) => {
         const ids = await makeMany(member, count, values)
         withDatabase(database => {
             const set = database.prepare('UPDATE core_rules SET actions = ?, size = ? WHERE id = ?')
@@ -650,12 +657,28 @@ describe('rules with 900,000 characters each do not stop the rule of another per
     test('for an event, when the server knows their size and there are twelve', async () => {
         await probe({ op: 'set', key: 'no-steps', value: true })
         const mine = await make(other)
-        const size = sizeOfRule({ name: 'a rule', conditions: ALWAYS, actions: largeActions })
+        const largest = withText(300_000)
+        const size = sizeOfRule({ name: 'a rule', conditions: ALWAYS, actions: largest })
         expect(size).toBeLessThan(RULE_COST)
-        const large = await makeLarge(12, size, {})
+        expect(12 * size).toBeGreaterThan(PLANS_COST)
+        const large = await makeLarge(12, size, {}, largest)
         await addLabel()
         await settleJobs(server)
-        for (const id of [mine, ...large]) expect(await runsOf(id)).toHaveLength(1)
+        for (const id of [mine, ...large]) {
+            expect(await runsOf(id)).toMatchObject([{ matched: 1, error: null }])
+        }
+    })
+
+    // A plan cannot hold it, and a failure of it must not write it with the runs of the others
+    test('for an event, when each one is larger than a plan', async () => {
+        const mine = await make(other)
+        const actions = withText(900_000)
+        const size = sizeOfRule({ name: 'a rule', conditions: ALWAYS, actions })
+        const large = await makeLarge(3, size, {}, actions)
+        await addLabel()
+        await settleJobs(server)
+        expect(await runsOf(mine)).toHaveLength(1)
+        await expectOff(large)
     })
 
     test('for an event', async () => {
