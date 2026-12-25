@@ -237,6 +237,25 @@ describe('the rows', () => {
         ])
     })
 
+    test('to close one group closes no group with a blank key or a blank currency', async () => {
+        const blanks = `INSERT INTO zoo_feedings VALUES
+            ('b1', 'leo', 5, NULL, 1, 1767225600000, 'b1', '2026-01-04'),
+            ('b2', 'odd', 5, 'USD', 1, 1767225600000, 'b2', '2026-01-04')`
+        const { run } = setUp(twoLevels, { db: makeDatabase(blanks) })
+        const whole = await run()
+        const { rows } = await run({ collapse: [['lion', 'USD']] })
+        const closed = [
+            'g:["lion","leo","USD"]',
+            'd:f1',
+            'd:f2',
+            's:["lion","leo","USD"]',
+            's:["lion","USD"]',
+        ]
+        const shown = idsOf(whole.rows).filter(id => !closed.includes(id))
+        expect(shown).toEqual(expect.arrayContaining(['d:b1', 'd:b2']))
+        expect(idsOf(rows)).toEqual(shown)
+    })
+
     test('a param with no value is blank in a cell, and keeps each group in a condition', async () => {
         const isOver = call('gt', call('sum', field('grams')), { param: 'min' })
         const isFor = call('eq', field('name'), { param: 'who' })
