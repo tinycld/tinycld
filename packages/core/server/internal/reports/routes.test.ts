@@ -1,7 +1,6 @@
 // The routes that run a report, on a real server. Each run has the rights of its reader: the owner of a report counts only
 // for who can open its definition.
 import { newId } from '@ferrobase/client'
-import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import { insert } from '@tinycld/core/server/internal/schema-client'
 import { linesOf } from '@tinycld/core/server/internal/server-log'
 import { settleJobs } from '@tinycld/core/server/internal/test-server'
@@ -13,6 +12,7 @@ import type { ParamOptionsPage } from '@tinycld/core/shared/internal/reports/typ
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import {
     type Answer,
+    apiTokens,
     ORDERS,
     partsParam,
     plainOrders,
@@ -228,24 +228,7 @@ describe('who can open a saved report', () => {
 
     // A run answers a POST, and the server asks the scope `write` for each POST of a token
     test('an API token that only reads gets the sources and no run', async () => {
-        const auth = createAuth({
-            url: world.server.url,
-            storage: memoryStorage(),
-            plainStorage: memoryStorage(),
-        })
-        await auth.signIn('user@tinycld.org', 'TestUser1234!')
-        await auth.reauth({ password: 'TestUser1234!' })
-        const tokenOf = async (scopes: ('read' | 'write')[]) => {
-            const { token } = await auth.createApiToken({
-                name: 'Script',
-                scopes,
-                expiresInDays: 1,
-            })
-            const authorization = `Bearer ${token}`
-            const fetchAs: typeof world.server.fetch = (path, init) =>
-                world.server.fetch(path, { ...init, headers: { ...init?.headers, authorization } })
-            return { fetch: fetchAs }
-        }
+        const tokenOf = await apiTokens(world.server)
         const reads = await tokenOf(['read'])
         expect((await reads.fetch('/api/core/reports/sources')).status).toBe(200)
         expect(await run(reads, { spec: ORDERS })).toMatchObject({

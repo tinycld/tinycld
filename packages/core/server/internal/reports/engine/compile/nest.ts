@@ -12,6 +12,7 @@ import type { SqlValue } from '@tinycld/core/server/internal/reports/engine/comp
 import type { SourceTable } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import {
     alias,
+    type Expression,
     type Statement,
     sql,
     statement,
@@ -29,6 +30,12 @@ export const PARENT = 'par'
 interface RunOfNest extends Facts {
     readonly plan: Plan
     readonly tables: ReadonlyMap<string, SourceTable>
+}
+
+export interface NestLimits {
+    readonly cap: number
+    /** For a caller with little memory: the rows can have long texts. */
+    readonly mostBytes?: number
 }
 
 export interface NestPlan {
@@ -50,12 +57,29 @@ function columnValue(
     return labelField && label ? { ...value, label: () => label(labelField) } : value
 }
 
-/** The child rows of these parents: up to `cap`, and one more when there are others. The first parents keep theirs. */
+/** The name of the size of a row and those before it, in bytes of JSON. */
+export const SIZE = 'size'
+const PLACE = 'place'
+
+/** These rows, up to the first one that passes `mostBytes` with those before it. */
+function sized(rows: Expression, names: readonly string[], mostBytes: number): Expression {
+    const own = names.reduce(
+        (sum, name) => sql`${sum} + octet_length(json_quote(${alias(name)}))`,
+        sql`0`
+    )
+    const added = sql`SELECT *, sum(${own}) OVER (ORDER BY ${alias(PLACE)} ROWS UNBOUNDED PRECEDING) AS ${alias(SIZE)} FROM (${rows})`
+    return sql`SELECT * FROM (${added}) WHERE ${alias(SIZE)} - (${own}) <= ${mostBytes} ORDER BY ${alias(PLACE)}`
+}
+
+/**
+ * The child rows of these parents: up to `cap`, and one more when there are others. The first parents keep theirs. With
+ * `mostBytes`, only the last row can pass that size.
+ */
 export function compileNest(
     facts: RunOfNest,
     level: number,
     parents: readonly string[],
-    cap: number
+    { cap, mostBytes }: NestLimits
 ): NestPlan {
     const { plan, tables } = facts
     const { hops, columns } = plan.nest[level] ?? { hops: [], columns: [] }
@@ -67,25 +91,33 @@ export function compileNest(
     const id = sql`${rows.id([])}`
     const select = new Select()
     select.add(ROW_ID, id)
-    select.add(PARENT, sql`${rows.parentId ?? null}`)
-    const order = [sql`${alias(PARENT)}`]
+    const parent = sql`${rows.parentId ?? null}`
+    select.add(PARENT, parent)
+    const sorts: Expression[] = []
     const cells = columns.filter(hasPath).map(column => {
         const value = columnValue(rows, column, level, hops.length)
         for (const { fragment } of sortValues(value)) {
-            order.push(sql`(${fragment} IS NULL)`, fragment)
+            sorts.push(sql`(${fragment} IS NULL)`, fragment)
         }
         return cellPlanOf(select, column, plan.columns.indexOf(column), value)
     })
-    order.push(sql`${alias(ROW_ID)}`)
     const next = plan.nest[level + 1]
     if (next) select.add(NEXT, sql`${rows.id(next.hops.slice(hops.length, -1))}`)
     const list = sql`SELECT value AS ${above.ids} FROM json_each(${JSON.stringify(parents)})`
+    const read = () => {
+        if (mostBytes === undefined) {
+            const order = [sql`${alias(PARENT)}`, ...sorts, sql`${alias(ROW_ID)}`]
+            return sql`SELECT ${select.list} FROM ${rows.name} ORDER BY ${sql.join(order, ', ')} LIMIT ${cap + 1}`
+        }
+        const { names } = select
+        // A window does not know the names of the columns beside it
+        const order = sql.join([parent, ...sorts, id], ', ')
+        select.add(PLACE, sql`row_number() OVER (ORDER BY ${order})`)
+        const first = sql`SELECT ${select.list} FROM ${rows.name} ORDER BY ${alias(PLACE)} LIMIT ${cap + 1}`
+        return sized(first, names, mostBytes)
+    }
     return {
         cells,
-        statement: statement(
-            scope.sources(),
-            sql`SELECT ${select.list} FROM ${rows.name} ORDER BY ${sql.join(order, ', ')} LIMIT ${cap + 1}`,
-            [{ name: above.name, select: list }]
-        ),
+        statement: statement(scope.sources(), read(), [{ name: above.name, select: list }]),
     }
 }

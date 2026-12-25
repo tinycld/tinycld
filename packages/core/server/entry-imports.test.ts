@@ -71,6 +71,18 @@ test.each(entries)('%s does not load the engine of the reports', entry => {
     expect(wayToEngine(entry)).toBeNull()
 })
 
+// The parser of HTML takes memory of each call that loads it, so only the package that calls these modules imports them
+const TEXT = /^packages\/core\/server\/(internal\/text\/|text\/(html|htmldiff)\.ts$)/
+const IMPORTS_TEXT = /['"](parse5|@tinycld\/core\/server\/(internal\/)?text\/[\w-]+)['"]/
+
+test('no other file of core imports the modules of HTML', () => {
+    const files = globSync('packages/core/**/*.{ts,tsx}', { cwd: root }).filter(
+        path => !TEXT.test(path) && !/\.test\.tsx?$/.test(path)
+    )
+    expect(files).toContain('packages/core/server/index.ts')
+    expect(files.filter(path => IMPORTS_TEXT.test(readFile(path) ?? ''))).toEqual([])
+})
+
 describe('the way to the engine', () => {
     const entry = 'packages/core/server/index.ts'
     const reports = 'packages/core/server/internal/reports/index.ts'
