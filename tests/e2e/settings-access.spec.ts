@@ -1,7 +1,8 @@
 // The settings page of each role, at both sizes, and the refusal of a screen for an owner or an admin. The refusal of a
 // screen for the owner only is in `core-alone/apps.spec.ts`, and the link for a superuser only in `sign-in-security.spec.ts`.
+import { setPackageAccess } from './harness/accounts'
 import { expect, test } from './harness/test'
-import { login, loginAs, openSettings, openSettingsItem, PHONE } from './helpers'
+import { login, loginAs, openSettings, openSettingsItem, PHONE, settingsLink } from './helpers'
 
 const SIZES = [
     { layout: 'wide', viewport: null },
@@ -46,6 +47,30 @@ for (const { layout, viewport } of SIZES) {
             // The group has the same text as the link
             await openSettingsItem(page, 'About')
             await expect(page.getByTestId('about-version')).toBeVisible()
+        })
+
+        test(`the panels of a package for the role ${role}, ${layout}`, async ({
+            page,
+            server,
+            newMember,
+        }) => {
+            if (viewport) await page.setViewportSize(viewport)
+            if (role === 'owner') {
+                await login(page)
+            } else {
+                const { id, email, password } = await newMember(role)
+                // Without it, a guest has no access to a package, and no panel of it
+                if (role === 'guest') await setPackageAccess(server, id, 'automationstub', 'full')
+                await loginAs(page, email, password)
+            }
+            await openSettings(page)
+            await expect(page.getByTestId('settings-role-loading')).toHaveCount(0)
+            await expect(settingsLink(page, 'Gizmo labels', 'automationstub')).toBeVisible()
+            await expect(settingsLink(page, 'Gizmo shelves', 'automationstub')).toHaveCount(
+                role === 'owner' ? 1 : 0
+            )
+            await settingsLink(page, 'Gizmo labels', 'automationstub').click()
+            await expect(page.getByTestId('gizmo-labels')).toBeVisible()
         })
     }
 }

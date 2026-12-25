@@ -396,6 +396,18 @@ export default function WidgetsLayout() {
 | Each other id | An owner or an admin |
 
   Another role gets no link. At the address of the screen it gets a sentence, and the screen does not mount. This check is no access control: the rules of the collection protect the data.
+- **The three lists of settings screens of the old manifest are one list,** `client.settings`. The `slug` becomes the `id`, with the prefix of its audience:
+
+| Old manifest | New `id` | Old address | New address |
+|---|---|---|---|
+| `settings: [{ slug: 'mailboxes', … }]` | `mailboxes` | `/a/settings/<name>/mailboxes` | The same |
+| `accountSettings: [{ slug: 'github', … }]` | `account-github` | `/a/settings/account/<name>/github` | `/a/settings/<name>/account-github` |
+| `systemSettings: [{ slug: 'provider', … }]` | `system-provider` | `/a/settings/system/<name>/provider` | `/a/settings/<name>/system-provider` |
+
+  - A guest sees a screen `account-…` only with access to the package: see "Package access". The old page showed it to each guest.
+  - All the screens of a package are in one group with the name of the package, below the groups of core. The old page had the screens of `accountSettings` in the group "Account".
+  - **The old address of a screen for one user or for the owner is gone.** Core has no redirect: a bookmark, or a link in a mail or a notification that was sent before, shows "Not found" with a link to the start. A package can do nothing for these. It changes each link that it makes itself: in its screens, its help topics, its notifications and its mails. In a screen: `openPage(appHref('settings/<name>/account-github'))`.
+  - `mail`, `boards` and `google-takeout-import` have `accountSettings`. `mail` and `google-takeout-import` also have the old address in their code.
 - **The owner can hide an app** (Settings → Apps). A hidden app is closed for each user, the owner too. The frame does all of this, and a package has no code for it:
   - The app is not in the rail, the tab bar, the start page, the list of the settings or the help.
   - At an address of the app, the user reads "This app is turned off." The pages of the package do not mount, also when the owner hides the app while a page is open. The page then loses text that is not saved.
