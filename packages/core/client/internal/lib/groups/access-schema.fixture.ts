@@ -7,15 +7,14 @@ import {
     enumOf,
     eq,
     exists,
-    ferrobaseTables,
     or,
     type RowProxy,
     relation,
     text,
     user,
 } from '@ferrobase/client/schema'
-
-const { group_members } = ferrobaseTables
+// A feature has its own copy, and imports it as `./schema/through-group`
+import { throughGroup } from '../../../../schema/through-group'
 
 const partFields = {
     title: text({ required: true }),
@@ -39,14 +38,7 @@ const part_access = collection({
         { fields: ['part', 'group_id'], unique: true },
     ],
     rules: {
-        read: row =>
-            or(
-                ownsPart(row),
-                eq(row.user, user.id),
-                exists(group_members, member =>
-                    and(eq(member.group_id, row.group_id), eq(member.user, user.id))
-                )
-            ),
+        read: row => or(ownsPart(row), eq(row.user, user.id), throughGroup(row.group_id)),
         create: ownsPart,
         update: ownsPart,
         delete: ownsPart,
@@ -63,13 +55,7 @@ const parts: CollectionDefinition<typeof partFields> = collection({
                 exists(part_access, access =>
                     and(eq(access.part, row.id), eq(access.user, user.id))
                 ),
-                exists(part_access, access => eq(access.part, row.id), {
-                    through: [
-                        group_members,
-                        (member, access) =>
-                            and(eq(member.group_id, access.group_id), eq(member.user, user.id)),
-                    ],
-                })
+                throughGroup(part_access, access => eq(access.part, row.id))
             ),
         create: row => eq(row.owner, user.id),
         update: row => eq(row.owner, user.id),

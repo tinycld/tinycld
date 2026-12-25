@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest'
 const OPEN = {
     hidden: new Set<string>(),
     hiddenReady: true,
+    access: 'full' as const,
     pendingTerms: new Set<string>(),
     termsReady: true,
     declaresTerms: false,
@@ -30,6 +31,15 @@ describe('gateOf', () => {
         ['opens an app with no terms before the terms are known', { termsReady: false }, 'open'],
         ['closes for terms', { pendingTerms: SHOP, declaresTerms: true }, 'terms'],
         ['opens after the terms', { declaresTerms: true }, 'open'],
+        ['waits for the access of the user', { access: null }, 'loading'],
+        ['says that an app is hidden before the access', { access: null, hidden: SHOP }, 'hidden'],
+        ['closes an app for a user with no access', { access: 'none' as const }, 'denied'],
+        ['opens an app for a user who only reads', { access: 'readonly' as const }, 'open'],
+        [
+            'does not ask a user with no access to wait for the terms',
+            { access: 'none' as const, pendingTerms: SHOP, declaresTerms: true },
+            'denied',
+        ],
     ])('%s', (_, change, gate) => {
         expect(gateOf('shop', { ...OPEN, ...change })).toBe(gate)
     })

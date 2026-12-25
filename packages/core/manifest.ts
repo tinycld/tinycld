@@ -24,7 +24,10 @@ export default defineManifest({
     client: {
         slotTypes: {
             ...sidebarSlots,
+            groupDrawer: 'client/lib/groups/group-panel#GroupDrawerPanel',
+            groupMemberRemoval: 'client/lib/groups/removal-notice#GroupMemberRemovalNotice',
             issueAddress: 'client/lib/help/types#IssueAddress',
+            memberDrawer: 'client/lib/members/member-panel#MemberDrawerPanel',
             notificationTypes: 'client/lib/notify/notification-types#NotificationTypes',
             notifyEvents: 'client/lib/notify/registry#PackageNotifyEvents',
             previews: 'client/file-viewer/types#PreviewContribution',

@@ -1,5 +1,6 @@
 // The public page of a form: an owner publishes a form, and a visitor with no account fills it.
 import { type Browser, expect, type Locator, type Page } from '@playwright/test'
+import { nextAddress } from './harness/accounts'
 import type { TestServer } from './harness/test'
 import { login, TEST_USER_EMAIL } from './helpers'
 import {
@@ -137,6 +138,17 @@ const errorsOfVisitors = new WeakMap<Page, string[]>()
 /** The errors of the console of a visitor, from its first load. */
 export const visitorErrors = (visitor: Page): string[] => errorsOfVisitors.get(visitor) ?? []
 
+/**
+ * A new context for a page of another website at `site`, which the spec answers with `page.route`. Chromium takes such a
+ * page for one of the public network, and blocks its frame of the server, which is on this machine: a visitor's server
+ * is public too, so the permission takes away only that rule of the test.
+ */
+export async function otherSite(browser: Browser, site: string): Promise<Page> {
+    const context = await browser.newContext()
+    await context.grantPermissions(['local-network-access'], { origin: new URL(site).origin })
+    return context.newPage()
+}
+
 /** A browser with no session at the address of a form. */
 export async function visitAnonymously(
     browser: Browser,
@@ -220,7 +232,9 @@ interface PublicForm {
 export async function postSubmissions(
     url: string,
     count: number,
-    answersOf: (form: PublicForm['definition'], index: number) => Record<string, unknown>
+    answersOf: (form: PublicForm['definition'], index: number) => Record<string, unknown>,
+    /** The address of all of them. By default each is a visitor of its own, as the limits of one network count them. */
+    address?: string
 ): Promise<void> {
     const { origin, pathname } = new URL(url)
     const route = `${origin}/api/core/forms/public/${pathname.split('/').at(-1)}`
@@ -230,7 +244,11 @@ export async function postSubmissions(
     for (let index = 0; index < count; index++) {
         const response = await fetch(`${route}/submit`, {
             method: 'POST',
-            headers: { Origin: origin, 'Content-Type': 'application/json' },
+            headers: {
+                Origin: origin,
+                'Content-Type': 'application/json',
+                'X-Forwarded-For': address ?? nextAddress(),
+            },
             body: JSON.stringify({
                 answers: answersOf(form.definition, index),
                 files: {},

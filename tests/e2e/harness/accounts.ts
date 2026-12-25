@@ -1,5 +1,5 @@
 // Users that a spec makes for itself, with the admin API. `createInvitedUser` of `helpers.ts` goes through the screens.
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { type Auth, createAuth, memoryStorage } from '@ferrobase/client/auth'
 import type { Page } from '@playwright/test'
 import { TEST_USER_EMAIL, TEST_USER_PASSWORD } from '../helpers'
@@ -93,6 +93,26 @@ export async function ownerOf(server: TestServer): Promise<Auth> {
     const owner = signInOwner(server)
     owners.set(server, owner)
     return owner
+}
+
+/**
+ * Gives a user a level in a package, as the owner, with no screen: a setup for a spec of something else.
+ * `package-access.spec.ts` chooses it in the drawer of the member.
+ */
+export async function setPackageAccess(
+    server: TestServer,
+    user: string,
+    pkg: string,
+    access: 'full' | 'readonly' | 'none'
+): Promise<void> {
+    const auth = await ownerOf(server)
+    const row = { id: newUserId(), user, pkg, access }
+    const response = await auth.fetch('/api/ferrobase/v1/records/write', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
+        body: JSON.stringify({ ops: [{ op: 'insert', collection: 'core/org_pkg_access', row }] }),
+    })
+    if (!response.ok) throw new Error(`The access was not saved: ${await response.text()}`)
 }
 
 export interface Invite extends LinkPaths {
