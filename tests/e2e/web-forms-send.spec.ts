@@ -263,17 +263,18 @@ test('a path below the address of a form shows the screen of a wrong address', a
     await expect(bare.getByRole('link')).toHaveCount(0)
 })
 
-test('answers over the limit of a submit send nothing', async ({ page, browser }) => {
+// The limit of all answers together needs some 90 such texts, so only unit and server tests reach it
+test('a long text over its default limit sends nothing', async ({ page, browser }) => {
     const url = await buildAndPublish(page, 'Long', {
         fields: [{ kind: 'textarea', label: 'Story' }],
     })
     const visitor = await visitAnonymously(browser, url)
     const posts = postsOf(visitor)
     await nameOf(visitor).fill('Long')
-    await visitor.getByLabel('Story', { exact: true }).fill('x'.repeat(900_001))
+    await visitor.getByLabel('Story', { exact: true }).fill('x'.repeat(10_001))
     await sendOf(visitor).click()
     const error = visitor.getByTestId('form-field-story-error')
-    await expect(error).toHaveText('The answers are too long')
+    await expect(error).toHaveText('Story is too long: at most 10,000 characters')
     expect(posts).toEqual([])
 })
 

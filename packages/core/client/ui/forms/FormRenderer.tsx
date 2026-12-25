@@ -354,6 +354,7 @@ function SubmitErrors({
         <FormErrorSummary
             errors={shown.errors}
             isEnabled={shown.isEnabled}
+            title={shown.title}
             showFieldNames={false}
             testID="form-error-summary"
         />

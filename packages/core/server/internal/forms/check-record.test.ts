@@ -142,7 +142,7 @@ const requireRule = (when: Row, target: string) => ({
 
 interface Check {
     definition?: FormDefinition
-    siblings?: FormDefinition[]
+    siblings?: (FormDefinition | null)[]
     record?: Row
     old?: Row | null
 }
@@ -206,6 +206,27 @@ describe('an edit of a form and an old record', () => {
         expect(await errorsOf({ ...input, record: { fields: { size: 3 } } })).toEqual({
             'fields.size': 'Size must be text',
         })
+    })
+
+    test('reads the other forms only until it knows the answer', async () => {
+        let reads = 0
+        async function* forms() {
+            for (const form of [edited, original, edited]) {
+                reads++
+                yield form
+            }
+        }
+        const record = { ...old, fields: { ...old.fields, size: 'xl' } }
+        const checked = await checkHostRecord({
+            host,
+            definition: edited,
+            siblings: forms,
+            record,
+            old,
+            client: null,
+        })
+        expect(checked.errors).toEqual({})
+        expect(reads).toBe(2)
     })
 
     test('reads the other forms only for a key that the form does not have', async () => {
@@ -309,7 +330,7 @@ describe('the kind of a value', () => {
     })
 
     test.each([
-        ['nick', 'toolong', 'Nick is too long'],
+        ['nick', 'toolong', 'Nick is too long: at most 5 characters'],
         ['nick', 3, 'Nick must be text'],
         ['tags', 'a', 'Tags must be a list'],
         ['tags', ['z'], 'Tags has a value that is not an option'],
@@ -376,13 +397,13 @@ describe('the kind of a value', () => {
     test('limits the text of a built-in column, and leaves a stored value', async () => {
         const long = 'x'.repeat(41)
         expect(await errorsOf({ record: { serial: long } })).toEqual({
-            serial: 'Serial is too long',
+            serial: 'Serial is too long: at most 40 characters',
         })
         expect(await errorsOf({ record: { serial: 'x'.repeat(40) } })).toEqual({})
         const old = { serial: long, title: 'a' }
         expect(await errorsOf({ old, record: { ...old, title: 'b' } })).toEqual({})
         expect(await errorsOf({ old, record: { serial: 'y'.repeat(41) } })).toEqual({
-            serial: 'Serial is too long',
+            serial: 'Serial is too long: at most 40 characters',
         })
     })
 })
@@ -639,25 +660,75 @@ describe('what a client cannot set', () => {
         expect(checked.record.fields).toEqual({ twice: 8, body: 'room', size: 2 })
     })
 
-    test('a value that only another form has as a value of the server', async () => {
-        const checked = await write({
-            definition: without,
-            siblings: [served],
-            fields: { twice: 999, body: 'stale', size: 2 },
-        })
-        expect(checked.record.fields).toEqual({ twice: 8, body: 'room', size: 2 })
+    const notInForm = (key: string, label = key) => ({
+        notInForm: key,
+        errors: {
+            [`fields.${key}`]: `"${label}" is not a field of the form of this record now, so these changes were not saved.`,
+        },
     })
 
-    test('and it goes away when none is stored, also at a create', async () => {
+    test('a stored key that the form does not have: a change is refused, no value keeps it', async () => {
+        const changed = await write({ definition: without, fields: { twice: 8, body: 'stale' } })
+        expect(changed).toMatchObject(notInForm('body'))
+        expect(changed.missing).toEqual([])
+        const left = await write({ definition: without, fields: { twice: 8, size: 2 } })
+        expect(left.errors).toEqual({})
+        expect(left.record.fields).toEqual({ twice: 8, body: 'room', size: 2 })
+        // For the log
+        expect(left.missing).toEqual(['body'])
+    })
+
+    test('a change of a field that only the old form has is refused by its label', async () => {
+        const wide = formOf({ fields: [field('height', 'Height of it', 'number')] })
+        const checked = await write({
+            definition: without,
+            oldForm: wide,
+            stored: { fields: { height: 1 } },
+            fields: { height: 2 },
+        })
+        expect(checked).toMatchObject(notInForm('height', 'Height of it'))
+    })
+
+    test('the size counts what the write stores, with the computed cells', async () => {
+        const table = formOf({
+            fields: [
+                field('items', 'Items', 'table', {
+                    columns: [
+                        column('qty', 'Qty', 'number'),
+                        column('twice', 'Twice', 'computed', {
+                            expression: { mul: [{ var: 'qty' }, 2] },
+                        }),
+                    ],
+                }),
+            ],
+        })
+        const run = (count: number, hasSizeLimit: boolean) => {
+            const items = Array.from({ length: count }, (_, i) => ({ id: `${i}`, qty: 1 }))
+            const input = { host, definition: table, siblings: async () => [], old: null }
+            const record = { fields: { items } }
+            return checkHostRecord({ ...input, record, client: { oldForm: null }, hasSizeLimit })
+        }
+        // A row has 3 values as the client sends it, and 4 with its computed cell
+        expect((await run(749, true)).errors).toEqual({})
+        expect((await run(750, true)).errors).toEqual({
+            'fields.items': expect.stringContaining('3,002 values of at most 3,000'),
+        })
+        expect((await run(750, false)).errors).toEqual({})
+    })
+
+    test('a new key that the form does not have is refused, with no read of another form', async () => {
         for (const stored of [{ fields: { size: 1 } }, null]) {
-            const checked = await write({
+            const checked = await checkHostRecord({
+                host,
                 definition: without,
-                siblings: [served],
-                stored,
-                fields: { twice: 999, body: 'stale', size: 2 },
+                siblings: async () => {
+                    throw new Error('a client write reads no other form')
+                },
+                record: { fields: { body: 'late', size: 2 } },
+                old: stored,
+                client: { oldForm: without },
             })
-            expect(checked.errors).toEqual({})
-            expect(checked.record.fields).toEqual({ size: 2 })
+            expect(checked).toMatchObject(notInForm('body'))
         }
     })
 
@@ -695,19 +766,13 @@ describe('what a client cannot set', () => {
         expect(set.record.fields).toEqual({ twice: 999 })
     })
 
-    test('another form that cannot be read refuses only a key that no form has', async () => {
-        const found = await write({
-            definition: without,
-            siblings: [null, served],
-            fields: { twice: 999, size: 1 },
-        })
+    test('for server code, another form that cannot be read refuses only a key that no form has', async () => {
+        const server = (fields: Row) =>
+            check({ definition: without, siblings: [null, served], old, record: { fields } })
+        const found = await server({ twice: 999, size: 1 })
         expect(found.errors).toEqual({})
         expect(found.isUnreadable).toBe(false)
-        const lost = await write({
-            definition: without,
-            siblings: [null, served],
-            fields: { ghost: 1 },
-        })
+        const lost = await server({ ghost: 1 })
         expect(lost.isUnreadable).toBe(true)
         expect(lost.errors).toEqual({ 'fields.ghost': 'The form of this record cannot be read.' })
     })

@@ -27,6 +27,12 @@ The editor shows the form as users see it.
 4. Select **Add page** to add a page. You can delete a page only when it is empty.
 5. Select **Save** (⌘S). The list above the form names each problem by its field or rule.
 
+A text or a long text with no maximum length can have at most 10,000 characters. The custom fields of one record can have at most 3,000 values and 128 KB together. In a table, each row counts as two values and each cell as one, so a table of 4 columns can have about 500 rows.
+
+A record keeps the values of fields that its form does not have now: of an earlier form of the record, or of a field that you removed. These values count too. When they take the most, the message names the field. To make such a value smaller, give the record a form that has the field, change the value there, and then go back to the other form.
+
+A form can be at most 32 KB. This is enough for about 200 fields. When a form is larger, **Save** names the field or the rules that take the most. Make them smaller, or make a second form. A large form that you saved before stays usable, but you can save a change to its fields only when it is within the limit.
+
 If someone else saves the form while you edit it, the editor keeps your changes and says so. **Reload** drops your changes and shows their version.
 
 If you leave the editor with changes that you did not save, it asks first. In a browser, it asks for a link, for Back and Forward, and when you reload or close the tab. In the phone app, it asks for Back and for the swipe. It does not ask when you sign out: the changes are lost.

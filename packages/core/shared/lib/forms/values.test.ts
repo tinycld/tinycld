@@ -394,7 +394,7 @@ describe('buildSchema messages of a wrong value', () => {
         [{ one: 'gone' }, 'one', 'Choose one of the options'],
         [{ many: ['gone'] }, 'many.0', 'Choose one of the options'],
         [row({ size: 'gone' }), 'parts.0.size', 'Choose one of the options'],
-        [row({ code: 'long' }), 'parts.0.code', 'Code is too long'],
+        [row({ code: 'long' }), 'parts.0.code', 'Code is too long: at most 2 characters'],
         [row({ made: 'soon' }), 'parts.0.made', 'Use YYYY-MM-DD'],
     ])('says %j in words of its own', (values, path, message) => {
         expect(messageFor(values, path)).toBe(message)
@@ -604,7 +604,7 @@ describe('buildSchema for a text built-in with a maxLength', () => {
     it('says the built-in is too long, as the server does', () => {
         const over = schema.safeParse({ serial: 'x'.repeat(41) })
         expect(over.error?.issues.find(i => i.path[0] === 'serial')?.message).toBe(
-            'Serial is too long'
+            'Serial is too long: at most 40 characters'
         )
     })
 })
@@ -624,12 +624,16 @@ describe('buildSchema for custom text fields with a maxLength', () => {
             ?.message
 
     it('says a custom text field over its maxLength is too long, as the server does', () => {
-        expect(messageAt({ nick: 'x'.repeat(11) }, 'nick')).toBe('Nick is too long')
+        expect(messageAt({ nick: 'x'.repeat(11) }, 'nick')).toBe(
+            'Nick is too long: at most 10 characters'
+        )
         expect(schema.safeParse({ name: 'n', nick: 'x'.repeat(10) }).success).toBe(true)
     })
 
     it('refuses a textarea value over its maxLength with the same message', () => {
-        expect(messageAt({ bio: 'x'.repeat(21) }, 'bio')).toBe('Bio is too long')
+        expect(messageAt({ bio: 'x'.repeat(21) }, 'bio')).toBe(
+            'Bio is too long: at most 20 characters'
+        )
         expect(schema.safeParse({ name: 'n', bio: 'x'.repeat(20) }).success).toBe(true)
     })
 })
