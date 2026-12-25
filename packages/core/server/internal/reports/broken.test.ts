@@ -166,17 +166,29 @@ test('a build that begins forgets the build before it', async () => {
     expect(await probe('hash')).toEqual(expect.any(String))
 })
 
+// Each open screen starts a job after a new build, and a key joins only the jobs that wait
+test('of many jobs at one time, one does the work', async () => {
+    await settleJobs(world.server)
+    const before = Number(await probe('works'))
+    await probe('kv', { id: 'reports.build', value: null })
+    await probe('jobs', { count: 30 })
+    await settleJobs(world.server)
+    expect(Number(await probe('works')) - before).toBe(1)
+    expect(await probe('hash')).toEqual(expect.any(String))
+})
+
 test('a job does nothing while another one does the same work', async () => {
     const hash: string = await probe('hash')
     const id = await create(member, 'Held', GONE)
     await probe('kv', { id: 'reports.build', value: null })
-    await probe('kv', { id: 'reports.building', value: `${hash}.another-job` })
-    await probe('ensure')
+    await probe('kv', { id: `reports.building.${hash}`, value: 'another-job' })
+    await probe('jobs', { count: 1 })
     await settleJobs(world.server)
     expect((await one(id)).broken).toBeNull()
 
     // The work of other server code holds nothing back
-    await probe('kv', { id: 'reports.building', value: 'old-code.another-job' })
+    await probe('kv', { id: `reports.building.${hash}`, value: null })
+    await probe('kv', { id: 'reports.building.old-code', value: 'another-job' })
     await probe('ensure')
     await settleJobs(world.server)
     expect((await one(id)).broken).not.toBeNull()

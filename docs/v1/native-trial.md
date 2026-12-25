@@ -638,7 +638,7 @@ After that, the system back of Android closes the app. On iOS, the swipe has not
 | The current server in the list of `/a/connect` | The app of the same user. A public page already took away the state of the private page, so Back could open only the landing page |
 | "Continue as …", "Close" and "Cancel" on a page of a link | The same |
 | `LateLink`: a link that came late, or that opens again | The page that opened before the link |
-| Close of a rule that a notification opened (`RulesScreen`) | The page that the user came from. The page stays the same and only its query goes, so this is the second case on each close. Seen on Android on 2026-12-24, with the address of a rule that does not exist: after **Close**, back closed the app. With no rule in the address, back opened the app before |
+| Close of a rule that a notification opened (`RulesScreen`) | The page that the user came from. Corrected: **Close** now takes only the param away, with `replaceParams` of its navigation, and replaces no page. No device ran the correction yet. Before it, this was the second case on each close. Seen on Android on 2026-12-24, with the address of a rule that does not exist: after **Close**, back closed the app. With no rule in the address, back opened the app before |
 | `useNavigateBack` and "Back" of `/a/connect`, with no page to go back to | Nothing |
 
 The moves of the third case, the most frequent first. The order is an estimate from the code, and nobody measured it. The tabs and the links to the settings and the help open a page with `push` or `navigate`, so they are not in this list:
