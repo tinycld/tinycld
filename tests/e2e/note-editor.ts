@@ -18,7 +18,7 @@ export async function openNote(page: Page, { email, password }: NewMember): Prom
     const id = await notesOf(page).getAttribute('id')
     await page.getByTestId(`note-open-${id}`).click()
     await expect(page.getByTestId('note-page')).toBeVisible()
-    return `/a/notestub/${id}`
+    return `/notestub/${id}`
 }
 
 /** Starts the edit of the body, and waits until the editor takes keys. */

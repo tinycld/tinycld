@@ -4771,8 +4771,6 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | Behavior | Owner |
 |---|---|
 | `Image` with `fallback` on the web | Base lane, Task 20. Done: `tests/e2e/avatar.spec.ts` |
-| `AvatarStack`: the `+N` badge, the overlap and the empty list | The first lane that shows it |
-| `ResponsiveToolbar`, emoji picker, reaction chip and names of the reactors | Lane 1e |
 | `PickMenu` | Lane 1d. Done: `tests/e2e/rules.spec.ts`, but not for a menu that is open when its button goes off |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
@@ -5005,9 +5003,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Passkeys, the list of sign-in methods | Lane 1a |
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
 | Push in a browser does not work: Ferrobase sends none (G8). The old client, the panel of the keys and their test stay in `legacy/`, and `public/sw.js` waits for them. The client also needs the public key: the old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more | Lane 1e, at the pin that has G8 |
-| The specs of the rich text editor (`rich-editor.spec.ts` and `editor-chrome.spec.ts`, which also takes the cases of `legacy/core/tests/unit/responsive-toolbar.test.tsx`), and the help topic `formatting-text.md` | Lane 1e |
 | A new file for a new document, and the render, compare, snapshot and restore of a version (the Go packages `blankfile` and `versionhooks`) | Lane 1e, after G5 |
-| Live documents: the rooms, their client and the presence of real users (G57). `legacy/core/lib/realtime/` and the `realtime-*` tests of `legacy/core/tests/unit/` stay: their cases are the list for the new client. `PresenceAvatars` and `AvatarStack` have no spec until a page has a room | Lane 1e with G57, then `text`, `calc` and `boards` |
+| Live documents: the rooms, their client and the presence of real users (G57). `legacy/core/lib/realtime/` and the `realtime-*` tests of `legacy/core/tests/unit/` stay: their cases are the list for the new client. The specs of `PresenceAvatars` and `AvatarStack` use fixed values: none has a real room | Lane 1e with G57, then `text`, `calc` and `boards` |
 | The four conversions between Markdown or HTML and a document on the server (the Go package `markdown`, and the rest of `html`). The same converter as that of the editor misses the size target in the server | The owner answers. Then with G57, in the `boards` lane |
 | The role of the visitor of a share link who is signed in: a guest or a member of the organization. It reads the shares of a document. The old hook is `legacy/core/lib/editor/use-share-visitor-role.tsx` | `drive` lane |
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |

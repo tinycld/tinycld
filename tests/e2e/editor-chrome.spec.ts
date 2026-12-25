@@ -20,19 +20,19 @@ const FORMAT = [
     'Undo',
 ]
 
-const toolbarOf = (area: Locator) => area.getByTestId('toolbar')
+/** The buttons of the toolbar of the page, before its Export. */
+const ACTIONS = ['Pin', 'Copy', 'Print', 'Share', 'Star', 'Move']
+
+const toolbarOf =(area: Locator) => area.getByTestId('toolbar')
 const moreOf = (toolbar: Locator) => toolbar.getByTestId('toolbar-more-button')
 
 /** Waits until the toolbar has the items for the width that it has now. */
 async function fitted(toolbar: Locator): Promise<void> {
     const row = toolbar.getByTestId('toolbar-row')
-    await expect
-        .poll(() =>
-            row.evaluate(
-                element => element.getAttribute('data-fit-width') === String(element.offsetWidth)
-            )
-        )
-        .toBe(true)
+    const isForThisWidth = (element: Element) =>
+        element instanceof HTMLElement &&
+        element.getAttribute('data-fit-width') === String(element.offsetWidth)
+    await expect.poll(() => row.evaluate(isForThisWidth)).toBe(true)
 }
 
 /** The names of the rows of the menu that is open. */
@@ -107,7 +107,7 @@ test('a title stays in its row, and the menu has its own rows below the folded o
     const toolbar = toolbarOf(page.getByTestId('note-actions'))
     const title = toolbar.getByText('All that you can do with this note')
     await fitted(toolbar)
-    for (const name of ['Pin', 'Copy', 'Print', 'Export']) {
+    for (const name of [...ACTIONS, 'Export']) {
         await expect(toolbar.getByRole('button', { name, exact: true })).toBeVisible()
     }
     await moreOf(toolbar).click()
@@ -120,10 +120,11 @@ test('a title stays in its row, and the menu has its own rows below the folded o
     await fitted(toolbar)
     await expect(title).toBeInViewport()
     // A title can become narrower, down to its limit
-    expect((await layoutSizeOf(toolbar.getByTestId('toolbar-item-title'))).width).toBeGreaterThan(79)
-    const inRow = await namesInRow(toolbar, ['Pin', 'Copy', 'Print'])
+    const slot = await layoutSizeOf(toolbar.getByTestId('toolbar-item-title'))
+    expect(slot.width).toBeGreaterThanOrEqual(80)
+    const inRow = await namesInRow(toolbar, ACTIONS)
     await moreOf(toolbar).click()
-    const folded = ['Pin', 'Copy', 'Print'].filter(name => !inRow.includes(name))
+    const folded = ACTIONS.filter(name => !inRow.includes(name))
     // The rows of the folded Export are rows of this menu, and not of a menu in it
     expect(await menuNames(page)).toEqual([...folded, 'Download PDF', 'Download CSV', 'Archive'])
     await page.getByRole('menuitem', { name: 'Download CSV', exact: true }).click()
@@ -169,10 +170,8 @@ test('the avatars of the people overlap, and the others are a number', async ({
     expect(second.x).toBeGreaterThan(first.x)
     expect(second.x).toBeLessThan(first.x + first.width)
 
-    // The same people, from a room
-    const room = page.getByTestId('note-room')
-    await expect(room).toContainText('AB')
-    await expect(room).toContainText('+2')
+    // The same people, from a room. Its order is that of the ids of the clients, which are random: four initials.
+    await expect(page.getByTestId('note-room')).toHaveText(/^([A-Z]{2}){4}\+2$/)
     // With nobody, there is nothing
     await expect(page.getByTestId('note-nobody')).toBeEmpty()
 })
