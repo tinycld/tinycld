@@ -52,7 +52,8 @@ const provide = source => provideReportSource({ routes }, source)
 
 provide({ ...orders, key: 'widgets.orders', heading, watch: ['widgets/companies'] })
 provide({
-    key: 'widgets.teams', label: 'Teams', reads: { collection: 'widgets/teams' }, links: [],
+    key: 'widgets.teams', label: 'Teams', reads: { collection: 'widgets/teams' },
+    links: [{ key: 'orders', label: 'Orders', target: 'widgets.orders', cardinality: 'toMany', backField: 'team' }],
     fields: [{ key: 'name', label: 'Name', type: 'text' }],
 })
 provide({
@@ -92,6 +93,19 @@ provide({
 const report = (key, live) => provideShippedReport({
     key: 'widgets.' + key, title: key, revision: 1, live,
     spec: { version: 4, source: 'widgets.quiet', columns: [{ id: 'title', path: [{ field: 'title' }] }] },
+})
+provideShippedReport({
+    key: 'widgets.of_team', title: 'Orders of a team', revision: 1,
+    spec: {
+        version: 4, source: 'widgets.orders',
+        params: [{
+            id: 'team', type: 'choice', label: 'Team',
+            optionsFrom: { source: 'widgets.teams', value: [{ field: 'id' }], label: [{ field: 'name' }] },
+        }],
+        filter: { op: 'eq', args: [{ path: [{ link: 'team' }] }, { param: 'team' }] },
+        columns: [{ id: 'title', path: [{ field: 'title' }] }, { id: 'amount', path: [{ field: 'amount' }], aggregate: 'sum' }],
+        sort: [{ col: 'title' }],
+    },
 })
 provide({ ...orders, key: 'gadgets.orders' })
 report('all_quiet', false)
@@ -266,7 +280,7 @@ export async function startRouteWorld() {
             collection: REPORTS,
             where: { shipped_key: { _eq: key } },
         })
-        const [report] = found.rows as { id: string; spec: unknown }[]
+        const [report] = found.rows as { id: string; owner: string; spec: unknown }[]
         if (!report) throw new Error(`no report ${key}`)
         return report
     }

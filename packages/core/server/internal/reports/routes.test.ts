@@ -417,20 +417,117 @@ describe('the definition of a run', () => {
             body: { problems: { source: { code: 'wrong_package' } } },
         })
     })
+})
 
-    test('a part that the engine does not have yet is 501', async () => {
+describe('a report with a pivot, a statement or child rows', () => {
+    const amount = { id: 'amount', path: [{ field: 'amount' }], aggregate: 'sum' }
+    const byTeam = (rest: object) => ({
+        version: 4,
+        source: 'widgets.orders',
+        columns: [{ id: 'team', path: [{ link: 'team' }] }, amount],
+        groups: [{ id: 'byTeam', col: 'team' }],
+        ...rest,
+    })
+    const bodyOf = async (who: Parameters<typeof run>[0], spec: object) => {
+        const { status, body, text } = await run(who, { spec })
+        expect(status, text).toBe(200)
+        return body
+    }
+
+    test('the columns of a pivot are those of the orders that the reader sees', async () => {
+        const { admin, member, guest } = world
+        const spec = byTeam({ pivot: { path: [{ field: 'title' }], cell: 'amount' } })
+        const headings = async (who: typeof member) => {
+            const { columns = [] } = await bodyOf(who, spec)
+            return columns.filter(({ id }) => id.startsWith('amount.p')).map(({ label }) => label)
+        }
+        expect(await headings(admin)).toEqual(['Alpha', 'Beta', 'Epsilon'])
+        expect(await headings(member)).toEqual(['Alpha', 'Beta', 'Delta'])
+        expect(await headings(guest)).toEqual(['Gamma', 'Zeta'])
+    })
+
+    test('the lines of a statement have the amounts of the reader', async () => {
+        const { admin, member, guest, teams } = world
+        const layout = [
+            { section: 'blue', title: 'Blue', key: teams.blue },
+            {
+                row: 'twice',
+                label: 'Twice',
+                formula: { op: 'add', args: [{ subtotal: 'blue' }, { subtotal: 'blue' }] },
+            },
+        ]
+        const twice = async (who: typeof member) => {
+            const { rows = [] } = await bodyOf(who, byTeam({ layout }))
+            return rows.find(({ id }) => id === 'c:twice')?.cells.amount
+        }
+        expect(await twice(admin)).toBe(400)
+        expect(await twice(member)).toBe(480)
+        // The guest has an order of this team and cannot see the team, so the order has no team
+        expect(await twice(guest)).toBe(0)
+    })
+
+    test('the child rows are those that the reader sees', async () => {
+        const { admin, member, guest } = world
+        const child = [{ link: 'orders', mode: 'nest' }, { field: 'title' }]
         const spec = {
             version: 4,
-            source: 'widgets.orders',
+            source: 'widgets.teams',
+            noTotal: true,
             columns: [
-                { id: 'team', path: [{ link: 'team' }] },
-                { id: 'amount', path: [{ field: 'amount' }], aggregate: 'sum' },
+                { id: 'name', path: [{ field: 'name' }] },
+                { id: 'order', path: child },
             ],
-            groups: [{ id: 'byTeam', col: 'team' }],
-            pivot: { path: [{ field: 'title' }], cell: 'amount' },
+            sort: [{ col: 'name' }],
         }
-        const answer = await run(world.member, { spec })
-        expect(answer).toMatchObject({ status: 501, body: { error: { code: 'not_built' } } })
+        const orders = async (who: typeof member) => {
+            const { rows = [] } = await bodyOf(who, spec)
+            return rows.filter(({ parent }) => parent).map(({ cells }) => cells.order)
+        }
+        expect(await orders(admin)).toEqual(['Beta', 'Alpha', 'Epsilon'])
+        expect(await orders(member)).toEqual(['Beta', 'Delta', 'Alpha'])
+        expect(await orders(guest)).toEqual(['Gamma'])
+    })
+
+    test('a figure opens another report only for a person who can open that report', async () => {
+        const { member, guest, owner, admin, server, probe, shipped, teams } = world
+        await run(member, { spec: plainOrders() })
+        await settleJobs(server)
+        const target = await shipped('widgets.of_team')
+        const drill = {
+            report: 'widgets.of_team',
+            levels: { byTeam: { team: { groupKey: 'byTeam' } } },
+        }
+        const [team] = byTeam({}).columns
+        const spec = byTeam({ columns: [team, { ...amount, drill }] })
+        const opened = async (who: typeof member) => {
+            const { columns = [], rows = [] } = await bodyOf(who, spec)
+            const cells = rows.map(({ cells }) => cells['amount@drill']).filter(Boolean)
+            return { drill: columns.find(({ id }) => id === 'amount')?.drill, cells }
+        }
+        const nothing = { drill: undefined, cells: [] }
+        const params = { team: teams.blue }
+        const seen = await opened(member)
+        expect(seen.drill).toEqual({ reportId: target.id, title: 'Orders of a team' })
+        expect(seen.cells).toEqual(expect.arrayContaining([params, { team: teams.red }]))
+        expect(rowsOf((await run(member, { reportId: target.id, params })).body)).toEqual([
+            ['Beta', undefined, 200],
+            ['Delta', undefined, 40],
+            ['total', 240],
+        ])
+        // A guest reads only a report of their own or one that a person shared
+        expect(await opened(guest)).toEqual(nothing)
+
+        const publish = (published: boolean) =>
+            probe({ op: 'update', collection: REPORTS, id: target.id, values: { published } })
+        await publish(false)
+        expect(await opened(member)).toEqual(nothing)
+        // Only the person who owns it can open it now
+        for (const manager of [owner, admin]) {
+            const { drill: link } = await opened(manager)
+            expect(link?.reportId).toBe(manager.id === target.owner ? target.id : undefined)
+        }
+        await publish(true)
+        expect(await opened(member)).toEqual(seen)
     })
 })
 

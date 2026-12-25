@@ -24,7 +24,7 @@ import type { RunResult } from '@tinycld/core/shared/internal/reports/types'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 const FIXTURE = 'fixture'
-const AREAS = ['flat', 'groups', 'formulas'] as const
+const AREAS = ['flat', 'groups', 'formulas', 'pivot', 'layout', 'nest'] as const
 const READERS = ['ann', 'bob', 'carol'] as const
 type Reader = (typeof READERS)[number]
 
@@ -251,7 +251,10 @@ let parity: Parity
 
 /** The first two pages of each definition: a call takes about 60 ms, and the corpus test has the other pages. */
 function casesOf(area: string): RecordedCase[] {
-    const cases = withNewIds(area, new Map()).cases.filter(({ fixture }) => fixture === FIXTURE)
+    // The corpus test has the runs that are refused: they have no rows to compare
+    const cases = withNewIds(area, new Map()).cases.filter(
+        ({ fixture, refusal }) => fixture === FIXTURE && !refusal
+    )
     const isFirst = new Set(cases.filter(({ cursor }) => !cursor).map(({ name }) => name))
     return cases.filter(({ cursor }) => !cursor || ('case' in cursor && isFirst.has(cursor.case)))
 }
