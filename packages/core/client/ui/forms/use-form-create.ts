@@ -1,6 +1,8 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { fillMissing, withoutFilled } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { useForm } from '@tinycld/core/client/ui/form'
+import { settleRecord } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import {
     applyDefaults,
@@ -18,14 +20,14 @@ import {
     splitValues,
     type TableRow,
     tableColumnsOf,
-    withoutHiddenWrongNumbers,
 } from '@tinycld/core/shared/lib/forms/values'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ZodTypeAny } from 'zod'
 import { withoutComputedColumns } from './client-columns'
 import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
+import { sayTablesNotSaved, unsavedTablesOf } from './hidden-tables'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 import { useTableErrors } from './use-table-errors'
 
@@ -84,16 +86,24 @@ export function useCreateFromChoices(
     const initialSchema = definition
         ? buildSchema(definition, host, evaluate(definition, {}, context), schemas, recordSchema)
         : buildSchema(EMPTY_DEFINITION, host, EMPTY_STATE, schemas)
-    const { schemaRef, resolver } = useSchemaRefResolver(initialSchema)
     // A ref, so an unstable object literal from the caller never re-seeds the form.
     const initial = useRef(initialValues)
     initial.current = initialValues
-    const form = useForm<FormValues>({
-        resolver,
-        defaultValues: definition ? startingValues(definition, host, context, initial.current) : {},
-        mode: 'onSubmit',
-    })
+    const start = definition ? startingValues(definition, host, context, initialValues) : {}
+    /** What the form was filled from the last time. */
+    const filledFrom = useRef<FormValues>(start)
+    const read = (held: FormValues) => withoutFilled(held, filledFrom.current)
+    const { schemaRef, resolver } = useSchemaRefResolver(initialSchema, read)
+    const form = useForm<FormValues>({ resolver, defaultValues: start, mode: 'onSubmit' })
     useTableErrors(form, definition, host)
+
+    const fill = useCallback(
+        (values: FormValues) => {
+            filledFrom.current = values
+            form.reset(fillMissing(values, Object.keys(form.getValues())))
+        },
+        [form]
+    )
 
     // The one effect here: the live query can resolve after first render, when
     // defaultValues were already taken, so seed once per form id as it arrives.
@@ -102,8 +112,8 @@ export function useCreateFromChoices(
     useEffect(() => {
         if (!definition || !resolvedId || seededFormId.current === resolvedId) return
         seededFormId.current = resolvedId
-        form.reset(startingValues(definition, host, context, initial.current))
-    }, [definition, resolvedId, form, context, host])
+        fill(startingValues(definition, host, context, initial.current))
+    }, [definition, resolvedId, fill, context, host])
 
     const switchForm = (nextId: string) => {
         const next = forms.find(f => f.id === nextId)
@@ -112,7 +122,7 @@ export function useCreateFromChoices(
         const kept: FormValues = {}
         for (const f of next.definition.fields) {
             const value = current[f.key]
-            if (value === undefined || value === '') continue
+            if (value === undefined || value === null || value === '') continue
             const columns = tableColumnsOf(host, f)
             // The new form's columns may differ; a missing cell would take a neighbour's value on a move.
             kept[f.key] =
@@ -120,20 +130,25 @@ export function useCreateFromChoices(
                     ? completeTableRows(columns, value as TableRow[])
                     : value
         }
-        form.reset(startingValues(next.definition, host, context, kept))
+        fill(startingValues(next.definition, host, context, kept))
         seededFormId.current = nextId
         setFormId(nextId)
     }
 
     const submit = async (): Promise<SplitValues | null> => {
         if (!definition) return null
-        const current = prepareValues(definition, host, form.getValues())
-        const state = evaluate(definition, current, context)
-        schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
+        const none = emptyTablesOf(definition, host)
+        const ruled = { def: definition, host, ctx: context }
+        const { state, sentOf } = settleRecord(ruled, read(form.getValues()), none)
+        // A table that is not sent has no rows, and a total over it is 0
+        const recordOf = (values: FormValues) => ({ ...none, ...sentOf(values) })
+        schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema, recordOf)
         let out: SplitValues | null = null
         await form.handleSubmit(values => {
-            const sent = withoutHiddenWrongNumbers(definition, host, state, values)
-            const split = splitValues(host, definition, prepareValues(definition, host, sent))
+            const unsaved = unsavedTablesOf(definition, host, values, sentOf(values))
+            sayTablesNotSaved(unsaved, 'create record')
+            const complete = prepareValues(definition, host, recordOf(values))
+            const split = splitValues(host, definition, complete)
             out = withoutComputedColumns(host, split)
         })()
         return out

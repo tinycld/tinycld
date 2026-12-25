@@ -16,27 +16,48 @@ import {
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useAvatarUrl } from '@tinycld/core/client/lib/use-avatar-url'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
+import type { ReactNode } from 'react'
 import { Text, View } from 'react-native'
 
 const ABOUT =
     'Shows on the sign-in page and in the navigation of the app. With no logo, the initials of the name show.'
 
+interface OrgLogoSectionProps extends LogoEditorProps {
+    /** `group` is a box of the settings, and `field` is a field between the others of a form. Both save at once. */
+    variant?: 'group' | 'field'
+}
+
+const FRAMES = {
+    group: { Frame: SettingsGroup, padding: 'p-4', size: 96 },
+    field: { Frame: Field, padding: '', size: 72 },
+}
+
+function Field({ title, children }: { title: string; children: ReactNode }) {
+    return (
+        <View className="gap-1.5">
+            <Text className="text-sm font-semibold text-foreground">{title}</Text>
+            {children}
+        </View>
+    )
+}
+
 /** The logo of the organization. */
-export function OrgLogoSection(props: LogoEditorProps) {
+export function OrgLogoSection({ variant = 'group', ...props }: OrgLogoSectionProps) {
     const { branding } = props
+    const { Frame, padding, size } = FRAMES[variant]
     const editor = useLogoEditor(props)
     const uploadButton = useUploadButton(editor)
     const picture = useAvatarUrl(
         branding && { avatar: branding.logo, avatar_crop: branding.logo_crop }
     )
     return (
-        <SettingsGroup title="Logo">
-            <View className="flex-row flex-wrap items-center gap-3 p-4">
+        <Frame title="Logo">
+            <View className={`flex-row flex-wrap items-center gap-3 ${padding}`}>
                 <AvatarCircle
                     user={{ name: branding?.name || 'Organization' }}
                     picture={picture}
                     ground="neutral"
-                    size={96}
+                    size={size}
                     shape="squircle"
                     testID="avatar-preview"
                 />
@@ -56,7 +77,7 @@ export function OrgLogoSection(props: LogoEditorProps) {
                 title="Frame your logo"
                 shape="squircle"
             />
-        </SettingsGroup>
+        </Frame>
     )
 }
 

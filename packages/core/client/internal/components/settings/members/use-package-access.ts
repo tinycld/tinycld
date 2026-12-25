@@ -17,9 +17,10 @@ const useAccessRows = () => usePackage('core').collection(schema.org_pkg_access)
 export function useMemberPackages({ id, role }: { id: string; role?: string }) {
     const access = useAccessRows()
     const installed = usePackages()
-    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery(q =>
-        q.from({ row: access }).where(({ row }) => eq(row.user, id))
-    )
+    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
+        queryKey: ['package-access', id],
+        query: q => q.from({ row: access }).where(({ row }) => eq(row.user, id)),
+    })
     const choices = new Map(data?.map(row => [row.pkg, row.access]))
     const packages = installed
         // Core is no app: there is no level for it

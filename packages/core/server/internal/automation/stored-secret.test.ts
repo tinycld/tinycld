@@ -1,9 +1,10 @@
-import type { ReadDb } from 'ferrobase:server'
+import type { Db } from 'ferrobase:server'
 import { globSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
 import { addEntries } from '@tinycld/core/server/internal/automation/entries'
 import { secretOfAction, withoutText } from '@tinycld/core/server/internal/automation/stored-secret'
+import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { postWebhook } from '@tinycld/core/server/internal/automation/webhook'
 import { SAVED_SECRET } from '@tinycld/core/shared/internal/lib/automation/api'
 import { CORE_AUTOMATION } from '@tinycld/core/shared/internal/lib/automation/core-defs'
@@ -81,16 +82,20 @@ describe('the secret of an action', () => {
     })
 
     /** `onSecret` runs when the secret is read. */
-    function secretFor(user: object, onSecret: (users: Map<string, object>) => void = () => {}) {
+    function secretFor(
+        user: typeof LIVE,
+        onSecret: (users: Map<string, typeof LIVE>) => void = () => {}
+    ) {
         const users = new Map([['ada', user]])
         const rule = { id: 'rule', scope: 'personal', owner: 'ada', actions: [ACTION] } as const
         const db = {
-            get: async (name: string, id: string) => (name === 'users' ? users.get(id) : rule),
+            get: async () => rule,
+            aggregate: aggregateUsers(() => [...users.values()]),
             async find() {
                 onSecret(users)
                 return [{ id: 's', rule: 'rule', action_uid: 'a', value: 's3cret' }]
             },
-        } as unknown as ReadDb
+        } as unknown as Db
         return secretOfAction({ db, rule, owner: { id: 'ada' }, action: ACTION })
     }
 
@@ -123,8 +128,8 @@ describe('the secret of an action', () => {
             'seed-rows.ts',
             'stored-secret.ts',
         ])
-        // `secrets.ts` asks only if there is a secret
-        expect(readers('ruleSecret(')).toEqual(['secrets.ts', 'stored-secret.ts'])
+        // `secrets.ts` reads the rows itself, and looks only if an action has one
+        expect(readers('ruleSecret(')).toEqual(['stored-secret.ts'])
         expect(readers('secretOfAction(')).toEqual(['run-action.ts', 'stored-secret.ts'])
     })
 })

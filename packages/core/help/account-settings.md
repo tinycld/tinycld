@@ -35,8 +35,9 @@ A row with **An administrator, as you** is a person who manages the server and w
 **Settings → Account access** deletes your account. This is final: nobody can bring
 the account back.
 
-Your name, your picture and your work stay in the organization, but nobody gets your
-work as its new owner. To take your picture away,
+Your name, your picture and your work stay in the organization. Your published reports
+go to an owner or an admin. Nobody gets the rest of your work as its new owner. To take
+your picture away,
 [remove it](help://core:personalizing-your-avatar) before you delete the account.
 
 To give your work to another person, do not delete the account. Ask somebody to

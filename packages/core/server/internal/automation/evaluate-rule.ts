@@ -1,6 +1,6 @@
 // Whether a rule matches an event, and what its run will do. A rule never gets a value here that its owner may not see.
 
-import type { Address, ReadDb, Tx } from 'ferrobase:server'
+import type { Address, AggregateDb, ReadDb, Tx } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import {
     eventFields,
@@ -172,7 +172,11 @@ export const ended = (values: Partial<Evaluated>): Evaluated => ({
  * Who runs the rule, and the fields that it may see. Null when the owner of the rule may not hear of the event. Ask it
  * before the functions of the package: also a run with an error tells the owner about the record.
  */
-export async function accessOf(rule: Pick<Rule, 'scope' | 'owner'>, subject: Subject, db: ReadDb) {
+export async function accessOf(
+    rule: Pick<Rule, 'scope' | 'owner'>,
+    subject: Subject,
+    db: AggregateDb
+) {
     const isPersonal = rule.scope === 'personal'
     if (subject.record !== null && isPersonal && !subject.owners.has(rule.owner)) return null
     const actor = await ruleActor(db, rule)
@@ -187,7 +191,7 @@ export async function accessOf(rule: Pick<Rule, 'scope' | 'owner'>, subject: Sub
 export async function evaluate(
     rule: Rule,
     subject: Subject,
-    db: ReadDb,
+    db: AggregateDb,
     { log }: EngineServer,
     sharedTime?: ConditionTime
 ): Promise<Evaluated | null> {

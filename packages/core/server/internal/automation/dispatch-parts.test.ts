@@ -150,14 +150,14 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
     let made = 0
     let created = 0
     const tx = {
-        async get(collection: string, id: string) {
-            if (collection === 'users') {
+        ...fakeRuleReads(
+            () => rules,
+            () => {
                 if (world.isBusy) throw Object.assign(new Error('busy'), { code: 'server_busy' })
-                return { id, role: 'admin' }
+                return rules.map(({ owner }) => ({ id: owner, role: 'admin' }))
             }
-            return rules.find(rule => rule.id === id) ?? null
-        },
-        ...fakeRuleReads(() => rules),
+        ),
+        get: async (_collection: string, id: string) => rules.find(rule => rule.id === id) ?? null,
         async create(_collection: string, values: Omit<TestRun, 'id'>) {
             created += 1
             world.onCreate()

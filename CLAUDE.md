@@ -2,7 +2,7 @@
 
 TinyCld is an app of the Ferrobase server framework, with core and a set of feature packages. It runs on web, iOS and Android. This file is for all work on the branch `v1`, in this repo and in each feature clone below `packages/`. Start each session in the root of this repo.
 
-**Not built yet (2026-12-24):** the public pages (`app/p/`); some settings screens of core (the frame is there, and each built screen has a row in `client/internal/components/settings/links/`); `reports/` of core; the rights of a registry entry (G35); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
+**Not built yet (2026-12-24):** the public pages of a package, such as a share link (G33; `app/p/` has only the forms); some settings screens of core (the frame is there, and each built screen has a row in `client/internal/components/settings/links/`); `reports/` of core; the rights of a registry entry (G35); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
 
 A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
 
@@ -17,18 +17,17 @@ A lane that changes a rule, a command or a path changes this file in the same PR
 | Forms, the UI kit, users and roles, lint, dependency scans | `CONTRIBUTING.md` |
 | Ferrobase | The README of `github.com/nathanstitt/ferrobase` at the commit in `ferrobase-version.json`, not at its newest commit. In the lane: `../ferrobase/client/README.md`, the types in `../ferrobase/client/src/`, and `../ferrobase/ferrobase <command> --help` |
 
-`README.md` and the files directly in `docs/` describe the old stack. Do not follow them. The exceptions are `docs/overlays.md` and `docs/keyboard-shortcuts.md`.
+`README.md` and the files directly in `docs/` describe the old stack. Do not follow them. The exceptions are `docs/overlays.md`, `docs/keyboard-shortcuts.md`, `docs/automation.md` and `docs/classifier.md`.
 
 ## Layout
 
 ```
 <lane>/
     ferrobase/               # the pinned binary and its client. Do not edit
-    data/  build/            # the data directory of `dev`, the output of the web build
+    tinycld-data/  tinycld-build/   # the data directory of `dev`, the output of the web build: the name of the clone, then `-data` or `-build`
     tinycld/                 # this repo: the Ferrobase app and the pnpm workspace root
         ferrobase-version.json   package.json   global.css
         app/                 # shell routes: a/ (the app), a/(app)/ (the signed-in frame), p/ (public pages)
-        lib/                 # modules for the server code and the specs of all packages: emoji/
         packages/core/       # @tinycld/core, a part of this repo
             manifest.ts  schema.ts  seed.ts  migrations/
             schema/<area>.ts         # the collections of one area; schema.ts joins them
@@ -108,18 +107,20 @@ This repo names no code outside it that serves more than one organization. This 
 All data of a collection goes through live queries and collection writes. Never add a route or a server function to read or write rows that a rule can protect.
 
 - **Get a collection** with `usePackage('<package>').collection(schema.<name>)` from `@ferrobase/client/react`. The schema is the `schema.ts` of the package. For `users`, use `useUsers()` from `@tinycld/core/client/lib/use-users`, never `ferrobaseSchema.users`. For another built-in collection, use `useFerrobaseCollection({ collection: ferrobaseSchema.<name> })` with no package. In a rule (`exists`), use `ferrobaseTables.users`, which has only the built-in fields. `ferrobaseSchema` and `ferrobaseTables` are from `@ferrobase/client/schema`.
-- **Read** with `useLiveQuery` from `@tanstack/react-db`. For rows of the signed-in user, use `useMyLiveQuery` from `@tinycld/core/client/lib/use-my-live-query`, which gives `userId`. A page outside the sign-in gate (`/p/...`) has no user, so it cannot use these hooks.
+- **Read** with `useLiveQuery` from `@tanstack/react-db`. For rows of the signed-in user, use `useMyLiveQuery` from `@tinycld/core/client/lib/use-my-live-query`, which gives `userId`. Give each live query a `queryKey` with its name and each value that it uses, and no secret: the lint rule `live-query-key` refuses a query with no key. A page outside the sign-in gate (`/p/...`) has no user, so it cannot use these hooks.
 - **Write the query in the screen.** Make a shared hook only when three or more screens need the same query.
 - **One query for related data.** Never join the results of two `useLiveQuery` calls with a `Map`. Use `materialize()` of `@tanstack/react-db` in the `select`:
   ```ts
-  const { data } = useLiveQuery(query =>
-      query.from({ card: cards }).select(({ card }) => ({
-          ...card,
-          author: materialize(
-              query.from({ u: users }).where(({ u }) => eq(u.id, card.author)).findOne()
-          ),
-      }))
-  )
+  const { data } = useLiveQuery({
+      queryKey: ['cards-with-author'],
+      query: query =>
+          query.from({ card: cards }).select(({ card }) => ({
+              ...card,
+              author: materialize(
+                  query.from({ u: users }).where(({ u }) => eq(u.id, card.author)).findOne()
+              ),
+          })),
+  })
   ```
   A related row that is missing, or that the user may not read, gives `undefined` and does not remove the parent.
 - **Use a `left` join only to filter or sort by the related row. Never use an `inner` join.** The smaller store loads first and with no filter, and a row that a new membership makes readable can stay missing until a reload.
@@ -188,10 +189,12 @@ pnpm run e2e --skip-build <files…>  # only when no source file changed since t
 ```
 
 - `check` and `e2e` write to the same `../<clone>-build`. Do not run them at the same time in one clone. Two clones or worktrees below one directory share no output directory (`scripts/out-dirs.mjs`).
+- **One run at a time in a clone.** `check`, `e2e`, `native-debug`, `prove-imports` and `lane.mjs add` hold the clone lock (`scripts/clone-lock.mjs`), and a second one stops with the name of the holder. `pnpm run dev` cannot start during such a run, and `check` and an `e2e` run with specs of core refuse while it runs. A direct Vitest or Playwright run, and a `ferrobase build` by hand, take no lock, so do not start one while a locked run is at work in the same clone.
+- **Never test core with a real feature.** A spec uses the fixture packages of `tests/fixtures/packages/`, or no package (`tests/e2e/core-alone/`). A server test makes a copy of the app with `makeFixtureApp` or `makeScratchApp`. `e2e` and `check` link the fixtures and remove them, and `pnpm run dev` refuses to start while a link is there.
 - Give all spec files to one `e2e` command, because each command makes a build.
 - **When a check or a test fails, find the root cause and correct it there.** Do not ask if it is your fault, if it failed before, or if `v1` fails too: the answer does not change the work. Never get to green with a second run, a longer timeout, a serial run, a skip, a revert or a merge around it. A warning is a failure. When the correction is out of scope, stop and say so.
 - **Test UI behavior with e2e, not with unit tests.** Unit tests are for server code, for scripts, and for logic whose cases e2e cannot reach cheaply (order, merge, time). Do not mock our own components or functions.
-- Vitest runs only `lib/**/*.test.ts`, `packages/*/server/**/*.test.ts`, `packages/*/lib/**/*.test.ts`, and in core all of `client/` and `shared/`: a test is beside its module. A `.test.ts` or `.test.tsx` file in another place does not run, and `pnpm run check` fails and names it. Tests of `scripts/` are `*.test.mjs`. A server test starts a real server with `startServer` of `@ferrobase/client/testing`.
+- Vitest runs only `packages/*/server/**/*.test.ts`, `packages/*/lib/**/*.test.ts`, and in core each `*.test.ts` of `client/` and `shared/`: a test is beside its module. A `.test.ts` file in another place does not run, and a `.test.tsx` file runs in no place: `pnpm run check` fails and names it. Tests of `scripts/` are `*.test.mjs`. A server test starts a real server with `startServer` of `@ferrobase/client/testing`.
 
 ### e2e
 

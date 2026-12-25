@@ -29,8 +29,8 @@ import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
 import { qualifyRef } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import {
+    checkedSize,
     LARGEST_SIZE,
-    problemOfSize,
     sizeOfRule,
 } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import {
@@ -70,9 +70,11 @@ function actionsByUid(rule: Rule | null) {
     return new Map(actions.map(action => [action.uid, action]))
 }
 
-function checkSize(rule: Rule) {
-    const problem = problemOfSize(rule)
-    if (problem !== null) throw reject('too_large', problem, { field: 'actions' })
+/** Refuses a rule that is over a limit, and gives the size of each other one. */
+function checkSize(rule: Rule): number {
+    const checked = checkedSize(rule)
+    if ('problem' in checked) throw reject('too_large', checked.problem, { field: 'actions' })
+    return checked.size
 }
 
 /** Whether a save gave the rule this size. Null is a size that nobody knows. */
@@ -101,7 +103,7 @@ function checkParts(record: Rule, old: Rule | null) {
     const areActionsSame = old !== null && isSame(record.actions, old.actions)
     const hasNewSize =
         hasNewConfig || hasNewConditions || !areActionsSame || record.name !== old?.name
-    // First, because the time of all that follows goes with the size
+    // First, because the time of all that follows goes with the size. `save` checks the form that it stores again
     if (hasNewSize) checkSize(record)
 
     if (hasNewConfig) {
@@ -135,8 +137,6 @@ function checkParts(record: Rule, old: Rule | null) {
         if (!isSame(action, stored)) checkAction(action, stored, `actions.${index}`)
     }
     record.actions = actions
-    // Again: the stored form has the `params` that a client left out
-    checkSize(record)
     return { hasNewActions: !old || !isSame(actions, old.actions), hasNewSize }
 }
 
@@ -239,8 +239,12 @@ async function save(given: Save) {
         const actions = record.actions as RuleActionItem[]
         await takeSecrets(db, record.id, actions, actionsWithKeptSecret(old))
     }
-    // After the secrets are out, because each reader of the rule sees the size. Always set, so a client cannot give one
-    record.size = (hasNewSize ? null : old?.size) ?? sizeOfRule(record)
+    // The stored form can be larger than what came in: it has the `params` that a client left out, and `SAVED_SECRET` in
+    // place of a short secret. Without this check, the next save of the same rule would be refused.
+    // After the secrets are out, because each reader of the rule sees the size. Always set, so a client cannot give one.
+    // So a `before` hook of a package on `core/rules`, which can run after this one, must not change the name, the config,
+    // the conditions or the actions: the size would be wrong, and nothing checks it
+    record.size = hasNewSize ? checkSize(record) : (old?.size ?? sizeOfRule(record))
 }
 
 hooks.before('core/rules', 'create', async ({ record, user, authority, origin, db }) => {

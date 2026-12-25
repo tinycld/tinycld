@@ -1,5 +1,6 @@
 import { LabelManagerPanel } from '@tinycld/core/client/internal/components/labels/LabelManagerPanel'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
+import { View } from 'react-native'
 
 interface LabelManagerDialogProps {
     isVisible: boolean
@@ -10,9 +11,10 @@ interface LabelManagerDialogProps {
 export function LabelManagerDialog({ isVisible, onClose }: LabelManagerDialogProps) {
     return (
         <Dialog isOpen={isVisible} onClose={onClose} title="Labels" size="md">
-            <Dialog.Body>
-                <LabelManagerPanel />
-            </Dialog.Body>
+            {/* With the padding of the list, as wide as the padding of the title */}
+            <View className="shrink px-1">
+                <LabelManagerPanel fitsLabels />
+            </View>
         </Dialog>
     )
 }

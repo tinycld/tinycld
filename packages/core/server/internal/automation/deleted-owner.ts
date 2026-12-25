@@ -5,6 +5,7 @@
 // a small part. The tests delete a person with 20,001 rules that are off, and one with nine rules of 950,000 characters.
 
 import type { AggregateDb, Db, Tx } from 'ferrobase:server'
+import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
@@ -35,10 +36,14 @@ interface Place {
     after?: string
 }
 
+const FIRST: Place = { enabled: true }
+
 export interface DeletedOwnerPayload {
     user: string
     /** The place up to which no rule has a secret any more. */
     done?: Place
+    /** A secret before this place could not go. */
+    hadFault?: boolean
     /** Only in a check, which looks if the work ended: 1 for the first one. */
     check?: number
 }
@@ -62,7 +67,7 @@ interface Secrets {
  */
 async function deleteSecrets(
     db: AggregateDb,
-    { user, done: before = { enabled: true }, isLate, remove }: Secrets
+    { user, done: before = FIRST, isLate, remove }: Secrets
 ): Promise<{ isDone: boolean; done: Place }> {
     let done = before
     for (const enabled of before.enabled ? [true, false] : [false]) {
@@ -123,7 +128,7 @@ export async function startCleanUp(
     await jobs.enqueue(DELETED_OWNER_JOB, check, { key: `${user}:check-1`, delay: HOUR })
 }
 
-/** Tells the administrators that the work did not end, and makes the next check. The two are one transaction. */
+/** Makes the next check, then tells the administrators that the work did not end. A notice that fails keeps the check. */
 async function tellNotDone(
     { user, check }: { user: string; check: number },
     name: string,
@@ -140,18 +145,14 @@ async function tellNotDone(
         body: `The server could not yet turn off the personal rules of “${fitText(name, NAME)}” and delete their secrets. These rules do not run. The server tries again now, and then each day. If this message comes again tomorrow, tell the person who manages the server.`,
     }
     const next: DeletedOwnerPayload = { user, check: check + 1 }
-    await db.transaction(
-        async () => {
-            await notify.notifyAdministrators(request, {
-                key: `automation.deleted-owner:${user}:${check}`,
-            })
-            await jobs.enqueue(DELETED_OWNER_JOB, next, {
-                key: `${user}:check-${check + 1}`,
-                delay: DAY,
-            })
-        },
-        { key: `deleted-owner-check-${check}` }
-    )
+    const job = { key: `${user}:check-${check + 1}`, delay: DAY }
+    await db.transaction(async () => void (await jobs.enqueue(DELETED_OWNER_JOB, next, job)), {
+        key: `deleted-owner-check-${check}`,
+    })
+    const options = { key: `automation.deleted-owner:${user}:${check}` }
+    await db.transaction(() => notify.notifyAdministrators(request, options), {
+        key: `deleted-owner-notice-${check}`,
+    })
 }
 
 /** Without a read of the rule, which can be too large for the memory of the job. */
@@ -160,15 +161,18 @@ async function sizeOfStored(db: AggregateDb, id: string) {
         where: { id: { _eq: id } },
         measures: [{ fn: 'max', field: 'size', as: 'size' }],
     })
-    return Number(found?.values.size)
+    return found?.values.size ?? null
 }
 
 /**
  * The job of `startCleanUp`. It is safe to run again: it looks for what is left. With more to do than fits in its time,
  * it starts the next one. The secrets go first, because they are what must not stay.
+ *
+ * A part with a fault does not keep the others: the job goes on, and fails at its end. The work then never counts as
+ * done, so the next check tries it again and tells the administrators.
  */
 export async function cleanUp(
-    { user, done, check }: DeletedOwnerPayload,
+    { user, done, hadFault, check }: DeletedOwnerPayload,
     db: Db,
     server: Pick<EngineServer, 'jobs' | 'kv' | 'log' | 'notify'>
 ) {
@@ -177,52 +181,109 @@ export async function cleanUp(
     const { jobs, kv, log } = server
     if (check !== undefined && (await kv.get(doneKey(user))) !== null) return
     // Ferrobase never makes a deleted user active again. If that changes, this must not take the rules of a live person
-    const owner = await db.get('users', user)
-    if (owner !== null && !owner.deleted) {
+    // Not the full row: a user writes own texts there, and a row that is too large for the memory would end each try
+    const [owner] = await db.aggregate('users', {
+        where: { id: { _eq: user } },
+        groupBy: ['name', 'deleted'],
+        measures: [{ fn: 'count', as: 'count' }],
+    })
+    const [name, isDeleted] = owner?.group ?? ['', true]
+    if (!isDeleted) {
         log.error('automation.deleted_owner', 'the user is not deleted, so the rules stay', {
             user,
         })
         return
     }
-    if (check !== undefined) await tellNotDone({ user, check }, owner?.name ?? '', db, server)
+    let failure: { error: unknown } | undefined
+    let failedNotice: typeof failure
+    if (check !== undefined) {
+        try {
+            await tellNotDone({ user, check }, String(name ?? ''), db, server)
+        } catch (error) {
+            // Only a failure of the job when the work does not end: else there is nothing to tell any more
+            failedNotice = { error }
+            log.error('automation.deleted_owner', 'the administrators were not told', {
+                user,
+                check,
+                ...kindOfError(error),
+            })
+        }
+    }
 
     const goOn = (next: DeletedOwnerPayload) =>
         db.transaction(async () => void (await jobs.enqueue(DELETED_OWNER_JOB, next)), {
             key: 'deleted-owner-next-job',
         })
 
+    let removed = 0
     const secrets = await deleteSecrets(db, {
         user,
         done,
         isLate,
         async remove(ids) {
             // With its own key: a job that runs again finds other secrets
-            const key = `secrets-from-${ids[0]}`
-            await db.transaction(async tx => void (await tx.batch(deleteAll(ids))), { key })
+            const removeSome = async (key: string, some: string[]) => {
+                await db.transaction(async tx => void (await tx.batch(deleteAll(some))), { key })
+                removed += some.length
+            }
+            try {
+                return await removeSome(`secrets-from-${ids[0]}`, ids)
+            } catch {
+                // One with a fault takes the batch back, so each one is tried alone
+            }
+            for (const id of ids) {
+                try {
+                    await removeSome(`secret-${id}`, [id])
+                } catch (error) {
+                    failure ??= { error }
+                    log.warn(
+                        'automation.deleted_owner',
+                        'a secret of a deleted user is still there',
+                        {
+                            secretId: id,
+                            ...kindOfError(error),
+                        }
+                    )
+                }
+            }
         },
     })
-    if (!secrets.isDone) return void (await goOn({ user, done: secrets.done }))
+    const hasFault = failure !== undefined || hadFault === true
+    if (!secrets.isDone) {
+        if (failedNotice !== undefined) throw failedNotice.error
+        // In the middle of a part the place does not move. With no secret deleted, the next job would then be this one again,
+        // for ever
+        const hasMoved = !isSame(secrets.done, done ?? FIRST)
+        if (failure !== undefined && removed === 0 && !hasMoved) throw failure.error
+        // The next job has less work, because its place moved or a secret is gone. So the jobs have an end
+        return void (await goOn({ user, done: secrets.done, hadFault: hasFault }))
+    }
 
-    let failure: { error: unknown } | undefined
     const ofUser = personalRulesOf(user, true)
     const rulesOn = await idsOf(db, 'core/rules', ofUser)
-    const where = { ...ofUser, size: { _gt: LARGEST_SIZE } }
+    // A rule with no size counts as too large, because nobody knows: see `size` in the schema. But raw SQL that changes the actions of a
+    // rule and leaves its size is not found here, and no other filter finds it
+    const where = {
+        ...ofUser,
+        _or: [{ size: { _gt: LARGEST_SIZE } }, { size: { _is_null: true } }],
+    } as const
+    // No save makes such a rule, only raw SQL. Its write can need more than the time of a hook, in each try. So it stays
+    // on, and counts as done: it never runs, and its secrets are gone.
+    //
+    // No index has `size` here, so this reads each rule that is still on: 16 ms for 20,000 rules of 3,000 characters in
+    // SQLite alone, and 83 ms with 60,000 characters. Ferrobase takes `id` only as the last field of an index. With `size`
+    // before it, each part of `idPartsOf` reads all entries of the person, which costs more. SQLite does not use a second
+    // index with `size`
     const tooLarge = new Set(await idsOf(db, 'core/rules', where))
-    for (const [index, id] of rulesOn.entries()) {
-        // No save makes such a rule, only raw SQL. Its write can need more than the time of a hook, in each try. So it
-        // stays on, and counts as done: it never runs, and its secrets are gone
-        if (tooLarge.has(id)) {
-            log.error('automation.deleted_owner', 'a rule is too large to turn off, so it stays', {
-                ruleId: id,
-                size: await sizeOfStored(db, id),
-            })
-            continue
-        }
+    const toTurnOff = rulesOn.filter(id => !tooLarge.has(id))
+    for (const [index, id] of toTurnOff.entries()) {
         // Not before the first one, so each job does a part
         if (index > 0 && isLate()) {
-            // A new job has new attempts. After an error, that would go on for ever
+            failure ??= failedNotice
+            // No new job after a fault of a rule: the rule is still on, so each new job would try it again, for ever. The
+            // next attempt finds fewer rules, because those that are off are not read
             if (failure !== undefined) break
-            return void (await goOn({ user, done: secrets.done }))
+            return void (await goOn({ user, done: secrets.done, hadFault: hasFault }))
         }
         try {
             // One rule at a time: the commit holds each changed rule in memory (G118). The hooks of the write have 100 ms.
@@ -242,5 +303,13 @@ export async function cleanUp(
         }
     }
     if (failure !== undefined) throw failure.error
+    // An earlier job had it, and this one has nothing to try again. The next check starts from the first secret
+    if (hasFault) return
+    for (const id of tooLarge) {
+        log.error('automation.deleted_owner', 'a rule is too large to turn off, so it stays', {
+            ruleId: id,
+            size: await sizeOfStored(db, id),
+        })
+    }
     await kv.set(doneKey(user), true, { ttl: DONE_TTL })
 }

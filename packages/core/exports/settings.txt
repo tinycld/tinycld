@@ -4,7 +4,11 @@
 @tinycld/core/client/components/OrgLogo
 @tinycld/core/client/components/help/HelpIcon
 @tinycld/core/client/components/help/HelpSearchButton
+@tinycld/core/client/components/setup/wizard/SetupBackButton
+@tinycld/core/client/components/setup/wizard/SetupContinueButton
 @tinycld/core/client/components/setup/wizard/SetupTabs
+@tinycld/core/client/components/setup/wizard/SetupWizardShell
+@tinycld/core/client/components/setup/wizard/StepHeading
 @tinycld/core/client/lib/help/open-help
 @tinycld/core/client/lib/help/search-store
 @tinycld/core/client/lib/help/types

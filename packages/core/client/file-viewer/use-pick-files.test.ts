@@ -5,7 +5,7 @@ import {
     usePickFiles,
 } from '@tinycld/core/client/file-viewer/use-pick-files'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
-import { currentSession } from '@tinycld/core/client/lib/session'
+import { currentSession, startSession } from '@tinycld/core/client/lib/session'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import type { DetachedWindowAPI } from 'happy-dom'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
@@ -17,6 +17,8 @@ const PASSWORD = 'TestUser1234!'
 let server: TestServer
 
 beforeAll(async () => {
+    // As a page of the app does
+    startSession()
     server = await startCoreServer()
     // On web the server is the origin of the page
     const { happyDOM } = window as typeof window & { happyDOM: DetachedWindowAPI }

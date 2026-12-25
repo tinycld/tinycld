@@ -1,19 +1,29 @@
 // The record of a frozen page. The harness watches the pages of each test, but not of most tests here: these freeze a
 // page on purpose, and each has a watch of its own, with a directory that the run does not keep.
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import type { BrowserContext, Page, TestInfo } from '@playwright/test'
+import { basename, join } from 'node:path'
+import type { BrowserContext, CDPSession, Page, TestInfo } from '@playwright/test'
+import { describeFrames, prepareTraces } from './harness/frame-trace'
 import { endWatches, freezeRecords, watchFrozenPages } from './harness/frozen-page'
-import { browserProcessesIn, describeLinuxThreads, threadTurns } from './harness/process-state'
+import {
+    browserProcessesIn,
+    describeLinuxThreads,
+    type TakeTurn,
+    threadTurns,
+} from './harness/process-state'
 import { test as base, expect } from './harness/test'
 
 /** Longer than the limit of an answer and the time between two questions. */
 const HELD_MS = 3000
 /** The start of each part of a record: the time of the look. */
 const LOOK = /^From \d{4}-\S+Z to \d{4}-\S+Z:$/m
+/** A freeze on purpose must not take the turn of a real one. */
+const noTurn: TakeTurn = async () => ({ refusal: 'a test of the watch takes none' })
 
 interface Watched {
     /** The lines for the log of the run. */
@@ -47,7 +57,7 @@ const test = base.extend<Fixtures>({
         const records = freezeRecords(
             name => join(directory, name),
             line => lines.push(line),
-            takesThreads ? threadTurns(`${directory}-lock`, 2) : async () => undefined
+            takesThreads ? threadTurns(`${directory}-lock`, 2) : noTurn
         )
         await use({
             lines,
@@ -169,7 +179,238 @@ test('a loop that ends by itself gives one record with its stack', async ({
     expect(text).toMatch(/It answered again at .+, \d+\.\d s after the last answer/)
     expect(watched.lines[0]).toMatch(/A page froze: http.+ It answered again/)
 
-    expect(await watched.files()).toEqual(['frozen-page-1.txt'])
+    const texts = (await watched.files()).filter(name => name.endsWith('.txt'))
+    expect(texts).toEqual(['frozen-page-1.txt'])
+})
+
+test.describe('the frames', () => {
+    /** Each picture of the page needs a frame. */
+    const animate = (page: Page) =>
+        page.evaluate(() => {
+            const draw = () => {
+                document.title = String(performance.now())
+                document.body.style.opacity = String(0.5 + Math.random() / 2)
+                requestAnimationFrame(draw)
+            }
+            draw()
+        })
+
+    test('of a page that waits are in a trace, and the record says what they wait for', async ({
+        page,
+        context,
+        directory,
+        watched,
+    }) => {
+        const watch = watched.watch(context)
+        await page.goto('/')
+        await animate(page)
+        await startWait(page, 2 * HELD_MS)
+        await expect.poll(() => watched.lines, { timeout: 15_000 }).toHaveLength(1)
+        await watch.end({ looksAgain: false })
+        expect(await watched.text()).toMatch(
+            /The frames of renderer \d+: a frame waits for the main thread \(SENT\)\.\nThe trace: frozen-page-1\.trace\.json/
+        )
+        const path = join(directory, 'frozen-page-1.trace.json')
+        expect(await watched.finish()).toContain(path)
+        const { traceEvents } = JSON.parse(await readFile(path, 'utf8'))
+        expect(JSON.stringify(traceEvents)).toContain('BEGIN_MAIN_FRAME_SENT')
+    })
+
+    for (const { name, isPrepared, line } of [
+        {
+            name: 'are known in the first freeze of a new browser that is prepared',
+            isPrepared: true,
+            line: /a frame waits for the main thread \(SENT\)\.\nThe trace: frozen-page-1\.trace\.json/,
+        },
+        {
+            // The trace did not start on macOS. No other system was measured, so each result is right here.
+            name: 'do not stop the record in the first freeze of a new browser that a spec starts',
+            isPrepared: false,
+            line: /The frames(: not decided\.| of renderer \d+: )/,
+        },
+    ]) {
+        test(name, async ({ playwright, server, watched }) => {
+            const browser = await playwright.chromium.launch()
+            if (isPrepared) expect(await prepareTraces(browser)).toBeUndefined()
+            const page = await browser.newPage()
+            const watch = watched.watch(page.context())
+            await page.goto(server.url)
+            await animate(page)
+            await startWait(page, 2 * HELD_MS)
+            await expect.poll(() => watched.lines, { timeout: 15_000 }).toHaveLength(1)
+            await watch.end({ looksAgain: false })
+            await browser.close()
+            const text = await watched.text()
+            expect(text).toMatch(line)
+            expect(text).toMatch(/renderer \d+: \d+ ms/)
+            expect(text).toContain('Load of the machine')
+            expect(text).toContain('It answered again')
+        })
+    }
+
+    test('have a file for the first 3 freezes of a test, and a line for each', async ({
+        directory,
+    }) => {
+        const records = freezeRecords(
+            name => join(directory, name),
+            () => {},
+            async () => ({ refusal: 'no turn' })
+        )
+        const lines: string[] = []
+        for (let freeze = 1; freeze <= 4; freeze++) {
+            lines.push(await records.newRecord().addTrace([]))
+        }
+        expect(lines).toEqual([
+            'The trace: frozen-page-1.trace.json',
+            'The trace: frozen-page-2.trace.json',
+            'The trace: frozen-page-3.trace.json',
+            'The trace has no file: a test keeps those of its first 3 freezes.',
+        ])
+        expect((await records.finish()).map(path => basename(path))).toEqual([
+            'frozen-page-1.trace.json',
+            'frozen-page-2.trace.json',
+            'frozen-page-3.trace.json',
+        ])
+    })
+
+    test('need a browser that answers, and its problem is only a text', async ({ browser }) => {
+        const prepare = (newBrowserCDPSession: () => Promise<unknown>) =>
+            prepareTraces(
+                Object.create(browser, { newBrowserCDPSession: { value: newBrowserCDPSession } })
+            )
+        const problems = [
+            await prepare(() => new Promise(() => {})),
+            await prepare(async () => {
+                throw new Error('no session')
+            }),
+            await prepare(async () => {
+                const session = await browser.newBrowserCDPSession()
+                const send = async () => {
+                    throw new Error('no trace')
+                }
+                return Object.create(session, { send: { value: send } })
+            }),
+        ]
+        expect(problems).toEqual([
+            'The browser gave no session.',
+            'The browser gave no session.',
+            'The browser gives no trace: no trace',
+        ])
+    })
+
+    test('are not known when the trace does not end, and the record is complete', async ({
+        browser,
+        page,
+        context,
+        watched,
+    }) => {
+        const newBrowserCDPSession = async () => {
+            const session = await browser.newBrowserCDPSession()
+            const send = (...args: Parameters<CDPSession['send']>) =>
+                args[0] === 'Tracing.end' ? new Promise(() => {}) : session.send(...args)
+            return Object.create(session, { send: { value: send } })
+        }
+        const slow: BrowserContext = Object.create(context, {
+            browser: { value: () => ({ newBrowserCDPSession }) },
+        })
+        const watch = watched.watch(slow)
+        await page.goto('/')
+        await startLoop(page, 2 * HELD_MS)
+        await expect.poll(() => watched.lines, { timeout: 15_000 }).toHaveLength(1)
+        await watch.end({ looksAgain: false })
+        const text = await watched.text()
+        expect(text).toContain('The frames: not decided. The trace did not end in 2000 ms.')
+        expect(text).toMatch(/renderer \d+: \d+ ms/)
+        expect(text).toContain('Load of the machine')
+        expect(text).toContain('It answered again')
+        expect((await watched.files()).filter(name => name.includes('trace'))).toEqual([])
+    })
+
+    test('of a page that answers are not looked at', async ({ page, context, watched }) => {
+        let sessions = 0
+        const counted: BrowserContext = Object.create(context, {
+            browser: {
+                value: () => {
+                    sessions += 1
+                    return context.browser()
+                },
+            },
+        })
+        const watch = watched.watch(counted)
+        await page.goto('/')
+        await pause(HELD_MS)
+        await watch.end({ looksAgain: true })
+        expect(sessions).toBe(0)
+        expect(await watched.files()).toEqual([])
+    })
+
+    /** The browser process has frames of its own. */
+    const BROWSER = 1
+    const state = (frame: string, hasPendingTree: boolean, pid = 7) => ({
+        name: 'SchedulerStateMachine',
+        pid,
+        args: {
+            cc_scheduler_state: {
+                state_machine: {
+                    major_state: { begin_main_frame_state: `BEGIN_MAIN_FRAME_${frame}` },
+                    minor_state: { has_pending_tree: hasPendingTree },
+                },
+            },
+        },
+    })
+    /** A state that does not change, in the lowest number of events that decides. */
+    const still = (...args: Parameters<typeof state>) => Array(10).fill(state(...args))
+    const other = { name: 'Scheduler::BeginFrame', pid: 7, args: {} }
+    for (const { events, line } of [
+        {
+            events: [other, ...still('READY_TO_COMMIT', true), other],
+            line: 'The frames of renderer 7: a commit is ready, and it waits for a pending tree (READY_TO_COMMIT with a pending tree).',
+        },
+        {
+            events: still('READY_TO_COMMIT', false),
+            line: 'The frames of renderer 7: a commit is ready, and there is no pending tree (READY_TO_COMMIT).',
+        },
+        {
+            events: still('SENT', false),
+            line: 'The frames of renderer 7: a frame waits for the main thread (SENT).',
+        },
+        {
+            events: still('SENT', false).slice(1),
+            line: 'The frames of renderer 7: not decided. The trace has fewer than 10 states (SENT).',
+        },
+        {
+            events: still('SENT', true),
+            line: 'The frames of renderer 7: a frame waits for the main thread, and there is a pending tree (SENT with a pending tree).',
+        },
+        {
+            events: still('IDLE', true),
+            line: 'The frames of renderer 7: a pending tree is not active (IDLE with a pending tree).',
+        },
+        {
+            events: still('IDLE', false),
+            line: 'The frames of renderer 7: not decided (IDLE).',
+        },
+        {
+            events: [state('SENT', false), state('READY_TO_COMMIT', true)],
+            line: 'The frames of renderer 7: not decided. The state changed during the trace (SENT, READY_TO_COMMIT with a pending tree).',
+        },
+        {
+            events: [...still('SENT', false), ...still('IDLE', true, 8)],
+            line: 'The frames of renderer 7: a frame waits for the main thread (SENT).\nThe frames of renderer 8: a pending tree is not active (IDLE with a pending tree).',
+        },
+        {
+            events: [...still('SENT', false, BROWSER), ...still('IDLE', true, 9)],
+            line: 'The frames of renderer 9: a pending tree is not active (IDLE with a pending tree).',
+        },
+        {
+            events: [other],
+            line: 'The frames: not decided. No page has a frame in the trace.',
+        },
+    ]) {
+        test(`give the line "${line.replace('\n', ' ')}"`, () => {
+            expect(describeFrames(events, BROWSER)).toBe(line)
+        })
+    }
 })
 
 test.describe('the threads', () => {
@@ -196,7 +437,11 @@ test.describe('the threads', () => {
 
         expect(await watched.finish()).toHaveLength((await watched.files()).length)
         const texts = [await textOf('frozen-page-1.txt'), await textOf('frozen-page-2.txt')]
-        const withNone = texts.filter(text => text.includes('This record has no files of the'))
+        const withNone = texts.filter(text =>
+            text.includes(
+                'This record has no files of the threads: another freeze of this test has the turn.'
+            )
+        )
         expect(withNone).toHaveLength(1)
         const owner = texts[0] === withNone[0] ? 2 : 1
         const threads = (await watched.files()).filter(name => /-\d+-/.test(name))
@@ -215,16 +460,34 @@ test('a turn for the threads is for one at a time, and for two in a worker', asy
 }) => {
     const lock = join(directory, 'lock')
     const [here, elsewhere] = [threadTurns(lock, 2), threadTurns(lock, 2)]
-    const end = await here()
-    expect(end).toBeDefined()
-    expect(await elsewhere()).toBeUndefined()
-    await end?.()
-    const endElsewhere = await elsewhere()
-    expect(endElsewhere).toBeDefined()
-    await endElsewhere?.()
-    await (await here())?.()
-    expect(await here()).toBeUndefined()
+    const first = await here()
+    expect(first).toHaveProperty('end')
+    expect(await elsewhere()).toEqual({
+        refusal: `another freeze has the turn, in the worker with process ${process.pid}`,
+    })
+    await first.end?.()
+    const second = await elsewhere()
+    expect(second).toHaveProperty('end')
+    await second.end?.()
+    await (await here()).end?.()
+    expect(await here()).toEqual({ refusal: 'this worker already had its 2 turns' })
     expect(await readdir(directory)).toEqual([])
+})
+
+test('a worker that is gone does not keep the turn', async ({ directory }) => {
+    const lock = join(directory, 'lock')
+    const gone = spawn(process.execPath, ['--version'])
+    await once(gone, 'exit')
+    await writeFile(lock, String(gone.pid))
+    const workers = Array.from({ length: 5 }, () => threadTurns(lock, 1))
+    const turns = await Promise.all(workers.map(take => take()))
+    const [turn, ...others] = turns.filter(({ end }) => end !== undefined)
+    expect(others).toEqual([])
+    expect(turn).toBeDefined()
+    // The lock is now of a worker that lives
+    expect((await threadTurns(lock, 1)()).refusal).toContain(`process ${process.pid}`)
+    await turn?.end?.()
+    expect((await threadTurns(lock, 1)()).end).toBeDefined()
 })
 
 test('a page that waits in the browser gives a record with no stack, and goes on', async ({
@@ -404,7 +667,7 @@ test('a page that closes in a short stop of a debugger gives no line', async ({
 test('a file that the disk refuses does not make the test fail', async ({ directory }) => {
     const lines: string[] = []
     const { newRecord, finish } = freezeRecords(
-        name => join(directory, name.includes('renderer') ? 'missing' : '.', name),
+        name => join(directory, /renderer|trace/.test(name) ? 'missing' : '.', name),
         line => lines.push(line),
         threadTurns(join(directory, 'lock'), 1)
     )
@@ -412,6 +675,7 @@ test('a file that the disk refuses does not make the test fail', async ({ direct
     await record.write('One')
     const processes = [{ id: 999_999_999, type: 'renderer' }]
     await record.addThreads(processes, look => look(), Promise.resolve())
+    expect(await record.addTrace([])).toMatch(/^The trace has no file: .*ENOENT/)
     expect(await finish()).toEqual([join(directory, 'frozen-page-1.txt')])
     expect(lines).toEqual([expect.stringMatching(/have no file: .*ENOENT/)])
 })
@@ -776,7 +1040,7 @@ base.describe('the harness', () => {
     let early: Page
     base.describe.configure({ mode: 'serial' })
     // The log of the run gets no line of a freeze on purpose
-    base.use({ freezeLog: { say: line => lines.push(line) } })
+    base.use({ freezeLog: { say: line => lines.push(line) }, threads: { takeTurn: noTurn } })
     base.beforeAll(async ({ browser }) => {
         early = await browser.newPage()
     })
@@ -816,7 +1080,9 @@ base.describe('the harness', () => {
         for (const { attachments } of ended) {
             expect(attachments.map(({ name }) => name)).toContain('frozen-page')
             const [first] = attachments.filter(({ name }) => name === 'frozen-page')
-            expect(await readFile(first?.path ?? '', 'utf8')).toContain('gives no answer')
+            const text = await readFile(first?.path ?? '', 'utf8')
+            expect(text).toContain('gives no answer')
+            expect(text).toContain('no files of the threads: a test of the watch takes none.')
         }
     })
 })

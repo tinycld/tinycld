@@ -31,7 +31,7 @@ function eventsIn(events: readonly EventChange[]) {
 async function prepare(
     parts: TriggerParts = {},
     stored: object | null = null,
-    rules: readonly object[] = [RULE],
+    rules: readonly { owner: string }[] = [RULE],
     ofRun: object = {}
 ) {
     vi.resetModules()
@@ -70,11 +70,10 @@ async function prepare(
     const create = vi.fn(async (_collection: string, _values: object) => run)
     const tx = {
         async get(collection: string, id: string) {
-            if (collection === 'users') return { id, role: 'admin' }
             if (collection === 'core/rules') return known().find(rule => rule.id === id) ?? RULE
             return { ...run, finished_at: null, run_plan: null }
         },
-        ...fakeRuleReads(known),
+        ...fakeRuleReads(known, () => rules.map(({ owner }) => ({ id: owner, role: 'admin' }))),
         create,
         update,
     }

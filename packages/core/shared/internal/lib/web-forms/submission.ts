@@ -4,6 +4,8 @@ import { z } from 'zod'
 /** A route reads at most 1 MiB, and the rest of the JSON of a submit needs room. */
 export const MAX_ANSWERS_BYTES = 900_000
 
+export const ANSWERS_TOO_LONG_TEXT = 'The answers are too long'
+
 /** All file fields together. The rows of one submission are created in one transaction, whose time has a limit. */
 export const MAX_FILES = 100
 
@@ -57,4 +59,18 @@ export function isTooLargeToRead(json: string): boolean {
         }
     }
     return false
+}
+
+/** The problem of answers that no submit takes, at the longest answer, or null. A page asks before it sends a byte. */
+export function answersIssue(
+    answers: Record<string, unknown>
+): { path: [string]; message: string } | null {
+    const json = JSON.stringify({ answers })
+    const bytes = new TextEncoder().encode(JSON.stringify(answers)).length
+    if (bytes <= MAX_ANSWERS_BYTES && !isTooLargeToRead(json)) return null
+    const sizes = Object.entries(answers).map(
+        ([key, value]) => [key, JSON.stringify(value)?.length ?? 0] as const
+    )
+    const [longest] = sizes.sort(([, a], [, b]) => b - a)
+    return longest ? { path: [longest[0]], message: ANSWERS_TOO_LONG_TEXT } : null
 }

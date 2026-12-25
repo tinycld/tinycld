@@ -11,9 +11,13 @@ export type FormSchema = ZodType<FormValues, FormValues>
  * The renderer keeps the ref current, so rules like required-if validate live
  * without reaching into react-hook-form internals.
  */
-export function useSchemaRefResolver(initial: FormSchema) {
+export function useSchemaRefResolver(
+    initial: FormSchema,
+    /** The values of the record, from what the form holds for them. */
+    read: (held: FormValues) => FormValues = held => held
+) {
     const schemaRef = useRef<FormSchema>(initial)
     const resolver: Resolver<FormValues> = (values, context, options) =>
-        zodResolver(schemaRef.current)(values, context, options)
+        zodResolver(schemaRef.current)(read(values), context, options)
     return { schemaRef, resolver }
 }

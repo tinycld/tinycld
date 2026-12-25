@@ -729,16 +729,18 @@ describe('the dry run', () => {
     })
 
     test('reads at most 50 records, and cuts a long text', async () => {
-        const name = `long ${'😀'.repeat(500)}`
+        // A name of a label cannot be this long
+        const title = `long ${'😀'.repeat(500)}`
         const batch = Array.from({ length: 52 }, () => ({
             op: 'insert' as const,
-            collection: 'core/labels',
-            row: { id: newId(), name, color: 'red', scope: 'personal', user: by.owner.id },
+            collection: 'widgets/parts',
+            row: { id: newId(), title, owner: by.owner.id },
         }))
         await by.owner.connection.write(batch)
-        const { total, matches } = await dryRun(by.owner, { trigger })
+        const parts = { trigger: 'widgets:part-added' }
+        const { total, matches } = await dryRun(by.owner, parts, 'widgets.automationDryRun')
         expect([total, matches.length]).toEqual([50, 50])
-        expect(matches[0]?.summary.name).toBe(`long ${'😀'.repeat(195)}`)
+        expect(matches[0]?.summary.title).toBe(`long ${'😀'.repeat(195)}`)
     })
 
     test('hides a field that the caller cannot read, and does not match on it', async () => {

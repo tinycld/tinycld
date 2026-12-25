@@ -26,7 +26,7 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
-import { RULE_LIMITS } from '@tinycld/core/shared/internal/lib/automation/rule-size'
+import { LARGEST_SIZE, RULE_LIMITS } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // No client reads a secret or the personal rule of another user, and no package can import the engine. So the server code
@@ -85,9 +85,9 @@ jobs.define('probe-update', async ({ payload: { id, set, as }, db }) => {
     await kv.set('answer', answer)
 })
 
-// The hook of widgets reads the name
-jobs.define('probe-give', async ({ payload, db }) => {
-    const row = { name: JSON.stringify(payload), color: 'give', scope: 'shared' }
+// The hook of widgets reads the two ids in the name, and writes as the user of the label
+jobs.define('probe-give', async ({ payload: { id, owner, as }, db }) => {
+    const row = { name: id + ' ' + owner, color: 'give', scope: as ? 'personal' : 'shared', user: as }
     const answer = await db.create('core/labels', row).then(() => 'written', error => error.reason ?? String(error))
     await kv.set('answer', answer)
 })
@@ -95,9 +95,9 @@ jobs.define('probe-give', async ({ payload, db }) => {
 /** Copies of a rule. The first part of an id is of its rule, so no two copies have the same id. */
 async function copyRule(id, count, first, secrets, tx) {
     await tx.sql\`
-        INSERT INTO core_rules (id, name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled)
+        INSERT INTO core_rules (id, name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled, size)
         WITH RECURSIVE copy(n) AS (SELECT \${first} UNION ALL SELECT n + 1 FROM copy WHERE n < \${first + count - 1})
-        SELECT substr(id, 1, 20) || printf('%06d', n), name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled
+        SELECT substr(id, 1, 20) || printf('%06d', n), name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled, size
         FROM core_rules, copy WHERE id = \${id}\`
     await tx.sql\`
         INSERT INTO core_rule_secrets (id, rule, action_uid, value)
@@ -112,7 +112,7 @@ rpc.define('core.probeOffboard', async ({ op, collection, where, id, set, as, ke
     const db = ctx.admin.db
     if (op === 'copy') return db.transaction(tx => copyRule(id, count, first, secrets, tx))
     if (op === 'actions') return void (await db.sql\`
-        UPDATE core_rules SET size = NULL, actions = (
+        UPDATE core_rules SET size = \${value}, actions = (
             WITH RECURSIVE action(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM action WHERE n < \${count})
             SELECT json_group_array(json_object('uid', '' || n, 'ref', 'core:notify', 'params', json_object('title', 'x')))
             FROM action
@@ -151,8 +151,9 @@ hooks.offboard(async ({ to, options, db }) => {
 
 hooks.before('core/labels', 'create', async ({ record, db }) => {
     if (record.color !== 'give') return
-    const { id, owner, as } = JSON.parse(record.name)
-    await (as ? db.as(as) : db).update('core/rules', id, { owner })
+    const [id, owner] = record.name.split(' ')
+    const writer = record.user ? db.as({ id: record.user, role: 'owner' }) : db
+    await writer.update('core/rules', id, { owner })
 })
 `
 
@@ -350,11 +351,10 @@ describe('the rules of a user who is deleted', () => {
         expect(await secretsOf(ids.personal)).toEqual([])
     })
 
-    // A guest gets nothing at all: `offboard/offboard.test.ts` has that
-    test('a member gets no rule of the organization', async () => {
+    test.each(['member', 'guest'] as const)('a %s gets no rule of the organization', async role => {
         const leaver = await clients.signIn('admin')
         const ids = await makeEach(leaver)
-        const heir = await clients.signIn('member')
+        const heir = await clients.signIn(role)
         expect(await removeUser(leaver, { to: heir })).toMatchObject(
             counted({
                 personalRulesStopped: 1,
@@ -435,12 +435,12 @@ describe('another write gives no rule away', () => {
         const admin = await clients.signIn('admin')
         const id = await make(boss)
         const given = { id, owner: admin.id }
-        const inHook = async (as: { id: string; role: string } | null) => {
+        const inHook = async (as: string | null) => {
             await probe({ op: 'give', give: { ...given, as } })
             await settleJobs(server)
             return probe({ op: 'get', key: 'answer' })
         }
-        expect(await inHook({ id: boss.id, role: 'owner' })).toBe('rule_owner_fixed')
+        expect(await inHook(boss.id)).toBe('rule_owner_fixed')
         expect((await ruleOf(id)).owner).toBe(boss.id)
         // With full authority, the guard cannot tell this write from an offboard
         expect(await inHook(null)).toBe('written')
@@ -563,9 +563,13 @@ describe('many rules', () => {
         ] as const) {
             const id = await make(leaver, kind)
             const areLarge = actions > 1
-            // The job turns off only what a save takes. `largest-rule.test.ts` has a rule above it
-            const size = kind === PERSONAL ? Math.min(actions, RULE_LIMITS.actions) : actions
-            if (areLarge) await withLog(server, () => probe({ op: 'actions', id, count: size }))
+            // The job turns off only what a save takes: `largest-rule.test.ts` has a rule above it. The others stay
+            // above it. The job must not read those that are off, and the delete itself writes those of the organization
+            const given =
+                kind === PERSONAL
+                    ? { count: RULE_LIMITS.actions, value: LARGEST_SIZE }
+                    : { count: actions, value: null }
+            if (areLarge) await withLog(server, () => probe({ op: 'actions', id, ...given }))
             await copy(id, count, { part: areLarge ? 5 : 5000, secrets })
         }
         const before = await numbersOf(leaver)

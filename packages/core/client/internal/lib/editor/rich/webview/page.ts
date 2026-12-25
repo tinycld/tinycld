@@ -1,3 +1,4 @@
+import { notAddedOf } from '@tinycld/core/client/internal/lib/file-drop/dropped-files'
 import {
     makeMessage,
     type RawEditorMessage,
@@ -20,6 +21,7 @@ import {
 } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
 import { Editor, type JSONContent } from '@tiptap/core'
 import { type Node, Slice } from '@tiptap/pm/model'
+import { Selection } from '@tiptap/pm/state'
 import { exitSuggestion } from '@tiptap/suggestion'
 import * as z from 'zod/mini'
 import {
@@ -33,10 +35,12 @@ import {
 import { commandsOf } from '../editor-commands'
 import { EscapeKey } from '../escape-key'
 import { buildRichEditorExtensions } from '../extensions'
+import { isDragOfText, shareFiles, withoutLocalPictures } from '../extract-image-files'
 import { mentionsAsText } from '../mention-node'
 import {
     APP_CONFIGURE,
     APP_EDITOR_MOUNTED,
+    APP_FILES_LEFT,
     APP_IMAGE_ADDRESS,
     APP_IMAGE_WANTED,
     APP_KEY,
@@ -96,6 +100,8 @@ interface Mounted {
         start: Node | null
         startText: Pick<LastText, 'start' | 'writtenStart'>
     } | null
+    /** Tells the host the state, also when it is the last one again. */
+    answerState: () => void
     stop: () => void
 }
 
@@ -154,6 +160,20 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
     }
     root.addEventListener('click', stopLink)
 
+    // On Android, a web view gives an arrow key that its page does not use to the next view on that side of the screen, and
+    // that can be the hidden input. On the window, so the editor and its lists come first.
+    const stopArrow = (event: KeyboardEvent) => {
+        if (event.defaultPrevented || event.isComposing || !mounted) return
+        if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+        const { state, view } = mounted.editor
+        const { doc, selection } = state
+        if (!selection.empty || selection.head !== Selection.atStart(doc).head) return
+        // In a text from right to left, this key goes into the text
+        const isLeft = event.key === 'ArrowLeft' && view.endOfTextblock('left')
+        if (isLeft || event.key === 'ArrowUp') event.preventDefault()
+    }
+    window.addEventListener('keydown', stopArrow)
+
     let applied: PageConfig['variables'] = {}
     function applyVariables({ variables }: PageConfig) {
         const { style } = document.documentElement
@@ -196,6 +216,16 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
         }
         of.posted = { now, start: memory.start, startText }
         post(makeMessage('app', APP_LAST_TEXT, message))
+    }
+
+    /** The page takes no files, and only the host can tell the user. True when there is nothing for the text. */
+    function leaveFiles(data: DataTransfer | null, slice: Slice): boolean {
+        const share = data && shareFiles(data, slice, false)
+        if (!share) return false
+        const left = notAddedOf(share.rest)
+        const hasNews = left.count > 0 || left.hasFolder || left.hasLostPictures
+        if (hasNews) post(makeMessage('app', APP_FILES_LEFT, left))
+        return !share.keepsContent
     }
 
     function extensionsFor(init: PageInit, shared: PageSharedDocument | null) {
@@ -265,7 +295,13 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             extensions: extensionsFor(init, shared),
             ...contentOf(init, takeover),
             editable: config.editable,
-            editorProps: { attributes: attributesOf(config) },
+            editorProps: {
+                attributes: attributesOf(config),
+                handlePaste: (_, event, slice) => leaveFiles(event.clipboardData, slice),
+                handleDrop: (view, { dataTransfer }, slice) =>
+                    !isDragOfText(view, dataTransfer) && leaveFiles(dataTransfer, slice),
+                transformPastedHTML: withoutLocalPictures,
+            },
         })
         const memory = takeover.memory ?? { start: null }
         const steps = createDocumentSteps(editor, memory)
@@ -284,15 +320,16 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             shared,
             isHandedOver: false,
             posted: null,
+            answerState: () => {},
             stop: () => {},
         }
-        next.stop = watch(next)
+        Object.assign(next, watch(next))
         reapplyKeyboardInset(editor)
         return next
     }
 
     /** Tells the host about the state, the height and the text. */
-    function watch(of: Mounted): () => void {
+    function watch(of: Mounted): Pick<Mounted, 'answerState' | 'stop'> {
         const { editor, init } = of
         const { generation } = init
         let lastState = ''
@@ -369,11 +406,17 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
         postHeight()
         scheduleState()
 
-        return () => {
-            observer.disconnect()
-            clearTimeout(stateTimer)
-            clearTimeout(textTimer)
-            clearTimeout(caretTimer)
+        return {
+            answerState: () => {
+                lastState = ''
+                scheduleState()
+            },
+            stop: () => {
+                observer.disconnect()
+                clearTimeout(stateTimer)
+                clearTimeout(textTimer)
+                clearTimeout(caretTimer)
+            },
         }
     }
 
@@ -542,6 +585,8 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             if (isWindowLost) mounted.editor.view.dom.blur()
             isWindowLost = false
             focusEditor(mounted.editor, payload)
+            // The host waits for this. A blur and a focus in one step change nothing in the state.
+            mounted.answerState()
         } else if (type === APP_KEYBOARD_INSET && mounted) {
             const bottom = readKeyboardInset(payload)
             if (bottom !== null) applyKeyboardInset(mounted.editor, bottom)
@@ -572,6 +617,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             if (mounted) unmount(mounted)
             mounted = null
             window.removeEventListener('blur', noteLoss)
+            window.removeEventListener('keydown', stopArrow)
             root.removeEventListener('click', stopLink)
             sheet.remove()
         },

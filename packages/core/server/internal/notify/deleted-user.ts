@@ -6,9 +6,10 @@ import { deleteNotifications } from '@tinycld/core/server/internal/notify/withdr
 
 const JOB = 'core.notify.deleted_user'
 
-jobs.define<{ user: string }>(JOB, ({ payload, db }) =>
-    deleteNotifications({ user: { _eq: payload.user }, is_read: { _eq: false } }, db)
-)
+export const deleteUnreadOf = (user: string, db: Parameters<typeof deleteNotifications>[1]) =>
+    deleteNotifications({ user: { _eq: user }, is_read: { _eq: false } }, db)
+
+jobs.define<{ user: string }>(JOB, ({ payload, db }) => deleteUnreadOf(payload.user, db))
 
 /**
  * For the `hooks.offboard` of core. It deletes the unread notifications of the leaver. The job commits with the delete of

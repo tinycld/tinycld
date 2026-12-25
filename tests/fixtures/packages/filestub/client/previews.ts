@@ -4,6 +4,9 @@ const ORDER = 'application/x-order'
 
 const contribution: PreviewContribution = {
     previews: { [ORDER]: { load: () => import('./OrderPreview') } },
-    renderedHtml: { [ORDER]: ({ fileId }) => `/api/filestub/render/${fileId}` },
+    renderedHtml: {
+        [ORDER]: ({ fileId }, options) =>
+            `/api/filestub/render/${fileId}?${new URLSearchParams(options)}`,
+    },
 }
 export default contribution

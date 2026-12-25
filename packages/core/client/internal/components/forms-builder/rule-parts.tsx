@@ -1,18 +1,23 @@
+import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
-import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
+import { useFormErrors } from '@tinycld/core/client/ui/form'
+import { numberSigns } from '@tinycld/core/client/ui/form/decimal-sign'
 import {
-    coerceLiteral,
-    type DraftDefinition,
-} from '@tinycld/core/shared/internal/lib/forms/builder'
+    numberKeyboardType,
+    type ParsedNumberText,
+    parseNumberText,
+} from '@tinycld/core/client/ui/form/number-input-text'
+import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
+import type { DraftDefinition } from '@tinycld/core/shared/internal/lib/forms/builder'
 import type { SelectOption } from '@tinycld/core/shared/lib/forms/definition'
 import { type FormHostDef, findBuiltin } from '@tinycld/core/shared/lib/forms/host'
 import { X } from 'lucide-react-native'
-import { useState } from 'react'
-import { type Control, get, useFormState } from 'react-hook-form'
-import { Pressable, Text, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { type Control, type FieldErrors, get } from 'react-hook-form'
+import { Platform, Pressable, type PressableProps, Text, View } from 'react-native'
 import { firstMessage } from './editor-errors'
-import { useFingerTarget } from './use-finger-target'
 
 export type DraftRule = NonNullable<DraftDefinition['rules']>[number]
 export type DraftCondition = DraftRule['when'][number]
@@ -62,10 +67,17 @@ export function ChoiceChips({
     const finger = useFingerTarget()
     const chips = choices.map(choice => {
         const isOn = selected.includes(choice.id)
+        const onPress = () => onToggle(choice.id)
+        // Space on the chosen radio changes nothing; a press would start its value again.
+        const onKeyDown: PressableProps['onKeyDown'] = event =>
+            pressOnSpace(event, () => {
+                if (isMultiple || !isOn) onPress()
+            })
         return (
             <Pressable
                 key={choice.id}
-                onPress={() => onToggle(choice.id)}
+                onPress={onPress}
+                onKeyDown={onKeyDown}
                 {...choiceA11y(isMultiple ? 'checkbox' : 'radio', isOn)}
                 className={`rounded-md px-2 py-1 border ${finger} ${isOn ? 'border-primary bg-muted' : 'border-border'}`}
                 testID={`${testID}-${choice.id}`}
@@ -108,10 +120,13 @@ interface InlineErrorProps {
     testID: string
 }
 
+// It takes all errors: the part of one value stays the same object, so compiled code would keep its old text
+const messageAt = (errors: FieldErrors<DraftDefinition>, name: string) =>
+    firstMessage(get(errors, name))
+
 /** The editor's error for one value, under the input that holds it. */
 export function InlineError({ control, name, testID }: InlineErrorProps) {
-    const { errors } = useFormState({ control })
-    const message = firstMessage(get(errors, name))
+    const message = messageAt(useFormErrors({ control }), name)
     if (!message) return null
     return (
         <Text className="w-full text-xs text-danger" accessibilityRole="alert" testID={testID}>
@@ -120,54 +135,86 @@ export function InlineError({ control, name, testID }: InlineErrorProps) {
     )
 }
 
-interface NumberTextProps {
-    value: number | null
-    onChange: (value: number | null) => void
+interface TypedNumberProps<T> {
+    value: T
+    onChange: (value: T) => void
+    onBlur?: () => void
     label: string
     placeholder?: string
-    /** What the owner stores for text that is not a number yet; null unless it stores 0. */
-    emptyAs?: number | null
+    /** Accepts a fraction. */
+    allowDecimal?: boolean
+    className?: string
     testID: string
 }
 
-const textOf = (value: number | null) => (value === null ? '' : String(value))
+const textOf = (value: number | string | null) =>
+    value === null || Number.isNaN(value) ? '' : String(value)
 
-function readNumber(text: string, emptyAs: number | null): number | null {
-    const n = coerceLiteral('number', text)
-    return text.trim() !== '' && typeof n === 'number' ? n : emptyAs
-}
-
-/** A typed number; anything that is not one yet ('', '-') is `emptyAs`. */
-export function NumberText({
+/** `toDraft` gives what the draft holds for a typed text. It must never hide a text that is no number. */
+function TypedNumber<T extends number | string | null>({
     value,
+    toDraft,
     onChange,
+    onBlur,
     label,
     placeholder,
-    emptyAs = null,
+    allowDecimal = true,
+    className = RULE_INPUT_CLASS,
     testID,
-}: NumberTextProps) {
+}: TypedNumberProps<T> & { toDraft: (parsed: ParsedNumberText) => T }) {
     const placeholderColor = useThemeColor('field-placeholder')
-    // The typed text is local, so "-" and "1." can pass on their way to a number.
-    const [text, setText] = useState(textOf(value))
+    // The typed text is local, so "1.0" does not change under the cursor when the number comes back
+    const [typed, setTyped] = useState<{ raw: string; value: T } | null>(null)
     // A reset or a reload replaces the value under the text: then show the value,
     // so the input never shows a number the draft does not hold.
-    const shown = readNumber(text, emptyAs) === value ? text : textOf(value)
-    const change = (next: string) => {
-        setText(next)
-        onChange(readNumber(next, emptyAs))
+    const shown = typed !== null && Object.is(typed.value, value) ? typed.raw : textOf(value)
+    const change = (raw: string) => {
+        const next = toDraft(parseNumberText(raw, { allowDecimal }, numberSigns()))
+        setTyped({ raw, value: next })
+        onChange(next)
     }
     return (
         <PlainInput
             value={shown}
             onChangeText={change}
-            keyboardType="numeric"
+            onBlur={onBlur}
+            keyboardType={numberKeyboardType({ allowDecimal }, Platform.OS)}
             placeholder={placeholder}
             placeholderTextColor={placeholderColor}
-            className={RULE_INPUT_CLASS}
+            className={className}
             accessibilityLabel={label}
             testID={testID}
         />
     )
+}
+
+const numberOrText = ({ value, text }: ParsedNumberText) => value ?? (text || null)
+
+/** A typed number, or null for none. A text that is no number stays in the draft, and the schema of the editor refuses it. */
+export function NumberText(props: TypedNumberProps<number | string | null>) {
+    return <TypedNumber {...props} toDraft={numberOrText} />
+}
+
+const numberOrNaN = ({ value, text }: ParsedNumberText) => value ?? (text === '' ? 0 : Number.NaN)
+
+/**
+ * Checks a value again when its inputs come back, such as after a change of tab. The draft has NaN for a text that is no
+ * number, so the input is empty, and only the message says why a save fails.
+ */
+export function useCheckOnReturn(isWrong: boolean, check: (() => void) | undefined) {
+    const first = useRef({ isWrong, check })
+    useEffect(() => {
+        if (first.current.isWrong) first.current.check?.()
+    }, [])
+}
+
+/**
+ * For a place that holds only a number. An empty text is 0. A text that is no number is NaN, which the schema of the
+ * editor refuses.
+ */
+export function PlainNumberText(props: TypedNumberProps<number>) {
+    useCheckOnReturn(Number.isNaN(props.value), props.onBlur)
+    return <TypedNumber {...props} toDraft={numberOrNaN} />
 }
 
 /** A label over a value that cannot be edited here, such as a key or a kind. */

@@ -59,7 +59,7 @@ tests/fixtures/packages/*/server/ferrobase-fields.ts
 tests/fixtures/packages/*/server/tsconfig.json
 
 # The page of the native editor and its temporary file: `scripts/build-editor-page.mjs` writes them
-packages/core/client/internal/lib/editor/rich/webview/page.generated.ts*
+packages/core/client/internal/editor-page/page.generated.ts*
 
 # The worker and the style sheets of the PDF viewer: `scripts/copy-pdf-assets.mjs` writes them
 /public/pdf-viewer/

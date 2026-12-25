@@ -1,23 +1,48 @@
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
+import { LockedRegion } from '@tinycld/core/client/internal/components/forms/LockedRegion'
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { useFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
+import { revealField } from '@tinycld/core/client/internal/lib/forms/reveal-field'
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
+import { describedBy } from '@tinycld/core/client/lib/a11y-state'
 import type { CollabDoc, FieldMode, FormHostUi } from '@tinycld/core/client/lib/forms/host-ui'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { FormErrorSummary } from '@tinycld/core/client/ui/form'
+import { FieldNote, FormErrorSummary, useFormErrors } from '@tinycld/core/client/ui/form'
+import { NoteInCell } from '@tinycld/core/client/ui/form/use-input-note'
 import type { FormDefinition, FormField, FormPage } from '@tinycld/core/shared/lib/forms/definition'
 import type { EvalContext, FormState, FormValues } from '@tinycld/core/shared/lib/forms/logic'
-import { type HostSchemas, tableColumnsOf } from '@tinycld/core/shared/lib/forms/values'
+import type { HostSchemas } from '@tinycld/core/shared/lib/forms/values'
 import {
     type MutableRefObject,
     type ReactElement,
     type ReactNode,
+    type RefObject,
+    useEffect,
     useId,
     useRef,
     useState,
 } from 'react'
-import type { UseFormReturn } from 'react-hook-form'
-import { type LayoutChangeEvent, Text, View } from 'react-native'
+import {
+    type FieldErrors,
+    type UseFormReturn,
+    useFormState as useRhfFormState,
+} from 'react-hook-form'
+import {
+    type LayoutChangeEvent,
+    type ScrollViewInstance,
+    Text,
+    View,
+    type ViewInstance,
+} from 'react-native'
 import { FieldCell } from './FieldCell'
-import { FieldInput, hasPinnedRow, PinnedHostRow, rendersBare, rendersOwnLabel } from './FieldInput'
+import {
+    drawnKind,
+    FieldInput,
+    hasPinnedRow,
+    PinnedHostRow,
+    rendersBare,
+    rendersOwnLabel,
+} from './FieldInput'
 import { FormLayout } from './FormLayout'
 import { ownErrorOf } from './own-error'
 import { type SubmitSummaryKind, submitSummary } from './submit-summary'
@@ -92,19 +117,30 @@ export interface FormRendererProps {
     schemaRef?: MutableRefObject<FormSchema>
     /**
      * `all` (default): the error summary lists every error after a submit.
-     * `root`: it lists only what no cell shows (the no-field error, and an
-     * error of a hidden field that blocks the save), whenever one exists, for a
-     * host that shows field errors inline only and saves edits without a
-     * submit. A host that edits must use it: a hidden table with a wrong cell
-     * stops the save, and on an edit only `root` shows that. See submitSummary.
+     * `root`: it lists only what no cell shows (the no-field error, and the
+     * server's error of a hidden field), whenever one exists, for a host that
+     * shows field errors inline only and saves edits without a submit. A host
+     * that edits must use it: on an edit only `root` shows a refusal that no
+     * cell shows. See submitSummary.
      */
     summary?: SubmitSummaryKind
-    /** Create mode with no session (a public form): file fields hold picked files until submit. */
+    /**
+     * Create mode with no session (a public form): file fields hold picked files until submit, and nothing that the
+     * visitor gave and can no longer see goes out.
+     */
     pendingFiles?: boolean
     testID?: string
+    /** Wizard: the scroll view of the page, which a native app scrolls to the first field with an error. */
+    scrollRef?: RefObject<ScrollViewInstance | null>
+}
+
+/** The field to bring the user to. A new object for each time, also for the same field. */
+interface Reveal {
+    key: string
 }
 
 interface BodyProps extends FormRendererProps {
+    reveal?: Reveal | null
     state: FormState
     computed: FormValues
     containerWidth: number
@@ -139,24 +175,52 @@ function visibleFieldsOf(
     )
 }
 
+// It takes the state, which is new after each change. A late error comes into the same `errors` object, so compiled code
+// would keep the text that it made from that.
+const ownMessageIn = (state: { errors: FieldErrors<FormValues> }, key: string) =>
+    ownErrorOf(state.errors[key])?.message
+
 function Cell(props: CellProps) {
     const { field, state, containerWidth, host, ui, form, mode, recordId, collab, design } = props
     const hideLabel = rendersOwnLabel(host, field, ui, mode)
     const isBare = rendersBare(host, field, ui, mode)
     const onCellMeasure = design?.onCellMeasure
     const fieldState = state.fields[field.key]
-    const ownError = ownErrorOf(form.formState.errors[field.key])
-    const error = design?.errors?.[field.key] ?? ownError?.message
+    const formState = useRhfFormState({ control: form.control, name: field.key })
+    const error = design?.errors?.[field.key] ?? ownMessageIn(formState, field.key)
     // An id is for the whole page, and two forms on it can have a field with the same key
-    const errorId = `${useId()}-error`
+    const cellId = useId()
+    const errorId = `${cellId}-error`
+    const noteId = `${cellId}-note`
+    const shownNoteId = useFieldNotes(form.control, field.key) ? noteId : undefined
+    const cellRef = useRef<ViewInstance>(null)
+    const { reveal, scrollRef } = props
+    // In an effect: the cell can be of a page that the wizard shows only now. Not a layout effect: a part that was
+    // locked for a send takes no focus until the layout effects of its parents ran
+    useEffect(() => {
+        if (reveal?.key === field.key && cellRef.current) revealField(cellRef.current, scrollRef)
+    }, [reveal, field.key, scrollRef])
+    const note = (
+        <FieldNote
+            control={form.control}
+            name={field.key}
+            label={field.label}
+            kind={drawnKind(host, field, ui)}
+            options={fieldState?.options ?? (field.kind === 'select' ? field.options : undefined)}
+            id={noteId}
+            testID={`form-field-${field.key}-note`}
+        />
+    )
     return (
         <FieldCell
+            cellRef={cellRef}
             fieldKey={field.key}
             label={field.label}
             description={field.description}
             required={fieldState?.required ?? false}
             error={error}
             errorId={errorId}
+            note={note}
             width={field.width}
             narrowWidth={field.narrowWidth}
             containerWidth={containerWidth}
@@ -171,22 +235,25 @@ function Cell(props: CellProps) {
             registerMeasure={onCellMeasure && (measure => onCellMeasure(field.key, measure))}
             onPress={mode === 'design' ? () => design?.onSelect?.(field.key) : undefined}
         >
-            <FieldInput
-                host={host}
-                ui={ui}
-                field={field}
-                control={form.control}
-                getValues={form.getValues}
-                mode={mode}
-                recordId={recordId}
-                options={fieldState?.options}
-                collab={collab}
-                onSubmitEditing={props.onSubmitEditing}
-                containerWidth={containerWidth}
-                computed={props.computed}
-                pendingFiles={props.pendingFiles}
-                errorId={isBare || !error ? undefined : errorId}
-            />
+            <NoteInCell value={true}>
+                <FieldInput
+                    host={host}
+                    ui={ui}
+                    field={field}
+                    control={form.control}
+                    getValues={form.getValues}
+                    mode={mode}
+                    recordId={recordId}
+                    options={fieldState?.options}
+                    collab={collab}
+                    onSubmitEditing={props.onSubmitEditing}
+                    containerWidth={containerWidth}
+                    computed={props.computed}
+                    pendingFiles={props.pendingFiles}
+                    isInvalid={Boolean(error)}
+                    errorId={describedBy(isBare || !error ? undefined : errorId, shownNoteId)}
+                />
+            </NoteInCell>
         </FieldCell>
     )
 }
@@ -267,7 +334,6 @@ function DesignPage({ page, isTitleVisible, ...props }: PageProps & { isTitleVis
 }
 
 function SubmitErrors({
-    host,
     form,
     definition,
     state,
@@ -277,14 +343,12 @@ function SubmitErrors({
     /** A wizard Next that failed counts as an attempt, before any submit. */
     attempted?: boolean
 }) {
-    const { errors, isSubmitted } = form.formState
+    // A subscription of its own: the compiler keeps this element while its props stay, and `form` stays for its life
+    const { isSubmitted } = useRhfFormState({ control: form.control })
+    const errors = useFormErrors({ control: form.control })
     const hidden = definition.fields.filter(f => !state.fields[f.key]?.visible)
     const hiddenKeys = hidden.map(f => f.key)
-    const hiddenTables = hidden.filter(f => tableColumnsOf(host, f)).map(f => f.key)
-    const shown = submitSummary(
-        { errors, isSubmitted, attempted, hiddenKeys, hiddenTables },
-        summary
-    )
+    const shown = submitSummary({ errors, isSubmitted, attempted, hiddenKeys }, summary)
     // The messages name the field by its label already ("Name is required"), so the key is noise.
     return (
         <FormErrorSummary
@@ -458,6 +522,19 @@ function useWizard(props: BodyProps) {
     // Enter on the last page reaches `next` without the footer button's
     // isDisabled, so a fast double press would otherwise submit twice.
     const inFlight = useRef(false)
+    const [reveal, setReveal] = useState<Reveal | null>(null)
+    const firstError = () => {
+        for (const [index, p] of pages.entries()) {
+            const field = definition.fields.find(
+                f =>
+                    f.page === p.key &&
+                    state.fields[f.key]?.visible &&
+                    form.getFieldState(f.key).invalid
+            )
+            if (field) return { index, key: field.key }
+        }
+        return null
+    }
     const next = async () => {
         if (inFlight.current || form.formState.isSubmitting) return
         inFlight.current = true
@@ -465,22 +542,46 @@ function useWizard(props: BodyProps) {
             const ok = await form.trigger(pageKeys)
             if (!ok) {
                 setStep({ index: current, attemptedNext: true })
+                const wrong = firstError()
+                if (wrong) setReveal({ key: wrong.key })
                 return
             }
-            if (isLast) await form.handleSubmit(() => onSubmit?.())()
-            else setStep({ index: current + 1, attemptedNext: false })
+            if (!isLast) {
+                setStep({ index: current + 1, attemptedNext: false })
+                return
+            }
+            await form.handleSubmit(() => onSubmit?.())()
+            // Of the whole form, and from the server: the field can be on an earlier page
+            const wrong = firstError()
+            if (!wrong) return
+            setStep({ index: wrong.index, attemptedNext: false })
+            setReveal({ key: wrong.key })
         } finally {
             inFlight.current = false
         }
     }
     const back = () => setStep({ index: Math.max(0, current - 1), attemptedNext: false })
-    return { pages, page, index: current, isLast, next, back, attemptedNext: step.attemptedNext }
+    const { attemptedNext } = step
+    return { pages, page, index: current, isLast, next, back, attemptedNext, reveal }
 }
 
-function BackButton({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
+interface BackButtonProps {
+    isVisible: boolean
+    isDisabled: boolean
+    onPress: () => void
+}
+
+function BackButton({ isVisible, isDisabled, onPress }: BackButtonProps) {
+    const target = useFingerTarget()
     if (!isVisible) return null
     return (
-        <Button variant="outline" onPress={onPress} className="mr-2" testID="form-wizard-back">
+        <Button
+            variant="outline"
+            onPress={onPress}
+            isDisabled={isDisabled}
+            className={`mr-2 ${target}`}
+            testID="form-wizard-back"
+        >
             <ButtonText>Back</ButtonText>
         </Button>
     )
@@ -497,10 +598,16 @@ interface WizardFooterProps {
 
 function WizardFooter(props: WizardFooterProps) {
     const { isFirst, isLast, onBack, onNext, isSubmitting, submitLabel } = props
+    const target = useFingerTarget()
     return (
         <View className="flex-row justify-end mt-2">
-            <BackButton isVisible={!isFirst} onPress={onBack} />
-            <Button onPress={onNext} isDisabled={isSubmitting} testID="form-wizard-next">
+            <BackButton isVisible={!isFirst} isDisabled={isSubmitting} onPress={onBack} />
+            <Button
+                onPress={onNext}
+                isDisabled={isSubmitting}
+                className={target}
+                testID="form-wizard-next"
+            >
                 <ButtonText>{isLast ? submitLabel : 'Next'}</ButtonText>
             </Button>
         </View>
@@ -513,9 +620,12 @@ function Wizard(props: BodyProps) {
     if (!w.page) return null
     return (
         <View>
-            <WizardSteps pages={w.pages} index={w.index} />
-            <SubmitErrors {...props} attempted={w.attemptedNext} />
-            <PageFields {...props} page={w.page} onSubmitEditing={w.next} />
+            {/* What changes during a send would not be sent */}
+            <LockedRegion isLocked={formState.isSubmitting} announcement="Sending your answers">
+                <WizardSteps pages={w.pages} index={w.index} />
+                <SubmitErrors {...props} attempted={w.attemptedNext} />
+                <PageFields {...props} page={w.page} onSubmitEditing={w.next} reveal={w.reveal} />
+            </LockedRegion>
             <WizardFooter
                 isFirst={w.index === 0}
                 isLast={w.isLast}
@@ -554,12 +664,13 @@ export function FormRenderer(props: FormRendererProps) {
     const { state, schema, computed } = useFormState(
         definition,
         host,
-        form.control,
+        form,
         context,
-        isEditable ? form.setValue : undefined,
+        isEditable,
         props.ui?.schemas ?? NO_SCHEMAS,
         props.ui?.recordSchema,
-        Boolean(recordId)
+        Boolean(recordId),
+        props.pendingFiles
     )
     // The resolver reads this ref, so required-if rules validate against the live state.
     if (schemaRef) schemaRef.current = schema

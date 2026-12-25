@@ -57,6 +57,7 @@
             "!tests/fixtures/packages/*/server/ferrobase-*",
             "!tests/fixtures/packages/*/server/tsconfig.json",
             "!packages/core/server/internal/automation/core-shape.ts",
+            "!packages/core/server/internal/reports/corpus",
             "!node_modules",
             "!node_modules/**/*",
             "!**/routes.d.ts",
@@ -197,6 +198,10 @@
             "plugins": ["./biome-plugins/animated-hook-dependencies.grit"]
         },
         {
+            "includes": ["**/*.ts", "**/*.tsx", "!**/*.test.ts", "!**/*.test.tsx"],
+            "plugins": ["./biome-plugins/live-query-key.grit"]
+        },
+        {
             "includes": [
                 "**/*.ts",
                 "**/*.tsx",
@@ -231,6 +236,7 @@
                 "!scripts/**",
                 "!packages/**/scripts/**",
                 "!**/core/client/**/lib/editor/rich/webview/**",
+                "!packages/*/client/**/editor-page/**",
                 "!webview-editor/**",
                 "!packages/**/webview-editor/**",
                 "!**/lib/polyfill-dom-shim.ts"

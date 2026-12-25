@@ -1,7 +1,7 @@
 // How a stored secret is read. It is not in `secrets.ts`, because that file needs `ferrobase:server`, and a unit test of
 // a step cannot load it.
 
-import type { ReadDb } from 'ferrobase:server'
+import type { AggregateDb, ReadDb } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import { secretParamOf } from '@tinycld/core/server/internal/automation/entries'
@@ -10,17 +10,13 @@ import { type RuleActionItem, SAVED_SECRET } from '@tinycld/core/shared/internal
 
 type Finder = Pick<ReadDb, 'find'>
 
-export async function secretRow(db: Finder, ruleId: string, actionUid: string) {
+/** The secret of an action of a rule, or null. `db` needs full authority. */
+export async function ruleSecret(db: Finder, ruleId: string, actionUid: string) {
     const [row] = await db.find('core/rule_secrets', {
         where: { _and: [{ rule: { _eq: ruleId } }, { action_uid: { _eq: actionUid } }] },
         limit: 1,
     })
-    return row
-}
-
-/** The secret of an action of a rule, or null. `db` needs full authority. */
-export async function ruleSecret(db: Finder, ruleId: string, actionUid: string) {
-    return (await secretRow(db, ruleId, actionUid))?.value ?? null
+    return row?.value ?? null
 }
 
 /** A param that became a secret in an update of its package can still have its text in the rule. */
@@ -35,7 +31,7 @@ const MISSING = 'The signing secret of this action is missing. Enter it again.'
 
 interface Planned {
     /** It needs full authority. */
-    db: ReadDb
+    db: ReadDb & AggregateDb
     rule: Parameters<typeof runActor>[1]
     /** The one at the event. */
     owner: { id: string }

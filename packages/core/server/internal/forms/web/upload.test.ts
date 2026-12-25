@@ -95,10 +95,24 @@ describe('an upload', () => {
         expect(answer.body.type).toBe('application/octet-stream')
     })
 
-    test('takes an empty file and cleans its name', async () => {
+    test('cleans the name of the file', async () => {
         const visit = await opened()
-        const answer = await answerOf(await send(visit, 'docs', '', { name: '../a\nb.txt' }))
-        expect(answer).toMatchObject({ status: 200, body: { name: 'ab.txt', size: 0 } })
+        const answer = await answerOf(await send(visit, 'docs', 'a', { name: '../a\nb.txt' }))
+        expect(answer).toMatchObject({ status: 200, body: { name: 'ab.txt', size: 1 } })
+    })
+
+    test('of a file with no bytes is refused and deleted', async () => {
+        const visit = await opened()
+        const before = storedFiles()
+        const answer = await answerOf(await send(visit, 'docs', ''))
+        const text = 'This file is empty.'
+        expect(answer).toMatchObject({
+            status: 400,
+            body: {
+                error: { code: 'empty_file', message: text, errors: { 'answers.docs': text } },
+            },
+        })
+        expect(storedFiles()).toEqual(before)
     })
 
     test('of a type that the field does not take is refused and deleted', async () => {
@@ -178,7 +192,7 @@ describe('an upload', () => {
         const visit = await opened()
         const wrong = await send({ ...visit, stamp: 'x' }, 'cv', PDF)
         expect(await answerOf(wrong)).toMatchObject(refused(400, 'invalid_stamp'))
-        const { stamp } = await (await server.fetch(visit.form.path)).json()
+        const stamp = await forms.youngStamp(visit.form)
         const soon = await send({ ...visit, stamp }, 'cv', PDF)
         expect(await answerOf(soon)).toMatchObject(refused(400, 'too_fast'))
     })

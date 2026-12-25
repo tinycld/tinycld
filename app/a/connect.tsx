@@ -1,6 +1,7 @@
 import { ConnectScreen } from '@tinycld/core/client/internal/components/connect/ConnectScreen'
 import { FormMessage } from '@tinycld/core/client/internal/components/connect/FormMessage'
 import { SubmitButton } from '@tinycld/core/client/internal/components/connect/SubmitButton'
+import { WithSession } from '@tinycld/core/client/internal/components/WithSession'
 import { openCurrentServer } from '@tinycld/core/client/internal/lib/open-current-server'
 import { connectToServer } from '@tinycld/core/client/internal/lib/server-handoff'
 import { hostOf } from '@tinycld/core/client/internal/lib/server-origin'
@@ -35,12 +36,14 @@ export default function Connect() {
     const brandName = config?.brandName ?? 'TinyCld'
     const isFirstServer = useServersStore(state => state.servers.length === 0)
     return (
-        <ConnectScreen copy={copyOf(isFirstServer, brandName)} brandName={brandName}>
-            <DefaultServer
-                isVisible={isFirstServer}
-                address={config?.defaultServer ?? DEMO_SERVER}
-            />
-        </ConnectScreen>
+        <WithSession>
+            <ConnectScreen copy={copyOf(isFirstServer, brandName)} brandName={brandName}>
+                <DefaultServer
+                    isVisible={isFirstServer}
+                    address={config?.defaultServer ?? DEMO_SERVER}
+                />
+            </ConnectScreen>
+        </WithSession>
     )
 }
 

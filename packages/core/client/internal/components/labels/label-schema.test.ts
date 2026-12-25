@@ -17,9 +17,26 @@ describe('labelSchema', () => {
         expect(parse({ name: '   ' }).error?.issues[0]?.message).toBe('Name is required')
     })
 
-    it('rejects a name over 50 characters', () => {
-        const result = parse({ name: 'x'.repeat(51) })
-        expect(result.error?.issues[0]?.message).toBe('Name must be 50 characters or fewer')
+    it('rejects a name over 60 characters', () => {
+        expect(parse({ name: 'x'.repeat(60) }).success).toBe(true)
+        const result = parse({ name: 'x'.repeat(61) })
+        expect(result.error?.issues[0]?.message).toBe('Name must be 60 characters or fewer')
+    })
+
+    // The server test with the same texts is in `client-bounds.test.ts`
+    it('counts an emoji as two, as the server does', () => {
+        expect(parse({ name: '😀'.repeat(30), color: '😀'.repeat(16) }).success).toBe(true)
+        const { error } = parse({ name: '😀'.repeat(40), color: '😀'.repeat(17) })
+        expect(error?.issues.map(({ message }) => message)).toEqual([
+            'Name must be 60 characters or fewer',
+            'Pick another color',
+        ])
+    })
+
+    it('rejects a color that the server refuses', () => {
+        expect(parse({ color: 'x'.repeat(33) }).error?.issues[0]?.message).toBe(
+            'Pick another color'
+        )
     })
 
     it('requires a color', () => {

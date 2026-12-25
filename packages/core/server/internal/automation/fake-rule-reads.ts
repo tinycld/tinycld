@@ -1,5 +1,7 @@
 // The reads of `rule-reads.ts` on a list of rules, for a unit test with a fake database.
 
+import { type Asked, aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
+
 type Value = string | number | boolean | null | undefined
 type Row = Readonly<Record<string, unknown>> & { readonly id: string }
 interface Filter {
@@ -39,10 +41,22 @@ interface Query {
     measures: readonly { fn: string; field?: string; as: string }[]
 }
 
-/** `rules` is asked at each read, because a test can change the list. A rule with no `size` is small. */
-export function fakeRuleReads(rules: () => readonly Row[]) {
+/**
+ * `rules` and `users` are asked at each read, because a test can change the lists. A rule with no `size` is small. With no
+ * `users`, a question about a user is an error.
+ */
+export function fakeRuleReads(
+    rules: () => readonly Row[],
+    users?: Parameters<typeof aggregateUsers>[0]
+) {
     return {
-        async aggregate(_collection: string, { where = {}, groupBy = [], measures }: Query) {
+        async aggregate(collection: string, { where = {}, groupBy = [], measures }: Query) {
+            if (collection === 'users' && users !== undefined) {
+                return aggregateUsers(users)(collection, { where: where as Asked, groupBy })
+            }
+            if (collection !== 'core/rules') {
+                throw new Error(`the test has no aggregate of ${collection}`)
+            }
             const groups = new Map<string, Row[]>()
             for (const row of rules().filter(row => matches(row, where))) {
                 const key = JSON.stringify(groupBy.map(field => row[field]))

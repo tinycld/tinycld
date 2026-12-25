@@ -1,11 +1,11 @@
 // What an action at work reads as the owner of its rule.
 
-import type { ReadDb } from 'ferrobase:server'
+import type { AggregateDb, ReadDb } from 'ferrobase:server'
 import { type Actor, runActor } from '@tinycld/core/server/internal/automation/owner'
 
 export interface OfOwner {
     /** It needs full authority. */
-    db: ReadDb
+    db: ReadDb & AggregateDb
     rule: Parameters<typeof runActor>[1]
     /** The one at the event. */
     owner: { id: string }

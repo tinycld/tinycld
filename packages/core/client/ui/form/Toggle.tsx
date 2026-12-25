@@ -1,10 +1,12 @@
-import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { Switch } from '@tinycld/core/client/ui/switch'
 import { useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Text, View, type ViewProps } from 'react-native'
 import { FieldError } from './FieldError'
+import { LiveNoteText } from './LiveNote'
 import { useController } from './use-form'
+import { useInputNote } from './use-input-note'
 
 export type ToggleProps<T extends FieldValues = Record<string, unknown>> = {
     name: Path<T>
@@ -17,6 +19,8 @@ export type ToggleProps<T extends FieldValues = Record<string, unknown>> = {
     hideError?: boolean
     /** With `hideError`: the id of the element with the error, for a screen reader. */
     errorId?: string
+    /** The id of a note that the caller shows beside the error, for a screen reader. */
+    noteId?: string
     disabled?: boolean
     /** Called after the form value changes, so a caller can clear dependent fields in the change event itself. */
     onValueChange?: (value: boolean) => void
@@ -37,6 +41,7 @@ export function Toggle<T extends FieldValues = Record<string, unknown>>({
     hint,
     hideError = false,
     errorId,
+    noteId,
     disabled = false,
     onValueChange,
     testID,
@@ -49,6 +54,15 @@ export function Toggle<T extends FieldValues = Record<string, unknown>>({
         fieldState: { error },
     } = useController({ name, control })
 
+    const { note, noteId: shownNoteId } = useInputNote({
+        name,
+        label,
+        control,
+        value: field.value,
+        kind: 'toggle',
+        hideError,
+        noteId,
+    })
     const ownErrorId = useId()
     const hasError = !!error
 
@@ -71,13 +85,17 @@ export function Toggle<T extends FieldValues = Record<string, unknown>>({
                     onBlur={onBlur}
                     accessibilityLabel={label}
                     isInvalid={hasError}
-                    {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
+                    {...invalidA11y(
+                        hasError,
+                        describedBy(hasError && !hideError ? ownErrorId : errorId, shownNoteId)
+                    )}
                     testID={testID ?? name}
                 />
             </View>
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
+            <LiveNoteText {...note} testID={`${testID ?? name}-note`} className="" />
             <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )

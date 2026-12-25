@@ -20,16 +20,21 @@ export function GroupsScreen() {
 
 function GroupManager() {
     const { groups, isReady, isError } = useGroups()
-    const { dialog, open, close } = useDialogs<'create' | 'group', string>('create')
+    // Two, so that the new group does not change the `key` of the form: the form must close, and not go away with its focus
+    const form = useDialogs('create')
+    const drawer = useDialogs<'group', string>('group')
     const touchTarget = useTouchTarget()
     const newButton = useRef<ViewInstance>(null)
     const openedRow = useRef<ViewInstance>(null)
 
-    const isCreating = dialog.kind === 'create'
-    const groupId = isCreating ? undefined : dialog.row
+    const groupId = drawer.dialog.row
     // From the live rows: the drawer closes when another manager deletes the group
-    const group = dialog.isOpen ? groups.find(({ id }) => id === groupId) : undefined
-    const openGroup = (id: string) => open('group', id)
+    const group = drawer.dialog.isOpen ? groups.find(({ id }) => id === groupId) : undefined
+    const openGroup = (id: string) => drawer.open('group', id)
+    const openCreated = (id: string) => {
+        form.close()
+        openGroup(id)
+    }
 
     return (
         <View className="gap-3">
@@ -38,7 +43,7 @@ function GroupManager() {
                 ref={newButton as unknown as Ref<never>}
                 size="sm"
                 className={`self-start ${touchTarget}`}
-                onPress={() => open('create')}
+                onPress={() => form.open('create')}
             >
                 <ButtonIcon as={Plus} />
                 <ButtonText>New group</ButtonText>
@@ -52,15 +57,15 @@ function GroupManager() {
                 openedId={groupId}
             />
             <GroupFormDialog
-                key={dialog.id}
+                key={form.dialog.id}
                 title="New group"
-                isOpen={dialog.isOpen && isCreating}
-                onClose={close}
-                onSaved={openGroup}
+                isOpen={form.dialog.isOpen}
+                onClose={form.close}
+                onSaved={openCreated}
             />
             <GroupDrawer
                 group={group}
-                onClose={close}
+                onClose={drawer.close}
                 // The row is gone after a delete
                 onRestoreFocus={() => (openedRow.current ?? newButton.current)?.focus()}
             />

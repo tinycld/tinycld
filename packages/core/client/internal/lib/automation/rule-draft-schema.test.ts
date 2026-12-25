@@ -8,6 +8,7 @@ import {
     type CatalogParam,
     type CatalogResponse,
     type RuleActionItem,
+    SECRET_MAX,
     TRIGGER_ORG_ONLY,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { describe, expect, test } from 'vitest'
@@ -89,6 +90,7 @@ const catalog: CatalogResponse = {
         action('core:post-webhook', [param('url', 'text', { required: true })]),
         action('core:send-email', [param('to', 'text', { required: true })]),
         action('gadgets:ping', []),
+        action('gadgets:sign', [param('key', 'text', { secret: true })]),
         action('gadgets:gone', [param('title', 'text', { required: true })], { available: false }),
         action('gadgets:set', [
             param('size', 'number'),
@@ -307,6 +309,14 @@ describe('an action', () => {
         }
     })
 
+    test('has a secret that the server takes', () => {
+        const secretOf = (length: number) => doing('gadgets:sign', { key: 'x'.repeat(length) })
+        expect(actionIssues(secretOf(SECRET_MAX))).toEqual([])
+        expect(actionIssues(secretOf(SECRET_MAX + 1))).toEqual([
+            'actions.0.params.key: KEY: use 4096 characters or fewer.',
+        ])
+    })
+
     test('of core sends only to an address', () => {
         const textFor = (ref: string, params: RuleActionItem['params']) =>
             actionIssues(doing(ref, params)).join()
@@ -324,15 +334,17 @@ describe('an action', () => {
 })
 
 test('the rule has the limits of its size that the server has', () => {
-    const actions = Array.from({ length: 201 }, (_, index) => ({
+    const actions = Array.from({ length: 101 }, (_, index) => ({
         ...doing('gadgets:ping'),
         uid: `${index}`,
     }))
     const tooMany = draftWith({ actions })
-    expect(issuesOf(tooMany)).toEqual([expect.stringMatching(/^actions: .* 200 actions/)])
+    expect(issuesOf(tooMany)).toEqual([
+        expect.stringMatching(/^actions: This rule has 101 actions\. A rule has at most 100\./),
+    ])
     expect(issuesOf(draftWith({ actions: actions.slice(1) }))).toEqual([])
     expect(actionIssues(doing('core:notify', { title: 'x'.repeat(70_000) }))).toEqual([
-        expect.stringMatching(/^actions: .* 65,536 characters/),
+        expect.stringMatching(/^actions: This rule has 70,\d{3} characters .* at most 65,536\./),
     ])
     expect(issuesOf(tooMany, tooMany)).toEqual([])
 })

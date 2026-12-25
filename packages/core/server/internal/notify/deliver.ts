@@ -2,6 +2,8 @@
 
 import type { Db, Tx } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
+import { idsOf } from '@tinycld/core/server/internal/notify/bounded-ids'
+import { notificationsOf } from '@tinycld/core/server/internal/notify/bounded-reads'
 import { deliveryGroups, groupsOf, MAX_USERS } from '@tinycld/core/server/internal/notify/groups'
 import { LOST_TYPE } from '@tinycld/core/server/internal/notify/kinds'
 import {
@@ -23,6 +25,8 @@ export interface Call {
     /** The package of the type. Core tells the administrators about a loss from the jobs of each package. */
     package: string
     request: NotificationRequest
+    /** The user asked for it in the app: no push goes out, and the administrators hear nothing of a loss. */
+    isOwnRequest?: true
 }
 
 export interface DeliverPayload extends Call {
@@ -68,14 +72,14 @@ const peopleOf = ({ key, package: owner, request, userIds }: DeliverPayload): Pr
 async function writeRows(
     tx: Tx,
     people: Person[],
-    { package: owner, request }: Call,
+    { package: owner, request, isOwnRequest }: Call,
     log: NotifyServer['log'],
     { isLost = false } = {}
 ): Promise<string[]> {
     const { type, title, body = null, path = null, record = null, details = null } = request
     const ids = people.map(({ id }) => id)
-    const rows = await tx.find('core/notifications', { where: { id: { _in: ids } } })
-    const known = new Set(rows.map(({ id }) => id))
+    // Only the ids: a large row of one user must not stop the others
+    const known = new Set(await idsOf(notificationsOf(tx, { id: { _in: ids } })))
     // For the others, the job ran before, or a call with the same key was first
     const fresh = people.filter(({ id }) => !known.has(id))
     if (fresh.length === 0) return []
@@ -102,7 +106,7 @@ async function writeRows(
               record_collection: record?.collection ?? null,
               record_id: record?.id ?? null,
               details,
-              push_state: 'waiting' as const,
+              push_state: isOwnRequest ? null : ('waiting' as const),
           }
     await tx.batch(
         delivered.map(({ id, userId }) => ({
@@ -149,6 +153,7 @@ export async function deliver(
     await db.transaction(
         async tx => {
             const ids = await writeRows(tx, people, payload, log)
+            if (payload.isOwnRequest) return
             const until = Date.now() + PUSH_WAIT_MS
             for (const group of groupsOf(ids, MAX_PUSHES)) {
                 const push: PushPayload = { ids: group, until }
@@ -179,12 +184,14 @@ async function reportLoss(
             details,
         },
     }
-    // More than one group when the job could not even make its groups
+    // More than one group when the job could not even make its groups. The transaction needs no key (G130): the groups come
+    // from the payload, so each run makes the same ones in the same order
     for (const group of groupsOf(await peopleOf(payload), MAX_USERS)) {
         const lost = await db.transaction(async tx => {
             const written = await writeRows(tx, group, payload, log, { isLost: true })
-            // A loss of this notice itself makes no other one
-            if (written.length > 0 && type !== LOST_TYPE) {
+            // A loss of this notice itself makes no other one. And a user must not make one with a record that breaks
+            // `canRead`
+            if (written.length > 0 && type !== LOST_TYPE && !payload.isOwnRequest) {
                 await jobs.enqueue(administratorsJob(pkg), notice, { key: notice.key })
             }
             return written

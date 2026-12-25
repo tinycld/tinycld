@@ -42,6 +42,8 @@ const DUE = and(
 const OF_TRIGGER = and(compare('trigger_ref', '='), compare('enabled', '='))
 const OF_SCOPE = and(OF_TRIGGER, compare('scope', '='))
 
+const ON_OF_PERSON = and(compare('owner', '='), compare('scope', '='), compare('enabled', '='), IDS)
+
 const count = (where: string) =>
     `SELECT COUNT(*), MIN(r."id" COLLATE BINARY), MAX(r."id" COLLATE BINARY) FROM "core_rules" AS r WHERE (1) AND (${where})`
 const groups = (by: string, where: string, fields: readonly string[]) => {
@@ -60,6 +62,8 @@ test.each([
     ['the ids of the rules of a scope', groups('id', and(OF_SCOPE, IDS), [])],
     ['the heads of the rules of a scope', groups('id', and(OF_SCOPE, IDS), HEAD)],
     ['the heads of the rules of some people', groups('id', and(OF_SCOPE, OWNERS), HEAD)],
+    ['the number of the rules of a deleted person', count(ON_OF_PERSON)],
+    ['the ids of the rules of a deleted person', groups('id', ON_OF_PERSON, [])],
 ])('an index has all fields for %s', (_, sql) => {
     const database = rulesTable()
     const plan = database.prepare(`EXPLAIN QUERY PLAN ${sql}`).all()
