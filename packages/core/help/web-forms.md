@@ -1,0 +1,75 @@
+---
+title: Web forms
+summary: Put a contact or job form on a website and read what visitors send
+tags: [forms, "web forms", embed, website, spam]
+order: 46
+---
+
+A **web form** is a form that people fill on a website, without an account. The owner and the admins make it in **Settings**, **Forms**, **Web form**, publish it and paste its embed code into the website.
+
+## To build a web form
+
+1. Open **Settings**, **Forms**, **Web form**.
+2. Select **New form** (n), then type its name.
+3. Add the fields. See [Forms and record types](help://core:forms).
+4. Select **Save** (⌘S).
+
+A web form can use text, long text, number, date, toggle, choice list, checklist, file, table and calculated fields.
+
+For a file field, you can set:
+
+- **Allow several files**.
+- **Accepted types**, with commas, for example `image/*, application/pdf`.
+- **Largest file (MB)**. When it is empty, the limit is 10 MB.
+
+## To publish a web form
+
+1. Open the form in **Settings**, **Forms**, **Web form**. Save it.
+2. Open the **Publish** tab.
+3. Turn on **Accept submissions**.
+4. In **Websites that may show this form**, type the address of each website with its scheme, for example `https://example.com`. Other sites only. Separate them with spaces. When the list is empty, any website can show the form.
+5. Write the **Message after sending**. It can use Markdown, for a heading, bold text or a link. Only a link with an `http`, `https` or `mailto` address works there, and it opens in a new tab. A picture from another website shows as its text.
+6. Select **Save**, then **Copy embed code**.
+7. Paste the code into the HTML of the website, where the form must show.
+
+The code loads the form from `https://{{server-host}}`. The form sizes itself to its content.
+
+A web developer can listen for the `tinycld:form-submitted` event of the iframe, for example to show a thank-you page:
+
+    iframe.addEventListener('tinycld:form-submitted', event => { /* event.detail.form */ })
+
+## What a visitor sees
+
+A form with more than one page shows one page at a time. While a file uploads, the page shows its progress. A required field that is empty shows an error, and nothing is sent. If the answer of the server is lost, the visitor can select **Send** again: the form is not stored two times.
+
+## To read the submissions of a web form
+
+The owner and the admins can read what visitors sent.
+
+1. Open the form in **Settings**, **Forms**, **Web form**.
+2. Open the **Submissions** tab. The newest submission is first. A new one shows with no reload, and **Show more** loads older ones.
+3. Select a submission to read its answers. An answer to a field that you removed shows below **Removed fields**.
+4. To get a file, select **Download** beside it. The browser saves the file. The phone app opens the share sheet.
+5. To remove a submission and its files, select **Delete**, then confirm.
+
+If another admin saves the **Publish** tab while you edit it, your changes stay. A message under a setting names the value that the other admin saved.
+
+## How long submissions are kept
+
+**Keep submissions for (days)** on the **Publish** tab sets when old submissions and their files are deleted. The default is 90 days. The server deletes them each night. If some are still there some hours after that delete started, or the server cannot check them, the owner and the admins get one notification with a link to the form. The server tries again each night.
+
+**Largest upload for each submission (MB)** limits the files of one submission together. One submission can hold at most 100 files.
+
+## Spam protection of a web form
+
+Each web form has a hidden trap field and a minimum time to fill it. It also has limits:
+
+- One network can send 5 times in 10 minutes to one form, and upload 200 files or 200 MB in an hour. People behind one network address, such as an office, share these limits.
+- One form takes 200 submissions, 400 files or 2 GB of files in an hour, from all visitors together.
+
+A visitor over a limit reads when to try again, and the answers stay in the form. For more protection, turn on **Ask the browser to prove it is not a bot**. The browser of the visitor then does about one second of work before it sends. The visitor sees no puzzle. This needs the server on https.
+
+## To turn a web form off or change its link
+
+- Turn off **Accept submissions**, or archive the form, to stop new submissions. The website then shows "This form is not available."
+- **Regenerate link** makes a new embed code. The old code stops working, so paste the new code on each website.
