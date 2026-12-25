@@ -150,6 +150,16 @@ describe('the rows of the reader', () => {
         ])
     })
 
+    test('a required link leaves out a row whose record is not there or is hidden', async () => {
+        const pen = { id: 'pen', path: [{ link: 'pen', with: 'required' }, { field: 'name' }] }
+        const { rows } = await setUp(
+            { columns: [note, pen, grams] },
+            { visible: { 'zoo/pens': ['p1', 'p3'] } }
+        ).run()
+        expect(rows.map(({ id }) => id)).toEqual(['d:m1', 'd:m4', 'total'])
+        expect(rows.at(-1)?.cells.grams).toBe(50)
+    })
+
     test('a total over linked rows counts only the visible ones', async () => {
         const columns = [
             { id: 'name', ...field('name') },
