@@ -9,7 +9,7 @@ import {
 import { useRowMoves } from '@tinycld/core/client/internal/lib/use-row-moves'
 import { log } from '@tinycld/core/client/lib/logger'
 import type { ViewInstance } from 'react-native'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const native = vi.hoisted(() => ({
     Platform: { OS: 'ios' },
@@ -51,9 +51,20 @@ function renderMoves(save?: () => Promise<void>) {
     return { stepDown, onReorder, rerender }
 }
 
+/** `moveFocus` sends in a frame after the step. */
+function sent() {
+    vi.advanceTimersToNextFrame()
+    return send
+}
+
 beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame'] })
     announce.mockClear()
     send.mockClear()
+})
+
+afterEach(() => {
+    vi.useRealTimers()
 })
 
 it.each([
@@ -64,14 +75,14 @@ it.each([
     stepDown(used)
     expect(onReorder).toHaveBeenLastCalledWith(['Stock', 'Shop', 'Notes'])
     expect(announce).toHaveBeenLastCalledWith('Shop, position 2 of 3', { queue: true })
-    expect(send).toHaveBeenLastCalledWith(controls[used].current, 'focus')
+    expect(sent()).toHaveBeenLastCalledWith(controls[used].current, 'focus')
     stepDown(used)
     expect(announce).toHaveBeenLastCalledWith('Shop, position 3 of 3', { queue: true })
     // The button "down" is disabled now
-    expect(send).toHaveBeenLastCalledWith(controls[last].current, 'focus')
+    expect(sent()).toHaveBeenLastCalledWith(controls[last].current, 'focus')
     // A change with no step takes no cursor: it can be anywhere on the screen
     rerender(['Shop', 'Stock', 'Notes'])
-    expect(send).toHaveBeenCalledTimes(2)
+    expect(sent()).toHaveBeenCalledTimes(2)
 })
 
 it('takes no cursor for a later change after the save of a step failed', async () => {
@@ -80,6 +91,6 @@ it('takes no cursor for a later change after the save of a step failed', async (
     stepDown('handle')
     await act(async () => {})
     rerender(['Stock', 'Shop', 'Notes'])
-    expect(send).not.toHaveBeenCalled()
+    expect(sent()).not.toHaveBeenCalled()
     vi.restoreAllMocks()
 })

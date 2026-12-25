@@ -6,6 +6,7 @@ import type { PageReader } from '@tinycld/core/client/internal/lib/page-focus-re
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useIsInLayer } from '@tinycld/core/client/ui/overlay/escape'
 import { isPageCovered, onPageUncovered } from '@tinycld/core/client/ui/overlay/front-layer'
+import { isUserField } from '@tinycld/core/client/ui/overlay/user-field'
 import { type RefObject, use, useCallback, useEffect, useRef } from 'react'
 import { type HostInstance, Platform, TextInput, type TextInstance } from 'react-native'
 
@@ -71,8 +72,11 @@ function endOfContent(heading: Heading | null): void {
     giveCursor(heading)
 }
 
-/** The field that has the focus. */
-export const fieldInUse = (): HostInstance | null => TextInput.State.currentlyFocusedInput() ?? null
+/** The field of the user that has the focus. Not an input of the app, as the one that holds the focus in a layer. */
+export function fieldInUse(): HostInstance | null {
+    const input = TextInput.State.currentlyFocusedInput()
+    return input != null && isUserField(input) ? input : null
+}
 
 /** New content with a heading of its own. A field that has the focus, and is not `before`, took it with the content. */
 function showContent(
@@ -110,7 +114,7 @@ export function useShowContent(ref: RefObject<TextInstance | null>) {
 
 /** Not while the user types: a field with `autoFocus` keeps the cursor. */
 function giveCursor(heading: Heading): void {
-    if (TextInput.State.currentlyFocusedInput() == null) moveFocus(heading)
+    if (fieldInUse() === null) moveFocus(heading)
 }
 
 /** The user works in the page, so a heading that comes later must not take the cursor. */

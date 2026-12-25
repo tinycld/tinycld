@@ -11,5 +11,7 @@ export function moveFocus(target: HostInstance) {
         target.focus()
         return
     }
-    AccessibilityInfo.sendAccessibilityEvent(target, 'focus')
+    // A target that is new has no native view yet: React Native mounts a commit at the end of its JS task, and this
+    // event does not wait for that. A frame callback is a later task, so the event is behind the mount.
+    requestAnimationFrame(() => AccessibilityInfo.sendAccessibilityEvent(target, 'focus'))
 }
