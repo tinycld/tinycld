@@ -9,7 +9,6 @@ import {
     enumOf,
     eq,
     exists,
-    ferrobaseTables,
     int,
     isNull,
     json,
@@ -23,8 +22,7 @@ import {
     user,
 } from '@ferrobase/client/schema'
 import { isOwnerOrAdmin, notGuest } from './roles'
-
-const { group_members } = ferrobaseTables
+import { throughGroup } from './through-group'
 
 const reportFields = {
     // Not `cascade`: the delete of a user keeps its row, and only the offboard code removes a report. `restrict` also
@@ -64,13 +62,9 @@ const hasEditorShare = (reportId: ReportId): RuleExpr =>
         exists(report_shares, share =>
             and(eq(share.report, reportId), eq(share.user, user.id), eq(share.role, 'editor'))
         ),
-        exists(report_shares, share => and(eq(share.report, reportId), eq(share.role, 'editor')), {
-            through: [
-                group_members,
-                (member, share) =>
-                    and(eq(member.group_id, share.group_id), eq(member.user, user.id)),
-            ],
-        })
+        throughGroup(report_shares, share =>
+            and(eq(share.report, reportId), eq(share.role, 'editor'))
+        )
     )
 
 // The rules of the two collections name each other, so TypeScript needs one type
@@ -96,13 +90,7 @@ const reports: CollectionDefinition<typeof reportFields> = collection({
                 exists(report_shares, share =>
                     and(eq(share.report, row.id), eq(share.user, user.id))
                 ),
-                exists(report_shares, share => eq(share.report, row.id), {
-                    through: [
-                        group_members,
-                        (member, share) =>
-                            and(eq(member.group_id, share.group_id), eq(member.user, user.id)),
-                    ],
-                }),
+                throughGroup(report_shares, share => eq(share.report, row.id)),
                 and(eq(row.published, true), notGuest())
             ),
         create: row => and(eq(row.owner, user.id), hasTitle(row)),
@@ -143,14 +131,7 @@ const report_shares: CollectionDefinition<typeof shareFields> = collection({
         { fields: ['group_id'] },
     ],
     rules: {
-        read: row =>
-            or(
-                eq(row.user, user.id),
-                exists(group_members, member =>
-                    and(eq(member.group_id, row.group_id), eq(member.user, user.id))
-                ),
-                managesShares(row)
-            ),
+        read: row => or(eq(row.user, user.id), throughGroup(row.group_id), managesShares(row)),
         create: row => and(managesShares(row), hasOneTarget(row), not(isForOwner(row))),
         update: row => and(managesShares(row), hasOneTarget(row)),
         delete: managesShares,
