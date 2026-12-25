@@ -1,5 +1,6 @@
 // The labels of the settings. The hooks that put a label on a record have no screen in core: `use-labels.test.ts` has them.
 import type { Locator, Page } from '@playwright/test'
+import { setPackageAccess } from './harness/accounts'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
 import {
@@ -280,8 +281,11 @@ test('the dialog of a package is as high as its labels', async ({ page, newMembe
 test('the dialog of a package is as high as the sentence for a guest', async ({
     page,
     newMember,
+    server,
 }) => {
-    const { email, password } = await newMember('guest')
+    const { id, email, password } = await newMember('guest')
+    // A guest has no app until a manager gives access to it
+    await setPackageAccess(server, id, 'automationstub', 'full')
     await loginAs(page, email, password)
     const sentence = await openLabelDialog(page, 'A guest cannot use labels.')
     await expect.poll(() => roomInDialogBelow(sentence)).toBeLessThan(40)

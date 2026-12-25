@@ -77,12 +77,20 @@ function openFakeDb(userId = 'u1'): Db {
     const hiddenApps = noHiddenApps()
     // The failures below come back at once
     queryClient.setDefaultOptions({ queries: { retryDelay: 1 } })
+    // An owner: each app is open to this user
+    const users = createCollection(
+        localOnlyCollectionOptions({
+            getKey: (row: { id: string; role: string }) => row.id,
+            initialData: [{ id: userId, role: 'owner' }],
+        })
+    )
+    const collectionOf = ({ package: name }: { package?: string }) =>
+        name === 'core' ? hiddenApps : users
     return {
         url: 'https://one.example.com',
         userId,
         queryClient,
-        // The help reads no other collection
-        context: { connection: null, userId, collection: () => hiddenApps },
+        context: { connection: null, userId, collection: collectionOf },
         fetch: answered,
     } as unknown as Db
 }

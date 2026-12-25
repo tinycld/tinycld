@@ -449,6 +449,46 @@ test('the rules hold in each kind of source file', t => {
     assert.deepEqual(problemsInApp(t, { 'app/b.test.mjs': importing('ferrobase:server') }), [])
 })
 
+const HELPER = 'const { group_members } = ferrobaseTables\n'
+const refusedRead = file =>
+    `${file} reads group_members of ferrobaseTables: use throughGroup of schema/through-group.ts`
+
+test('only the helper reads group_members of ferrobaseTables, and a feature has the helper of core', t => {
+    const core = { 'packages/core/schema/through-group.ts': HELPER }
+    const good = {
+        ...core,
+        'packages/fruit/schema/through-group.ts': HELPER,
+        'packages/fruit/schema.ts': 'throughGroup(row.group_id)\n',
+        // The client reads the rows by another name, and a test is in no schema
+        'packages/fruit/hooks/members.ts': 'ferrobaseSchema.group_members\n',
+        'packages/fruit/server/a.test.ts': 'ferrobaseTables.group_members\n',
+    }
+    assert.deepEqual(problemsInApp(t, good), [])
+    const bad = {
+        ...core,
+        'packages/fruit/schema.ts': HELPER,
+        'packages/fruit/schema/through-group.ts': 'ferrobaseTables.group_members\n',
+    }
+    assert.deepEqual(problemsInApp(t, bad), [
+        refusedRead('packages/fruit/schema.ts'),
+        'packages/fruit/schema/through-group.ts is not the same as packages/core/schema/through-group.ts',
+    ])
+})
+
+test('a text that looks like a comment does not hide a read of group_members', t => {
+    const read = 'exists(ferrobaseTables.group_members, member => member)\n'
+    const texts = {
+        'packages/fruit/schema.ts': `file({ types: ['image/*'] })\n${read}/** The rows. */\n`,
+        'packages/fruit/schema/a.ts': `const url = 'https://x'; ${read}`,
+    }
+    assert.deepEqual(problemsInApp(t, texts), Object.keys(texts).sort().map(refusedRead))
+})
+
+test('a rule helper outside of the schema does not read group_members', t => {
+    const file = 'packages/fruit/shared/access.ts'
+    assert.deepEqual(problemsInApp(t, { [file]: HELPER }), [refusedRead(file)])
+})
+
 test('only the temporary files of prove-imports.mjs have no check', t => {
     const source = importing('ferrobase:server')
     const temporary = {

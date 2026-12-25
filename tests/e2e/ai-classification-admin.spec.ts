@@ -89,6 +89,8 @@ test('a comma is the sign for thousands of the region, and never the decimal poi
     await save(page).click()
     await expect(save(page)).toBeDisabled()
     await expect(page.getByTestId('classifier-month-spend')).toContainText(/of \$1,?234\.00/)
+    // At the end of the save, the field gets the text of the server. During a `fill`, that would put the two texts together
+    await expect(budget(page)).toHaveValue('1234')
     // The same number is no change
     await budget(page).fill('1,234')
     await expect(save(page)).toBeDisabled()
