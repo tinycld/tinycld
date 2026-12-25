@@ -751,9 +751,10 @@ test('a phone that its user removed stays away until the user wants it, or signs
 
     expect(await device.turnOn()).toBe(true)
     await hasCount(devices, 1)
+    // The server has the phone before the app has the answer
+    await device.idle()
     expect(device.useThisPhone.getState().registration).toBe('registered')
 
-    await device.idle()
     await device.removeDevice(auth, (await devices())[0].id)
     await signOutOf(auth)
     await signIn()
