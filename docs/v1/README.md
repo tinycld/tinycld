@@ -93,7 +93,9 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | G18 | A user disables the own account |
 | G27 | The spec cases that read a mail |
 
-These parts wait for no gap, and are not built: the screens of the demo, the demo flag with `isDemoUser` (the server code and the client have "Owed" comments), the seed environment `demo`, and the address of a visitor in `demo_leads` with a limit for each network (G19 is merged).
+These parts wait for no gap, and are not built: the screens of the demo, the demo flag with `isDemoUser` (the server code and the client have "Owed" comments), the seed environment `demo`, the address of a visitor in `demo_leads` with a limit for each network (G19 is merged), and the settings panels of a package for one user (`accountSettings` of the old manifest).
+
+When a user deletes the own account, there is no choice of a person who gets the work, as the old dialog had: `auth.deleteAccount` has no `transferTo`. An owner or an admin who removes the user can choose one.
 
 **Open until G60:** a changed client can lie about the size of a file, so it can pass the storage limit. It can also send a size that is too large, with no file, and fill the organization, so that nobody can add a file. A limit for each user makes this effect smaller. The server counts the size that the client writes in the record. After G60, a `before` hook of `registerStorageSources` sets the size field from the stored file (`fileField` of the source), and a test sends the size 1 for a file of 1,000 bytes. Lane 1f owns it.
 
