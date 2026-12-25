@@ -164,6 +164,17 @@ describe('submission answers', () => {
         expect(cellsOf(list, 0)).toEqual([['part', 'Nut']])
     })
 
+    it('shows rows with one more column than an item has as cells, so none is lost', () => {
+        const rows = [{ id: '1', text: 'Nut', done: true, count: '2' }]
+        const [gone] = removedAnswersOf(definition, { gone: rows }, new Set())
+
+        expect(cellsOf(gone, 0)).toEqual([
+            ['text', 'Nut'],
+            ['done', 'Yes'],
+            ['count', '2'],
+        ])
+    })
+
     it('shows the stored text of a day or a time that does not exist', () => {
         for (const day of ['2026-99-99', '2026-02-31', '2026-02-31T10:00', '2026-03-01T99:99']) {
             const answers = answersOf(rich, { day }, new Set())

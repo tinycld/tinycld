@@ -35,8 +35,14 @@ const EMPTY = '—'
 const isItem = (value: unknown): value is Item =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const ITEM_KEYS: ReadonlySet<string> = new Set(['id', 'text', 'done'])
+
+/** An item of a checklist has no other key. A row with one more column would else show without it. */
 const isDone = (item: unknown) =>
-    isItem(item) && typeof item.done === 'boolean' && typeof item.text === 'string'
+    isItem(item) &&
+    typeof item.done === 'boolean' &&
+    typeof item.text === 'string' &&
+    Object.keys(item).every(key => ITEM_KEYS.has(key))
 
 /** A day, or a day and a time of day with no zone, in the words of the device. */
 function dateText(value: string): string {
