@@ -2,7 +2,7 @@
 //
 // It is only a clean-up. From the commit of the delete on, `ruleActor` refuses each run and each action of these rules,
 // and `secretOfAction` gives no secret of them. So a job can do the work later, and the transaction of the delete does only
-// a small part. The tests delete a person with 20,001 rules that are off, and one with nine rules of 950,000 characters.
+// a small part. The tests delete a person with 10,001 rules that are off, and one with 16 rules of 18,000 actions.
 
 import type { AggregateDb, Db, Tx } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
