@@ -25,7 +25,7 @@ export interface NotificationRequest {
 
 // A write gives the whole row back to the job. A row that does not fit in its memory ends the job, and code cannot catch
 // that (G121).
-const MAX_DETAILS_BYTES = 8 * 1024
+export const MAX_DETAILS_BYTES = 8 * 1024
 export const MAX_RECORD_PART = 200
 
 // Four bytes is the most for one character

@@ -7,19 +7,29 @@ import { activeUsers } from '@tinycld/core/server/internal/notify/people'
 import { decideFor } from '@tinycld/core/server/internal/notify/recipient'
 import type { NotificationRequest } from '@tinycld/core/server/internal/notify/request'
 import {
+    type CommentPart,
     type Mention,
     mentionText,
     partsOf,
     unknownPersonText,
 } from '@tinycld/core/shared/internal/lib/comment-parts'
 import { cleanName } from '@tinycld/core/shared/internal/lib/person-name'
-import { MAX_MENTIONS, parseMentions, tooManyMentions } from '@tinycld/core/shared/lib/comments'
+import {
+    MAX_MENTIONS,
+    MOST_READ,
+    mentionsIn,
+    parseMentions,
+    tooManyMentions,
+} from '@tinycld/core/shared/lib/comments'
 
 export interface MentionInput {
     /** The kind of the package, with the access `record`. Most packages take `comment_mention`. */
     type: string
     comment: RecordRef & {
+        /** Only its first 100,000 characters are read for mentions. */
         body: string
+        /** The parts of `body`, from `readComment`, so that nobody parses it again. Without them, core parses the body. */
+        parts?: readonly CommentPart[]
         /** Null for a visitor with no account, who can mention nobody. */
         author: string | null
         /** For an author whose account has no name. */
@@ -38,7 +48,7 @@ export interface MentionInput {
     isOfServer?: boolean
     /**
      * Only with `isOfServer`: the text before this save. The log then has a warning only for a save that adds a person after
-     * the first 40, and not for each later save of the same text.
+     * the first 40, or that makes the text too long, and not for each later save of the same text.
      */
     oldBody?: string | null
 }
@@ -71,23 +81,30 @@ async function namesOf(db: Tx, ids: string[]): Promise<Map<string, string>> {
 const shownMention = ({ userId, name }: Mention, names: Map<string, string>) =>
     names.has(userId) ? mentionText(names.get(userId) || name) : unknownPersonText(name)
 
+/** The most of one plain part that the preview reads. Characters that nobody sees can be a long text. */
+const MOST_OF_PART = 1000
+
 /** The start of the comment, with names. A cut in a name takes the whole name away: a part of it can be another person. */
-function previewOf(body: string, names: Map<string, string>): string {
+function previewOf(parts: readonly CommentPart[], names: Map<string, string>): string {
     let text = ''
-    for (const { mention, text: plain } of partsOf(body)) {
+    for (const { mention, text: plain } of parts) {
         const start = text.length
+        const shown = mention ? shownMention(mention, names) : plain.slice(0, MOST_OF_PART)
         // Clean, so that the cut below is at the same place in `text`
-        text += fitText(mention ? shownMention(mention, names) : plain, NO_LIMIT)
+        text += fitText(shown, NO_LIMIT)
         const fitted = fitText(text, BODY)
-        if (fitted === text) continue
-        const isCutInName = mention !== null && start > 0
-        return isCutInName ? `${text.slice(0, start).trimEnd()}…` : fitted
+        if (fitted !== text) {
+            const isCutInName = mention !== null && start > 0
+            return isCutInName ? `${text.slice(0, start).trimEnd()}…` : fitted
+        }
+        if (mention === null && plain.length > MOST_OF_PART) return `${text.trimEnd()}…`
     }
     return text
 }
 
 /** A person after the first ones has no stored mention, so only the old text says who is new. */
 function warnOfLostPeople({ comment, oldBody }: MentionInput, mentions: BodyMention[], log: Log) {
+    if (mentions.length <= MAX_MENTIONS) return
     const before = new Set(parseMentions(oldBody ?? '').map(({ userId }) => userId))
     if (mentions.slice(MAX_MENTIONS).every(({ userId }) => before.has(userId))) return
     const { collection, id } = comment
@@ -95,10 +112,22 @@ function warnOfLostPeople({ comment, oldBody }: MentionInput, mentions: BodyMent
     log.warn('notify.mentions', text, { collection, id, count: mentions.length })
 }
 
+/** One time, when the text becomes that long, and not at each later save. */
+function warnOfLongText({ comment, oldBody }: MentionInput, log: Log) {
+    const { collection, id, body } = comment
+    if (body.length <= MOST_READ || (oldBody?.length ?? 0) > MOST_READ) return
+    const text = 'the text is very long, and only its start is read for mentions'
+    log.warn('notify.mentions', text, { collection, id, length: body.length })
+}
+
 /** The people of the body who have no mention from an earlier save of the comment. */
-async function newlyMentioned(db: Tx, input: MentionInput, log: Log): Promise<string[]> {
+async function newlyMentioned(
+    db: Tx,
+    input: MentionInput,
+    mentions: BodyMention[],
+    log: Log
+): Promise<string[]> {
     const { comment, isOfServer } = input
-    const mentions = parseMentions(comment.body)
     // A package that asks `commentProblem` first tells the user. This file cannot: only a package has `reject`
     if (mentions.length > MAX_MENTIONS && !isOfServer) throw new Error(tooManyMentions)
     warnOfLostPeople(input, mentions, log)
@@ -131,7 +160,10 @@ export async function sendMentions(
     log: Log
 ): Promise<void> {
     const { type, comment, target, path } = input
-    const people = await newlyMentioned(db, input, log)
+    warnOfLongText(input, log)
+    const parts = comment.parts ?? partsOf(comment.body.slice(0, MOST_READ))
+    const mentions = mentionsIn(parts)
+    const people = await newlyMentioned(db, input, mentions, log)
     if (people.length === 0 || !(await canMention(db, input))) return
 
     const decisions = await decideFor(db, pkg, { type, userIds: people, record: target })
@@ -155,16 +187,14 @@ export async function sendMentions(
     const receivers = withDecision('deliver')
     if (receivers.length === 0) return
     // The preview is short, so it shows no name after the first ones
-    const shown = parseMentions(comment.body)
-        .slice(0, MAX_MENTIONS)
-        .map(({ userId }) => userId)
+    const shown = mentions.slice(0, MAX_MENTIONS).map(({ userId }) => userId)
     const names = await namesOf(db, [...new Set([comment.author ?? '', ...shown])])
     const author =
         cleanName(names.get(comment.author ?? '')) || cleanName(comment.authorName) || 'Someone'
     const request: NotificationRequest = {
         type,
         title: comment.author === null ? 'You were mentioned' : `${author} mentioned you`,
-        body: previewOf(comment.body, names),
+        body: previewOf(parts, names),
         path,
         record: target,
         details: { commentCollection: comment.collection, commentId: comment.id },
