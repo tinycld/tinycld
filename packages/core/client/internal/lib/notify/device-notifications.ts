@@ -1,5 +1,6 @@
 // The phone of the user: its registration for pushes, and the notifications that it shows. The native module comes in as
 // an argument, so the tests run it with real servers.
+import { FerrobaseError } from '@ferrobase/client'
 import type { Auth } from '@ferrobase/client/auth'
 import { allOf } from '@tinycld/core/client/internal/lib/notify/all-of'
 import {
@@ -49,6 +50,9 @@ interface ThisPhone {
 }
 
 const NO_PHONE: ThisPhone = { id: null, registration: 'waiting' }
+
+/** The server answered with an error code. With no answer, the error is that of `fetch`, or has the code `offline`. */
+const isRefusal = (error: unknown) => error instanceof FerrobaseError && !isUnreached(error)
 
 /** Longer than a slow push service, and shorter than the patience of a user on the settings screen. */
 const TOKEN_MS = 20_000
@@ -127,10 +131,10 @@ export function createDeviceNotifications(options: DeviceOptions) {
         if (registered.get(url) !== mark) {
             const device = { platform, token, bundle: BUNDLE, environment }
             const { id } = await auth.push.registerDevice(device).catch(error => {
-                // With no network, the server still has the row of the same token, and the phone gets its pushes
+                // With no answer of the server, it still has the row of the same token, and the phone gets its pushes
                 const saved = savedDevice(url)
                 const isStillThere = Boolean(saved?.id) && saved?.token === token
-                if (!isStillThere || !isUnreached(error)) showFailure(db)
+                if (!isStillThere || isRefusal(error)) showFailure(db)
                 throw error
             })
             // The request of the sign-out waits behind this one

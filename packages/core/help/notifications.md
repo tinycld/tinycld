@@ -41,7 +41,9 @@ If the app says that your phone is not registered, select **Try again**.
 
 When you sign out, the phone gets no more notifications. Do this with a network, and keep the app open for some seconds. If not, or if the app was closed for a long time before, the phone can still get them: then remove it in a browser, as below. On Android, notifications that show already can stay on the lock screen after you sign out: swipe them away.
 
-If you select **Remove** beside your own phone, it stays off until you select **Turn on** or sign in again.
+If you select **Remove** beside your own phone, on that phone, it stays off until you select **Turn on** or sign in again. If you remove a phone in a browser, it comes back when its app starts again and is still signed in. Sign it out first.
+
+When you [remove a server](help://core:servers) in the mobile app, the app first removes the phone from that server. Do this with a network, and keep the app open until the server leaves the list. If not, or if a server goes out of a full list, the phone can still get its notifications: then remove it in a browser on that server.
 
 ## If you lose your phone
 

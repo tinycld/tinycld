@@ -1754,6 +1754,8 @@ And in Safari, on a Mac and on an iPhone: a video usually does not play, because
 | The emulator of Android | The dialog, the settings, planned notifications. With Google Play and a Firebase project, also a push | A push on Android 6 to 12 of a real maker |
 | A real phone, with credentials | All | - |
 
+For now, nobody tests a real push. The checks on the emulator and the simulator are sufficient for this change.
+
 **On the simulator and the emulator** (owed, all of them):
 
 | Step | Expected | iOS | Android |
@@ -1761,6 +1763,7 @@ And in Safari, on a Mac and on an iPhone: a video usually does not play, because
 | A push with the app stopped (`simctl push`). Press it | the app opens the page, one time. With the id of another user, it opens no page | owed | not possible (G128) |
 | A server that gives no answer: sign out, and close the app in 3 s | the sign-in shows at once, and also after the next start | owed | owed |
 | The permission is on, but the phone has no token | Settings → Notifications says that the phone is not registered, with "Try again" | owed | owed |
+| Sign in on two servers. Stop the first server, then select "Remove server" for it | the list shows "Removing…". In about 10 s or less, the server leaves the list. After you start it and add it again, sign-in works | owed | owed |
 | Plan a notification, sign out before its time | nothing shows | owed | owed |
 | Android 12 or older: sign in, then open the settings of the app | the channel "Notifications" is there | - | owed |
 | Sign in on a new installation | no dialog of the system | owed | owed |

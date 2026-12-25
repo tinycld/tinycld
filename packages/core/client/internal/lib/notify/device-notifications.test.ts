@@ -353,16 +353,18 @@ test('a sign-out on each device does not wait behind a removal that gets no answ
     await hasCount(devices, 1)
     await device.idle()
     const release = hold(request => request.startsWith('DELETE'))
+    // The list still has the sign-out that `beforeEach` made for the user of the test before
+    network.sent = []
     // At the same time: after the first one, `Auth` has no refresh token for the second
     const [, { server }] = await Promise.all([signOutOf(auth), auth.signOutAll()])
+    // It ends the session of the reader too. A later test must not get that reader, also when this one fails
+    readers.delete(`${servers[0].url} ${EMAIL}`)
     expect(await server).toEqual({ serverEnded: true, error: null })
     // The removal still waits. If the other request waited too, the limit of 10 s would let both go
     expect(network.sent).toContain('POST /api/auth/sign-out-all')
     expect(network.sent).not.toContain('POST /api/auth/sign-out')
     release()
     await expect(other.listSessions()).rejects.toMatchObject({ code: 'session_ended' })
-    // It ended the session of the reader too
-    readers.delete(`${servers[0].url} ${EMAIL}`)
     await hasCount(await devicesOf(), 0)
 })
 
@@ -571,8 +573,12 @@ test('a removed server loses the phone when the app has only an expired token fo
     const { devices, bearer, url } = await signInOnBoth()
     const reader = await readerOf()
     const sessions = (await reader.listSessions()).length
+    // The token that the app has is too old until the app asks for a new one. The new one can have the same text: a
+    // server signs the same token two times in one second
     network.answer = (request, init) =>
-        request.startsWith('DELETE') && new Headers(init?.headers).get('authorization') === bearer
+        request.startsWith('DELETE') &&
+        !network.sent.includes('POST /api/auth/refresh') &&
+        new Headers(init?.headers).get('authorization') === bearer
             ? Response.json({ error: { code: 'token_expired', message: 'old' } }, { status: 401 })
             : undefined
     await removeSavedServer(url)
@@ -593,6 +599,8 @@ test('a removed server that does not answer leaves the list after 10 s, and no t
         expect(isInList(url)).toBe(true)
         await vi.advanceTimersByTimeAsync(1)
         await removed
+        // The request of the sign-out also tries the removal, for 10 s
+        await vi.advanceTimersByTimeAsync(10_000)
     } finally {
         vi.useRealTimers()
     }
@@ -612,6 +620,24 @@ test('a removed server that does not answer leaves the list after 10 s, and no t
     // The device stays there (G129)
     const [{ id }] = await devices()
     await (await readerOf()).push.removeDevice(id)
+})
+
+test('a server that gave no answer at its removal gets the phone again after the next sign-in', async () => {
+    const { devices, url } = await signInOnBoth()
+    const release = hold(request => request === 'POST /api/auth/refresh')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+        const removed = removeSavedServer(url)
+        await vi.advanceTimersByTimeAsync(10_000)
+        await removed
+    } finally {
+        vi.useRealTimers()
+    }
+    // The renewal still waits. It must not keep the other changes of this server waiting
+    await signIn()
+    await untilPasses(() => expect(registration()).toBe('registered'))
+    await hasCount(devices, 1)
+    release()
 })
 
 test('a removed server whose session is over leaves the list', async () => {
