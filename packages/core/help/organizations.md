@@ -86,10 +86,13 @@ for a time, choose **Disable the account** instead.
 2. Choose **Remove from the organization**.
 3. Choose what happens to the work:
    - **Keep their work**: the records stay, with the name of the person. Published
-     reports go to an owner or an admin, and report drafts stay. The rules that the person
-     owns go off.
-   - **Give their work to another person**: choose the new owner, who cannot be a guest.
-     The app then shows what the removal does in each app, with the number of records.
+     reports go to an owner or an admin. Report drafts stay too, and only people with a
+     share can open them, not each owner or admin. Nobody can open or delete a draft with
+     no share. The shared links of the person close, and the rules that the person owns
+     stop.
+   - **Give their work to another person**: choose the new owner, who also gets the
+     report drafts. The list marks each guest. The app then shows what the removal does
+     in each app, with the number of records.
 4. Type the name of the person, then choose **Remove**. The app can ask for your own
    password first.
 
@@ -98,11 +101,25 @@ devices for notifications go too. The name and the picture stay on the work. Nob
 can bring the account back, but you can invite the same email again. That is a new
 account, and it does not get the old work.
 
+The personal rules of the person stop at once. The server then turns them off and
+deletes their secrets, which can take some minutes. If it cannot, each owner and admin
+gets a notification.
+
 An app can refuse the removal, for example because only this person has something
 that the others need. The dialog then says what to do first.
 
 Only an owner or an admin can own a rule of the organization. When you give the work
-to a member, these rules go off. An admin who turns one on again becomes its owner.
+to a member or a guest, these rules go off. An admin who turns one on again becomes its
+owner.
+
+A guest also cannot own shared links. When you give the work to a guest, the shared links
+of the person close, and visitors cannot open them any more. The links that the guest still
+has from an earlier time as a member close too.
+
+A guest gets the reports of the person, published reports too, and can change, share and
+delete them. Nobody can delete a report that comes with an app. If you do not want that a
+guest gets the reports, choose a member, or keep the work: then the published reports go
+to an owner or an admin.
 
 You can remove only a person whose role is below your own.
 

@@ -140,6 +140,28 @@ test('Enter opens the selected row, and the arrows select it', async ({ page }) 
     await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-1')
 })
 
+test('the page of a row gets the focus, and not the row of the sidebar that had it', async ({
+    page,
+}) => {
+    await startInAlpha(page)
+    const all = page.getByTestId('searchalphastub-all')
+    await all.focus()
+    await openSearch(page)
+    await page.keyboard.type('Onboarding checklist')
+    await expect(row(page, 'Alpha onboarding subtitle')).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(palette(page)).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'alpha-1', exact: true })).toBeFocused()
+    await expect(all).toBeVisible()
+
+    // With no other page, the row gets it back
+    await all.focus()
+    await openSearch(page)
+    await page.keyboard.press('Escape')
+    await expect(palette(page)).toHaveCount(0)
+    await expect(all).toBeFocused()
+})
+
 test('a slash in a text field is a letter', async ({ page }) => {
     await login(page)
     await page.getByTestId('nav-help').click()

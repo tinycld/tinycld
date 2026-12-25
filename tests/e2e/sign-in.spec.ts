@@ -194,6 +194,10 @@ for (const { way, press } of [
         await page.goto(server.url)
         await signInWith(page, email, password)
         await page.getByTestId('enroll-totp').click()
+        // The button goes away, and the focus goes to the heading of what comes in its place
+        await expect(
+            page.getByRole('heading', { name: 'Set up an authenticator app' })
+        ).toBeFocused()
         const secret = (await page.getByTestId('totp-secret').innerText()).replace(/\s+/g, '')
         await loseAnswerOf(page, '/api/auth/mfa/enrol/confirm')
         await page.getByTestId('totp-confirm-code').fill(totpCode(secret))

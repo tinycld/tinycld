@@ -14,6 +14,7 @@ if (typeof document !== 'undefined') {
 
 // It starts the app when it loads. A test that needs more of it, or another answer, mocks it again in its own file.
 vi.mock('one', () => ({
+    Head: ({ children }: { children: unknown }) => children,
     Link: { resolveHref: (href: unknown) => String(href) },
     Navigator: { useContext: () => ({ state: undefined }) },
     One: { Storage: globalThis.localStorage },
@@ -40,7 +41,10 @@ vi.mock('one', () => ({
 // Its files import others with no extension, which Node cannot read. A unit test has no page around its parts.
 vi.mock('@react-navigation/native', async () => {
     const { createContext } = await import('react')
-    return { IsFocusedContext: createContext<boolean | undefined>(undefined) }
+    return {
+        IsFocusedContext: createContext<boolean | undefined>(undefined),
+        NavigationContext: createContext<unknown>(undefined),
+    }
 })
 
 // It reads the style sheet of the build when it loads, and a unit test has no build and no style sheet

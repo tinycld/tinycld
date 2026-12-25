@@ -1,11 +1,10 @@
 // A field of text or JSON has no maximum of its own. Without these limits, one user could store rows so large that a read of
 // the rows of many users ends the memory of the server.
 import { hooks, reject, type Tx } from 'ferrobase:server'
+import { refuseLargeValue, SETTING_BYTES } from '@tinycld/core/server/internal/shell/value-size'
 
 const MAX_NAME = 100
 const PREFERENCE = { bytes: 16 * 1024, rows: 200 }
-/** Only an owner or an admin writes a setting. Each user but a guest can read all of them. */
-const SETTING_BYTES = 64 * 1024
 
 interface NamedValue {
     app: string
@@ -21,16 +20,10 @@ function checkName(name: string, field: string): void {
     }
 }
 
-const bytesOf = (value: unknown) =>
-    new TextEncoder().encode(JSON.stringify(value ?? null)).byteLength
-
 function checkRow(row: NamedValue, maxBytes: number): void {
     checkName(row.app, 'app')
     checkName(row.name, 'name')
-    if (bytesOf(row.value) > maxBytes) {
-        const message = `This value is too large to save. It can have at most ${maxBytes / 1024} KB.`
-        throw reject('value_too_large', message, { field: 'value' })
-    }
+    refuseLargeValue(row.value, maxBytes)
 }
 
 // The rows of one write are stored one after the other, so the count has the earlier rows of the same write. The server has
