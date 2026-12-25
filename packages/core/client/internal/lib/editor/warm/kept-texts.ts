@@ -14,8 +14,8 @@ import type { SurfaceId } from './warm-editor-store'
  * The device has a copy (`device-drafts.ts`), from which these come back after a reload.
  */
 export interface KeptText {
-    /** Of the edit. The copy on the device has it too. */
-    readonly id: string
+    /** Of the edit. The copy on the device has it too. Only `separateFrom` changes it. */
+    id: string
     readonly surfaceId: SurfaceId
     /** Null until the read of the editor ends, and when the read failed. */
     html: string | null
@@ -285,8 +285,12 @@ export function takeTexts(shown: readonly KeptText[]): void {
     keepOnly(text => text.state === 'busy' || !shown.includes(text))
 }
 
-/** The edit of `text` never had these texts, so the end of `text` must not remove their copies on the device. */
-export function separateCopies(text: KeptText, others: readonly KeptText[]): void {
+/** The edit of `text` never had these texts, so the end of `text` must not remove them, here or on the device. */
+export function separateFrom(text: KeptText, others: readonly KeptText[]): void {
+    // A refused message is the last text that left the editor, and comes back itself
+    if (others.includes(text)) return
+    // The edit took the id of the text with which it wanted to go on
+    if (others.some(({ id }) => id === text.id)) text.id = newId()
     const ids = new Set(copiesOf(others).map(({ id }) => id))
     text.olderCopies = text.olderCopies.filter(({ id }) => !ids.has(id))
 }

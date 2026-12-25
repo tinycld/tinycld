@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import {
     liveEditor,
     loadEditor,
@@ -28,7 +28,7 @@ import { h } from '../../../../../../../tests/element'
 import { deviceDrafts } from './device-drafts'
 import type { DraftOwner } from './draft-storage'
 import { createDraftStore } from './draft-store'
-import { refusedTextsOf } from './kept-texts'
+import { loadKeptTexts, refusedTextsOf, textsToShow } from './kept-texts'
 import { useEditorNeeded } from './use-editor-needed'
 
 // The rules of an edit with the editor of the native app. Its page answers later, and the user types in the meantime:
@@ -292,6 +292,87 @@ test.each(comebacks)('such a message takes no key press of %i ms after the refus
     expect(textNow()).toBe(UNREADABLE_MARKDOWN)
 })
 
+/** From now on the device stores the drafts of the test. */
+function signIn(): DraftOwner {
+    const owner = { url: 'https://a.example', userId: 'u1' }
+    device.owner = owner
+    onTestFinished(() => {
+        device.owner = null
+        localStorage.clear()
+    })
+    deviceDrafts.setUser(owner.url, owner.userId)
+    return owner
+}
+
+test('such a message that does not come back yet still knows its older copy on a full device', async () => {
+    signIn()
+    const write = deviceDrafts.write
+    vi.spyOn(deviceDrafts, 'write').mockImplementation(
+        (owner, draft) => draft.kind !== 'sent' && write(owner, draft)
+    )
+    onTestFinished(() => void vi.mocked(deviceDrafts.write).mockRestore())
+    const { refuse } = await sendUnreadable()
+    const copies = () => refusedTextsOf('reply:a').map(({ olderCopies }) => olderCopies.length)
+    refuse()
+    await pass(1)
+    const [before] = copies()
+    expect(before).toBeGreaterThan(0)
+    await pass(24)
+    type('typed')
+    await pass(200)
+    expect(textNow()).toBe('typed')
+    expect(copies()).toEqual([before])
+})
+
+const ends = ['stops', 'hangs'] as const
+const lateDrafts = ends.flatMap(end =>
+    [0, 5, 15].flatMap(wait => ['', ' typed'].map(typed => [end, wait, typed] as const))
+)
+test.each(
+    lateDrafts
+)('a draft of a record stays when the page %s before the editor has it, %i ms after a change of the surface, with %j', async (end, wait, typed) => {
+    const owner = signIn()
+    const began = { value: 'one', written: null }
+    const place = { kind: 'text', surfaceId: 'note:a', id: 'x' } as const
+    const html = '<p>one more</p>'
+    const text = 'one more'
+    deviceDrafts.write(owner, { ...place, html, text, began, at: Date.now(), isOlder: false })
+    loadKeptTexts('note:a')
+    const kept = () => textsToShow('note:a', 'one').map(one => one.text)
+    const stored = () => deviceDrafts.list(owner).map(one => one.text)
+    const onCommit = vi.fn()
+    const other = newProbe()
+    const note = { surfaceId: 'note:a', value: 'one', commitOnDisplace: true, onCommit }
+    render(
+        page(
+            surface({ ...note, probe: newProbe() }),
+            surface({ surfaceId: 'note:b', value: 'two', probe: other })
+        )
+    )
+    await pass(100)
+    act(() => void fireEvent.click(screen.getByTestId('editor-draft-continue')))
+    while (!running) await pass(1)
+    // The edit has the draft, and the page never gets it
+    let isLost = (data: string) => data.includes('"replace"')
+    const own = running
+    const receive = own.receive
+    vi.spyOn(own, 'receive').mockImplementation(data => {
+        if (!isLost(String(data))) receive(data)
+    })
+    while (kept().length > 0) await pass(1)
+    expect(stored()).toEqual([text])
+    if (typed !== '') type(typed)
+    await pass(300)
+    isLost = () => end === 'hangs'
+    act(() => other.handle?.edit())
+    await pass(wait)
+    if (end === 'stops') crash()
+    await pass(4000)
+    expect(onCommit.mock.calls).toEqual(typed === '' ? [] : [[`one${typed}`]])
+    expect(kept()).toEqual([text])
+    expect(stored()).toEqual([text])
+})
+
 /** A box can keep its text itself, or save it as a record does. */
 const boxes = [
     ['with a draft', {}],
@@ -303,13 +384,7 @@ const cases = boxes.flatMap(([name, more]) => leaves.map(wait => [name, wait, mo
 test.each(
     cases
 )('such a message in a box %s stays when another surface takes the editor %i ms after the refusal', async (_name, wait, more) => {
-    const owner = { url: 'https://a.example', userId: 'u1' }
-    device.owner = owner
-    onTestFinished(() => {
-        device.owner = null
-        localStorage.clear()
-    })
-    deviceDrafts.setUser(owner.url, owner.userId)
+    const owner = signIn()
     const reply = newProbe()
     const other = newProbe()
     const { promise, reject } = Promise.withResolvers<void>()

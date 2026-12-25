@@ -25,7 +25,7 @@ import {
     releaseText,
     removeStored,
     restoreStored,
-    separateCopies,
+    separateFrom,
     storeKeptText,
     takeTexts,
     textsToShow,
@@ -375,7 +375,7 @@ export function createEditorSession(
             if (own.owner !== ownerNow()) return
             // Also when the surface lost the editor in the meantime: its save still runs, and must not end these texts
             if (own.start === start) own.start = before
-            if (own.leaving) separateCopies(own.leaving, texts)
+            if (own.leaving) separateFrom(own.leaving, texts)
             putBackTexts(texts)
             restoreStored(texts[0].surfaceId)
             // The end of this edit must not remove the text that it did not show
@@ -497,11 +497,17 @@ export function createEditorSession(
         })
     }
 
+    /** The device has one text of a record, so a draft that the edit did not show lost its copy to this save. */
+    function endSaved(kept: KeptText) {
+        releaseText(kept)
+        restoreStored(kept.surfaceId)
+    }
+
     /** The edit ended already, so the text must come back when the server refuses it. */
     async function followSave(result: Promise<unknown>, save: Save) {
         try {
             await result
-            releaseText(save.kept)
+            endSaved(save.kept)
         } catch (error) {
             if (isOtherUser(save.session, save.rules.surfaceId)) {
                 forgetText(save.kept)
@@ -524,7 +530,7 @@ export function createEditorSession(
         const result = save.rules.onCommit(committed)
         dropReplaced(textsOf(own.start))
         if (result) void followSave(result, save)
-        else releaseText(kept)
+        else endSaved(kept)
     }
 
     /** The text, and the text that is no change. The kept text then has all that the device stores. */
