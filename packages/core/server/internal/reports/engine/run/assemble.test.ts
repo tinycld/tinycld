@@ -469,7 +469,9 @@ describe('the statements', () => {
     test('a run that is too long for the caller reads no detail rows', async () => {
         const { db, seen, run } = setUp(byNote, { input: { limits: { refuseOver: 100 } } })
         feedLeo(db, 60)
-        await expect(run({ expandAll: true })).rejects.toThrow(PastRows)
+        const stopped = await run({ expandAll: true }).catch(error => error)
+        expect(stopped).toBeInstanceOf(PastRows)
+        expect(stopped.read.topics).toEqual([expect.stringMatching(/^zoo\//)])
         expect(seen).toHaveLength(1)
         await expect(run()).resolves.toMatchObject({ page: null })
     })

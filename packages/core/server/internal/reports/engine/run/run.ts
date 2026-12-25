@@ -27,19 +27,23 @@ import {
     shownValue,
     valueLines,
 } from '@tinycld/core/server/internal/reports/engine/run/header'
+import { markedPlaces, noticesOf } from '@tinycld/core/server/internal/reports/engine/run/notices'
 import { cursorOf, pageLimit } from '@tinycld/core/server/internal/reports/engine/run/paging'
 import { RunRefused } from '@tinycld/core/server/internal/reports/engine/run/refused'
 import {
+    blankColumns,
     detailRow,
     type Heading,
     type RawRow,
     resultColumn,
     type Shape,
     shownCells,
+    wholesOf,
 } from '@tinycld/core/server/internal/reports/engine/run/result'
 import type { BuiltSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import type { ReportReader } from '@tinycld/core/server/internal/reports/source-types'
 import { isIsoDay } from '@tinycld/core/shared/internal/reports/dates'
+import { checkReaderSort } from '@tinycld/core/shared/internal/reports/definition/check'
 import type { LoadedSpec } from '@tinycld/core/shared/internal/reports/definition/load'
 import {
     resolvedParams,
@@ -48,7 +52,7 @@ import {
 import type { Plan } from '@tinycld/core/shared/internal/reports/definition/plan'
 import { Refused } from '@tinycld/core/shared/internal/reports/definition/problems'
 import type { SourceDefinition } from '@tinycld/core/shared/internal/reports/definition/sources'
-import type { Notice, RunResult } from '@tinycld/core/shared/internal/reports/types'
+import type { RunResult } from '@tinycld/core/shared/internal/reports/types'
 import { dayBounds, type Zone } from '@tinycld/core/shared/internal/reports/zone'
 
 export interface RunOptions extends FoldOptions {
@@ -143,6 +147,7 @@ function viewSortOf(plan: Plan, keys: RunOptions['sort'] = []): ViewSort[] {
         seen.add(col)
         // It is blank on each row
         if (column.column.writeIn) return []
+        checkReaderSort(plan, column, byLabel, `${at}.col`)
         return [{ column, label: byLabel, isDescending: dir === 'desc' }]
     })
 }
@@ -176,32 +181,6 @@ function topicsOf({ sources, reading, live }: RunInput): Pick<RunResult, 'topics
     if (!live && used.some(({ entry }) => entry.notLive)) return { topics: [], manual: true }
     for (const { entry } of used) for (const name of entry.watch ?? []) topics.add(name)
     return { topics: [...topics].sort() }
-}
-
-/** `mixed`: the columns with totals apart for each currency. `blank`: those with a cell that would add two currencies. */
-function noticesOf({ aliased }: LoadedSpec, mixed: string[], blank: string[]): Notice[] {
-    const notices: Notice[] = []
-    if (aliased.length > 0) {
-        notices.push({
-            code: 'aliased',
-            message: 'Some fields of the report were renamed; it uses their new names.',
-            aliases: aliased.map(alias => ({ ...alias })),
-        })
-    }
-    if (mixed.length > 0) {
-        notices.push({
-            code: 'mixedCurrency',
-            message: 'Amounts in different currencies are totalled apart, one row per currency.',
-            columns: [...new Set([...mixed, ...blank])],
-        })
-    } else if (blank.length > 0) {
-        notices.push({
-            code: 'mixedCurrency',
-            message: 'A looked-up total mixes currencies, so it shows no value.',
-            columns: blank,
-        })
-    }
-    return notices
 }
 
 /** What the run reads before its rows. */
@@ -250,12 +229,13 @@ class ReportRun {
     async flat(parts: RunParts) {
         const { facts, viewSort, limit } = this
         const { cursor } = this.input.options
-        const { rows: totals, level, currencies } = await this.#readTotals()
+        const { rows: totals, level, currencies, wholes, probes } = await this.#readTotals()
         const page = await withFacts(() =>
             compilePage(this.#rows(), {
                 viewSort,
                 limit,
                 rows: cursor === undefined ? undefined : { cursor },
+                wholes: wholesOf(wholes, currencies.length, totals),
             })
         )
         const found = await facts.all<RawRow>(page.statement)
@@ -275,6 +255,7 @@ class ReportRun {
             totals,
             entries: ends,
             details: rows,
+            conditions: [...markedPlaces(probes, totals), ...markedPlaces(page.probes, rows)],
             page: { size: rows.length, ...(next && { next }) },
         }
     }
@@ -303,6 +284,7 @@ class ReportRun {
             expansion: this.#expansion,
             cursor: input.options.cursor,
             refuseOver: input.limits?.refuseOver,
+            topics: () => topicsOf(input),
             shapeOf: (page, { levels, currencies, isFilled }) => ({
                 ...this.#shape(page, { levels, currencies }, parts),
                 openings,
@@ -320,23 +302,27 @@ async function resultOf(input: RunInput, facts: RunFacts) {
     const parts = await readHeadings(facts)
     const shownSort = viewSort.filter(({ column }) => !parts.left.has(column.column.id))
     const report = new ReportRun(input, facts, shownSort, pageLimit(options.limit, limits?.pageCap))
-    const { shape, totals, entries, details, page } =
+    const { shape, totals, entries, details, conditions, page } =
         plan.groups.length > 0 ? await report.grouped(parts) : await report.flat(parts)
     const lines = await valueLines(facts)
-    const mixed = mixedColumns(shape, totals, shape.currencies)
+    const apart = mixedColumns(shape, totals, shape.currencies)
     // A source tells its currency only when a part of the answer needs it
     const { columns, rows } = await withFacts(() => ({
         columns: shownCells(shape).map(cell => ({
             ...resultColumn(shape, cell),
-            ...(mixed.includes(cell.plan.column.id) && { mixedCurrency: true }),
+            ...(apart.includes(cell.plan.column.id) && { mixedCurrency: true }),
         })),
         rows: [...details.map(row => detailRow(shape, row)), ...entries.map(({ row }) => row)],
     }))
-    const blank = new Set(entries.flatMap(entry => entry.mixed))
-    const inOrder = shownCells(shape).flatMap(({ plan: { column } }) =>
-        blank.has(column.id) ? [column.id] : []
+    const isBlank = new Set([
+        ...details.flatMap(row => blankColumns(shape, row)),
+        ...entries.flatMap(entry => entry.mixed),
+    ])
+    const blank = shownCells(shape).flatMap(({ plan: { column } }) =>
+        isBlank.has(column.id) ? [column.id] : []
     )
-    return { columns, rows, notices: noticesOf(spec, mixed, inOrder), page, lines }
+    const notices = noticesOf(spec, { apart, blank, conditions: new Set(conditions) })
+    return { columns, rows, notices, page, lines }
 }
 
 async function run(input: RunInput): Promise<RunResult> {

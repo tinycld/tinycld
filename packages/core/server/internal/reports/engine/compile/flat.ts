@@ -7,14 +7,24 @@ import {
     keysOf,
     levelNames,
 } from '@tinycld/core/server/internal/reports/engine/compile/keys'
-import type { ReportRows } from '@tinycld/core/server/internal/reports/engine/compile/report'
+import {
+    type Probe,
+    type ReportRows,
+    runningNodes,
+    type Window,
+} from '@tinycld/core/server/internal/reports/engine/compile/report'
 import { ROW_ID, Select } from '@tinycld/core/server/internal/reports/engine/compile/select'
 import {
     labelKey,
     labelOf,
-    optionLabel,
+    shownOf,
 } from '@tinycld/core/server/internal/reports/engine/compile/shown'
-import type { Code, SqlValue } from '@tinycld/core/server/internal/reports/engine/compile/value'
+import {
+    blankFor,
+    type Code,
+    cellSql,
+    type SqlValue,
+} from '@tinycld/core/server/internal/reports/engine/compile/value'
 import {
     type KeyValue,
     orderOf,
@@ -48,6 +58,16 @@ export interface CellPlan {
     readonly codeName?: string
     readonly label?: LabelPlan
     readonly tone?: string
+    /** The name of the mark for a cell that would add amounts of two currencies. */
+    readonly mixed?: string
+    /** It reads the rows before it, so no row can sort by it. */
+    readonly isRunning?: boolean
+}
+
+/** The name of a mark: true for a row where the condition or the sort key at `at` is unknown for its currencies. */
+export interface ProbePlan {
+    readonly at: string
+    readonly name: string
 }
 
 export interface LabelPlan {
@@ -80,6 +100,8 @@ export interface PageInput {
     readonly limit: number
     /** Which rows. Without it, all of them from the start. */
     readonly rows?: { readonly cursor: string } | LeafRows | { readonly ids: readonly string[] }
+    /** For the percents of the whole report, by the text of their formula. */
+    readonly wholes?: Window['wholes']
 }
 
 export interface PagePlan {
@@ -87,6 +109,8 @@ export interface PagePlan {
     readonly keys: readonly SortKey[]
     readonly cells: readonly CellPlan[]
     readonly label?: LabelPlan
+    readonly isLabelRunning: boolean
+    readonly probes: readonly ProbePlan[]
 }
 
 const LABEL = 'lab'
@@ -101,9 +125,9 @@ const codeOf = (select: Select, code: Code | undefined, name: string) =>
 export function labelPlanOf(select: Select, value: SqlValue, name: string): LabelPlan {
     const shown = value.target ? labelOf(value) : value
     return {
-        type: shown.options ? 'text' : shown.type,
+        type: shown.options || shown.shown ? 'text' : shown.type,
         options: shown.options,
-        value: select.add(name, shown.fragment),
+        value: select.add(name, shown.shown ?? shown.fragment),
         code: shown.code,
         codeName: codeOf(select, shown.code, `${name}k`),
         id: value.target && select.add(`${name}id`, value.fragment),
@@ -112,12 +136,15 @@ export function labelPlanOf(select: Select, value: SqlValue, name: string): Labe
 
 function cellOf(rows: ReportRows, select: Select, plan: ColumnPlan, index: number): CellPlan {
     const value = rows.cell(plan)
-    const { type, options, code } = value
+    const { type, options, code, isRunning } = value
+    const blank = blankFor(value)
     return {
         plan,
+        isRunning,
+        mixed: blank && select.add(`mix${index}`, blank),
         type,
         options,
-        value: select.add(`d${index}`, value.fragment),
+        value: select.add(`d${index}`, cellSql(value)),
         code,
         codeName: codeOf(select, code, `k${index}`),
         label: value.target && labelPlanOf(select, value, `l${index}`),
@@ -132,13 +159,10 @@ const kindOf = (type: ResultType): SortKey['kind'] => {
 
 /** The values that one key of a sort is: what the reader sees first, then the value itself. */
 export function* sortValues(value: SqlValue, isNatural = false) {
+    const hasLabel = value.options || value.shown
     const shown = value.target
         ? labelKey(value)
-        : value.options && {
-              ...value,
-              type: 'text' as const,
-              fragment: optionLabel(value.fragment, value.options),
-          }
+        : hasLabel && { ...value, type: 'text' as const, fragment: shownOf(value) }
     if (isNatural) {
         const text = shown ?? value
         yield { part: '@natural', fragment: naturalText(text.fragment), kind: 'text' as const }
@@ -152,7 +176,8 @@ export function* sortValues(value: SqlValue, isNatural = false) {
     yield { part: '', fragment: value.fragment, kind: kindOf(value.type) }
 }
 
-function sortKeys(rows: ReportRows, select: Select, viewSort: readonly ViewSort[]): SortKey[] {
+/** `own`: those of the definition, for the values that read the rows before. */
+function sortKeys(rows: ReportRows, select: Select, viewSort: readonly ViewSort[]) {
     const keys: SortKey[] = []
     const add = (of: string, value: SqlValue, isDescending: boolean, isNatural = false) => {
         for (const { part, fragment: key, kind } of sortValues(value, isNatural)) {
@@ -164,12 +189,46 @@ function sortKeys(rows: ReportRows, select: Select, viewSort: readonly ViewSort[
         const value = label ? rows.formula(label, 'detail.label') : rows.cell(column)
         add(`view:${column.column.id}`, value, isDescending, column.column.natural)
     }
+    const ofView = keys.length
     for (const { column, formula, at, isDescending } of rows.plan.sort) {
-        if (formula) add(`=${JSON.stringify(formula)}`, rows.formula(formula, at), isDescending)
-        else if (column) add(column.column.id, rows.cell(column), isDescending)
+        const value = formula ? rows.formula(formula, at) : column && rows.cell(column)
+        if (!value) continue
+        const of = formula ? `=${JSON.stringify(formula)}` : (column?.column.id ?? '')
+        add(of, value, isDescending)
+        const blank = blankFor(value)
+        if (blank) rows.probe(at, blank)
     }
-    const id = { of: 'id', name: ROW_ID, column: sql`${alias(ROW_ID)}`, isDescending: false }
-    return [...keys, { ...id, kind: 'text' }]
+    keys.push({
+        of: 'id',
+        name: ROW_ID,
+        column: sql`${alias(ROW_ID)}`,
+        isDescending: false,
+        kind: 'text',
+    })
+    return { keys, own: keys.slice(ofView) }
+}
+
+/** Compiles the values that read more rows than their own, before the page takes its rows. */
+function compileRunning(
+    rows: ReportRows,
+    select: Select,
+    own: readonly SortKey[],
+    wholes: Window['wholes'] = new Map()
+) {
+    const nodes = runningNodes(rows.plan)
+    if (nodes.length === 0) return false
+    rows.seal(select.list)
+    const currencies = Array.from(rows.currencyKeys, (_, i) => sql`${alias(currencyName(i))}`)
+    const keys = rows.plan.groups.map((_, i) => sql`${alias(keyName(i))}`)
+    const parent = [...keys, ...currencies]
+    rows.compileRunning(nodes, {
+        parent: parent.length > 0 ? sql.join(parent, ', ') : sql`1`,
+        currencies,
+        order: orderOf(own),
+        wholes,
+    })
+    rows.seal()
+    return true
 }
 
 /** Adds the keys of the groups to each row, and reads only the rows that can be in an open one. */
@@ -210,42 +269,58 @@ export function compilePage(rows: ReportRows, input: PageInput): PagePlan {
     const select = new Select()
     select.add(ROW_ID, sql`${rows.rows.id([])}`)
     const leafRows = read && 'leaves' in read ? read : undefined
-    const names = groups.length > 0 ? addGroupKeys(rows, select, leafRows?.leaves ?? []) : []
-    const keys = sortKeys(rows, select, viewSort)
-    const cells = columns.flatMap((plan, index) =>
-        plan.nest > 0 || plan.toneOf ? [] : [cellOf(rows, select, plan, index)]
-    )
-    const { label, open } = spec.detail ?? {}
-    const labelPlan = label && labelPlanOf(select, rows.formula(label, 'detail.label'), LABEL)
-    if (open) select.add(OPEN, rows.formula(open, 'detail.open').fragment)
+    const isGrouped = groups.length > 0 || runningNodes(rows.plan).length > 0
+    const names = isGrouped ? addGroupKeys(rows, select, leafRows?.leaves ?? []) : []
+    const { keys, own } = sortKeys(rows, select, viewSort)
     if (read && 'ids' in read) {
         const field = { key: 'id', label: '', type: 'relation' as const }
         for (const bound of textBound({ key: 'id', isLink: false, field }, read.ids)) {
             rows.rows.bound(bound)
         }
     }
-    const { sources, steps, from, where } = rows.finish()
-    let found = sql`(SELECT ${select.list} FROM ${from} WHERE ${where})`
-    let order = orderOf(keys)
     let after = sql`1`
     if (read && 'cursor' in read) after = rowsAfter(keys, readCursor(keys, read.cursor))
-    if (leafRows) {
-        const leaves = leafStep(rows, leafRows.leaves, names)
-        steps.push(leaves)
+    if (leafRows) after = leavesAfter(keys, leafRows)
+    const leaves = leafRows && leafStep(rows, leafRows.leaves, names)
+    const order = leaves ? sql`${alias(LEAF)}, ${orderOf(keys)}` : orderOf(keys)
+    const isSealed = compileRunning(rows, select, own, input.wholes) || rows.sealMarks(select.list)
+    // The rows of the page. The cells come after it, so a lookup is computed for these rows only
+    rows.computed.gate(rows.names.next('s'), all => {
+        const list = isSealed ? sql`*` : sql`*, ${select.list}`
+        const found = sql`(SELECT ${list} FROM ${all})`
         // The rows are the outer loop, and each finds its group in the short list
         const isIn = isSame(names.map(name => [`of${name}`, name] as const))
-        found = sql`${found} CROSS JOIN ${leaves.name} ON ${isIn}`
-        order = sql`${alias(LEAF)}, ${order}`
-        after = leavesAfter(keys, leafRows)
+        const from = leaves ? sql`${found} CROSS JOIN ${leaves.name} ON ${isIn}` : found
+        return sql`SELECT * FROM (SELECT * FROM ${from} WHERE ${after} ORDER BY ${order} LIMIT ${limit + 1})`
+    })
+
+    const shown = new Select()
+    for (const name of [...select.names, ...(leaves ? [LEAF] : [])]) {
+        shown.add(name, sql`${alias(name)}`)
     }
+    const cells = columns.flatMap((plan, index) =>
+        plan.nest > 0 || plan.toneOf ? [] : [cellOf(rows, shown, plan, index)]
+    )
+    const { label, open } = spec.detail ?? {}
+    const labelValue = label && rows.formula(label, 'detail.label')
+    const labelPlan = labelValue && labelPlanOf(shown, labelValue, LABEL)
+    if (open) shown.add(OPEN, rows.formula(open, 'detail.open', true).fragment)
+    const probes = addProbes(shown, [...rows.sealed, ...rows.takeMarks()])
+    const { sources, steps, from, where } = rows.finish()
     return {
         keys,
         cells,
+        probes,
         label: labelPlan,
+        isLabelRunning: labelValue?.isRunning === true,
         statement: statement(
             sources,
-            sql`SELECT * FROM ${found} WHERE ${after} ORDER BY ${order} LIMIT ${limit + 1}`,
-            steps
+            sql`SELECT ${shown.list} FROM ${from} WHERE ${where} ORDER BY ${order}`,
+            [...(leaves ? [leaves] : []), ...steps]
         ),
     }
 }
+
+/** Adds the marks to the rows of a statement. */
+export const addProbes = (select: Select, probes: readonly Probe[]): ProbePlan[] =>
+    probes.map(({ at, mark }, i) => ({ at, name: select.add(`probe${i}`, mark) }))

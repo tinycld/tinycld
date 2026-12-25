@@ -1,11 +1,8 @@
 import type { Facts } from '@tinycld/core/server/internal/reports/engine/compile/facts'
+import { dayOfValue } from '@tinycld/core/server/internal/reports/engine/compile/operators'
 import type { ReportRows } from '@tinycld/core/server/internal/reports/engine/compile/report'
 import type { Code, SqlValue } from '@tinycld/core/server/internal/reports/engine/compile/value'
-import {
-    dayOf,
-    dayOfInstant,
-    fiscalYear,
-} from '@tinycld/core/server/internal/reports/engine/sql/days'
+import { fiscalYear } from '@tinycld/core/server/internal/reports/engine/sql/days'
 import {
     alias,
     type Expression,
@@ -66,11 +63,6 @@ function bucketOf(bucket: Bucket, day: Expression, fiscalStart: number) {
     }
 }
 
-function dayOfValue({ type, fragment: value }: SqlValue, { zone }: Facts): Expression {
-    if (type === 'datetime') return dayOfInstant(value, zone)
-    return type === 'date' ? value : dayOf(value)
-}
-
 /** The period of a value that has a day. A fiscal year is a number. */
 export const bucketed = (value: SqlValue, bucket: Bucket, facts: Facts): SqlValue => ({
     type: bucket === 'fiscalYear' ? 'number' : 'text',
@@ -94,6 +86,5 @@ export interface RowKeys {
 export function keysOf(rows: ReportRows): RowKeys {
     rows.findCurrencies()
     const groups = rows.plan.groups.map(group => keyOf(rows, group))
-    rows.checker.groupTargets.push(...groups.map(({ target }) => target))
     return { groups, currencies: [...rows.currencyKeys.values()] }
 }

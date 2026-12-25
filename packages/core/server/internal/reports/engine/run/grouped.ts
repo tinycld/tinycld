@@ -6,6 +6,7 @@ import {
 import { withFacts } from '@tinycld/core/server/internal/reports/engine/compile/facts'
 import {
     compilePage,
+    type PageInput,
     type PagePlan,
     type ViewSort,
 } from '@tinycld/core/server/internal/reports/engine/compile/flat'
@@ -37,20 +38,23 @@ import {
     type ShownGroup,
 } from '@tinycld/core/server/internal/reports/engine/run/group-cursor'
 import { readRunValues, shownValue } from '@tinycld/core/server/internal/reports/engine/run/header'
+import { markedPlaces } from '@tinycld/core/server/internal/reports/engine/run/notices'
 import {
     badCursor,
     isKeyValue,
     type KeyValue,
     keyValuesOf,
 } from '@tinycld/core/server/internal/reports/engine/run/paging'
-import type { RawRow } from '@tinycld/core/server/internal/reports/engine/run/result'
+import { type RawRow, wholesOf } from '@tinycld/core/server/internal/reports/engine/run/result'
+import type { RunResult } from '@tinycld/core/shared/internal/reports/types'
 
 // A page of a report with groups. The first statement gives the groups of the page with their totals, and the second one the
 // detail rows of those that are open.
 
 /** The answer would have more rows than the caller takes. */
 export class PastRows extends Error {
-    constructor() {
+    /** `read`: what the run read up to now, so the caller knows when to run it again. */
+    constructor(readonly read: Pick<RunResult, 'topics' | 'manual'>) {
         super('the report has more rows than asked for')
         this.name = 'PastRows'
     }
@@ -63,6 +67,8 @@ export interface GroupedInput {
     readonly limit: number
     readonly cursor?: string
     readonly refuseOver?: number
+    /** What the run read up to now. */
+    readonly topics: () => Pick<RunResult, 'topics' | 'manual'>
     /** Makes the shape of the result when the statements are compiled. */
     readonly shapeOf: (page: PagePlan, groups: GroupPagePlan) => GroupedShape
 }
@@ -72,6 +78,8 @@ export interface GroupedPage {
     readonly shape: GroupedShape
     readonly totals: readonly RawRow[]
     readonly page: { size: number; next?: string } | null
+    /** The places with an amount that is blank for its currencies. */
+    readonly conditions: readonly string[]
 }
 
 /** The values of the run that the labels of the opening rows name. */
@@ -96,6 +104,7 @@ const isCounted = ({ row }: Entry) => row.kind !== 'total'
 class Grouped {
     readonly #depth: number
     #currencies = 0
+    #wholes: PageInput['wholes']
 
     constructor(readonly input: GroupedInput) {
         this.#depth = input.facts.plan.groups.length
@@ -139,9 +148,11 @@ class Grouped {
     }
 
     async run(): Promise<GroupedPage> {
-        const { viewSort, limit, shapeOf, refuseOver, cursor: hasCursor } = this.input
+        const { viewSort, limit, shapeOf, refuseOver, topics, cursor: hasCursor } = this.input
         const { groups, rows } = await this.#readGroups()
         this.#currencies = groups.currencies.length
+        const totals = rows.filter(isTotal)
+        this.#wholes = wholesOf(groups.wholes, this.#currencies, totals)
         const { cursor } = groups
         const nothing = { leaves: [], after: new Map() }
         const plan = await withFacts(() =>
@@ -159,17 +170,24 @@ class Grouped {
         )
         if (refuseOver && hasCursor === undefined) {
             const inside = open.reduce((sum, { trail }) => sum + Number(trail.at(-1)?.cnt ?? 0), 0)
-            if (closed.length + inside > refuseOver) throw new PastRows()
+            if (closed.length + inside > refuseOver) {
+                throw new PastRows(topics())
+            }
         }
         const shown = await this.#shownBefore(cursor, rows, plan)
         const leaves = this.#reached(open, shown)
         const details = await this.#readDetails(leaves, shown)
         const entries = leaves.length > 0 ? await assembled(details, leaves) : closed
-        const totals = rows.filter(isTotal)
+        const page = this.#cut(entries, { groups, plan, shown, hasDetails: open.length > 0 })
+        const shownDetails = page.entries.flatMap(({ detail }) => (detail ? [detail] : []))
         return {
             shape,
             totals,
-            ...this.#cut(entries, { groups, plan, shown, hasDetails: open.length > 0 }),
+            conditions: [
+                ...markedPlaces(groups.probes, totals),
+                ...markedPlaces(plan.probes, shownDetails),
+            ],
+            ...page,
         }
     }
 
@@ -241,7 +259,12 @@ class Grouped {
             if (place !== undefined) after.set(place, values)
         }
         const page = await withFacts(() =>
-            compilePage(this.#rows(), { viewSort, limit, rows: { leaves, after } })
+            compilePage(this.#rows(), {
+                viewSort,
+                limit,
+                rows: { leaves, after },
+                wholes: this.#wholes,
+            })
         )
         return facts.all<RawRow>(page.statement)
     }

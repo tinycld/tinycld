@@ -1,4 +1,4 @@
-import { NotBuilt, type SqlValue } from '@tinycld/core/server/internal/reports/engine/compile/value'
+import type { SqlValue } from '@tinycld/core/server/internal/reports/engine/compile/value'
 import { type Expression, sql } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import type { SelectOption } from '@tinycld/core/shared/internal/reports/types'
 
@@ -18,7 +18,7 @@ export function optionLabel(value: Expression, options: readonly SelectOption[])
 
 export function labelOf(id: SqlValue): SqlValue {
     if (id.label) return id.label()
-    throw new NotBuilt('label of a computed link')
+    throw new Error('a link has a label')
 }
 
 /** The label as a key of a sort: null for a hidden record and for one with no name. */
@@ -28,8 +28,10 @@ export function labelKey(id: SqlValue): SqlValue {
     return { ...label, fragment: sql`NULLIF(${shown}, '')` }
 }
 
+/** A value with the label of its option. */
+export const shownOf = ({ fragment, options = [], shown }: SqlValue): Expression =>
+    shown ?? optionLabel(fragment, options)
+
 /** The text of a value for a search. */
-export function shownText(value: SqlValue): Expression {
-    if (value.target) return sql`coalesce(${labelKey(value).fragment}, '')`
-    return value.options ? optionLabel(value.fragment, value.options) : value.fragment
-}
+export const shownText = (value: SqlValue): Expression =>
+    value.target ? sql`coalesce(${labelKey(value).fragment}, '')` : shownOf(value)

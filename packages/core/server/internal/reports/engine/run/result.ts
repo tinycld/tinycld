@@ -4,6 +4,9 @@ import {
     OPEN,
     type PagePlan,
 } from '@tinycld/core/server/internal/reports/engine/compile/flat'
+import { currencyName } from '@tinycld/core/server/internal/reports/engine/compile/keys'
+import type { WholePlan } from '@tinycld/core/server/internal/reports/engine/compile/levels'
+import type { Whole } from '@tinycld/core/server/internal/reports/engine/compile/report'
 import { ROW_ID } from '@tinycld/core/server/internal/reports/engine/compile/select'
 import type { Code } from '@tinycld/core/server/internal/reports/engine/compile/value'
 import {
@@ -38,8 +41,30 @@ export interface Shape {
     readonly headings: ReadonlyMap<string, Heading>
     /** The columns whose amounts have a currency of their own on some row above the detail rows. */
     readonly carried: ReadonlySet<string>
+    /** The ids of the currencies that the totals are apart for. */
+    readonly currencies: readonly string[]
     readonly currencyOf: (source: SourceDefinition) => string
 }
+
+/** The figures of the whole report, from the rows of its totals. */
+export const wholesOf = (
+    wholes: readonly WholePlan[],
+    currencies: number,
+    totals: readonly RawRow[]
+): ReadonlyMap<string, Whole> =>
+    new Map(
+        wholes.map(({ key, name }) => {
+            const figures = totals.map(row => {
+                const codes = Array.from({ length: currencies }, (_, i) => {
+                    const code = row[currencyName(i)] ?? null
+                    return code === null ? null : String(code)
+                })
+                const sum = row[name] ?? null
+                return { codes, sum: sum === null ? null : Number(sum) }
+            })
+            return [key, figures]
+        })
+    )
 
 export const cellValue = (value: CellValue, type: ResultType | undefined) =>
     type === 'bool' && value !== null ? Boolean(value) : value
@@ -60,6 +85,12 @@ function columnLabel({ column, path }: ColumnPlan): string {
 }
 
 const PERCENTS = ['percentOfParent', 'percentOfTotal', 'percentOfSection']
+
+/** No row sorts by a value that reads the rows before it. The first column sorts by the label of the rows. */
+function canSort({ plan: { columns }, page }: Shape, { plan, isRunning }: CellPlan): boolean {
+    if (plan.column.writeIn) return false
+    return !(plan === columns[0] && page.label ? page.isLabelRunning : isRunning)
+}
 
 export function resultColumn(shape: Shape, cell: CellPlan): ResultColumn {
     const { plan, label, code, options } = cell
@@ -83,7 +114,8 @@ export function resultColumn(shape: Shape, cell: CellPlan): ResultColumn {
         ...(hasOwnCode && { currencyCell: `${id}@currency` }),
         ...(label && { labelCell: `${id}@label`, labelType: label.type || 'text' }),
         ...(label?.type === 'money' && { labelCurrencyCell: `${id}@labelCurrency` }),
-        ...(writeIn ? { writeIn: true } : { sortable: true }),
+        ...(writeIn && { writeIn: true }),
+        ...(canSort(shape, cell) && { sortable: true }),
         ...(plan.blankReadLevel > 0 && { blankAbove: true }),
         ...(isGroupOnly(shape, plan) && { groupOnly: true }),
         ...(heading && { heading }),
@@ -101,6 +133,27 @@ export function codeText(
     return code && 'source' in code ? shape.currencyOf(code.source) || null : null
 }
 
+interface Amount extends Pick<CellPlan, 'code' | 'codeName' | 'mixed'> {
+    readonly id: string
+    /** The currency of the column on the detail rows. */
+    readonly shown?: Code
+}
+
+/** The currency of an amount, in a column whose rows can have their own. A cell that is blank for its currencies has none. */
+export function addCode(shape: Shape, cells: ResultRow['cells'], amount: Amount, row: RawRow) {
+    const { id, code, codeName, mixed, shown = code } = amount
+    const hasCell = shape.carried.has(id) || (shown && 'id' in shown)
+    if (!hasCell || (mixed && row[mixed])) return
+    const name = `${id}@currency`
+    const own = codeName ? (row[codeName] ?? null) : null
+    if (own !== null) cells[name] = own
+    else if (shown && 'source' in shown) cells[name] = shape.currencyOf(shown.source) || null
+    else if (shown && shape.currencies.includes(shown.id)) {
+        // A cell with no value has the currency of the totals that it is among
+        cells[name] = row[currencyName(shape.currencies.indexOf(shown.id))] ?? null
+    }
+}
+
 /** The label of a record in a cell. */
 export function linkedLabel(label: LabelPlan, id: CellValue | undefined, row: RawRow): CellValue {
     const shown = recordLabel(
@@ -112,15 +165,20 @@ export function linkedLabel(label: LabelPlan, id: CellValue | undefined, row: Ra
     return typeof shown === 'number' ? cellValue(shown, label.type) : shown
 }
 
+/** The columns with no value in a row because it would add amounts of two currencies. */
+export const blankColumns = (shape: Shape, row: RawRow): string[] =>
+    shownCells(shape).flatMap(({ mixed, plan }) => (mixed && row[mixed] ? [plan.column.id] : []))
+
 function detailCells(shape: Shape, row: RawRow): ResultRow['cells'] {
     const cells: ResultRow['cells'] = {}
-    for (const { plan, type, value: name, codeName, label, tone } of shownCells(shape)) {
+    for (const cell of shownCells(shape)) {
+        const { plan, type, value: name, code, codeName, mixed, label, tone } = cell
         const { column } = plan
         const { id } = column
         if (column.detail === 'blank') continue
         const value = cellValue(row[name] ?? null, type)
         cells[id] = value
-        if (codeName) cells[`${id}@currency`] = row[codeName] ?? null
+        if (type === 'money') addCode(shape, cells, { id, code, codeName, mixed, shown: code }, row)
         if (label) cells[`${id}@label`] = linkedLabel(label, row[name], row)
         if (label?.type === 'money') {
             cells[`${id}@labelCurrency`] = codeText(shape, label.code, label.codeName, row)

@@ -17,6 +17,7 @@ import {
     observed,
     planFaults,
     queryPlan,
+    tableSteps,
 } from '@tinycld/core/server/internal/reports/engine/testing/shape'
 import type { ReportReader, ReportSource } from '@tinycld/core/server/internal/reports/source-types'
 import { loadSpec } from '@tinycld/core/shared/internal/reports/definition/load'
@@ -271,6 +272,110 @@ describe('the statements', () => {
             const reads = plainStatement(statement).text.match(/typeof/g) ?? []
             expect(reads.length).toBeLessThan(8 * 10)
         }
+    })
+})
+
+describe('a lookup', () => {
+    const call = (op: string, ...args: object[]) => ({ op, args })
+    const samePen = call('eq', { path: [{ link: 'pen' }] }, { outer: [{ link: 'pen' }] })
+    const isAbove = (grams: number) =>
+        call('gt', call('mul', field('grams'), field('grams')), { value: grams })
+    const lookUp = (where: object, rest = {}) => ({
+        op: 'lookup',
+        source: 'zoo.meals',
+        value: field('grams'),
+        pick: 'sum',
+        where,
+        ...rest,
+    })
+    const manyRows = (statistics: boolean) => {
+        const db = makeDatabase()
+        const pen = db.prepare('INSERT INTO zoo_pens VALUES (?, ?, 1)')
+        const meal = db.prepare('INSERT INTO zoo_meals VALUES (?, ?, ?, 0, 1, ?)')
+        db.exec('BEGIN')
+        for (let i = 0; i < 1000; i += 1) pen.run(`pen${i}`, `Pen ${i}`)
+        for (let i = 0; i < 5000; i += 1)
+            meal.run(`meal${i}`, `pen${i % 1000}`, `2026-0${1 + (i % 9)}-15`, `Meal ${i}`)
+        db.exec('COMMIT')
+        if (statistics) db.exec('ANALYZE')
+        return db
+    }
+    const twice = {
+        columns: [
+            note,
+            { id: 'all', formula: lookUp(samePen) },
+            { id: 'again', formula: call('add', lookUp(samePen), { value: 1 }) },
+        ],
+        noTotal: true,
+        sort: [{ col: 'note' }],
+    }
+
+    test('has both barriers around its rows, and its formulas are outside of them', async () => {
+        const { db, seen, run } = setUp({
+            columns: [note, { id: 'all', formula: lookUp(call('and', samePen, isAbove(1))) }],
+            noTotal: true,
+        })
+        await run()
+        const sources = seen.flatMap(statement =>
+            plainStatement(statement)
+                .text.split(/(?=AS\s+MATERIALIZED)/)
+                .filter(source => /zoo_meals/.test(source))
+        )
+        // The ids of the page, the rows of the page and those of the lookup
+        expect(sources).toHaveLength(3)
+        for (const source of sources) {
+            expect(source).toMatch(/LIMIT -1\s*\)/)
+            expect(source.split('LIMIT -1')[0]).not.toMatch(/\*|abs/)
+            expect(source.split('LIMIT -1').at(-1)).not.toMatch(/zoo_/)
+        }
+        for (const statement of seen)
+            expect(queryPlan(db, statement)).toContainEqual(expect.stringMatching(/^MATERIALIZE/))
+    })
+
+    test.each([
+        ['no statistics', false],
+        ['statistics', true],
+    ])('of a page of 200 rows is in its statement and reads by the index, with %s', async (_, has) => {
+        const { db, seen, run } = setUp(twice, { db: manyRows(has), options: { limit: 200 } })
+        const { rows } = await run()
+        expect(rows).toHaveLength(200)
+        // Each pen has five meals of one gram
+        expect(rows[0]?.cells).toEqual({ note: 'Meal 0', all: 5, again: 6 })
+        // The ids of the page, then its cells
+        expect(seen).toHaveLength(2)
+        const steps = seen.flatMap(statement => tableSteps(db, statement, 'zoo_meals'))
+        const searches = steps.filter(step => /^SEARCH \S+ USING INDEX meals_pen_day/.test(step))
+        // Two equal lookups are one read, beside the reads of the ids and of the rows of the page
+        expect(searches).toHaveLength(1)
+        expect(steps).toHaveLength(3)
+    })
+
+    test('32 lookups, and the longest chain of formulas with a lookup each, run', async () => {
+        const columnsOf = (length: number, formula: (i: number, value: object) => object) =>
+            Array.from({ length }, (_, i) => ({
+                id: `c${i}`,
+                formula: formula(i, lookUp(call('and', samePen, isAbove(i)))),
+            }))
+        const alone = await cellsOf({ columns: columnsOf(32, (_, value) => value), noTotal: true })
+        expect(alone.map(cells => cells.c31)).toEqual([10, 20, 30, 40])
+        const chain = await cellsOf({
+            // The checker counts the levels of the lookup too, so the chain is shorter than 32
+            columns: columnsOf(28, (i, value) =>
+                i === 0 ? value : call('add', { col: `c${i - 1}` }, value)
+            ),
+            noTotal: true,
+        })
+        expect(chain.map(cells => cells.c27)).toEqual([280, 560, 840, 1120])
+    })
+
+    test('counts no hidden row', async () => {
+        const where = call('gt', field('grams'), { value: 0 })
+        const count = { id: 'n', formula: lookUp(where, { pick: 'count' }) }
+        const spec = { columns: [note, count], noTotal: true }
+        expect(await cellsOf(spec, { visible: { 'zoo/meals': ['m1', 'm4'] } })).toEqual([
+            { note: 'a', n: 2 },
+            { note: 'd', n: 2 },
+        ])
     })
 })
 
