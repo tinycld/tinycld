@@ -1,0 +1,588 @@
+// The routes that run a report, on a real server. Each run has the rights of its reader: the owner of a report counts only
+// for who can open its definition.
+import { newId } from '@ferrobase/client'
+import { createAuth, memoryStorage } from '@ferrobase/client/auth'
+import { insert } from '@tinycld/core/server/internal/schema-client'
+import { linesOf } from '@tinycld/core/server/internal/server-log'
+import { settleJobs } from '@tinycld/core/server/internal/test-server'
+import {
+    MOST_DEFINITION_BYTES,
+    MOST_DEFINITION_PARTS,
+} from '@tinycld/core/shared/internal/reports/limits'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import {
+    type Answer,
+    ORDERS,
+    plainOrders,
+    post,
+    REPORTS,
+    type RouteWorld,
+    rowsOf,
+    run,
+    SHORT_RUN,
+    startRouteWorld,
+} from './testing/route-world'
+
+let world: RouteWorld
+
+beforeAll(async () => {
+    world = await startRouteWorld()
+})
+
+afterAll(async () => {
+    await world?.stop()
+})
+
+const NO_ACCESS = { error: { code: 'no_access', message: 'You cannot view this report.' } }
+
+/** The rows of each reader, by their own rights. The guest sees the order of a team, and not the team. */
+const ADMIN_ROWS = [
+    ['Alpha', 'Red', 100],
+    ['Beta', 'Blue', 200],
+    ['Epsilon', 'Red', 1000],
+    ['total', 1300],
+]
+const MEMBER_ROWS = [
+    ['Alpha', 'Red', 100],
+    ['Beta', 'Blue', 200],
+    ['Delta', 'Blue', 40],
+    ['total', 340],
+]
+const GUEST_ROWS = [
+    ['Gamma', 'Guests', 5],
+    ['Zeta', null, 2],
+    ['total', 7],
+]
+
+describe('a report runs with the rights of its reader', () => {
+    test('the owner of the report gives no right and takes none away', async () => {
+        const { admin, member, guest, addReport, probe } = world
+        const reportId = await addReport(guest, ORDERS, { published: true })
+        const answers = async () => {
+            const all: Answer[] = []
+            for (const reader of [admin, member, guest]) {
+                const saved = await run(reader, { reportId })
+                expect(saved.status, saved.text).toBe(200)
+                // The same definition as a draft has no owner at all
+                expect((await run(reader, { spec: ORDERS })).body).toEqual(saved.body)
+                all.push(saved.body)
+            }
+            return all
+        }
+        const ofGuest = await answers()
+        expect(ofGuest.map(rowsOf)).toEqual([ADMIN_ROWS, MEMBER_ROWS, GUEST_ROWS])
+
+        await probe({
+            op: 'update',
+            collection: REPORTS,
+            id: reportId,
+            values: { owner: admin.id },
+        })
+        // The guest can now read the definition only by a share
+        await probe({
+            op: 'create',
+            collection: 'core/report_shares',
+            values: { report: reportId, user: guest.id, role: 'viewer' },
+        })
+        expect(await answers()).toEqual(ofGuest)
+        await probe({
+            op: 'update',
+            collection: REPORTS,
+            id: reportId,
+            values: { owner: guest.id },
+        })
+        expect(await answers()).toEqual(ofGuest)
+    })
+
+    test('the heading, the currency and the lines of the header are those of the reader', async () => {
+        const { admin, member, guest, teams, addReport } = world
+        const reportId = await addReport(guest, ORDERS, { published: true })
+        const body = { reportId, params: { teams: [teams.blue] } }
+        const [ofAdmin, ofMember, ofGuest] = [
+            (await run(admin, body)).body,
+            (await run(member, body)).body,
+            (await run(guest, body)).body,
+        ]
+        const headOf = ({ heading, headerLines, columns }: typeof ofAdmin) => ({
+            heading,
+            headerLines,
+            currency: columns?.find(({ id }) => id === 'amount')?.currency,
+        })
+        const ofStaff = { heading: 'Acme', headerLines: ['Teams: Blue'], currency: 'EUR' }
+        expect(headOf(ofAdmin)).toEqual(ofStaff)
+        expect(headOf(ofMember)).toEqual(ofStaff)
+        // The guest named a team that the guest cannot see
+        expect(headOf(ofGuest)).toEqual({
+            heading: 'Guest Ltd',
+            headerLines: [''],
+            currency: 'USD',
+        })
+        expect(rowsOf(ofMember)).toEqual([
+            ['Beta', 'Blue', 200],
+            ['Delta', 'Blue', 40],
+            ['total', 240],
+        ])
+    })
+
+    test('a source refuses the reader and not the owner of the report', async () => {
+        const { admin, member, guest, addReport } = world
+        const reportId = await addReport(guest, plainOrders('widgets.staff'), { published: true })
+        expect(rowsOf((await run(member, { reportId })).body)).toEqual(MEMBER_ROWS)
+        const ofGuest = await run(guest, { reportId })
+        expect(ofGuest).toMatchObject({
+            status: 403,
+            body: { error: { code: 'reader_refused', message: 'Only the staff can see this.' } },
+        })
+        expect(await run(admin, { reportId })).toMatchObject({
+            status: 409,
+            body: { error: { message: 'Choose a branch first.' } },
+        })
+    })
+
+    test('the labels of a param are those that the reader can see', async () => {
+        const { admin, guest, teams, addReport } = world
+        const reportId = await addReport(admin, ORDERS, { published: true })
+        const ask = (who: typeof admin, source: object) =>
+            post(who, 'widgets/reports/param-options', {
+                ...source,
+                param: 'teams',
+                values: [teams.red, teams.blue, teams.own],
+                today: '2026-12-25',
+            })
+        const both = [
+            { value: teams.blue, label: 'Blue' },
+            { value: teams.red, label: 'Red' },
+        ]
+        expect((await ask(admin, { reportId })).body).toEqual({ options: both, groups: [] })
+        const ofGuest = await ask(guest, { spec: ORDERS })
+        expect(ofGuest.body).toEqual({
+            options: [{ value: teams.own, label: 'Guests' }],
+            groups: [],
+        })
+        // The guest has no share of this report
+        expect(await ask(guest, { reportId })).toMatchObject({ status: 403, body: NO_ACCESS })
+    })
+})
+
+describe('who can open a saved report', () => {
+    test('a report that is not there and one that the reader cannot read have one answer', async () => {
+        const { admin, member, addReport } = world
+        const reportId = await addReport(admin, ORDERS)
+        const hidden = await run(member, { reportId })
+        expect(hidden).toMatchObject({ status: 403, body: NO_ACCESS })
+        for (const id of [newId(), 'x', '', 'a'.repeat(2000)]) {
+            const missing = await run(member, { reportId: id })
+            expect({ id, status: missing.status, text: missing.text }).toEqual({
+                id,
+                status: 403,
+                text: hidden.text,
+            })
+        }
+    })
+
+    test('a share through a group opens it until the group loses the person', async () => {
+        const { admin, member, owner, addReport, probe } = world
+        const reportId = await addReport(admin, ORDERS)
+        const group = newId()
+        await insert(owner, 'user_groups', { id: group, name: `Readers ${group}` })
+        await insert(admin, 'core/report_shares', {
+            id: newId(),
+            report: reportId,
+            group_id: group,
+            role: 'viewer',
+        })
+        expect((await run(member, { reportId })).status).toBe(403)
+        const seat = await insert(owner, 'group_members', {
+            id: newId(),
+            group_id: group,
+            user: member.id,
+        })
+        expect(rowsOf((await run(member, { reportId })).body)).toEqual(MEMBER_ROWS)
+        await probe({ op: 'delete', collection: 'group_members', id: seat.id })
+        expect(await run(member, { reportId })).toMatchObject({ status: 403, body: NO_ACCESS })
+    })
+
+    test('a disabled person runs nothing', async () => {
+        const { clients, owner } = world
+        const left = await clients.signIn('member')
+        expect((await run(left, { spec: ORDERS })).status).toBe(200)
+        const answer = await owner.fetch(`/api/auth/admin/users/${left.id}`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ disabled: true }),
+        })
+        expect(answer.status, await answer.text()).toBe(200)
+        expect((await run(left, { spec: ORDERS })).status).toBe(401)
+    })
+
+    test('nobody without a session runs a report', async () => {
+        const visitor = { fetch: world.server.fetch }
+        expect((await run(visitor, { spec: ORDERS })).status).toBe(401)
+        const options = await post(visitor, 'widgets/reports/param-options', { spec: ORDERS })
+        expect(options.status).toBe(401)
+    })
+
+    // A run answers a POST, and the server asks the scope `write` for each POST of a token
+    test('an API token that only reads gets the sources and no run', async () => {
+        const auth = createAuth({
+            url: world.server.url,
+            storage: memoryStorage(),
+            plainStorage: memoryStorage(),
+        })
+        await auth.signIn('user@tinycld.org', 'TestUser1234!')
+        await auth.reauth({ password: 'TestUser1234!' })
+        const tokenOf = async (scopes: ('read' | 'write')[]) => {
+            const { token } = await auth.createApiToken({
+                name: 'Script',
+                scopes,
+                expiresInDays: 1,
+            })
+            const authorization = `Bearer ${token}`
+            const fetchAs: typeof world.server.fetch = (path, init) =>
+                world.server.fetch(path, { ...init, headers: { ...init?.headers, authorization } })
+            return { fetch: fetchAs }
+        }
+        const reads = await tokenOf(['read'])
+        expect((await reads.fetch('/api/core/reports/sources')).status).toBe(200)
+        expect(await run(reads, { spec: ORDERS })).toMatchObject({
+            status: 403,
+            body: { error: { code: 'insufficient_scope' } },
+        })
+        expect((await run(await tokenOf(['read', 'write']), { spec: ORDERS })).status).toBe(200)
+    })
+})
+
+describe('the request of a run', () => {
+    const problem = (path: string) => ({ problems: { [path]: { code: 'invalid' } } })
+    const zone = { name: 'UTC', changes: [[0, 0]] }
+
+    test.each([
+        ['has no definition', {}, {}],
+        ['has two definitions', { spec: ORDERS, reportId: 'r' }, {}],
+        [
+            'has a part that no run has',
+            { spec: ORDERS, source: 'widgets.orders' },
+            problem('source'),
+        ],
+        [
+            'has an option that no run has',
+            { spec: ORDERS, options: { page: 2 } },
+            problem('options.page'),
+        ],
+        ['has a broken limit', { spec: ORDERS, options: { limit: 1.5 } }, problem('options.limit')],
+        ['has a wrong sort', { spec: ORDERS, options: { sort: 'title' } }, problem('options.sort')],
+        [
+            'has a clock with no order',
+            {
+                spec: ORDERS,
+                options: {
+                    zone: {
+                        name: 'X',
+                        changes: [
+                            [5, 0],
+                            [1, 0],
+                        ],
+                    },
+                },
+            },
+            problem('options.zone'),
+        ],
+        ['has a query with a number', { spec: ORDERS, query: { a: 1 } }, problem('query.a')],
+        [
+            'has a day that is none',
+            { spec: ORDERS, options: { today: '2026-02-30', zone } },
+            problem('options.today'),
+        ],
+        ['is a list', [], {}],
+        ['is no JSON', '{', {}],
+        ['is empty', '', {}],
+        ['has too many levels', `{"spec":${'['.repeat(200_000)}`, {}],
+        [
+            'has closed lists on too many levels',
+            `{"spec":${'['.repeat(60_000)}${']'.repeat(60_000)}}`,
+            {},
+        ],
+    ])('is refused when it %s', async (_name, body, wanted) => {
+        const answer = await run(world.member, body)
+        expect(answer.status, answer.text).toBe(400)
+        expect(answer.body).toMatchObject({ error: { message: expect.any(String) }, ...wanted })
+        expect(answer.body.error?.message).not.toMatch(/token|stack|Unexpected/)
+    })
+
+    test('the refusal of two definitions and of none says what to send', async () => {
+        const { member } = world
+        const messageOf = async (body: object) => (await run(member, body)).body.error?.message
+        expect(await messageOf({})).toBe('The request has no spec and no reportId.')
+        expect(await messageOf({ spec: ORDERS, reportId: 'r' })).toBe(
+            'The request has a spec or a reportId, not both.'
+        )
+    })
+
+    test('a definition has the limits of a saved one', async () => {
+        const large = { ...ORDERS, emptyText: 'x'.repeat(MOST_DEFINITION_BYTES) }
+        const many = { ...ORDERS, pad: Array.from({ length: MOST_DEFINITION_PARTS }, () => 0) }
+        for (const spec of [large, many]) {
+            const answer = await run(world.member, { spec })
+            expect(answer.status).toBe(400)
+            expect(answer.body).toMatchObject({ problems: { spec: { code: 'spec_too_large' } } })
+        }
+    })
+
+    test('a run opens a page, and the cursor gives the next one', async () => {
+        const { member } = world
+        const first = await run(member, { spec: plainOrders(), options: { limit: 2 } })
+        expect(first.body.rows?.filter(({ kind }) => kind === 'detail')).toHaveLength(2)
+        const cursor = first.body.page?.next
+        const next = await run(member, { spec: plainOrders(), options: { limit: 2, cursor } })
+        expect(rowsOf(next.body)[0]).toEqual(['Delta', 'Blue', 40])
+        const wrong = await run(member, { spec: plainOrders(), options: { cursor: 'nope' } })
+        expect(wrong).toMatchObject({ status: 400, body: problem('options.cursor') })
+    })
+})
+
+describe('the definition of a run', () => {
+    test('each problem has its path, also in a stored definition', async () => {
+        const { member, addReport } = world
+        const unknown = plainOrders('widgets.orders', {
+            columns: [{ id: 'x', path: [{ field: 'nope' }] }],
+        })
+        const wanted = {
+            status: 422,
+            body: {
+                error: { message: 'The report names something that does not exist.' },
+                problems: { 'columns.0.path.0.field': { code: 'unknown_field' } },
+            },
+        }
+        expect(await run(member, { spec: unknown })).toMatchObject(wanted)
+        const reportId = await addReport(member, unknown)
+        expect(await run(member, { reportId })).toMatchObject(wanted)
+        expect(await run(member, { spec: { ...ORDERS, version: 3 } })).toMatchObject({
+            status: 400,
+            body: {
+                error: { message: 'The report is not valid.' },
+                problems: { version: { code: 'invalid' } },
+            },
+        })
+    })
+
+    test('a param and a sort that the report does not have are refused by path', async () => {
+        const { member } = world
+        const params = await run(member, { spec: ORDERS, params: { nope: 1 } })
+        expect(params).toMatchObject({ status: 400, body: { problems: { 'params.nope': {} } } })
+        const sort = await run(member, { spec: ORDERS, options: { sort: [{ col: 'nope' }] } })
+        expect(sort).toMatchObject({
+            status: 422,
+            body: { problems: { 'options.sort.0.col': {} } },
+        })
+    })
+
+    test('a condition of the options that reads the groups picked from them is refused', async () => {
+        const [teams] = ORDERS.params
+        const spec = {
+            ...ORDERS,
+            params: [
+                {
+                    ...teams,
+                    optionsFrom: {
+                        ...teams?.optionsFrom,
+                        group: [{ field: 'name' }],
+                        where: {
+                            op: 'in',
+                            args: [{ path: [{ field: 'id' }] }, { param: 'teams' }],
+                        },
+                    },
+                },
+            ],
+        }
+        const answer = await run(world.member, { spec, params: { teams: [{ group: 'Red' }] } })
+        expect(answer.status, answer.text).toBe(400)
+        expect(answer.body.problems).toEqual({
+            'params.0.optionsFrom.where': {
+                code: 'invalid',
+                message: 'the options of "teams" read a group picked from them',
+            },
+        })
+    })
+
+    test('a report runs only at the address of the package of its source', async () => {
+        const answer = await run(world.member, { spec: plainOrders('gadgets.orders') })
+        expect(answer).toMatchObject({
+            status: 400,
+            body: { problems: { source: { code: 'wrong_package' } } },
+        })
+    })
+
+    test('a part that the engine does not have yet is 501', async () => {
+        const spec = {
+            version: 4,
+            source: 'widgets.orders',
+            columns: [
+                { id: 'team', path: [{ link: 'team' }] },
+                { id: 'amount', path: [{ field: 'amount' }], aggregate: 'sum' },
+            ],
+            groups: [{ id: 'byTeam', col: 'team' }],
+            pivot: { path: [{ field: 'title' }], cell: 'amount' },
+        }
+        const answer = await run(world.member, { spec })
+        expect(answer).toMatchObject({ status: 501, body: { error: { code: 'not_built' } } })
+    })
+
+    // To leave the condition out would show the rows of another page
+    test('a query that the source makes conditions of is 501, until the engine has them', async () => {
+        const { member } = world
+        const spec = plainOrders('widgets.scoped')
+        expect(await run(member, { spec, query: { title: 'Alpha' } })).toMatchObject({
+            status: 501,
+            body: { error: { code: 'not_built' } },
+        })
+        expect(rowsOf((await run(member, { spec, query: { other: 'a' } })).body)).toEqual(
+            MEMBER_ROWS
+        )
+    })
+})
+
+describe('what stops a run', () => {
+    test('a run past its time is 408', async () => {
+        const body = { spec: plainOrders('widgets.slow'), options: { limit: SHORT_RUN } }
+        expect(await run(world.member, body)).toMatchObject({
+            status: 408,
+            body: { error: { code: 'timeout', message: 'The report took too long to run.' } },
+        })
+    })
+
+    test('a sum that is too large is 422', async () => {
+        // Another person, so the totals of the other tests stay
+        const rich = await world.clients.signIn('member')
+        for (const title of ['One', 'Two']) {
+            await insert(rich, 'widgets/orders', {
+                id: newId(),
+                owner: rich.id,
+                open: false,
+                title,
+                amount: Number.MAX_SAFE_INTEGER,
+            })
+        }
+        expect(await run(rich, { spec: plainOrders() })).toMatchObject({
+            status: 422,
+            body: {
+                error: { code: 'amount_too_large', message: 'An amount is too large to total.' },
+                problems: { spec: { code: 'amount_too_large' } },
+            },
+        })
+    })
+
+    test('an error of a package says nothing to the reader, and the log has it', async () => {
+        const answer = await run(world.member, { spec: plainOrders('widgets.faulty') })
+        expect(answer).toMatchObject({
+            status: 500,
+            body: { error: { code: 'server_error', message: 'The report could not run.' } },
+        })
+        expect(answer.text).not.toContain('secret')
+        expect(linesOf(world.logs, 'secret of the package')).not.toEqual([])
+    })
+
+    test('the end of the memory is a failure and no result', async () => {
+        const answer = await run(world.member, { spec: plainOrders('widgets.hungry') })
+        expect(answer.status, answer.text).toBe(500)
+        expect(answer.body.rows).toBeUndefined()
+    })
+})
+
+describe('when an open report runs again', () => {
+    test('the topics are the collections that the run and the rules read', async () => {
+        const { body } = await run(world.member, { spec: plainOrders() })
+        // The rules read the role of the reader. The server does not name `users` for it, so the route does
+        expect(body.topics).toEqual([
+            'users',
+            'widgets/companies',
+            'widgets/orders',
+            'widgets/teams',
+        ])
+        expect(body.manual).toBeUndefined()
+    })
+
+    test('the next run has the new role of the reader', async () => {
+        const { clients, owner } = world
+        const moved = await clients.signIn('member')
+        const spec = plainOrders()
+        expect(rowsOf((await run(moved, { spec })).body)).toHaveLength(3)
+        const answer = await owner.fetch(`/api/auth/admin/users/${moved.id}`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ role: 'guest' }),
+        })
+        expect(answer.status, await answer.text()).toBe(200)
+        expect(rowsOf((await run(moved, { spec })).body)).toEqual([['total', 0]])
+    })
+
+    test('a shipped report of a quiet source is live when the package says so', async () => {
+        const { member, server, shipped } = world
+        // The first run of this file asked for the work that ships the reports, and it did not wait for it
+        await run(member, { spec: plainOrders() })
+        await settleJobs(server)
+        const [live, quiet] = [
+            await shipped('widgets.all_live'),
+            await shipped('widgets.all_quiet'),
+        ]
+        const resultOf = async (body: object) => (await run(member, body)).body
+        expect(await resultOf({ reportId: live.id })).toMatchObject({
+            topics: ['users', 'widgets/notes'],
+        })
+        const byHand = { topics: [], manual: true }
+        expect(await resultOf({ reportId: quiet.id })).toMatchObject(byHand)
+        // The builder shows a draft, and it is not the shipped report
+        expect(await resultOf({ spec: live.spec })).toMatchObject(byHand)
+    })
+})
+
+describe('the labels of a param', () => {
+    const ask = (body: object) =>
+        post(world.member, 'widgets/reports/param-options', {
+            spec: ORDERS,
+            param: 'teams',
+            today: '2026-12-25',
+            ...body,
+        })
+
+    test.each([
+        ['a param that takes no options', { param: 'nope', values: ['a'] }, 'param'],
+        ['too many values', { values: Array.from({ length: 1001 }, (_, i) => `v${i}`) }, 'values'],
+        ['values with a search', { values: ['a'], search: 'b' }, 'values'],
+        ['a search that is too long', { search: 'x'.repeat(201) }, 'search'],
+        ['a limit of nothing', { limit: 0 }, 'limit'],
+        ['a limit that is too large', { limit: 1001 }, 'limit'],
+        ['a group of a param with no groups', { group: 'north' }, 'group'],
+        ['an unknown part', { page: 1 }, 'page'],
+        ['no day', { today: undefined }, 'today'],
+    ])('%s is refused by path', async (_name, body, path) => {
+        const answer = await ask(body)
+        expect(answer.status, answer.text).toBe(400)
+        expect(Object.keys(answer.body.problems ?? {})).toEqual([path])
+    })
+
+    // The engine has no statement for them yet
+    test('a page of options is 501', async () => {
+        for (const body of [{}, { search: 'Re' }, { limit: 1 }]) {
+            expect(await ask(body)).toMatchObject({
+                status: 501,
+                body: { error: { code: 'not_built' } },
+            })
+        }
+    })
+})
+
+test.each([
+    'run',
+    'sources',
+])('the route %s works when the work on a new build cannot start', async name => {
+    const { member, probe, logs } = world
+    await probe({ op: 'stop' })
+    const before = linesOf(logs, 'the work on a new build did not start').length
+    const answer =
+        name === 'run'
+            ? await run(member, { spec: plainOrders() })
+            : await member.fetch('/api/core/reports/sources')
+    await probe({ op: 'go' })
+    expect(answer.status).toBe(200)
+    expect(linesOf(logs, 'the work on a new build did not start').length).toBe(before + 1)
+})

@@ -1,8 +1,9 @@
 // Ferrobase runs nothing at a start (G67). So the key `reports.build` in `kv` holds a hash of what the packages gave.
 // While it is another one, a job ships their reports and then checks each saved one.
-import { cron, type Db, jobs, kv } from 'ferrobase:server'
+import { cron, type Db, jobs, kv, log } from 'ferrobase:server'
 import { buildHash, digestOf } from '@tinycld/core/server/internal/reports/build-hash'
 import { providedReports } from '@tinycld/core/server/internal/reports/entries'
+import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
 const BUILT = 'reports.build'
 /** Who does the work now: a large check takes more than a minute, and must not run two times. */
@@ -32,6 +33,17 @@ export async function ensureReportsCurrent(): Promise<void> {
     const hash = await buildHash()
     if ((await kv.get(BUILT)) === hash) return
     await jobs.enqueue(BUILD_JOB, { hash } satisfies Build, { key: hash })
+}
+
+/** `ensureReportsCurrent` for a route: when it fails, the route still answers, and the schedule tries again. */
+export async function startReportsCurrent(): Promise<void> {
+    try {
+        await ensureReportsCurrent()
+    } catch (error) {
+        rethrowIfMemoryEnded(error)
+        const message = 'the work on a new build did not start'
+        log.warn('reports.current', message, { error: String(error) })
+    }
 }
 
 const keyOf = async (...parts: (string | number)[]) =>
