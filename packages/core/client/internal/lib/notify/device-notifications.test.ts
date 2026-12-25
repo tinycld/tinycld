@@ -1,15 +1,19 @@
 // The phone and its notifications of the system, with two real servers. Only the native module is a fake.
 import { type Auth, createAuth, memoryStorage } from '@ferrobase/client/auth'
+import { useLeavingServers } from '@tinycld/core/client/internal/lib/leaving-servers'
 import { createDeviceNotifications } from '@tinycld/core/client/internal/lib/notify/device-notifications'
 import type { DeviceNotificationsApi } from '@tinycld/core/client/internal/lib/notify/device-notifications-api'
 import { savedDevice } from '@tinycld/core/client/internal/lib/notify/saved-device'
+import {
+    connectToServer,
+    openLinkServer,
+    switchToServer,
+} from '@tinycld/core/client/internal/lib/server-handoff'
 import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
-import {
-    removeSavedServer,
-    useLeavingServers,
-} from '@tinycld/core/client/internal/lib/use-saved-servers'
+import { removeSavedServer } from '@tinycld/core/client/internal/lib/use-saved-servers'
 import { currentDb } from '@tinycld/core/client/lib/data'
+import { getResolvedAddress } from '@tinycld/core/client/lib/server-address'
 import { readServers, setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession, forgetServer, signOutOf } from '@tinycld/core/client/lib/session'
 import {
@@ -561,13 +565,13 @@ test('an old row stays in the list when the user removed the phone in a browser'
 const isInList = (url: string) => readServers().some(({ origin }) => origin === url)
 
 /** The phone is on the first server, and the second one is on the screen. */
-async function signInOnBoth() {
-    const devices = await devicesOf()
-    const { auth } = await signIn()
+async function signInOnBoth(email = EMAIL) {
+    const devices = await devicesOf(email)
+    const { auth } = await signIn(email)
     await hasCount(devices, 1)
     await device.idle()
     const bearer = `Bearer ${await auth.accessToken()}`
-    await signIn(EMAIL, servers[1])
+    await signIn(email, servers[1])
     await device.idle()
     network.sent = []
     return { devices, bearer, url: servers[0].url }
@@ -850,7 +854,55 @@ test('an open app shows only what is for a user who is signed in', async () => {
     expect(currentDb()).toBeNull()
 })
 
-// The last two: each starts the app again, and the apps of before stay open beside it
+/** A removal of the first server that is in work: the request that removes the phone waits. */
+async function removalInWork() {
+    // Another user than most tests: a server refuses too many sign-ins of one user in a short time
+    const both = await signInOnBoth(OTHER)
+    const release = hold(request => request.startsWith(`DELETE ${DEVICES}`))
+    const removed = removeSavedServer(both.url)
+    await untilPasses(() =>
+        expect(network.sent.some(one => one.startsWith(`DELETE ${DEVICES}`))).toBe(true)
+    )
+    return { ...both, release, removed }
+}
+
+test('a server that goes out of the list is not a way to it', async () => {
+    const { url, release, removed } = await removalInWork()
+    expect(switchToServer(url)).toBe(false)
+    expect(getResolvedAddress()).toBe(servers[1].url)
+    release()
+    await removed
+    expect(switchToServer(url)).toBe(true)
+    expect(getResolvedAddress()).toBe(url)
+})
+
+test.each([
+    ['a typed address', (url: string) => connectToServer(url)],
+    ['an app link', (url: string) => openLinkServer(url, () => true)],
+])('%s of a server that is leaving goes there after the removal', async (_name, go) => {
+    const { url, release, removed } = await removalInWork()
+    const gone = go(url)
+    release()
+    await Promise.all([removed, gone])
+    expect(getResolvedAddress()).toBe(url)
+    expect(isInList(url)).toBe(true)
+})
+
+test('no registration starts for a server that goes out of the list', async () => {
+    const { devices, url, release, removed } = await removalInWork()
+    // As a press on a notification of this server does
+    setActiveServer(url)
+    // A new token would make a new row, which nothing removes after the sign-out
+    phone.token = tokenOf('b')
+    phone.tellToken?.({ type: 'ios', data: tokenOf('b') })
+    release()
+    await removed
+    await device.idle()
+    expect(network.sent).not.toContain(`POST ${DEVICES}`)
+    expect(await devices()).toEqual([])
+})
+
+// The last ones: each starts the app again, and the apps of before stay open beside it
 test('a phone that its user removed stays away after a new start of the app', async () => {
     const devices = await devicesOf()
     const { auth, user } = await signIn()
@@ -869,6 +921,34 @@ test('a phone that its user removed stays away after a new start of the app', as
     // With two apps open, the sign-out of the next test cannot remove the phone
     const [{ id }] = await devices()
     await (await readerOf()).push.removeDevice(id)
+})
+
+test('a start of the app after the removal of the phone, and before that of the server, registers again', async () => {
+    const { devices, url } = await signInOnBoth(OTHER)
+    const answer = Promise.withResolvers<void>()
+    // The server removed the phone, and the app does not have the answer: its row is still saved
+    network.after = async request => {
+        if (request.startsWith(`DELETE ${DEVICES}`)) await answer.promise
+    }
+    const removed = removeSavedServer(url)
+    await hasCount(devices, 0)
+    // The old removal waits for this answer to the end of the test, as after a stop of the process
+    network.after = async () => {}
+    device = startApp()
+    setActiveServer(url)
+    await untilPasses(() => expect(registration()).toBe('registered'))
+    await hasCount(devices, 1)
+    await device.idle()
+    const [{ id }] = await devices()
+    expect(savedDevice(url)?.id).toBe(id)
+    answer.resolve()
+    await removed
+    await device.idle()
+    // With two apps open, the sign-out of the next test cannot remove the phone from any server
+    for (const server of servers) {
+        const reader = await readerOf(OTHER, server)
+        for (const row of await reader.push.devices()) await reader.push.removeDevice(row.id)
+    }
 })
 
 test('a start of the app during the removal of a server leaves the phone registered', async () => {

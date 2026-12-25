@@ -81,6 +81,16 @@ describe('commentProblem', () => {
         }
     })
 
+    test('a small limit has place for the ids of the people that a comment can mention', () => {
+        // 120 characters that the reader sees, and 1,400 of tokens
+        const body = Array.from(
+            { length: 40 },
+            (_, index) => `[[@${ID.slice(2)}${String(index).padStart(2, '0')}|A]]`
+        ).join(' ')
+        expect(commentProblem(body, 200)).toBeNull()
+        expect(commentProblem(`${body} ${'a'.repeat(100)}`, 200)).toMatch(/200/)
+    })
+
     test('at most 40 people', () => {
         expect(commentProblem(people(40))).toBeNull()
         expect(commentProblem(people(41))).toMatch(/40 people/)

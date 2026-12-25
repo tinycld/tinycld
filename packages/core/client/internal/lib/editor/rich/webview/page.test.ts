@@ -7,6 +7,7 @@ import {
 import { type EditorMessage, makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
 import { decodeUpdate, encodeUpdate } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
 import type { Editor } from '@tiptap/core'
+import { GapCursor } from '@tiptap/pm/gapcursor'
 import { NodeSelection, Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
@@ -677,6 +678,7 @@ describe('a selection that the web view ends when it loses the focus', () => {
         bold()
         expect(editor.state.selection).toMatchObject({ from: 6, to: 6 })
         expect(editor.getHTML()).not.toContain('<strong>')
+        expect(onError).not.toHaveBeenCalled()
     })
 
     test.each(Object.keys(LOSSES))('a selection made backwards, with the caret %s', order => {
@@ -719,6 +721,67 @@ describe('a selection that the web view ends when it loses the focus', () => {
         expect(onError).not.toHaveBeenCalled()
     })
 
+    test.each(Object.keys(LOSSES))('another configuration keeps it, with the caret %s', order => {
+        select(5, 8)
+        LOSSES[order]()
+        configure(1, { placeholder: 'Other' })
+        vi.advanceTimersByTime(1000)
+        bold()
+        keepFocus()
+        expect(editorNow().getHTML()).toContain('one <strong>two</strong>')
+        expect(editorNow().state.selection).toMatchObject({ from: 5, to: 8 })
+        expect(onError).not.toHaveBeenCalled()
+    })
+
+    test('another configuration drops it when other text is at its place', () => {
+        const people = {
+            id: 'people',
+            char: '@',
+            insertTemplate: '[[@{id}]] ',
+            insertsMentionNode: true,
+        }
+        start(1, markdown('[[@u1|Ada]] one two'), { triggers: [people] })
+        send(makeMessage('app', 'focus', 'end'))
+        vi.runOnlyPendingTimers()
+        editorNow().commands.setTextSelection({ from: 7, to: 10 })
+        vi.advanceTimersByTime(1000)
+        LOSSES['after the blur']()
+        // With no trigger the mention is its token as text, and the places after it are others
+        configure(1, { triggers: [] })
+        bold()
+        expect(editorNow().getText()).toContain('[[@u1|Ada]] one two')
+        expect(editorNow().getHTML()).not.toContain('<strong>')
+        expect(onError).not.toHaveBeenCalled()
+    })
+
+    const LINKED = '[one](https://a.example) two'
+    const selection = () => ask('selection', { generation: 1 })
+    const activeLink = () => {
+        vi.runOnlyPendingTimers()
+        return Object(lastOf('stateUpdate')).activeLink
+    }
+
+    test.each(Object.keys(LOSSES))('the app reads it and its link, with the caret %s', order => {
+        select(1, 8, LINKED)
+        LOSSES[order]()
+        expect(activeLink()).toBe('https://a.example')
+        expect(selection()).toEqual({ from: 1, to: 8 })
+        // What the link dialog does with "Apply" and no change
+        send(makeMessage('format', 'set-link', activeLink()))
+        expect(editorNow().getHTML()).toMatch(
+            /<a [^>]*href="https:\/\/a.example"[^>]*>one two<\/a>/
+        )
+    })
+
+    test('after a touch the app reads the caret again, also when the caret does not move', () => {
+        select(1, 8, LINKED)
+        LOSSES['after the blur']()
+        expect(activeLink()).toBe('https://a.example')
+        press('pointerdown')
+        expect(activeLink()).toBeNull()
+        expect(selection()).toEqual({ from: 8, to: 8 })
+    })
+
     test('a caret that the user puts at the end of the selection is no lost selection', () => {
         const editor = select(1, 4)
         collapse()
@@ -727,6 +790,7 @@ describe('a selection that the web view ends when it loses the focus', () => {
         bold()
         expect(editor.state.selection.empty).toBe(true)
         expect(editor.getHTML()).not.toContain('<strong>')
+        expect(onError).not.toHaveBeenCalled()
     })
 
     const change = (run: (tr: Transaction) => Transaction) => {
@@ -760,8 +824,8 @@ describe('a selection that the web view ends when it loses the focus', () => {
     })
 
     // With no focus in the text: happy-dom has no selection around an image, and the editor would read a caret at once
-    const selectImage = () => {
-        start(1, markdown('one\n\n![a](https://example.com/a.png)\n\ntwo'))
+    const selectImage = (text = 'one\n\n![a](https://example.com/a.png)\n\ntwo') => {
+        start(1, markdown(text))
         const editor = editorNow()
         let at = -1
         editor.state.doc.descendants((node, pos) => {
@@ -790,6 +854,21 @@ describe('a selection that the web view ends when it loses the focus', () => {
         blur()
         bold()
         expect(editor.state.selection).not.toBeInstanceOf(NodeSelection)
+        expect(onError).not.toHaveBeenCalled()
+    })
+
+    // Android puts a caret after an image that ends the text, at a place where no text can be
+    test('a selected image that ends the text stays selected', () => {
+        const { editor, at } = selectImage('one\n\n![a](https://example.com/a.png)')
+        const { doc } = editor.state
+        const gap = new GapCursor(doc.resolve(editor.state.selection.to))
+        editor.view.dispatch(editor.state.tr.setSelection(gap))
+        expect(doc.lastChild?.type.name).toBe('image')
+        blur()
+        bold()
+        expect(editor.state.selection).toBeInstanceOf(NodeSelection)
+        expect(editor.state.selection.from).toBe(at)
+        expect(onError).not.toHaveBeenCalled()
     })
 
     test.each(Object.keys(LOSSES))('a selected image stays selected, with the caret %s', order => {
@@ -804,6 +883,51 @@ describe('a selection that the web view ends when it loses the focus', () => {
         change(tr => tr.delete(at, at + 1))
         bold()
         expect(editor.state.selection).not.toBeInstanceOf(NodeSelection)
+        expect(onError).not.toHaveBeenCalled()
+    })
+})
+
+describe('the list of a trigger', () => {
+    const trigger = {
+        id: 'people',
+        char: '@',
+        insertTemplate: '[[@{id}]] ',
+        insertsMentionNode: true,
+    }
+
+    test.each<[string, () => void]>([
+        ['by a new config', () => configure(1, { triggers: [trigger], editable: false })],
+        ['by a command', () => send(makeMessage('format', 'set-editable', false))],
+    ])('closes when the text is locked %s', async (_how, lock) => {
+        start(1, markdown('Hi'), { triggers: [trigger] })
+        const items = [{ id: 'u1', label: 'Ada' }]
+        send(makeMessage('app', 'trigger-items', { triggerId: 'people', items }))
+        send(makeMessage('app', 'focus', 'end'))
+        type(' @')
+        await vi.advanceTimersByTimeAsync(10)
+        expect(ofType('show-popover')).toHaveLength(1)
+        lock()
+        await vi.advanceTimersByTimeAsync(10)
+        expect(ofType('popover-exited')).toHaveLength(1)
+        expect(onError).not.toHaveBeenCalled()
+    })
+
+    test.each([
+        [true, 'Hi @Ada'],
+        [false, 'Hi @'],
+    ])('with the right to write %s, a press on a row gives "%s"', async (editable, text) => {
+        start(1, markdown('Hi'), { triggers: [trigger] })
+        const items = [{ id: 'u1', label: 'Ada' }]
+        send(makeMessage('app', 'trigger-items', { triggerId: 'people', items }))
+        send(makeMessage('app', 'focus', 'end'))
+        type(' @')
+        await vi.advanceTimersByTimeAsync(10)
+        const list = ofType('show-popover').at(-1)
+        configure(1, { triggers: [trigger], editable })
+        const select = { action: 'select', payload: { itemId: 'u1' } }
+        send(makeMessage('ui', 'popover-result', select, list?.requestId))
+        expect(editorNow().getText().trim()).toBe(text)
+        expect(onError).not.toHaveBeenCalled()
     })
 })
 

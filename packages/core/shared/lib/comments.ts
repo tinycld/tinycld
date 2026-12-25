@@ -116,10 +116,13 @@ export const MOST_CHARACTERS = 10_000
 const MAX_ID = 32
 
 /**
- * The ids of the mentions are in the body and not in the count, so a right body can be longer than its limit. 40 mentions
- * have about 1,400 characters that do not count, so only a body that repeats a person hundreds of times comes to this one.
+ * The ids of the mentions are in the body and not in the count, so a right body can be longer than its limit. The raw
+ * limit is a few times that limit, for the escapes and for a person who is there more than one time, and one token for
+ * each person whom a comment can mention: a small limit of a package would else have no place for them.
  */
 const MOST_RAW = 4
+/** `[[@`, `|`, `]]` and the longest id. The name counts in the length. */
+const TOKEN_CHARACTERS = MAX_ID + 6
 
 function tooLong(maxCharacters: number): string {
     // Not `toLocaleString`: the server and the client have different engines, and the text must be the same
@@ -134,7 +137,8 @@ export function readComment(
 ): { parts: CommentPart[]; problem: null } | { parts: null; problem: string } {
     const wrong = (problem: string) => ({ parts: null, problem })
     // Before the parse: a client can send 1 MiB, and that is 175,000 tokens
-    if (body.length > MOST_RAW * maxCharacters) return wrong(tooLong(maxCharacters))
+    const mostRaw = MOST_RAW * maxCharacters + MAX_MENTIONS * TOKEN_CHARACTERS
+    if (body.length > mostRaw) return wrong(tooLong(maxCharacters))
     const parts = partsOf(body)
     let length = 0
     for (const { text, mention } of parts) {

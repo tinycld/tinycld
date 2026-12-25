@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import { buildRichEditorExtensions } from '@tinycld/core/client/internal/lib/editor/rich/extensions'
+import { Editor } from '@tiptap/core'
+import { describe, expect, it, vi } from 'vitest'
 import {
     filterTriggerItems,
     renderInsertTemplate,
@@ -12,6 +15,27 @@ const ROSTER: TriggerItem[] = [
     { id: 'u3', label: 'Alan Turing', secondary: 'alan@example.com' },
     { id: 'u4', label: 'Katherine Johnson' },
 ]
+
+it('the list closes when the text becomes locked, with no other change', async () => {
+    const states: boolean[] = []
+    const trigger = {
+        id: 'locked-list',
+        char: '@',
+        allItems: ROSTER,
+        insertTemplate: '{id}',
+        onStateChange: ({ isOpen }: { isOpen: boolean }) => states.push(isOpen),
+    }
+    const element = document.body.appendChild(document.createElement('div'))
+    const editor = new Editor({
+        element,
+        extensions: buildRichEditorExtensions({ triggers: [trigger] }),
+    })
+    editor.commands.insertContent('@')
+    await vi.waitFor(() => expect(states.at(-1)).toBe(true))
+    editor.setEditable(false)
+    expect(states.at(-1)).toBe(false)
+    editor.destroy()
+})
 
 describe('filterTriggerItems', () => {
     it('returns the whole pool for an empty query, up to the limit', () => {
