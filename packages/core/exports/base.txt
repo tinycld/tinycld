@@ -114,6 +114,7 @@
 @tinycld/core/shared/lib/util/color
 @tinycld/core/client/lib/writes-available
 @tinycld/core/client/ui/button
+@tinycld/core/client/ui/choice
 @tinycld/core/client/ui/color-picker
 @tinycld/core/client/ui/color-picker/ColorPickerGrid
 @tinycld/core/client/ui/color-picker/normalize-color
