@@ -1,7 +1,8 @@
 import { diffSteps } from '@tinycld/core/server/internal/text/diff'
 import { atOnce, inTurns, type Steps, TURN_MS } from '@tinycld/core/server/internal/text/turns'
+import { MAX_HTML_LENGTH_IN_HOOK, plainText } from '@tinycld/core/server/text/html'
 import { diffHtml } from '@tinycld/core/server/text/htmldiff'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // The clock moves only when a step moves it, so the speed of the machine is not in the result
 
@@ -61,16 +62,34 @@ test.each<[string, (side: string) => string, number]>([
     expect(count).toBeGreaterThanOrEqual(least)
 })
 
-test('diffHtml does its work in turns', async () => {
-    const [from, to] = ['a', 'b'].map(side => fill(10, i => `<p>a ${i} ${side}</p>`))
-    // Each look at the clock is one step later
-    let now = 0
-    vi.spyOn(Date, 'now').mockImplementation(() => {
-        now += STEP_MS
-        return now
+describe('with a clock that is one step later at each look', () => {
+    beforeEach(() => {
+        let now = 0
+        vi.spyOn(Date, 'now').mockImplementation(() => {
+            now += STEP_MS
+            return now
+        })
     })
-    await expect(diffHtml(from, to)).resolves.toBe(atOnce(diffSteps(from, to)))
-    expect(turns.length).toBeGreaterThan(10)
+
+    test('diffHtml does its work in turns', async () => {
+        const [from, to] = ['a', 'b'].map(side => fill(10, i => `<p>a ${i} ${side}</p>`))
+        await expect(diffHtml(from, to)).resolves.toBe(atOnce(diffSteps(from, to)))
+        expect(turns.length).toBeGreaterThan(10)
+    })
+
+    test('plainText does its work in turns', async () => {
+        const text = 'a'.repeat(90_000)
+        await expect(plainText(text)).resolves.toBe(text)
+        expect(turns.length).toBeGreaterThan(5)
+    })
+
+    test('plainText sets no timer for a text that is short enough for a hook', async () => {
+        const text = 'a'.repeat(MAX_HTML_LENGTH_IN_HOOK)
+        await expect(plainText(text)).resolves.toBe(text)
+        expect(turns).toHaveLength(1)
+        await plainText(`${text}a`)
+        expect(turns.length).toBeGreaterThan(1)
+    })
 })
 
 test('work that is shorter than a turn sets no timer', async () => {

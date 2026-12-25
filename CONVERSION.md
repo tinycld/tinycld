@@ -1864,12 +1864,13 @@ Core has these two only for server code. Import them only in the package that ca
 
 | Old (Go) | New |
 |---|---|
-| `html.PlainText(s)` of `tinycld.org/core/html` | `plainText(s)` of `@tinycld/core/server/text/html` |
+| `html.PlainText(s)` of `tinycld.org/core/html` | `await plainText(s)` of `@tinycld/core/server/text/html` |
 | `htmldiff.Diff(from, to)` of `tinycld.org/core/htmldiff` | `await diffHtml(from, to)` of `@tinycld/core/server/text/htmldiff` |
 | An `error` as the second value | Both throw `HtmlLimitError` for a text that is too large. Catch it by `code`: `html_too_large`, `html_too_many_nodes`, `html_too_deep` |
 
-- **`diffHtml` is `async`.** A call has one second of JavaScript with no wait, so it ends its turn at short intervals with a timer, and other calls go on meanwhile. Call it in a route, an rpc function or a job. Do not call it in a hook that runs in the write, a transaction or a seed: timers do not work there, and only a large text shows the fault. Wait for one compare before you start the next in the same call: the memory of two adds up.
-- **`plainText` has no wait,** so it also works in a hook. A hook has 100 ms: give it a text of at most 8,000 characters there, and read a longer one in a job.
+- **Both are `async`.** A call has one second of JavaScript with no wait, so they end their turn at short intervals with a timer, and other calls go on meanwhile.
+- **`diffHtml`:** call it in a route, an rpc function or a job. Do not call it in a hook that runs in the write, a transaction or a seed: timers do not work there, and only a large text shows the fault. Wait for one compare before you start the next in the same call: the memory of two adds up.
+- **`plainText`** sets no timer for a text of at most `MAX_HTML_LENGTH_IN_HOOK` (8,000 characters), so such a text also works in a hook. Read a longer one in a job.
 - **The limits** of one text: `MAX_HTML_LENGTH` (98,304 characters), `MAX_NODES` (3,000 elements and comments) and `MAX_DEPTH` (100). Go had no limit on a text. A text over two limits gets the code of the one that the parser meets first: a deeply nested text is `html_too_deep`.
 - **Do not give pictures as `data:` addresses.** The old code did, and one picture of about 72 KB is over the limit, so the compare is refused. Give each picture as an address or as a short mark, such as `<img src="asset:1">`, and put the pictures in after the compare. A mark must be the same in both texts for the same picture, and another one for another picture.
 - **At `HtmlLimitError`,** do not let the call fail with status 500. A compare route answers with a `reject` that says that the document is too large to compare, or shows the new version with no marks and says so. A search index leaves the text of that record out.

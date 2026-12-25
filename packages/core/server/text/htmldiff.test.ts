@@ -1,5 +1,5 @@
 import { diffSteps } from '@tinycld/core/server/internal/text/diff'
-import { parseHtml } from '@tinycld/core/server/internal/text/parse'
+import { parseSteps } from '@tinycld/core/server/internal/text/parse'
 import { atOnce } from '@tinycld/core/server/internal/text/turns'
 import { diffHtml as diffInTurns, MAX_HTML_LENGTH } from '@tinycld/core/server/text/htmldiff'
 import { defaultTreeAdapter, html, parseFragment, serialize } from 'parse5'
@@ -22,7 +22,8 @@ test('a text with each kind of character between words is read as parse5 reads i
     const table = '<table> \n x y <tr><td>c d</td> e f</tr></table><ul> g h <li>i</ul>'
     const source = `<p>${inner.repeat(40)}</p><pre>\n${inner}</pre>${table}<textarea> j k</textarea>`
     const expected = serialize(treeOf(source))
-    expect(serialize({ ...treeOf(''), childNodes: parseHtml(source) })).toBe(expected)
+    const childNodes = atOnce(parseSteps(source))
+    expect(serialize({ ...treeOf(''), childNodes })).toBe(expected)
 })
 
 const mustDiff = (from: string, to: string) =>

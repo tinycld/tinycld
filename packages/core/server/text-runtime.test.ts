@@ -15,7 +15,7 @@ const SERVER = `
 import { routes } from 'ferrobase:server'
 import { HtmlLimitError, plainText } from '@tinycld/core/server/text/html'
 import { diffHtml } from '@tinycld/core/server/text/htmldiff'
-import { diffSteps, inTurns } from '@tinycld/core/server/text/steps-of-test'
+import { diffSteps, inTurns, plainSteps } from '@tinycld/core/server/text/steps-of-test'
 
 const answer = async work => {
     try {
@@ -48,10 +48,18 @@ function* timed(steps) {
     }
 }
 routes.post(
-    '/steps',
+    '/diff-steps',
     async request => {
         const { from, to } = await request.json()
         return Response.json({ times: await inTurns(timed(diffSteps(from, to))) })
+    },
+    { public: true }
+)
+routes.post(
+    '/plain-steps',
+    async request => {
+        const { from } = await request.json()
+        return Response.json({ times: await inTurns(timed(plainSteps(from))) })
     },
     { public: true }
 )
@@ -66,9 +74,10 @@ routes.post(
 )
 `
 
-// A package cannot import an internal file of core, so the copy of the app has this file that gives the two
+// A package cannot import an internal file of core, so the copy of the app has this file that gives them
 const STEPS = `
 export { diffSteps } from '@tinycld/core/server/internal/text/diff'
+export { plainSteps } from '@tinycld/core/server/internal/text/plain'
 export { inTurns } from '@tinycld/core/server/internal/text/turns'
 `
 
@@ -103,11 +112,13 @@ interface Answer {
     out: string
     ms: number
     code?: string
-    /** Of the `steps` route: the ms of each step of the compare. */
+    /** Of the two `-steps` routes: the ms of each step of the work. */
     times: number[]
 }
 
-async function call(path: 'plain' | 'diff' | 'steps', from: string, to = ''): Promise<Answer> {
+type StepsPath = 'plain-steps' | 'diff-steps'
+
+async function call(path: 'plain' | 'diff' | StepsPath, from: string, to = ''): Promise<Answer> {
     let answer: Answer | undefined
     // With the log of the call: only it says that a call had no memory
     await withLog(server, async () => {
@@ -227,13 +238,13 @@ const LARGEST: [string, (side: string) => string][] = [
 ]
 
 /**
- * The ms of each step of a compare. The steps are the same each time, so the shortest time of a step in three compares is
- * its work: a pause of the machine makes a step long in one of them, and a step with much work is long in all of them.
+ * The ms of each step of the work. The steps are the same each time, so the shortest time of a step in three calls is its
+ * work: a pause of the machine makes a step long in one of them, and a step with much work is long in all of them.
  */
-async function leastTimes(from: string, to: string): Promise<number[]> {
-    const { times: first } = await call('steps', from, to)
-    const { times: second } = await call('steps', from, to)
-    const { times: third } = await call('steps', from, to)
+async function leastTimes(path: StepsPath, from: string, to?: string): Promise<number[]> {
+    const { times: first } = await call(path, from, to)
+    const { times: second } = await call(path, from, to)
+    const { times: third } = await call(path, from, to)
     expect([second.length, third.length]).toEqual([first.length, first.length])
     return first.map((time, step) => Math.min(time, second[step], third[step]))
 }
@@ -250,12 +261,13 @@ describe.each(LARGEST)('a text at a limit: %s', (_name, make) => {
         expect(plain.code).toBeUndefined()
         // A call has one second of JavaScript in a turn. A turn is over at the first end of a step after `TURN_MS`, as
         // `turns.test.ts` shows, so the longest step tells the longest turn
-        const least = await leastTimes(from, to)
-        const longest = Math.max(...least)
-        expect(TURN_MS + longest).toBeLessThanOrEqual(200)
+        const ofDiff = Math.max(...(await leastTimes('diff-steps', from, to)))
+        const ofPlain = Math.max(...(await leastTimes('plain-steps', to)))
         process.stdout.write(
-            `${_name}: ${to.length} characters, diffHtml ${diff.ms} ms, plainText ${plain.ms} ms, longest step ${longest} ms of ${least.length}\n`
+            `${_name}: ${to.length} characters, diffHtml ${diff.ms} ms, longest step ${ofDiff} ms, plainText ${plain.ms} ms, longest step ${ofPlain} ms\n`
         )
+        expect(TURN_MS + ofDiff).toBeLessThanOrEqual(200)
+        expect(TURN_MS + ofPlain).toBeLessThanOrEqual(200)
     })
 })
 
