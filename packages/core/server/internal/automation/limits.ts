@@ -80,9 +80,10 @@ export const RULE_COST = MAX_PLAN_COST
 
 /**
  * The plans and the names that one job of an event keeps until its transaction, in the same bytes. A next job goes on
- * after them.
+ * after them. They must fit in the memory that is free at the floor of `call-memory.test.ts`, together with the read of
+ * the next rule.
  */
-export const PLANS_COST = 4 * 1024 * 1024
+export const PLANS_COST = 3 * 1024 * 1024
 
 /** A record above this (`sizeOf`) can be what ends the evaluation of a rule. Then no failure is counted. */
 export const LARGE_RECORD = 500_000
