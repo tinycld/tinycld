@@ -30,6 +30,8 @@ const share_links = collection({
         is_active: bool({ required: true }),
         expires_at: date(),
         document: relation('documents', { required: true, onDelete: 'cascade' }),
+        // Who holds the access. Nobody leaves, so it has no mark for the offboard
+        owner: relation('users', { onDelete: 'setNull' }),
         downloads: int({ required: true, default: 0 }),
         day_downloads: int({ required: true, default: 0 }),
         download_day: text(),

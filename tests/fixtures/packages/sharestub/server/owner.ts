@@ -23,6 +23,7 @@ routes.post('/documents', async (request, ctx) => {
         role: 'viewer',
         is_active: true,
         document: document.id,
+        owner: ctx.user.id,
     })
     return Response.json({ token })
 })

@@ -5,8 +5,11 @@ import type { CheckedShareLink, FindShareLink, ShareLink } from '@tinycld/core/s
 import { z } from 'zod'
 
 /** `link` when it is open now. */
-export function openLink(link: ShareLink, now: number): CheckedShareLink {
-    if (!isUsable(link, now)) throw new ShareLinkError('link_gone')
+export async function openLink(link: ShareLink, now: number): Promise<CheckedShareLink> {
+    // The owner last, so that a link that is closed already costs no read
+    if (!isUsable(link, now) || (await link.ownerCanHold()) !== true) {
+        throw new ShareLinkError('link_gone')
+    }
     return link
 }
 

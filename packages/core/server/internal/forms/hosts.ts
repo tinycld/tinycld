@@ -31,7 +31,16 @@ export function provideFormHost(input: FormHostDefInput): FormHostDef {
             `provideFormHost("${input.key}") after the load: call it at the top level of a module`
         )
     }
-    return add(input)
+    const host = add(input)
+    // Else a package could take the key of core, or that of another package, whose forms are stored by it
+    const [owner] = host.collection.split('/')
+    if (!host.key.startsWith(`${owner}:`)) {
+        hosts.delete(host.key)
+        throw new Error(
+            `the key of a form host of ${host.collection} starts with "${owner}:", not as in "${host.key}"`
+        )
+    }
+    return host
 }
 
 export function formHost(key: string): FormHostDef | undefined {
