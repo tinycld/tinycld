@@ -1,6 +1,7 @@
 import { FerrobaseError } from '@ferrobase/client'
 import { emptyDraft, type RuleDraft } from '@tinycld/core/client/internal/lib/automation/draft'
 import {
+    formToOfferProof,
     placeInDraft,
     ruleSaveErrors,
 } from '@tinycld/core/client/internal/lib/automation/rule-refusals'
@@ -75,4 +76,11 @@ test('another refusal goes to the top, and a text for a developer becomes one fo
     expect(errorsOf(new FerrobaseError('offline', 'no socket'))).toEqual([
         ['root', "Your change wasn't saved: the server could not be reached."],
     ])
+})
+
+test('the proof of work is offered only for the form that was refused', () => {
+    expect(formToOfferProof('a', 'a')).toBe('a')
+    expect(formToOfferProof('a', 'b')).toBeNull()
+    expect(formToOfferProof('a', undefined)).toBeNull()
+    expect(formToOfferProof(null, 'a')).toBeNull()
 })

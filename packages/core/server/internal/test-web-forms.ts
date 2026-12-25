@@ -19,7 +19,8 @@ import { vi } from 'vitest'
 // submissions: a route that makes many of them with a date of the test, a route that deletes the old ones of a given
 // time, and a hook that refuses, slows or times out the delete of a row by the start of its client id.
 const PROBE = `
-import { files, hooks, kv, reject, routes, tokens } from 'ferrobase:server'
+import { files, hooks, jobs, kv, reject, routes, tokens } from 'ferrobase:server'
+import { findTrigger } from './internal/automation/entries'
 import {
     NETWORK_UPLOAD_BYTES,
     NETWORK_TRIES,
@@ -161,6 +162,20 @@ routes.post('/probe/submissions', async (request, ctx) => {
 routes.post('/probe/prune', async (request, ctx) => {
     const { now, publication, after = null, isLate = false } = await request.json()
     return Response.json(await prune(ctx.admin.db, publication, after, now, () => isLate))
+}, { public: true })
+
+// Tells the trigger of web forms about one run more than one time: two jobs at one time, and each of them two times,
+// as a job that runs again does
+jobs.define('probe-tell', async ({ payload }) => {
+    const { entry, trigger } = findTrigger('core:form-submitted')
+    const parts = entry.triggerParts.get(trigger.id)
+    await parts.onRun(payload)
+    await parts.onRun(payload)
+})
+routes.post('/probe/tell-twice', async request => {
+    const outcome = await request.json()
+    await Promise.all([jobs.enqueue('probe-tell', outcome), jobs.enqueue('probe-tell', outcome)])
+    return Response.json(true)
 }, { public: true })
 
 const RULES = {
@@ -305,9 +320,15 @@ export interface Submissions {
     fileCount?: number
 }
 
-/** A server of a copy of the app with the probe. `env` has settings of the server. */
-export async function startFormsServer(env: Record<string, string> = {}): Promise<FormsServer> {
-    const app = makeScratchApp({})
+/**
+ * A server of a copy of the app with the probe. `env` has settings of the server, and `packageFiles` the files of the
+ * fictional package of the app.
+ */
+export async function startFormsServer(
+    env: Record<string, string> = {},
+    packageFiles: Record<string, string> = {}
+): Promise<FormsServer> {
+    const app = makeScratchApp(packageFiles)
     addPage(app)
     writeFileSync(join(app.dir, 'packages/core/server/forms-probe.ts'), PROBE)
     appendFileSync(join(app.dir, 'packages/core/server/index.ts'), "\nimport './forms-probe'\n")
