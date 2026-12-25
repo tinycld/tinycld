@@ -173,7 +173,8 @@ describe('the limits that the server reads', () => {
     /** A write with no hook, as no client can make it. */
     function storeLimit(json: string) {
         const [path] = globSync(join(directory, '*/db/data.sqlite'))
-        const database = new DatabaseSync(path)
+        // The server can write at this time, and with no `timeout` SQLite does not wait for the end of that write
+        const database = new DatabaseSync(path, { timeout: 5_000 })
         try {
             const sql = 'UPDATE core_settings SET value = ? WHERE app = ? AND name = ?'
             const { changes } = database
