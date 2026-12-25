@@ -2,8 +2,9 @@ import { hooks, reject } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { type AvatarTextField, isAvatarText } from '@tinycld/core/shared/lib/avatar'
 
-// Server code can read only whole rows of `users`. So one user with very large texts would stop each read that has their
-// row, such as the list of persons, for everybody. Ferrobase itself bounds the name, the email, the username and the role.
+// `find` and `get` of server code give whole rows of `users`. So one user with very large texts would stop each read that
+// has their row, such as the list of persons, for everybody. Ferrobase itself bounds the name, the email, the username and
+// the role.
 
 type AvatarTexts = { readonly [field in AvatarTextField]?: string | null }
 
