@@ -8,10 +8,12 @@ export interface List {
     /** Which list of its document. */
     id: number
     tag: string
+    /** The same number for the same start tag, in both texts of a compare. */
+    kind: number
     /** The start tag of the list element. */
     own: string
-    /** The start tag of a list that begins at this item: a later item of an `ol` keeps its number. */
-    open: string
+    /** `own` without its `start` and its `>`, for a part of the list that begins at a later item. */
+    rest: string
 }
 
 export interface Block {
@@ -28,8 +30,10 @@ export interface Block {
     hasText: boolean
     /** Only text and inline formatting inside, so word marks can replace the content with no loss. */
     plain: boolean
-    /** The list around an item. */
+    /** The list around an item. All its items share it: a tag for each item would cost items times its size. */
     list?: List
+    /** The number of this item in an `ol`, when a part of the list can begin here and not at its first item. */
+    start?: number
     /** A space before this block, between two inline parts. */
     lead: string
 }
@@ -48,7 +52,8 @@ const WORD = /[^\t\n\f\r ]+/g
 
 const isBlank = (node: HtmlNode) => isText(node) && /^[\t\n\f\r ]*$/.test(node.value)
 
-export function fragmentOf(source: string): Fragment {
+/** `kindOf` gives the `kind` of a list, the same one for both texts of a compare. */
+export function fragmentOf(source: string, kindOf: (tag: string) => number): Fragment {
     const tree = parseHtml(source)
     let nodes = tree.filter(isWritten)
     let wrapper: Tags | null = null
@@ -70,14 +75,14 @@ export function fragmentOf(source: string): Fragment {
         if (isElement(node) && (node.tagName === 'ul' || node.tagName === 'ol')) {
             lists += 1
             const own = startTag(node)
-            let numbered = 0
-            for (const item of node.childNodes) {
-                if (!isWritten(item) || isBlank(item)) continue
-                const open = numbered === 0 ? own : openAfter(node, own, numbered)
-                const list = { id: lists, tag: node.tagName, own, open }
-                blocks.push({ ...blockOf(item), list })
-                if (isElement(item) && item.tagName === 'li') numbered += 1
+            const list = {
+                id: lists,
+                tag: node.tagName,
+                kind: kindOf(own),
+                own,
+                rest: restOf(node),
             }
+            for (const block of itemsOf(node, list)) blocks.push(block)
             isAfterInline = false
         } else {
             const block = blockOf(node)
@@ -96,13 +101,31 @@ function startTag(element: HtmlElement): string {
     return head + tail
 }
 
-/** The start tag for the part of a list after `items` items. A reversed list keeps its tag. */
-function openAfter(list: HtmlElement, own: string, items: number): string {
-    if (list.tagName !== 'ol' || list.attrs.some(({ name }) => name === 'reversed')) return own
-    const start = Number.parseInt(list.attrs.find(({ name }) => name === 'start')?.value ?? '', 10)
-    const value = String((Number.isNaN(start) ? 1 : start) + items)
-    const others = list.attrs.filter(({ name }) => name !== 'start')
-    return startTag({ ...list, attrs: [...others, { name: 'start', value }] })
+const restOf = (list: HtmlElement) =>
+    tagsOf({ ...list, attrs: list.attrs.filter(({ name }) => name !== 'start') }).head
+
+function numberOf(element: HtmlElement, attribute: string): number | undefined {
+    const value = element.attrs.find(({ name }) => name === attribute)?.value
+    const number = Number.parseInt(value ?? '', 10)
+    return Number.isNaN(number) ? undefined : number
+}
+
+const isListItem = (node: HtmlNode): node is HtmlElement => isElement(node) && node.tagName === 'li'
+
+/** The blocks of a list, with the number that a browser gives each item of an `ol`. */
+function itemsOf(element: HtmlElement, list: List): Block[] {
+    const items = element.childNodes.filter(item => isWritten(item) && !isBlank(item))
+    const isOrdered = element.tagName === 'ol'
+    const isReversed = element.attrs.some(({ name }) => name === 'reversed')
+    const step = isReversed ? -1 : 1
+    let next = numberOf(element, 'start') ?? (isReversed ? items.filter(isListItem).length : 1)
+    return items.map((item, index) => {
+        const number = (isListItem(item) ? numberOf(item, 'value') : undefined) ?? next
+        if (isListItem(item)) next = number + step
+        // A reversed list without `start` counts from the number of its items, so also its first part needs the number
+        const start = isOrdered && (index > 0 || isReversed) ? number : undefined
+        return { ...blockOf(item), list, start }
+    })
 }
 
 function blockOf(node: HtmlNode): Block {

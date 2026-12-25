@@ -5,7 +5,7 @@ export type HtmlElement = DefaultTreeAdapterTypes.Element
 
 // The limits fit the memory of a call, and the second of JavaScript that it has, with two such texts and their compare:
 // `text-runtime.test.ts` holds that.
-/** In UTF-16 code units, the `length` of a string. */
+/** In UTF-16 code units, the `length` of a string. Also the limit of the attributes of all elements together. */
 export const MAX_HTML_LENGTH = 96 * 1024
 /** Elements and comments, with those that the parser adds itself. The text nodes need no limit of their own. */
 export const MAX_NODES = 3000
@@ -43,10 +43,16 @@ export function parseHtml(source: string): HtmlNode[] {
         nodes += 1
         if (nodes > MAX_NODES) throw new HtmlLimitError('html_too_many_nodes', MAX_NODES)
     }
+    // The parser makes a formatting element again with all its attributes, in each block where it is still open. So the
+    // attributes of all elements together can be many times the text, and all later work is as large as they are.
+    let attributes = 0
     const treeAdapter: typeof defaultTreeAdapter = {
         ...defaultTreeAdapter,
         createElement(tagName, namespaceURI, attrs) {
             count()
+            for (const { name, value } of attrs) attributes += name.length + value.length
+            if (attributes > MAX_HTML_LENGTH)
+                throw new HtmlLimitError('html_too_large', MAX_HTML_LENGTH)
             return defaultTreeAdapter.createElement(tagName, namespaceURI, attrs)
         },
         createCommentNode(data) {

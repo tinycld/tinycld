@@ -1,17 +1,23 @@
-import { fragmentOf, markupOf } from '@tinycld/core/server/internal/text/blocks'
+import {
+    type Block,
+    type Fragment,
+    fragmentOf,
+    markupOf,
+} from '@tinycld/core/server/internal/text/blocks'
 import { compareBlocks, writeOp } from '@tinycld/core/server/internal/text/compare'
-import { type Item, writeItems } from '@tinycld/core/server/internal/text/output'
-import { checkLength } from '@tinycld/core/server/internal/text/parse'
+import { interner } from '@tinycld/core/server/internal/text/lcs'
+import { type Item, MAX_OUTPUT_LENGTH, writeItems } from '@tinycld/core/server/internal/text/output'
+import { checkLength, HtmlLimitError } from '@tinycld/core/server/internal/text/parse'
 
 // No other file of core imports this: only the package that calls it pays the memory of the HTML parser
 
 export {
     type HtmlLimitCode,
-    HtmlLimitError,
     MAX_DEPTH,
     MAX_HTML_LENGTH,
     MAX_NODES,
 } from '@tinycld/core/server/internal/text/parse'
+export { HtmlLimitError }
 
 const TOO_LARGE =
     '<p data-changed="too-large">This document is too large to compare. It is shown without changes marked.</p>'
@@ -30,26 +36,32 @@ const TOO_LARGE =
  * them: text and attribute values stay escaped. To make this hold in each later read of the output, it drops comments,
  * `script`, `style`, `template`, `noscript`, `iframe`, `xmp`, `noembed`, `noframes`, `plaintext`, `svg` and `math`.
  *
- * It throws `HtmlLimitError` for a text over `MAX_HTML_LENGTH`, `MAX_NODES` or `MAX_DEPTH`.
+ * It throws `HtmlLimitError` for a text over `MAX_HTML_LENGTH`, `MAX_NODES` or `MAX_DEPTH`. An output over
+ * `MAX_OUTPUT_LENGTH` of `internal/text/output` shows the second text with a note and no marks, as too many blocks do.
  */
 export function diffHtml(from: string, to: string): string {
     // Both, before the work on the first one
     checkLength(from)
     checkLength(to)
-    const before = fragmentOf(from)
-    const after = fragmentOf(to)
+    const kindOf = interner()
+    const before = fragmentOf(from, kindOf)
+    const after = fragmentOf(to, kindOf)
     const wrapper = after.wrapper ?? before.wrapper
 
-    const ops = compareBlocks(before.blocks, after.blocks)
-    if (!ops) {
-        const items = after.blocks.map(block => ({
-            block,
-            markup: markupOf(block),
-            isRemoved: false,
-        }))
-        return TOO_LARGE + writeItems(items, wrapper)
-    }
+    const marked = markedOutput(before.blocks, after.blocks, wrapper)
+    if (marked !== null) return marked
 
+    const items = after.blocks.map(block => ({ block, markup: markupOf(block), isRemoved: false }))
+    // With no removed block, no list is split, so this is as long as `to` at most
+    const plain = writeItems(items, wrapper)
+    if (plain === null) throw new HtmlLimitError('html_too_large', MAX_OUTPUT_LENGTH)
+    return TOO_LARGE + plain
+}
+
+/** Null when the blocks are too many to compare, or the result would be too long. */
+function markedOutput(from: Block[], to: Block[], wrapper: Fragment['wrapper']): string | null {
+    const ops = compareBlocks(from, to)
+    if (!ops) return null
     const items: Item[] = ops.map(op => ({
         block: op.kind === 'delete' ? op.from : op.to,
         markup: writeOp(op),

@@ -208,7 +208,45 @@ describe.each(LARGEST)('a text at a limit: %s', (_name, make) => {
     })
 })
 
+// Each of these made the work or the output of a compare the items times the size of one tag
+const items = (count: number) => fill(i => `<li>k${i}`, count)
+const numbered = `<ol title="${'t'.repeat(80_000)}">${'<li>b'.repeat(MAX_NODES - 10)}</ol>`
+const attributes = `<ol ${fill(i => `a${i} `, 2400)}>${'<li>b'.repeat(MAX_NODES - 10)}</ol>`
+const splits = (title: number): [string, string] => [
+    fill(i => `<ul><li>k${i}</ul><p>g${i}</p>`, 700),
+    `<ul title="${'€'.repeat(title)}">${items(700)}</ul>`,
+]
+
+const quotes = (): [string, string] => {
+    const side = (first: string) => `<p>${first}€${'"'.repeat(MAX_HTML_LENGTH - 10)}</p>`
+    return [side('a'), side('b')]
+}
+
 test.each([
+    ['a list with a long attribute', numbered, numbered, false],
+    ['a list with many attributes', attributes, attributes, false],
+    ['a list that many removed blocks split', ...splits(80_000), true],
+    ['the longest output of a split list', ...splits(650), false],
+    // Each quote is five characters in the output. The `€` makes each character of the text take two bytes
+    ['the longest output of text to escape', ...quotes(), true],
+])('the server compares %s', async (name, from, to, isTooLong) => {
+    const diff = await call('diff', from, to)
+    expect(diff.code).toBeUndefined()
+    expect(diff.out.includes('data-changed="too-large"')).toBe(isTooLong)
+    process.stdout.write(`${name}: ${diff.out.length} characters out, diffHtml ${diff.ms} ms\n`)
+})
+
+test.each([
+    [
+        'attributes that the parser writes again',
+        `<p><b title="${'t'.repeat(5000)}"></p>${'<p>x</p>'.repeat(500)}`,
+        'html_too_large',
+    ],
+    [
+        'many formatting elements that all differ',
+        fill(i => `<b a${i} b c d e f>`, MAX_NODES - 10),
+        'html_too_deep',
+    ],
     ['a text that is too long', 'a'.repeat(MAX_HTML_LENGTH + 1), 'html_too_large'],
     ['10,000 nested lists', '<ul><li>'.repeat(10_000), 'html_too_many_nodes'],
     ['10,000 nested quotes', '<blockquote>'.repeat(10_000), 'html_too_large'],

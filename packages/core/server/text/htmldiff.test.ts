@@ -202,6 +202,116 @@ test('the first line break of a preformatted block stays', () => {
     expect(diffHtml('', '<pre>\n\nx</pre>')).toBe('<pre data-diff="ins">\n\nx</pre>')
 })
 
+test.each([
+    ['<ol reversed><li>a</li></ol><p>g</p><ol reversed><li>b</li></ol>', '<ol reversed>', '1'],
+    ['<ol><li value="10">a</li></ol><p>g</p><ol start="11"><li>b</li></ol>', '<ol>', '11'],
+])('a split list goes on with its numbers: %s', (from, open, number) => {
+    const first = from.includes('value') ? '<li value="10">a</li>' : '<li>a</li>'
+    const got = diffHtml(from, `${open}${first}<li>b</li></ol>`)
+    expect(got.split('<p data-diff="del">g</p>')[1]).toContain(`start="${number}"`)
+})
+
+test('the first part of a split reversed list counts all the items', () => {
+    const from = '<ol reversed><li>a</li></ol><p>g</p><ol reversed><li>b</li></ol>'
+    expect(diffHtml(from, '<ol reversed><li>a</li><li>b</li></ol>')).toContain(
+        '<ol reversed="" start="2">'
+    )
+})
+
+test('one new list stays one when the items around a removed one were two lists', () => {
+    const from = '<ol><li>a</li><li>x</li></ol><ol><li>y</li><li>c</li></ol>'
+    expect(diffHtml(from, '<ol><li>a</li><li>c</li></ol>')).toBe(
+        '<ol><li>a</li><li data-diff="del">x</li><li data-diff="del">y</li><li>c</li></ol>'
+    )
+})
+
+// A generator with a fixed seed, so that each run has the same documents
+function documents(seed: number) {
+    let state = seed
+    const below = (n: number) => {
+        state = (state * 48_271) % 2_147_483_647
+        return state % n
+    }
+    const some = <T>(most: number, make: (i: number) => T) =>
+        Array.from({ length: below(most + 1) }, (_, i) => make(i))
+    const word = () => ['a', 'b', 'c', 'd'][below(4)]
+    const text = () => [word(), ...some(2, word)].join(' ')
+    // Each list of one document has its own class, so a test can tell its parts from another list
+    return (name: string) =>
+        some(6, i => {
+            if (below(3) === 0) return `<p>${text()}</p>`
+            const tag = below(2) === 0 ? 'ul' : 'ol'
+            const items = [text(), ...some(3, text)].map(item => `<li>${item}</li>`)
+            return `<${tag} class="${name}${i}">${items.join('')}</${tag}>`
+        }).join('')
+}
+
+interface Tree {
+    nodeName: string
+    value?: string
+    attrs?: { name: string; value: string }[]
+    childNodes?: Tree[]
+}
+
+const attrOf = (node: Tree, name: string) => node.attrs?.find(attr => attr.name === name)?.value
+
+const isRemoved = (node: Tree) => attrOf(node, 'data-diff') === 'del' || node.nodeName === 'del'
+
+const newText = (node: Tree): string =>
+    isRemoved(node) ? '' : (node.value ?? (node.childNodes ?? []).map(newText).join(''))
+
+const wordsOf = (node: Tree) => newText(node).split(/\s+/).filter(Boolean).join(' ')
+
+/**
+ * The new document of a compare: each removed part away and each mark open. Two parts of a list are one again only when a
+ * removed block that is not an item was between them.
+ */
+function newDocument(source: string) {
+    const blocks: { kind: string; items: string[] }[] = []
+    let isSplit = false
+    for (const node of (treeOf(source) as unknown as Tree).childNodes ?? []) {
+        const isList = node.nodeName === 'ul' || node.nodeName === 'ol'
+        if (isRemoved(node)) isSplit = true
+        if (isRemoved(node)) continue
+        const items = (isList ? (node.childNodes ?? []) : [node])
+            .filter(item => !isRemoved(item))
+            .map(wordsOf)
+        if (items.length === 0) continue
+        const kind = `${node.nodeName}.${attrOf(node, 'class') ?? ''}`
+        const last = blocks.at(-1)
+        if (isList && isSplit && last?.kind === kind) last.items.push(...items)
+        else blocks.push({ kind, items })
+        isSplit = false
+    }
+    return blocks
+}
+
+test('a compare with its marks taken out is the new document', () => {
+    for (let seed = 1; seed <= 3000; seed += 1) {
+        const make = documents(seed)
+        const from = make('f')
+        const to = make('t')
+        expect([from, to, newDocument(diffHtml(from, to))]).toEqual([from, to, newDocument(to)])
+    }
+})
+
+test('an output that would be too long gives the note and the new document', () => {
+    const from = Array.from({ length: 700 }, (_, i) => `<ul><li>k${i}</ul><p>g${i}</p>`).join('')
+    const items = Array.from({ length: 700 }, (_, i) => `<li>k${i}</li>`).join('')
+    const to = `<ul title="${'t'.repeat(80_000)}">${items}</ul>`
+    const got = diffHtml(from, to)
+    expect(got).toContain('data-changed="too-large"')
+    expect(got.endsWith(to)).toBe(true)
+})
+
+// The parser makes a formatting element again in each block, with all its attributes
+test('attributes that the parser writes again count in the length', () => {
+    const source = `<p><b title="${'t'.repeat(5000)}"></p>${'<p>x</p>'.repeat(100)}`
+    expect(() => diffHtml('', source)).toThrowError(
+        expect.objectContaining({ code: 'html_too_large' })
+    )
+})
+
 const ATTACKS = [
     '<script>alert(1)</script>',
     '<style><img src=x onerror=alert(1)></style>',

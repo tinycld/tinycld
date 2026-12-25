@@ -107,7 +107,7 @@ export function writeOp(op: BlockOp): string {
     const markup = markupOf(to)
     // A text has no start tag for the mark
     // Also an item that is now in another kind of list
-    const isSame = markupOf(op.from) === markup && op.from.list?.own === to.list?.own
+    const isSame = markupOf(op.from) === markup && op.from.list?.kind === to.list?.kind
     if (!to.tags || isSame) return markup
     return withAttr(to, 'data-changed="format"')
 }
