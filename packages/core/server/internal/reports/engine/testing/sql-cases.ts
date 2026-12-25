@@ -4,6 +4,7 @@ import {
     dayOfInstant,
     fiscalPeriod,
     fiscalYear,
+    utcDay,
 } from '@tinycld/core/server/internal/reports/engine/sql/days'
 import {
     alias,
@@ -12,6 +13,7 @@ import {
     type Statement,
     sql,
     statement,
+    storedSql,
     type Value,
 } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import {
@@ -38,6 +40,13 @@ export interface SqlCase {
 const v = alias('v')
 const select = (value: Expression, source = rowsSql`SELECT 1 AS one`): Statement =>
     statement([{ name: v, rows: source }], sql`SELECT ${value} AS value FROM ${v}`)
+
+const UTC_DAYS: [instant: string | null, day: string | null][] = [
+    ['2026-03-01T00:00:00.000Z', '2026-03-01'],
+    ['2026-02-28T23:59:59.999Z', '2026-02-28'],
+    ['1969-12-31T23:59:59.999Z', '1969-12-31'],
+    [null, null],
+]
 
 const tooLarge = { code: 'amount_too_large' }
 const MOST = sql`9223372036854775807`
@@ -254,6 +263,11 @@ export const sqlCases: SqlCase[] = [
     ...INSTANTS.map(([instant, changes, want]) => ({
         name: `the day of ${instant} with ${changes.length} changes`,
         statement: select(dayOfInstant(instant === null ? null : Date.parse(instant), { changes })),
+        want,
+    })),
+    ...UTC_DAYS.map(([instant, want]) => ({
+        name: `the day in UTC of ${instant}`,
+        statement: select(sql`${utcDay(storedSql`${instant && Date.parse(instant)}`)}`),
         want,
     })),
 ]

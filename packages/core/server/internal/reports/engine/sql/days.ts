@@ -1,7 +1,9 @@
 import {
     type Expression,
     type ExpressionPart,
+    type Stored,
     sql,
+    storedSql,
 } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import type { Zone } from '@tinycld/core/shared/internal/reports/zone'
 
@@ -33,6 +35,10 @@ export function dayOfInstant(instant: ExpressionPart, { changes }: Pick<Zone, 'c
     return sql`(SELECT date((y - (y % ${DAY_MS} + ${DAY_MS}) % ${DAY_MS}) / 1000, 'unixepoch')
         FROM (SELECT x + ${MINUTE} * (${offsetAt(real, 0, real.length)}) AS y FROM (SELECT ${instant} AS x)))`
 }
+
+/** The day in UTC of a stored instant. It cannot fail, so it may stand inside the barrier. */
+export const utcDay = (instant: Stored): Stored =>
+    storedSql`date((${instant} - (${instant} % ${DAY_MS} + ${DAY_MS}) % ${DAY_MS}) / 1000, 'unixepoch')`
 
 /** The day `months` later. The last day of a shorter month takes the place of a day that this month does not have. */
 export const addMonths = (day: ExpressionPart, months: ExpressionPart): Expression =>
