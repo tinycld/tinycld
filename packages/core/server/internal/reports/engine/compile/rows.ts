@@ -189,6 +189,10 @@ export class RowSet {
         this.#bounds = [...this.#bounds, bound]
     }
 
+    get bounds() {
+        return this.#bounds
+    }
+
     /** Also the rows inside these bounds, when they have all rows up to now or the rows up to now have all of them. */
     widen(bounds: readonly ColumnBound[]): boolean {
         const wide = widest(this.#bounds, bounds)
