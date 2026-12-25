@@ -8,5 +8,6 @@
 @tinycld/core/client/lib/classifier/use-taxonomy
 @tinycld/core/server/automation/registry
 @tinycld/core/server/classifier
+@tinycld/core/server/memory-ended
 @tinycld/core/server/webhooks/registry
 @tinycld/core/shared/lib/automation/types
