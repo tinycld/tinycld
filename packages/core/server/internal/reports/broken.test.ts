@@ -187,8 +187,9 @@ test('a job does nothing while another one does the same work', async () => {
 test('many large reports of two users are checked, one definition at a time', async () => {
     const before = (await allReports()).length
     for (const user of [owner, member]) {
-        for (let page = 0; page < 5; page++) {
-            await probe('many', { owner: user.id, count: 15, size: 90_000 })
+        for (let page = 0; page < 25; page++) {
+            // One transaction, which has 1 s: 15 of them needed more than 300 ms on a busy laptop
+            await probe('many', { owner: user.id, count: 3, size: 90_000 })
         }
     }
     await build()
