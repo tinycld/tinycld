@@ -1,12 +1,12 @@
 // The jobs that read the rules of all people. A rule of one person can fill the memory of a job, and nothing in the job can
 // catch that. So these tests look at the rules of ANOTHER person.
 
-import { globSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { RULE_COST } from '@tinycld/core/server/internal/automation/limits'
+import { copyRule } from '@tinycld/core/server/internal/automation/test-rule-rows'
 import {
     insert,
     remove,
@@ -28,13 +28,14 @@ import {
     startWithJobs,
     type TestServer,
     untilPasses,
+    withDatabase,
 } from '@tinycld/core/server/internal/test-server'
 import {
     LARGEST_SIZE,
     RULE_LIMITS,
     sizeOfRule,
 } from '@tinycld/core/shared/internal/lib/automation/rule-size'
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // No client reads the runs of another person, and no package can import the engine. So the server code of core in the copy
 // of the app does these, and registers a fictional package.
@@ -132,7 +133,6 @@ rpc.define('core.probeSize', async ({ op, id, ids, key, value, text, size, colle
 
 let app: ScratchApp
 let server: TestServer
-let directory = ''
 let clients: ReturnType<typeof testClients>
 let boss: SignedInClient
 
@@ -169,10 +169,9 @@ beforeAll(async () => {
             },
         }`
     )
-    server = await startWithJobs(() => {
-        directory = process.env.TMPDIR ?? ''
-        return startWithLog(app.dir, binary => startServer({ app: app.dir, binary, env: 'test' }))
-    })
+    server = await startWithJobs(() =>
+        startWithLog(app.dir, binary => startServer({ app: app.dir, binary, env: 'test' }))
+    )
     clients = testClients(server)
     boss = await clients.signIn('owner')
 })
@@ -198,53 +197,25 @@ const noticesOf = ({ id }: SignedInClient) =>
         ],
     })
 /** Past the server: a call would also turn the rules of the person off, or end the sessions first. */
-function withDatabase<T>(run: (database: DatabaseSync) => T): T {
-    const [path = ''] = globSync(join(directory, '*/db/data.sqlite'))
-    const database = new DatabaseSync(path)
-    try {
-        database.exec('PRAGMA busy_timeout = 5000')
-        // The triggers of `users` ask the server with these if its sign-in system writes the row
-        database.function('ferrobase_auth_scope', () => 1)
-        database.function('ferrobase_owner_role', () => 'owner')
-        return run(database)
-    } finally {
-        database.close()
-    }
-}
 const setUser = (
     { id }: SignedInClient,
     set: { role: string; disabled: number; deleted: number }
 ) =>
-    withDatabase(database =>
+    withDatabase(server, database =>
         database
             .prepare('UPDATE users SET role = ?, disabled = ?, deleted = ? WHERE id = ?')
             .run(set.role, set.disabled, set.deleted, id)
     )
 
-/** Copies of a user, and of a rule for each owner, because a call for each one takes too long. */
+/** Copies of a user, because a call for each one takes too long. */
 function copyUser(id: string, count: number): string[] {
     const ids = Array.from({ length: count }, () => newId())
-    withDatabase(database => {
+    withDatabase(server, database => {
         database.exec('CREATE TEMP TABLE one AS SELECT * FROM users WHERE false; BEGIN IMMEDIATE')
         database.prepare('INSERT INTO one SELECT * FROM users WHERE id = ?').run(id)
         for (const copy of ids) {
             database.prepare('UPDATE one SET id = ?').run(copy)
             database.exec('INSERT INTO users SELECT * FROM one')
-        }
-        database.exec('COMMIT')
-    })
-    return ids
-}
-function copyRule(id: string, owners: readonly string[]): string[] {
-    const ids = owners.map(() => newId())
-    withDatabase(database => {
-        database.exec(
-            'CREATE TEMP TABLE one AS SELECT * FROM core_rules WHERE false; BEGIN IMMEDIATE'
-        )
-        database.prepare('INSERT INTO one SELECT * FROM core_rules WHERE id = ?').run(id)
-        for (const [index, owner] of owners.entries()) {
-            database.prepare('UPDATE one SET id = ?, owner = ?').run(ids[index] ?? '', owner)
-            database.exec('INSERT INTO core_rules SELECT * FROM one')
         }
         database.exec('COMMIT')
     })
@@ -337,6 +308,15 @@ beforeEach(async () => {
     other = await clients.signIn('member')
     await belongsTo(member, other)
 })
+
+// `settleJobs` fails for each job that waits for its next try, so the job of a red test would make all later tests red too
+afterEach(async ({ task }) => {
+    if (task.result?.state !== 'fail') return
+    withDatabase(server, database => database.exec('DELETE FROM core_rules'))
+    await probe({ op: 'delete', key: 'closed' })
+    await probe({ op: 'set', key: 'released', value: true })
+    await settleJobs(server, { expected: () => true, rounds: 400 })
+}, 120_000)
 
 const TOO_LARGE =
     'This rule is too large to run, so it is off now. Make it smaller, then turn it on again.'
@@ -626,8 +606,13 @@ describe('a rule that is too large to run', () => {
 
     test('does not stop the writes of another person', async () => {
         const id = await makeTooLarge(member, {}, { value: 100_000 })
+        // Another person writes. It fails when the hooks of this write need time for the rule of the member
         await addLabel()
-        await remove(member, 'core/rules', id)
+        // Past the server, because this is only the clean-up. The hook of a delete gets the full rule, and on a slow machine
+        // its 100 ms end before so many actions are copied into it (G120)
+        withDatabase(server, database =>
+            database.prepare('DELETE FROM core_rules WHERE id = ?').run(id)
+        )
         await settleJobs(server)
     }, 120_000)
 })
@@ -638,7 +623,7 @@ describe('rules with 900,000 characters each do not stop the rule of another per
     const largeActions = [{ uid: 'a', ref: 'core:notify', params: { title: 'x', body: text } }]
     const makeLarge = async (count: number, size: number | null, values: object) => {
         const ids = await makeMany(member, count, values)
-        withDatabase(database => {
+        withDatabase(server, database => {
             const set = database.prepare('UPDATE core_rules SET actions = ?, size = ? WHERE id = ?')
             for (const id of ids) set.run(JSON.stringify(largeActions), size, id)
         })
@@ -723,7 +708,7 @@ test('an action at work reads nothing more after the delete of its owner', async
 test('more rules of a person than a save permits do not stop the event for the others', async () => {
     const mine = await make(other)
     const [id = ''] = await makeMany(member, 1, {})
-    copyRule(id, Array(1_100).fill(member.id))
+    copyRule(server, id, Array(1_100).fill(member.id))
     await probe({ op: 'set', key: 'no-steps', value: true })
     await addLabel()
     await settleJobs(server, { rounds: 400 })
@@ -734,6 +719,7 @@ test('each rule of 500 people has one error for an event that a package cannot a
     const id = await make(member)
     const people = copyUser(member.id, 500)
     const ids = copyRule(
+        server,
         id,
         people.flatMap(owner => Array<string>(10).fill(owner))
     )
