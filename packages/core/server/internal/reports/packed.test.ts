@@ -32,6 +32,18 @@ test('a list past its size is refused, and the bytes count, not the letters', ()
     expect(() => fill('日本語日本語日本語日')).toThrow(TooLarge)
 })
 
+test('a cleared list is empty and has its whole size again', () => {
+    const list = new PackedList<string>(1000)
+    const values = (letter: string) => Array.from({ length: 65 }, () => letter.repeat(8))
+    for (const value of values('a')) list.push(value)
+    expect(list.at(0)).toBe('aaaaaaaa')
+    list.clear()
+    expect([list.length, [...list], list.at(0)]).toEqual([0, [], undefined])
+    for (const value of values('b')) list.push(value)
+    expect([...list]).toEqual(values('b'))
+    expect(list.at(0)).toBe('bbbbbbbb')
+})
+
 test('other data of the report takes a part of the size', () => {
     const list = new PackedList<string>(1000)
     list.reserve(600)

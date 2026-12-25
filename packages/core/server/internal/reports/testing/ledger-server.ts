@@ -61,12 +61,12 @@ import { provideReportSource } from '@tinycld/core/server/reports/registry'
 for (const source of ${JSON.stringify(sources)}) provideReportSource({ routes }, source)
 `
 
-/** The build of the app. Each ledger has a data directory of its own. */
-export function buildLedgerApp(sources: readonly object[]) {
+/** The build of the app. Each ledger has a data directory of its own. `code` is more server code of the package. */
+export function buildLedgerApp(sources: readonly object[], code = '') {
     const app = makeScratchApp({
         'manifest.ts': MANIFEST,
         'schema.ts': SCHEMA,
-        'server/index.ts': serverOf(sources),
+        'server/index.ts': serverOf(sources) + code,
     })
     renameSync(join(app.dir, 'packages/widgets'), join(app.dir, 'packages/zoo'))
     addPage(app)

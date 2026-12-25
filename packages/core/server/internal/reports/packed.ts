@@ -40,6 +40,17 @@ export class PackedList<T> {
         if (this.#bytes > this.mostBytes) throw new TooLarge()
     }
 
+    /** Removes all values and counts. Their memory is then free for the next step of the call. */
+    clear() {
+        this.#blocks.length = 0
+        this.#last = []
+        this.#texts = []
+        this.#textLength = 0
+        this.#start = 0
+        this.#bytes = 0
+        this.#open = undefined
+    }
+
     get length() {
         return this.#start + this.#last.length
     }

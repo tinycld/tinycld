@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId } from '@ferrobase/client'
+import { CALL_MEMORY, codeToFloor } from '@tinycld/core/server/internal/call-memory'
 import {
     type RecordedFile,
     zooSources,
@@ -14,7 +15,7 @@ import {
     type LedgerApp,
     startLedger,
 } from '@tinycld/core/server/internal/reports/testing/ledger-server'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 const LINES = 48_000
 const ACCOUNTS = 107
@@ -158,9 +159,9 @@ const SPECS = {
         ...whereNumber('contains', '-'),
     },
     huge: lines({ columns: [memo, debit], ...whereNumber('eq', HUGE, 'entry') }),
-    // 150 and 200 lines with 10 KB: just below the limit of a PDF, and above it
-    pdfBelow: wordLines(1940),
-    pdfAbove: wordLines(0),
+    // 102 lines with 10 KB, 98 % of the limit of a PDF, and some lines more: above it
+    pdfBelow: wordLines(3100),
+    pdfAbove: wordLines(3000),
     // The first account has more than 1 MiB of texts under it
     accountTexts: {
         ...{ version: 4, source: 'zoo.ledger_accounts', noTotal: true },
@@ -178,14 +179,20 @@ const SPECS = {
     few: lines({ columns: flat, sort: [{ col: 'date' }], ...above(4150) }),
     fewWide: lines({ columns: [...flat, ...more(12)], sort: [{ col: 'date' }], ...above(4150) }),
     fewGroups: byEntry(flat, 4760),
-    fewWideGroups: byEntry([...flat, ...more(12)], 4760),
+    // As `pdfBelow` and `pdfAbove`, and the plan of 15 columns with groups takes the most memory beside them
+    fewWideGroups: byEntry([...flat, ...more(12)], 4700),
+    moreWideGroups: byEntry([...flat, ...more(12)], 4690),
 }
 const ids = Object.fromEntries(Object.keys(SPECS).map(name => [name, newId()]))
 
 let app: LedgerApp
 let ledger: Ledger
 beforeAll(async () => {
-    app = buildLedgerApp(ledgerSources())
+    // Else a test goes red when the code of core grows, and on Linux before a Mac (`docs/v1/call-memory.md`)
+    const atFloor = await codeToFloor()
+    vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(CALL_MEMORY))
+    vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
+    app = buildLedgerApp(ledgerSources(), atFloor)
     const reports = Object.entries(SPECS).map(([name, spec]) => ({ id: ids[name] ?? '', spec }))
     const rows = { ...benchLedger({ lines: LINES, accounts: ACCOUNTS }), entries: entries() }
     ledger = await startLedger(app, rows, reports)
@@ -193,6 +200,7 @@ beforeAll(async () => {
 afterAll(async () => {
     await ledger?.stop()
     app?.remove()
+    vi.unstubAllEnvs()
 })
 
 const exported = (name: string, format: string) =>
@@ -252,11 +260,12 @@ test.each([
     ['words', 'pdf'],
     ['controls', 'pdf'],
     ['pdfAbove', 'pdf'],
+    ['moreWideGroups', 'pdf'],
     ['accountTexts', 'csv'],
     ['accountTexts', 'xlsx'],
     ['huge', 'csv'],
     ['huge', 'xlsx'],
-])('the report "%s" with long texts is too large for %s', async (name, format) => {
+])('the report "%s" is too large for %s', async (name, format) => {
     const { status, text } = await answerOf(name, format)
     expect([status, JSON.parse(text).error.code]).toEqual([422, 'too_large'])
 })
