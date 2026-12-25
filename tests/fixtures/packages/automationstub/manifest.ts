@@ -9,9 +9,10 @@ export default defineManifest({
     server: 'server/index.ts',
     client: {
         nav: { label: 'Automation Stub', icon: 'wrench', order: 1001 },
-        // `account-`: the screen is for each user
+        // `account-`: the screen is for each user. The other one is for an owner or an admin
         settings: [
             { id: 'account-taxonomy', label: 'Gizmo labels', component: 'settings/taxonomy' },
+            { id: 'shelves', label: 'Gizmo shelves', component: 'settings/shelves' },
         ],
     },
     secrets: { probe: { description: 'The secret of the webhook source `probe`' } },
