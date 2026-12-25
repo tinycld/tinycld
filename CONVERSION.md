@@ -1666,7 +1666,7 @@ import { bindComments } from '@tinycld/core/server/comments'
 
 const notifications = bindNotifications({ jobs, log, newId, push }, 'widgets')
 
-bindComments({ cron, hooks, reject, notifications }, {
+bindComments({ cron, hooks, kv, reject, notifications }, {
     collection: 'widgets/comments',
     target: { collection: 'widgets/orders', field: 'order' },
     type: 'comment_mention',
@@ -1684,6 +1684,7 @@ bindComments({ cron, hooks, reject, notifications }, {
 | The text has the limits of `commentProblem`: 4,000 characters and 40 people. A package with its own editor can give `maxCharacters`, at most 10,000. The field of the kit shows the same text before the save | `bad_comment` |
 | A reply belongs to the first comment of a thread, of the same record | `bad_thread`, or `thread_gone` when the thread was deleted |
 | A record has at most 5,000 comments. A client reads all of them, and Ferrobase refuses a read of more than 10,000 rows: then nobody sees a comment | `too_many_comments` |
+| A user can save at most 50 texts in 10 s: new comments and changed ones, in all comment collections of the package. A request with 51 new comments saves none of them. Server code with full authority has no such limit, so a route that writes many comments must have one of its own | `too_many_at_once` |
 
 - Server code with full authority can change each field, for example the place of a comment. It must check the access itself.
 - For a visitor, the server code that takes the comment writes it with `author: null` and the `author_name` that the visitor gave.
@@ -1692,7 +1693,8 @@ bindComments({ cron, hooks, reject, notifications }, {
 - **The delete of a comment takes its mentions and their notifications away,** also for the replies of a deleted thread and for the comments of a deleted record. A job does it a short time after the commit. A push that a device shows already stays there, with the start of the text: nobody can take it back.
 - **A daily check finds the other mentions whose comment is gone,** and deletes them with their notifications. `bindComments` makes its schedule. It is for a record that itself goes by a cascade, such as an order with its customer or a file with its folder: no `before` hook runs for it. It is also for a comment that server code moved to another record and somebody deleted after that. Their notifications thus stay for one day at most. When this is too long, call `withdrawMentions({ collection, type, target })` for each such record in the transaction of the delete.
 - **No `beforeCommit` hook on a comment collection.** Ferrobase gives such a hook the whole row of each comment that goes with the record. With 5,000 long comments the memory is not enough (`out of memory` in the log, `server_error` for the user), and nobody can delete the record. The same is true for a `beforeCommit` hook that reads nothing.
-- **Known limit:** nothing limits how many mentions one author sends. All of them are members of one organization, who can also write in each other way.
+- **Known limit:** an author can mention many people: 50 comments in 10 s, with 40 people each. All of them are members of one organization, who can also write in each other way.
+- **Keep `canRead` of the kind small.** It runs in the hook of the comment, one time for each mentioned person, and all hooks of one comment have 100 ms together. Above that the save fails, and the client sends it again.
 - Nobody gets a notification for a mention of oneself, of a deleted or disabled person, or of a person who cannot read the target. A comment of a guest or of a visitor mentions nobody.
 - An id that is no user shows as plain text with no `@`, in the drawer and in the notification: anybody can write such a token.
 - When the record is deleted, call `withdrawNotifications` for it, when it has other notifications too.
@@ -1701,7 +1703,7 @@ bindComments({ cron, hooks, reject, notifications }, {
 **A field of your own that the server writes,** such as `edited_at` of `boards`. Register your hook after `bindComments`:
 
 ```ts
-bindComments({ cron, hooks, reject, notifications }, { … })
+bindComments({ cron, hooks, kv, reject, notifications }, { … })
 
 hooks.before('widgets/comments', 'create', ({ record }) => {
     record.edited_at = null
@@ -1749,7 +1751,8 @@ checkMentionsDaily({ cron }, { collection, type })
 - When a user writes the text directly, give `author: user.id` and no `isOfServer`. Refuse a text for which `parseMentions(description).length > MAX_MENTIONS`, with the message `tooManyMentions`: `notifyMentions` itself only throws. All three are in `shared/lib/comments`.
 - The server knows no author, so a person can get a notification for a mention of oneself. Leave the user out of the people that your editor offers.
 - The `create` hook is for a record that server code makes with a text, such as an import or a copy. Without it, the people in that text get nothing until the next edit.
-- A person gets one notification for each text, so a later edit does not tell them again. The text has no limit here: set one of your own.
+- A person gets one notification for each text, so a later edit does not tell them again.
+- **Only the first 100,000 characters of a text are read for mentions,** also by `parseMentions`. A person who is named after them gets nothing. The save does not fail, and the log has one warning when the text becomes that long. This is no limit of the text: set one of your own.
 - `checkMentionsDaily` is in `@tinycld/core/server/comments`.
 
 **3. The client.**
