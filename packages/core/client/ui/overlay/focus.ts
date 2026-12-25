@@ -454,13 +454,22 @@ function restoreOnClose(layer: Layer, container: HTMLElement | null) {
 
 /**
  * True when a layer that was opened from this one is still open, and gives the focus back at its own close. A layer that
- * closed and opened again below this one has this one as its `below`, but also the opener of this one.
+ * closed and opened again below this one looks the same by its `below`, but this one was opened from it.
  */
 const hasOpenQuestion = (layer: Layer) =>
     open.some(({ below, holdsFocus, restoreRef, containerRef }) => {
-        if (below !== layer || !holdsFocus || !restoreRef.current) return false
-        return containerRef.current?.contains(layer.opener) === false
+        const surface = containerRef.current
+        if (!surface || !holdsFocus || !restoreRef.current) return false
+        return isOpenedFrom(below, layer) && !hasOpenerOf(layer, surface)
     })
+
+/** `below` is of an open layer. The layers between that one and `layer` can be closed too. */
+const isOpenedFrom = (below: Layer | undefined, layer: Layer): boolean =>
+    below === layer || (below?.isClosed === true && isOpenedFrom(below.below, layer))
+
+/** True when `surface` has the opener of `layer`, or of a layer below it. */
+const hasOpenerOf = ({ opener, below }: Layer, surface: HTMLElement): boolean =>
+    surface.contains(opener) || (below !== undefined && hasOpenerOf(below, surface))
 
 /** For a layer that closed above it, and whose opener is gone. */
 function focusTopLayer() {

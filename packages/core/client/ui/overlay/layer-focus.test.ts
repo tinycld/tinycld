@@ -380,6 +380,39 @@ describe('the focus on close', () => {
         })
     })
 
+    it('goes to the middle layer when the lowest of three closed and opened again', async () => {
+        const names = ['lowest', 'middle', 'top'] as const
+        type Name = (typeof names)[number]
+        const surfaces = { lowest: mountSurface(), middle: mountSurface(), top: mountSurface() }
+        for (const name of names) {
+            surfaces[name].innerHTML = `<button id="in-${name}">${name}</button>`
+        }
+        const { rerender } = renderHook(
+            ({ open }: { open: readonly Name[] }) => {
+                const layerOf = (name: Name) => ({
+                    isActive: open.includes(name),
+                    container: surfaces[name],
+                })
+                useLayerFocus(layerOf('lowest'))
+                useLayerFocus(layerOf('middle'))
+                useLayerFocus(layerOf('top'))
+            },
+            { initialProps: { open: ['lowest'] as readonly Name[] } }
+        )
+        rerender({ open: ['lowest', 'middle'] })
+        rerender({ open: ['lowest', 'middle', 'top'] })
+        expect(document.activeElement).toBe(byId('in-top'))
+        rerender({ open: ['middle', 'top'] })
+        await nextFrame()
+        rerender({ open: ['lowest', 'middle', 'top'] })
+        byId('in-top').focus()
+        await nextFrame()
+        surfaces.top.remove()
+        rerender({ open: ['lowest', 'middle'] })
+        await nextFrame()
+        expect(document.activeElement).toBe(byId('in-middle'))
+    })
+
     it('stays where the closing action put it', async () => {
         const { close } = openLayer()
         byId('elsewhere').focus()
