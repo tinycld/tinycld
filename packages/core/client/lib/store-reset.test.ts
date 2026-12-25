@@ -97,6 +97,20 @@ test('a saved draft with no known owner goes to nobody', async () => {
     expect(useDraft.getState()).toEqual({ text: '' })
 })
 
+test('a change of the user stops each upload that runs', async () => {
+    const app = await startApp()
+    await app.signIn(OWNER)
+    const { useFileUploads } = await import(
+        '@tinycld/core/client/internal/lib/forms/file-uploads-store'
+    )
+    const cancel = vi.fn()
+    const upload = { phase: 'uploading' as const, part: 0, cancel, picked: [], sent: new Map() }
+    useFileUploads.getState().start('a/record/field', upload)
+    await app.signOut()
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(useFileUploads.getState().uploads).toEqual({})
+})
+
 const savedOwner = () => localStorage.getItem('draft_test.owner')
 
 test('a sign-out leaves nothing of the user on the device, and the next sign-in saves its owner', async () => {

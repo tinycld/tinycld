@@ -14,7 +14,7 @@ A form has at most 32 KB now, an interim limit until G120 (`FERROBASE-GAPS.md`).
 
 The hooks of one record have 100 ms of CPU time. Most of the time of a hook is the zod parse of the definition. Until the pin `2e5c2431`, the limit was time of the clock, so a save could pass it on a machine with more work than it can do. The client then sends the write again.
 
-**Owed test, lane 1b.** The load of the machine does not change the CPU time of a hook. So the time of a save can be a test again, in `packages/core/server/internal/forms/definition-hooks.test.ts`: with the form above and the default limit of 100 ms, one create and 20 updates each get `ok` as the first answer of the server. Read the `writeResult` frames for this, because the client sends a write with `hook_timeout` again.
+`packages/core/server/internal/forms/definition-limit.test.ts` saves each kind of large form at the limit, and fails on a `hook_timeout`, with the default limit of 100 ms. The form above is larger than the limit, so no test saves it.
 
 ## Check of a host record
 

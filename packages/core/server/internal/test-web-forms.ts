@@ -22,8 +22,10 @@ const PROBE = `
 import { files, hooks, kv, reject, routes, tokens } from 'ferrobase:server'
 import {
     NETWORK_UPLOAD_BYTES,
+    NETWORK_TRIES,
     NETWORK_UPLOADS,
     SUBMITS,
+    TRIES,
     UPLOAD_BYTES,
     UPLOADS,
 } from './internal/forms/web/limits'
@@ -161,7 +163,13 @@ routes.post('/probe/prune', async (request, ctx) => {
     return Response.json(await prune(ctx.admin.db, publication, after, now, () => isLate))
 }, { public: true })
 
-const RULES = { submits: SUBMITS, uploads: UPLOADS, 'network-uploads': NETWORK_UPLOADS }
+const RULES = {
+    submits: SUBMITS,
+    uploads: UPLOADS,
+    'network-uploads': NETWORK_UPLOADS,
+    'network-tries': NETWORK_TRIES,
+    tries: TRIES,
+}
 const BYTE_RULES = { bytes: UPLOAD_BYTES, 'network-bytes': NETWORK_UPLOAD_BYTES }
 
 routes.post('/probe/fill', async (request, ctx) => {
@@ -228,7 +236,14 @@ routes.post('/probe/tickets', async request => {
 }, { public: true })
 `
 
-type Limit = 'submits' | 'uploads' | 'bytes' | 'network-uploads' | 'network-bytes'
+type Limit =
+    | 'submits'
+    | 'uploads'
+    | 'bytes'
+    | 'network-uploads'
+    | 'network-bytes'
+    | 'network-tries'
+    | 'tries'
 
 export interface FormsServer {
     server: TestServer

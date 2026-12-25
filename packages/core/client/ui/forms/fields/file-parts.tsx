@@ -47,7 +47,8 @@ interface PickButtonProps {
 export function PickButton({ buttonRef, isVisible = true, multiple, ...props }: PickButtonProps) {
     const target = useFingerTarget()
     if (!isVisible) return null
-    const { isDisabled, onPress, testID, accessibilityLabel } = props
+    const { isDisabled, onPress, testID, accessibilityLabel: label } = props
+    const action = multiple ? 'Add files' : 'Choose file'
     return (
         <Button
             // The type of the library says that the ref gets the props, and it gets the view
@@ -58,9 +59,10 @@ export function PickButton({ buttonRef, isVisible = true, multiple, ...props }: 
             onPress={onPress}
             isDisabled={isDisabled}
             testID={testID}
-            accessibilityLabel={accessibilityLabel}
+            // The action first, as the words that show, and then the field: a page can have many of these buttons
+            accessibilityLabel={label === undefined ? action : `${action}, ${label}`}
         >
-            <ButtonText>{multiple ? 'Add files' : 'Choose file'}</ButtonText>
+            <ButtonText>{action}</ButtonText>
         </Button>
     )
 }

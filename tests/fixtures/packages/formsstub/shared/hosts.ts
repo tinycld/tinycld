@@ -49,7 +49,14 @@ export const orderHost: FormHostDefInput = {
                     component: 'ItemPicker',
                     flex: 3,
                 },
-                { key: 'qty', label: 'Qty', kind: 'number', minWidth: 170, flex: 0.5 },
+                {
+                    key: 'qty',
+                    label: 'Qty',
+                    kind: 'number',
+                    minWidth: 170,
+                    flex: 0.5,
+                    addOnSubmit: true,
+                },
                 { key: 'rate', label: 'Rate', kind: 'number', minWidth: 170, flex: 0.5 },
                 {
                     key: 'amount',
@@ -59,6 +66,25 @@ export const orderHost: FormHostDefInput = {
                     flex: 0.5,
                     decimals: 2,
                     expression: { mul: [{ var: 'qty' }, { var: 'rate' }] },
+                },
+                { key: 'note', label: 'Note', kind: 'text' },
+            ],
+            // An item line, and a line of text across the whole row
+            rowKinds: [
+                {
+                    key: 'line',
+                    label: 'Line',
+                    addLabel: 'Add line',
+                    columns: ['item', 'qty', 'rate', 'amount'],
+                },
+                {
+                    key: 'text',
+                    label: 'Text',
+                    addLabel: 'Text line',
+                    columns: ['note'],
+                    required: ['note'],
+                    span: true,
+                    shortcut: 'Alt+t',
                 },
             ],
         },
