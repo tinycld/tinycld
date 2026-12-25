@@ -375,6 +375,25 @@ it('does not move the user while the page that they chose is on its way', async 
     expect(h.replace).not.toHaveBeenCalled()
 })
 
+// One loads the module of the page in its move, after the files that `openPage` waits for
+it('opens no document while One opens the page that the user chose', async () => {
+    h.load.mockImplementation(async () => null)
+    land(HOME)
+    const chosen = pressSlowLink()
+    const move = Promise.withResolvers<void>()
+    h.push.mockImplementationOnce(async (href: string) => {
+        await move.promise
+        tell(href)
+    })
+    await chosen.arrive()
+    expect(h.push).toHaveBeenCalledOnce()
+    await pass(LONG)
+    expect(openDocument).not.toHaveBeenCalled()
+    move.resolve()
+    await pass(LONG)
+    expect(openDocument).not.toHaveBeenCalled()
+})
+
 it('opens the page as a document when the load of the chosen page ended with no page', async () => {
     h.load.mockImplementation(async () => null)
     land(HOME)

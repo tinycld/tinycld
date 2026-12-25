@@ -30,6 +30,7 @@ import {
     UnusedDefinition,
 } from './markdown-readers'
 import { MentionNode, setMentionLabels } from './mention-node'
+import { PastedTableHeader } from './pasted-table'
 import { SubmitShortcut } from './submit-shortcut'
 import { UnreadableText } from './unreadable-text'
 
@@ -150,6 +151,7 @@ export function buildRichEditorExtensions(
         TableRow,
         TableHeader,
         TableCell,
+        PastedTableHeader,
         MarkTags,
         CharacterReference,
         UnusedDefinition,
