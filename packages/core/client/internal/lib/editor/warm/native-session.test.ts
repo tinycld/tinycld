@@ -251,7 +251,7 @@ async function sendUnreadable() {
     const onCommit = vi.fn<(text: string) => Promise<void>>()
     onCommit.mockReturnValueOnce(promise).mockResolvedValue()
     createDraftStore().stash('reply:a', UNREADABLE_MARKDOWN)
-    render(page(h(ReplyBox, { surfaceId: 'reply:a', probe, onCommit })))
+    const { rerender } = render(page(h(ReplyBox, { surfaceId: 'reply:a', probe, onCommit })))
     await pass(300)
     act(() => probe.handle?.submit())
     await pass(200)
@@ -260,7 +260,7 @@ async function sendUnreadable() {
         act(() => probe.handle?.submit())
         await pass(200)
     }
-    return { onCommit, submit, refuse: () => act(() => reject(new Error('no'))) }
+    return { onCommit, submit, rerender, refuse: () => act(() => reject(new Error('no'))) }
 }
 
 test('a refused message that is too complex for the editor comes back as it was', async () => {
@@ -843,6 +843,47 @@ describe('a page that stops', () => {
         await pass(300)
         expect(focusInput.isWanted()).toBe(false)
         expect(a.onCommit).not.toHaveBeenCalled()
+    })
+
+    // Nobody can edit it, so its page never says that it has the focus
+    test('a press on a text that is too complex for the editor does not keep the hidden input of Android', async () => {
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: UNREADABLE_MARKDOWN })))
+        act(() => note.handle?.edit())
+        expect(focusInput.isWanted()).toBe(true)
+        await pass(300)
+        expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+        expect(focusInput.isWanted()).toBe(false)
+        act(() => note.handle?.edit())
+        await pass(300)
+        expect(focusInput.isWanted()).toBe(false)
+    })
+
+    test('a press on such a message does not keep it either, and the empty box after it takes the focus', async () => {
+        const { refuse, rerender } = await sendUnreadable()
+        rerender(page())
+        await pass(200)
+        refuse()
+        await pass(200)
+        const probe = newProbe()
+        rerender(page(h(ReplyBox, { surfaceId: 'reply:a', probe })))
+        act(() => probe.handle?.edit())
+        expect(focusInput.isWanted()).toBe(true)
+        await pass(300)
+        expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+        expect(focusInput.isWanted()).toBe(false)
+        act(() => probe.handle?.edit())
+        await pass(300)
+        expect(focusInput.isWanted()).toBe(false)
+
+        act(() => probe.handle?.submit())
+        await pass(300)
+        expect(textNow()).toBe('')
+        expect(focusInput.isWanted()).toBe(false)
+        act(() => probe.handle?.edit())
+        await pass(300)
+        expect(liveEditor()?.isFocused).toBe(true)
+        expect(focusInput.isWanted()).toBe(true)
     })
 
     test('after a message was sent: the message does not come back into the box', async () => {

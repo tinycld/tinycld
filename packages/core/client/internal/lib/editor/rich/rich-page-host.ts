@@ -418,6 +418,9 @@ export function createRichPageHost(options: RichPageHostOptions) {
         return known(last)
     }
 
+    const isUnreadable = (generation: number) =>
+        isUnreadableJson(lastTexts.get(generation)?.document ?? '')
+
     /** The page is gone, and the next one must begin with an empty text. */
     function emptyLast(generation: number): boolean {
         if (isInPage(generation) || !lastTexts.has(generation)) return false
@@ -498,7 +501,10 @@ export function createRichPageHost(options: RichPageHostOptions) {
                 setMarkdown: markdown => set('markdown', markdown),
                 clear: () => set('html', ''),
                 focus: position => {
-                    whenMounted(generation, () => focus(position ?? 'end'))
+                    whenMounted(generation, () => {
+                        // The page would never say that it has the focus, and the wait for it has no other end
+                        if (!isUnreadable(generation)) focus(position ?? 'end')
+                    })
                 },
                 async getSelection() {
                     try {
@@ -541,7 +547,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
                     if (!written || written.html === null) return null
                     return { html: written.html, text: written[format] }
                 },
-                isUnreadable: () => isUnreadableJson(lastTexts.get(generation)?.document ?? ''),
+                isUnreadable: () => isUnreadable(generation),
                 onChange(listener) {
                     const onText = (changed: number) => {
                         if (changed === generation) listener()
