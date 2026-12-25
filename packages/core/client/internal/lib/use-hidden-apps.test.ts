@@ -79,7 +79,11 @@ async function openApps(role: 'owner' | 'member') {
     // Before the answer, no app shows and none is called turned off
     expect(view.result.current).toMatchObject({ isReady: false, open: [], gate: 'loading' })
     expect([...view.result.current.closed]).toEqual(NAMES)
-    await view.until(({ isReady }) => expect(isReady).toBe(true))
+    // The gate also waits for the access of the user, a read of its own that can end later
+    await view.until(({ isReady, gate }) => {
+        expect(isReady).toBe(true)
+        expect(gate).not.toBe('loading')
+    })
     const operations = () => write.mock.calls.map(([ops]) => ops.map(({ op }) => op).join())
     /** Waits for the answer to each write. */
     const settled = () =>

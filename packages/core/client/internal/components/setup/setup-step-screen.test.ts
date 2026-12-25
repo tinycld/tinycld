@@ -31,6 +31,8 @@ const setup = vi.hoisted(() => ({
     branding: { branding: null as unknown, isReady: true, isError: false, retry: () => {} },
     update: vi.fn(),
     push: vi.fn(),
+    access: 'ready' as 'loading' | 'failed' | 'ready',
+    retryAccess: vi.fn(),
     /** Where the last page that shows no step sends the user. */
     target: undefined as unknown,
     role: { isReady: true, isError: false, isAdmin: true, isOwner: true, retry: () => {} },
@@ -46,6 +48,10 @@ vi.mock('@tinycld/core/client/lib/landing-redirect', () => ({
     },
 }))
 vi.mock('@tinycld/core/client/lib/use-current-role', () => ({ useCurrentRole: () => setup.role }))
+vi.mock('@tinycld/core/client/internal/lib/pkg-access', () => ({
+    useAccessFacts: () => ({ state: setup.access }),
+    retryMissingAccess: setup.retryAccess,
+}))
 vi.mock('@tinycld/core/client/internal/lib/setup/use-setup-steps', () => ({
     useSetupSteps: () => ({
         steps: setup.steps,
@@ -93,6 +99,8 @@ beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     Object.assign(setup, { steps: [], areStepsLost: false, state: null, target: undefined })
     setup.areStepsReady = true
+    setup.access = 'ready'
+    setup.retryAccess.mockClear()
     Object.assign(setup.branding, { branding: null, isReady: true, isError: false })
     Object.assign(setup.role, { isReady: true, isError: false, isAdmin: true, isOwner: true })
     setup.update.mockReset().mockImplementation(async change => {
@@ -144,6 +152,21 @@ describe('the next step', () => {
         act(() => vi.advanceTimersByTime(10_000))
         expect(setup.target).toBe('/a/setup/shop~stock')
     })
+})
+
+it('shows a failed read of the access with a retry, and goes on when the retry works', () => {
+    setup.areStepsReady = false
+    setup.access = 'failed'
+    const { rerender } = render(open('next'))
+    expect(screen.queryByTestId('setup-failure')).not.toBeNull()
+    act(() => screen.getByText('Try again').click())
+    expect(setup.retryAccess).toHaveBeenCalledOnce()
+
+    setup.access = 'ready'
+    setup.areStepsReady = true
+    setup.steps = [step('stock')]
+    rerender(open('next'))
+    expect(setup.target).toBe('/a/setup/shop~stock')
 })
 
 it.each([
