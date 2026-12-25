@@ -166,14 +166,12 @@ test('a build that begins forgets the build before it', async () => {
     expect(await probe('hash')).toEqual(expect.any(String))
 })
 
-// A new build has a call of each open screen at the same time
-test('many calls at one time give one job that does the work', async () => {
+// Each open screen starts a job after a new build, and a key joins only the jobs that wait
+test('of many jobs at one time, one does the work', async () => {
     await settleJobs(world.server)
     const before = Number(await probe('works'))
     await probe('kv', { id: 'reports.build', value: null })
-    const open = () => owner.fetch('/api/core/reports/sources')
-    const answers = await Promise.all(Array.from({ length: 30 }, open))
-    expect(answers.map(({ status }) => status)).toEqual(answers.map(() => 200))
+    await probe('jobs', { count: 30 })
     await settleJobs(world.server)
     expect(Number(await probe('works')) - before).toBe(1)
     expect(await probe('hash')).toEqual(expect.any(String))
@@ -184,7 +182,7 @@ test('a job does nothing while another one does the same work', async () => {
     const id = await create(member, 'Held', GONE)
     await probe('kv', { id: 'reports.build', value: null })
     await probe('kv', { id: `reports.building.${hash}`, value: 'another-job' })
-    await probe('ensure')
+    await probe('jobs', { count: 1 })
     await settleJobs(world.server)
     expect((await one(id)).broken).toBeNull()
 

@@ -9,7 +9,8 @@ import { startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import { startWithJobs } from '@tinycld/core/server/internal/test-server'
 
 const PROBE = `
-import { hooks, kv, reject, rpc } from 'ferrobase:server'
+import { hooks, jobs, kv, reject, rpc } from 'ferrobase:server'
+import { buildHash } from '@tinycld/core/server/internal/reports/build-hash'
 import { ensureReportsCurrent } from '@tinycld/core/server/internal/reports/current'
 
 // Ends the run that writes the mark of the report with this title, for as long as the key is there
@@ -23,6 +24,14 @@ const small = ({ spec, ...rest }) => rest
 rpc.define('core.probeBuild', async ({ op, id, set, value, where, record, title, count, size, parts, owner }, ctx) => {
     const db = ctx.admin.db
     if (op === 'ensure') return ensureReportsCurrent()
+    // Jobs of the work with no key, so that they start at one time and also while another one is at work
+    if (op === 'jobs') {
+        const payload = { hash: await buildHash() }
+        await db.transaction(async () => {
+            for (let index = 0; index < count; index++) await jobs.enqueue('core-reports-build', payload)
+        })
+        return
+    }
     if (op === 'reset') {
         await kv.delete('reports.build')
         for (const { key } of await kv.list({ prefix: 'reports.building.' })) await kv.delete(key)
@@ -97,11 +106,11 @@ export async function startBuildServer({ fixture, env, packageCode }: BuildServe
         'async () => void (await jobs.enqueue(BUILD_JOB, next))',
         "async () => { await jobs.enqueue(BUILD_JOB, next); await kv.set('probe.parts', 1 + ((await kv.get<number>('probe.parts')) ?? 0)) }"
     )
-    // And notes each job that does the work
+    // And notes each run that does the work. A run has one or more parts
     edit(
         join(core, 'internal/reports/current.ts'),
         'await kv.delete(BUILT)',
-        'await kv.delete(BUILT); await kv.set(`probe.work.${jobId}`, true)'
+        'await kv.delete(BUILT); await kv.set(`probe.work.${run}`, true)'
     )
     if (packageCode) append(join(app.dir, 'packages', fixture, 'server/index.ts'), packageCode)
     const logs = join(app.dir, '../logs')

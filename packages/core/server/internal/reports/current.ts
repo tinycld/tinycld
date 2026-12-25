@@ -59,7 +59,8 @@ async function goOn(db: Db, next: Build) {
 }
 
 /**
- * Takes the work for this run, or keeps it for the next part or try. Many jobs can start at one time after a new build,
+ * Takes the work for this run, or keeps it for its next part. After some failed tries the hold ends before the next try,
+ * and then another run can take the work and begin it again. Many jobs can start at one time after a new build,
  * and two of them at work compete for the writer until their transactions have no time left.
  */
 async function claim(hash: string, run: string): Promise<boolean> {
