@@ -10,6 +10,8 @@ import { isTooMuchToMove } from '@tinycld/core/server/internal/reports/move-boun
 const MOST_VALUES = 100
 /** The most rows that `find` gives. With no limit, it fails above this number. */
 const PAGE = 10_000
+/** The shares that go before the next look at the time. */
+const SHARES_PART = 1_000
 /** The most groups that an aggregate gives. */
 const MOST_GROUPS = 1_000
 const ID_LENGTH = 26
@@ -292,8 +294,12 @@ export async function offboardReports(context: Context) {
     const removed = [...covered, ...(await sharesOfUser(user.id, context))]
     return async () => {
         if (heir !== null) await moveEach(open, heir, context)
-        await db.batch(removed.map(({ id }) => ({ delete: 'core/report_shares', id })))
-        deadline.check()
+        // In parts: past the 5 s, Ferrobase ends the hook, and that failure has no reason for the user
+        for (let start = 0; start < removed.length; start += SHARES_PART) {
+            const part = removed.slice(start, start + SHARES_PART)
+            await db.batch(part.map(({ id }) => ({ delete: 'core/report_shares', id })))
+            deadline.check()
+        }
         return { reportsMoved: open.length, reportSharesRemoved: removed.length, draftsKept }
     }
 }
