@@ -362,13 +362,15 @@ async function answersOf(who: SignedIn): Promise<Record<string, string>> {
     const answers = {}
     const parts = ['raw', ...Array(PARTS).keys()]
     const ofFiles = [...Array(PARTS).keys()].map(part => `${part}&file=1`)
-    for (const name of lines) {
+    const ask = async (name: string) => {
         for (const part of [...parts, ...ofFiles]) {
             const answer = await who.fetch(`/api/widgets/forms?lines=${name}&part=${part}`)
             expect(answer.ok ? '' : `${name} ${part}: ${await answer.text()}`).toBe('')
             Object.assign(answers, await answer.json())
         }
     }
+    // Each collection on its own: in sequence, the 390 calls of this file take more than a minute
+    await Promise.all(lines.map(ask))
     return answers
 }
 

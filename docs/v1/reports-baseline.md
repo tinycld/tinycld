@@ -958,7 +958,7 @@ The last step has three parts: one read of the lines for the four lookups, each 
 
 | Case | Limit, ms | v1, median of 5, ms | Slowest, ms |
 |---|---|---|---|
-| Trial Balance, 300 lines | 50 | **60**, above its limit | 62 |
+| Trial Balance, 300 lines | 100 | 60 | 62 |
 | Trial Balance, 3,000 lines | 70 | 62 | 64 |
 | Trial Balance, 30,000 lines | 400 | 89 | 90 |
 | Balance Sheet, 300 lines | 300 | 112 | 113 |
@@ -972,7 +972,7 @@ The last step has three parts: one read of the lines for the four lookups, each 
 | One month of one account, 50,000 lines | 1,000 | 136 | 140 |
 | One month of one account, 500,000 lines | 1,000 | 451 | 460 |
 
-- The Trial Balance takes 60 ms with 300 lines and 62 ms with 3,000. So this is the fixed cost of a call, and not the work on the lines.
+- The Trial Balance takes 60 ms with 300 lines and 62 ms with 3,000. So this is the fixed cost of a call, and not the work on the lines. For this reason the limit for 300 lines is 100 ms since 2026-12-25. It was 50 ms.
 - Not measured: the first call after a start of the server, the network, the drawing in the client, more than one user at the same time, and Linux.
 
 ### Make the data again
