@@ -64,12 +64,16 @@ function mixedNotice(plan: Plan, { apart, blank, conditions }: MixedAmounts): No
     const places = [...conditions].sort((a, b) => placeOf(a) - placeOf(b))
     const columns = [...new Set([...apart, ...blank])]
     const sentences = places.map(at => sentenceOf(plan, at))
-    if (apart.length > 0) {
-        sentences.unshift(
-            'Amounts in different currencies are totalled apart, one row per currency.'
-        )
-    } else if (blank.length > 0) {
+    if (blank.length > 0) {
         sentences.unshift('A looked-up total mixes currencies, so it shows no value.')
+    }
+    if (apart.length > 0) {
+        const hasTotals = plan.groups.length > 0 || !plan.spec.noTotal
+        sentences.unshift(
+            hasTotals
+                ? 'Amounts in different currencies are totalled apart, one row per currency.'
+                : 'The amounts are in different currencies.'
+        )
     }
     if (sentences.length === 0) return []
     return [

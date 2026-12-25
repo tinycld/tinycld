@@ -12,6 +12,7 @@ import {
     recordedResult,
     tablesOfView,
     visibleTo,
+    withBlankCellsNamed,
     withRules,
     zooSources,
 } from '@tinycld/core/server/internal/reports/engine/testing/zoo'
@@ -76,6 +77,21 @@ const CHANGED: Record<string, (recorded: Answer) => Answer> = {
     TestRunRefusesAFormulaChainThatDoubles: withText(
         'with the formula columns it reads, a formula has at most 32 levels and 1000 nodes',
         'with the columns that it reads, a formula has at most 32 levels and 1000 nodes, and a chain of at most 32 columns'
+    ),
+    // Go told of the totals only, and nothing told why a cell is blank
+    ...Object.fromEntries(
+        [
+            'TestALookedUpAmountOnAGroupOrTotalInAnotherCurrencyIsBlank',
+            'TestARatioAndATotalKeepToTheParamsCurrency',
+            'TestASumLookupOverTwoCurrenciesHasNoValueAndANotice',
+            ...[2, 3].map(n => `TestAnAmountParamKeepsToItsCurrency #${n}`),
+            ...[2, 3, 4, 5, 6, 7].map(n => `TestFilterBoundsKeepTheResult #${n}`),
+        ].map(name => [
+            name,
+            ({ result }: Answer & { result?: unknown }) => ({
+                result: withBlankCellsNamed(result as RunResult),
+            }),
+        ])
     ),
     // A row of `zoo/treats` has no day, so with a range of days we do not read it
     ...Object.fromEntries(
