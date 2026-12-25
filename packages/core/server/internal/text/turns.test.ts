@@ -1,0 +1,63 @@
+import { diffSteps } from '@tinycld/core/server/internal/text/diff'
+import { inTurns, type Steps, TURN_MS } from '@tinycld/core/server/internal/text/turns'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
+// The clock moves only when a step moves it, so the speed of the machine is not in the result
+
+const STEP_MS = 15
+/** The time of each turn. A timer starts a new one. */
+let turns: number[]
+
+beforeEach(() => {
+    turns = [0]
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.stubGlobal('setTimeout', (next: () => void) => {
+        queueMicrotask(() => {
+            turns.push(0)
+            next()
+        })
+    })
+})
+afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+})
+
+function* work(count: number): Steps<string> {
+    for (let step = 0; step < count; step += 1) {
+        vi.setSystemTime(Date.now() + STEP_MS)
+        turns[turns.length - 1] += STEP_MS
+        yield
+    }
+    return 'done'
+}
+
+test('a turn ends after the first step that passes its time', async () => {
+    await expect(inTurns(work(10))).resolves.toBe('done')
+    expect(turns).toEqual([45, 45, 45, 15])
+    expect(Math.max(...turns)).toBeLessThan(TURN_MS + STEP_MS)
+})
+
+const fill = (count: number, part: (i: number) => string) =>
+    Array.from({ length: count }, (_, i) => part(i)).join('')
+
+// A step has no clock. So each kind of work that grows with the text must stop after a part of it
+test.each<[string, (side: string) => string, number]>([
+    // 4,096 characters in a step, for each text
+    ['the parse of a long text', () => 'a'.repeat(90_000), 2 * 21],
+    // A step for each block of each text, and one for each block of the output
+    ['many blocks', () => fill(1000, i => `<p>${i}</p>`), 3000],
+    ['many list items', () => `<ul>${fill(1000, i => `<li>${i}</li>`)}</ul>`, 3000],
+    // 1,000,000 cells, 20,000 in a step
+    ['the words of a long block', side => `<p>${fill(1000, i => `${side}${i} `)}</p>`, 50],
+])('%s stops often', (_name, make, least) => {
+    const steps = diffSteps(make('a'), make('b'))
+    let count = 1
+    while (!steps.next().done) count += 1
+    expect(count).toBeGreaterThanOrEqual(least)
+})
+
+test('work that is shorter than a turn sets no timer', async () => {
+    await expect(inTurns(work(2))).resolves.toBe('done')
+    expect(turns).toEqual([30])
+})

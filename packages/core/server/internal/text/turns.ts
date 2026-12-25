@@ -4,7 +4,7 @@
 export type Steps<T> = Generator<undefined, T>
 
 /** A part of the second: the last step of a turn can be long, and a slow server takes a few times as long. */
-const TURN_MS = 40
+export const TURN_MS = 40
 
 export function atOnce<T>(steps: Steps<T>): T {
     let step = steps.next()
