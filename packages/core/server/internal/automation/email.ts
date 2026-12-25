@@ -116,7 +116,11 @@ async function send(
                 'The mail server did not confirm this email, so it is not known if it was sent.'
             throw failedSend(unknown, step)
         }
-        throw kind.code === 'mail_deferred' ? failedSend(failed, step) : new Error(failed)
+        // A send leaves one time at most (`sendOnce`), so nothing sends a deferred mail again
+        if (kind.code === 'mail_deferred') {
+            throw failedSend('The email was not sent, and it is not tried again.', step)
+        }
+        throw new Error(failed)
     }
 }
 

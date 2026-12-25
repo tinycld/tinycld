@@ -21,6 +21,7 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
+import { memberActions } from '@tinycld/core/shared/internal/lib/member-actions'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 
 /** The entries of a record, in no order: two can have the same millisecond. */
@@ -370,7 +371,7 @@ export default defineSchema({
 `
 
 const SERVER = `
-import { hooks, jobs, reject, routes, rpc } from 'ferrobase:server'
+import { codes, hooks, jobs, reject, routes, rpc } from 'ferrobase:server'
 import { auditCollection, auditEvent } from '@tinycld/core/server/audit'
 
 hooks.beforeCommit('widgets/tools', async ({ changes, db }) => {
@@ -462,6 +463,20 @@ routes.post('/visits/:id', async (_request, ctx) => {
     await ctx.admin.db.create('widgets/visits', { id: ctx.params.id })
     return new Response(null, { status: 204 })
 })
+
+// The sign-in of a visitor: the only way to an account and a session of the kind \`package\`
+routes.post('/codes', async (request) => {
+    const { email } = await request.json()
+    return Response.json(await codes.issue({
+        purpose: 'visit', subject: email, ttl: 60_000, proof: 'email', mail: { subject: 'Code', text: '{code}' },
+    }))
+}, { public: true })
+routes.post('/sessions', async (request, ctx) => {
+    const { id, code } = await request.json()
+    const email = await codes.redeem({ id, code, purpose: 'visit' })
+    const { user } = await ctx.auth.users.ensure({ email, role: 'guest' })
+    return Response.json(await ctx.auth.sessions.start(user.id, { reason: 'A visit' }))
+}, { public: true })
 `
 
 describe('the collections of a feature package', () => {
@@ -735,6 +750,62 @@ describe('the collections of a feature package', () => {
         expect(await callersOf(byRoute)).toEqual([{ caller: member.id }])
     })
 
+    test('a write in a session of a package has its `via`, and a manager acts on its account', async () => {
+        const post = (path: string, body: unknown) =>
+            server.fetch(`/api/widgets/${path}`, {
+                method: 'POST',
+                // `fetch` of Node sends `Sec-Fetch-Mode`, so the server takes it for a browser and wants its origin
+                headers: { Origin: new URL(server.url).origin },
+                body: JSON.stringify(body),
+            })
+        const email = 'visitor@example.test'
+        const { id: codeId } = await (await post('codes', { email })).json()
+        const [mail] = await server.mail({ to: email })
+        const code = mail?.text.match(/\d{6}/)?.[0]
+        const session = await post('sessions', { id: codeId, code })
+        expect(session.status, await session.clone().text()).toBe(200)
+        const visitor = server.adopt(await session.json())
+
+        const row = { id: newId(), title: 'Bolt', owner: visitor.id }
+        const written = await visitor.fetch('/api/ferrobase/v1/records/write', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Idempotency-Key': newId() },
+            body: JSON.stringify({ ops: [{ op: 'insert', collection: 'widgets/parts', row }] }),
+        })
+        expect(written.status).toBe(200)
+        expect(await entryOf(owner, row.id, 'created')).toMatchObject({
+            actor: visitor.id,
+            via: 'package',
+        })
+
+        const admin = (method: string, path: string, body?: unknown) =>
+            owner.fetch(`/api/auth/admin/users${path}`, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: body === undefined ? undefined : JSON.stringify(body),
+            })
+        const { users } = await (await admin('GET', '?limit=100')).json()
+        const account = users.find((user: { id: string }) => user.id === visitor.id)
+        expect(account).toMatchObject({ state: 'package', role: 'guest' })
+
+        // Each action that `memberActions` offers for this state, and the one that it hides
+        const actions = memberActions(
+            { id: owner.id, role: 'owner', isSuperuser: false },
+            { id: visitor.id, role: 'guest', isSuperuser: false, state: 'package' },
+            1
+        )
+        expect(actions).toMatchObject({ canInviteAgain: false, canSignOut: true })
+        const path = `/${visitor.id}`
+        expect((await admin('POST', `${path}/invite`, {})).ok).toBe(false)
+        expect((await admin('PATCH', path, { role: 'member' })).ok).toBe(true)
+        expect((await admin('POST', `${path}/password-reset`, {})).ok).toBe(true)
+        expect((await admin('POST', `${path}/mfa-reset`)).ok).toBe(true)
+        expect((await admin('POST', `${path}/sign-out`)).ok).toBe(true)
+        expect((await admin('PATCH', path, { disabled: true })).ok).toBe(true)
+        expect((await admin('PATCH', path, { disabled: false })).ok).toBe(true)
+        expect((await admin('DELETE', path)).ok).toBe(true)
+    })
+
     test('a before hook tells a write of a client, of server code and of a hook apart', async () => {
         const [byClient, byServer, byHook] = [newId(), newId(), newId()]
         await insert(member, 'widgets/visits', { id: byClient })
@@ -748,7 +819,7 @@ describe('the collections of a feature package', () => {
     })
 
     // G82: the hook cannot tell which manager made the change
-    test('an after hook gets no user when a manager changes or deletes a user', async () => {
+    test('an after hook gets the manager who changes or deletes a user', async () => {
         const user = await server.signIn({ role: 'member' })
         const request = (method: string, body: object) =>
             owner.fetch(`/api/auth/admin/users/${user.id}`, {
@@ -757,9 +828,10 @@ describe('the collections of a feature package', () => {
                 body: JSON.stringify(body),
             })
         expect((await request('PATCH', { role: 'guest' })).status).toBe(200)
-        expect(await callersOf(user.id)).toEqual([{ caller: null }])
+        expect(await callersOf(user.id)).toEqual([{ caller: owner.id }])
+        // The delete gives the row the state `deleted`, so its hook is one more run for an update
         expect((await request('DELETE', {})).status).toBe(200)
-        expect(await callersOf(user.id)).toEqual([{ caller: null }, { caller: null }])
+        expect(await callersOf(user.id)).toEqual([{ caller: owner.id }, { caller: owner.id }])
     })
 
     test('a record that a hook makes for a user gives an entry of that user', async () => {

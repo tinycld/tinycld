@@ -3,6 +3,7 @@ import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { reportQueryError } from '@tinycld/core/client/lib/query-errors'
 import {
+    refusalOf,
     type ServerFetch,
     ServerUnreachableError,
     serverFetchOf,
@@ -244,11 +245,16 @@ test('a request does not go out again as the user that a renewal after a 401 giv
     expect(isReachable()).toBe(true)
 })
 
-// With such a clock each token is old at once, so the token is renewed for each use
-test('a request does not go out as the next user when the clock of the device is ahead', async () => {
+// Ferrobase judges the end of a token on the clock of the server, so a clock that is only ahead makes no token old. A
+// clock that jumps at each read does, and then the token is renewed for each use.
+test('a request does not go out as the next user when the clock of the device jumps', async () => {
     const serverFetch = fetchOfUser()
     const { sent, memberId } = await renewAsMember(2, () => new Response('ok'))
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 9.5 * 60 * 1000)
+    let now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => {
+        now += 60 * 60 * 1000
+        return now
+    })
     const request = serverFetch(ROUTE, { method: 'POST', body: 'of the owner' })
     await expect(request).rejects.toMatchObject({ code: 'other_user' })
     expect(currentSession()?.auth.user?.id).toBe(memberId)
@@ -436,6 +442,16 @@ test('a cancel does not wait for a renewal of the token, and sends nothing', asy
     // The renewal itself goes on, for the next request
     expect((await serverFetch('/api/auth/sessions')).status).toBe(200)
     expect(sent).toEqual(['/api/auth/refresh', '/api/auth/sessions'])
+})
+
+// A proxy in front of the server has a limit of its own, and its answer has no code of the server
+test('a 413 is `too_large`, and the one of a write keeps its own code', async () => {
+    const codeOf = async (code: string) => {
+        const response = Response.json({ error: { code, message: '' } }, { status: 413 })
+        return refusalOf(response, 'The save failed.')
+    }
+    expect(await codeOf('write_too_large')).toMatchObject({ code: 'write_too_large' })
+    expect(await codeOf('server_error')).toMatchObject({ code: 'too_large' })
 })
 
 test('only a defect of a query is an error in the log', () => {

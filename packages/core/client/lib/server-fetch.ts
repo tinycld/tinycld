@@ -151,8 +151,8 @@ async function send(
         if (!isRepeatOfFailure) recordServerResult(error, init.signal)
     }
     // A renewal of the token can give another user: the browser has one cookie for all tabs. The first one is before the
-    // check. `auth.fetch` can renew again by itself: after a 401 `token_expired`, and when the new token is already old
-    // because the clock of the device is ahead. It does not send with the token of another user: it rejects. The cut also
+    // check. `auth.fetch` can renew again by itself: after a 401 `token_expired`, and when the token is old by then, as
+    // after a jump of the clock of the device. It does not send with the token of another user: it rejects. The cut also
     // ends a request that is on the wire at a sign-out or at a change of the user, which `auth.fetch` does not.
     const cut = cutAtChange(user, init.signal)
     try {

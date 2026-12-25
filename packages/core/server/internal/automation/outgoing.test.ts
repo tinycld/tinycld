@@ -246,6 +246,7 @@ async function smtpServer({ isSilent = false } = {}) {
                     return
                 }
                 isData = false
+                if (mail.data.includes('LOSTY')) return void socket.destroy()
                 if (mail.data.includes('SPAMMY')) {
                     mail = { to: [], data: '' }
                     return void say('554 5.7.1 content refused')
@@ -513,6 +514,22 @@ describe('on a server that reaches the test servers', () => {
                 status: 'error',
             })
             expect(smtp.connections).toBe(before)
+        })
+
+        // Our check takes this address, and `mail.send` answers `invalid_email`
+        test('an address that only the mail server refuses is no address either', async () => {
+            const local = 'a'.repeat(65)
+            const action = emailTo('{{title}}@x.test', { subject: 'New' })
+            expect(await run(member, action, { title: local })).toEqual({
+                ref: 'core:send-email',
+                status: 'skipped',
+                message: 'The recipient is not one email address.',
+            })
+            expect(await run(member, emailTo(`${local}@x.test`, { subject: 'New' }))).toEqual({
+                ref: 'core:send-email',
+                status: 'error',
+                message: 'The email could not be sent.',
+            })
         })
 
         test('says that the mail server refused it, and not why', async () => {
@@ -1042,7 +1059,9 @@ describe('on a server that reaches the test servers', () => {
         })
 
         const REFUSED = 'The mail server refused this email.'
-        const NOT_SENT = 'The email could not be sent.'
+        const NOT_SENT = 'The email was not sent, and it is not tried again.'
+        const UNKNOWN =
+            'The mail server did not confirm this email, so it is not known if it was sent.'
         const fixed = { subject: 'New', body: 'It is here.' }
 
         // The mail server refuses `refused@` and a text with `SPAMMY` for good, and `later@` for now
@@ -1053,6 +1072,16 @@ describe('on a server that reaches the test servers', () => {
             ['a filled subject', 'refused@x.test', { subject: '{{title}}' }, 'x', REFUSED, 0],
             ['no filled param, for good', 'refused@x.test', {}, 'x', REFUSED, 1],
             ['no filled param, for now', 'later@x.test', {}, 'x', NOT_SENT, 1],
+            // The server closes the connection after the whole mail
+            [
+                'a filled body, not confirmed',
+                'a@x.test',
+                { body: '{{title}}' },
+                'LOSTY',
+                UNKNOWN,
+                0,
+            ],
+            ['no filled param, not confirmed', 'a@x.test', { body: 'LOSTY' }, 'x', UNKNOWN, 1],
         ])('a failed send with %s', async (_what, to, params, title, message, count) => {
             const action = emailTo(to, { ...fixed, ...params })
             const { results, failedRuns } = await fired(action, { title })

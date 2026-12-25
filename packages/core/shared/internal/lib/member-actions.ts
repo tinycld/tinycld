@@ -56,20 +56,22 @@ export const canActOn = (me: ActingUser, member: ActingUser) =>
  *
  * It only keeps a control that the server always refuses off the screen. The server is the guard, and `org-roles.test.ts`
  * compares its answers with this function. Some answers are "no" where the server says "yes": the sign-in help for a user
- * who cannot sign in, a superuser who signs out or removes the own account here, and each action on an account that only
- * an app signs in (state `package`).
+ * who cannot sign in, and a superuser who signs out or removes the own account here.
+ *
+ * An account of the state `package` has no password: an app signs its person in. A manager does the same with it as
+ * with an active account. It has no invite to send again.
  */
 export function memberActions(
     me: ActingUser,
     member: TargetUser,
     ownerCount: number
 ): MemberActions {
-    if (!canActOn(me, member) || member.state === 'package') return NOTHING
+    if (!canActOn(me, member)) return NOTHING
 
     const { role, state } = member
     const isLastOwner = role === 'owner' && state === 'active' && ownerCount <= 1
     const given = me.isSuperuser ? ROLE_ORDER : rolesBelow(me.role)
-    const isActive = state === 'active'
+    const isActive = state === 'active' || state === 'package'
     return {
         roles: isLastOwner ? [] : given.filter(other => other !== role),
         canDisable: state !== 'disabled' && !isLastOwner,

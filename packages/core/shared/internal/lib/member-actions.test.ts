@@ -61,11 +61,12 @@ test('nobody has an action on the own account', () => {
     }
 })
 
-test('nobody has an action on an account that only an app signs in', () => {
+test('an account that an app signs in has the actions of an active one, and no invite', () => {
     const target = user('guest', { state: 'package' })
-    for (const actor of [me('owner'), me('admin'), me('member', true)]) {
-        expect(memberActions(actor, target, 2)).toEqual(NOTHING)
-    }
+    expect(memberActions(me('owner'), target, 2)).toEqual({
+        ...onActive,
+        roles: ['admin', 'member'],
+    })
 })
 
 test('the last owner keeps the role, and is not disabled or removed', () => {

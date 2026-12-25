@@ -100,9 +100,6 @@ function reasonOf(member: Member, actions: MemberActions | null): string | null 
         return 'This is your account. You cannot change your own role, disable yourself or remove yourself here.'
     }
     if (actions === null || actions.roles.length > 0) return null
-    if (member.state === 'package') {
-        return 'This account signs in through an app. You cannot change its role, disable it or remove it here.'
-    }
     if (actions.canSignOut) {
         return 'This is the last owner. Make another person an owner before you change this role.'
     }
