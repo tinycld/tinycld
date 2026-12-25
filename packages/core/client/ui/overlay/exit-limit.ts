@@ -32,14 +32,19 @@ function afterOnPage(ms: number, run: () => void) {
     return () => signal.removeEventListener('abort', run)
 }
 
-function watchExit(layer: Layer, duration: number, waited: number) {
+/**
+ * It ends the exit at the second look that finds it over, and not at the first one: the browser sends its end event in the
+ * next frame, some ms after the animation says `finished`. In that time the event is on its way, and not lost.
+ */
+function watchExit(layer: Layer, duration: number, waited: number, wasOver = false) {
     const copy = layer.dummyClone
     // Reanimated ended it
     if (!copy) return
     const left = MOST_LENGTHS * duration - waited
-    if (left <= 0 || !isMoving(copy)) return endExit(copy)
+    const isOver = !isMoving(copy)
+    if (left <= 0 || (isOver && wasOver)) return endExit(copy)
     const pause = Math.min(PAUSE_MS, left)
-    afterOnPage(pause, () => watchExit(layer, duration, waited + pause))
+    afterOnPage(pause, () => watchExit(layer, duration, waited + pause, isOver))
 }
 
 /**

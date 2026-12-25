@@ -1,6 +1,8 @@
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
 import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { UnavailableReason } from '@tinycld/core/client/internal/components/settings/members/MemberSection'
+import { PhonesSection } from '@tinycld/core/client/internal/components/settings/notifications/PhonesSection'
+import { ThisPhone } from '@tinycld/core/client/internal/components/settings/notifications/ThisPhone'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
 import { useNotificationGroups } from '@tinycld/core/client/internal/lib/notify/use-notification-groups'
 import { useNotificationPreferences } from '@tinycld/core/client/internal/lib/notify/use-notification-preferences'
@@ -9,7 +11,7 @@ import { useServerActionState } from '@tinycld/core/client/lib/use-writes-availa
 import { Switch } from '@tinycld/core/client/ui/switch'
 import { Text, View } from 'react-native'
 
-/** Which notifications the signed-in user gets, on each device. */
+/** Which notifications the signed-in user gets, on each device, and the phones that get them. */
 export function NotificationsScreen() {
     return (
         <CoreSettingsScreen
@@ -17,7 +19,9 @@ export function NotificationsScreen() {
             title="Notifications"
             help="core:notifications"
         >
+            <ThisPhone />
             <NotificationSwitches />
+            <PhonesSection />
         </CoreSettingsScreen>
     )
 }

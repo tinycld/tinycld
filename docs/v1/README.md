@@ -8,6 +8,7 @@ Phase 0 documents. Paths are from the root of this repo.
 - `docs/v1/core-go-triage.md`: the triage of the Go code in core.
 - `docs/v1/core-import-map.md`: the import map of core, with the old import texts.
 - `docs/v1/core-layout.md`: the folders of `packages/core/`, what a feature may import, how a lane adds a file, and the new path of each old file.
+- `docs/v1/forms.md`: the guide for a package that gives its records a form.
 - `docs/v1/forms-speed.md`: the times of a save of a large form.
 - `docs/v1/native-modules.md`: the native modules.
 - `docs/v1/native-trial.md`: the result of each native library on web, iOS and Android.

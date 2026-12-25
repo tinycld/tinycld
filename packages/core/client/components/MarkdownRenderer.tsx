@@ -58,6 +58,11 @@ interface MarkdownRendererProps {
      * `compact` is for a comment.
      */
     purpose?: MarkdownPurpose
+    /**
+     * The level of the highest heading that a screen reader learns: give that of the heading above the text, so that no
+     * heading of a user is above it. The sizes stay.
+     */
+    highestHeadingLevel?: number
 }
 
 function useMarkdownColors(): MarkdownColors {
@@ -96,6 +101,7 @@ export function MarkdownRenderer({
     transformImageUri,
     imageMaxHeight,
     purpose = 'documentation',
+    highestHeadingLevel = 1,
 }: MarkdownRendererProps) {
     const colors = useMarkdownColors()
     const scale = markdownScale(purpose)
@@ -124,6 +130,7 @@ export function MarkdownRenderer({
                           headingRuleStyle: headingRuleStyle(colors, scale),
                           listIndent: scale.listIndent,
                           bodySize: scale.bodySize,
+                          highestHeadingLevel,
                       }),
                   },
         [
@@ -136,6 +143,7 @@ export function MarkdownRenderer({
             transformImageUri,
             imageMaxHeight,
             scale,
+            highestHeadingLevel,
         ]
     )
     const isPlain = drawing === null

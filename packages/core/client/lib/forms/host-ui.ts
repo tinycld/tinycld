@@ -109,7 +109,7 @@ export interface FormHostUi {
 
 /**
  * The default export of an entry of the slot `core.formHosts`. `hosts` is the same data that the server code of the
- * package gives to `provideFormHost`. `ui` loads only when a form of one of them shows.
+ * package gives to `bindFormHost`. `ui` loads only when a form of one of them shows.
  */
 export interface FormHostContribution {
     hosts: readonly FormHostDefInput[]

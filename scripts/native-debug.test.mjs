@@ -120,7 +120,7 @@ test('the iOS steps run in order, and the app starts after the clean install', (
     assert.deepEqual(steps, [
         '../ferrobase/ferrobase ota patch --app . --check',
         fingerprint('ios'),
-        'TINYCLD_RUNTIME_VERSION=aaaa pnpm exec one prebuild --platform ios',
+        'TINYCLD_APS_ENVIRONMENT=development TINYCLD_RUNTIME_VERSION=aaaa pnpm exec one prebuild --platform ios',
         'git --no-pager diff --exit-code -- ios/one-link-set.json',
         'remove ios/build/dd',
         'SKIP_BUNDLING=1 xcodebuild -workspace TinyCld.xcworkspace -scheme TinyCld -configuration Debug -sdk iphonesimulator -destination generic/platform=iOS Simulator -derivedDataPath build/dd build (in ios)',
@@ -139,7 +139,7 @@ test('the Android steps run in order, with the debug network files in the projec
     assert.deepEqual(steps, [
         '../ferrobase/ferrobase ota patch --app . --check',
         fingerprint('android'),
-        'TINYCLD_RUNTIME_VERSION=aaaa pnpm exec one prebuild --platform android',
+        'TINYCLD_APS_ENVIRONMENT=development TINYCLD_RUNTIME_VERSION=aaaa pnpm exec one prebuild --platform android',
         'copy native/android-debug android/app/src/debug',
         'remove android/.gradle',
         'find ./android ./node_modules -type d ( -name build -path */android/* -o -name .cxx ) -prune -exec rm -rf {} +',
