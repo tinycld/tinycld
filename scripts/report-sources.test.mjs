@@ -106,6 +106,33 @@ test('a source of a wrong form is a problem, and the others are checked', () => 
     assert.match(problems[3], /^sprockets\.slow: The read rule/)
 })
 
+const ship = (key, spec, title = 'Report') =>
+    `provideShippedReport({ key: '${key}', title: '${title}', revision: 1, spec: ${JSON.stringify(spec)} })\n`
+
+test('a shipped report that the server would not ship is a problem, also in a package with no source', () => {
+    const shipping =
+        "import { provideShippedReport } from '@tinycld/core/server/reports/registry'\n"
+    const column = field => ({
+        version: 4,
+        source: 'widgets.orders',
+        columns: [{ id: 'name', path: [{ field }] }],
+    })
+    const problems = problemsOf({
+        widgets:
+            ENTRY +
+            provide('widgets.orders', 'widgets/orders') +
+            shipping +
+            ship('widgets.all', column('name')),
+        sprockets:
+            shipping +
+            ship('sprockets.gone', column('gone')) +
+            ship('sprockets.blank', column('name'), ' '),
+    })
+    assert.equal(problems.length, 2, problems.join('\n'))
+    assert.match(problems[0], /^sprockets\.gone: columns\.0\..*gone/)
+    assert.equal(problems[1], 'sprockets.blank: it needs a title')
+})
+
 test('a slow rule, a wrong column, an exception with no use and a call with no effect are problems', () => {
     const field = `fields: [{ key: 'size', label: 'Size', type: 'number' }]`
     const problems = problemsOf({

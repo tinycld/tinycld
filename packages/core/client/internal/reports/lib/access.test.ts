@@ -6,6 +6,7 @@ type Case = {
     owner: string
     published: boolean
     shippedKey: string
+    isBroken?: boolean
     roles: ShareRole[]
     isAdmin: boolean
     want: { canEdit: boolean; canShare: boolean; canPublish: boolean; canDelete: boolean }
@@ -94,6 +95,27 @@ const CASES: Case[] = [
         isAdmin: true,
         want: { canEdit: true, canShare: true, canPublish: true, canDelete: false },
     },
+    // Such as after its package is gone. No server makes it again
+    {
+        name: 'owner of a broken shipped report',
+        owner: 'me',
+        published: true,
+        shippedKey: 'zoo.feed_costs',
+        isBroken: true,
+        roles: [],
+        isAdmin: true,
+        want: { canEdit: true, canShare: true, canPublish: true, canDelete: true },
+    },
+    {
+        name: 'member on a broken shipped report',
+        owner: 'ann',
+        published: true,
+        shippedKey: 'zoo.feed_costs',
+        isBroken: true,
+        roles: [],
+        isAdmin: false,
+        want: { canEdit: false, canShare: false, canPublish: false, canDelete: false },
+    },
 ]
 
 describe('reportAccess', () => {
@@ -103,6 +125,7 @@ describe('reportAccess', () => {
                 owner: c.owner,
                 published: c.published,
                 shippedKey: c.shippedKey,
+                isBroken: c.isBroken ?? false,
                 userId: 'me',
                 roles: c.roles,
                 isAdmin: c.isAdmin,

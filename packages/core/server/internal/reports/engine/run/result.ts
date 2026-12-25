@@ -1,0 +1,261 @@
+import {
+    type CellPlan,
+    type LabelPlan,
+    OPEN,
+    type PagePlan,
+} from '@tinycld/core/server/internal/reports/engine/compile/flat'
+import { currencyName } from '@tinycld/core/server/internal/reports/engine/compile/keys'
+import type { WholePlan } from '@tinycld/core/server/internal/reports/engine/compile/levels'
+import type { Whole } from '@tinycld/core/server/internal/reports/engine/compile/report'
+import { ROW_ID } from '@tinycld/core/server/internal/reports/engine/compile/select'
+import type { Code } from '@tinycld/core/server/internal/reports/engine/compile/value'
+import {
+    firstLabel,
+    type RowLabel,
+    recordLabel,
+    typedLabel,
+} from '@tinycld/core/server/internal/reports/engine/run/labels'
+import type {
+    ColumnPlan,
+    Plan,
+    ResultType,
+} from '@tinycld/core/shared/internal/reports/definition/plan'
+import type { SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
+import type { SourceDefinition } from '@tinycld/core/shared/internal/reports/definition/sources'
+import type {
+    CellValue,
+    ResultColumn,
+    ResultRow,
+} from '@tinycld/core/shared/internal/reports/types'
+
+/** A row of a statement. */
+export type RawRow = Readonly<Record<string, CellValue>>
+export type Heading = NonNullable<ResultColumn['heading']>
+
+/** What the parts of the result need of the run. */
+export interface Shape {
+    readonly plan: Plan
+    readonly page: PagePlan
+    /** The columns that `showWhen` leaves out of this run. */
+    readonly left: ReadonlySet<string>
+    readonly headings: ReadonlyMap<string, Heading>
+    /** The columns whose amounts have a currency of their own on some row above the detail rows. */
+    readonly carried: ReadonlySet<string>
+    /** The ids of the currencies that the totals are apart for. */
+    readonly currencies: readonly string[]
+    readonly currencyOf: (source: SourceDefinition) => string
+}
+
+/** The figures of the whole report, from the rows of its totals. */
+export const wholesOf = (
+    wholes: readonly WholePlan[],
+    currencies: number,
+    totals: readonly RawRow[]
+): ReadonlyMap<string, Whole> =>
+    new Map(
+        wholes.map(({ key, name }) => {
+            const figures = totals.map(row => {
+                const codes = Array.from({ length: currencies }, (_, i) => {
+                    const code = row[currencyName(i)] ?? null
+                    return code === null ? null : String(code)
+                })
+                const sum = row[name] ?? null
+                return { codes, sum: sum === null ? null : Number(sum) }
+            })
+            return [key, figures]
+        })
+    )
+
+export const cellValue = (value: CellValue, type: ResultType | undefined) =>
+    type === 'bool' && value !== null ? Boolean(value) : value
+
+const FIGURES: readonly (ResultType | undefined)[] = ['number', 'money', 'percent']
+
+/** The column is blank on the detail rows, and on its group it is no total: it names the group. */
+export const isGroupOnly = ({ plan }: Shape, { column }: ColumnPlan) =>
+    column.detail === 'blank' && !column.hidden && !FIGURES.includes(plan.levelTypes.get(column.id))
+
+export const shownCells = ({ page, left }: Shape) =>
+    page.cells.filter(({ plan: { column } }) => !column.hidden && !left.has(column.id))
+
+function columnLabel({ column, path }: ColumnPlan): string {
+    if (column.label) return column.label
+    if (!path) return column.id
+    return path.endsAtLink ? (path.hops.at(-1)?.link.label ?? column.id) : path.field.label
+}
+
+const PERCENTS = ['percentOfParent', 'percentOfTotal', 'percentOfSection']
+
+/** No row sorts by a value that reads the rows before it. The first column sorts by the label of the rows. */
+function canSort({ plan: { columns }, page }: Shape, { plan, isRunning }: CellPlan): boolean {
+    if (plan.column.writeIn) return false
+    return !(plan === columns[0] && page.label ? page.isLabelRunning : isRunning)
+}
+
+export function resultColumn(shape: Shape, cell: CellPlan): ResultColumn {
+    const { plan, label, code, options } = cell
+    const { id, aggregate, format, formula, writeIn } = plan.column
+    const totalType = shape.plan.levelTypes.get(id)
+    const type = cell.type || totalType || 'text'
+    const heading = shape.headings.get(id)
+    const isPercent = PERCENTS.includes(formula?.op ?? '')
+    const hasOwnCode = (code && 'id' in code) || shape.carried.has(id)
+    const currency = code && 'source' in code && !hasOwnCode ? shape.currencyOf(code.source) : ''
+    return {
+        id,
+        label: columnLabel(plan),
+        type,
+        ...(aggregate && totalType && totalType !== type && { totalType }),
+        ...(aggregate && { aggregate }),
+        ...(format && { format }),
+        ...(isPercent && formula?.scale !== undefined && { scale: formula.scale }),
+        ...(options && { options: [...options] }),
+        ...(currency && { currency }),
+        ...(hasOwnCode && { currencyCell: `${id}@currency` }),
+        ...(label && { labelCell: `${id}@label`, labelType: label.type || 'text' }),
+        ...(label?.type === 'money' && { labelCurrencyCell: `${id}@labelCurrency` }),
+        ...(writeIn && { writeIn: true }),
+        ...(canSort(shape, cell) && { sortable: true }),
+        ...(plan.blankReadLevel > 0 && { blankAbove: true }),
+        ...(isGroupOnly(shape, plan) && { groupOnly: true }),
+        ...(heading && { heading }),
+    }
+}
+
+/** The currency of an amount: the one in the row, or that of its source. */
+export function codeText(
+    shape: Shape,
+    code: Code | undefined,
+    name: string | undefined,
+    row: RawRow
+): CellValue {
+    if (name) return row[name] ?? null
+    return code && 'source' in code ? shape.currencyOf(code.source) || null : null
+}
+
+interface Amount extends Pick<CellPlan, 'code' | 'codeName' | 'mixed'> {
+    readonly id: string
+    /** The currency of the column on the detail rows. */
+    readonly shown?: Code
+}
+
+/** The currency of an amount, in a column whose rows can have their own. A cell that is blank for its currencies has none. */
+export function addCode(shape: Shape, cells: ResultRow['cells'], amount: Amount, row: RawRow) {
+    const { id, code, codeName, mixed, shown = code } = amount
+    const hasCell = shape.carried.has(id) || (shown && 'id' in shown)
+    if (!hasCell || (mixed && row[mixed])) return
+    const name = `${id}@currency`
+    const own = codeName ? (row[codeName] ?? null) : null
+    if (own !== null) cells[name] = own
+    else if (shown && 'source' in shown) cells[name] = shape.currencyOf(shown.source) || null
+    else if (shown && shape.currencies.includes(shown.id)) {
+        // A cell with no value has the currency of the totals that it is among
+        cells[name] = row[currencyName(shape.currencies.indexOf(shown.id))] ?? null
+    }
+}
+
+/** The label of a record in a cell. */
+export function linkedLabel(label: LabelPlan, id: CellValue | undefined, row: RawRow): CellValue {
+    const shown = recordLabel(
+        id !== null && id !== undefined,
+        row[label.value] ?? null,
+        label.options
+    )
+    // "(no name)" is a text also where the labels are no texts
+    return typeof shown === 'number' ? cellValue(shown, label.type) : shown
+}
+
+/** The columns with no value in a row because it would add amounts of two currencies. */
+export const blankColumns = (shape: Shape, row: RawRow): string[] =>
+    shownCells(shape).flatMap(({ mixed, plan }) => (mixed && row[mixed] ? [plan.column.id] : []))
+
+function detailCells(shape: Shape, row: RawRow): ResultRow['cells'] {
+    const cells: ResultRow['cells'] = {}
+    for (const cell of shownCells(shape)) {
+        const { plan, type, value: name, code, codeName, mixed, label, tone } = cell
+        const { column } = plan
+        const { id } = column
+        if (column.detail === 'blank') continue
+        const value = cellValue(row[name] ?? null, type)
+        cells[id] = value
+        if (type === 'money') addCode(shape, cells, { id, code, codeName, mixed, shown: code }, row)
+        if (label) cells[`${id}@label`] = linkedLabel(label, row[name], row)
+        if (label?.type === 'money') {
+            cells[`${id}@labelCurrency`] = codeText(shape, label.code, label.codeName, row)
+        }
+        if (tone && row[tone] && column.tone) cells[`${id}@tone`] = column.tone.tone
+        if (value === null && column.blankText !== undefined) {
+            cells[`${id}@blank`] = column.blankText
+        }
+    }
+    return cells
+}
+
+/** The column whose cell the label of a detail row repeats. */
+const repeatedColumn = (node: SpecNode) =>
+    node.col && Object.keys(node).length === 1 ? node.col : undefined
+
+const textOf = (value: CellValue | undefined) => String(value ?? '')
+
+interface LabelOfRow {
+    readonly label: RowLabel
+    readonly column?: string
+}
+
+/** The label that a formula or a record gives to a row. */
+export function labelOfPlan(shape: Shape, plan: LabelPlan, row: RawRow): RowLabel {
+    const { id, value, options, code, codeName, type } = plan
+    const raw = row[value] ?? null
+    const ownValue = options?.length ? firstLabel(raw, type, options) : raw
+    const shown = id ? linkedLabel(plan, row[id], row) : ownValue
+    const currency = textOf(codeText(shape, code, codeName, row))
+    return typedLabel(shown, type, currency)
+}
+
+function labelOfRow(shape: Shape, row: RawRow): LabelOfRow {
+    const { page, plan } = shape
+    const node = plan.spec.detail?.label
+    if (page.label && node) {
+        return { label: labelOfPlan(shape, page.label, row), column: repeatedColumn(node) }
+    }
+    const [first] = page.cells
+    if (!first) return { label: { label: '' } }
+    const { label, type, options, value } = first
+    const column = first.plan.column.id
+    if (!label) return { label: { label: firstLabel(row[value] ?? null, type, options) }, column }
+    const currency = textOf(codeText(shape, label.code, label.codeName, row))
+    const shown = linkedLabel(label, row[value], row)
+    return { label: typedLabel(shown, label.type, currency), column }
+}
+
+const OPEN_PATH = /^[A-Za-z0-9_/-]+$/
+
+/** A detail row opens only a page of the package of its report. */
+export function openPath(slug: string, value: string): string | undefined {
+    const rest = value.startsWith(`${slug}/`) ? value.slice(slug.length + 1) : ''
+    const isPath = OPEN_PATH.test(value) && !value.includes('//') && !value.endsWith('/')
+    return rest && isPath ? value : undefined
+}
+
+/** `place`: its depth, and the id of the group that it is in. */
+export function detailRow(
+    shape: Shape,
+    row: RawRow,
+    place: Pick<ResultRow, 'depth' | 'section'> = { depth: 0 }
+): ResultRow {
+    const cells = detailCells(shape, row)
+    const { label, column } = labelOfRow(shape, row)
+    const blank = column === undefined ? undefined : cells[`${column}@blank`]
+    const [slug = ''] = shape.plan.base.key.split('.')
+    const open = openPath(slug, textOf(row[OPEN]))
+    return {
+        id: `d:${textOf(row[ROW_ID])}`,
+        kind: 'detail',
+        ...place,
+        ...label,
+        ...(typeof blank === 'string' && { label: blank }),
+        ...(column && { labelColumn: column }),
+        ...(open && { open }),
+        cells,
+    }
+}

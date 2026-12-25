@@ -75,8 +75,8 @@ export default defineSeed(async ctx => {
 })
 
 /**
- * A report whose source no package has, with the mark of the check, for `tests/e2e/reports-shell.spec.ts`. A server
- * marks a report when a package goes away, which a test cannot do, and no client can write the mark.
+ * A report whose source no package has, for `tests/e2e/reports-shell.spec.ts`. The server marks it as broken when it
+ * builds the reports.
  */
 async function seedBrokenReport(ctx: SeedContext): Promise<void> {
     const owner = await ctx.users.get('user@tinycld.org')
@@ -87,15 +87,6 @@ async function seedBrokenReport(ctx: SeedContext): Promise<void> {
         owner: owner.id,
         title: 'Broken report',
         spec: { version: 4, source, columns: [{ id: 'name', path: [{ field: 'name' }] }] },
-        broken: {
-            status: 422,
-            problems: {
-                source: {
-                    code: 'unknown_source',
-                    message: `the source "${source}" does not exist`,
-                },
-            },
-        },
         updated: ctx.clock.at('-1d'),
     })
 }

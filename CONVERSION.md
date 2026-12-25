@@ -1857,6 +1857,7 @@ Example: `packages/core/server/internal/shell/public-config.ts`, with its test `
 
 - **A function** is for our own client. The answer comes after the changes of the call are in the live queries, so the screen needs no reload of its data.
 - **A route** is for a caller that is not our client, a page with no user, a file, a body that streams, or an answer larger than 1 MiB.
+- **A `POST` that only reads** is right when the question is too large for an address, such as the definition of a report. Read with `ctx.db`, check the body with a strict zod schema, and write nothing. The server cannot see that it only reads, so an API token needs `write` too. Example: `packages/core/server/internal/reports/run-route.ts`.
 
 `packages/widgets/server/index.ts`:
 
@@ -2475,7 +2476,7 @@ provideShippedReport({
 | `reports.RegisterSource` | `provideReportSource({ routes }, source)` |
 | `reports.RegisterShipped` | `provideShippedReport(report)`. `spec` is an object |
 | `Collection`, or `Parts` with `Columns` and `Values` | `reads: { collection }`, or `reads: { parts: [{ collection, columns, values }] }` |
-| `Admit`, `Heading`, `Currency`, `FiscalStartMonth` with `app` and the request | `admit`, `heading`, `currency`, `fiscalStartMonth` with one `reader`: its `user`, its `db`, and `query`, the query of the address |
+| `Admit`, `Heading`, `Currency`, `FiscalStartMonth` with `app` and the request | `admit`, `heading`, `currency`, `fiscalStartMonth` with one `reader`: its `user`, its `db`, and `query`, the query of the address. `reader` is the person who runs the report, never its owner. `admit` throws `new ReaderRefused(403, 'The text for this person.')` |
 | `FindViewableRecord` | `reader.db.get('widgets/teams', id)`. It gives null for a record that this person may not see |
 | `CheckSources` in a Go test | Nothing: `pnpm run check` does it |
 
@@ -2487,6 +2488,10 @@ provideShippedReport({
 - **A field with a `read` rule can be in a source.** It is null for a person who may not read it.
 - **A source with an error is left out,** with each source that links to it, and the log has the reason (`reports.sources`). The other sources stay. `pnpm run check` finds the same errors. It also finds what the server cannot see: a collection, a field or a relation that the schema does not have, a field with the name of a table such as `users`, and a key that starts with the name of another package. Only a key that is not `<package>.<name>`, a key that is there two times and a call after the load stop the load.
 - **An amount of a summary and an amount of its lines** are in one currency for the engine only when the currency field of one has `sameCurrencyAs: '<source>.<field>'`.
+- **A shipped report is in the database after a job** (`core-reports-build`), which starts when the hub opens, and at most a minute after a start. It belongs to the oldest owner, or else the oldest admin. With neither, nothing ships.
+- **A higher `revision` replaces the title, the description and the definition,** also what a person changed. The owner, the publishing and the shares stay. With no higher revision, a change of the package has no effect.
+- **A report that the server would refuse is left out,** with a line in the log (`reports.shipped`). `pnpm run check` finds it.
+- **A shipped report cannot be deleted while it can run.** The same job marks each saved report that cannot run (`broken`), also a shipped one whose package is gone, and then it can be deleted. A change of the check of a definition needs a higher `CHECK_VERSION` in `internal/reports/build-hash.ts`, so that the job looks at each report again. A report whose check ends the memory of the call gets no mark: a note in `kv` makes each later check pass it, until a save gives it another version.
 
 **A read rule that keeps the indexes.** Valid from the pull request of the report engine. A report reads the collection of a source with `read.table`, so the read rule of the collection is a part of each statement. One form of the rule lets SQLite use the indexes, and the other form stops all of them for this collection. On 500,000 lines ("The speed gate" in `docs/v1/reports-baseline.md`), whole call in ms:
 
@@ -4207,7 +4212,7 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
     - On a slower server, or for a person who also owns many rules of the organization, the 3.5 s of all parts of core can end first. Then the refusal has the reason `too_much_work`, and nothing moves. When the time ends at the moves of the reports, the log has the warning `reports.offboard` "the reports did not move in time", with `moved` and `reports`. The rest of the 5 s is for the offboard hooks of the packages: keep yours short. A dry run that passes does not promise that the delete passes too.
     - With a new owner: at most 20 MiB of the definitions of all reports, also the drafts. That still costs about 3.4 GiB of server memory in the worst form (small objects).
     - When both refuse, an owner or an admin deletes published reports of the leaver. Then the delete with no new owner works. Each refusal names the way that works in that state.
-    - Nobody can delete a shipped report. So when the leaver owns one, a new owner always works, with no bound. Above 20 MiB, the log has the warning `reports.offboard` with the sum, before the first write.
+    - Nobody can delete a shipped report that can run. So when the leaver owns one, a new owner always works, with no bound. Above 20 MiB, the log has the warning `reports.offboard` with the sum, before the first write.
     - Only server code, or an admin who removes a user, makes a person the owner of a shipped report: no client writes `shipped_key`, and no client changes `owner`. `packages/core/server/internal/reports/schema.test.ts` proves both ("the fields that only the server writes", "create and the owner").
     - The server memory with no bound, for definitions of `{"a":1}` objects: 5 MiB took 1.2 GiB, 20 MiB took 3.4 GiB, and 120 MiB took 12.7 GiB and 24 s.
     - How such a delete can end: when the offboard hooks pass their 5 s, all is taken back. The reassign of Ferrobase has no time limit. The memory grows after the commit. So when it ends, the delete is probably stored, and the admin gets no answer.

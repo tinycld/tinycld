@@ -107,6 +107,7 @@ export function useReportsHub() {
             owner: report.owner,
             published: report.published,
             shippedKey: report.shippedKey,
+            isBroken: report.isBroken,
             userId: user.id,
             roles: roles.get(report.id) ?? [],
             isAdmin: role.isAdmin,

@@ -108,12 +108,8 @@ const reports: CollectionDefinition<typeof reportFields, never, never, never> = 
             ),
         create: row => and(eq(row.owner, user.id), hasTitle(row)),
         update: row => and(or(eq(row.owner, user.id), hasEditorShare(row.id)), hasTitle(row)),
-        // A shipped report stays
-        delete: row =>
-            and(
-                isNull(row.shipped_key),
-                or(eq(row.owner, user.id), and(eq(row.published, true), isOwnerOrAdmin()))
-            ),
+        // A hook keeps a shipped report that can run (`saved.ts`): a rule cannot read the json field `broken`
+        delete: row => or(eq(row.owner, user.id), and(eq(row.published, true), isOwnerOrAdmin())),
     },
 })
 

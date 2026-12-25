@@ -17,11 +17,13 @@ import {
     addSale,
     addSales,
     addTeam,
+    buildReports,
     hubAction,
     hubRow,
     openReportStub,
     openReportsHub,
     rowMenu,
+    SHIPPED_TITLE,
     seedGroup,
     seedReports,
     seedShares,
@@ -29,8 +31,13 @@ import {
     uniqueName,
 } from './reports-helpers'
 
-// The seed of this environment has the broken report
+// The seed of this environment has a report with a source that no package has
 test.use({ seedEnv: 'test-reports-hub' })
+
+// The reports that a test makes must not get the mark "broken" during the test
+test.beforeEach(async ({ server }) => {
+    await buildReports(server)
+})
 
 const HUB = '/a/reports'
 const tab = (page: Page, id: 'mine' | 'shared' | 'published') =>
@@ -86,8 +93,12 @@ test('the hub has three tabs, and marks a broken report that it offers no copy o
         'No one has shared a report with you.'
     )
     await expect(page).toHaveURL(/\?tab=shared$/)
+    // The reports that the fixture package ships. No client can delete one
     await tab(page, 'published').click()
-    await expect(page.getByTestId('reports-hub-empty')).toHaveText('No reports are published.')
+    await rowMenu(page, SHIPPED_TITLE).click()
+    await expect(hubAction(page, 'duplicate')).toBeVisible()
+    await expect(hubAction(page, 'delete')).toHaveCount(0)
+    await page.keyboard.press('Escape')
     await tab(page, 'mine').click()
     await expect(broken).toBeVisible()
 
@@ -142,7 +153,7 @@ test('an admin publishes a report to every member, and unpublishes it', async ({
     const other = await signInAsCollaborator(page, { startAt: `${HUB}?tab=published` })
     try {
         // The list has loaded, so it does not have the report
-        await expect(other.page.getByTestId('reports-hub-empty')).toBeVisible()
+        await expect(hubRow(other.page, SHIPPED_TITLE)).toBeVisible()
         await expect(hubRow(other.page, title)).toHaveCount(0)
 
         await openShare(page, title)

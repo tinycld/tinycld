@@ -893,9 +893,21 @@ The barriers did not make large reads slower. Only the SQL ran, in the SQLite of
 
 The parts overlap. The share of each part depends on the order in which they are changed, so no part is proved to be the largest. Not measured: the whole call of the Go engine on a database with statistics. Not proved: whether the database of an old installation has statistics. If it has them, the advantage of v1 is smaller than three times.
 
+**The whole real call of a flat report (information, not the gate).** Measured one time on 2026-12-24 with the gate data, 500,000 lines, on a busy machine (load 23 to 29). The call loads, checks, compiles and runs a definition with 9 columns, two links, a param of accounts with its header line and a total. Whole call at the client, median of 20 (slowest):
+
+| Case | Limit, ms | No idle runtime, ms | `--shared-idle-runtimes 1`, ms |
+|---|---|---|---|
+| Month of one account, 201 rows | 1,000 | 59 (64) | 68 (114) |
+| Page of 200 rows of the year, all accounts, with its total | none | 1,457 (1,792) | 1,734 (2,857) |
+| Empty call | | 34.7 (35.7) | 1.0 (40.1) |
+
+- **The idle runtime did not help the report.** At this pin, Ferrobase keeps a runtime only when at most 8 of its 16 MiB are in use after the call. A counter in the module showed a new runtime for each report. So the two columns measure the same work, and their difference is only the load of the machine.
+- **Memory of the call, of 16 MiB:** 6.3 MiB in a runtime with no report, 8.2 after the `import()` of the engine, 8.6 after the report of the month with its JSON. The import alone passes the 8 MiB. This was found with the largest number of blocks of 16 KiB that the same call could still take.
+- **Planned at Ferrobase, not a fact at this pin:** 2 idle runtimes by default, and a runtime stays when its use is at most its loaded size and 4 MiB, where an `import()` raises the loaded size.
+
 **What the gate does not say:**
 
-- **Not measured: the load, the check and the compile of a report definition.** The gate ran recorded statements. The least time left is 805 ms (the year), so this work must stay far below it. A later test must time the whole real call.
+- **The gate did not measure the load, the check and the compile of a report definition.** It ran recorded statements. The least time left is 805 ms (the year), so this work must stay far below it. For a flat report, see the whole real call above. A later test must time the other reports.
 - Not measured: more than one reader at a time.
 - Not measured: a reader who may read only a small part of a large table. In the main form one company has all rows, so the rule hides nothing.
 - Not measured: Excel, the accrual form of the Balance Sheet, the General Ledger and the Transaction Detail.
@@ -904,6 +916,12 @@ The parts overlap. The share of each part depends on the order in which they are
 - **SQLite 3.54.1 refuses the statement of the Balance Sheet** (`VIEWs and/or subqueries nested too deep`). By experiment, it counts each use of a CTE against a limit of 1,000. The SQLite of the server does not. So an update of SQLite in the server can stop this report.
 
 **To repeat it:** check out commit `22eefb147`, the last one with the code of the gate (`docs/v1/reports-baseline/gate/` and `scripts/reports-gate.ts`). The scripts do not work with a later commit. `scratch/gate3` on the machine of the measurement has `turn.sh`, which takes the window, compares the answers and measures, and the scripts that make the statements. `scratch/gate3/spike` has a copy of all of it. The results are in `scratch/gate/turn-full-1224-095848`, and the output of the parts of the Balance Sheet in `scratch/gate3/why/output.txt`.
+
+### The speed of the real route
+
+`FERROBASE_BIN=<release build> node scripts/reports-speed.mjs` measures the route `reports/run` in a quiet window and prints the lines for the tables of this page. A time is the whole call at the client: the session, the check of the definition, the statements with the read rule, and the JSON. It is the median of 5 calls after one warm-up call. `packages/core/server/internal/reports/speed.test.ts` has the cases and their limits. Without the script, it does not measure: it holds the list, and it runs each definition on 3,000 lines.
+
+Not measured yet. The cases of `balanceSheet` need the layout of a statement, which the engine does not have yet.
 
 ### Make the data again
 

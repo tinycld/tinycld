@@ -98,6 +98,18 @@ const reportRow = (input: {
 }
 
 /**
+ * Ships the reports of the packages and checks the saved ones, and waits for it. The server does it at the first look at
+ * the reports, also of reports that a spec made before: each report of `seedReports` has a source that no package has, so
+ * call this before it, or the report gets the mark "broken" at a time that the spec does not know.
+ */
+export async function buildReports(server: TestServer): Promise<void> {
+    const user = await server.signInAs(TEST_USER_EMAIL)
+    const response = await user.fetch('/api/core/reports/sources')
+    if (!response.ok) throw new Error(`the server gave no sources: ${await response.text()}`)
+    await server.jobs.idle()
+}
+
+/**
  * Makes reports, as their owner and under the rules. A spec seeds them this way because the app has no screen that makes
  * a report yet: these tests are of the list and of sharing, and cover no write of a new report. It returns the ids.
  */

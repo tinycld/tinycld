@@ -36,6 +36,21 @@ export function queryPlan(db: NodeDatabase, statement: Statement, visible: Visib
     return steps.map(({ detail }) => detail)
 }
 
+/**
+ * The steps that read the rows of a collection from its table. The plan calls the table by its alias in the statement. A read
+ * inside a subquery with no row, for a lookup of a blank value, is not in the list: it runs only when there is a blank value.
+ */
+export function tableSteps(db: NodeDatabase, statement: Statement, collection: string): string[] {
+    const { text } = plainStatement(statement)
+    const aliases = [...text.matchAll(/"(\w+)"\s+AS\s+"(\w+)"/g)]
+        .filter(([, table]) => table === collection)
+        .map(([, , name]) => name)
+    return queryPlan(db, statement).filter((step, i, steps) => {
+        const [, name] = /^(?:SCAN|SEARCH) (\S+)/.exec(step) ?? []
+        return aliases.includes(name) && !steps[i - 1]?.startsWith('SCAN (subquery-')
+    })
+}
+
 /** The steps that are slow for many rows: a read of all rows of a large table, and an index that SQLite makes itself. */
 export function planFaults(plan: readonly string[], largeTables: readonly string[]): string[] {
     return plan.filter(step => {

@@ -9,6 +9,7 @@ A call of the server (a route, a job, an rpc function) has 16 MiB (16,384 KiB). 
 | `0cf18f2e0` | 10,223 | 9,563 |
 | `d3ebdcda4`: with the audit log and the retention of forms | 10,174 | not measured; about 9,509 expected |
 | `3fd2b3e91`: with the data layer of the reports | 10,118 | not measured; about 9,447 expected |
+| `4653e795f`: with the routes that run a report | 9,925 | not measured; about 9,234 expected, which is below the floor of 9,263 |
 
 The expected numbers use the ratio of the first line. There the code and the engine took 6,161 KiB on the Mac and 6,821 on Linux, so 1.107 times as much.
 

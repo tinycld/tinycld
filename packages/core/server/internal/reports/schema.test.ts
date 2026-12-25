@@ -337,7 +337,10 @@ describe('delete', () => {
         const id = String(shipped?.id)
         const owner = { id: String(shipped?.owner), connection }
         for (const client of [owner, admin, boss]) {
-            await expect(remove(client, REPORTS, id)).rejects.toMatchObject(denied)
+            await expect(remove(client, REPORTS, id)).rejects.toMatchObject({
+                code: 'rejected',
+                reason: 'shipped',
+            })
         }
         expect(await reads(member, id)).toBe(true)
     })

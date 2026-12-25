@@ -1,5 +1,6 @@
 import {
     alias,
+    anyTerm,
     field,
     isFragment,
     type Rows,
@@ -34,6 +35,18 @@ test('a name is a quoted name, and a list has one separator', () => {
         text: 'SELECT "name", ? + ? FROM "zoo_teams" AS "v"',
         values: [1, 2],
     })
+})
+
+test('a list of terms has each term one time, also of a list in the list', () => {
+    const isAbove = (value: number) => sql`(${v} > ${value})`
+    const [one, two] = [isAbove(1), isAbove(2)]
+    expect(anyTerm([])).toBeUndefined()
+    expect(anyTerm([one, isAbove(1)])).toBe(one)
+    const both = anyTerm([one, two])
+    const all = anyTerm([two, both ?? one, isAbove(3)])
+    const rows = rowsSql`SELECT 1 FROM ${teams}`
+    const made = statement([{ name: v, rows }], sql`SELECT ${all ?? one} FROM ${v}`)
+    expect(plainStatement(made).values).toEqual([2, 1, 3])
 })
 
 describe('no text from a variable makes a fragment', () => {
@@ -79,6 +92,12 @@ describe('no text from a variable makes a fragment', () => {
         expect(() => alias(name)).toThrow('is no alias')
     })
 
+    // In a subquery of `sql/numbers` it would count the one row of the subquery
+    test('a count names its column', () => {
+        expect(() => sql`count(*)`).toThrow('count(<a column>)')
+        expect(() => storedSql`count( * ) > 1`).toThrow('count(<a column>)')
+    })
+
     test('a separator is one of the list', () => {
         expect(() => sql.join([sql`1`], '; ' as never)).toThrow('separator')
         expect(() => sql.join([], ', ')).toThrow('not empty')
@@ -119,6 +138,16 @@ describe('a formula gets no table', () => {
         )
         expect(plainStatement(made).text.replaceAll(/\s+/g, ' ').trim()).toBe(
             'WITH "v" AS MATERIALIZED ( SELECT * FROM "zoo_teams" LIMIT -1) , "l" AS MATERIALIZED ( SELECT * FROM "zoo_sales" LIMIT -1) SELECT "v" .name || ? FROM "v"'
+        )
+    })
+
+    test('a step has a formula, and it stands after the sources', () => {
+        const rows = rowsSql`SELECT * FROM ${teams}`
+        const made = statement([{ name: v, rows }], sql`SELECT a FROM ${alias('s1')}`, [
+            { name: alias('s1'), select: sql`SELECT ${formula} AS a FROM ${v}` },
+        ])
+        expect(plainStatement(made).text.replaceAll(/\s+/g, ' ').trim()).toBe(
+            'WITH "v" AS MATERIALIZED ( SELECT * FROM "zoo_teams" LIMIT -1) , "s1" AS MATERIALIZED ( SELECT "v" .name || ? AS a FROM "v" LIMIT -1) SELECT a FROM "s1"'
         )
     })
 
