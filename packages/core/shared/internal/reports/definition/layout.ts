@@ -7,7 +7,7 @@ import type { ColumnPlan, ResultType } from './plan'
 import { Refused } from './problems'
 import type { ReportSpec, SpecHop, SpecNode } from './schema'
 import { isFigure, type Value, withCurrency } from './values'
-import { partOf } from './walk'
+import { partOf, walk } from './walk'
 
 type LayoutItem = NonNullable<ReportSpec['layout']>[number]
 
@@ -19,21 +19,44 @@ interface ComputedRow {
     item: LayoutItem
     at: string
     within: ReadonlyMap<string, readonly ComputedRow[]>
+    /** By column: the cells that were checked, and whether a cell is blank. */
+    cells: Map<string, Value>
+    blank: Map<string, boolean>
 }
+
+const newRow = (item: LayoutItem, at: string, within: ComputedRow['within']): ComputedRow => ({
+    item,
+    at,
+    within,
+    cells: new Map(),
+    blank: new Map(),
+})
 
 /** The computed rows of a layout. Each has one cell for each column with figures, from the section totals above it. */
 export class LayoutChecker {
     readonly #sections = new Map<string, string>()
     readonly #rows = new Map<string, ComputedRow>()
     readonly #within = new Map<string, readonly ComputedRow[]>()
-    readonly #cells = new Map<ComputedRow, Map<string, Value>>()
-    readonly #blank = new Map<ComputedRow, Map<string, boolean>>()
+    /**
+     * The sections and rows that a formula of the layout reads. Only these rows are kept: the cells of 190 rows with 99
+     * columns take more memory than a call to the server has.
+     */
+    readonly isRead: ReadonlySet<string>
 
     constructor(
         readonly checker: Checker,
         /** The currency of each column on the rows of the first group. */
         readonly currencies: ReadonlyMap<string, Currency | undefined>
-    ) {}
+    ) {
+        const { spec, lookups } = checker.plan
+        const read = new Set<string>()
+        for (const { formula, cells } of spec.layout ?? []) {
+            for (const node of [formula, ...Object.values(cells ?? {})]) {
+                if (node) walk(node, '', lookups, ({ subtotal }) => subtotal && read.add(subtotal))
+            }
+        }
+        this.isRead = read
+    }
 
     typeOf(id: string): ResultType {
         return this.checker.plan.levelTypes.get(id) ?? ''
@@ -49,9 +72,10 @@ export class LayoutChecker {
                 continue
             }
             sizes.add(item, at)
-            const row: ComputedRow = { item, at, within: new Map(this.#within) }
+            const row = newRow(item, at, new Map(this.#within))
             this.#checkRow(row)
-            this.#rows.set(item.row ?? '', row)
+            const { row: id = '' } = item
+            if (this.isRead.has(id)) this.#rows.set(id, row)
             if (!item.within) continue
             this.#within.set(item.within, [...(this.#within.get(item.within) ?? []), row])
         }
@@ -60,7 +84,7 @@ export class LayoutChecker {
             if (!this.#within.has(section)) continue
             const item: LayoutItem = { row: `~${section}`, formula: { subtotal: section } }
             sizes.add(item, at)
-            this.#checkRow({ item, at, within: this.#within })
+            this.#checkRow(newRow(item, at, this.#within))
         }
     }
 
@@ -86,10 +110,8 @@ export class LayoutChecker {
     /** The cell of a computed row. `at` is the part that reads it. */
     cell(row: ComputedRow, column: ColumnPlan | undefined, at: string): Value {
         const id = column?.column.id ?? ''
-        const cells = this.#cells.get(row) ?? new Map<string, Value>()
-        this.#cells.set(row, cells)
-        const value = cells.get(id) ?? this.#check(row, column, at)
-        cells.set(id, value)
+        const value = row.cells.get(id) ?? this.#check(row, column, at)
+        row.cells.set(id, value)
         return value
     }
 
@@ -123,10 +145,8 @@ export class LayoutChecker {
     /** The section totals that the cell reads are blank in this column, so the cell is blank. */
     #isBlank(row: ComputedRow, column: ColumnPlan): boolean {
         const { id } = column.column
-        const answers = this.#blank.get(row) ?? new Map<string, boolean>()
-        this.#blank.set(row, answers)
-        const answer = answers.get(id) ?? this.#findBlank(row, column)
-        answers.set(id, answer)
+        const answer = row.blank.get(id) ?? this.#findBlank(row, column)
+        row.blank.set(id, answer)
         return answer
     }
 
@@ -269,7 +289,8 @@ class LayoutSizes {
                 "the layout's computed rows are too large; reference fewer earlier rows"
             )
         }
-        this.#rows.set(item.row ?? '', cells)
+        const { row = '' } = item
+        if (this.layout.isRead.has(row)) this.#rows.set(row, cells)
         if (!item.within) return
         // A section that is read has its computed rows in it
         const section = this.#rows.get(item.within) ?? new Map<string, number>()

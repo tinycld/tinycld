@@ -63,6 +63,8 @@ export class Checker {
     /** The currencies of single values that the totals are apart for. */
     readonly #currencyKeys = new Set<string>()
     readonly #currencyProblems = new Map<string, Refused>()
+    readonly #lookupIds = new Map<SpecNode, string>()
+    readonly #lookupTexts = new Map<string, string>()
     /** The values of the formula columns on a row. Many cells read one column, so each is checked one time. */
     readonly rowValues = new Map<string, Value>()
 
@@ -171,10 +173,26 @@ export class Checker {
         }
     }
 
+    /**
+     * Two lookups with equal text have one id. The text of a lookup has the ids of the lookups inside it, not their text:
+     * 32 lookups in each other around a long text would give 32 copies of the text.
+     */
+    lookupCurrencyId(node: SpecNode): string {
+        const known = this.#lookupIds.get(node)
+        if (known) return known
+        const text = JSON.stringify(node, (_key, part: unknown) =>
+            part !== node && isLookup(part) ? this.lookupCurrencyId(part) : part
+        )
+        const id = this.#lookupTexts.get(text) ?? `lookup:${this.#lookupTexts.size}`
+        this.#lookupTexts.set(text, id)
+        this.#lookupIds.set(node, id)
+        return id
+    }
+
     #findCurrency(node: SpecNode, at: string) {
         const id = node.record
             ? recordCurrencyId(node.record, node.path ?? [])
-            : lookupCurrencyId(node)
+            : this.lookupCurrencyId(node)
         if (this.#currencyKeys.has(id) || this.#currencyProblems.has(id)) return
         try {
             const { currency } = evaluate(new RecordFilterContext(this, this.plan.base), node, at)
@@ -189,7 +207,8 @@ export class Checker {
 
 const recordCurrencyId = (group: string, path: readonly SpecHop[]) =>
     `record:${group}:${JSON.stringify(path)}`
-const lookupCurrencyId = (node: SpecNode) => `lookup:${JSON.stringify(node)}`
+const isLookup = (value: unknown): value is SpecNode =>
+    typeof value === 'object' && value !== null && 'op' in value && value.op === 'lookup'
 
 export const hasPath = (plan: ColumnPlan): plan is ColumnPlan & { path: BoundPath } =>
     plan.path !== undefined
@@ -527,6 +546,6 @@ function lookUp(checker: Checker, around: Context, node: SpecNode, at: string): 
         }),
     }
     if (value.currency?.kind !== 'read') return picked
-    const currency: Currency = { ...value.currency, id: lookupCurrencyId(node) }
+    const currency: Currency = { ...value.currency, id: checker.lookupCurrencyId(node) }
     return { ...picked, currency: around.isGrouped ? currency : checker.keyed(currency) }
 }

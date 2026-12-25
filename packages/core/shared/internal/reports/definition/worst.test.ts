@@ -1,5 +1,8 @@
+import { Session } from 'node:inspector'
 import { zooSources } from '@tinycld/core/shared/internal/reports/testing/zoo'
 import { describe, expect, test } from 'vitest'
+import { Checker } from './checker'
+import { type Currency, combine } from './currency'
 import { loadSpec } from './load'
 import type { SpecColumn, SpecNode } from './schema'
 
@@ -145,6 +148,40 @@ test('the size of a rollup and of an opening cell is limited', () => {
     })
 })
 
+describe('the names of the currencies stay short', () => {
+    test('in sums of the same two sums', () => {
+        const read = (id: string): Currency => ({ kind: 'read', id, field: 'zoo.animals.fee' })
+        let sums: (Currency | undefined)[] = [read('a'), read('b')]
+        for (let i = 0; i < 32; i++) {
+            sums = [combine(sums, 'at'), combine(sums.toReversed(), 'at')]
+        }
+        expect(sums.map(sum => sum?.id)).toEqual(['any:a,b', 'any:a,b'])
+    })
+
+    test('in lookups in each other around a long text', () => {
+        const fee = (where: SpecNode, value: SpecNode): SpecNode => ({
+            op: 'lookup',
+            source: 'zoo.animals',
+            value,
+            where,
+        })
+        const nested = (text: string) => {
+            let node = fee({ value: text }, { path: [{ field: 'fee' }] })
+            for (let i = 0; i < 25; i++) node = fee({ value: true }, node)
+            return node
+        }
+        const loaded = loadSpec(valid, zooSources)
+        if ('refusal' in loaded) throw new Error(JSON.stringify(loaded.refusal))
+        const checker = new Checker(loaded.spec.plan)
+        const [a, again, b] = ['a', 'a', 'b'].map(text =>
+            checker.lookupCurrencyId(nested(text.repeat(10_000)))
+        )
+        expect(a).toBe(again)
+        expect(a).not.toBe(b)
+        expect(a?.length).toBeLessThan(20)
+    })
+})
+
 test('a long name of a part that does not exist is refused at its path', () => {
     const key = 'k'.repeat(100_000)
     expect(Object.keys(problemsOf({ ...valid, [key]: 1 }))).toEqual([key])
@@ -256,7 +293,7 @@ describe('the time grows with the length of the definition', () => {
     ]
     const small = size / 4
 
-    // Four times the length takes about four times as long. A cost of the square of the length takes 16 times as long.
+    // Four times the length takes about four times as many steps. A cost of the square of the length takes 16 times as many.
     test.each<[string, (bytes: number) => unknown]>([
         ['lists in lists as the definition', bytes => lists(bytes / 2)],
         ['lists in lists as a part', bytes => ({ ...valid, filter: lists(bytes / 2) })],
@@ -295,24 +332,54 @@ describe('the time grows with the length of the definition', () => {
             }),
         ],
     ])('%s', (_, make) => {
-        const inputs = [make(small), make(4 * small)]
-        const time = (input: unknown, runs: number) => {
-            const start = performance.now()
-            for (let i = 0; i < runs; i++) {
-                expect(loadSpec(input, zooSources)).toHaveProperty('refusal')
-            }
-            return performance.now() - start
-        }
-        for (const input of inputs) time(input, 3)
-        // The small input runs for some ms, so the clock is exact enough
-        const runs = Math.ceil(5 / Math.max(time(inputs[0], 1), 0.05))
-        const best = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY]
-        for (let turn = 0; turn < 5; turn++) {
-            for (const [i, input] of inputs.entries()) {
-                best[i] = Math.min(best[i] ?? 0, time(input, runs))
-            }
-        }
-        const [short = 0, long = 0] = best
-        expect(long / short).toBeLessThan(8)
+        const [short, long] = stepsOf([make(small), make(4 * small)])
+        expect(short).toBeGreaterThan(0)
+        expect(long / short).toBeLessThan(6)
+    })
+
+    test('a count of the steps finds a cost of the square of the length', () => {
+        const pairs = (list: readonly number[]) =>
+            list.filter(a => list.filter(b => a === b).length > 0)
+        const [short, long] = countSteps(
+            [many(100, i => i), many(400, i => i)].map(list => () => pairs(list))
+        )
+        expect(long / short).toBeGreaterThan(8)
     })
 })
+
+const stepsOf = (inputs: unknown[]) =>
+    countSteps(
+        inputs.map(input => () => {
+            expect(loadSpec(input, zooSources)).toHaveProperty('refusal')
+        })
+    )
+
+/**
+ * How many times the functions of the definition run: V8 counts them. A clock is not good for this, because the other programs
+ * of the machine change the time of one run by more than the factor that the test looks for. The counts of blocks
+ * (`detailed`) are not good for it either: V8 loses some of them when it compiles a function again.
+ */
+function countSteps(runs: (() => unknown)[]): [number, number] {
+    const session = new Session()
+    session.connect()
+    session.post('Profiler.enable')
+    session.post('Profiler.startPreciseCoverage', { callCount: true, detailed: false })
+    const steps = runs.map(run => {
+        // Gives the counts since the last time, and starts again from 0
+        session.post('Profiler.takePreciseCoverage')
+        run()
+        let count = 0
+        session.post('Profiler.takePreciseCoverage', (error, { result }) => {
+            if (error) throw error
+            const own = result.filter(({ url }) => url.includes('/reports/definition/'))
+            for (const { functions } of own) {
+                for (const { ranges } of functions) for (const range of ranges) count += range.count
+            }
+        })
+        return count
+    })
+    session.post('Profiler.stopPreciseCoverage')
+    session.disconnect()
+    const [short = 0, long = 0] = steps
+    return [short, long]
+}

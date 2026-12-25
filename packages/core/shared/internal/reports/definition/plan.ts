@@ -10,7 +10,9 @@ import type {
 } from './schema'
 import type { SourceDefinition, SourceField, SourceLink, SourceMap } from './sources'
 
-// A definition with its names replaced by what they name. The engine compiles this, and does not look a name up again.
+// A checked definition, with the columns and groups that its parts name. The engine compiles this. The formulas are as the user
+// wrote them: the checks proved that each of their names exists and that their types agree, but do not keep what they found,
+// because it takes too much of the memory of a call. So the compiler binds the paths in a formula, and finds its type, again.
 
 export interface Hop {
     link: SourceLink
