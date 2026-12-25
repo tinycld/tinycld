@@ -66,7 +66,8 @@ export async function deleteNotifications(
     db: Pick<Db, 'transaction' | 'aggregate'>
 ): Promise<void> {
     // A run again finds other rows. With no key, Ferrobase would skip its first transactions, because the earlier run made
-    // as many
+    // as many. The first and the last id are sufficient: the transaction removes all rows of its page, so no later run makes
+    // the same key. With a condition in the transaction, the key must be a hash of all ids
     const deletePage = (page: string[]) =>
         db.transaction(
             async tx => {
