@@ -1,0 +1,202 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { newId, type Row } from '@ferrobase/client'
+import { startServer } from '@ferrobase/client/testing'
+import { deleteOldResults } from '@tinycld/core/server/internal/classifier/old-results'
+import { ROUND_WAITS } from '@tinycld/core/server/internal/delete-parts'
+import { testClients } from '@tinycld/core/server/internal/schema-client'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { settleJobs, startWithJobs, type TestServer } from '@tinycld/core/server/internal/test-server'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+
+// No client writes a result
+const PROBE = `
+import { hooks, jobs, rpc } from 'ferrobase:server'
+
+jobs.define('probe-rows', async ({ payload: { collection, rows }, db }) => {
+    for (let start = 0; start < rows.length; start += 500) {
+        const batch = rows.slice(start, start + 500)
+        await db.batch(batch.map(record => ({ create: collection, record })))
+    }
+})
+
+rpc.define('core.probeOld', async ({ op, payload, collection, where }, ctx) => {
+    if (op === 'job') return jobs.enqueue('probe-rows', payload)
+    return ctx.admin.db.find(collection, { where, limit: 1000 })
+})
+
+// A delete fails for a row of a 'stuck' record. The delete of the 'first' record classifies the 'again' record again
+hooks.beforeCommit('core/classifications', async ({ changes, db }) => {
+    const deleted = changes.flatMap(({ record, old }) => (record ? [] : [old.record_id]))
+    if (deleted.includes('stuck')) throw new Error('this row stays')
+    if (!deleted.includes('first')) return
+    const [row] = await db.find('core/classifications', { where: { record_id: { _eq: 'again' } }, limit: 1 })
+    if (row) await db.update('core/classifications', row.id, { created: Date.now() })
+})
+`
+
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+
+let app: ScratchApp
+let logs: string
+let server: TestServer
+let clients: ReturnType<typeof testClients>
+
+beforeAll(async () => {
+    app = makeScratchApp({})
+    addPage(app)
+    const entry = join(app.dir, 'packages/core/server/index.ts')
+    writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
+    writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
+    logs = join(app.dir, '../logs')
+    mkdirSync(logs)
+    server = await startWithJobs(() =>
+        startWithLog(logs, binary => startServer({ app: app.dir, binary, env: 'test' }))
+    )
+    clients = testClients(server)
+})
+
+afterAll(async () => {
+    clients?.close()
+    await server?.stop()
+    app?.remove()
+})
+
+/** A new sign-in for each call: a move of the clock by days ends the session. */
+async function probe(args: Row) {
+    const boss = await clients.signIn('owner')
+    return boss.connection.call('core.probeOld', args) as Promise<unknown>
+}
+
+async function add(collection: string, rows: Row[]) {
+    await probe({ op: 'job', payload: { collection, rows } })
+    await settleJobs(server)
+}
+
+const find = async (collection: string, where: Row) =>
+    (await probe({ op: 'find', collection, where })) as Row[]
+
+const result = (user: string, record_id: string, created: number) => ({
+    app: 'widgets',
+    collection: 'widgets/parts',
+    record_id,
+    user,
+    created,
+})
+
+const recordsLeft = async (records: string[]) => {
+    const rows = await find('core/classifications', { record_id: { _in: records } })
+    return rows.map(row => String(row.record_id)).sort()
+}
+
+/** Moves the clock past the next time of the daily job. */
+async function nextDay() {
+    const now = await server.clock.advance(0)
+    const today = now - (now % DAY) + 3 * HOUR + 47 * 60_000
+    await server.clock.advance((today > now ? today : today + DAY) - now)
+    await settleJobs(server)
+}
+
+describe('the daily job for old results', () => {
+    test('deletes a result of 91 days, keeps one of 89 days, and keeps the label', async () => {
+        const { id: user } = await clients.signIn('owner')
+        // The job runs up to one day after the dates are made
+        const run = (await server.clock.advance(0)) + DAY
+        await add('core/classifications', [
+            result(user, 'old', run - 91 * DAY),
+            result(user, 'young', run - 89 * DAY),
+        ])
+        const label = newId()
+        await add('core/labels', [{ id: label, name: 'Junk', color: 'red', scope: 'shared' }])
+        const onRecord = { collection: 'widgets/parts', record_id: 'old' }
+        await add('core/label_assignments', [{ label, user, ...onRecord }])
+
+        await nextDay()
+
+        expect(await recordsLeft(['old', 'young'])).toEqual(['young'])
+        expect(await find('core/label_assignments', { label: { _eq: label } })).toHaveLength(1)
+    })
+
+    test('deletes more rows than one part, also when one part fails', async () => {
+        const { id: user } = await clients.signIn('owner')
+        const at = (await server.clock.advance(0)) - 100 * DAY
+        // Oldest first: the stuck row is in the first part of 100
+        const records = ['stuck', ...Array.from({ length: 249 }, (_, index) => `many-${index}`)]
+        await add(
+            'core/classifications',
+            records.map((record, index) => result(user, record, at + index))
+        )
+
+        await nextDay()
+
+        expect(await recordsLeft(records)).toEqual(records.slice(0, 100).sort())
+        expect(linesOf(logs, 'classifier.old_results', 'could not be deleted')).toHaveLength(1)
+    })
+
+    test('keeps a result that was made again after the job read its id', async () => {
+        const { id: user } = await clients.signIn('owner')
+        const at = (await server.clock.advance(0)) - 200 * DAY
+        const others = Array.from({ length: 99 }, (_, index) => `before-${index}`)
+        const records = ['first', ...others, 'again']
+        await add(
+            'core/classifications',
+            records.map((record, index) => result(user, record, at + index))
+        )
+
+        await nextDay()
+
+        expect(await recordsLeft(records)).toEqual(['again'])
+    })
+})
+
+/** A `db` with `total` old results. A test server has no way to make a delete slow. */
+function fake(total: number, { time = 0, code = '' } = {}) {
+    let now = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const enqueue = vi.fn()
+    const sizes: number[] = []
+    const ids = Array.from({ length: total }, (_, index) => `r${index}`)
+    const db = {
+        aggregate: async (_collection: string, { groupBy }: { groupBy?: string[] }) =>
+            groupBy
+                ? ids.map((id, index) => ({ group: [index, id] }))
+                : [{ group: [], values: { count: total } }],
+        transaction: (work: (tx: unknown) => unknown) =>
+            work({
+                aggregate: async () => ids.map(id => ({ group: [id] })).slice(0, 1),
+                async batch(deletes: unknown[]) {
+                    now += time
+                    if (code) throw Object.assign(new Error('too slow'), { code })
+                    sizes.push(deletes.length)
+                },
+            }),
+    }
+    const server = { jobs: { enqueue }, log: { error: vi.fn() } }
+    const run = (payload = {}) =>
+        deleteOldResults(payload, ...([db, server] as unknown as [never, never]))
+    return { run, enqueue, sizes }
+}
+
+describe('the time of the job for old results', () => {
+    test('goes on in a next job after half of its time', async () => {
+        const { run, enqueue, sizes } = fake(300, { time: 6_000 })
+        await run()
+        expect(sizes).toHaveLength(1)
+        expect(enqueue).toHaveBeenCalledExactlyOnceWith('classifier-old-results', {})
+        vi.restoreAllMocks()
+    })
+
+    test('gives a passing error a next round, and the rounds have an end', async () => {
+        const { run, enqueue } = fake(3, { code: 'transaction_closed' })
+        for (const [round, delay] of ROUND_WAITS.entries()) {
+            await run({ round })
+            const next = { round: round + 1 }
+            expect(enqueue).toHaveBeenLastCalledWith('classifier-old-results', next, { delay })
+        }
+        await run({ round: ROUND_WAITS.length })
+        expect(enqueue).toHaveBeenCalledTimes(ROUND_WAITS.length)
+        vi.restoreAllMocks()
+    })
+})

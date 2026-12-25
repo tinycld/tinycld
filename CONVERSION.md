@@ -2240,7 +2240,7 @@ provideWebhookSource('acme-orders', {
 - **The log has a line for a source with no secret, for a bad signature, for a wrong time and for a 429,** each at most one time in an hour for each source.
 - **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a part of `external` that is missing or not in it, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
 
-**The classifier.** Core calls the provider in its own job. A package gives the texts and takes the result through `provideClassification`, a registry of form (b), and asks with `requestClassification`. The manifest of the package names no host and needs no `capabilities` for it. `docs/classifier.md` has the steps, the limits, the cost and the codes.
+**The classifier.** Core calls the provider in its own job. A package gives the texts and takes the result through `provideClassification`, a registry of form (b), and asks with `requestClassification`. The manifest of the package names no host and needs no `capabilities` for it. `docs/classifier.md` has the steps, the limits, the cost and the codes. A daily job deletes a row of `core/classifications` 90 days after its last result, and the labels on the records stay.
 
 The example is an order that many users share. `widgets/order_members` has a row for each user of an order (`order_id`, `user`, `label`, `archived`), and the read rule of `widgets/orders` asks it. In `packages/widgets/server/classify.ts`:
 

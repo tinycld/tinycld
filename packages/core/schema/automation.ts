@@ -174,7 +174,7 @@ const classifier_labels = collection({
     },
 })
 
-// The result for one record and one user. Only server code writes it
+// The result for one record and one user. Only server code writes it. A daily job deletes the old ones
 const classifications = collection({
     fields: {
         app: text({ required: true }),
@@ -197,6 +197,8 @@ const classifications = collection({
     indexes: [
         { fields: ['collection', 'record_id', 'user'], unique: true },
         { fields: ['user', 'app', 'created'] },
+        // For the daily job that deletes the old ones
+        { fields: ['created'] },
         // The delete of an option clears this field, and would else read the full table
         { fields: ['classifier_label'] },
     ],
