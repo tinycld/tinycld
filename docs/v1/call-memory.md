@@ -112,7 +112,7 @@ The rows that a call reads count too. These numbers are from the server, in step
 
 ## The check
 
-`packages/core/server/call-memory.test.ts` fails when less than `FLOOR` is left: 9,263 KiB, which is 300 KiB below the first number of Linux. **Only CI is the real alarm:** a Mac has about 910 KiB of room above the floor, so a change can pass there and fail in CI. The test prints the number also when it passes. The one helper is `freeCallMemory()` in `packages/core/server/internal/call-memory.ts`.
+`packages/core/server/call-memory.test.ts` fails when less than `FLOOR` is left: 9,263 KiB. **Nobody lowers the floor only to make CI green.** A floor that follows the code down is no alarm. When the check is red, first compare the table by import with the one of the base branch, and look for the part that grew. **Only CI is the real alarm:** a Mac has about 850 KiB of room above the floor, so a change can pass there and fail in CI. The test prints the number also when it passes. The one helper is `freeCallMemory()` in `packages/core/server/internal/call-memory.ts`.
 
 ## Tried and parked: schemas that are made at their first use
 
