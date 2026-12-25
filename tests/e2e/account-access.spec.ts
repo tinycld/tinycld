@@ -71,12 +71,15 @@ for (const { layout, viewport, role } of [
         await expect(question(page)).toContainText('Your name and your picture stay')
         await expect(question(page)).toContainText('Your rules stop')
         await expect(question(page)).toContainText(
-            'Nobody can open or delete a report draft with no share.'
+            'Your report drafts that are not shared are deleted.'
         )
         await page.keyboard.press('Escape')
         await expect(page.getByTestId('account-delete')).toBeFocused()
         await expect(
-            page.getByText('Only people with a share can open your report drafts.')
+            // Both sentences: the dialog, which can still be there, has only the second one
+            page.getByText(
+                'Your shared report drafts stay. Your report drafts that are not shared are deleted.'
+            )
         ).toBeVisible()
         await expect(
             page.getByText('Ask an owner or an admin to remove your account')
@@ -106,6 +109,26 @@ for (const { layout, viewport, role } of [
         await expect(page.getByTestId('identifier')).toBeVisible()
     })
 }
+
+test('the dialog says how many report drafts the delete removes', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    // No screen makes a report yet, so the route of `notestub` does it, as the user
+    const { email, password } = await newMember()
+    const user = await server.signInAs(email)
+    for (const title of ['First draft', 'Second draft']) {
+        const body = JSON.stringify({ title, published: false })
+        const { status } = await user.fetch('/api/notestub/reports', { method: 'POST', body })
+        expect(status).toBe(200)
+    }
+
+    await openDelete(page, { email, password })
+    await expect(page.getByTestId('account-delete-drafts')).toHaveText(
+        '2 report drafts that are not shared will be deleted.'
+    )
+})
 
 test('an admin and an owner read who can give their work away', async ({ page, newMember }) => {
     const { email, password } = await newMember('admin')

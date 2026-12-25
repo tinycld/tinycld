@@ -7,6 +7,7 @@ import { isCancelled, isSessionEnd, logDefect } from '@tinycld/core/client/lib/e
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import type { Person } from '@tinycld/core/client/lib/use-persons'
 import type { Reauth } from '@tinycld/core/client/lib/use-reauth'
+import { useEffect } from 'react'
 
 type WithProof = Reauth['withProof']
 
@@ -66,6 +67,26 @@ export function useRemoveMember(withProof: WithProof) {
             throw new SignInError('offline', { text })
         }
     }
+}
+
+/**
+ * What the removal with no new owner does, counted at each open of the dialog. The dialog shows only the report drafts
+ * that are deleted. A count that failed shows nothing: the removal itself tells each refusal.
+ */
+export function useKeepPreview(userId: string, withProof: WithProof, isOpen: boolean) {
+    const step = useMemberStep(REFUSALS)
+    const { mutate, data } = useMutation({
+        mutationKey: [PREVIEW],
+        mutationFn: () =>
+            withProof(() => step(auth => auth.admin.remove(userId, { dryRun: true }))),
+        onError: error => {
+            if (!isCancelled(error)) logDefect(PREVIEW, error)
+        },
+    })
+    useEffect(() => {
+        if (isOpen) mutate()
+    }, [isOpen, mutate])
+    return data
 }
 
 /** What goes to a new owner. The server does all the work of the removal, then takes it back. */

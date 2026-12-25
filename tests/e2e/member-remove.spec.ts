@@ -79,6 +79,9 @@ for (const { layout, viewport } of [
         await login(page)
         await askForProof(page, '/api/auth/admin/users/*')
         await openRemoval(page, account.email)
+        // The dialog counts the drafts that the removal deletes, and that needs a proof
+        await page.getByTestId('reauth-password').fill('TestUser1234!')
+        await page.getByTestId('reauth-submit').click()
         await expect(question(page)).toContainText('The name and the avatar stay')
         await expect(question(page)).toContainText('This is final')
         await expect(page.getByTestId('work-keep')).toBeChecked()
@@ -89,8 +92,6 @@ for (const { layout, viewport } of [
         await nameField(page).fill('new user ')
         await expect(confirmButton(page)).toBeEnabled()
         await confirmButton(page).click()
-        await page.getByTestId('reauth-password').fill('TestUser1234!')
-        await page.getByTestId('reauth-submit').click()
         await expectRemoved(page, account.email)
         await expect(member.getByTestId('identifier')).toBeVisible()
         await context.close()
@@ -284,8 +285,11 @@ test('the server counts the work, and a count that failed keeps the button off',
     await makeOrgRule(worker.page)
     await worker.close()
     await login(page)
-    await askForProof(page, '/api/auth/admin/users/*')
+    // The dialog counts the drafts first. The proof is asked for the count of the new owner
+    const counted = page.waitForResponse(response => response.request().method() === 'DELETE')
     await openRemoval(page, email)
+    await counted
+    await askForProof(page, '/api/auth/admin/users/*')
     await nameField(page).fill(NAME)
     await page.getByTestId('work-give').click()
     await page
@@ -310,7 +314,7 @@ test('the server counts the work, and a count that failed keeps the button off',
 })
 
 // The dialog has no code of its own for a phone, and the tests above run it at both sizes
-test('with no new owner, a published report goes to the owner who removes the person, and a draft stays', async ({
+test('with no new owner, a published report goes to the owner, and a draft with no share is deleted', async ({
     page,
     server,
     newMember,
@@ -318,10 +322,15 @@ test('with no new owner, a published report goes to the owner who removes the pe
     // Only an owner or an admin publishes. No screen makes or shows a report yet, so the routes of `notestub` do it, as the
     // user: this test does not cover the write of a report
     const { id, email } = await newMember('admin')
+    const reader = await newMember()
     const leaver = await server.signInAs(email)
     const [published, draft] = [`Published ${id}`, `Draft ${id}`]
-    for (const title of [published, draft]) {
-        const body = JSON.stringify({ title, published: title === published })
+    for (const report of [
+        { title: published, published: true },
+        { title: draft, published: false },
+        { title: `Shared ${id}`, published: false, sharedWith: reader.id },
+    ]) {
+        const body = JSON.stringify(report)
         const { status } = await leaver.fetch('/api/notestub/reports', { method: 'POST', body })
         expect(status).toBe(200)
     }
@@ -330,14 +339,17 @@ test('with no new owner, a published report goes to the owner who removes the pe
     await openRemoval(page, email)
     await expect(page.getByTestId('work-keep')).toBeChecked()
     await expect(question(page)).toContainText(
-        'Published reports go to an owner or an admin. Report drafts stay too, and only people with a share can open them. Nobody can open or delete a draft with no share.'
+        'Published reports go to an owner or an admin. Shared report drafts stay. Report drafts that are not shared are deleted.'
+    )
+    await expect(page.getByTestId('member-remove-drafts')).toHaveText(
+        '1 report draft that is not shared will be deleted.'
     )
     await nameField(page).fill(NAME)
     await confirmButton(page).click()
     await expectRemoved(page, email)
     await expect(
         page.getByText(
-            `1 report of ${NAME} went to an owner or an admin. 1 report draft of ${NAME} stayed. Only people with a share can open a draft.`,
+            `1 report of ${NAME} went to an owner or an admin. 1 report draft of ${NAME} that was not shared is deleted. 1 shared report draft of ${NAME} stayed.`,
             { exact: true }
         )
     ).toBeVisible()
@@ -346,6 +358,17 @@ test('with no new owner, a published report goes to the owner who removes the pe
     const titles = await (await owner.fetch('/api/notestub/reports')).json()
     expect(titles).toContain(published)
     expect(titles).not.toContain(draft)
+})
+
+test('the dialog says nothing of drafts when the person has none', async ({ page, newMember }) => {
+    const { email } = await newMember()
+    await login(page)
+    const counted = page.waitForResponse(response => response.request().method() === 'DELETE')
+    await openRemoval(page, email)
+    expect((await counted).ok()).toBe(true)
+    await nameField(page).fill(NAME)
+    await expect(confirmButton(page)).toBeEnabled()
+    await expect(page.getByTestId('member-remove-drafts')).toHaveCount(0)
 })
 
 test('a dialog that closes with no removal gives the focus back', async ({ page, newMember }) => {
