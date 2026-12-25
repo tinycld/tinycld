@@ -69,7 +69,7 @@ describe('refuseTooLarge', () => {
             {
                 path: 'spec',
                 code: '',
-                message: 'The definition of a report has at most 16,000 parts.',
+                message: 'The definition of a report has at most 10,000 parts.',
             },
         ])
     })
