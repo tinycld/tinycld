@@ -151,6 +151,17 @@ describe('the limits of one network on one form', () => {
         expect(await forms.fits('uploads', visit.form, 1)).toBe(false)
     })
 
+    // The bytes are checked first: a refusal of the bytes uses up no upload
+    test('count no file for a refusal of the bytes', async () => {
+        const visit = await opened()
+        await forms.fill('network-bytes', networkOf(visit.form, ONE), 200 * MB)
+        expect((await upload(visit, ONE)).status).toBe(429)
+        expect(await forms.fits('network-uploads', networkOf(visit.form, ONE), 200)).toBe(true)
+        await forms.fill('bytes', visit.form, 2048 * MB)
+        expect((await upload(visit, OTHER)).status).toBe(429)
+        expect(await forms.fits('uploads', visit.form, 400)).toBe(true)
+    })
+
     test('take 200 MB in an hour', async () => {
         const visit = await opened()
         await forms.fill('network-bytes', networkOf(visit.form, ONE), 200 * MB - 10)

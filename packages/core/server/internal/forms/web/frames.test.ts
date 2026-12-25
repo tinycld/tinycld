@@ -63,6 +63,23 @@ describe('the frame rule of the page of a form', () => {
         expect(await headersOf('/p/forms/nope')).toEqual(anySite)
     })
 
+    // The page decodes the token of its address one more time than the server does, and would show the form of the link
+    test('a token with a character that no token has lets no site show the page', async () => {
+        const form = await publishForm(admin, { allowed_domains: LIST })
+        const token = tokenOf(form) ?? ''
+        const first = token.charCodeAt(0).toString(16)
+        const paths = {
+            twice: `%25${first}${token.slice(1)}`,
+            thrice: `%2525${first}${token.slice(1)}`,
+            slash: `${token}%252F`,
+            space: `${token}%20`,
+        }
+        for (const [name, encoded] of Object.entries(paths)) {
+            const shown = await headersOf(`/p/forms/${encoded}`)
+            expect(shown, name).toEqual({ sites: NONE, frameOptions: 'DENY' })
+        }
+    })
+
     test('no other page can be in a frame', async () => {
         const form = await publishForm(admin)
         const token = tokenOf(form)
