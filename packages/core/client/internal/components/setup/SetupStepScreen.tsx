@@ -94,15 +94,10 @@ function SetupFailure({ isError, onRetry }: { isError: boolean; onRetry: () => v
     )
 }
 
-interface SendOnProps extends PageProps {
-    href: Href | null
-    testID?: string
-}
-
 /** Moves the user on. Null waits. */
-function SendOn({ param, href, testID }: SendOnProps) {
+function SendOn({ param, href }: PageProps & { href: Href | null }) {
     useLandingRedirect(`${APP}/setup/${param}`, href)
-    return <LoadingState testID={testID} />
+    return <LoadingState />
 }
 
 function SetupPages({ param }: PageProps) {
@@ -136,10 +131,7 @@ function NextPage({ setup: { steps, summary, isOver } }: { setup: Setup }) {
     const isKnown = steps.isReady && (summary.isSettled || isLate)
     const { nextStepId } = summary
     const target = setupHref(nextStepId === null ? 'done' : stepIdToParam(nextStepId))
-    const href = isOver ? APP : target
-    // The wait for the files of the steps looks the same, and has a limit of its own
-    const testID = steps.isReady ? 'setup-asks-steps' : undefined
-    return <SendOn param="next" href={isKnown ? href : null} testID={testID} />
+    return <SendOn param="next" href={isKnown ? (isOver ? APP : target) : null} />
 }
 
 function EndPage({ setup }: { setup: Setup }) {

@@ -4,6 +4,7 @@ import {
     type Db,
     files,
     kv,
+    log,
     type ReadDb,
     type RouteContext,
     routes,
@@ -27,6 +28,7 @@ import {
     resolveShareLink,
     type ShareLinkKey,
 } from '@tinycld/core/server/sharing/link'
+import { shareOwnerCanHold } from '@tinycld/core/server/sharing/owner'
 import { answerShareRequest, answerTicketRequest } from '@tinycld/core/server/sharing/request'
 import {
     checkShareSession,
@@ -61,6 +63,7 @@ const findIn =
             isActive: row.is_active,
             expiresAt: row.expires_at,
             target: row.document,
+            ownerCanHold: () => shareOwnerCanHold({ db, log }, row.owner, 'sharestub.share'),
         }
     }
 

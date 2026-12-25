@@ -27,6 +27,9 @@ an admin can invite a member or a guest.
 1. Open **Settings → Members** and choose the person.
 2. Choose the new role. It applies at once, also in the open app of the person.
 
+The share links of a guest do not work. When you make the person a member again,
+they work again.
+
 You can change only a person whose role is below your own, and not your own role.
 
 A new role stops each link that you sent to the person. If the person did not
@@ -115,7 +118,8 @@ owner.
 
 A guest also cannot own shared links. When you give the work to a guest, the shared links
 of the person close, and visitors cannot open them any more. The links that the guest still
-has from an earlier time as a member close too.
+has from an earlier time as a member close too. These links stay closed when the guest
+becomes a member again.
 
 A guest gets the reports of the person, published reports too, and can change, share and
 delete them. Nobody can delete a report that comes with an app. If you do not want that a

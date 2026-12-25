@@ -299,22 +299,20 @@ test('the setup goes on without a step that gives no answer in 10 seconds', asyn
     await page.clock.install()
     const readShownAt = await recordFirstShow(page, `setup-step-${WORKSPACE}`)
     await login(page, { startAt: `${server.url}/`, landed: page.getByRole('progressbar').first() })
-    // The wait starts when the files of all steps are there. Before that the clock must not jump: a jump over the limit of a
-    // file makes the setup go on without its step.
-    await expect(page.getByTestId('setup-asks-steps')).toBeVisible()
-    // The clock of the page at the first question to the step: the wait starts then or later, and not before
+    // The clock of the page at the first question to the step: the wait does not start before it
     const readAskedAt = () => page.evaluate(() => localStorage.getItem('stepstub.asked'))
     await expect.poll(readAskedAt).not.toBeNull()
     const askedAt = Number(await readAskedAt())
-    // From here on the clock moves only by the test, so the time that the test itself takes does not count. The
+    // The wait starts when the app also knows the terms of the packages, or after the 2 seconds that the start gives them.
+    // Without this line, an answer that is late starts the wait only at the end of the jump of the pause below.
+    const readNow = () => page.evaluate(() => performance.now())
+    await expect.poll(readNow).toBeGreaterThan(askedAt + 2_000)
+    // From here on the clock moves only by `fastForward`, so the time that the test itself takes does not count. The
     // clock runs until the pause, and a pause in the past is an error, so there are some seconds for a slow machine.
     await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5_000)
-    const now = await page.evaluate(() => performance.now())
-    await page.clock.fastForward(Math.max(0, Math.floor(askedAt + 9_900 - now)))
-    // The wait can start some time after the first question. `runFor` gives each timer its own time, so a long turn does not
-    // hide a wait that is too short.
+    await page.clock.fastForward(Math.max(0, Math.floor(askedAt + 9_900 - (await readNow()))))
     await expect(async () => {
-        await page.clock.runFor(1_000)
+        await page.clock.fastForward(100)
         await expect(setupStep(page, WORKSPACE)).toBeVisible({ timeout: 100 })
     }).toPass({ intervals: [50] })
     // Not earlier: the answer could still come
