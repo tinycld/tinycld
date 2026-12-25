@@ -1,8 +1,10 @@
-const isParent = (value: unknown): value is object => typeof value === 'object' && value !== null
+const isParent = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null
 
 /**
  * Whether the JSON text of `value` has more than `maxBytes` bytes. It stops when the parts that it counted pass the limit,
- * so a value with very many parts costs no more than one that is a little too large.
+ * so the rest of a large value costs nothing. Only one object with very many keys still costs a list of its keys. `value`
+ * comes from JSON: a member that is `undefined` counts here, and the JSON text leaves it out.
  */
 export function isJsonLarger(value: unknown, maxBytes: number): boolean {
     // Each part counts with the fewest bytes that it can have. With no recursion: a list can be very deep.
@@ -16,13 +18,14 @@ export function isJsonLarger(value: unknown, maxBytes: number): boolean {
             if (least + part.length > maxBytes) return true
             for (const item of part) open.push(item)
         } else if (isParent(part)) {
-            const entries = Object.entries(part)
+            // Not `Object.entries`: it makes a list for each key before the count can stop
+            const keys = Object.keys(part)
             // The braces, and for each key its quotes, colon and comma
-            least += 1 + 4 * entries.length
-            if (least + entries.length > maxBytes) return true
-            for (const [key, item] of entries) {
+            least += 1 + 4 * keys.length
+            if (least + keys.length > maxBytes) return true
+            for (const key of keys) {
                 least += key.length
-                open.push(item)
+                open.push(part[key])
             }
         } else {
             least += typeof part === 'string' ? part.length + 2 : 1

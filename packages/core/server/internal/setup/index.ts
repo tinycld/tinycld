@@ -6,7 +6,7 @@ import { keepProgress, SETUP_WIZARD } from '@tinycld/core/shared/internal/lib/se
 hooks.before('core/settings', 'update', ({ record, old }) => {
     if (record.app !== SETUP_WIZARD.app || record.name !== SETUP_WIZARD.name) return
     const joined = keepProgress(old.value, record.value)
-    // The check of all settings ran before this hook, and the joined value is larger than the one that it saw
+    // The check of all settings ran before this hook, and the joined value can be larger than the one that it saw
     refuseLargeValue(joined, SETTING_BYTES)
     record.value = joined
 })
