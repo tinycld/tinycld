@@ -1,5 +1,13 @@
+// @vitest-environment happy-dom
 import { createFieldKeeper } from '@tinycld/core/client/internal/lib/editor/native-host/keep-field-focus'
-import { expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
+beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+})
+afterEach(() => {
+    vi.useRealTimers()
+})
 
 function setup(isLocked = true) {
     const state: { focused: string | null; isThere: boolean } = { focused: 'title', isThere: true }
@@ -30,6 +38,75 @@ test('a tap on a locked text gives the focus back to the input that had it', () 
     expect(focus.mock.calls).toEqual([['title']])
     keeper.end()
     expect(focus).toHaveBeenCalledOnce()
+})
+
+test('an input that loses the focus after the finger is up gets it back, one time', () => {
+    const { state, focus, keeper } = setup()
+    keeper.start(touch())
+    keeper.end()
+    vi.advanceTimersByTime(300)
+    expect(focus).not.toHaveBeenCalled()
+    state.focused = null
+    vi.advanceTimersByTime(20)
+    expect(focus.mock.calls).toEqual([['title']])
+    // The app takes the focus away later
+    state.focused = null
+    vi.advanceTimersByTime(1000)
+    expect(focus).toHaveBeenCalledOnce()
+})
+
+test('an input that the user leaves later does not get the focus back', () => {
+    const { state, focus, keeper } = setup()
+    keeper.start(touch())
+    keeper.end()
+    vi.advanceTimersByTime(700)
+    state.focused = null
+    vi.advanceTimersByTime(1000)
+    expect(focus).not.toHaveBeenCalled()
+})
+
+test('the user goes to another input directly after the tap', () => {
+    const { state, focus, keeper } = setup()
+    keeper.start(touch())
+    keeper.end()
+    state.focused = 'body'
+    vi.advanceTimersByTime(20)
+    state.focused = null
+    vi.advanceTimersByTime(1000)
+    expect(focus).not.toHaveBeenCalled()
+})
+
+test('the second one of two quick taps keeps the input of the first one', () => {
+    const { state, focus, keeper } = setup()
+    keeper.start(touch())
+    keeper.end()
+    state.focused = null
+    keeper.start(touch())
+    vi.advanceTimersByTime(20)
+    expect(focus).not.toHaveBeenCalled()
+    keeper.end()
+    expect(focus.mock.calls).toEqual([['title']])
+})
+
+test('a scroll directly after a tap ends the wait of the tap', () => {
+    const { state, focus, keeper } = setup()
+    keeper.start(touch())
+    keeper.end()
+    keeper.start(touch())
+    keeper.move(touch(160))
+    state.focused = null
+    vi.advanceTimersByTime(1000)
+    expect(focus).not.toHaveBeenCalled()
+})
+
+test('a long press, which selects a word, gives no input the focus', () => {
+    const { state, focus, keeper } = setup()
+    keeper.start(touch())
+    vi.advanceTimersByTime(500)
+    state.focused = null
+    keeper.end()
+    vi.advanceTimersByTime(1000)
+    expect(focus).not.toHaveBeenCalled()
 })
 
 test.each([
