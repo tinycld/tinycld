@@ -4,6 +4,7 @@ import type { TestServer } from './harness/test'
 import { login, TEST_USER_EMAIL } from './helpers'
 import {
     addField,
+    answerPrompt,
     createForm,
     openFormsSettings,
     pageKeys,
@@ -27,6 +28,12 @@ export interface ExtraField {
     min?: string
     /** For a select: the label and the value of each option. */
     options?: [string, string][]
+    /** For a select: many choices. */
+    multiple?: boolean
+    /** For a date: with a time of day. */
+    time?: boolean
+    /** For a table: the label of each text column that is added. */
+    columns?: string[]
 }
 
 export interface PublishOptions {
@@ -56,6 +63,13 @@ async function setOptions(page: Page, options: [string, string][]) {
 async function addExtraField(page: Page, pageKey: string, field: ExtraField) {
     await addField(page, pageKey, field.kind, field.label)
     if (field.options) await setOptions(page, field.options)
+    if (field.multiple) await propControl(page, 'multiple').click()
+    if (field.time) await propControl(page, 'time').click()
+    for (const column of field.columns ?? []) {
+        await properties(page).getByTestId('form-column-add').click()
+        await page.getByTestId('form-column-kind-text').click()
+        await answerPrompt(page, 'Name the text column', column)
+    }
     if (field.required) await propControl(page, 'required').click()
     if (field.min) await propControl(page, 'min').fill(field.min)
     if (field.width) await propControl(page, `width-${field.width}`).click()
@@ -189,6 +203,44 @@ export async function fillForm(visitor: Page, name: string): Promise<void> {
 export async function fillAndSend(visitor: Page, name: string): Promise<void> {
     await fillForm(visitor, name)
     await sendAndWait(visitor)
+}
+
+interface PublicForm {
+    stamp: string
+    minDelayMs: number
+    definition: {
+        fields: { key: string; label: string; columns?: { key: string; label: string }[] }[]
+    }
+}
+
+/**
+ * Submits to the public route of the form at `url`, as its page does, for answers that are too many or too long to type.
+ * `answersOf` gets the form, for the keys of its fields.
+ */
+export async function postSubmissions(
+    url: string,
+    count: number,
+    answersOf: (form: PublicForm['definition'], index: number) => Record<string, unknown>
+): Promise<void> {
+    const { origin, pathname } = new URL(url)
+    const route = `${origin}/api/core/forms/public/${pathname.split('/').at(-1)}`
+    const form: PublicForm = await (await fetch(route)).json()
+    // The server refuses a submit that comes faster than a person can fill the form
+    await new Promise(resolve => setTimeout(resolve, form.minDelayMs + 500))
+    for (let index = 0; index < count; index++) {
+        const response = await fetch(`${route}/submit`, {
+            method: 'POST',
+            headers: { Origin: origin, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                answers: answersOf(form.definition, index),
+                files: {},
+                clientId: `spec-${Date.now()}-${index}`,
+                stamp: form.stamp,
+                website: '',
+            }),
+        })
+        if (!response.ok) throw new Error(`submit ${response.status}: ${await response.text()}`)
+    }
 }
 
 /** The protocol of the sync socket. The server refuses another one, and names the ones that it takes. */

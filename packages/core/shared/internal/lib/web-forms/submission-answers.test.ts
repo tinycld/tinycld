@@ -1,3 +1,4 @@
+import { formatDate, formatTime } from '@tinycld/core/shared/lib/format-utils'
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import { describe, expect, it } from 'vitest'
 import { answersOf, previewKeysOf, previewOf, removedAnswersOf } from './submission-answers'
@@ -22,8 +23,44 @@ const definition = definitionSchema.parse({
     ],
 })
 
+const sizes = [{ value: 'l', label: 'Large' }]
+const rich = definitionSchema.parse({
+    version: 1,
+    pages: [{ key: 'main', title: 'Main' }],
+    fields: [
+        {
+            ...page,
+            key: 'items',
+            label: 'Items',
+            kind: 'table',
+            columns: [
+                { key: 'item', label: 'Item', kind: 'text' },
+                { key: 'size', label: 'Size', kind: 'select', options: sizes },
+                { key: 'due', label: 'Due', kind: 'date' },
+            ],
+        },
+        { ...page, key: 'tasks', label: 'Tasks', kind: 'checklist' },
+        { ...page, key: 'day', label: 'Day', kind: 'date' },
+        { ...page, key: 'at', label: 'At', kind: 'date', time: true },
+        {
+            ...page,
+            key: 'tags',
+            label: 'Tags',
+            kind: 'select',
+            multiple: true,
+            options: [
+                { value: 'a', label: 'First' },
+                { value: 'b', label: 'Second' },
+            ],
+        },
+    ],
+})
+
 const texts = (answers: ReturnType<typeof answersOf>) =>
     answers.map(answer => [answer.label, answer.text])
+
+const cellsOf = (answer: ReturnType<typeof answersOf>[number], index: number) =>
+    answer.rows?.cellsAt(index).map(cell => [cell.label, cell.text])
 
 describe('submission answers', () => {
     it('lists each answer in form order, without the files', () => {
@@ -52,13 +89,81 @@ describe('submission answers', () => {
     })
 
     it('gives the answers of the fields that are gone', () => {
-        const answers = { name: 'Ada', old: 'kept', rows: [{ a: 1 }], on: false }
+        const answers = { name: 'Ada', old: 'kept', map: { a: 1 }, on: false }
 
-        expect(texts(removedAnswersOf(definition, answers))).toEqual([
+        expect(texts(removedAnswersOf(definition, answers, new Set()))).toEqual([
             ['old', 'kept'],
-            ['rows', '{"a":1}'],
+            ['map', '{"a":1}'],
             ['on', 'No'],
         ])
+    })
+
+    it('shows each row of a table with the labels of its columns', () => {
+        const items = [
+            { id: '1', item: 'Nuts', size: 'l', extra: 'x' },
+            { id: '2', item: 'Bolts', due: '2026-03-01' },
+        ]
+        const [table] = answersOf(rich, { items }, new Set())
+
+        expect(table.text).toBe('2 rows')
+        expect(cellsOf(table, 0)).toEqual([
+            ['Item', 'Nuts'],
+            ['Size', 'Large'],
+            ['Due', '—'],
+            ['extra', 'x'],
+        ])
+        expect(cellsOf(table, 1)).toEqual([
+            ['Item', 'Bolts'],
+            ['Size', '—'],
+            ['Due', formatDate(new Date(2026, 2, 1).getTime())],
+        ])
+    })
+
+    it('shows each item of a checklist with its state', () => {
+        const tasks = [
+            { id: '1', text: 'Buy', done: true },
+            { id: '2', text: 'Build', done: false },
+        ]
+        const [, list] = answersOf(rich, { tasks }, new Set())
+
+        expect(list.text).toBe('2 items')
+        expect(cellsOf(list, 0)).toEqual([['Done', 'Buy']])
+        expect(cellsOf(list, 1)).toEqual([['Not done', 'Build']])
+    })
+
+    it('shows the rows of a table and of a checklist that are gone', () => {
+        const gone = {
+            old_table: [{ id: '1', part: 'Nut', count: 2 }],
+            old_list: [{ id: '1', text: 'Buy', done: true }],
+        }
+        const [table, list] = removedAnswersOf(definition, gone, new Set())
+
+        expect(cellsOf(table, 0)).toEqual([
+            ['part', 'Nut'],
+            ['count', '2'],
+        ])
+        expect(cellsOf(list, 0)).toEqual([['Done', 'Buy']])
+    })
+
+    it('shows a date and a time of day as the device writes them, and each choice', () => {
+        const answers = { day: '2026-03-01', at: '2026-03-01T14:30', tags: ['a', 'b'] }
+        const at = new Date(2026, 2, 1, 14, 30).getTime()
+
+        expect(texts(answersOf(rich, answers, new Set())).slice(2)).toEqual([
+            ['Day', formatDate(new Date(2026, 2, 1).getTime())],
+            ['At', `${formatDate(at)}, ${formatTime(at)}`],
+            ['Tags', 'First, Second'],
+        ])
+    })
+
+    it('never shows the id of a file as a text', () => {
+        const answers = { name: 'f1', gone: ['f1', 'f2'] }
+        const files = new Set(['f1', 'f2'])
+
+        expect(answersOf(definition, answers, files).map(answer => answer.key)).not.toContain(
+            'name'
+        )
+        expect(removedAnswersOf(definition, answers, files)).toEqual([])
     })
 
     it('previews the first two text answers that have a text', () => {

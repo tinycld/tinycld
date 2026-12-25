@@ -8,20 +8,23 @@ import {
     useSubmissionFiles,
     useSubmissionPages,
 } from '@tinycld/core/client/internal/lib/web-forms/use-submissions'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import {
     type Answer,
+    type AnswerRows,
     answersOf,
+    type Cell,
     previewKeysOf,
     previewOf,
     removedAnswersOf,
 } from '@tinycld/core/shared/internal/lib/web-forms/submission-answers'
-import { formatTimeAgo } from '@tinycld/core/shared/lib/format-utils'
+import { formatDateTime, formatTimeAgo } from '@tinycld/core/shared/lib/format-utils'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
-import { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { useRef, useState } from 'react'
+import { type HostInstance, Pressable, Text, View } from 'react-native'
 
 interface SubmissionsTabProps {
     formId: string
@@ -41,7 +44,50 @@ function useSubmissionsPanel(formId: string, definition: FormDefinition) {
     const isMobile = useBreakpoint() === 'mobile'
     // Which submission is open: local to this panel
     const [openId, setOpenId] = useState<string | null>(null)
-    return { ...pages, isMobile, openId, open: setOpenId, close: () => setOpenId(null) }
+    const focus = useFocusAfterClose(pages.submissions)
+    return {
+        ...pages,
+        ...focus,
+        isMobile,
+        openId,
+        open: (id: string) => {
+            focus.focusNext(id)
+            setOpenId(id)
+        },
+        close: () => setOpenId(null),
+        closeDeleted: () => {
+            focus.focusAfterDeleted(openId)
+            setOpenId(null)
+        },
+    }
+}
+
+/**
+ * Where the focus goes when the dialog of a submission closes: to its row, after a delete to the next row, and to the
+ * title when that row is not there.
+ */
+function useFocusAfterClose(submissions: SubmissionSummary[]) {
+    const rows = useRef(new Map<string, HostInstance>())
+    const title = useRef<HostInstance>(null)
+    const next = useRef<string>(undefined)
+    return {
+        title,
+        rowRef: (id: string) => (row: HostInstance | null) => {
+            if (row) rows.current.set(id, row)
+            else rows.current.delete(id)
+        },
+        focusNext: (id: string | undefined) => {
+            next.current = id
+        },
+        focusAfterDeleted: (id: string | null) => {
+            const index = submissions.findIndex(submission => submission.id === id)
+            next.current = index < 0 ? undefined : submissions[index + 1]?.id
+        },
+        restoreFocus: () => {
+            const target = rows.current.get(next.current ?? '') ?? title.current
+            if (target) moveFocus(target)
+        },
+    }
 }
 
 function SubmissionsPanel({ formId, definition }: Omit<SubmissionsTabProps, 'isVisible'>) {
@@ -53,18 +99,34 @@ function SubmissionsPanel({ formId, definition }: Omit<SubmissionsTabProps, 'isV
             definition={definition}
             isCard={p.isMobile}
             onOpen={p.open}
+            rowRef={p.rowRef(submission.id)}
         />
     ))
     return (
         <View className="gap-2 pb-4" testID="web-form-submissions">
-            <Text className="text-foreground text-lg font-semibold">Submissions</Text>
+            <Text
+                ref={p.title}
+                // Takes the focus when no row can
+                {...({ tabIndex: -1 } as object)}
+                accessibilityRole="header"
+                className="text-foreground text-lg font-semibold"
+                testID="web-form-submissions-title"
+            >
+                Submissions
+            </Text>
             <Note text="Loading…" isVisible={!p.isLoaded && !p.isError} />
             <Note text="No submissions yet." isVisible={p.isLoaded && rows.length === 0} />
             <LoadError isVisible={p.isError} onRetry={p.retry} />
             <TableHead isVisible={!p.isMobile && rows.length > 0} />
             <View className={p.isMobile ? 'gap-2' : ''}>{rows}</View>
             <ShowMore isVisible={p.hasMore} isDisabled={p.isLoading} onPress={p.loadMore} />
-            <SubmissionDialog id={p.openId} definition={definition} onClose={p.close} />
+            <SubmissionDialog
+                id={p.openId}
+                definition={definition}
+                onClose={p.close}
+                onDeleted={p.closeDeleted}
+                onRestoreFocus={p.restoreFocus}
+            />
         </View>
     )
 }
@@ -104,10 +166,11 @@ interface SummaryRowProps {
     definition: FormDefinition
     isCard: boolean
     onOpen: (id: string) => void
+    rowRef: (row: HostInstance | null) => void
 }
 
 /** A row of the table, and a card on a phone. */
-function SummaryRow({ submission, definition, isCard, onOpen }: SummaryRowProps) {
+function SummaryRow({ submission, definition, isCard, onOpen, rowRef }: SummaryRowProps) {
     const target = useFingerTarget()
     const preview = previewOf(definition, submission.texts) || 'No text answers'
     const shape = isCard
@@ -115,6 +178,7 @@ function SummaryRow({ submission, definition, isCard, onOpen }: SummaryRowProps)
         : 'flex-row items-center gap-3 px-3 py-2 border-b border-border'
     return (
         <Pressable
+            ref={rowRef}
             onPress={() => onOpen(submission.id)}
             accessibilityRole="button"
             className={`${shape} ${target}`}
@@ -157,59 +221,65 @@ interface SubmissionDialogProps {
     id: string | null
     definition: FormDefinition
     onClose: () => void
+    onDeleted: () => void
+    onRestoreFocus: () => void
 }
 
-function SubmissionDialog({ id, definition, onClose }: SubmissionDialogProps) {
+function SubmissionDialog({ onClose, onRestoreFocus, ...props }: SubmissionDialogProps) {
     return (
         <Dialog
-            isOpen={id !== null}
+            isOpen={props.id !== null}
             onClose={onClose}
+            onRestoreFocus={onRestoreFocus}
             title="Submission"
             size="lg"
             testID="web-form-submission-detail"
         >
-            <SubmissionDetail id={id} definition={definition} onClose={onClose} />
+            <SubmissionDetail {...props} />
         </Dialog>
     )
 }
 
-function SubmissionDetail({ id, definition, onClose }: SubmissionDialogProps) {
+type DetailProps = Pick<SubmissionDialogProps, 'id' | 'definition' | 'onDeleted'>
+
+function SubmissionDetail({ id, definition, onDeleted }: DetailProps) {
     if (id === null) return null
-    return <OpenSubmission key={id} id={id} definition={definition} onClose={onClose} />
+    return <OpenSubmission key={id} id={id} definition={definition} onDeleted={onDeleted} />
 }
 
 function useOpenSubmission(id: string, definition: FormDefinition) {
     const { record, isLoading } = useSubmission(id)
-    const files = useSubmissionFiles(id)
+    const { files, isLoading: areFilesLoading } = useSubmissionFiles(id)
     const fileIds = new Set(files.map(file => file.file))
+    // Without the file rows, the id of a file cannot be told from a text
+    const shown = areFilesLoading ? undefined : record
     return {
         record,
-        isLoading,
         files,
-        answers: record ? answersOf(definition, record.answers, fileIds) : [],
-        removed: record ? removedAnswersOf(definition, record.answers) : [],
+        isWaiting: (isLoading && !record) || (record !== undefined && areFilesLoading),
+        isDeleted: !isLoading && !record,
+        received: formatDateTime(record?.created ?? null),
+        answers: shown ? answersOf(definition, shown.answers, fileIds) : [],
+        removed: shown ? removedAnswersOf(definition, shown.answers, fileIds) : [],
     }
 }
 
 function OpenSubmission({
     id,
     definition,
-    onClose,
+    onDeleted,
 }: {
     id: string
     definition: FormDefinition
-    onClose: () => void
+    onDeleted: () => void
 }) {
     const s = useOpenSubmission(id, definition)
     return (
         <>
             <Dialog.Body contentClassName="px-5 pb-3 gap-4">
-                <Note text="Loading…" isVisible={s.isLoading && !s.record} />
-                <Note text="This submission was deleted." isVisible={!s.isLoading && !s.record} />
-                <Note
-                    text={formatTimeAgo(s.record?.created ?? null)}
-                    isVisible={s.record !== undefined}
-                />
+                <Note text="Loading…" isVisible={s.isWaiting} />
+                <Note text="This submission was deleted." isVisible={s.isDeleted} />
+                <Received text={s.received} />
                 <AnswerList answers={s.answers} />
                 <RemovedAnswers answers={s.removed} />
                 <FileList files={s.files} />
@@ -218,10 +288,19 @@ function OpenSubmission({
                 <DeleteSubmission
                     submissionId={id}
                     isVisible={s.record !== undefined}
-                    onDeleted={onClose}
+                    onDeleted={onDeleted}
                 />
             </Dialog.Footer>
         </>
+    )
+}
+
+function Received({ text }: { text: string }) {
+    if (!text) return null
+    return (
+        <Text className="text-muted-foreground text-sm" testID="web-form-submission-received">
+            {text}
+        </Text>
     )
 }
 
@@ -232,9 +311,64 @@ function AnswerList({ answers }: { answers: Answer[] }) {
             <Text selectable className="text-sm text-foreground">
                 {answer.text || '—'}
             </Text>
+            <RowList rows={answer.rows} />
         </View>
     ))
     return <View className="gap-2">{rows}</View>
+}
+
+function RowList({ rows }: { rows?: AnswerRows }) {
+    if (!rows) return null
+    return <PartedRows rows={rows} />
+}
+
+/** A table can have thousands of rows, so they show in parts. */
+const ROWS_AT_ONCE = 50
+
+function useRowsShown(count: number) {
+    // How far the reader asked to see: local to this answer
+    const [limit, setLimit] = useState(ROWS_AT_ONCE)
+    return {
+        shown: Math.min(limit, count),
+        hasMore: count > limit,
+        showMore: () => setLimit(limit + ROWS_AT_ONCE),
+    }
+}
+
+// Each cell has a line of its own, so that no table is wider than the dialog
+function PartedRows({ rows }: { rows: AnswerRows }) {
+    const r = useRowsShown(rows.count)
+    const parts = Array.from({ length: r.shown }, (_, index) => (
+        <RowCells key={`row-${index}`} cells={rows.cellsAt(index)} />
+    ))
+    return (
+        <View className="gap-1 pl-3 border-l border-border">
+            {parts}
+            <ShowMoreRows isVisible={r.hasMore} onPress={r.showMore} />
+        </View>
+    )
+}
+
+function RowCells({ cells }: { cells: Cell[] }) {
+    const lines = cells.map(cell => (
+        <View key={cell.key} className="flex-row flex-wrap gap-x-2">
+            <Text className="text-xs text-muted-foreground shrink">{cell.label}</Text>
+            <Text selectable className="text-sm text-foreground shrink">
+                {cell.text}
+            </Text>
+        </View>
+    ))
+    return <View className="pb-1 border-b border-border">{lines}</View>
+}
+
+function ShowMoreRows({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
+    const target = useFingerTarget()
+    if (!isVisible) return null
+    return (
+        <Button variant="outline" size="sm" className={`self-start ${target}`} onPress={onPress}>
+            <ButtonText>Show more rows</ButtonText>
+        </Button>
+    )
 }
 
 function RemovedAnswers({ answers }: { answers: Answer[] }) {
@@ -247,7 +381,7 @@ function RemovedAnswers({ answers }: { answers: Answer[] }) {
     )
 }
 
-type FileRow = ReturnType<typeof useSubmissionFiles>[number]
+type FileRow = ReturnType<typeof useSubmissionFiles>['files'][number]
 
 // A download, never a page: the file is from a visitor
 const download = ({ file, name, size }: FileRow) =>
