@@ -239,40 +239,48 @@ const LARGEST: [string, (side: string) => string][] = [
 ]
 
 /**
- * The ms of the longest step of the work. The steps are the same each time, so the shorter time of a step in two calls is
- * its work: a pause of the machine makes a step long in one of them, and a step with much work is long in both.
+ * The ms of the longest step of the work. The steps are the same each time, so the shortest time of a step in three calls
+ * is its work: a pause of the machine makes a step long in one of them, and a step with much work is long in all of them.
  */
 async function longestStep(path: StepsPath, from: string, to?: string): Promise<number> {
     const { times: first } = await call(path, from, to)
     const { times: second } = await call(path, from, to)
-    expect(second).toHaveLength(first.length)
-    return Math.max(...first.map((time, step) => Math.min(time, second[step])))
+    const { times: third } = await call(path, from, to)
+    expect([second.length, third.length]).toEqual([first.length, first.length])
+    return Math.max(...first.map((time, step) => Math.min(time, second[step], third[step])))
 }
 
 // The server stops a call that has one second of JavaScript in a turn. A turn is over at the first end of a step after
 // `TURN_MS`, as `turns.test.ts` shows, so the longest step tells the longest turn. Half of the second is about four times
 // what the slowest CI machine needs (40 ms, and a step of 81 ms).
 const LONGEST_TURN_MS = 500
-// The server stops a call after 10 s, and each case makes six
-const CASE_MS = 60_000
 
-describe.each(LARGEST)('a text at a limit: %s', (_name, make) => {
-    test('is compared with another one, and read', { timeout: CASE_MS }, async () => {
-        const from = make('a')
-        const to = make('b')
+describe.each(LARGEST)('a text at a limit: %s', (name, make) => {
+    const from = make('a')
+    const to = make('b')
+
+    test('is compared with another one, and read', async () => {
         expect(from.length).toBeLessThanOrEqual(MAX_HTML_LENGTH)
         expect(to.length).toBeLessThanOrEqual(MAX_HTML_LENGTH)
         const diff = await call('diff', from, to)
         expect(diff.code).toBeUndefined()
         const plain = await call('plain', to)
         expect(plain.code).toBeUndefined()
-        const ofDiff = await longestStep('diff-steps', from, to)
-        const ofPlain = await longestStep('plain-steps', to)
         process.stdout.write(
-            `${_name}: ${to.length} characters, diffHtml ${diff.ms} ms, longest step ${ofDiff} ms, plainText ${plain.ms} ms, longest step ${ofPlain} ms\n`
+            `${name}: ${to.length} characters, diffHtml ${diff.ms} ms, plainText ${plain.ms} ms\n`
         )
-        expect(TURN_MS + ofDiff).toBeLessThanOrEqual(LONGEST_TURN_MS)
-        expect(TURN_MS + ofPlain).toBeLessThanOrEqual(LONGEST_TURN_MS)
+    })
+
+    test('has no long turn in the compare', async () => {
+        const longest = await longestStep('diff-steps', from, to)
+        process.stdout.write(`${name}: longest step of diffHtml ${longest} ms\n`)
+        expect(TURN_MS + longest).toBeLessThanOrEqual(LONGEST_TURN_MS)
+    })
+
+    test('has no long turn in the read', async () => {
+        const longest = await longestStep('plain-steps', to)
+        process.stdout.write(`${name}: longest step of plainText ${longest} ms\n`)
+        expect(TURN_MS + longest).toBeLessThanOrEqual(LONGEST_TURN_MS)
     })
 })
 
