@@ -1,8 +1,8 @@
 // Helpers of the specs of the reports. The sources and the shipped reports are those of the fixture package `salesstub`
 // (`tests/fixtures/packages/salesstub/server/`): the sources `salesstub.sales` (customer, amount, cost, quantity,
 // currency, day, booked, created, status, and a link to the team), `salesstub.teams` (name, region, and the sales of the
-// team), `salesstub.activity` (sales and returns, with their kind) and `salesstub.floors` (one row), all with the heading
-// "Stub Sales Co".
+// team), `salesstub.activity` (sales and returns, with their kind), `salesstub.floors` (one row) and `salesstub.hosted`
+// (the teams of one region, on the route of the package), all with the heading "Stub Sales Co".
 import type { ElementHandle, Locator, Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
 import { newUserId as newRowId } from './harness/accounts'

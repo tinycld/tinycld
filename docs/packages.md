@@ -1823,41 +1823,59 @@ package owns both routes: `<basePath>/[id]` and `<basePath>` (a screen of the pa
 for example its own list of its reports). **Edit** opens the builder on the current
 route (`?edit=1`), so the screen must stay mounted while the reader edits: do not
 unmount it on a failed reload of a list. **New report** and the copied share link
-are core's routes; register your routes (below) so that they open in the package.
+are core's routes; give your routes to `core.reportHost` (below) so that they open in
+the package.
 
-#### Client report registries
+#### What a package tells core about its reports (`core.reportHost`)
 
-`@tinycld/core/client/reports/lib/report-hosts` holds three client registries.
-Each is keyed by a prefix, and each `register…` call returns a function that
-removes the entry. Core never names a package in them.
+A package gives one entry to the slot of data `core.reportHost`: a small module
+with no screen code, because each screen of a report waits for it.
 
-**On `v1`, no code of a package runs at the start of the app:** each entry of a
-client slot loads at its first use. So an entry of these registries is there
-only after the code that registers it was loaded, and a link to a report that
-opens before that stays on core's route.
+```ts
+// manifest.ts
+client: { slots: { 'core.reportHost': 'report-host' } }
 
-- `registerReportRoutes(sourcePrefix, { report, newReport })` — for a package that
-  draws its reports on its own routes. `report(reportId)` and `newReport(sourceKey)`
-  return the package's paths (without the org prefix). Then:
-  - The hub lists
-    no saved report and no source whose key starts with the prefix. These reports
-    open in the package, inside what the package's route scopes.
+// report-host.ts
+import type { ReportHostContribution } from '@tinycld/core/client/reports/lib/report-hosts'
+
+export default {
+    // The start of the keys of the sources that this is about
+    sourcePrefix: '<slug>.',
+    routes: {
+        report: id => `<slug>/reports/${id}`,
+        newReport: source => `<slug>/reports/new?source=${source}`,
+    },
+    query: () => ({ branch: currentBranch() }),
+    openTargets: { prefix: '<slug>', rewrite: path => `${path}?branch=${currentBranch()}` },
+} satisfies ReportHostContribution
+```
+
+`tests/fixtures/packages/salesstub` has an entry. `sourcePrefix` is the only
+property that is necessary.
+
+- `routes` — for a package that draws its reports on its own routes. The paths are
+  without the app prefix. Then:
+  - The hub lists no saved report and no source whose key starts with the prefix.
+    These reports open in the package, inside what the package's route scopes.
   - Core's report route (`/a/reports/<id>`) and New report route move to the
-    package's routes. So a copied share link, which is a core URL, opens in
-    the package. Only core's own route moves: a screen drawn with a `basePath` does
-    not.
-- `registerReportQuery(sourcePrefix, getter)` — for a package whose report rules read
-  a request param that it owns (for example, a param that picks which of its records
-  the reader sees). Core adds the getter's params to every report call on such a
-  source (a run, a param's options or labels, a record picker) and keys its caches
-  by them. On the server, `scope(query)` of the source reads them.
-- `registerOpenTarget(pathPrefix, rewrite)` — rewrites a row's open target
-  (`detail.open`) under the package's route prefix (its first path segment). The
-  server builds the target and cannot know what only the client knows, for example
-  a part of the route that names the reader's current scope. Core applies the
-  rewrite wherever it opens a target as a screen or a link. It is keyed by the
-  target, not by the source, because core also opens targets where the source is not
-  known (the record panel's Open as full screen).
+    package's routes. So a copied share link, which is a core URL, opens in the
+    package. Only core's own route moves: a screen drawn with a `basePath` does not.
+- `query` — for a package whose sources read a request param that it owns (for
+  example, a param that picks which of its records the reader sees). Core adds the
+  params to every report call on such a source (a run, a param's options or labels,
+  a record picker) and keys its caches by them. On the server, `scope(query)` of the
+  source reads them.
+- `openTargets` — rewrites a row's open target (`detail.open`) whose first path
+  segment is `prefix`. The server builds the target and cannot know what only the
+  client knows, for example a part of the route that names the reader's current
+  scope. Core applies the rewrite wherever it opens a target as a screen or a link.
+  It is keyed by the target, not by the source, because core also opens targets
+  where the source is not known (the record panel's Open as full screen).
+
+The hub, a report screen, a new report and each call of a report wait until the
+entries are loaded. An entry that does not load, or has a wrong form, goes to the
+log (`reports.report-host`), and the others work. Core reads the entries of all
+packages, also of a package that the person cannot open.
 
 ### Test build tag
 

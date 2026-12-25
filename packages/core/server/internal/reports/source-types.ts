@@ -84,7 +84,7 @@ export interface ShippedReport {
     spec: unknown
     /** From 1. Raise it with each change of the title, the description or the definition. */
     revision: number
-    /** The report is not published, and the package shares it with the persons who should see it. */
+    /** Core does not publish the report. It has no function with which the package shares it. */
     unpublished?: boolean
     /** The report runs again at each change, also when its source has `notLive`. */
     live?: boolean

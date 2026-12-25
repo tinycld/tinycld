@@ -10,7 +10,6 @@ import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { getResolvedAddress } from '@tinycld/core/client/lib/server-address'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
-import { withReportQuery } from '@tinycld/core/client/reports/lib/report-hosts'
 import { todayIso } from '@tinycld/core/shared/internal/reports/dates'
 import {
     type BrokenMark,
@@ -56,6 +55,7 @@ import type { ReportAccess } from '../lib/access'
 import { panelSurface } from '../lib/panel-surface'
 import { chipLabelAsks } from '../lib/param-options'
 import { HUB_BACK_LABEL } from '../lib/report-back'
+import type { ReportHosts } from '../lib/report-hosts-of'
 import {
     DEFAULT_EXPANSION,
     type Expansion,
@@ -85,6 +85,7 @@ import {
 import { type ReportSurface, type ReportUIScope, useReportUIStore } from '../stores/report-ui-store'
 import { type OptionsSource, useParamOptionLabels } from './useParamOptions'
 import { type ReportExportModel, useReportExport } from './useReportExport'
+import { useReportHosts } from './useReportHosts'
 import { type ReportRun, useReportRun } from './useReportRun'
 
 const NO_COLUMNS: ResultColumn[] = []
@@ -120,10 +121,12 @@ function runBody(
     defs: readonly ParamDef[],
     options: ViewOptions,
     expansion: Expansion,
-    sourceKey: string | undefined
+    sourceKey: string | undefined,
+    hosts: ReportHosts | null
 ): RunBody | null {
-    if (!source) return null
-    const common = withReportQuery(
+    // No run before the hosts are there: it would not have the query of its package
+    if (!source || !hosts) return null
+    const common = hosts.withQuery(
         {
             params: postedParams(defs, options.params),
             options: {
@@ -161,12 +164,13 @@ function headerLinesFor(
 // A param's options are read against what the view runs: the saved report, or the draft.
 function optionsSourceOf(
     source: ViewSource | null,
-    sourceKey: string | undefined
+    sourceKey: string | undefined,
+    hosts: ReportHosts | null
 ): OptionsSource | null {
-    if (!source) return null
-    if (source.kind === 'draft') return withReportQuery({ spec: source.spec }, sourceKey)
+    if (!source || !hosts) return null
+    if (source.kind === 'draft') return hosts.withQuery({ spec: source.spec }, sourceKey)
     if (!sourceKey) return null
-    return withReportQuery({ reportId: source.reportId, source: sourceKey }, sourceKey)
+    return hosts.withQuery({ reportId: source.reportId, source: sourceKey }, sourceKey)
 }
 
 // Only the main view copies a link (the panel's options are the full report's, one press away).
@@ -240,7 +244,9 @@ export function useReportView(input: ReportViewInput) {
     const options = parseViewOptions(defs, search, prefix)
     const expansion = useReportUIStore(s => s.expansion[reportKey]) ?? DEFAULT_EXPANSION
     const setExpansion = useReportUIStore(s => s.setExpansion)
-    const body = broken && !isEditing ? null : runBody(source, defs, options, expansion, sourceKey)
+    const hosts = useReportHosts()
+    const body =
+        broken && !isEditing ? null : runBody(source, defs, options, expansion, sourceKey, hosts)
     const run = useReportRun({ body, userId: user.id })
     const windowBreakpoint = useBreakpoint()
     // A view narrower than the window (the drill panel) lays itself out by its own width.
@@ -270,7 +276,7 @@ export function useReportView(input: ReportViewInput) {
     const period = firstDateParam(defs)
     const periodResolved = period ? resolved[period.id] : undefined
     const action = emptyAction(defs, options.params)
-    const optionsSource = optionsSourceOf(source, sourceKey)
+    const optionsSource = optionsSourceOf(source, sourceKey, hosts)
     const posted = postedParams(defs, options.params)
     const optionLabels = useParamOptionLabels(
         optionsSource,

@@ -26,6 +26,7 @@ export default defineManifest({
             ...sidebarSlots,
             issueAddress: 'client/lib/help/types#IssueAddress',
             previews: 'client/file-viewer/types#PreviewContribution',
+            reportHost: 'client/reports/lib/report-hosts#ReportHostContribution',
             reportPanels: 'client/reports/lib/report-panels#ReportPanelContribution',
             search: 'shared/lib/search/types#SearchContribution',
             setupSteps: 'client/lib/setup/types#SetupStep',

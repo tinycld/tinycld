@@ -14,6 +14,7 @@ import {
 } from '@tinycld/core/client/internal/reports/hooks/useBackToReports'
 import { useIsDrillPage } from '@tinycld/core/client/internal/reports/hooks/useDrillPanel'
 import { useHubActions } from '@tinycld/core/client/internal/reports/hooks/useHubActions'
+import { useReportHosts } from '@tinycld/core/client/internal/reports/hooks/useReportHosts'
 import { useReportRecord } from '@tinycld/core/client/internal/reports/hooks/useReportRecord'
 import { useReportTermsGate } from '@tinycld/core/client/internal/reports/hooks/useReportTermsGate'
 import { useReportView } from '@tinycld/core/client/internal/reports/hooks/useReportView'
@@ -28,7 +29,6 @@ import { EDIT_KEY, FROM_KEY } from '@tinycld/core/client/internal/reports/lib/vi
 import { useReportUIStore } from '@tinycld/core/client/internal/reports/stores/report-ui-store'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { useReportCatalog } from '@tinycld/core/client/reports/hooks/useReportCatalog'
-import { hostedReportPath } from '@tinycld/core/client/reports/lib/report-hosts'
 import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import {
     canCopyReport,
@@ -166,8 +166,14 @@ function ReportScreenBody({ id, back }: { id: string; back: ReportBack }) {
     const base = useReportBase()
     const search = useParams<{ [EDIT_KEY]?: string }>()
     const frame = { onBack: back.onBack, backLabel: back.label }
+    const hosts = useReportHosts()
     // Only core's own route moves a hosted report; a package route already is its home.
-    const hostedPath = base === REPORTS_BASE ? hostedReportPath(source, id) : null
+    const isCoreRoute = base === REPORTS_BASE
+    // Not the report yet: it can be one that core's route must not show
+    if (isCoreRoute && hosts === null) {
+        return <ReportFrame title="" state="loading" {...frame} />
+    }
+    const hostedPath = isCoreRoute ? (hosts?.reportPath(source, id) ?? null) : null
     if (hostedPath) {
         return <PackageReportRedirect from={`${appHref(REPORTS_BASE)}/${id}`} path={hostedPath} />
     }

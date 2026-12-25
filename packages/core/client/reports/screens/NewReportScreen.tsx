@@ -8,6 +8,7 @@ import { ReportView } from '@tinycld/core/client/internal/reports/components/Rep
 import { useBackToReports } from '@tinycld/core/client/internal/reports/hooks/useBackToReports'
 import { useLatch } from '@tinycld/core/client/internal/reports/hooks/useLatch'
 import { useReportBuilder } from '@tinycld/core/client/internal/reports/hooks/useReportBuilder'
+import { useReportHosts } from '@tinycld/core/client/internal/reports/hooks/useReportHosts'
 import { useReportTermsGate } from '@tinycld/core/client/internal/reports/hooks/useReportTermsGate'
 import { useReportView } from '@tinycld/core/client/internal/reports/hooks/useReportView'
 import type { ReportAccess } from '@tinycld/core/client/internal/reports/lib/access'
@@ -20,7 +21,6 @@ import {
 import { NEW_REPORT_KEY } from '@tinycld/core/client/internal/reports/stores/report-ui-store'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { useReportCatalog } from '@tinycld/core/client/reports/hooks/useReportCatalog'
-import { hostedNewReportPath } from '@tinycld/core/client/reports/lib/report-hosts'
 import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
 import { useParams } from 'one'
 
@@ -71,7 +71,14 @@ function NewReport({ catalog, base, lost, onBack }: NewReportProps) {
  */
 export function NewReportScreen({ basePath = REPORTS_BASE }: { basePath?: string }) {
     const { source } = useParams<{ source?: string }>()
-    const hostedPath = basePath === REPORTS_BASE ? hostedNewReportPath(source) : null
+    const hosts = useReportHosts()
+    const isCoreRoute = basePath === REPORTS_BASE
+    const onBack = useBackToReports()
+    // Not the builder yet: the source can be one that core's route must not build on
+    if (isCoreRoute && hosts === null) {
+        return <ReportFrame title="New report" state="loading" onBack={onBack} />
+    }
+    const hostedPath = isCoreRoute ? (hosts?.newReportPath(source) ?? null) : null
     if (hostedPath) {
         const from = `${appHref(REPORTS_BASE)}/new`
         return <PackageReportRedirect from={from} path={hostedPath} />

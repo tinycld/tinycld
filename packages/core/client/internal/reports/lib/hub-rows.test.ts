@@ -1,4 +1,3 @@
-import { registerReportRoutes } from '@tinycld/core/client/reports/lib/report-hosts'
 import { describe, expect, it } from 'vitest'
 import { copyTitle, hubRows, newReportStep, reportTermsGate, slugOfSource } from './hub-rows'
 
@@ -62,31 +61,32 @@ const aged = report('r3', 'Aged receivables', 'acme.invoices', 2)
 
 const ids = (rows: { id: string }[]) => rows.map(row => row.id)
 const noneClosed = new Set<string>()
+const noneHosted = () => false
 
 describe('hubRows', () => {
     it('lists the newest change first', () => {
-        const rows = hubRows([ledger, sales, aged], 'updated', noneClosed)
+        const rows = hubRows([ledger, sales, aged], 'updated', noneClosed, noneHosted)
         expect(ids(rows)).toEqual(['r2', 'r3', 'r1'])
     })
 
     it('lists by title, and equal titles by id, so the list does not reshuffle', () => {
-        const rows = hubRows([ledger, sales, aged], 'title', noneClosed)
+        const rows = hubRows([ledger, sales, aged], 'title', noneClosed, noneHosted)
         expect(ids(rows)).toEqual(['r3', 'r2', 'r1'])
         const a = report('b', 'Same', 'acme.a', 1)
         const b = report('a', 'Same', 'acme.b', 2)
-        expect(ids(hubRows([a, b], 'title', noneClosed))).toEqual(['a', 'b'])
+        expect(ids(hubRows([a, b], 'title', noneClosed, noneHosted))).toEqual(['a', 'b'])
     })
 
     it('leaves out the reports of a closed package', () => {
         const animals = report('r4', 'Animals', 'zoo.animals', 4)
-        expect(ids(hubRows([animals, sales], 'title', new Set(['zoo'])))).toEqual(['r2'])
+        const rows = hubRows([animals, sales], 'title', new Set(['zoo']), noneHosted)
+        expect(ids(rows)).toEqual(['r2'])
     })
 
     it('leaves out the reports of a hosted source', () => {
-        const undo = registerReportRoutes('zoo.', { report: id => id, newReport: key => key })
         const animals = report('r4', 'Animals', 'zoo.animals', 4)
-        expect(ids(hubRows([animals, sales], 'title', noneClosed))).toEqual(['r2'])
-        undo()
+        const isHosted = (source: string) => source.startsWith('zoo.')
+        expect(ids(hubRows([animals, sales], 'title', noneClosed, isHosted))).toEqual(['r2'])
     })
 })
 

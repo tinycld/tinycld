@@ -1,6 +1,5 @@
 import { FormulaPlacesPick } from '@tinycld/core/client/internal/components/forms-builder/FormulaEditor'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
-import { withReportQuery } from '@tinycld/core/client/reports/lib/report-hosts'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { PressableChoice } from '@tinycld/core/client/ui/choice'
 import { TextInput } from '@tinycld/core/client/ui/form'
@@ -31,6 +30,7 @@ import { X } from 'lucide-react-native'
 import { Pressable, Text, View } from 'react-native'
 import { useBuilderError } from '../../hooks/useBuilderError'
 import { useParamOptionLabels } from '../../hooks/useParamOptions'
+import { useReportHosts } from '../../hooks/useReportHosts'
 import {
     avgScaleFor,
     columnHint,
@@ -254,7 +254,9 @@ function RecordValues({ ctx, item, path, info, target }: ValueProps & { target: 
     const def = askParamFor(info.field, item.op, PICK_PARAM, target)
     // The picker runs its own spec on the target source, so the server reads the
     // target's rows under the target's rules: the target's key picks the query.
-    const source = def ? withReportQuery({ spec: recordPickerSpec(def, target) }, target.key) : null
+    const hosts = useReportHosts()
+    const source =
+        def && hosts ? hosts.withQuery({ spec: recordPickerSpec(def, target) }, target.key) : null
     const chosen = chosenRecords(item)
     const asks = [{ param: PICK_PARAM, values: chosen, groups: [] }]
     const labels = useParamOptionLabels(source, asks, NO_PARAMS).get(PICK_PARAM)

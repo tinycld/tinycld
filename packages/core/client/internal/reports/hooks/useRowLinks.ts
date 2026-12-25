@@ -2,17 +2,18 @@ import { packages } from 'ferrobase:packages'
 import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { useDetailSurface } from '@tinycld/core/client/lib/use-detail-surface'
-import { openTargetOf } from '@tinycld/core/client/reports/lib/report-hosts'
 import type { ResultColumn, ResultRow } from '@tinycld/core/shared/internal/reports/types'
 import { type Href, useParams } from 'one'
-import { useMemo, useRef } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import { drillHref, firstOf, isDrillShown, shownDrillParams, useOpenDrill } from '../lib/drill'
 import { figureKey, rowFocusKey } from '../lib/figure-focus'
 import { recordHrefOf } from '../lib/record-href'
 import { isRowShown, recordPanelParams, rowOpensInPanel } from '../lib/record-panel'
 import { reportHref, useReportBase } from '../lib/report-base'
+import type { ReportHosts } from '../lib/report-hosts-of'
 import { RECORD_KEY, type SearchParams } from '../lib/view-url'
 import { type ReportUIScope, useReportUIStore } from '../stores/report-ui-store'
+import { useReportHosts } from './useReportHosts'
 import { useReportPanels } from './useReportPanels'
 import { useStable } from './useStable'
 
@@ -41,16 +42,22 @@ export interface RowLinks {
 const mountOf = (name: string) => packages.find(entry => entry.name === name)?.mount
 
 /** The address of a row's record, or null when its package has no page here. */
-const recordHref = (path: string) => recordHrefOf(openTargetOf(path), mountOf) as Href | null
+const recordHref = (hosts: ReportHosts, path: string) =>
+    recordHrefOf(hosts.openTargetOf(path), mountOf) as Href | null
 
-/** A record's own screen. A row press and the record panel's Open as full screen both open it. */
+/**
+ * A record's own screen. A row press and the record panel's Open as full screen both open it. It does nothing until the
+ * hosts are there: the address of a record can need the rewrite of its package.
+ */
 export function useOpenRecordScreen(): (path: string) => void {
-    return openRecordScreen
-}
-
-function openRecordScreen(path: string) {
-    const href = recordHref(path)
-    if (href !== null) openPage(href)
+    const hosts = useReportHosts()
+    return useCallback(
+        (path: string) => {
+            const href = hosts && recordHref(hosts, path)
+            if (href) openPage(href)
+        },
+        [hosts]
+    )
 }
 
 /**
@@ -91,13 +98,16 @@ export function useRowLinks(drill: RowDrill | undefined): RowLinks | undefined {
     })
     const openPanel = useOpenRecordPanel(drill?.hasPanel ?? false)
     // The presses read the newest handlers, so the links need not change with them.
-    const latest = useRef({ openDrill, openPanel })
-    latest.current = { openDrill, openPanel }
+    const openScreen = useOpenRecordScreen()
+    const latest = useRef({ openDrill, openPanel, openScreen })
+    latest.current = { openDrill, openPanel, openScreen }
+    const hosts = useReportHosts()
     const sourceId = drill?.sourceId
     const scope = drill?.scope ?? 'main'
     const setDrillOrigin = useReportUIStore(s => s.setDrillOrigin)
     return useMemo<RowLinks | undefined>(() => {
-        if (sourceId === undefined) return undefined
+        // Rows come from a run, which waits for the hosts
+        if (sourceId === undefined || hosts === null) return undefined
         const record = { [RECORD_KEY]: shownRecord }
         return {
             figureHref: (column, row) => {
@@ -110,13 +120,13 @@ export function useRowLinks(drill: RowDrill | undefined): RowLinks | undefined {
             },
             figureKey: (column, row) => figureKey(scope, column.id, row.id),
             isFigureShown: (column, row) => isDrillShown(column, row, shown),
-            rowHref: row => (row.open ? recordHref(row.open) : null),
+            rowHref: row => (row.open ? recordHref(hosts, row.open) : null),
             onRow: row => {
                 if (!row.open || latest.current.openPanel(row)) return
-                openRecordScreen(row.open)
+                latest.current.openScreen(row.open)
             },
             rowKey: row => rowFocusKey(scope, row.id),
             isRowShown: row => isRowShown(row, openedRow, record),
         }
-    }, [sourceId, scope, shown, shownRecord, openedRow, base, setDrillOrigin])
+    }, [sourceId, scope, shown, shownRecord, openedRow, base, setDrillOrigin, hosts])
 }

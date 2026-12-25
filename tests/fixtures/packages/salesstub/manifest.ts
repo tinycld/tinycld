@@ -9,6 +9,6 @@ export default defineManifest({
     // After each other fixture, so their places in the rail do not change
     client: {
         nav: { label: 'Sales Stub', icon: 'flask-conical', order: 1010 },
-        slots: { 'core.reportPanels': 'report-panels' },
+        slots: { 'core.reportHost': 'report-host', 'core.reportPanels': 'report-panels' },
     },
 })

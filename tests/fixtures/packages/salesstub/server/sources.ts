@@ -160,4 +160,26 @@ const floors: ReportSource = {
     },
 }
 
-export const sources: readonly ReportSource[] = [sales, teams, activity, floors]
+// The package draws the reports of this source on its own route, and gives the region of each call: see `report-host.ts`
+const hosted: ReportSource = {
+    key: 'salesstub.hosted',
+    label: 'Stub hosted list',
+    reads: { collection: 'salesstub/teams' },
+    fields: [
+        { key: 'name', label: 'Name', type: 'text', aggregates: MIN_MAX },
+        {
+            key: 'region',
+            label: 'Region',
+            type: 'select',
+            options: [
+                { value: 'north', label: 'North' },
+                { value: 'south', label: 'South' },
+            ],
+        },
+    ],
+    links: [],
+    heading,
+    scope: ({ region }) => (region ? [{ field: 'region', equals: region }] : []),
+}
+
+export const sources: readonly ReportSource[] = [sales, teams, activity, floors, hosted]
