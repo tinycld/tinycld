@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { reportAccess, rolesByReport, type ShareRole } from './access'
+import { canChangeShare, reportAccess, rolesByReport, type ShareRole } from './access'
 
 type Case = {
     name: string
     owner: string
     published: boolean
     shippedKey: string
+    isBroken?: boolean
     roles: ShareRole[]
     isAdmin: boolean
     want: { canEdit: boolean; canShare: boolean; canPublish: boolean; canDelete: boolean }
@@ -94,6 +95,27 @@ const CASES: Case[] = [
         isAdmin: true,
         want: { canEdit: true, canShare: true, canPublish: true, canDelete: false },
     },
+    // Such as after its package is gone. No server makes it again
+    {
+        name: 'owner of a broken shipped report',
+        owner: 'me',
+        published: true,
+        shippedKey: 'zoo.feed_costs',
+        isBroken: true,
+        roles: [],
+        isAdmin: true,
+        want: { canEdit: true, canShare: true, canPublish: true, canDelete: true },
+    },
+    {
+        name: 'member on a broken shipped report',
+        owner: 'ann',
+        published: true,
+        shippedKey: 'zoo.feed_costs',
+        isBroken: true,
+        roles: [],
+        isAdmin: false,
+        want: { canEdit: false, canShare: false, canPublish: false, canDelete: false },
+    },
 ]
 
 describe('reportAccess', () => {
@@ -103,6 +125,7 @@ describe('reportAccess', () => {
                 owner: c.owner,
                 published: c.published,
                 shippedKey: c.shippedKey,
+                isBroken: c.isBroken ?? false,
                 userId: 'me',
                 roles: c.roles,
                 isAdmin: c.isAdmin,
@@ -117,6 +140,60 @@ describe('reportAccess', () => {
             expect(access.isShipped).toBe(c.shippedKey !== '')
         })
     }
+})
+
+// The server leaves out the changed share when it asks whether the writer is an editor
+describe('canChangeShare', () => {
+    const share = (id: string, target: string, role: ShareRole) => ({
+        id,
+        user: target.startsWith('g') ? null : target,
+        group_id: target.startsWith('g') ? target : null,
+        role,
+    })
+    const mine = share('s1', 'me', 'editor')
+    const theirs = share('s2', 'ann', 'editor')
+    const myGroup = share('s3', 'g1', 'editor')
+    const otherGroup = share('s4', 'g2', 'editor')
+    const viewerGroup = share('s5', 'g3', 'viewer')
+    const can = (
+        id: string,
+        shares: ReturnType<typeof share>[],
+        groups: string[] | null,
+        isOwner = false
+    ) =>
+        canChangeShare(id, {
+            isOwner,
+            userId: 'me',
+            shares,
+            groupIds: groups === null ? null : new Set(groups),
+        })
+
+    it('lets the owner change each share', () => {
+        expect(can('s2', [theirs], [], true)).toBe(true)
+    })
+
+    it('keeps an editor from the one share that makes them an editor', () => {
+        expect(can('s1', [mine, theirs], [])).toBe(false)
+        expect(can('s2', [mine, theirs], [])).toBe(true)
+        expect(can('s3', [myGroup, theirs], ['g1'])).toBe(false)
+    })
+
+    it('allows each share of an editor who is one twice', () => {
+        expect(can('s1', [mine, myGroup], ['g1'])).toBe(true)
+        expect(can('s3', [mine, myGroup], ['g1'])).toBe(true)
+    })
+
+    it('counts no group that the editor is not in', () => {
+        expect(can('s1', [mine, otherGroup], ['g1'])).toBe(false)
+        expect(can('s4', [myGroup, otherGroup], ['g1'])).toBe(true)
+    })
+
+    it('offers no group editor share to a guest who could be in that group only', () => {
+        expect(can('s3', [myGroup, otherGroup], null)).toBe(false)
+        expect(can('s2', [myGroup, theirs], null)).toBe(true)
+        expect(can('s5', [myGroup, viewerGroup], null)).toBe(true)
+        expect(can('s3', [mine, myGroup], null)).toBe(true)
+    })
 })
 
 describe('rolesByReport', () => {

@@ -14,6 +14,10 @@ export const MOST_DEFINITION_BYTES = 128 * 1024
  */
 export const MOST_DEFINITION_PARTS = 16_000
 
+/** The most characters of the title and of the description. */
+export const MOST_TITLE = 200
+export const MOST_DESCRIPTION = 2_000
+
 const isParent = (value: unknown): value is object => typeof value === 'object' && value !== null
 
 /** Whether `definition` has more than `MOST_DEFINITION_PARTS`. With no recursion: a list can be very deep. */

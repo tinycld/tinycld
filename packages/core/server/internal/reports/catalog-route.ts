@@ -1,4 +1,5 @@
 import { routes } from 'ferrobase:server'
+import { ensureReportsCurrent } from '@tinycld/core/server/internal/reports/current'
 import { packageAccessOf } from '@tinycld/core/server/pkgaccess'
 
 /** The key of a source is `<package>.<name>`. */
@@ -11,6 +12,8 @@ routes.get('/reports/sources', async (_request, ctx) => {
         import('@tinycld/core/server/internal/reports/engine/sources'),
         import('@tinycld/core/server/internal/reports/engine/sources/catalog'),
     ])
+    // The hub asks for the sources when it opens, so it starts the work that new server code needs
+    await ensureReportsCurrent()
     const { sources } = reportSources()
     const open = new Set<string>()
     for (const pkg of new Set([...sources.keys()].map(packageOf))) {

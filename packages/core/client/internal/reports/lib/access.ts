@@ -14,7 +14,7 @@ export interface ReportAccess {
     canShare: boolean
     /** An admin who may also edit (Ruling P4). */
     canPublish: boolean
-    /** The owner, or an admin on a published report; never a shipped report. */
+    /** The owner, or an admin on a published report; a shipped report only when it is broken. */
     canDelete: boolean
     isShipped: boolean
 }
@@ -33,6 +33,7 @@ export function reportAccess(input: {
     published: boolean
     /** Null for a report of a user. */
     shippedKey: string | null
+    isBroken: boolean
     userId: string
     roles: readonly ShareRole[]
     isAdmin: boolean
@@ -45,12 +46,52 @@ export function reportAccess(input: {
         canEdit,
         canShare: canEdit,
         canPublish: input.isAdmin && canEdit,
-        canDelete: !isShipped && (isOwner || (input.isAdmin && input.published)),
+        canDelete:
+            (!isShipped || input.isBroken) && (isOwner || (input.isAdmin && input.published)),
         isShipped,
     }
 }
 
-/** A reader's share roles per report: one report may hold a direct and a derived row. */
+/**
+ * Whether a share that the reader can read counts for them. A reader reads their own shares, those of their groups, and
+ * each share of a report that they manage. A manager is the owner or an editor, so a group share of another group gives
+ * no right that they do not have. A guest reads no membership, so the app cannot ask which groups are theirs.
+ */
+export function isMyShare(share: { user: string | null; group_id: string | null }, userId: string) {
+    return share.user === userId || share.group_id !== null
+}
+
+type Share = { id: string; user: string | null; group_id: string | null; role: ShareRole | null }
+
+/**
+ * Whether a person who may share the report may change the role of this share. The owner may. For an editor, the server
+ * asks for an editor share besides the changed one, so the one share that makes them an editor stays as it is. They can
+ * delete it.
+ */
+export function canChangeShare(
+    shareId: string,
+    input: {
+        isOwner: boolean
+        userId: string
+        /** Each share of the report that the reader can read. */
+        shares: readonly Share[]
+        /** The groups of the reader. Null when the app cannot know them, as for a guest, who reads no membership. */
+        groupIds: ReadonlySet<string> | null
+    }
+): boolean {
+    const { isOwner, userId, shares, groupIds } = input
+    if (isOwner) return true
+    const editors = shares.filter(share => share.role === 'editor')
+    const isSurelyMine = ({ user, group_id }: Share) =>
+        user === userId || (group_id !== null && groupIds?.has(group_id) === true)
+    const mayBeMine = (share: Share) =>
+        isSurelyMine(share) || (share.group_id !== null && groupIds === null)
+    const changed = editors.find(share => share.id === shareId)
+    if (changed === undefined || !mayBeMine(changed)) return true
+    return editors.some(share => share.id !== shareId && isSurelyMine(share))
+}
+
+/** A reader's share roles per report: one report may hold a direct and a group share. */
 export function rolesByReport(
     shares: readonly { report: string; role: ShareRole }[]
 ): Map<string, ShareRole[]> {
