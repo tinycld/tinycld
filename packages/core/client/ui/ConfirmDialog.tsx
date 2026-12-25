@@ -1,6 +1,6 @@
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
-import type { ReactNode } from 'react'
-import { Text } from 'react-native'
+import type { ReactNode, Ref } from 'react'
+import { Text, type ViewInstance } from 'react-native'
 
 export type ConfirmDialogProps = {
     isOpen: boolean
@@ -24,6 +24,8 @@ export type ConfirmDialogProps = {
     requiresServer?: boolean
     /** The confirm button's test id. */
     confirmTestID?: string
+    /** The confirm button, for a dialog that stays after a failure and gives it the focus again. */
+    confirmRef?: Ref<ViewInstance>
     /** Moves the focus on close, when the confirmed action took away the button that opened the dialog. See `Dialog`. */
     onRestoreFocus?: () => void
 }
@@ -42,6 +44,7 @@ export function ConfirmDialog({
     isSubmitting = false,
     requiresServer = true,
     confirmTestID,
+    confirmRef,
     onRestoreFocus,
 }: ConfirmDialogProps) {
     return (
@@ -69,6 +72,7 @@ export function ConfirmDialog({
                     isDestructive={isDestructive}
                     requiresServer={requiresServer}
                     shortcut={DIALOG_SUBMIT_SHORTCUT}
+                    buttonRef={confirmRef}
                     testID={confirmTestID}
                 />
             </Dialog.Footer>
