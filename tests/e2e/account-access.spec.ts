@@ -6,6 +6,7 @@ import { askForProof } from './ask-for-proof'
 import { NEW_PASSWORD } from './harness/accounts'
 import { readableStores } from './harness/readable'
 import { expect, test } from './harness/test'
+import { holdWrites } from './held-writes'
 import {
     appShell,
     login,
@@ -28,6 +29,9 @@ const question = (page: Page) => page.getByTestId('account-delete-dialog')
 const emailField = (page: Page) => page.getByTestId('account-delete-email')
 const confirmButton = (page: Page) => page.getByTestId('account-delete-confirm')
 const notice = (page: Page) => page.getByTestId('sign-in-notice')
+/** Why the delete did not happen. The count of the drafts can have an alert of its own, when the connection is lost. */
+const refusal = (page: Page) =>
+    question(page).getByRole('alert').filter({ hasNotText: 'The report drafts are not counted.' })
 const isDelete = (route: Route) => route.request().method() === 'DELETE'
 
 async function openDialog(page: Page) {
@@ -71,12 +75,15 @@ for (const { layout, viewport, role } of [
         await expect(question(page)).toContainText('Your name and your picture stay')
         await expect(question(page)).toContainText('Your rules stop')
         await expect(question(page)).toContainText(
-            'Nobody can open or delete a report draft with no share.'
+            'Your report drafts that are not shared are deleted.'
         )
         await page.keyboard.press('Escape')
         await expect(page.getByTestId('account-delete')).toBeFocused()
         await expect(
-            page.getByText('Only people with a share can open your report drafts.')
+            // Both sentences: the dialog, which can still be there, has only the second one
+            page.getByText(
+                'Your shared report drafts stay. Your report drafts that are not shared are deleted.'
+            )
         ).toBeVisible()
         await expect(
             page.getByText('Ask an owner or an admin to remove your account')
@@ -107,6 +114,48 @@ for (const { layout, viewport, role } of [
     })
 }
 
+test('the dialog says how many report drafts the delete removes', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    // No screen makes a report yet, so the route of `notestub` does it, as the user
+    const { email, password } = await newMember()
+    const user = await server.signInAs(email)
+    for (const title of ['First draft', 'Second draft']) {
+        const body = JSON.stringify({ title, published: false })
+        const { status } = await user.fetch('/api/notestub/reports', { method: 'POST', body })
+        expect(status).toBe(200)
+    }
+
+    await openDelete(page, { email, password })
+    await expect(page.getByTestId('account-delete-drafts')).toHaveText(
+        '2 report drafts that are not shared will be deleted.'
+    )
+})
+
+test('a count of the drafts that failed does not stop the delete of the account', async ({
+    page,
+    newMember,
+}) => {
+    const account = await newMember()
+    const count = await holdWrites(page, { call: 'core.removalDrafts' })
+    await loginAs(page, account.email, account.password)
+    count.start()
+    await openDialog(page)
+    await count.refuse('internal')
+
+    const failure = page.getByTestId('account-delete-drafts-failure')
+    await expect(failure).toContainText('The report drafts are not counted.')
+    await failure.getByRole('button', { name: 'Count again', exact: true }).click()
+    await count.refuse('internal')
+    await expect(failure).toContainText('The report drafts are not counted.')
+
+    await emailField(page).fill(account.email)
+    await confirmButton(page).click()
+    await expect(notice(page)).toHaveText('Your account is deleted.')
+})
+
 test('an admin and an owner read who can give their work away', async ({ page, newMember }) => {
     const { email, password } = await newMember('admin')
     await loginAs(page, email, password)
@@ -124,7 +173,7 @@ test('an admin and an owner read who can give their work away', async ({ page, n
 async function expectRefusal(page: Page, email: string, text: string) {
     await emailField(page).fill(email)
     await page.keyboard.press('ControlOrMeta+Enter')
-    await expect(question(page).getByRole('alert')).toContainText(text)
+    await expect(refusal(page)).toContainText(text)
     await expect(emailField(page)).toBeFocused()
     await expect(confirmButton(page)).toBeEnabled()
 }
@@ -162,9 +211,7 @@ test('after a lost answer, the user reads that the account is still there, or th
     await openDelete(page, account)
     await emailField(page).fill(account.email)
     await confirmButton(page).click()
-    await expect(question(page).getByRole('alert')).toContainText(
-        'Your account was still there a moment ago'
-    )
+    await expect(refusal(page)).toContainText('Your account was still there a moment ago')
 
     // A sign-out of the user tells nothing about the account
     await page.keyboard.press('Escape')
@@ -206,7 +253,7 @@ for (const { name, losesRead } of [
         await emailField(page).fill(account.email)
         await confirmButton(page).click()
         if (losesRead) {
-            await expect(question(page).getByRole('alert')).toContainText('it is not known')
+            await expect(refusal(page)).toContainText('it is not known')
             await confirmButton(page).click()
         }
         await expect(notice(page)).toHaveText(PROBABLY_DELETED)
@@ -229,7 +276,7 @@ test('the connection that comes back tells that the account is probably deleted'
     await openDelete(page, account)
     await emailField(page).fill(account.email)
     await confirmButton(page).click()
-    await expect(question(page).getByRole('alert')).toContainText('it is not known')
+    await expect(refusal(page)).toContainText('it is not known')
     await server.stop()
     await expect(notice(page)).toHaveText(PROBABLY_DELETED)
 })
