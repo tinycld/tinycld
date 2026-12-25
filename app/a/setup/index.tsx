@@ -15,7 +15,7 @@ import {
     useNeedsSetup,
     useSetupDone,
 } from '@tinycld/core/client/internal/lib/setup/use-needs-setup'
-import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
+import { showSignInNotice } from '@tinycld/core/client/internal/lib/tell-at-sign-in'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
 import { SignInError, signInStep } from '@tinycld/core/client/lib/auth'
@@ -76,9 +76,10 @@ async function saveFirstOwner(
         const code = error instanceof SignInError ? error.code : null
         // Another person made the owner while this form was open: the server has no setup any more
         if (code === 'not_found') {
-            const { setNotice } = useSignInNoticeStore.getState()
             // A second link can be for another server, and the notice would then show there
-            if (isLastLink(linkNumber)) setNotice('This server has an owner already. Sign in.')
+            if (isLastLink(linkNumber)) {
+                showSignInNotice('This server has an owner already. Sign in.')
+            }
             return
         }
         if (code === 'invalid_token') askForToken()

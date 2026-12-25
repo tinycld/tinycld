@@ -1,4 +1,4 @@
-import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
+import { showSignInNotice } from '@tinycld/core/client/internal/lib/tell-at-sign-in'
 import { enrolStep, SignInError, signInStep } from '@tinycld/core/client/lib/auth'
 import { currentSession } from '@tinycld/core/client/lib/session'
 
@@ -13,7 +13,7 @@ async function withExpiryNotice<T>(step: Promise<T>): Promise<T> {
         const isExpired = error instanceof SignInError && error.code === 'pending_expired'
         // A late failure can come while the next sign-in is at work or done: the next sign-out would then show the notice
         if (isExpired && currentSession()?.auth.state === 'signedOut') {
-            useSignInNoticeStore.getState().setNotice(error.message)
+            showSignInNotice(error.message)
         }
         throw error
     }
