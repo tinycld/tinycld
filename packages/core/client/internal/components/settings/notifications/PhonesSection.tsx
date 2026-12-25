@@ -81,6 +81,8 @@ export function PhonesSection() {
         <SettingsGroup title="Your phones">
             <View
                 ref={list}
+                // Native drops a plain view, and the cursor of a screen reader needs one
+                collapsable={false}
                 tabIndex={-1}
                 accessibilityLabel="Your phones"
                 className="web:outline-none"

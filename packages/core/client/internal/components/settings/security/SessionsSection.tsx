@@ -58,6 +58,8 @@ export function SessionsSection() {
         <SettingsGroup title="Signed-in devices">
             <View
                 ref={list}
+                // Native drops a plain view, and the cursor of a screen reader needs one
+                collapsable={false}
                 tabIndex={-1}
                 accessibilityLabel="Signed-in devices"
                 className="web:outline-none"

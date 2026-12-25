@@ -58,6 +58,9 @@ export function TotpSection() {
         <SettingsGroup title="Authenticator app">
             <View
                 ref={section}
+                // Native drops a plain view, and the cursor of a screen reader needs one. Not `accessible`: that would
+                // group the parts of the section
+                collapsable={false}
                 tabIndex={-1}
                 accessibilityLabel="Authenticator app"
                 className="gap-3 p-4 web:outline-none"
