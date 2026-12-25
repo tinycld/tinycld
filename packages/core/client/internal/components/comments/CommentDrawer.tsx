@@ -27,9 +27,10 @@ import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Drawer, DrawerBackdrop, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
+import { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import type { BaseCommentRow } from '@tinycld/core/shared/lib/comments'
 import { X } from 'lucide-react-native'
-import { type Ref, type RefObject, useEffect, useRef, useState } from 'react'
+import { type ReactNode, type Ref, type RefObject, useEffect, useRef, useState } from 'react'
 import { Pressable, Text, View, type ViewInstance } from 'react-native'
 
 const TITLE = 'Comments'
@@ -76,9 +77,29 @@ export function CommentDrawer({ isOpen, ...props }: CommentDrawerProps) {
         <Drawer isOpen={isOpen} onClose={content.onClose} anchor="right">
             <DrawerBackdrop />
             <DrawerContent aria-label={TITLE}>
-                <Content {...content} />
+                <AboveKeyboard>
+                    <Content {...content} />
+                </AboveKeyboard>
             </DrawerContent>
         </Drawer>
+    )
+}
+
+/**
+ * For the panel of a tablet, which does nothing for the keyboard while the window stays as high as it was. The content
+ * ends at the top of the keyboard. A browser gives no size of its keyboard here, and nothing changes there.
+ */
+function AboveKeyboard({ children }: { children: ReactNode }) {
+    const { hostRef, onHostLayout, cover } = useKeyboardCover(true)
+    return (
+        <View
+            ref={hostRef}
+            onLayout={onHostLayout}
+            className="min-h-0 flex-1"
+            style={{ paddingBottom: cover?.overlap ?? 0 }}
+        >
+            {children}
+        </View>
     )
 }
 
@@ -253,8 +274,10 @@ function CommentList(allProps: CommentListProps) {
     const { isLoading, isError, onRetry, groups, filter, focusedThreadId, ...props } = allProps
     const rows = drawerRows(groups, filter)
     const { list, onLoad } = useScrollToThread(rows, focusedThreadId)
+    const hasList = !isLoading && !isError && rows.length > 0
     const reveal = useListReveal(
-        offset => void list.current?.scrollToOffset({ offset, animated: true })
+        offset => void list.current?.scrollToOffset({ offset, animated: true }),
+        hasList ? filter : null
     )
     if (isLoading || isError)
         return (
