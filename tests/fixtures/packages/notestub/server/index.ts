@@ -50,12 +50,17 @@ bindComments(
     }
 )
 
-/** A spec of a long list cannot write each comment on the screen. The comment with the lowest number is the oldest. */
-routes.post('/many-comments', async (request, { user, db }) => {
+/**
+ * A spec of a long list cannot write each comment on the screen. The comment with the lowest number is the oldest. The
+ * writes have full authority, because a user can save only 50 comments in 10 s. So the route looks itself if the user can
+ * read the note.
+ */
+routes.post('/many-comments', async (request, { user, db, admin }) => {
     if (user === null) return new Response('Forbidden', { status: 403 })
     const { note, place, first, count } = await request.json()
+    if ((await db.get(NOTES, note)) === null) return new Response('Not found', { status: 404 })
     for (let number = first; number < first + count; number++) {
-        await db.create(COMMENTS, {
+        await admin.db.create(COMMENTS, {
             note,
             place,
             parent_id: null,
