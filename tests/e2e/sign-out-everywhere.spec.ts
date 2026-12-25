@@ -6,8 +6,10 @@ import { appShell, loginAs, openAccountSecurity, PHONE, signInWith, signOut } fr
 
 const SIGN_OUT_ALL = '**/api/auth/sign-out-all'
 const ENDED = 'You are signed out on each device.'
+const WAITING =
+    'This device is signed out. The server did not confirm yet that the other devices are signed out.'
 const NOT_ENDED =
-    'This device is signed out. The other devices can still be signed in, because the server did not answer. Sign in and try again.'
+    'This device is signed out. The other devices can still be signed in, because the server did not confirm it. Sign in and try again.'
 
 const button = (page: Page) => page.getByTestId('sign-out-everywhere')
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Sign out everywhere?' })
@@ -77,6 +79,16 @@ test('another tab of the browser is signed out, and has no text of its own', asy
     await expect(notice(tab)).toHaveCount(0)
 })
 
+/** The request of the page waits. The answer of this function lets it fail. */
+async function holdRequest(page: Page): Promise<() => void> {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    await page.route(SIGN_OUT_ALL, async route => {
+        await promise
+        await route.abort()
+    })
+    return resolve
+}
+
 test('with no answer of the server, the form says that the other devices can still be signed in', async ({
     page,
     newMember,
@@ -84,10 +96,12 @@ test('with no answer of the server, the form says that the other devices can sti
     const { email, password } = await newMember()
     await loginAs(page, email, password)
     await openAccountSecurity(page)
-    await page.route(SIGN_OUT_ALL, route => route.abort())
+    const fail = await holdRequest(page)
     await button(page).click()
     await confirm(page).click()
     await expect(form(page)).toBeVisible()
+    await expect(notice(page)).toHaveText(WAITING)
+    fail()
     await expect(notice(page)).toHaveText(NOT_ENDED)
 
     // The user does what the text says
@@ -98,4 +112,26 @@ test('with no answer of the server, the form says that the other devices can sti
     await button(page).click()
     await confirm(page).click()
     await expect(notice(page)).toHaveText(ENDED)
+})
+
+test('a user who is signed in again before the failure reads it in the app', async ({
+    page,
+    newMember,
+}) => {
+    const { email, password } = await newMember()
+    await loginAs(page, email, password)
+    await openAccountSecurity(page)
+    const fail = await holdRequest(page)
+    await button(page).click()
+    await confirm(page).click()
+    await expect(notice(page)).toHaveText(WAITING)
+    await signInWith(page, email, password)
+    await expect(appShell(page)).toBeVisible()
+    await expect(page.getByTestId('toast-card')).toHaveCount(0)
+    fail()
+    const toast = page.getByTestId('toast-card')
+    await expect(toast).toContainText(
+        'The server did not confirm that your other devices are signed out'
+    )
+    await expect(toast).toContainText('Look at Signed-in devices.')
 })

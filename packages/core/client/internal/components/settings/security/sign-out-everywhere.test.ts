@@ -1,6 +1,7 @@
-import { connect } from '@ferrobase/client'
-import { type Auth, createAuth, memoryStorage } from '@ferrobase/client/auth'
+import { connect, FerrobaseError } from '@ferrobase/client'
+import { type Auth, createAuth, memoryStorage, type ServerSignOut } from '@ferrobase/client/auth'
 import { signOutEverywhere } from '@tinycld/core/client/internal/components/settings/security/sign-out-everywhere'
+import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession, signOutOf } from '@tinycld/core/client/lib/session'
@@ -15,6 +16,7 @@ import {
     afterEach,
     beforeAll,
     beforeEach,
+    describe,
     expect,
     onTestFinished,
     test,
@@ -23,9 +25,12 @@ import {
 
 const EMAIL = 'collaborator@tinycld.org'
 const PASSWORD = 'TestUser1234!'
+const OTHER_EMAIL = 'user@tinycld.org'
+const WAITING =
+    'This device is signed out. The server did not confirm yet that the other devices are signed out.'
 const ENDED = 'You are signed out on each device.'
 const NOT_ENDED =
-    'This device is signed out. The other devices can still be signed in, because the server did not answer. Sign in and try again.'
+    'This device is signed out. The other devices can still be signed in, because the server did not confirm it. Sign in and try again.'
 
 let server: TestServer
 /** Of the app. */
@@ -125,11 +130,22 @@ test('a normal sign-out at the same time does not take its place', async () => {
     expect(await isOtherSignedIn()).toBe(false)
 })
 
-// The normal one can end the session on the server first, and the app then has no token for this one
-test('after the start of a normal sign-out, it never says more than the server did', async () => {
+// The normal one took the token of the app, and the server ends the session before it gives a new one
+test('after a normal sign-out that the server did first, it says that the others can still be signed in', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await Promise.all([signOutOf(own), signOutEverywhere(own)])
-    expect(notice()).toBe((await isOtherSignedIn()) ? NOT_ENDED : ENDED)
+    const normal = Promise.withResolvers<void>()
+    const realFetch = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+        if (String(input).endsWith('/refresh')) await normal.promise
+        return realFetch(input, init)
+    })
+    const signedOut = signOutOf(own)
+    const everywhere = signOutEverywhere(own)
+    expect(await (await signedOut).isEnded).toBe(true)
+    normal.resolve()
+    await everywhere
+    expect(notice()).toBe(NOT_ENDED)
+    expect(await isOtherSignedIn()).toBe(true)
 })
 
 test('the steps before a sign-out run, and only then the user is signed out', async () => {
@@ -160,31 +176,130 @@ test.each([
     await expect(other.listSessions()).resolves.not.toHaveLength(0)
 })
 
-test('it says nothing before the server answers', async () => {
-    const answered = Promise.withResolvers<void>()
-    answerSignOut(async send => {
-        await answered.promise
-        return send()
+// With no live token the app asks for a new one first, so a server that does not answer has two time limits
+test('a session with an old token asks for a new one, and then signs out each device', async () => {
+    const paths: string[] = []
+    const realFetch = globalThis.fetch
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+        paths.push(new URL(input).pathname)
+        return realFetch(input, init)
     })
+    const later = Date.now() + 24 * 60 * 60_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+    const done = signOutEverywhere(own)
+    clock.mockRestore()
+    await done
+    expect(paths).toEqual(['/api/auth/refresh', '/api/auth/sign-out-all'])
+    expect(notice()).toBe(ENDED)
+    expect(await isOtherSignedIn()).toBe(false)
+})
+
+// `user_changed` comes with a later version of Ferrobase: the sessions of the user on this browser were gone already
+test.each([
+    [
+        'the error user_changed',
+        { serverEnded: false, error: new FerrobaseError('user_changed', 'x') },
+    ],
+    ['an end with an error', { serverEnded: true, error: new FerrobaseError('user_changed', 'x') }],
+    ['a result that the app does not know', { sessionsGone: true }],
+    ['a result with another value', { serverEnded: 'yes', error: null }],
+])('it does not say that it worked after %s', async (_, result) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const signOutAll = own.signOutAll.bind(own)
+    vi.spyOn(own, 'signOutAll').mockImplementation(async () => ({
+        ...(await signOutAll()),
+        server: Promise.resolve(result as unknown as ServerSignOut),
+    }))
+    await signOutEverywhere(own)
+    expect(notice()).toBe(NOT_ENDED)
+})
+
+const lost = () => Promise.reject(new TypeError('Failed to fetch'))
+const ended = () => Promise.resolve(Response.json({}))
+
+/** A press whose answer comes later. The user is signed out on this device. */
+async function pressWithLateAnswer(result: () => Promise<Response>) {
+    const answered = Promise.withResolvers<void>()
+    answerSignOut(() => answered.promise.then(result))
+    const notices: ErrorNotice[] = []
+    onTestFinished(onErrorNotice(heard => notices.push(heard)))
     const done = signOutEverywhere(own)
     await vi.waitFor(() => expect(own.state).toBe('signedOut'))
-    expect(notice()).toBeNull()
-    answered.resolve()
-    await done
+    const answer = () => {
+        answered.resolve()
+        return done
+    }
+    return { notices, answer }
+}
+
+/** As the sign-in form does it: after a success it takes its notice away. */
+async function signInWithForm(email: string) {
+    await currentSession()?.signIn(email, PASSWORD)
+    useSignInNoticeStore.getState().clear()
+}
+
+const NOT_CONFIRMED = expect.objectContaining({
+    title: 'The server did not confirm that your other devices are signed out',
+    body: 'Look at Signed-in devices.',
+})
+
+test('it says at once that the server did not confirm it yet, and the answer takes its place', async () => {
+    const { answer } = await pressWithLateAnswer(ended)
+    expect(notice()).toBe(WAITING)
+    await answer()
     expect(notice()).toBe(ENDED)
 })
 
-// Nobody reads it then, and the next sign-out would show it
-test('it says nothing when the user is signed in again before the answer', async () => {
-    const answered = Promise.withResolvers<void>()
-    answerSignOut(async () => {
-        await answered.promise
-        throw new TypeError('Failed to fetch')
-    })
-    const done = signOutEverywhere(own)
-    await vi.waitFor(() => expect(own.state).toBe('signedOut'))
-    await currentSession()?.signIn(EMAIL, PASSWORD)
-    answered.resolve()
-    await done
+test('a user who is signed in again hears in the app that it did not work', async () => {
+    const { notices, answer } = await pressWithLateAnswer(lost)
+    await signInWithForm(EMAIL)
+    await answer()
+    expect(notices).toEqual([NOT_CONFIRMED])
     expect(notice()).toBeNull()
+})
+
+test('a user who is signed in again hears nothing when it worked', async () => {
+    const { notices, answer } = await pressWithLateAnswer(ended)
+    await signInWithForm(EMAIL)
+    await answer()
+    expect(notices).toEqual([])
+    expect(notice()).toBeNull()
+})
+
+// The form takes its notice away when the sign-in is done, and nobody could read it
+test('a failure that comes while the user signs in again is not lost', async () => {
+    const { notices, answer } = await pressWithLateAnswer(lost)
+    const isAnswered = Promise.withResolvers<void>()
+    const signedIn = currentSession()?.runSignIn(async auth => {
+        await isAnswered.promise
+        return auth.signIn(EMAIL, PASSWORD)
+    })
+    await answer()
+    expect(notices).toEqual([])
+    isAnswered.resolve()
+    await signedIn
+    expect(notices).toEqual([NOT_CONFIRMED])
+})
+
+describe.each([
+    ['worked', ended],
+    ['did not work', lost],
+])('another user, when it %s', (_, result) => {
+    test('hears nothing in the app', async () => {
+        const { notices, answer } = await pressWithLateAnswer(result)
+        await signInWithForm(OTHER_EMAIL)
+        await answer()
+        expect(notices).toEqual([])
+        expect(notice()).toBeNull()
+    })
+
+    test('reads nothing on the form after a sign-out', async () => {
+        const { notices, answer } = await pressWithLateAnswer(result)
+        await signInWithForm(OTHER_EMAIL)
+        await signOutOf(own)
+        await answer()
+        expect(notice()).toBeNull()
+        await signInWithForm(OTHER_EMAIL)
+        expect(notices).toEqual([])
+    })
 })
