@@ -4555,7 +4555,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build. `tests/e2e/source-maps.spec.ts` shows that the maps of a build are right | Before the switch, with the release work |
 | `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |
 | The security checks of the old stack | Before the switch. See "Open before the switch" in `docs/v1/README.md` |
-| **Interim limit, and the owner wants it gone:** a rule has at most 100 actions, 1,500 values and 65,536 characters (`RULE_LIMITS`). Each write copies the full rule some times, and its hooks have 100 ms | The raise of the pin that has G120 and G123 removes these limits or makes them higher. See "Next pin raise" in `FERROBASE-GAPS.md` |
+| **Interim limit, and the owner wants it gone:** a rule has at most 100 actions, 1,500 values and 65,536 characters (`RULE_LIMITS`). Each write copies the full rule some times, and its hooks have 100 ms. The margin on slower machines is not proved: the largest rule needs 12 to 13 ms on a Mac, and one machine of the CI needed more than 33 ms | The raise of the pin that has G120 and G123 removes these limits or makes them higher. See "Next pin raise" in `FERROBASE-GAPS.md` |
+| A new order of many rules in one write can pass the 100 ms of the `beforeCommit` hooks (G132): on a Mac at about 340 rules of 20 actions, or about 80 of the largest rules. The client then sends the write again for 31 s and says nothing (G127) | It waits for G120 |
 
 **Note for the `mail` lane: shared mailbox state.** Decided by the owner (2026-12-22):
 

@@ -283,8 +283,8 @@ export async function cleanUp(
         }
         try {
             // One rule at a time: the commit holds each changed rule in memory (G118). The hooks of the write have 100 ms.
-            // The largest rule of `RULE_LIMITS` needs less than a third of that: `largest-rule.test.ts` proves it on
-            // each machine that runs it
+            // `largest-rule.test.ts` proves that the largest rule of `RULE_LIMITS` passes on the machine that runs it. The
+            // margin on a slower machine waits for G120
             await db.transaction(
                 async tx => void (await tx.update('core/rules', id, { enabled: false })),
                 { key: `turn-off-${id}` }
