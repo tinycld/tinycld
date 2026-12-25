@@ -17,6 +17,7 @@ The files are in `packages/core/server/internal/reports/corpus/`. They hold 2,98
 | `drill.json` | 24 | Cells and rows that open another report |
 | `ledger/*.json` | 27 runs | A balance report over many accounts, and three statements |
 | `gate/*.json` | 5 files | SQL statements with their values, for the speed test. See "The saved statements" |
+| `refusals.json` | 517 | Definitions that the Go checks refused. See "The refused definitions" |
 
 A case is in the file of the last part of the engine that it needs. The order is: flat, groups, formulas, pivot, layout, nest, drill. So a case of `layout.json` can also have groups and formulas. The recorder looks at the whole definition: a formula in a sort key, in the label of a group or in the label of an option also puts the case in `formulas.json`. A test of a filter (`eq`, `in`, `exists`, …) and a total of a link (`sum`, `count`, …) are not formulas.
 
@@ -137,6 +138,23 @@ The reader of each run is `ann`. `ann` can read all the lines, the accounts and 
 
 `sha256` is the hash of the canonical text of all the pages of a run. The canonical text is `JSON.stringify(pages, null, 1)` with the rows and the columns in their places, and with `\u003cCursor\u003e` for the text `<Cursor>`. The 24 hashes of `n60`, `n200` and `mixed45` are equal to the hashes in `testdata/ledger_scale.golden.json`. The statements have no hash in that file.
 
+## The refused definitions
+
+`refusals.json` has each definition that a Go test gave to `Load` or to `Validate`, and that these refused. `sources` has the sources. A case has these properties:
+
+| Property | Contents |
+|---|---|
+| `tests` | The names of the Go tests. |
+| `sources` | Numbers in `sources`. Only the sources that the definition can reach. |
+| `shipped` | The params of each report that a drill can open. |
+| `status` | 400: the definition is not valid. 422: it names something that does not exist. |
+| `problems` | The code at each path. |
+| `spec` | The definition, as the test gave it. |
+
+Not in the file: a text that is not JSON, a definition of more than 8,000 characters, and a source whose collection the app of the test did not have.
+
+`definitions.test.ts` compares the TypeScript checks with it. It has a list of the tests with a difference, each with the reason. Two differences hold for all: a fault of the form has the path of the part, not `spec`, and a cell of a computed row has the path `layout.<i>.cells.<id>`, not `layout.<i>.formula.cells.<id>`.
+
 ## Make the files again
 
 The recorder is a patch of the Go tests: `docs/v1/reports-baseline/corpus.patch`. It changes only test files. It applies to the commit `f70f5a8d1251` of the Go code, which is on the `main` branch.
@@ -157,6 +175,14 @@ git status --short packages/core/server/internal/reports/corpus
 `REPORTS_CORPUS` must be an absolute path. With the same patch, the last command shows no change: two runs give equal bytes.
 
 The recorder also writes `$WORK/corpus-report.json`. It has the number of cases for each test file, and each run that was left out with the reason.
+
+`refusals.json` has a second patch, on top of the first one. It also changes `spec.go`, `bind.go` and `shipped.go`: they tell the recorder about each definition, and give the same answers.
+
+```sh
+git -C "$WORK/go" apply "$ROOT/docs/v1/reports-baseline/refusals.patch"
+(cd "$WORK/go/core/server" && REPORTS_DEFINITIONS="$WORK/definitions.json" go test -p 2 -parallel 4 -count 1 ./reports/ -timeout 30m)
+node docs/v1/reports-baseline/refusals.mjs "$WORK/definitions.json" packages/core/server/internal/reports/corpus/refusals.json
+```
 
 ## Runs that are left out
 
