@@ -4,7 +4,7 @@ import type {
     SourceField,
     SourceLink,
 } from '@tinycld/core/shared/internal/reports/definition/sources'
-import type { CellValue, Notice } from '@tinycld/core/shared/internal/reports/types'
+import type { CellValue, Notice, RunResult } from '@tinycld/core/shared/internal/reports/types'
 
 // The app of a recorded run of the Go engine: its tables with their rows, its sources, and what each reader sees.
 // `docs/v1/reports-baseline.md` has the form of the files.
@@ -62,7 +62,7 @@ export interface RecordedCase {
         expand?: unknown[][]
         collapse?: unknown[][]
     }
-    limits?: { foldCap?: number; maxPage?: number }
+    limits?: { foldCap?: number; maxPage?: number; rowCap?: number }
     cursor?: { area: string; case: string } | { text: string }
     hooks?: number
     result?: { page: unknown; rows: number[] } & Record<string, unknown>
@@ -205,7 +205,7 @@ export function recordedResult(file: RecordedFile, { result }: RecordedCase) {
     if (!result) return
     const { page, rows, ...parts } = result
     const values = Object.entries(parts).map(([key, n]) => [key, file.parts[Number(n)]])
-    const found = Object.fromEntries(values) as Record<string, unknown> & { topics: string[] }
+    const found = Object.fromEntries(values) as Pick<RunResult, 'columns' | 'topics'>
     return {
         ...found,
         topics: found.topics.map(topic => address(topic.replace('collection/', ''))),

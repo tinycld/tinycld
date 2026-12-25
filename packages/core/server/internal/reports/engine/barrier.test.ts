@@ -254,6 +254,52 @@ export async function reports(ctx, name, isByNote) {
         'a record on a link': byEntry({ op: 'mul', args: [sizeOfRecord, sizeOfRecord] }),
         'a lookup for a record': byEntry(lookUp(square(debit), sameEntry)),
     })
+    const byDay = { path: [{ field: 'day' }], cell: 'found' }
+    const pivot = formula => ({ ...byAccount([{ id: 'found', formula, aggregate: 'sum' }]), pivot: byDay })
+    const total = { id: 'count', formula: { op: 'count', args: [debitOf] } }
+    const a1 = { section: 'a1', title: 'A1', key: 'a1' }
+    const keyOf = node => ({ op: 'if', args: [isPositive(node), { value: 'a1' }, { value: 'b1' }] })
+    const sections = (path, ...lines) => report({
+        columns: [{ id: 'key', formula: keyOf(square(path)) }, total],
+        groups: [{ id: 'g', col: 'key' }],
+        layout: [a1, ...lines],
+    })
+    const line = formula => ({ row: 'line', label: 'Line', formula })
+    const computed = formula => ({ ...byAccount([total]), layout: [a1, line(formula)] })
+    const child = key => [{ link: 'lines', mode: 'nest' }, { field: key }]
+    const key = { groupKey: 'g' }
+    Object.assign(specs, {
+        'a pivot': pivot(square(debit)),
+        'a pivot on a link': pivot(square(size)),
+        'a section': sections(debit),
+        'a section on a link': sections(size),
+        'a line of a layout': sections(debit, line({ subtotal: 'a1' })),
+        'a lookup in a line of a layout': computed(lookUp(square(debit), onAccount)),
+        'a lookup in a line of a layout on a link': computed(lookUp(square(size), onAccount)),
+        'child rows': {
+            version: 4, source: 'widgets.entries', noTotal: true, sort: [{ col: 'size' }],
+            columns: [
+                { id: 'size', path: [{ field: 'size' }] },
+                { id: 'day', path: child('day') },
+                { id: 'debit', path: child('debit') },
+                { id: 'square', formula: square([{ field: 'size' }]) },
+            ],
+        },
+        'a drill value': report({
+            columns: [
+                { id: 'debit', path: debit },
+                {
+                    ...total,
+                    drill: { report: 'widgets.target', levels: { g: { size: keyOf({ op: 'mul', args: [key, key] }) } } },
+                },
+            ],
+            groups: [{ id: 'g', col: 'debit' }],
+        }),
+    })
+    const shipped = new Map([['widgets.target', [
+        { id: 'size', type: 'choice', options: [{ value: 'a1', label: 'A1' }] },
+    ]]])
+    const drillTargets = async () => new Map([['widgets.target', { reportId: 'r1', title: 'Target' }]])
     const isOfNote = { op: 'eq', args: [{ path: [{ link: 'entry' }] }, outer([{ field: 'note' }])] }
     const byNote = {
         ...withFormula(lookUp(debitOf, isOfNote, { pick: 'count' })),
@@ -262,11 +308,13 @@ export async function reports(ctx, name, isByNote) {
     const answers = {}
     for (const [title, spec] of Object.entries(isByNote ? { 'a lookup by a note': byNote } : specs)) {
         answers[name + ': ' + title] = await answerOf(async () => {
-            const loaded = loadSpec(spec, sources.sources)
+            const loaded = loadSpec(spec, sources.sources, shipped)
             if (loaded.refusal) throw new Error('refused ' + JSON.stringify(loaded.refusal))
             const reader = { user: ctx.user, db: ctx.db, query: {} }
             const result = await ctx.db.read(read =>
-                runReport({ spec: loaded.spec, params: {}, options: {}, reader, reading: serverRead(read), sources }))
+                runReport({
+                    spec: loaded.spec, params: {}, options: {}, reader, reading: serverRead(read), sources, drillTargets,
+                }))
             return result.rows.map(row => row.cells)
         })
     }
@@ -360,7 +408,7 @@ describe('a formula that fails for a hidden row only', () => {
 
     test('gives the same answer as before the row was there', () => {
         const answers = named(after, true)
-        expect(Object.keys(answers)).toHaveLength(6 * 48)
+        expect(Object.keys(answers)).toHaveLength(6 * 57)
         expect(Object.values(answers).filter(answer => answer.startsWith('FAILS'))).toEqual([])
         expect(answers).toEqual(named(before, true))
     })
@@ -370,7 +418,7 @@ describe('a formula that fails for a hidden row only', () => {
         // Each form that reads a link finds the record for a reader who sees it
         const readsLink = /: (link|lookup|.* (on|of) a link)$/
         const answers = Object.entries(linkedWhoSees).filter(([name]) => readsLink.test(name))
-        expect(answers).toHaveLength(6 * 12)
+        expect(answers).toHaveLength(6 * 15)
         expect(answers.filter(([, answer]) => !answer.includes('amount_too_large'))).toEqual([])
     })
 

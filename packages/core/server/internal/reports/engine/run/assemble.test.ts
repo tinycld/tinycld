@@ -507,8 +507,11 @@ describe('the statements', () => {
             const plan = queryPlan(db, statement)
             expect(plan).toContainEqual(expect.stringMatching(/^MATERIALIZE/))
         }
-        // Two levels, each with the sum of the column and the one that the condition and the formula share
-        expect(textOf(seen[0] as Statement).match(/coalesce\(sum\(/g)).toHaveLength(2 * 2)
+        // Two levels, each with the sum of the column and the one that the condition and the formula share. The rows are
+        // counted one time, and the total adds the counts of the groups
+        const [groups = ''] = seen.map(textOf)
+        expect(groups.match(/coalesce\(sum\(/g)).toHaveLength(2 * 2 + 1)
+        expect(groups.match(/count\(\s*"rid"/g)).toHaveLength(1)
     })
 
     test('the rows find their open group by an index', async () => {

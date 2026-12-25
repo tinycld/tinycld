@@ -9,12 +9,14 @@ import type { WholePlan } from '@tinycld/core/server/internal/reports/engine/com
 import type { Whole } from '@tinycld/core/server/internal/reports/engine/compile/report'
 import { ROW_ID } from '@tinycld/core/server/internal/reports/engine/compile/select'
 import type { Code } from '@tinycld/core/server/internal/reports/engine/compile/value'
+import type { RunDrills } from '@tinycld/core/server/internal/reports/engine/run/drill'
 import {
     firstLabel,
     type RowLabel,
     recordLabel,
     typedLabel,
 } from '@tinycld/core/server/internal/reports/engine/run/labels'
+import type { PivotColumns } from '@tinycld/core/server/internal/reports/engine/run/pivot'
 import type {
     ColumnPlan,
     Plan,
@@ -44,7 +46,13 @@ export interface Shape {
     /** The ids of the currencies that the totals are apart for. */
     readonly currencies: readonly string[]
     readonly currencyOf: (source: SourceDefinition) => string
+    readonly pivot?: PivotColumns
+    readonly drills?: RunDrills
+    /** The cells of the child rows of each level. */
+    readonly children?: readonly (readonly CellPlan[])[]
 }
+
+type Currencies = Pick<Shape, 'currencyOf'>
 
 /** The figures of the whole report, from the rows of its totals. */
 export const wholesOf = (
@@ -76,8 +84,12 @@ const FIGURES: readonly (ResultType | undefined)[] = ['number', 'money', 'percen
 export const isGroupOnly = ({ plan }: Shape, { column }: ColumnPlan) =>
     column.detail === 'blank' && !column.hidden && !FIGURES.includes(plan.levelTypes.get(column.id))
 
-export const shownCells = ({ page, left }: Shape) =>
-    page.cells.filter(({ plan: { column } }) => !column.hidden && !left.has(column.id))
+export const isShown =
+    ({ left }: Pick<Shape, 'left'>) =>
+    ({ plan: { column } }: CellPlan) =>
+        !column.hidden && !left.has(column.id)
+
+export const shownCells = (shape: Shape) => shape.page.cells.filter(isShown(shape))
 
 function columnLabel({ column, path }: ColumnPlan): string {
     if (column.label) return column.label
@@ -88,31 +100,82 @@ function columnLabel({ column, path }: ColumnPlan): string {
 const PERCENTS = ['percentOfParent', 'percentOfTotal', 'percentOfSection']
 
 /** No row sorts by a value that reads the rows before it. The first column sorts by the label of the rows. */
-function canSort({ plan: { columns }, page }: Shape, { plan, isRunning }: CellPlan): boolean {
-    if (plan.column.writeIn) return false
-    return !(plan === columns[0] && page.label ? page.isLabelRunning : isRunning)
+function canSort(
+    { plan: { columns }, page, pivot }: Shape,
+    { plan, isRunning }: CellPlan
+): boolean {
+    if (plan.column.writeIn || pivot) return false
+    if (plan === columns[0] && page.label) return !page.isLabelRunning
+    return plan.nest === 0 && !isRunning
 }
 
-export function resultColumn(shape: Shape, cell: CellPlan): ResultColumn {
-    const { plan, label, code, options } = cell
-    const { id, aggregate, format, formula, writeIn } = plan.column
-    const totalType = shape.plan.levelTypes.get(id)
-    const type = cell.type || totalType || 'text'
-    const heading = shape.headings.get(id)
+/** How the figures of a column show, also in the columns of a pivot that split it. */
+function figures(shape: Shape, { plan, code }: CellPlan) {
+    const { id, aggregate, format, formula } = plan.column
     const isPercent = PERCENTS.includes(formula?.op ?? '')
     const hasOwnCode = (code && 'id' in code) || shape.carried.has(id)
     const currency = code && 'source' in code && !hasOwnCode ? shape.currencyOf(code.source) : ''
     return {
-        id,
-        label: columnLabel(plan),
-        type,
-        ...(aggregate && totalType && totalType !== type && { totalType }),
         ...(aggregate && { aggregate }),
         ...(format && { format }),
         ...(isPercent && formula?.scale !== undefined && { scale: formula.scale }),
-        ...(options && { options: [...options] }),
         ...(currency && { currency }),
         ...(hasOwnCode && { currencyCell: `${id}@currency` }),
+    }
+}
+
+/** The id of a column of a pivot, and of its cells. */
+export const pivotId = (cell: ColumnPlan, index: number) => `${cell.column.id}.p${index}`
+
+function pivotColumns(shape: Shape, cell: CellPlan): ResultColumn[] {
+    const { columns = [] } = shape.pivot ?? {}
+    const { id } = cell.plan.column
+    const drill = shape.drills?.inPivot.has(id) && shape.drills.targets.get(id)
+    return columns.map(({ key, label: { label, ...typed } }, i) => ({
+        id: pivotId(cell.plan, i),
+        label,
+        type: shape.plan.levelTypes.get(id) || 'text',
+        ...figures(shape, cell),
+        ...(drill && { drill }),
+        pivot: { cell: id, key, ...typed },
+    }))
+}
+
+/** The columns in their order. `apart`: those whose totals are apart for more than one currency. */
+export function resultColumns(shape: Shape, apart: readonly string[]): ResultColumn[] {
+    const { pivot, page, children = [], plan } = shape
+    const placeOf = ({ plan: column }: CellPlan) => plan.columns.indexOf(column)
+    const cells = [...page.cells, ...children.flat()]
+        .filter(isShown(shape))
+        .sort((a, b) => placeOf(a) - placeOf(b))
+    const mark = (id: string) => apart.includes(id) && { mixedCurrency: true }
+    const columns = cells.map(cell => {
+        const own = { ...resultColumn(shape, cell), ...mark(cell.plan.column.id) }
+        return { cell, own }
+    })
+    const cell = cells.find(one => one.plan === pivot?.plan.cell)
+    if (!pivot || !cell) return columns.map(({ own }) => own)
+    const added = pivotColumns(shape, cell).map(one => ({ ...one, ...mark(cell.plan.column.id) }))
+    // The total of a pivot can come after the columns that it is the total of
+    if (pivot.plan.pivot.order !== 'spec') return [...columns.map(({ own }) => own), ...added]
+    return columns.flatMap(one => (one.cell === cell ? [...added, one.own] : [one.own]))
+}
+
+function resultColumn(shape: Shape, cell: CellPlan): ResultColumn {
+    const { plan, label, options } = cell
+    const { id, aggregate, writeIn } = plan.column
+    const totalType = shape.plan.levelTypes.get(id)
+    const type = cell.type || totalType || 'text'
+    const heading = shape.headings.get(id)
+    const drill = shape.drills?.targets.get(id)
+    return {
+        id,
+        label: columnLabel(plan),
+        type,
+        ...figures(shape, cell),
+        ...(drill && { drill }),
+        ...(aggregate && totalType && totalType !== type && { totalType }),
+        ...(options && { options: [...options] }),
         ...(label && { labelCell: `${id}@label`, labelType: label.type || 'text' }),
         ...(label?.type === 'money' && { labelCurrencyCell: `${id}@labelCurrency` }),
         ...(writeIn && { writeIn: true }),
@@ -125,7 +188,7 @@ export function resultColumn(shape: Shape, cell: CellPlan): ResultColumn {
 
 /** The currency of an amount: the one in the row, or that of its source. */
 export function codeText(
-    shape: Shape,
+    shape: Currencies,
     code: Code | undefined,
     name: string | undefined,
     row: RawRow
@@ -170,9 +233,13 @@ export function linkedLabel(label: LabelPlan, id: CellValue | undefined, row: Ra
 export const blankColumns = (shape: Shape, row: RawRow): string[] =>
     shownCells(shape).flatMap(({ mixed, plan }) => (mixed && row[mixed] ? [plan.column.id] : []))
 
-function detailCells(shape: Shape, row: RawRow): ResultRow['cells'] {
+export function detailCells(
+    shape: Shape,
+    row: RawRow,
+    shown: readonly CellPlan[]
+): ResultRow['cells'] {
     const cells: ResultRow['cells'] = {}
-    for (const cell of shownCells(shape)) {
+    for (const cell of shown) {
         const { plan, type, value: name, code, codeName, mixed, label, tone } = cell
         const { column } = plan
         const { id } = column
@@ -192,19 +259,38 @@ function detailCells(shape: Shape, row: RawRow): ResultRow['cells'] {
     return cells
 }
 
+/** The cells of the columns of child rows on a row above them: they have no value there. */
+export function noChildCells(
+    shape: Shape,
+    hasCell: (cell: CellPlan) => boolean = () => true
+): ResultRow['cells'] {
+    const shown = shape.children?.flat().filter(isShown(shape)).filter(hasCell) ?? []
+    return Object.fromEntries(
+        shown.flatMap(({ plan: { column }, label }) => [
+            [column.id, null],
+            ...(label ? [[`${column.id}@label`, null]] : []),
+            ...(label?.type === 'money' ? [[`${column.id}@labelCurrency`, null]] : []),
+        ])
+    )
+}
+
 /** The column whose cell the label of a detail row repeats. */
 const repeatedColumn = (node: SpecNode) =>
     node.col && Object.keys(node).length === 1 ? node.col : undefined
 
 const textOf = (value: CellValue | undefined) => String(value ?? '')
 
-interface LabelOfRow {
-    readonly label: RowLabel
-    readonly column?: string
+/** The label of a row, and the column whose cell it repeats. */
+type LabelOfRow = RowLabel & Pick<ResultRow, 'labelColumn'>
+
+/** The blank text of the cell is the label too. */
+const withBlankText = (label: RowLabel, column: string, cells: ResultRow['cells']): LabelOfRow => {
+    const blank = cells[`${column}@blank`]
+    return { ...label, ...(typeof blank === 'string' && { label: blank }), labelColumn: column }
 }
 
 /** The label that a formula or a record gives to a row. */
-export function labelOfPlan(shape: Shape, plan: LabelPlan, row: RawRow): RowLabel {
+export function labelOfPlan(shape: Currencies, plan: LabelPlan, row: RawRow): RowLabel {
     const { id, value, options, code, codeName, type } = plan
     const raw = row[value] ?? null
     const ownValue = options?.length ? firstLabel(raw, type, options) : raw
@@ -213,20 +299,29 @@ export function labelOfPlan(shape: Shape, plan: LabelPlan, row: RawRow): RowLabe
     return typedLabel(shown, type, currency)
 }
 
-function labelOfRow(shape: Shape, row: RawRow): LabelOfRow {
+export function labelOfCell(
+    shape: Shape,
+    { plan, label, type, options, value }: CellPlan,
+    row: RawRow,
+    cells: ResultRow['cells']
+): LabelOfRow {
+    const { id } = plan.column
+    const own = row[value] ?? null
+    if (!label) return withBlankText({ label: firstLabel(own, type, options) }, id, cells)
+    const currency = textOf(codeText(shape, label.code, label.codeName, row))
+    return withBlankText(typedLabel(linkedLabel(label, own, row), label.type, currency), id, cells)
+}
+
+function labelOfRow(shape: Shape, row: RawRow, cells: ResultRow['cells']): LabelOfRow {
     const { page, plan } = shape
     const node = plan.spec.detail?.label
     if (page.label && node) {
-        return { label: labelOfPlan(shape, page.label, row), column: repeatedColumn(node) }
+        const label = labelOfPlan(shape, page.label, row)
+        const column = repeatedColumn(node)
+        return column ? withBlankText(label, column, cells) : label
     }
     const [first] = page.cells
-    if (!first) return { label: { label: '' } }
-    const { label, type, options, value } = first
-    const column = first.plan.column.id
-    if (!label) return { label: { label: firstLabel(row[value] ?? null, type, options) }, column }
-    const currency = textOf(codeText(shape, label.code, label.codeName, row))
-    const shown = linkedLabel(label, row[value], row)
-    return { label: typedLabel(shown, label.type, currency), column }
+    return first ? labelOfCell(shape, first, row, cells) : { label: '' }
 }
 
 const OPEN_PATH = /^[A-Za-z0-9_/-]+$/
@@ -244,18 +339,15 @@ export function detailRow(
     row: RawRow,
     place: Pick<ResultRow, 'depth' | 'section'> = { depth: 0 }
 ): ResultRow {
-    const cells = detailCells(shape, row)
-    const { label, column } = labelOfRow(shape, row)
-    const blank = column === undefined ? undefined : cells[`${column}@blank`]
+    const above = noChildCells(shape, ({ plan }) => plan.column.detail !== 'blank')
+    const cells = { ...above, ...detailCells(shape, row, shownCells(shape)) }
     const [slug = ''] = shape.plan.base.key.split('.')
     const open = openPath(slug, textOf(row[OPEN]))
     return {
         id: `d:${textOf(row[ROW_ID])}`,
         kind: 'detail',
         ...place,
-        ...label,
-        ...(typeof blank === 'string' && { label: blank }),
-        ...(column && { labelColumn: column }),
+        ...labelOfRow(shape, row, cells),
         ...(open && { open }),
         cells,
     }
