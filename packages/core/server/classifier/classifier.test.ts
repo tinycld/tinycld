@@ -93,7 +93,8 @@ hooks.beforeCommit('core/classifier_usage', async ({ changes }) => {
     const isCost = changes.some(({ record, old }) => record && old && record.calls === old.calls)
     if (isCost && (await kv.get('no cost'))) throw new Error('no cost now')
 })
-// The daily job for lost requests, whose memory ends one time: in the transaction of the first record
+// The daily job for lost requests. In its first run, it throws null in the place of the first transaction, as the end of the
+// memory can do. It fills no memory, so it does not prove what a real end of the memory gives
 jobs.define('probe-lost', async ({ db }) => {
     await kv.set('lost runs', ((await kv.get('lost runs')) ?? 0) + 1)
     const transaction = async (work, options) => {

@@ -11,7 +11,7 @@ import { endRequests } from '@tinycld/core/server/internal/classifier/end'
 import { findSource } from '@tinycld/core/server/internal/classifier/entries'
 import { LONGEST_WAIT_MS } from '@tinycld/core/server/internal/classifier/limits'
 import type { ClassifyResult } from '@tinycld/core/server/internal/classifier/steps'
-import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
+import { isMemoryEnd, rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
 export const LOST_JOB = 'classifier-lost-requests'
 /** The requests of one job, which has 10 s. Each record has a transaction of its own, and one of them can take 1 s. */
@@ -67,8 +67,7 @@ async function endPage(db: Db, rows: readonly Request[]) {
                 count += await db.transaction(tx => endSome(tx, row, ids), { key })
             } catch (error) {
                 errors.push(error)
-                const isMemoryEnd = error === null || error === undefined
-                const text = isMemoryEnd
+                const text = isMemoryEnd(error)
                     ? 'the memory of the job ended, so old classifications have no end yet'
                     : 'old classifications could not be ended'
                 log.error('classifier.lost', text, { app: row.app, ...kindOfError(error) })
