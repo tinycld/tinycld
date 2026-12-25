@@ -32,6 +32,7 @@
 @tinycld/core/server/sharing/downloads
 @tinycld/core/server/sharing/file-ticket
 @tinycld/core/server/sharing/link
+@tinycld/core/server/sharing/owner
 @tinycld/core/server/sharing/refusal
 @tinycld/core/server/sharing/request
 @tinycld/core/server/sharing/session

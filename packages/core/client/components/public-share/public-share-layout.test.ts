@@ -181,7 +181,7 @@ test('at the end of the link, the file goes from the screen and from the memory'
     expect(picture()).toContain('/file/A/')
     refusal = 410
     await wait(0.2 * MINUTE)
-    expect(headings()).toEqual(['Link expired'])
+    expect(headings()).toEqual(['Link not available'])
     expect(picture()).toBeUndefined()
     const memory = JSON.stringify(
         publicQueryClient
@@ -266,7 +266,7 @@ test('a page that refuses the link with an error of its own leaves a warning wit
     const warn = vi.spyOn(log, 'warn').mockImplementation(() => {})
     ownRefusal = new PublicShareError(410, `the page knows that ${A} is closed`)
     const { headings } = await show()
-    expect(headings()).toEqual(['Link expired'])
+    expect(headings()).toEqual(['Link not available'])
     expect(warn).toHaveBeenCalledOnce()
     expect(JSON.stringify(warn.mock.calls)).not.toContain(A)
 })

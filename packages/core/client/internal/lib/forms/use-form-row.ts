@@ -14,5 +14,6 @@ export function useFormRow(formId: string | undefined) {
     })
     const host = useFormHost(data?.[0]?.host)
     const row = useMemo(() => formRowsOf(data ?? [], host)[0], [data, host])
-    return { row, isReady: Boolean(isReady) }
+    // `isStored` is true also while the host of the row is not there, and `row` then is undefined
+    return { row, isStored: Boolean(data?.length), isReady: Boolean(isReady) }
 }
