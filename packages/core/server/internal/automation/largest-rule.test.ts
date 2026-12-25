@@ -31,13 +31,10 @@ import {
     RULE_LIMITS,
     sizeOfRule,
 } from '@tinycld/core/shared/internal/lib/automation/rule-size'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
-// The largest rule that a save takes, on a server whose hooks have a third of the CPU time of a real one. So each write
-// here has a margin of three on the machine that runs the test, also on the CI. A rule above the limits comes only from
-// raw SQL.
-
-const HOOK_LIMIT_MS = 33
+// The largest rule that a save takes, with the real limit of time of a hook. The test proves no margin for a machine that
+// is slower than the one that runs it (G120). A rule above the limits comes only from raw SQL.
 
 // Each action with params that it declares: a save refuses each other one
 const PARAMS = Array.from({ length: 21 }, (_, index) => `p${index}`)
@@ -112,7 +109,6 @@ beforeAll(async () => {
     // Beside the app, so `app.remove()` removes the log too
     logs = join(app.dir, '../logs')
     mkdirSync(logs)
-    vi.stubEnv('FERROBASE_SERVER_CODE_HOOK_LIMIT_MS', String(HOOK_LIMIT_MS))
     server = await startWithJobs(() =>
         startWithLog(logs, binary => startServer({ app: app.dir, binary, env: 'test' }))
     )
@@ -121,7 +117,6 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-    vi.unstubAllEnvs()
     clients?.close()
     await server?.stop()
     app?.remove()
@@ -401,7 +396,7 @@ describe('a rule above the limits', () => {
     const SIZE = LARGEST_SIZE + 1
     const ON_LABEL = { trigger_ref: 'gadgets:label-added' }
     const DAILY = { trigger_ref: 'core:schedule', trigger_config: { cron: '0 0 1 1 *' } }
-    /** So many actions that one write needs more than the time of a hook here. */
+    /** So many actions that one write needs more than the time of a hook. */
     const VERY_MANY = 18_000
     async function makeAbove(
         client: SignedInClient,

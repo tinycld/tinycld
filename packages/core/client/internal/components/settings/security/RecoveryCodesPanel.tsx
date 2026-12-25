@@ -1,3 +1,4 @@
+import { ContentHeading } from '@tinycld/core/client/components/ContentHeading'
 import { copyText } from '@tinycld/core/client/internal/lib/copy-text'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
@@ -8,21 +9,27 @@ type Props = {
     codes: string[]
     doneLabel: string
     onDone: () => void
+    /** The main heading of that page takes the focus. */
+    isOnOwnPage?: boolean
 }
 
 /**
  * Shows new recovery codes once. The server keeps only their hashes, so this
  * is the user's one chance to save them.
  */
-export function RecoveryCodesPanel({ codes, doneLabel, onDone }: Props) {
+export function RecoveryCodesPanel({ codes, doneLabel, onDone, isOnOwnPage = false }: Props) {
     const copy = useMutation({ mutationFn: () => copyText(codes.join('\n')) })
     const touchTarget = useTouchTarget()
 
     return (
         <View className="gap-3" testID="recovery-codes">
-            <Text className="text-base font-semibold text-foreground">
+            <ContentHeading
+                takesFocusOnMount={!isOnOwnPage}
+                aria-level={isOnOwnPage ? 2 : 3}
+                className="text-base font-semibold text-foreground"
+            >
                 Save your recovery codes
-            </Text>
+            </ContentHeading>
             <Text className="text-[13px] text-muted-foreground">
                 If you lose your phone, each code signs you in one time. Keep them somewhere safe,
                 such as a password manager. You will not see them again.
