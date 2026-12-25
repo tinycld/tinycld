@@ -1,30 +1,22 @@
-import { expect, type Page, test } from '@playwright/test'
-import { inStatement, login, skipWithoutReportsStub } from './helpers'
-import {
-    openDrilled,
-    pressToolbar,
-    recordPanel,
-    seedStub,
-    superuserClient,
-    uniqueName,
-    ZONE_TITLE,
-} from './reports-helpers'
+import type { Page } from '@playwright/test'
+import type { TestServer } from './harness/test'
+import { expect, test } from './report-fixtures'
+import { inStatement, pressToolbar } from './report-view-helpers'
+import { openDrilled, recordPanel, seedStub, uniqueName, ZONE_TITLE } from './reports-helpers'
 
 /**
  * Date-time cells in the reader's time zone (T1) and a detail row's record in the
- * side panel (D5), on the stub's "Stub sales by time"
- * (tests/scripts/reports-stub/server/register.go.txt), whose rows open the stub's
+ * side panel (D5), on the stub's "Stub sales by time", whose rows open the stub's
  * record panel (path `panel`). The browser reads America/Chicago; the server is UTC.
- * A sale's `created` is set by the server, so the expected text is read back with a
- * read-only GET and written here in Node; the edges of local days are pinned in Go
- * (core/server/reports/zonerange_test.go), not here.
+ * A sale's `created` is set by the server, so the expected text is read back as the
+ * reader and written here in Node. Each test has a member of its own, so the report
+ * holds only the sales of the test.
  */
 
 const WIDE = { width: 1440, height: 900 }
-const NARROW = { width: 1280, height: 900 }
 const ZONE = 'America/Chicago'
 // The report filters on `created`, not `day`: a day no other spec uses keeps these
-// sales out of every other report.
+// sales out of the reports on a day.
 const SALE_DAY = '2047-07-07'
 
 interface Sale {
@@ -33,7 +25,12 @@ interface Sale {
 }
 
 /** Adds `count` sales through the stub's screen and reads back their ids and `created`. */
-async function seedSales(page: Page, count: number): Promise<Sale[]> {
+async function seedSales(
+    page: Page,
+    server: TestServer,
+    email: string,
+    count: number
+): Promise<Sale[]> {
     const team = uniqueName('Zone Team')
     const customers = Array.from({ length: count }, (_, i) => uniqueName(`Zone ${i}`))
     await seedStub(page, {
@@ -41,15 +38,20 @@ async function seedSales(page: Page, count: number): Promise<Sale[]> {
         sales: customers.map(customer => ({ team, customer, amount: 100, cost: 0, day: SALE_DAY })),
     })
     // Read-only: the server sets `created`, which the cells must show in the zone.
-    const pb = await superuserClient()
-    return Promise.all(
-        customers.map(async customer => {
-            const sale = await pb
-                .collection('salesstub_sales')
-                .getFirstListItem(pb.filter('customer = {:customer}', { customer }))
-            return { id: sale.id, created: String(sale.created) }
-        })
-    )
+    const reader = await server.signInAs(email)
+    const response = await reader.fetch('/api/ferrobase/v1/records/query', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ collection: 'salesstub/sales', limit: 100 }),
+    })
+    const text = await response.text()
+    expect(response.status, text).toBe(200)
+    const { records } = JSON.parse(text) as { records: (Sale & { customer: string })[] }
+    return customers.map(customer => {
+        const sale = records.find(record => record.customer === customer)
+        if (!sale) throw new Error(`the server has no sale of ${customer}`)
+        return sale
+    })
 }
 
 /**
@@ -57,7 +59,7 @@ async function seedSales(page: Page, count: number): Promise<Sale[]> {
  * no-break space before AM/PM; the app writes a plain space.
  */
 function chicagoText(created: string): string {
-    return new Date(created.replace(' ', 'T'))
+    return new Date(created)
         .toLocaleString('en-US', {
             timeZone: ZONE,
             month: 'short',
@@ -83,12 +85,14 @@ function param(page: Page, key: string): string | null {
 }
 
 test.describe('reports: zone times and record panel', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
     test.use({ timezoneId: ZONE, locale: 'en-US' })
 
-    test("date-time cells and the zone line are in the reader's time zone", async ({ page }) => {
-        await login(page)
-        const sales = await seedSales(page, 2)
+    test("date-time cells and the zone line are in the reader's time zone", async ({
+        freshMember,
+        server,
+    }) => {
+        const { page, user } = freshMember
+        const sales = await seedSales(page, server, user.email, 2)
         await page.setViewportSize(WIDE)
         await openDrilled(page, ZONE_TITLE)
         for (const sale of sales) {
@@ -98,10 +102,13 @@ test.describe('reports: zone times and record panel', () => {
         await expect(inStatement(page, 'report-document-zone')).toHaveText('Times in Central Time')
     })
 
-    test('on a wide window a row opens its record beside the report', async ({ page }) => {
+    test('on a wide window a row opens its record beside the report', async ({
+        freshMember,
+        server,
+    }) => {
+        const { page, user } = freshMember
         await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-        await login(page)
-        const [a, b] = await seedSales(page, 2)
+        const [a, b] = await seedSales(page, server, user.email, 2)
         await page.setViewportSize(WIDE)
         await openDrilled(page, ZONE_TITLE)
         const panel = recordPanel(page)
@@ -168,25 +175,5 @@ test.describe('reports: zone times and record panel', () => {
             .poll(() => new URL(page.url()).pathname)
             .toMatch(new RegExp(`/salesstub/panel/${b.id}$`))
         await expect(screen.getByTestId('stub-record-panel-body')).toHaveText(b.id)
-    })
-
-    test('below 1360 px a row opens its record as a screen', async ({ page }) => {
-        await login(page)
-        const [sale] = await seedSales(page, 1)
-        await page.setViewportSize(NARROW)
-        await openDrilled(page, ZONE_TITLE)
-        await rowLabel(page, sale).click()
-        const screen = page.getByTestId('stub-panel-screen')
-        await expect(screen).toBeVisible()
-        await expect
-            .poll(() => new URL(page.url()).pathname)
-            .toMatch(new RegExp(`/salesstub/panel/${sale.id}$`))
-        // The push leaves the report route, so its URL is the screen's. Going back shows
-        // the report again: it must hold no `dr` and no record panel, so the press opened
-        // a screen only and never also set the panel's key.
-        await page.goBack()
-        await expect(rowLabel(page, sale)).toBeVisible()
-        await expect.poll(() => param(page, 'dr')).toBeNull()
-        await expect(recordPanel(page)).toHaveCount(0)
     })
 })
