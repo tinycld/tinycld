@@ -242,8 +242,8 @@ test.each([
     })
 })
 
-// The conditions still see the end of the text. Before the bound, the memory of a job was too small for the last one. A
-// record of 1,000,000 characters that are not Latin fits in the memory of a job on a Mac, and does not on Linux.
+// The conditions still see the end of the text. A record of 1,000,000 characters that are not Latin fits in the memory of
+// a job on a Mac, and does not on Linux.
 test.each([
     { what: 'Latin', char: 'x', count: 2 * MIB },
     { what: 'mixed', char: 'x', count: MOST, tail: '漢' },
