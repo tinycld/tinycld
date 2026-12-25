@@ -40,6 +40,8 @@ export interface RowsOfRecord {
     collection: Pick<FerrobaseCollection<CollectionHandle>, 'has'>
     /** The column of these rows with the id of the record. */
     parent: string
+    /** The column with the place of a row in its list, `null` when the rows have no order. */
+    position: string | null
 }
 
 interface NewRecordWrites<V extends object> {
@@ -76,7 +78,8 @@ export interface RowChanges<R extends Row> {
 export function rowChangesSince<R extends Row>(
     now: readonly R[],
     sent: readonly (readonly R[])[],
-    isStored: (id: string) => boolean
+    isStored: (id: string) => boolean,
+    position: string | null
 ): RowChanges<R> {
     const changes: RowChanges<R> = { insert: [], update: [], remove: [] }
     for (const row of now) {
@@ -91,7 +94,13 @@ export function rowChangesSince<R extends Row>(
         if (changed.length === 0) continue
         if (isStored(row.id)) {
             changes.update.push({ id: row.id, changed: Object.fromEntries(changed) as Partial<R> })
-        } else changes.insert.push(row)
+            continue
+        }
+        // The save that stored the record had a row that each lost save had. So another person removed it, and a new
+        // place, which the removal of a row above gives, is no reason to bring it back
+        const wasStored = versions.length > 0 && versions.every(Boolean)
+        const hasOnlyMoved = changed.every(([key]) => key === position)
+        if (!(wasStored && hasOnlyMoved)) changes.insert.push(row)
     }
     const kept = new Set(now.map(row => row.id))
     const gone = new Set(sent.flat().map(row => row.id))
@@ -135,7 +144,7 @@ const isConflict = hasCode('conflict')
  *     })
  *
  * With rows that belong to the record, give them in `values`, and their collection in `rows`:
- * `values: { name, lines }`, `rows: { lines: { collection: partLines, parent: 'part' } }`.
+ * `values: { name, lines }`, `rows: { lines: { collection: partLines, parent: 'part', position: 'position' } }`.
  */
 export async function saveNewRecord<C extends CollectionHandle, V extends object>(
     collection: FerrobaseCollection<C>,
@@ -204,9 +213,8 @@ export async function saveNewRecord<C extends CollectionHandle, V extends object
     const rowWrites = (key: string, target: RowsOfRecord): (() => void)[] => {
         const listOf = (object: object) => (entryOf(object, key) ?? []) as Row[]
         const stored = rowCollectionOf(target) as unknown as Collection<Row, string>
-        const changes = rowChangesSince(listOf(values), sent.map(listOf), rowId =>
-            stored.has(rowId)
-        )
+        const isStored = (rowId: string) => stored.has(rowId)
+        const changes = rowChangesSince(listOf(values), sent.map(listOf), isStored, target.position)
         return [
             ...changes.insert.map(row => () => stored.insert({ ...row, [target.parent]: id })),
             ...changes.update.map(

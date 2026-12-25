@@ -31,7 +31,9 @@ function useOrderCreate(host: FormHost, onCreated: () => void) {
             }))
             return saveNewRecord(orders, record, {
                 values: { ...order, lines },
-                rows: { lines: { collection: orderLines, parent: 'parent' } },
+                rows: {
+                    lines: { collection: orderLines, parent: 'parent', position: 'position' },
+                },
                 // The order and its lines are stored together, or not at all
                 insert: id =>
                     atomic(() => {

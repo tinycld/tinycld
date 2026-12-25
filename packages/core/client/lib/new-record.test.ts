@@ -8,7 +8,7 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { LOOK_MS } from '@tinycld/core/client/internal/lib/stored-row'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
 import { atomic } from '@tinycld/core/client/lib/mutations'
-import { saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
+import { rowChangesSince, saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import schema from '@tinycld/core/schema'
 import { insert, remove, rows, update } from '@tinycld/core/server/internal/schema-client'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
@@ -231,7 +231,9 @@ function openLabelForm({ namesRows = true } = {}) {
         const values = { name: `Lines ${result.current.id}`, lines: lines.map(rowOf) }
         return saveNewRecord(labels, result.current, {
             values,
-            rows: namesRows ? { lines: { collection: items, parent: 'label' } } : undefined,
+            rows: namesRows
+                ? { lines: { collection: items, parent: 'label', position: null } }
+                : undefined,
             insert: id =>
                 atomic(() => {
                     labels.insert({ id, name: values.name, color: 'red', scope: 'shared' })
@@ -304,6 +306,36 @@ describe('a save of rows after a lost answer', () => {
         await act(() => expect(save([{ id: row, record_id: 'after' }])).rejects.toThrow('rows'))
         expect(await linesOf(id)).toEqual(['before'])
         expect(record.current).toMatchObject({ id, isMaybeSaved: true })
+    })
+})
+
+describe('the changes of rows with a position column', () => {
+    const a = { id: 'a', qty: 1, position: 0 }
+    const b = { id: 'b', qty: 1, position: 1 }
+    const without =
+        (...gone: string[]) =>
+        (id: string) =>
+            !gone.includes(id)
+
+    test('a sent row that only moved does not come back after another person removed it', () => {
+        const changes = rowChangesSince([{ ...b, position: 0 }], [[a, b]], without('b'), 'position')
+        expect(changes).toEqual({ insert: [], update: [], remove: ['a'] })
+    })
+
+    test('a stored row that moved gets its new position', () => {
+        const changes = rowChangesSince([{ ...b, position: 0 }], [[a, b]], without(), 'position')
+        expect(changes.update).toEqual([{ id: 'b', changed: { position: 0 } }])
+    })
+
+    test('a row that the user changed, or that not each lost save had, is inserted', () => {
+        const changed = { ...b, qty: 2, position: 0 }
+        expect(rowChangesSince([changed], [[a, b]], without('b'), 'position').insert).toEqual([
+            changed,
+        ])
+        const moved = { ...b, position: 0 }
+        expect(rowChangesSince([moved], [[a], [a, b]], without('b'), 'position').insert).toEqual([
+            moved,
+        ])
     })
 })
 
