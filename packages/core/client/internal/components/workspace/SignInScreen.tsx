@@ -56,7 +56,7 @@ function SignInCard({ onForgotPassword }: { onForgotPassword: () => void }) {
         <PreAuthCard title="Sign in" host={host}>
             <DocumentTitle title="Sign in" />
             <SignInOrg />
-            <FormMessage testID="sign-in-notice" tone="info" text={notice} />
+            <FormMessage testID="sign-in-notice" tone="info" role="alert" text={notice} />
             <FormMessage testID="sign-in-error" text={error} />
             <TextInput
                 control={control}

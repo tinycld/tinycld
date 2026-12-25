@@ -95,7 +95,7 @@ One action can use about 625,000 characters of long texts together. Each placeho
 
 An email has at most 1 MiB of text, about 350,000 Chinese characters. A longer text loses its end and gets **…** there, and the email is sent.
 
-When the actions of a rule and the answers of a form are very large, about 300,000 characters together, the rule cannot run. The run history then says that the values are too large, and no action was done. This counts as a failure only when the actions of the rule are too large without the answers.
+When the actions of a rule and the answers of a form are very large, about 300,000 characters together, the rule cannot run. The run history then says that the values are too large, and no action was done. This does not count as a failure of the rule.
 
 ## A rule that goes off by itself
 

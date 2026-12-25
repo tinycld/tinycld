@@ -17,4 +17,5 @@
 @tinycld/core/server/branding
 @tinycld/core/server/terms/registry
 @tinycld/core/shared/lib/branding
+@tinycld/core/shared/lib/json-size
 @tinycld/core/shared/lib/terms

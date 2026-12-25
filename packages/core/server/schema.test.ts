@@ -16,6 +16,7 @@ import {
     syncUrl,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
+import { STORAGE_LIMIT } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 
 let server: TestServer
@@ -226,6 +227,18 @@ describe('the size of what a client stores', () => {
                 await expect(update(client, address, row.id, long)).rejects.toMatchObject(tooLong)
             }
         }
+    })
+
+    // The check of the storage limit refuses a text too. Each hook before the check of the size costs a copy of the value
+    test('the size of a setting is checked before the other hooks', async () => {
+        const large = { ...setting(STORAGE_LIMIT.name), value: jsonOf(64 * KIB + 1) }
+        await expect(insert(admin, 'core/settings', large)).rejects.toMatchObject(
+            refusal('value_too_large', 'value')
+        )
+        const small = { ...large, value: 'x' }
+        await expect(insert(admin, 'core/settings', small)).rejects.toMatchObject(
+            refusal('bad_limit', 'value')
+        )
     })
 
     // A hook joins the stored steps and the new ones, and the check must see the result

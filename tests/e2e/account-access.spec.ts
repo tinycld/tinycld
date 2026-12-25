@@ -70,8 +70,14 @@ for (const { layout, viewport, role } of [
         await expect(question(page)).toContainText('This is final, also for your work')
         await expect(question(page)).toContainText('Your name and your picture stay')
         await expect(question(page)).toContainText('Your rules stop')
+        await expect(question(page)).toContainText(
+            'Nobody can open or delete a report draft with no share.'
+        )
         await page.keyboard.press('Escape')
         await expect(page.getByTestId('account-delete')).toBeFocused()
+        await expect(
+            page.getByText('Only people with a share can open your report drafts.')
+        ).toBeVisible()
         await expect(
             page.getByText('Ask an owner or an admin to remove your account')
         ).toBeVisible()

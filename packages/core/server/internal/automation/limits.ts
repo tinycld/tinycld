@@ -73,7 +73,7 @@ export const RULES_OF_PERSON: Limit = {
  * (`too-large.ts`). A job has 16 MiB, and the end of the memory ends it. At this pin a `catch` can get `null` for it, and
  * with G125 it gets nothing.
  *
- * It is the bound of a plan, because each run of a larger rule would end as a failure (`hasTooLargeActions`). The count of
+ * It is the bound of a plan, because the runs of a larger rule can end as failures (`hasTooLargeActions`). The count of
  * these failures writes the large rule in the transaction of the event, and that stopped the rules of all other people.
  */
 export const RULE_COST = MAX_PLAN_COST

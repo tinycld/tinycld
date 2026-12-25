@@ -1,0 +1,55 @@
+// Flags a pressable radio, checkbox or switch that is made by hand.
+//
+// The Pressable of React Native Web presses on Space only for the role of a
+// button. A radio, checkbox or switch made with it does nothing on Space, the
+// page scrolls, and a group of radios has no arrow keys and one Tab stop for
+// each option.
+//
+// ChoiceGroup and PressableChoice of @tinycld/core/client/ui/choice have the
+// keys. The rule does not read what an onKeyDown does, so an own one is no way
+// out. `scripts/choice-rule.test.mjs` has the elements that it must know.
+//
+// It does not find a role from a variable, a role or an onPress in spread
+// props (only a direct {...choiceA11y(…)}, not one with a condition), and an
+// onClick.
+language js(jsx)
+
+or {
+    JsxSelfClosingElement(name = $name, attributes = $attrs),
+    JsxOpeningElement(name = $name, attributes = $attrs)
+} where {
+    // Lane 1b: these have the Space key, from pressOnSpace, but no arrow keys
+    // and no single Tab stop. Remove a line when its file uses the kit part.
+    $filename <: not or {
+        r".*/ui/form/ButtonGroup\.tsx",
+        r".*/ui/form/MultiSelectInput\.tsx",
+        r".*/ui/form/RadioInput\.tsx",
+        r".*/ui/forms/FieldInput\.tsx",
+        r".*/ui/forms/fields/ChecklistField\.tsx",
+        r".*/forms-builder/PreviewViewport\.tsx",
+        r".*/forms-builder/rule-parts\.tsx"
+    },
+    or {
+        $name <: r".*(?:Pressable|Touchable).*",
+        // `some`, not `contains`: an element in a prop has its own attributes
+        $attrs <: some JsxAttribute(name = $press) where { $press <: `onPress` }
+    },
+    or {
+        $attrs <: some JsxAttribute(name = $attr, initializer = $value) where {
+            $attr <: or { `accessibilityRole`, `role` },
+            // The text of the role, or a branch that gives it, but not a text that the code compares with
+            $value <: or {
+                r"=\s*['\x22](?:radio|checkbox|switch)['\x22]",
+                r"(?s)=\s*\{(?:.*(?:[?:(]|&&|\|\|))?\s*['\x22](?:radio|checkbox|switch)['\x22]\s*(?:[:)|?}].*)"
+            }
+        },
+        $attrs <: some JsxSpreadAttribute(argument = $spread) where {
+            $spread <: `choiceA11y($_)`
+        }
+    },
+    register_diagnostic(
+        span = $name,
+        message = "Do not make a radio, checkbox or switch from a pressable: on web, Space does nothing on it. Use ChoiceGroup (radio) or PressableChoice (checkbox, switch) from @tinycld/core/client/ui/choice, or an input of @tinycld/core/client/ui/form.",
+        severity = "error"
+    )
+}

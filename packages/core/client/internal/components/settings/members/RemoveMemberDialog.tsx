@@ -49,7 +49,7 @@ const workOptions = (name: string) => [
     {
         value: 'keep',
         label: 'Keep their work',
-        description: `Records stay with the name of ${name}. Published reports go to an owner or an admin. Report drafts stay too, and only people with a share can open them. The shared links close, and the rules that ${name} owns stop.`,
+        description: `Records stay with the name of ${name}. Published reports go to an owner or an admin. Report drafts stay too, and only people with a share can open them. Nobody can open or delete a draft with no share. The shared links close, and the rules that ${name} owns stop.`,
     },
     {
         value: 'give',
@@ -260,7 +260,8 @@ function GuestNote({ isVisible }: { isVisible: boolean }) {
         <Text testID="heir-guest-note" className="text-sm text-foreground">
             A guest cannot own shared links or rules of the organization. The links close, also
             those that the new owner has already, and the rules go off. The guest gets the reports,
-            published reports too, and can change and share them.
+            published reports too, and can change, share and delete them. Nobody can delete a report
+            that comes with an app.
         </Text>
     )
 }

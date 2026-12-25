@@ -8,6 +8,8 @@ export type MoveAction = 'push' | 'navigate' | 'replace'
 interface Move {
     address: string
     isWaiting: boolean
+    /** Gives true at the end of the wait when the move went on, and false when another act of the user took its place. */
+    end: Promise<boolean> | null
 }
 
 /** The last page that the user chose. Null after a Back. */
@@ -34,6 +36,9 @@ function openDocument(address: string, action: MoveAction): void {
 /** True while the page that the user chose is on its way. A move of the app itself must then wait. */
 export const isPageOnItsWay = (): boolean => newest?.isWaiting === true || isDocumentOnItsWay()
 
+/** The `end` of the move that waits for the files of its page. Null when none does. */
+export const pageOnItsWay = (): Promise<boolean> | null => (newest?.isWaiting ? newest.end : null)
+
 export const addressOf = (href: Href): string => Link.resolveHref(href)
 
 // One keeps a page with a query under its path or under its full address
@@ -58,6 +63,55 @@ export function loadPage(address: string): Promise<boolean> | null {
     return loading?.then(() => isLoaded() || isIn(routerStore.preloadingLoader, address)) ?? null
 }
 
+interface PageState {
+    index?: number
+    routes: { name: string; state?: PageState }[]
+}
+type PageNode = NonNullable<(typeof routerStore)['routeNode']>
+
+/** The page of a state of One, in its tree of pages. The names of a state are those of the tree, one for each layout. */
+function nodeOf(state: PageState | undefined, parent: PageNode | null): PageNode | undefined {
+    const route = state?.routes[state.index ?? state.routes.length - 1]
+    if (!route) return
+    // One gives a layout the second name when a page in it has the same name
+    const node = parent?.children.find(
+        ({ route: name, contextKey }) =>
+            name === route.name || `__one_layout:${contextKey}` === route.name
+    )
+    return node && route.state ? nodeOf(route.state, node) : node
+}
+
+/**
+ * One itself matches the address. Its move then looks for the name of the page at each depth of the tree, and this only at
+ * the depth of the page: a layout that comes before and has a page with the same name can give the move another page.
+ */
+function nodeAt(address: string): PageNode | undefined {
+    const { linking } = routerStore.snapshot()
+    return nodeOf(linking?.getStateFromPath?.(address, linking.config), routerStore.routeNode)
+}
+
+const isPromise = (thrown: unknown): thrown is PromiseLike<unknown> =>
+    thrown instanceof Object && 'then' in thrown && typeof thrown.then === 'function'
+
+/**
+ * On native, loads the module of a page before a replace: One opens a page that did not load yet as the only page, and a
+ * Back then closes the app. Null when there is nothing to wait for. The promise gives true also when the module did not
+ * come: the user must not stay on the landing page. One then opens an empty page and writes the error to the console.
+ *
+ * Not in `loadPage`: a system Back does not end an `openPage` that waits.
+ */
+export function loadModule(address: string): Promise<boolean> | null {
+    if (Platform.OS === 'web' || !address.startsWith('/')) return null
+    const done = () => true
+    try {
+        nodeAt(address)?.loadRoute()
+    } catch (thrown) {
+        // The move of One throws any other error again
+        if (isPromise(thrown)) return Promise.resolve(thrown).then(done, done)
+    }
+    return null
+}
+
 const withoutHash = (address: string) => address.split('#', 1)[0]
 const addressOfOne = () => routerStore.routeInfo?.unstable_globalHref ?? ''
 const addressOfBrowser = () => location.pathname + location.search
@@ -73,7 +127,7 @@ function isOpen(address: string): boolean {
 
 export function movePage(href: Href, action: MoveAction): void {
     const address = addressOf(href)
-    const move = { address, isWaiting: false }
+    const move: Move = { address, isWaiting: false, end: null }
     const isHere = isOpen(address)
     newest = move
     const go = (hasFiles: boolean) => {
@@ -90,8 +144,10 @@ export function movePage(href: Href, action: MoveAction): void {
     move.isWaiting = loading !== null
     if (loading === null) go(true)
     else
-        void loading.then(hasFiles => {
-            if (newest === move) go(hasFiles)
+        move.end = loading.then(hasFiles => {
+            if (newest !== move) return false
+            go(hasFiles)
+            return true
         })
 }
 
