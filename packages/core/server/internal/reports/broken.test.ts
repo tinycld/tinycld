@@ -182,19 +182,20 @@ test('a job does nothing while another one does the same work', async () => {
     expect((await one(id)).broken).not.toBeNull()
 })
 
-// 150 definitions of about 115 KiB are 17 MiB, more than the memory of a call, also without what the many small objects
-// of each one take. This test takes some seconds: it writes them
+// The text of 108 definitions is 12 MiB, and the 3,000 small objects of each one take much more: a call of 16 MiB cannot
+// hold them. More than 100 are broken, so `validate` needs two calls. This test takes some seconds: it writes them
 test('many large reports of two users are checked, one definition at a time', async () => {
+    await build()
     const before = (await allReports()).length
     for (const user of [owner, member]) {
-        for (let page = 0; page < 25; page++) {
+        for (let page = 0; page < 18; page++) {
             // One transaction, which has 1 s: 15 of them needed more than 300 ms on a busy laptop
             await probe('many', { owner: user.id, count: 3, size: 90_000 })
         }
     }
     await build()
     const found = await allReports()
-    expect(found).toHaveLength(before + 150)
+    expect(found).toHaveLength(before + 108)
     expect(found.filter(report => report.title === 'Large' && !report.broken)).toEqual([])
     const calls = await validateAll()
     // A call lists at most 100 broken reports
