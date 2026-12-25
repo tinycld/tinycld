@@ -30,6 +30,8 @@ const schema: SchemaInfo = {
             state: { type: 'enum', values: ['open', 'closed'] },
             team: relation('zoo/teams'),
             seller: relation('users'),
+            users: relation('users'),
+            Users: relation('zoo/teams'),
         },
     },
     'zoo/gifts': { fields: { label: text, squad: relation('zoo/teams'), place: text } },
@@ -225,6 +227,88 @@ describe('a source of a wrong form is left out', () => {
     })
 })
 
+// The build of a package does not check its types, so a source can have any form
+describe('a source with a part that is no list or no object', () => {
+    const good = teams({ links: [] })
+    const without = (name: keyof ReportSource) =>
+        Object.fromEntries(Object.entries(sales()).filter(([key]) => key !== name))
+    const [amount] = sales().fields
+    const parts = [
+        { collection: 'zoo/sales', columns: { amount: 'total' } },
+        { collection: 'zoo/gifts' },
+    ]
+
+    test.each<[string, object, string]>([
+        ['no links', without('links'), '`links` is no list'],
+        ['no fields', without('fields'), '`fields` is no list'],
+        ['no reads', without('reads'), '`reads` is no object'],
+        ['reads null', { ...sales(), reads: null }, '`reads` is no object'],
+        ['reads a text', { ...sales(), reads: 'zoo/sales' }, '`reads` is no object'],
+        [
+            'a collection that is no text',
+            { ...sales(), reads: { collection: ['zoo/sales'] } },
+            '`reads.collection` is no text',
+        ],
+        ['a null field', { ...sales(), fields: [amount, null] }, '`fields.1` is no object'],
+        ['a null link', { ...sales(), links: [null] }, '`links.0` is no object'],
+        ['a field with no key', { ...sales(), fields: [{}] }, '`fields.0.key` is no text'],
+        [
+            'a column that is no text',
+            { ...sales(), fields: [{ ...amount, column: 5 }] },
+            '`fields.0.column` is no text',
+        ],
+        [
+            'aggregates that are no list',
+            { ...sales(), fields: [{ ...amount, aggregates: 5 }] },
+            '`fields.0.aggregates` is no list',
+        ],
+        [
+            'options null',
+            { ...sales(), fields: [{ ...amount, options: null }] },
+            '`fields.0.options` is no list',
+        ],
+        [
+            'a null option',
+            { ...sales(), fields: [{ ...amount, options: [null] }] },
+            '`fields.0.options.0` is no object',
+        ],
+        ['aliases null', { ...sales(), aliases: null }, '`aliases` is no object'],
+        ['watch a text', { ...sales(), watch: 'zoo/teams' }, '`watch` is no list'],
+        ['a slowRule of a number', { ...sales(), slowRule: 5 }, '`slowRule` is no text'],
+        ['parts no list', { ...sales(), reads: { parts: {} } }, '`reads.parts` is no list'],
+        [
+            'a null part',
+            { ...sales(), reads: { parts: [...parts, null] } },
+            '`reads.parts.2` is no object',
+        ],
+        [
+            'columns null',
+            { ...sales(), reads: { parts: [{ ...parts[0], columns: null }] } },
+            '`reads.parts.0.columns` is no object',
+        ],
+        [
+            'values null',
+            { ...sales(), reads: { parts: [{ ...parts[0], values: null }] } },
+            '`reads.parts.0.values` is no object',
+        ],
+    ])('%s: only this one is left out', (_, form, problem) => {
+        const entry: ReportSource = JSON.parse(JSON.stringify(form))
+        for (const known of [schema, null]) {
+            const { sources, problems } = buildSources([entry, good], known)
+            expect([...sources.keys()]).toEqual(['zoo.teams'])
+            expect(problems['zoo.sales']).toContain(problem)
+        }
+    })
+
+    test('leaves out a source that links to it, with the reason', () => {
+        const entry: ReportSource = JSON.parse(JSON.stringify(without('fields')))
+        expect(buildSources([entry, teams()], schema).problems).toEqual({
+            'zoo.sales': ['`fields` is no list'],
+            'zoo.teams': ['link "sales": the source "zoo.sales" is left out'],
+        })
+    })
+})
+
 test('an amount needs no currency field when the source has a currency', () => {
     const currency = async () => 'EUR'
     const entry = sales('total', { fields: [field('total', 'money')], currency })
@@ -233,6 +317,16 @@ test('an amount needs no currency field when the source has a currency', () => {
 
 describe('a source that does not fit the schema is left out', () => {
     test.each<[string, ReportSource, string]>([
+        [
+            'a column with the name of a table',
+            withField(field('rater', 'relation', { column: 'users' })),
+            'the server cannot read the column "users" of "zoo/sales", because a table has this name',
+        ],
+        [
+            'a link by a column with the name of a table',
+            sales('total', { links: [toOne('user', 'zoo.teams', 'Users')] }),
+            'the server cannot read the column "Users" of "zoo/sales", because a table has this name',
+        ],
         [
             'no such collection',
             sales('total', { reads: { collection: 'zoo/ghosts' } }),
@@ -493,6 +587,12 @@ test('the catalog has no collection and no column', () => {
         ],
         links: [{ key: 'team', label: 'team', target: 'zoo.teams', cardinality: 'toOne' }],
     })
+})
+
+test('the catalog names no source that is not in it', () => {
+    const { sources } = buildSources([teams(), sales()], schema)
+    const some = new Map([...sources].filter(([key]) => key === 'zoo.sales'))
+    expect(catalogOf(some)).toMatchObject([{ key: 'zoo.sales', links: [] }])
 })
 
 test('the information of a compiled schema has addresses', () => {

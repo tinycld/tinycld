@@ -37,7 +37,14 @@ import {
 } from '@tinycld/core/client/ui/sheet/surface-room'
 import { type ButtonShortcut, ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { X } from 'lucide-react-native'
-import { createContext, type ReactNode, type RefObject, useContext, useState } from 'react'
+import {
+    createContext,
+    type ReactNode,
+    type Ref,
+    type RefObject,
+    useContext,
+    useState,
+} from 'react'
 import {
     Platform,
     Pressable,
@@ -118,7 +125,7 @@ export interface DialogProps {
     testID?: string
     /** Off for a dialog that must be answered — a confirm — rather than dismissed. */
     hasCloseButton?: boolean
-    /** Focused on open instead of the first focusable element. */
+    /** Focused on open instead of the first focusable element. That one gets the focus when this one cannot take it. */
     initialFocusRef?: RefObject<{ focus: () => void } | null>
     /**
      * Moves the focus on close, in place of handing it back to the element
@@ -601,6 +608,8 @@ interface DialogActionButtonProps {
     showsReason?: boolean
     /** A keyboard shortcut for the action; the button then shows it (see ShortcutButton). */
     shortcut?: ButtonShortcut
+    /** For a caller that gives it the focus again: a button that is off loses it. */
+    buttonRef?: Ref<ViewInstance>
     testID?: string
 }
 
@@ -628,6 +637,7 @@ function ActionButtonControl({
     isDestructive = false,
     requiresServer,
     shortcut,
+    buttonRef,
     testID,
 }: Omit<DialogActionButtonProps, 'showsReason'> & { requiresServer: boolean }) {
     const variant = isDestructive ? 'destructive' : 'default'
@@ -635,6 +645,7 @@ function ActionButtonControl({
     if (shortcut) {
         return (
             <ShortcutButton
+                ref={buttonRef}
                 label={label}
                 shortcut={shortcut}
                 onPress={onPress}
@@ -650,6 +661,8 @@ function ActionButtonControl({
     const ActionButton = requiresServer ? ServerActionButton : Button
     return (
         <ActionButton
+            // The type of the library says that the ref gets the props, and it gets the view
+            ref={buttonRef as unknown as Ref<never>}
             onPress={onPress}
             isDisabled={isDisabled}
             size="sm"

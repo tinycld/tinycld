@@ -6,6 +6,7 @@ import {
 } from '@tinycld/core/server/internal/reports/engine/sources/form'
 import { schemaProblems } from '@tinycld/core/server/internal/reports/engine/sources/schema-check'
 import type { SchemaInfo } from '@tinycld/core/server/internal/reports/engine/sources/schema-info'
+import { structureProblems } from '@tinycld/core/server/internal/reports/engine/sources/structure'
 import type { ReportSource } from '@tinycld/core/server/internal/reports/source-types'
 import type {
     SourceDefinition,
@@ -77,10 +78,15 @@ function definitionOf({ key, label, fields, links, aliases }: ReportSource): Sou
 
 type Entries = ReadonlyMap<string, ReportSource>
 
-function* sameCurrencyProblems({ fields }: ReportSource, entries: Entries) {
+/** `unreadable` has the keys of the sources that are not in `entries` because of their structure. */
+function* sameCurrencyProblems(
+    { fields }: ReportSource,
+    entries: Entries,
+    unreadable: ReadonlySet<string>
+) {
     for (const { key, sameCurrencyAs } of fields) {
         const name = sameCurrencyAs && splitFieldName(sameCurrencyAs)
-        if (!name) continue
+        if (!name || unreadable.has(name.source)) continue
         const other = entries.get(name.source)
         const field = other?.fields.find(one => one.key === name.field)
         if (!other) yield `field "${key}": there is no source "${name.source}"`
@@ -92,8 +98,14 @@ function* sameCurrencyProblems({ fields }: ReportSource, entries: Entries) {
     }
 }
 
-function* targetProblems({ links }: ReportSource, entries: Entries) {
+function* targetProblems(
+    { links }: ReportSource,
+    entries: Entries,
+    unreadable: ReadonlySet<string>
+) {
     for (const { key, target, backField } of links) {
+        // `leaveOutLinked` gives the reason
+        if (unreadable.has(target)) continue
         const other = entries.get(target)
         if (!other) yield `link "${key}": there is no source "${target}"`
         const parts = other && partsOf(other)
@@ -127,13 +139,21 @@ export function buildSources(
     schema: SchemaInfo | null
 ): BuiltSources {
     const sorted = entries.toSorted((a, b) => (a.key < b.key ? -1 : 1))
-    const byKey: Entries = new Map(sorted.map(entry => [entry.key, entry]))
     const problems = new Map<string, string[]>()
     for (const entry of sorted) {
+        const found = [...structureProblems(entry)]
+        if (found.length > 0) problems.set(entry.key, found)
+    }
+    // From here on, each check reads the lists and the objects of these with no more questions
+    const readable = sorted.filter(({ key }) => !problems.has(key))
+    const byKey: Entries = new Map(readable.map(entry => [entry.key, entry]))
+    const unreadable: ReadonlySet<string> = new Set(problems.keys())
+    for (const entry of readable) {
         const found = [...formProblems(entry)]
         // The next checks read a source of a correct form
         if (found.length === 0) {
-            found.push(...sameCurrencyProblems(entry, byKey), ...targetProblems(entry, byKey))
+            found.push(...sameCurrencyProblems(entry, byKey, unreadable))
+            found.push(...targetProblems(entry, byKey, unreadable))
             if (schema) found.push(...schemaProblems(entry, byKey, schema))
         }
         if (found.length > 0) problems.set(entry.key, found)

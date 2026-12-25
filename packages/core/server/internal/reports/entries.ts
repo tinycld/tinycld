@@ -9,23 +9,26 @@ const sources = new Map<string, ReportSource>()
 const shipped = new Map<string, ShippedReport>()
 let isLoaded = false
 
-const KEY = /^([a-z][a-z0-9_]*)\.[a-z][a-z0-9_]*$/
+const KEY = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/
 
-function add<T extends { key: string }>(list: Map<string, T>, kind: string, entry: T): string {
+function add<T extends { key: string }>(list: Map<string, T>, kind: string, entry: T): void {
     const name = `the ${kind} ${JSON.stringify(entry.key)}`
     if (isLoaded) throw new Error(`reports: give ${name} while the server code loads`)
-    const pkg = KEY.exec(entry.key)?.[1]
-    if (pkg === undefined) throw new Error(`reports: the key of ${name} is not <package>.<name>`)
+    if (!KEY.test(entry.key)) throw new Error(`reports: the key of ${name} is not <package>.<name>`)
     if (list.has(entry.key)) throw new Error(`reports: ${name} is registered`)
     list.set(entry.key, entry)
-    return pkg
 }
 
-/** Adds a source, and gives the name of its package. */
 export const addSource = (source: ReportSource) => add(sources, 'source', source)
 
-/** Adds a report that comes with a package, and gives the name of the package. */
+/** Adds a report that comes with a package. */
 export const addShippedReport = (report: ShippedReport) => add(shipped, 'report', report)
+
+/**
+ * The keys of the sources until now. For `scripts/report-sources.mjs`, which loads one package after the other: here
+ * nobody can see which package gives a source. It does not end the registration.
+ */
+export const sourceKeys = () => [...sources.keys()]
 
 /**
  * What all packages gave. Call it only in a function, a hook or a job. It ends the registration, so a call at the top of a

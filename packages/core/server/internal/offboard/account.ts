@@ -1,4 +1,5 @@
 import type { OffboardContext } from 'ferrobase:server'
+import type { OffboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
 
 /**
  * What core has of a user who is deleted and that is access, or that says nothing about old work: the levels of access to
@@ -14,11 +15,15 @@ import type { OffboardContext } from 'ferrobase:server'
 export async function offboardAccount({
     user,
     db,
-}: Pick<OffboardContext, 'user' | 'db'>): Promise<void> {
+    deadline,
+}: Pick<OffboardContext, 'user' | 'db'> & {
+    deadline: Pick<OffboardDeadline, 'check'>
+}): Promise<void> {
     const levels = await db.find('core/org_pkg_access', { where: { user: { _eq: user.id } } })
     if (levels.length > 0) {
         await db.batch(levels.map(({ id }) => ({ delete: 'core/org_pkg_access', id })))
     }
+    deadline.check()
     // The delete itself writes the row too, so a write with no change would only run the `after` hooks of `users` twice
     const account = await db.get('users', user.id)
     if (account?.metadata != null) await db.update('users', user.id, { metadata: null })

@@ -46,6 +46,24 @@ test('a package gets its addresses one time', () => {
     ])
 })
 
+// A source with the key of another package takes no address from it, and gives the package no second one
+test('each package gets its addresses at its own routes, whatever keys it gives', () => {
+    const other = vi.fn()
+    const yaks = { routes: { get: other, post: other, put: other, patch: other, delete: other } }
+    registry.provideReportSource(server, source('yaks.herd'))
+    registry.provideReportSource(server, source('zoo.teams'))
+    registry.provideReportSource(yaks, source('yaks.barns'))
+    expect(post).toHaveBeenCalledTimes(3)
+    expect(other).toHaveBeenCalledTimes(3)
+})
+
+test('the check reads the keys and the list stays open', () => {
+    registry.provideReportSource(server, source('zoo.teams'))
+    expect(entries.sourceKeys()).toEqual(['zoo.teams'])
+    registry.provideReportSource(server, source('zoo.pens'))
+    expect(entries.sourceKeys()).toEqual(['zoo.teams', 'zoo.pens'])
+})
+
 test.each(['Teams', 'teams', 'zoo.', 'zoo.Teams', 'zoo.a.b'])('%s is no key', key => {
     expect(() => registry.provideReportSource(server, source(key))).toThrow(key)
     expect(() => registry.provideShippedReport(report(key))).toThrow(key)

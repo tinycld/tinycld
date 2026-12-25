@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, test, vi } from 'vitest'
 import {
     dateTimeText,
     formatDateTime,
@@ -6,10 +6,56 @@ import {
     isTwelveHour,
     readerTimeZone,
     timeZoneWords,
+    zoneOf,
 } from './date-time'
 
 const AT = '2026-11-14 22:07:00.000Z'
 const CHICAGO = 'America/Chicago'
+
+describe('zoneOf', () => {
+    test('the request has the clock changes of the zone', () => {
+        const { changes } = zoneOf('America/New_York')
+        expect(changes).toContainEqual([Date.UTC(2026, 2, 8, 7), -240])
+        expect(changes).toContainEqual([Date.UTC(2026, 10, 1, 6), -300])
+        expect(changes.length).toBeLessThanOrEqual(600)
+    })
+
+    it('starts with the offset of 1970 and ends before 2100, in order', () => {
+        const { name, changes } = zoneOf(CHICAGO)
+        expect(name).toBe(CHICAGO)
+        expect(changes[0]).toEqual([0, -360])
+        const instants = changes.map(([from]) => from)
+        expect(instants).toEqual([...instants].sort((a, b) => a - b))
+        expect(instants.at(-1)).toBeLessThan(Date.UTC(2100, 0, 1))
+    })
+
+    it('has one entry for a zone with no clock change', () => {
+        expect(zoneOf('UTC').changes).toEqual([[0, 0]])
+        expect(zoneOf('Not/AZone').changes).toEqual([[0, 0]])
+    })
+
+    it('finds two changes that are one week apart', () => {
+        const { changes } = zoneOf('America/Boa_Vista')
+        expect(changes).toContainEqual([Date.UTC(2000, 9, 8, 4), -180])
+        expect(changes).toContainEqual([Date.UTC(2000, 9, 15, 3), -240])
+    })
+
+    // The server refuses more than 600 entries. These zones have the most changes.
+    it.each([
+        'Africa/Casablanca',
+        'Asia/Gaza',
+        'Asia/Hebron',
+        'Europe/London',
+    ])('stays inside the limit of the server for %s', zone => {
+        const { changes } = zoneOf(zone)
+        expect(changes.length).toBeLessThanOrEqual(600)
+        expect(changes.every(([, offset]) => Number.isInteger(offset))).toBe(true)
+    })
+
+    it('finds the changes of a zone one time', () => {
+        expect(zoneOf(CHICAGO)).toBe(zoneOf(CHICAGO))
+    })
+})
 
 describe('formatDateTime', () => {
     it("writes an instant as the day and time on the zone's wall clock", () => {
