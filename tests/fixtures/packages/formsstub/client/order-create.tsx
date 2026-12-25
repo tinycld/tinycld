@@ -23,20 +23,22 @@ function useOrderCreate(host: FormHost, onCreated: () => void) {
 
     const save = useMutation({
         mutationFn: ({ columns, fields, tables }: SplitValues) => {
-            const values = { name: String(columns.name ?? ''), form: create.formId, fields }
-            // The order and its lines are stored together, or not at all
+            const order = { name: String(columns.name ?? ''), form: create.formId, fields }
+            // The lines are values too: after a lost answer, core writes what the user changed in them
+            const lines = (tables.lines ?? []).map((row, position) => ({
+                id: row.id,
+                ...lineMapper.toRecord(row, position),
+            }))
             return saveNewRecord(orders, record, {
-                values,
+                values: { ...order, lines },
+                rows: { lines: { collection: orderLines, parent: 'parent' } },
+                // The order and its lines are stored together, or not at all
                 insert: id =>
                     atomic(() => {
-                        orders.insert({ id, ...values })
-                        for (const [position, row] of (tables.lines ?? []).entries())
-                            orderLines.insert({
-                                id: row.id,
-                                parent: id,
-                                ...lineMapper.toRecord(row, position),
-                            })
+                        orders.insert({ id, ...order })
+                        for (const line of lines) orderLines.insert({ ...line, parent: id })
                     }),
+                // `changed` has no lines
                 change: (id, changed) =>
                     orders.update(id, draft => {
                         Object.assign(draft, changed)

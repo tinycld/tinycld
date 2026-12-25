@@ -14,6 +14,7 @@ import {
     uniqueRecord,
 } from './forms-helpers'
 import { expect, test } from './harness/test'
+import { holdWrites } from './held-writes'
 import { login, navigateToPackage, PHONE, signInAsCollaborator } from './helpers'
 
 const LAYOUTS = [
@@ -138,6 +139,45 @@ for (const { layout, viewport } of LAYOUTS) {
             await expectStored(page, name, [first, edited], ['1', '45'])
             await close()
         })
+    })
+}
+
+const NO_ANSWER = 'The server did not answer. Your change may be saved: look before you try again.'
+
+for (const { lost, isStored } of [
+    { lost: 'answer', isStored: true },
+    { lost: 'save', isStored: false },
+]) {
+    test(`lines that the user changes after a lost ${lost} of a new order are saved`, async ({
+        page,
+    }) => {
+        const writes = await holdWrites(page)
+        const name = uniqueRecord(`Lost ${lost}`)
+        await login(page)
+        await navigateToPackage(page, 'formsstub')
+        await startOrder(page, name)
+        const kept = await addLine(page)
+        await pickItem(page, kept, 'widget')
+        await cell(page, kept, 'qty').fill('1')
+        const removed = await addLine(page)
+        await pickItem(page, removed, 'widget')
+        await cell(page, removed, 'qty').fill('1')
+
+        writes.start()
+        await page.getByTestId('formsstub-order-create').click()
+        if (isStored) await writes.loseAnswer()
+        else await writes.loseWrite()
+        writes.stop()
+        await expect(page.getByText(NO_ANSWER)).toBeVisible()
+
+        await cell(page, kept, 'qty').fill('2')
+        await rowMenu(page, removed, 'remove')
+        const added = await addLine(page)
+        await pickItem(page, added, 'gadget')
+        await cell(page, added, 'qty').fill('5')
+        await createOrder(page)
+
+        await expectStored(page, name, [kept, added], ['2', '5'])
     })
 }
 
