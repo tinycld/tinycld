@@ -10,7 +10,7 @@
 @tinycld/core/shared/lib/forms/table-rows
 @tinycld/core/shared/lib/forms/values
 @tinycld/core/client/lib/forms/host-ui
-@tinycld/core/client/lib/forms/use-form-hosts
+@tinycld/core/client/lib/forms/use-form-hosts  @tinycld/core/lib/packages/derive-form-hosts
 @tinycld/core/client/lib/forms/use-forms-of-host
 @tinycld/core/client/lib/use-leave-guard
 @tinycld/core/client/ui/forms

@@ -1,6 +1,7 @@
 import { ContentHeading } from '@tinycld/core/client/components/ContentHeading'
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
-import { useFormHost, useFormHosts } from '@tinycld/core/client/lib/forms/use-form-hosts'
+import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { useOpenFormHosts } from '@tinycld/core/client/internal/lib/forms/use-open-form-hosts'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { useLocalSearchParams } from 'one'
@@ -20,9 +21,8 @@ function pickHost(host: string) {
  * What is below, where there are several hosts. It stays while the list of hosts and the forms of one change places, and
  * takes the focus then: the pressed row is gone, and a screen reader learns which host is open.
  */
-function HostHeading({ hostKey }: { hostKey: string | undefined }) {
-    const hosts = useFormHosts()
-    const host = useFormHost(hostKey)
+function HostHeading({ hosts, hostKey }: { hosts: readonly FormHost[]; hostKey?: string }) {
+    const host = hosts.find(found => found.key === hostKey)
     if (hosts.length <= 1) return null
     return (
         <ContentHeading
@@ -38,19 +38,29 @@ function HostHeading({ hostKey }: { hostKey: string | undefined }) {
 }
 
 function Body() {
-    const hosts = useFormHosts()
+    const { hosts, isReady } = useOpenFormHosts()
     const params = useLocalSearchParams<{ host?: string }>()
-    const hostKey = params.host ?? (hosts.length === 1 ? hosts[0].key : undefined)
+    // Not before the hosts of the packages are there: with one host now, more can come
+    const only = isReady && hosts.length === 1 ? hosts[0].key : undefined
+    const hostKey = params.host ?? only
+    const isLoading = !isReady && hostKey !== undefined && !hosts.some(h => h.key === hostKey)
     return (
         <>
-            <HostHeading hostKey={hostKey} />
-            <HostContent hostKey={hostKey} />
+            <HostHeading hosts={hosts} hostKey={hostKey} />
+            <HostContent hosts={hosts} hostKey={hostKey} isVisible={!isLoading} />
         </>
     )
 }
 
-function HostContent({ hostKey }: { hostKey: string | undefined }) {
-    if (!hostKey) return <FormsHostList onPick={pickHost} />
+interface HostContentProps {
+    hosts: readonly FormHost[]
+    hostKey: string | undefined
+    isVisible: boolean
+}
+
+function HostContent({ hosts, hostKey, isVisible }: HostContentProps) {
+    if (!isVisible) return null
+    if (!hostKey) return <FormsHostList hosts={hosts} onPick={pickHost} />
     return <FormsList hostKey={hostKey} onOpen={openForm} />
 }
 
