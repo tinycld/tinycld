@@ -44,6 +44,15 @@ test('refuses a key that exists, also a key of core', () => {
     )
 })
 
+test.each([
+    'core:gadget',
+    'otherstub:gadget',
+])('refuses the key %s for a collection of another package', key => {
+    expect(() => registry.provideFormHost({ ...widget, key })).toThrow(
+        `the key of a form host of formsstub/widgets starts with "formsstub:"`
+    )
+})
+
 test.each(['formHost', 'formHosts'] as const)('refuses a host after a call of %s', read => {
     registry[read]('core:web_form')
     expect(() => registry.provideFormHost(widget)).toThrow('after the load')
