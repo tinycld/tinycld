@@ -314,6 +314,76 @@ test('a new file takes the place of the old one in one write, and a refused writ
     expect(await filesOf(id)).toEqual([])
 })
 
+const invalidFile = { reason: 'invalid_file' }
+
+test('the row of a file that the record still names cannot be deleted', async () => {
+    const { id, file } = await widgetWithFile(await fileForm(true))
+    await expect(remove(member, WIDGET_FILES, file)).rejects.toMatchObject(invalidFile)
+    // Also in a write of the record that keeps the name
+    await expect(
+        member.connection.write([
+            { op: 'update', collection: WIDGETS, id, set: { name: 'other' } },
+            { op: 'delete', collection: WIDGET_FILES, id: file },
+        ])
+    ).rejects.toMatchObject(invalidFile)
+    expect(await filesOf(id)).toEqual([file])
+    // The whole record goes with its files
+    await remove(member, WIDGETS, id)
+    expect(await filesOf(id)).toEqual([])
+})
+
+test('an id that the field had as text is new to it as a file field', async () => {
+    const { file } = await widgetWithFile(await fileForm())
+    const asText = await createForm('formsstub:widget', field('doc', 'text', { label: 'Doc' }))
+    const id = await createWidget({ form: asText, fields: { doc: file } })
+    await expect(update(member, WIDGETS, id, { form: await fileForm() })).rejects.toMatchObject(
+        invalidFile
+    )
+})
+
+/** The write of the app for a new file of a field, from what one person saw. */
+const addFile = async (widget: string, value: (file: string) => string | string[]) => {
+    const file = await upload(member)
+    const write = member.connection.write(
+        [
+            { op: 'insert', collection: WIDGET_FILES, row: fileRow(member, widget, file) },
+            {
+                op: 'update',
+                collection: WIDGETS,
+                id: widget,
+                set: { fields: { doc: value(file) } },
+            },
+        ],
+        { jsonFields: new Set(['fields']) }
+    )
+    return { file, write }
+}
+
+test('two writers on an empty single field leave one row', async () => {
+    const id = await createWidget({ form: await fileForm() })
+    const first = await addFile(id, file => file)
+    await first.write
+    // The second person saw the field empty too, so the write removes no row
+    const second = await addFile(id, file => file)
+    await expect(second.write).rejects.toMatchObject(invalidFile)
+    expect(await filesOf(id)).toEqual([first.file])
+})
+
+test('two writers on a list lose no file', async () => {
+    const form = await createForm(
+        'formsstub:widget',
+        field('doc', 'file', { ...PDF, label: 'Doc', multiple: true })
+    )
+    const id = await createWidget({ form })
+    const first = await addFile(id, file => [file])
+    await first.write
+    const stale = await addFile(id, file => [file])
+    await expect(stale.write).rejects.toMatchObject(invalidFile)
+    const second = await addFile(id, file => [first.file, file])
+    await second.write
+    expect(await filesOf(id)).toEqual([first.file, second.file].sort())
+})
+
 test('a guest writes nothing', async () => {
     const guest = await clients.signIn('guest')
     await expect(insert(guest, WIDGETS, { id: newId(), name: 'w' })).rejects.toThrow()

@@ -1,7 +1,7 @@
 // The server code of a package with form hosts: provide each host at the load, bind its hooks, and do for its rows what
 // core cannot do, because it does not know their collection.
 import { hooks, log, reject } from 'ferrobase:server'
-import { formHostHooks, hostRowProblem, provideFormHost } from '@tinycld/core/server/forms'
+import { bindFormHost, hostRowProblem } from '@tinycld/core/server/forms'
 import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
 // By the npm name, because the app imports this file too: a relative import makes it server code
 import { orderHost, widgetHost } from '@tinycld/formsstub/shared/hosts'
@@ -13,16 +13,8 @@ guardPackageWrites({ hooks, reject }, 'formsstub', [
     'formsstub/order_lines',
 ])
 
-const widget = formHostHooks({ reject, log }, provideFormHost(widgetHost))
-hooks.before('formsstub/widgets', 'create', widget.create)
-hooks.before('formsstub/widgets', 'update', widget.update)
-// A host with files
-hooks.beforeCommit('formsstub/widgets', widget.commit)
-
-const order = provideFormHost(orderHost)
-const orderHooks = formHostHooks({ reject, log }, order)
-hooks.before('formsstub/orders', 'create', orderHooks.create)
-hooks.before('formsstub/orders', 'update', orderHooks.update)
+bindFormHost({ hooks, reject, log }, widgetHost)
+const order = bindFormHost({ hooks, reject, log }, orderHost)
 
 const cents = (value: number) => Math.round(value * 100) / 100
 

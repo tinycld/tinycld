@@ -9,24 +9,43 @@ import {
     type Row,
 } from '@tinycld/core/server/internal/forms/check-record'
 import { ensureDefaultForm } from '@tinycld/core/server/internal/forms/default-form'
-import { areFilesOf } from '@tinycld/core/server/internal/forms/host-files'
+import { areFilesOf, isEachFileRowIn } from '@tinycld/core/server/internal/forms/host-files'
 import { storedDefinition } from '@tinycld/core/server/internal/forms/stored-definition'
 import { fileFieldsOf, fileIdsOf } from '@tinycld/core/shared/internal/lib/forms/file-fields'
 import { NOT_IN_FORM } from '@tinycld/core/shared/internal/lib/forms/messages'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
-import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
+import { type FormHostDef, findBuiltin } from '@tinycld/core/shared/lib/forms/host'
 
 const SIBLING_PAGE = 10
 
-/** The ids that a write adds to each file field of the record. */
-function newFileIds(host: FormHostDef, definition: FormDefinition, record: Row, old: Row | null) {
+/** A built-in has its value in a column of the record, a custom field in the JSON column. */
+function fileValueIn(host: FormHostDef, key: string, isColumn: boolean, row: Readonly<Row>) {
+    return isColumn ? row[key] : own(fieldsOf(host, row) ?? {}, key)
+}
+
+/**
+ * The ids that a write adds to each file field of the record. An id is new when it is new to the field as a file field:
+ * a field that was a text in the form before the write had no file, whatever it said.
+ */
+function newFileIds(
+    host: FormHostDef,
+    definition: FormDefinition,
+    oldDefinition: FormDefinition | null,
+    record: Row,
+    old: Row | null
+) {
+    const wereFiles = new Set(
+        oldDefinition === null ? [] : fileFieldsOf(host, oldDefinition).map(field => field.key)
+    )
     return fileFieldsOf(host, definition).flatMap(({ key, isColumn }) => {
-        const valueIn = (row: Row | null) => {
-            if (row === null) return undefined
-            return isColumn ? row[key] : own(fieldsOf(host, row) ?? {}, key)
-        }
-        const before = new Set(fileIdsOf(valueIn(old)))
-        const ids = fileIdsOf(valueIn(record)).filter(id => !before.has(id))
+        const before = new Set(
+            old !== null && wereFiles.has(key)
+                ? fileIdsOf(fileValueIn(host, key, isColumn, old))
+                : []
+        )
+        const ids = fileIdsOf(fileValueIn(host, key, isColumn, record)).filter(
+            id => !before.has(id)
+        )
         if (ids.length === 0) return []
         return { key, column: isColumn ? key : `${host.fieldsColumn}.${key}`, ids }
     })
@@ -44,10 +63,41 @@ interface HookContext {
     db: Tx
 }
 
-interface CommitContext {
+export interface CommitContext {
     changes: readonly { record: Readonly<Row> | null; old: Readonly<Row> | null }[]
     authority: HookAuthority
     db: Tx
+}
+
+/** What one write did to the rows of the files of one field of one record. */
+interface TouchedField {
+    recordId: string
+    field: string
+    deleted: string[]
+    hasNew: boolean
+}
+
+function touchedFields(
+    files: NonNullable<FormHostDef['files']>,
+    changes: CommitContext['changes']
+) {
+    const touched = new Map<string, TouchedField>()
+    const at = (row: Readonly<Row>) => {
+        const recordId = String(row[files.recordColumn] ?? '')
+        const field = String(row[files.fieldColumn] ?? '')
+        const key = JSON.stringify([recordId, field])
+        const found = touched.get(key) ?? { recordId, field, deleted: [], hasNew: false }
+        touched.set(key, found)
+        return found
+    }
+    for (const { record, old } of changes) {
+        const now = record === null ? null : at(record)
+        const before = old === null ? null : at(old)
+        // A deleted row, and one that a rule of the package lets move, leave the field that they were in
+        if (before !== null && before !== now) before.deleted.push(String(old?.id))
+        if (now !== null) now.hasNew = true
+    }
+    return touched.values()
 }
 
 export interface HostHooks {
@@ -58,6 +108,12 @@ export interface HostHooks {
      * this record and this field. At the commit, because the rows of a new record come after it in the same write.
      */
     commit(context: CommitContext): Promise<void>
+    /**
+     * For a host with `files`, bound with `hooks.beforeCommit` on the collection of the files: after a write of a client,
+     * a record names no row that is gone, and a file field names each of its rows. So a single field has one row, and of
+     * two people who change one field at the same time, the second is refused and loses no file of the first.
+     */
+    commitFiles(context: CommitContext): Promise<void>
 }
 
 /** The definition of a form of the host; `'unknown'` for no such form, `'unreadable'` for one the checks cannot read. */
@@ -198,13 +254,55 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
         const definition = await definitionOf(db, host, record[formColumn])
         // The `before` hook refuses such a write; with no definition nothing says which fields hold files
         if (typeof definition === 'string' || host.files === undefined) return
-        for (const { key, column, ids } of newFileIds(host, definition, record, old)) {
-            if (await areFilesOf(db, host.files, String(record.id), key, ids)) continue
-            const label = definition.fields.find(f => f.key === key)?.label ?? key
-            throw reject('invalid_file', `${label} names a file that is not of this record.`, {
-                field: column,
-            })
+        let oldDefinition: FormDefinition | null = definition
+        if (old !== null && old[formColumn] !== record[formColumn]) {
+            const stored = await definitionOf(db, host, old[formColumn])
+            oldDefinition = typeof stored === 'string' ? null : stored
         }
+        const added = newFileIds(host, definition, oldDefinition, record, old)
+        for (const { key, column, ids } of added) {
+            if (await areFilesOf(db, host.files, String(record.id), key, ids)) continue
+            throw reject(
+                'invalid_file',
+                `${labelOf(definition, key)} names a file that is not of this record.`,
+                { field: column }
+            )
+        }
+    }
+
+    const labelOf = (definition: FormDefinition | null, key: string) =>
+        definition?.fields.find(f => f.key === key)?.label ?? key
+
+    async function checkFileRows(
+        db: Tx,
+        files: NonNullable<FormHostDef['files']>,
+        { recordId, field, deleted, hasNew }: TouchedField
+    ) {
+        const get = db.get.bind(db) as (collection: string, id: string) => Promise<Row | null>
+        const record = await get(host.collection, recordId)
+        // The whole record goes, with its files
+        if (record === null) return
+        const isColumn = findBuiltin(host, field)?.storage === 'column'
+        const named = new Set(fileIdsOf(fileValueIn(host, field, isColumn, record)))
+        const stored = await definitionOf(db, host, record[formColumn])
+        const definition = typeof stored === 'string' ? null : stored
+        const at = { field: isColumn ? field : `${host.fieldsColumn}.${field}` }
+        if (deleted.some(id => named.has(id))) {
+            throw reject(
+                'invalid_file',
+                `${labelOf(definition, field)} still names a file that this would remove.`,
+                at
+            )
+        }
+        // Rows of a key that the form has no file field for are of the package
+        if (!hasNew || definition === null) return
+        if (!fileFieldsOf(host, definition).some(f => f.key === field)) return
+        if (await isEachFileRowIn(db, files, recordId, field, named)) return
+        throw reject(
+            'invalid_file',
+            `The files of ${labelOf(definition, field)} changed in the meantime. Try again.`,
+            at
+        )
     }
 
     return {
@@ -214,6 +312,12 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
             if (authority === 'full') return
             for (const { record, old } of changes) {
                 if (record !== null) await checkFileValues(db, record, old)
+            }
+        },
+        commitFiles: async ({ changes, authority, db }) => {
+            if (authority === 'full' || host.files === undefined) return
+            for (const field of touchedFields(host.files, changes)) {
+                await checkFileRows(db, host.files, field)
             }
         },
     }

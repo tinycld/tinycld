@@ -52,6 +52,31 @@ export async function areFilesOf(
     return true
 }
 
+/** True when each row of the files of this record and this field has its id in `ids`. */
+export async function isEachFileRowIn(
+    db: ReadDb,
+    files: NonNullable<FormHostDef['files']>,
+    recordId: string,
+    field: string,
+    ids: ReadonlySet<string>
+): Promise<boolean> {
+    const find = db.find.bind(db) as unknown as FindByColumn
+    for (let after = ''; ; ) {
+        const page = await find(files.collection as Address, {
+            where: {
+                [files.recordColumn]: { _eq: recordId },
+                [files.fieldColumn]: { _eq: field },
+                ...(after !== '' && { id: { _gt: after } }),
+            },
+            orderBy: [{ field: 'id', direction: 'asc' }],
+            limit: PAGE,
+        })
+        if (page.some(row => !ids.has(String(row.id)))) return false
+        if (page.length < PAGE) return true
+        after = String(page.at(-1)?.id)
+    }
+}
+
 /** The files of a record of a host, with the rights of `db`, in the order of their ids. */
 export async function hostRecordFiles(
     db: ReadDb,
