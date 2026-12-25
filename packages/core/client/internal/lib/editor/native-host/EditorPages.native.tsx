@@ -156,9 +156,10 @@ function EditorPage({ page: { source, boot } }: { page: PooledPage }) {
             <WebView<object>
                 key={boot}
                 onLayout={onLayout}
-                onTouchStart={press?.start}
+                onTouchStart={({ nativeEvent }) => press?.start(nativeEvent)}
+                onTouchMove={({ nativeEvent }) => press?.move(nativeEvent)}
                 onTouchEnd={press?.end}
-                onTouchCancel={press?.end}
+                onTouchCancel={press?.cancel}
                 ref={setView}
                 source={{ html }}
                 // Not a list of addresses: the library gives each other one to the device. `followLink` decides.

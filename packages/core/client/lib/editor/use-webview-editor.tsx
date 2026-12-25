@@ -252,6 +252,7 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
         createFieldKeeper({
             isLocked: () => !latest.current.editable,
             focused: () => TextInput.State.currentlyFocusedInput(),
+            isThere: field => field.isConnected,
             focus: field => TextInput.State.focusTextInput(field),
         })
     )
