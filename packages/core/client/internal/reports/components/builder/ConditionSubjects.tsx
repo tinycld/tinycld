@@ -1,4 +1,7 @@
-import { type PickItem, PickMenu } from '@tinycld/core/ui/pick-menu'
+import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
+import type { SpecHop } from '@tinycld/core/shared/internal/reports/definition/schema'
+import type { Aggregate } from '@tinycld/core/shared/internal/reports/types'
+import { useBuilderShortcut } from '../../hooks/useBuilderShortcut'
 import { AGGREGATE_LABELS, aggregatesFor, describePath } from '../../lib/builder/columns'
 import {
     addFilterItem,
@@ -9,8 +12,6 @@ import {
     updateFilterItem,
 } from '../../lib/builder/filter'
 import type { FormulaRecord } from '../../lib/builder/formula-parts'
-import type { SpecHop } from '../../lib/spec'
-import type { Aggregate } from '../../lib/types'
 import { ColumnPicker } from './ColumnPicker'
 import {
     type ConditionInfo,
@@ -180,6 +181,9 @@ function AddRelated({ ctx, path, baseKey }: AdderProps) {
 
 // A condition on a field of the rows, or of a link's record itself.
 export function RowAdders({ ctx, path, baseKey }: AdderProps) {
+    const shortcut = useBuilderShortcut('$mod+Shift+l')
+    // The key opens the picker of the report's own filter only, the first list of the tree
+    const isFilterRoot = ctx.testID === 'report-builder-filter' && path.length === 0
     if (ctx.level) return null
     const onCondition = (next: SpecHop[]) =>
         ctx.change(
@@ -199,6 +203,7 @@ export function RowAdders({ ctx, path, baseKey }: AdderProps) {
                 testID={`${itemTestId(ctx, path)}-add-condition`}
                 toOneOnly
                 allowLinkEnd
+                shortcut={isFilterRoot ? shortcut : undefined}
             />
             <AddRelated ctx={ctx} path={path} baseKey={baseKey} />
         </>

@@ -14,7 +14,12 @@ interface ReportFrameProps {
     onRetry?: () => void
 }
 
-/** The report screen before its record is ready, or when it cannot be shown. */
+/** The frame while the catalog of the sources is not there. */
+export function catalogFrameState(catalog: { isError: boolean }): ReportFrameProps['state'] {
+    return catalog.isError ? 'error' : 'loading'
+}
+
+/** The report screen before its record or catalog is ready, or when it cannot be shown. */
 export function ReportFrame({ title, state, onBack, backLabel, onRetry }: ReportFrameProps) {
     const retry = onRetry ? { label: 'Retry', testID: 'report-retry', onPress: onRetry } : null
     return (

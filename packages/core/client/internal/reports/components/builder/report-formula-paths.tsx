@@ -1,5 +1,6 @@
-import type { FormulaLeafProps } from '@tinycld/core/components/forms-builder/FormulaEditor'
-import { type PickItem, PickMenu } from '@tinycld/core/ui/pick-menu'
+import type { FormulaLeafProps } from '@tinycld/core/client/internal/components/forms-builder/FormulaEditor'
+import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
+import type { SpecHop, SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { Fragment } from 'react'
 import {
     type Catalog,
@@ -11,7 +12,6 @@ import {
 } from '../../lib/builder/columns'
 import { contextAt } from '../../lib/builder/formula-ops'
 import { partOf, type ReportFormulaContext } from '../../lib/builder/formula-parts'
-import type { SpecHop, SpecNode } from '../../lib/spec'
 import { ColumnPicker } from './ColumnPicker'
 
 // The report formula leaves that read a field by a path: a field of the source

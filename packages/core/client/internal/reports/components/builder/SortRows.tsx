@@ -1,5 +1,5 @@
-import { ButtonGroup, useWatch } from '@tinycld/core/ui/form'
-import { type PickItem, PickMenu } from '@tinycld/core/ui/pick-menu'
+import { ButtonGroup, useWatch } from '@tinycld/core/client/ui/form'
+import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
 import { Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'

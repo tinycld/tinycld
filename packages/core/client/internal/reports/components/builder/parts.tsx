@@ -1,12 +1,12 @@
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { type Control, SelectInput } from '@tinycld/core/ui/form'
-import { type PickItem, PickMenu } from '@tinycld/core/ui/pick-menu'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { type Control, SelectInput } from '@tinycld/core/client/ui/form'
+import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
+import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
 import { type LucideIcon, Trash2 } from 'lucide-react-native'
 import { Pressable, Text, View } from 'react-native'
 import { firstTextField } from '../../lib/builder/columns'
 import type { BuilderDraft, FormulaDraft } from '../../lib/builder/draft'
-import type { CatalogSource } from '../../lib/types'
-import { REPORT_TAP_TARGET } from '../ReportHeader'
+import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 
 // Small parts every builder section shares.
 

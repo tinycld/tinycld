@@ -1,13 +1,18 @@
+import { newId } from '@ferrobase/client'
+import { usePackage } from '@ferrobase/client/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useAuth } from '@tinycld/core/lib/auth'
-import { handleMutationErrorsWithForm } from '@tinycld/core/lib/errors'
-import { useMutation } from '@tinycld/core/lib/mutations'
-import { useOrgHref } from '@tinycld/core/lib/org-routes'
-import { useStore } from '@tinycld/core/lib/pocketbase'
-import { useDebouncedValue } from '@tinycld/core/lib/use-debounced-value'
-import { useForm, useWatch, zodResolver } from '@tinycld/core/ui/form'
-import { router } from 'expo-router'
-import { newRecordId } from 'pbtsdb'
+import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
+import { saved } from '@tinycld/core/client/internal/lib/refusals'
+import { useAuth } from '@tinycld/core/client/lib/auth'
+import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { openPage } from '@tinycld/core/client/lib/open-page'
+import { useOrgHref } from '@tinycld/core/client/lib/org-routes'
+import { useDebouncedValue } from '@tinycld/core/client/lib/use-debounced-value'
+import { useForm, useWatch, zodResolver } from '@tinycld/core/client/ui/form'
+import schema from '@tinycld/core/schema'
+import type { ParamDef, ReportSpec } from '@tinycld/core/shared/internal/reports/definition/schema'
+import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
 import { useMemo, useState } from 'react'
 import type { Catalog } from '../lib/builder/columns'
 import {
@@ -22,17 +27,12 @@ import {
 import { problemsFromError } from '../lib/builder/errors'
 import { useReportBase } from '../lib/report-base'
 import { forgetSavedRuns } from '../lib/run-client'
-import { type ParamDef, parseSpec, type ReportSpec } from '../lib/spec'
-import type { CatalogSource } from '../lib/types'
+import { readStoredDefinition, refuseTooLarge } from '../lib/stored-definition'
 import { EDIT_KEY } from '../lib/view-url'
+import { useBackToReports } from './useBackToReports'
 import type { SavedReport } from './useReportRecord'
 
 const PREVIEW_DELAY_MS = 400
-export const MAX_TITLE = 200
-
-export function copyTitle(title: string): string {
-    return `Copy of ${title}`.slice(0, MAX_TITLE)
-}
 
 export interface BuilderInput {
     mode: 'new' | 'edit'
@@ -75,30 +75,32 @@ export function useReportBuilder(input: BuilderInput) {
     // The route of the report view; `base` in this hook is the builder's source.
     const reportBase = useReportBase()
     const queryClient = useQueryClient()
-    const [reportsCollection] = useStore('reports')
-    const schema = useMemo(() => builderSchema(catalog), [catalog])
+    const reports = usePackage('core').collection(schema.reports)
+    const setPageParams = useSetPageParams()
+    const toReports = useBackToReports()
+    const draftSchema = useMemo(() => builderSchema(catalog), [catalog])
     const defaults = useMemo(
         () =>
             record && spec
                 ? draftFromSpec(
                       spec,
-                      { title: record.title, description: record.description },
+                      { title: record.title ?? '', description: record.description ?? '' },
                       catalog
                   )
                 : emptyDraft(base),
         [record, spec, catalog, base]
     )
     const form = useForm<BuilderDraft>({
-        resolver: zodResolver(schema),
+        resolver: zodResolver(draftSchema),
         mode: 'onChange',
         defaultValues: defaults,
     })
     const values = useWatch({ control: form.control })
-    const parsed = schema.safeParse({ ...values, title: 'Preview' })
+    const parsed = draftSchema.safeParse({ ...values, title: 'Preview' })
     const specText = parsed.success ? JSON.stringify(specFromDraft(parsed.data, catalog)) : ''
     const debounced = useDebouncedValue(useLastValidSpecText(specText), PREVIEW_DELAY_MS)
     const previewSpec = useMemo(
-        () => (debounced ? parseSpec(JSON.parse(debounced)) : null),
+        () => (debounced ? readStoredDefinition(JSON.parse(debounced)) : null),
         [debounced]
     )
     // The Discard confirm of an edit: local UI state.
@@ -117,32 +119,38 @@ export function useReportBuilder(input: BuilderInput) {
     // fields of their own, validated as they are typed).
     const validateLists = () => void form.trigger([...LIST_NAMES])
 
-    const exit = () => {
-        if (mode === 'edit') router.setParams({ [EDIT_KEY]: undefined })
-        else if (router.canGoBack()) router.back()
-        else router.replace(orgHref(reportBase))
-    }
+    const leaveEditMode = () => setPageParams({ [EDIT_KEY]: undefined })
+    const exit = () => (mode === 'edit' ? leaveEditMode() : toReports())
 
+    // A refusal keeps the draft: the form is reset only by a success
     const save = useMutation({
-        mutationFn: function* ({ draft, asCopy, title }: SaveInput) {
+        mutationFn: async ({ draft, asCopy, title }: SaveInput) => {
             const nextSpec = specFromDraft(draft, catalog)
+            refuseTooLarge(nextSpec)
             if (mode === 'edit' && record && !asCopy) {
-                yield reportsCollection.update(record.id, row => {
-                    row.title = draft.title
-                    row.description = draft.description
-                    row.spec = nextSpec
-                })
+                await saved(
+                    reports.update(record.id, row => {
+                        row.title = draft.title
+                        row.description = draft.description
+                        row.spec = nextSpec
+                    }),
+                    () => false
+                )
                 return record.id
             }
-            const id = newRecordId()
-            yield reportsCollection.insert({
-                id,
-                owner: user.id,
-                title,
-                description: draft.description,
-                spec: nextSpec,
-                published: false,
-            })
+            const id = newId()
+            // The server sets `source`, `updated` and `broken`
+            await saved(
+                reports.insert({
+                    id,
+                    owner: user.id,
+                    title,
+                    description: draft.description,
+                    spec: nextSpec,
+                    published: false,
+                }),
+                () => false
+            )
             return id
         },
         onSuccess: (id, { asCopy }) => {
@@ -150,17 +158,19 @@ export function useReportBuilder(input: BuilderInput) {
             if (mode === 'edit' && !asCopy) {
                 // The view comes back on the same run key; its cached run is the old spec's.
                 forgetSavedRuns(queryClient, id)
-                router.setParams({ [EDIT_KEY]: undefined })
-            } else router.replace(orgHref(`${reportBase}/[id]`, { id }))
+                leaveEditMode()
+                return
+            }
+            openPage(orgHref(`${reportBase}/[id]`, { id }), { action: 'replace' })
         },
-        onError: (error: unknown) => {
+        onError: error => {
             const problems = problemsFromError(error)
             for (const problem of problems) {
                 if (problem.path === 'title' || problem.path === 'description') {
                     form.setError(problem.path, { type: 'server', message: problem.message })
                 }
             }
-            // Spec problems show in their sections (saveProblems); anything else is a toast.
+            // Spec problems show in their sections (saveProblems); anything else is a message.
             if (problems.length === 0) {
                 handleMutationErrorsWithForm({
                     setError: form.setError,

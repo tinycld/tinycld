@@ -1,11 +1,17 @@
-import { type Control, NumberInput, SelectInput, Toggle, useWatch } from '@tinycld/core/ui/form'
+import {
+    type Control,
+    NumberInput,
+    SelectInput,
+    Toggle,
+    useWatch,
+} from '@tinycld/core/client/ui/form'
+import type { SpecHop } from '@tinycld/core/shared/internal/reports/definition/schema'
+import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import { View } from 'react-native'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import { describePath, MAX_PIVOT_COLUMNS, pathLabel } from '../../lib/builder/columns'
 import type { BuilderDraft } from '../../lib/builder/draft'
 import { type PivotRangeChoice, pivotRangeChoices } from '../../lib/builder/pivot'
-import type { SpecHop } from '../../lib/spec'
-import type { Problem } from '../../lib/types'
 import { BuilderSection } from './BuilderSection'
 import { ColumnPicker } from './ColumnPicker'
 import { BucketSelect, RecordLabelField } from './parts'

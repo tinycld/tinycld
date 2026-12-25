@@ -1,6 +1,7 @@
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { useWatch } from '@tinycld/core/ui/form'
-import { type PickItem, PickMenu } from '@tinycld/core/ui/pick-menu'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { useWatch } from '@tinycld/core/client/ui/form'
+import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
+import type { ParamDef } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
@@ -22,7 +23,6 @@ import {
     setMatchAt,
     updateFilterItem,
 } from '../../lib/builder/filter'
-import type { ParamDef } from '../../lib/spec'
 import {
     ColumnSubject,
     FieldSubject,

@@ -1,6 +1,6 @@
-import { useWatch } from '@tinycld/core/ui/form'
+import { useWatch } from '@tinycld/core/client/ui/form'
+import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
-import type { Problem } from '../../lib/types'
 import { BuilderSection } from './BuilderSection'
 import { ConditionTree } from './ConditionTree'
 

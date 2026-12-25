@@ -4,14 +4,18 @@ import {
     type FormulaOperators,
     FormulaPlacesPick,
     FormulaValuePick,
-} from '@tinycld/core/components/forms-builder/FormulaEditor'
-import { RULE_INPUT_CLASS } from '@tinycld/core/components/forms-builder/rule-parts'
-import { treeAt } from '@tinycld/core/lib/forms/builder/formula-tree'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { useWatch } from '@tinycld/core/ui/form'
-import { PlainInput } from '@tinycld/core/ui/PlainInput'
-import { type PickItem, PickMenu } from '@tinycld/core/ui/pick-menu'
+} from '@tinycld/core/client/internal/components/forms-builder/FormulaEditor'
+import { RULE_INPUT_CLASS } from '@tinycld/core/client/internal/components/forms-builder/rule-parts'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { useWatch } from '@tinycld/core/client/ui/form'
+import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
+import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
+import { treeAt } from '@tinycld/core/shared/internal/lib/forms/builder/formula-tree'
+import {
+    type SpecNode,
+    specNodeSchema,
+} from '@tinycld/core/shared/internal/reports/definition/schema'
 import { useState } from 'react'
 import { Text } from 'react-native'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
@@ -47,7 +51,6 @@ import {
     SCALED_PARTS,
 } from '../../lib/builder/formula-parts'
 import { lookupPicks, typesOf } from '../../lib/builder/formula-type'
-import { type SpecNode, specNodeSchema } from '../../lib/spec'
 import { FixedFormula, NEW_FORMULA } from './parts'
 import { OuterLeaf, PathLeaf, RecordLeaf, type ReportLeafProps } from './report-formula-paths'
 

@@ -1,3 +1,10 @@
+import type { ParamDef, SpecHop } from '@tinycld/core/shared/internal/reports/definition/schema'
+import type {
+    Aggregate,
+    CatalogField,
+    CatalogSource,
+    FieldType,
+} from '@tinycld/core/shared/internal/reports/types'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import {
     AGGREGATE_LABELS,
@@ -17,8 +24,6 @@ import {
     updateFilterItem,
 } from '../../lib/builder/filter'
 import type { FormulaRecord } from '../../lib/builder/formula-parts'
-import type { ParamDef, SpecHop } from '../../lib/spec'
-import type { Aggregate, CatalogField, CatalogSource, FieldType } from '../../lib/types'
 
 // What the condition tree's parts share (ConditionTree, ConditionSubjects,
 // ConditionValues): the editing context, and what a condition compares.

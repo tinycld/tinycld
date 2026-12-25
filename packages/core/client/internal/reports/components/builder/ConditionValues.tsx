@@ -1,11 +1,32 @@
-import { FormulaPlacesPick } from '@tinycld/core/components/forms-builder/FormulaEditor'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { TextInput } from '@tinycld/core/ui/form'
-import { DateField } from '@tinycld/core/ui/forms/fields/DateField'
-import { PlainInput } from '@tinycld/core/ui/PlainInput'
-import { type PickItem, PickMenu } from '@tinycld/core/ui/pick-menu'
-import { Switch } from '@tinycld/core/ui/switch'
+import { FormulaPlacesPick } from '@tinycld/core/client/internal/components/forms-builder/FormulaEditor'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { withReportQuery } from '@tinycld/core/client/reports/lib/report-hosts'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { PressableChoice } from '@tinycld/core/client/ui/choice'
+import { TextInput } from '@tinycld/core/client/ui/form'
+import { DateField } from '@tinycld/core/client/ui/forms/fields/DateField'
+import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
+import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
+import { Switch } from '@tinycld/core/client/ui/switch'
+import {
+    CURRENT_VERSION,
+    GROUP_LABEL_TOKEN,
+    type GroupOrder,
+    type GroupOrderBy,
+    type OptionsFrom,
+    type ParamDef,
+    type ReportSpec,
+    type SpecHop,
+} from '@tinycld/core/shared/internal/reports/definition/schema'
+import { BLANK_LINK_LABEL } from '@tinycld/core/shared/internal/reports/format'
+import {
+    type ChoiceLabels,
+    isDateParam,
+    type ParamValue,
+    PRESET_LABELS,
+    presetsFor,
+} from '@tinycld/core/shared/internal/reports/params'
+import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
 import { X } from 'lucide-react-native'
 import { Pressable, Text, View } from 'react-native'
 import { useParamOptionLabels } from '../../hooks/useParamOptions'
@@ -28,29 +49,9 @@ import {
     tidyParam,
     withOptionsGroup,
 } from '../../lib/builder/filter'
-import { BLANK_LINK_LABEL } from '../../lib/format'
-import {
-    type ChoiceLabels,
-    isDateParam,
-    type ParamValue,
-    PRESET_LABELS,
-    presetsFor,
-} from '../../lib/params'
-import { withReportQuery } from '../../lib/report-hosts'
-import {
-    CURRENT_SPEC_VERSION,
-    GROUP_LABEL_TOKEN,
-    type GroupOrder,
-    type GroupOrderBy,
-    type OptionsFrom,
-    type ParamDef,
-    type ReportSpec,
-    type SpecHop,
-} from '../../lib/spec'
-import type { CatalogSource } from '../../lib/types'
+import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 import { useReportUIStore } from '../../stores/report-ui-store'
 import { SourcePicker } from '../ParamPickers'
-import { REPORT_TAP_TARGET } from '../ReportHeader'
 import { ColumnPicker } from './ColumnPicker'
 import {
     type AboveChoice,
@@ -86,16 +87,16 @@ function ChoiceChip({
     const chipClass = isOn ? 'border-primary bg-primary' : 'border-border'
     const textClass = isOn ? 'text-primary-foreground' : 'text-foreground'
     return (
-        <Pressable
+        <PressableChoice
             testID={testID}
-            accessibilityRole="checkbox"
-            aria-checked={isOn}
+            kind="checkbox"
+            isChecked={isOn}
             onPress={onPress}
             className={`justify-center rounded-full border px-3 ${chipClass}`}
             style={{ minHeight: REPORT_TAP_TARGET }}
         >
             <Text className={`text-sm ${textClass}`}>{label}</Text>
-        </Pressable>
+        </PressableChoice>
     )
 }
 
@@ -151,7 +152,7 @@ const RECORD_OPS: ReadonlySet<string> = new Set(['eq', 'ne', 'in'])
 // records the reader may list there (R19), shown by the same label field.
 function recordPickerSpec(def: ParamDef, target: CatalogSource): ReportSpec {
     return {
-        version: CURRENT_SPEC_VERSION,
+        version: CURRENT_VERSION,
         source: target.key,
         columns: [recordLabelColumn(def)],
         params: [def],

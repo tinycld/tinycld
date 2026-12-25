@@ -277,7 +277,8 @@ export function ReportView({
     // screen has focus, sits above it. A host screen that embeds a report and
     // has its own scoped shortcuts must set `activeUnder: ['list']` on them to
     // stay active under this scope.
-    const scopeOwner = useShortcutScope('list')
+    // The builder beside the view has the `compose` scope, and Refresh keeps its key while it is open
+    const scopeOwner = useShortcutScope('list', { activeUnder: ['compose'] })
     const table = useTableLayout(model)
     const isSortMenuShown = table.layout.kind === 'blocks'
     // The table's layout notice joins the run's in the band, once the table is drawn.

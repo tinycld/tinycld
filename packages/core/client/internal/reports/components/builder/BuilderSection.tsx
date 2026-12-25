@@ -1,14 +1,11 @@
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import { ChevronDown, ChevronRight } from 'lucide-react-native'
 import { type ReactNode, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import {
-    describeProblem,
-    problemsFor,
-    type BuilderSection as Section,
-} from '../../lib/builder/errors'
-import type { Problem } from '../../lib/types'
-import { REPORT_TAP_TARGET } from '../ReportHeader'
+import { problemsFor, type BuilderSection as Section } from '../../lib/builder/errors'
+import { describeProblem } from '../../lib/describe-problem'
+import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 
 function SectionProblems({ section, problems }: { section: Section; problems: Problem[] }) {
     const mine = problemsFor(section, problems)

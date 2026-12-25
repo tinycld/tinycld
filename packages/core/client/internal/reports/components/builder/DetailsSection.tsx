@@ -1,7 +1,7 @@
-import { TextAreaInput, TextInput, useWatch } from '@tinycld/core/ui/form'
+import { TextAreaInput, TextInput, useWatch } from '@tinycld/core/client/ui/form'
+import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import { Text } from 'react-native'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
-import type { Problem } from '../../lib/types'
 import { BuilderSection } from './BuilderSection'
 
 // An open link is set in the spec only (Q10): the builder keeps it and says what it does.
@@ -32,6 +32,7 @@ export function DetailsSection({
                 label="Title"
                 testID="report-builder-title"
                 maxLength={200}
+                autoFocus
             />
             <TextAreaInput
                 name="description"

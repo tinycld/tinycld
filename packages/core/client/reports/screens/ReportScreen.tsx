@@ -1,3 +1,5 @@
+import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
+import { EditReport } from '@tinycld/core/client/internal/reports/components/builder/EditReport'
 import { PackageReportRedirect } from '@tinycld/core/client/internal/reports/components/PackageReportRedirect'
 import { ReportDrillPanel } from '@tinycld/core/client/internal/reports/components/ReportDrillPanel'
 import {
@@ -22,7 +24,7 @@ import {
     ReportBaseProvider,
     useReportBase,
 } from '@tinycld/core/client/internal/reports/lib/report-base'
-import { FROM_KEY } from '@tinycld/core/client/internal/reports/lib/view-url'
+import { EDIT_KEY, FROM_KEY } from '@tinycld/core/client/internal/reports/lib/view-url'
 import { useReportUIStore } from '@tinycld/core/client/internal/reports/stores/report-ui-store'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { useReportCatalog } from '@tinycld/core/client/reports/hooks/useReportCatalog'
@@ -32,6 +34,7 @@ import {
     canCopyReport,
     UNREADABLE_SPEC,
 } from '@tinycld/core/shared/internal/reports/definition/broken'
+import type { ReportSpec } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { useParams } from 'one'
 import { useState } from 'react'
 
@@ -44,11 +47,15 @@ interface ReportBack {
 
 const sourceOf = (record: RecordModel) => record.record?.source || record.spec?.source
 
-// A report whose source is gone says so: its definition cannot be fixed here.
-function useMissingNote(source: string | undefined): string | null {
+// The builder designs only a report it can read over an installed source, so Edit
+// report is offered only then; a report whose source is gone says so instead.
+function useDesignability(spec: ReportSpec | null, sourceKey: string | undefined) {
     const catalog = useReportCatalog()
-    const isGone = catalog.isReady && source !== undefined && !catalog.byKey.has(source)
-    return isGone ? NOT_INSTALLED : null
+    const isGone = catalog.isReady && sourceKey !== undefined && !catalog.byKey.has(sourceKey)
+    return {
+        canDesign: spec !== null && catalog.byKey.has(spec.source),
+        missingNote: isGone ? NOT_INSTALLED : null,
+    }
 }
 
 function SavedReportView({ record, back }: { record: RecordModel; back: ReportBack }) {
@@ -56,7 +63,8 @@ function SavedReportView({ record, back }: { record: RecordModel; back: ReportBa
     const openShare = useReportUIStore(s => s.openShare)
     const actions = useHubActions()
     const sourceKey = sourceOf(record)
-    const missingNote = useMissingNote(sourceKey)
+    const { canDesign, missingNote } = useDesignability(record.spec, sourceKey)
+    const setParams = useSetPageParams()
     const isCovered = useIsDrillPage()
     // The Save as prompt is a modal toggle: local UI state.
     const [isSavingAs, setSavingAs] = useState(false)
@@ -73,6 +81,7 @@ function SavedReportView({ record, back }: { record: RecordModel; back: ReportBa
         isEditing: false,
         onBack: back.onBack,
         backLabel: back.label,
+        onEdit: canDesign ? () => setParams({ [EDIT_KEY]: '1' }) : undefined,
         missingNote,
         onShare: report ? () => openShare(report.id) : undefined,
         onSaveAs: canCopy ? () => setSavingAs(true) : undefined,
@@ -155,6 +164,7 @@ function ReportScreenBody({ id, back }: { id: string; back: ReportBack }) {
     const source = sourceOf(record)
     const terms = useReportTermsGate(source)
     const base = useReportBase()
+    const search = useParams<{ [EDIT_KEY]?: string }>()
     const frame = { onBack: back.onBack, backLabel: back.label }
     // Only core's own route moves a hosted report; a package route already is its home.
     const hostedPath = base === REPORTS_BASE ? hostedReportPath(source, id) : null
@@ -170,5 +180,9 @@ function ReportScreenBody({ id, back }: { id: string; back: ReportBack }) {
     if (record.state === 'missing' || terms === 'closed') {
         return <ReportFrame title="" state="no-access" {...frame} />
     }
-    return <SavedReportView record={record} back={back} />
+    const view = <SavedReportView record={record} back={back} />
+    if (search[EDIT_KEY] === '1' && record.access.canEdit) {
+        return <EditReport record={record} back={back} fallback={view} />
+    }
+    return view
 }

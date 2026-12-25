@@ -1,12 +1,17 @@
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { useWatch } from '@tinycld/core/ui/form'
-import { type PickItem, PickMenu } from '@tinycld/core/ui/pick-menu'
-import { Switch } from '@tinycld/core/ui/switch'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { useWatch } from '@tinycld/core/client/ui/form'
+import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
+import { Switch } from '@tinycld/core/client/ui/switch'
+import type {
+    DisplayCell,
+    DisplayLayout,
+    DisplayWidth,
+} from '@tinycld/core/shared/internal/reports/definition/schema'
+import type { Problem, ResultColumn } from '@tinycld/core/shared/internal/reports/types'
 import { Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import { type ColumnDraft, displayIssues, layoutWithMinWidth } from '../../lib/builder/draft'
-import type { DisplayCell, DisplayLayout, DisplayWidth } from '../../lib/spec'
 import {
     defaultJustify,
     extent,
@@ -14,7 +19,6 @@ import {
     MAX_TRACKS,
     startingLayout,
 } from '../../lib/table-lines'
-import type { Problem, ResultColumn } from '../../lib/types'
 import { useReportUIStore } from '../../stores/report-ui-store'
 import { BuilderSection } from './BuilderSection'
 import { IconButton } from './parts'

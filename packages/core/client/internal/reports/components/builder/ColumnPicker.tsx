@@ -1,13 +1,14 @@
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { Popover } from '@tinycld/core/ui/popover'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { Popover } from '@tinycld/core/client/ui/popover'
+import { type ButtonShortcut, ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
+import type { SpecHop } from '@tinycld/core/shared/internal/reports/definition/schema'
+import type { CatalogLink } from '@tinycld/core/shared/internal/reports/types'
 import { ArrowLeft, ChevronRight } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { type Catalog, MAX_HOPS, sourceAtLinks } from '../../lib/builder/columns'
-import type { SpecHop } from '../../lib/spec'
-import type { CatalogLink } from '../../lib/types'
-import { REPORT_TAP_TARGET } from '../ReportHeader'
+import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 
 const PICKER_WIDTH = 340
 const LIST_MAX_HEIGHT = 380
@@ -176,6 +177,29 @@ export interface ColumnPickerProps {
     toOneOnly?: boolean
     /** Offers a link to one record as a value itself: "<Link> (record)". */
     allowLinkEnd?: boolean
+    /** Opens the picker from the keyboard. Only one picker of the screen gets one. */
+    shortcut?: ButtonShortcut
+}
+
+/** `Popover` gives the trigger its `onPress` and its ref, also to a `ShortcutButton`, so the key opens it too. */
+function triggerOf(label: string, testID: string, shortcut: ButtonShortcut | undefined) {
+    if (!shortcut) {
+        return (
+            <Button testID={testID} variant="outline" size="sm">
+                <ButtonText>{label}</ButtonText>
+            </Button>
+        )
+    }
+    return (
+        <ShortcutButton
+            testID={testID}
+            label={label}
+            shortcut={shortcut}
+            variant="outline"
+            size="sm"
+            onPress={() => {}}
+        />
+    )
 }
 
 // A tree of the source's fields and links: a to-one link opens in place, a to-many
@@ -189,13 +213,10 @@ export function ColumnPicker({
     testID,
     toOneOnly = false,
     allowLinkEnd = false,
+    shortcut,
 }: ColumnPickerProps) {
     const [isOpen, setIsOpen] = useState(false)
-    const trigger = (
-        <Button testID={testID} variant="outline" size="sm">
-            <ButtonText>{label}</ButtonText>
-        </Button>
-    )
+    const trigger = triggerOf(label, testID, shortcut)
     const pick = (path: SpecHop[]) => {
         setIsOpen(false)
         onPick(path)

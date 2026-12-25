@@ -1,5 +1,6 @@
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { SelectInput, TextInput, useWatch } from '@tinycld/core/ui/form'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { SelectInput, TextInput, useWatch } from '@tinycld/core/client/ui/form'
+import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
@@ -11,7 +12,6 @@ import {
     withinChoices,
 } from '../../lib/builder/draft'
 import { columnTypes } from '../../lib/builder/formula-context'
-import type { Problem } from '../../lib/types'
 import { BuilderSection } from './BuilderSection'
 import { moved } from './ColumnsSection'
 import { FieldError, IconButton, NEW_FORMULA } from './parts'

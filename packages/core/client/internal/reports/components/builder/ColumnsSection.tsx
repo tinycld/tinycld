@@ -1,9 +1,12 @@
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { SelectInput, TextInput, useWatch } from '@tinycld/core/ui/form'
-import { type PickItem, PickMenu } from '@tinycld/core/ui/pick-menu'
-import { Switch } from '@tinycld/core/ui/switch'
+import { SelectInput, TextInput, useWatch } from '@tinycld/core/client/ui/form'
+import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
+import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
+import { Switch } from '@tinycld/core/client/ui/switch'
+import type { ParamDef, SpecHop } from '@tinycld/core/shared/internal/reports/definition/schema'
+import type { Aggregate, Problem, ResultColumn } from '@tinycld/core/shared/internal/reports/types'
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
+import { useBuilderShortcut } from '../../hooks/useBuilderShortcut'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import {
     AGGREGATE_LABELS,
@@ -32,8 +35,6 @@ import {
 } from '../../lib/builder/draft'
 import { type ColumnChoice, linkTarget, rowsTotalColumns } from '../../lib/builder/formula-context'
 import { isFigureType } from '../../lib/column-measure'
-import type { ParamDef, SpecHop } from '../../lib/spec'
-import type { Aggregate, Problem, ResultColumn } from '../../lib/types'
 import { BuilderSection } from './BuilderSection'
 import { ColumnFitField } from './ColumnFitField'
 import { ColumnPicker } from './ColumnPicker'
@@ -814,6 +815,8 @@ export function ColumnsSection({
     const rowsTotalIds = rowsTotalColumns(choices, columns)
     const detailLabel = useWatch({ control: builder.form.control, name: 'detailLabel' })
     const naturalIds = naturalColumns(choices, columns, detailLabel !== null)
+    const addColumnShortcut = useBuilderShortcut('$mod+Shift+k')
+    const addFormulaShortcut = useBuilderShortcut('$mod+Shift+f')
     const onPick = (path: SpecHop[]) => {
         const info = describePath(builder.catalog, builder.base.key, path)
         if (!info) return
@@ -879,15 +882,16 @@ export function ColumnsSection({
                     label="Add column"
                     testID="report-builder-add-column"
                     allowLinkEnd
+                    shortcut={addColumnShortcut}
                 />
-                <Button
+                <ShortcutButton
                     testID="report-builder-add-formula"
+                    label="Add formula"
+                    shortcut={addFormulaShortcut}
                     variant="outline"
                     size="sm"
                     onPress={onAddFormula}
-                >
-                    <ButtonText>Add formula</ButtonText>
-                </Button>
+                />
             </View>
             <DetailLabelCard builder={builder} />
         </BuilderSection>

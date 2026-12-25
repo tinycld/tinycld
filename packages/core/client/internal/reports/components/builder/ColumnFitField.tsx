@@ -1,10 +1,10 @@
-import { type PickItem, PickMenu } from '@tinycld/core/ui/pick-menu'
+import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
+import type { ColumnFit } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { X } from 'lucide-react-native'
 import { Text, View } from 'react-native'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import { type ColumnDraft, columnWithFit } from '../../lib/builder/draft'
 import { defaultFlexGrow } from '../../lib/column-measure'
-import type { ColumnFit } from '../../lib/spec'
 import { FieldError, IconButton } from './parts'
 
 // Design §3.6: a text column sets its narrowest width, whether long text wraps (and,

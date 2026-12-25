@@ -1,8 +1,8 @@
-import { useLeaveGuard } from '@tinycld/core/components/forms-builder/use-leave-guard'
-import { HelpIcon } from '@tinycld/core/components/help/HelpIcon'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { Button, ButtonText, ServerActionButton } from '@tinycld/core/ui/button'
-import { ConfirmDialog } from '@tinycld/core/ui/ConfirmDialog'
+import { ScopeProvider, useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { useLeaveGuard } from '@tinycld/core/client/lib/use-leave-guard'
+import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
+import { ChoiceGroup, type ChoiceOption } from '@tinycld/core/client/ui/choice'
 import {
     Drawer,
     DrawerBackdrop,
@@ -10,18 +10,21 @@ import {
     DrawerContent,
     DrawerFooter,
     DrawerHeader,
-} from '@tinycld/core/ui/drawer'
-import { PromptDialog } from '@tinycld/core/ui/PromptDialog'
-import { Sheet } from '@tinycld/core/ui/sheet'
+} from '@tinycld/core/client/ui/drawer'
+import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
+import { Sheet } from '@tinycld/core/client/ui/sheet'
+import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
+import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import { X } from 'lucide-react-native'
 import { type ReactNode, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import { copyTitle, type ReportBuilder } from '../../hooks/useReportBuilder'
+import { useBuilderShortcut } from '../../hooks/useBuilderShortcut'
+import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import type { ReportViewModel } from '../../hooks/useReportView'
 import { useTableLayout } from '../../hooks/useTableLayout'
+import { copyTitle, MAX_TITLE } from '../../lib/hub-rows'
 import { layoutNoticeOf } from '../../lib/notices'
-import type { Problem } from '../../lib/types'
-import { REPORT_TAP_TARGET } from '../ReportHeader'
+import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 import { ReportManualBand } from '../ReportManualBand'
 import { ReportNotices } from '../ReportNotices'
 import { ReportUpdating } from '../ReportUpdating'
@@ -59,12 +62,7 @@ const PANEL_TITLES = { new: 'New report', edit: 'Edit report' } as const
 
 function PanelTitle({ builder }: { builder: ReportBuilder }) {
     return (
-        <View className="flex-row items-center gap-2">
-            <Text className="text-lg font-semibold text-foreground">
-                {PANEL_TITLES[builder.mode]}
-            </Text>
-            <HelpIcon topic="core:reports" />
-        </View>
+        <Text className="text-lg font-semibold text-foreground">{PANEL_TITLES[builder.mode]}</Text>
     )
 }
 
@@ -100,27 +98,34 @@ function Sections({
 }
 
 function SaveAsButton({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
+    const shortcut = useBuilderShortcut('$mod+Shift+s')
     if (!isVisible) return null
     return (
-        <Button testID="report-builder-save-as" variant="outline" onPress={onPress}>
-            <ButtonText>Save as…</ButtonText>
-        </Button>
+        <ShortcutButton
+            testID="report-builder-save-as"
+            label="Save as…"
+            shortcut={shortcut}
+            variant="outline"
+            onPress={onPress}
+        />
     )
 }
 
 // Full width, so its top rule spans the panel in the drawer's footer too (that
 // footer is a row that would size it to its buttons).
 function Footer({ builder, onSaveAs }: { builder: ReportBuilder; onSaveAs: () => void }) {
+    const shortcut = useBuilderShortcut('$mod+s')
     return (
         <View className="w-full flex-row justify-end gap-2 border-t border-border p-3">
             <SaveAsButton isVisible={builder.mode === 'edit'} onPress={onSaveAs} />
-            <ServerActionButton
+            <ShortcutButton
                 testID="report-builder-save"
+                label="Save"
+                shortcut={shortcut}
+                serverAction
                 onPress={builder.onSave}
                 isDisabled={builder.isSaving}
-            >
-                <ButtonText>Save</ButtonText>
-            </ServerActionButton>
+            />
         </View>
     )
 }
@@ -187,44 +192,30 @@ const MODES = [
 ] as const
 type Mode = (typeof MODES)[number]['value']
 
-function ModePill({
-    item,
-    isSelected,
-    onChange,
-}: {
-    item: (typeof MODES)[number]
-    isSelected: boolean
-    onChange: (mode: Mode) => void
-}) {
-    const pillClass = isSelected ? 'border-primary bg-primary' : 'border-border'
+function modeOption(item: (typeof MODES)[number], isSelected: boolean): ChoiceOption<Mode> {
+    const boxClass = isSelected ? 'border-primary bg-primary' : 'border-border'
     const textClass = isSelected ? 'text-primary-foreground' : 'text-foreground'
-    return (
-        <Pressable
-            testID={`report-builder-mode-${item.value}`}
-            accessibilityRole="radio"
-            aria-checked={isSelected}
-            onPress={() => onChange(item.value)}
-            className={`flex-1 items-center justify-center rounded-full border px-3 ${pillClass}`}
-            style={{ minHeight: REPORT_TAP_TARGET }}
-        >
-            <Text className={`text-sm font-medium ${textClass}`}>{item.label}</Text>
-        </Pressable>
-    )
+    return {
+        value: item.value,
+        label: item.label,
+        testID: `report-builder-mode-${item.value}`,
+        // The height is that of the tap target (44)
+        className: `min-h-11 flex-1 items-center justify-center rounded-full border px-3 ${boxClass}`,
+        content: <Text className={`text-sm font-medium ${textClass}`}>{item.label}</Text>,
+    }
 }
 
 function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => void }) {
-    const pills = MODES.map(item => (
-        <ModePill
-            key={item.value}
-            item={item}
-            isSelected={item.value === mode}
-            onChange={onChange}
-        />
-    ))
+    const options = MODES.map(item => modeOption(item, item.value === mode))
     return (
-        <View accessibilityRole="radiogroup" className="flex-row gap-2 px-3 pb-2">
-            {pills}
-        </View>
+        <ChoiceGroup
+            label="Builder view"
+            options={options}
+            value={mode}
+            onChoose={onChange}
+            arrowKeys="choose"
+            className="flex-row gap-2 px-3 pb-2"
+        />
     )
 }
 
@@ -297,6 +288,8 @@ export function ReportBuilderPanel({
     const leave = useLeaveGuard(builder.isDirty && !builder.isSaving && !builder.isSaved)
     // The Save as prompt is a modal toggle: local UI state.
     const [isSavingAs, setSavingAs] = useState(false)
+    // The keys of the panel beside the report; over it, the drawer or the sheet has its own scope
+    const scopeOwner = useShortcutScope('compose')
     const problems = [...builder.saveProblems, ...preview.problems]
     const onSubmitCopy = (title: string) => {
         setSavingAs(false)
@@ -304,12 +297,14 @@ export function ReportBuilderPanel({
     }
     return (
         <>
-            <BuilderSurface
-                builder={builder}
-                preview={preview}
-                problems={problems}
-                onSaveAs={() => setSavingAs(true)}
-            />
+            <ScopeProvider owner={scopeOwner}>
+                <BuilderSurface
+                    builder={builder}
+                    preview={preview}
+                    problems={problems}
+                    onSaveAs={() => setSavingAs(true)}
+                />
+            </ScopeProvider>
             <ConfirmDialog
                 isOpen={builder.isConfirmingDiscard}
                 onClose={builder.onKeepEditing}
@@ -340,7 +335,7 @@ export function ReportBuilderPanel({
                 placeholder="Report title"
                 confirmLabel="Save copy"
                 defaultValue={copyTitle(builder.title)}
-                maxLength={200}
+                maxLength={MAX_TITLE}
                 required
             />
         </>
