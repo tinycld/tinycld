@@ -40,9 +40,12 @@ const isDone = (item: unknown) =>
 
 /** A day, or a day and a time of day with no zone, in the words of the device. */
 function dateText(value: string): string {
-    if (!DATE_RE.test(value)) return value
-    const day = fromDateString(value)
-    return day ? formatDate(day.getTime()) : formatDateTime(new Date(value).getTime())
+    // `Date` takes 31 February for a day of March, so the day is checked alone
+    const day = DATE_RE.test(value) ? fromDateString(value.slice(0, 10)) : null
+    if (day === null) return value
+    if (value.length === 10) return formatDate(day.getTime())
+    const at = new Date(value).getTime()
+    return Number.isNaN(at) ? value : formatDateTime(at)
 }
 
 function optionLabel(field: FormField | Column, value: unknown): string {
@@ -83,9 +86,12 @@ const itemCells = (item: Item): Cell[] => [
     { key: 'item', label: item.done ? 'Done' : 'Not done', text: String(item.text) || EMPTY },
 ]
 
-/** A checklist and the rows of a table are both a list of objects. A field that is gone says no kind. */
+/**
+ * A checklist and the rows of a table are both a list of objects. A field that is gone says no kind, and the key of a
+ * removed table can be the key of a new checklist, so the items say what they are.
+ */
 const isChecklist = (field: FormField | undefined, items: unknown[]) =>
-    field ? field.kind === 'checklist' : items.every(isDone)
+    field?.kind !== 'table' && items.every(isDone)
 
 function rowsOf(field: FormField | undefined, value: unknown): AnswerRows | undefined {
     if (!Array.isArray(value) || value.length === 0 || !value.every(isItem)) return undefined

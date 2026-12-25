@@ -156,6 +156,22 @@ describe('submission answers', () => {
         ])
     })
 
+    // A field that was removed and a new one with its label get the same key
+    it('shows the rows of an old table as cells when the field is a checklist now', () => {
+        const [, list] = answersOf(rich, { tasks: [{ id: '1', part: 'Nut' }] }, new Set())
+
+        expect(list.text).toBe('1 row')
+        expect(cellsOf(list, 0)).toEqual([['part', 'Nut']])
+    })
+
+    it('shows the stored text of a day or a time that does not exist', () => {
+        for (const day of ['2026-99-99', '2026-02-31', '2026-02-31T10:00', '2026-03-01T99:99']) {
+            const answers = answersOf(rich, { day }, new Set())
+
+            expect(answers.find(answer => answer.key === 'day')?.text).toBe(day)
+        }
+    })
+
     it('never shows the id of a file as a text', () => {
         const answers = { name: 'f1', gone: ['f1', 'f2'] }
         const files = new Set(['f1', 'f2'])
