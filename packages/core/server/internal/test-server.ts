@@ -177,7 +177,7 @@ function delayedUntil(database: DatabaseSync, name = ''): number | undefined {
 const versionOf = (database: DatabaseSync) =>
     database.prepare('PRAGMA data_version').get()?.data_version
 
-/** Enough for some jobs that use all their tries. The most tries of a job are the 12 of a delivery of a webhook. */
+/** Enough for some jobs that use all their tries. The most tries of a job are the 13 of a delivery of a webhook. */
 const MOST_ROUNDS = 200
 
 /**

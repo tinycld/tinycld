@@ -50,6 +50,11 @@ test('the kinds of core are there without a call', () => {
     expect(registry.kindOf('core', 'core.web_form.delivery_failed')).toMatchObject({
         access: 'administrators',
     })
+    // Old rows that stay for ever are the work of an administrator, so no switch hides them
+    expect(registry.kindOf('core', 'core.repeated_work.no_end')).toMatchObject({
+        access: 'administrators',
+        isMutable: false,
+    })
 })
 
 test('each package gives the shared type with its own answer', () => {

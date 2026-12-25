@@ -11,17 +11,26 @@ export interface ActionResult {
     message?: string
 }
 
-/** A value that the rule may use. The key of a value that is no field of the record starts with `fields.`. */
-export interface PlannedField {
+interface FieldName {
     key: string
     label: string
     type: FieldType
-    value: unknown
 }
+
+/** Only the start of a long text of the record. `length` is that of the full text, in units of UTF-16. */
+export interface CutField extends FieldName {
+    value: string
+    cut: true
+    length: number
+}
+
+/** A value that the rule may use. The key of a value that is no field of the record starts with `fields.`. */
+export type PlannedField = (FieldName & { value: unknown; cut?: undefined }) | CutField
 
 /**
  * What a run does, as it was at the event: an edit of the rule during the run changes nothing. The owner of the rule
- * reads the row, so the plan has only the values that this user may see, and no secret.
+ * reads the row, so the plan has only the values that this user may see, and no secret. A long text of the record is cut
+ * (`fittedPlan`), and the step that needs it reads the row (`fieldValues`).
  */
 export interface RunPlan {
     trigger: string
@@ -33,6 +42,8 @@ export interface RunPlan {
     actions: RuleActionItem[]
     /** Null for a run with no record. */
     fields: PlannedField[] | null
+    /** The `sizeOfRow` of the row that a step reads for a cut text, with the fields that the plan does not have. */
+    rowSize: number
 }
 
 export interface StepPayload {
@@ -65,9 +76,20 @@ export type Rule = Rec<'core/rules'>
 export const planOf = (run: Run) => (run.run_plan ?? null) as RunPlan | null
 export const resultsOf = (run: Run) => (run.results ?? []) as ActionResult[]
 
+export const isOfRecord = ({ key }: Pick<PlannedField, 'key'>) => !key.startsWith('fields.')
+
+/** The start of a cut text, with a sign that it is not all of it. */
+export const startOf = ({ value }: CutField) => `${value}…`
+
+/** The keys of the fields whose value in `visibleRecord` is only the start. */
+export const cutFieldsOf = (fields: readonly PlannedField[] | null) =>
+    (fields ?? []).flatMap(({ key, cut }) => (cut ? [key] : []))
+
 /** The record as the rule sees it. */
 export function visibleRecord({ record_id }: Run, { fields }: RunPlan): Row | null {
     if (!record_id || fields === null) return null
-    const values = fields.filter(({ key }) => !key.startsWith('fields.'))
-    return { ...Object.fromEntries(values.map(({ key, value }) => [key, value])), id: record_id }
+    const values = fields
+        .filter(isOfRecord)
+        .map(field => [field.key, field.cut ? startOf(field) : field.value])
+    return { ...Object.fromEntries(values), id: record_id }
 }

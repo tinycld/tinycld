@@ -50,6 +50,7 @@ probe('empty-secret', { secret: async () => '' })
 probe('broken-secret', { secret: async () => { throw new Error('no the-secret-of-the-test') } })
 probe('flaky', { act: ({ body, runs }) => runs === 1 && failWith(body) })
 probe('broken', { act: ({ body }) => failWith(body) })
+probe('greedy', { act: () => { const all = []; for (;;) all.push('x'.repeat(100_000) + all.length) } })
 probe('slow', { act: ({ runs }) => runs === 1 && new Promise(() => {}) })
 
 routes.get('/probe/handled/:source', async (_request, ctx) =>
@@ -566,6 +567,20 @@ describe('the job of a delivery', () => {
         await server.clock.advance(2 * HOUR)
         await server.jobs.idle()
         expect(await handled('broken')).toHaveLength(all)
+    })
+
+    // Nothing can catch this end, so the run itself cannot write that it is the last one
+    test('gives up after 12 runs that fill the memory, and deletes the body', async () => {
+        const id = newId()
+        expect(await post('greedy', 'private body', { id })).toEqual(OK)
+        await settleJobs(server, { expected: 'out_of_memory' })
+        const all = (await handled('greedy')).length
+        expect(all).toBeGreaterThan(0)
+        expect(all).toBeLessThanOrEqual(12)
+        expect(await stored('greedy')).toMatchObject([{ body: null }])
+        const lines = linesOf(logs, 'webhooks.deliver', id)
+        expect(lines).toHaveLength(1)
+        expect(lines[0]).toContain('greedy')
     })
 
     test('ends a source that takes too long, and runs it again', async () => {
