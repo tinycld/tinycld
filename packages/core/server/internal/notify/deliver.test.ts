@@ -746,6 +746,7 @@ describe('withdraw', () => {
         await jobsDone()
         const [row] = await titled('Two times', stranger)
         copyNotification(row, 1999)
+        expect(countOf('Two times', stranger)).toBe(2000)
         const record = { collection: 'widgets/notes', id: note.id }
         const payload = { record, userIds: null, until: Date.now() }
         await Promise.all([
@@ -1607,8 +1608,10 @@ describe('a push that fails', () => {
     })
 
     test('no answer about the access of one user, and the others get a row', async () => {
-        const record = { collection: 'widgets/notes', id: stranger.id }
-        await send([reader.id, stranger.id], { type: 'widgets_breaks', title: 'Breaks', record })
+        // No other test makes a lost row of this user
+        const [loser] = copyUsers('member', 1)
+        const record = { collection: 'widgets/notes', id: loser.id }
+        await send([reader.id, loser.id], { type: 'widgets_breaks', title: 'Breaks', record })
         // Between two tries: the first one is of the group, and it failed
         await idle()
         expect(await titled('Breaks', reader)).toEqual([])
@@ -1618,8 +1621,8 @@ describe('a push that fails', () => {
         expect(rows).toHaveLength(1)
         expect(rows.flatMap(pushesOf)).toHaveLength(1)
         // With no text: see "a delivery that fails at each try"
-        expect(await titled('Breaks', stranger)).toEqual([])
-        expect(await lostOf(stranger)).toHaveLength(1)
+        expect(await titled('Breaks', loser)).toEqual([])
+        expect(await lostOf(loser)).toHaveLength(1)
     })
 
     // Also when the push of another user of the job fails, and the job runs again

@@ -1,3 +1,4 @@
+import type { AggregateDb } from 'ferrobase:server'
 import { cutLabel } from '@tinycld/core/server/internal/audit/cut'
 import { diffOf, snapshotOf } from '@tinycld/core/server/internal/audit/diff'
 import { addTypeName } from '@tinycld/core/server/internal/audit/type-names'
@@ -62,12 +63,7 @@ export interface AuditDb {
 type NamedCollection = 'users' | 'user_groups'
 
 /** The `db` of a `beforeCommit` hook, as the log uses it. */
-export interface AuditHookDb extends AuditDb {
-    find(
-        collection: NamedCollection,
-        query: { readonly where: { readonly id: { readonly _in: string[] } } }
-    ): Promise<readonly { readonly id: string; readonly name: string }[]>
-}
+export interface AuditHookDb extends AuditDb, Pick<AggregateDb, 'aggregate'> {}
 
 /** The server takes at most 100 values in one list of a filter. */
 const MOST_IN_LIST = 100
@@ -82,8 +78,13 @@ export async function findNamed(
     const names = new Map<string, string>()
     for (let at = 0; at < all.length; at += MOST_IN_LIST) {
         const part = all.slice(at, at + MOST_IN_LIST)
-        const found = await db.find(collection, { where: { id: { _in: part } } })
-        for (const { id, name } of found) names.set(id, name)
+        // `find` gives whole rows, and the row of a user can be large. The hooks of one write share their time and memory
+        const found = await db.aggregate(collection, {
+            where: { id: { _in: part } },
+            groupBy: ['id', 'name'],
+            measures: [{ fn: 'count', as: 'count' }],
+        })
+        for (const { group } of found) names.set(String(group[0]), String(group[1]))
     }
     return names
 }
