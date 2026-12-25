@@ -1,6 +1,6 @@
-// The longest texts of a label and of its use on a record, in the units of `String.length`, as `max` of zod counts them. A
-// text field of the schema has no maximum, and the app of each user loads the shared labels. For the server and for the
-// form.
+// The longest texts of a label and of its use on a record, in the units of `String.length`. A text field of the schema has
+// no maximum, and the app of each user loads the shared labels. For the server, and for the form with `isAtMost`: `max` of
+// zod counts in another way.
 
 /** Also for the name of an option of the classifier: a save there makes a label with the same name. */
 export const LABEL_NAME_MAX = 60

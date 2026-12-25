@@ -36,6 +36,9 @@ import type { FormDefinition, FormField } from '@tinycld/core/shared/lib/forms/d
 const MAX_USER_AGENT = 300
 const CHOOSE_AGAIN = 'Choose the file again.'
 
+// Half of a surrogate pair is no character, and the database takes none. The `u` flag keeps a whole pair out of it
+const HALF_A_PAIR = /\p{Surrogate}/u
+
 const accepted = () => Response.json({ ok: true })
 const unreadable = () => refusal(400, 'unreadable_submission', 'The submission could not be read')
 
@@ -44,13 +47,18 @@ async function submissionOf(request: Request): Promise<Submission | null> {
     const text = await request.text()
     if (isTooLargeToRead(text)) return null
     let body: unknown
+    let isWhole = true
     try {
-        body = JSON.parse(text)
+        body = JSON.parse(text, (key, value) => {
+            if (HALF_A_PAIR.test(key)) isWhole = false
+            if (typeof value === 'string' && HALF_A_PAIR.test(value)) isWhole = false
+            return value
+        })
     } catch (error) {
         if (error instanceof SyntaxError) return null
         throw error
     }
-    return submissionSchema.safeParse(body).data ?? null
+    return isWhole ? (submissionSchema.safeParse(body).data ?? null) : null
 }
 
 const isStored = (db: AggregateDb, publication: string, clientId: string) =>

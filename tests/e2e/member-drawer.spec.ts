@@ -704,6 +704,53 @@ test('a member with read-only access to an app reads there, and the server refus
     await member.close()
 })
 
+test('an arrow key only moves in the role and in the access, and Space or Enter saves', async ({
+    page,
+    newMember,
+}) => {
+    const { email } = await newMember()
+    const saves = watchSaves(page)
+    await login(page)
+    await openMembers(page)
+    const drawer = await openMember(page, email)
+    const level = (name: string) => page.getByTestId(`package-access-notestub-${name}`)
+    const group = drawer.getByRole('radiogroup', { name: 'Access to Note Stub' })
+
+    await expect(level('default')).toBeChecked()
+    await level('default').focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(level('full')).toBeFocused()
+    await page.keyboard.press('End')
+    await expect(level('none')).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(level('readonly')).toBeFocused()
+    // The person did not lose an app on the way
+    await expect(level('default')).toBeChecked()
+    await page.keyboard.press('Space')
+    await expect(level('readonly')).toBeChecked()
+    await expect.poll(() => saves).toHaveLength(1)
+    expect(saves[0]).toContain('"readonly"')
+    await expect(level('readonly')).toBeEnabled()
+    await expect(level('readonly')).toBeFocused()
+
+    // The group has one stop for Tab, also with the focus beside the choice
+    await page.keyboard.press('ArrowRight')
+    await expect(level('none')).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(group.locator(':focus')).toHaveCount(0)
+    await page.keyboard.press('Tab')
+    await expect(level('readonly')).toBeFocused()
+
+    await expect(role(page, 'member')).toBeChecked()
+    await role(page, 'member').focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(role(page, 'guest')).toBeFocused()
+    await expect(role(page, 'member')).toBeChecked()
+    await page.keyboard.press('Enter')
+    await expect(role(page, 'guest')).toBeChecked()
+    await expect(role(page, 'guest')).toBeFocused()
+})
+
 test('the drawer shows the groups of the member, and sets the access to an app', async ({
     page,
     newMember,

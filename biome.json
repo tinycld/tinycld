@@ -57,6 +57,7 @@
             "!tests/fixtures/packages/*/server/ferrobase-*",
             "!tests/fixtures/packages/*/server/tsconfig.json",
             "!packages/core/server/internal/automation/core-shape.ts",
+            "!packages/core/server/internal/reports/corpus",
             "!node_modules",
             "!node_modules/**/*",
             "!**/routes.d.ts",
@@ -191,6 +192,18 @@
                 "!packages/**/__tests__/**"
             ],
             "plugins": ["./biome-plugins/a11y-state-on-web.grit"]
+        },
+        {
+            "includes": [
+                "**/*.tsx",
+                "!**/*.test.tsx",
+                "!tests/**",
+                "!packages/**/tests/**",
+                "!__tests__/**",
+                "!packages/**/__tests__/**",
+                "!packages/core/client/ui/choice/**"
+            ],
+            "plugins": ["./biome-plugins/choice-by-hand.grit"]
         },
         {
             "includes": ["**/*.ts", "**/*.tsx", "!**/*.native.ts", "!**/*.native.tsx"],
