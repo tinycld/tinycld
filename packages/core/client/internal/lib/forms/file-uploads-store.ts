@@ -40,4 +40,11 @@ export const useFileUploads = create<FileUploadsState>()(set => ({
         }),
 }))
 
-resetOnUserChange(useFileUploads)
+// An upload that runs would go on with no field to show it, and after it a write in the name of the user before
+resetOnUserChange({
+    getInitialState: useFileUploads.getInitialState,
+    setState: (state: FileUploadsState, replace: true) => {
+        for (const upload of Object.values(useFileUploads.getState().uploads)) upload.cancel()
+        useFileUploads.setState(state, replace)
+    },
+})
