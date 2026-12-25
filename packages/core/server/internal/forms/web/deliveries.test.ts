@@ -151,7 +151,7 @@ test('a run error is not delivered, a run with no end is running', async () => {
         [`${submission} ${failed}`]: 'failed',
         [`${submission} ${running}`]: 'running',
         [`${submission} ${unmatched}`]: 'unmatched',
-        [`${submission} ${skipped}`]: 'delivered',
+        [`${submission} ${skipped}`]: 'skipped',
     })
 })
 

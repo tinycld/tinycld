@@ -79,7 +79,8 @@ interface DestinationRunProps {
 
 function DestinationRun({ rule, run, labels, isLoaded, submissionId }: DestinationRunProps) {
     const isOn = rule.enabled ?? false
-    const isNotDelivered = run === undefined || run.state === 'failed'
+    // A retry runs a rule again for a record that it ran for, so with no run the server refuses one
+    const isNotDelivered = run?.state === 'failed' || run?.state === 'skipped'
     return (
         <View
             className="gap-1.5 rounded-lg border border-border bg-surface-secondary p-3"
@@ -93,7 +94,7 @@ function DestinationRun({ rule, run, labels, isLoaded, submissionId }: Destinati
             </View>
             <RunSummary run={run} labels={labels} isLoaded={isLoaded} />
             <RetryButton
-                isVisible={isLoaded && isOn && isNotDelivered}
+                isVisible={isOn && isNotDelivered}
                 ruleId={rule.id}
                 recordId={submissionId}
             />
@@ -109,6 +110,8 @@ function OffMark({ isVisible }: { isVisible: boolean }) {
 const STATES: Record<DeliveryState, { label: string; color: string }> = {
     delivered: { label: 'Delivered', color: 'text-foreground' },
     failed: { label: 'Not delivered', color: 'text-danger' },
+    // The result of the action below says why
+    skipped: { label: 'Not delivered', color: 'text-danger' },
     running: { label: 'Running', color: 'text-muted-foreground' },
     unmatched: { label: "Didn't match", color: 'text-muted-foreground' },
 }
@@ -122,7 +125,13 @@ interface RunSummaryProps {
 function RunSummary({ run, labels, isLoaded }: RunSummaryProps) {
     if (!isLoaded) return <Text className="text-xs text-muted-foreground">Loading…</Text>
     if (run === undefined) {
-        return <Text className="text-xs text-muted-foreground">No run for this submission.</Text>
+        // Also a submission so old that the history of the rule no longer has its run
+        return (
+            <Text className="text-xs text-muted-foreground">
+                This destination did not get this submission: the rule was not there or was off
+                then, or its history is gone.
+            </Text>
+        )
     }
     const { label, color } = STATES[run.state]
     const results = resultsOf(run.results).map(result => (

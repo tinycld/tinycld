@@ -19,7 +19,7 @@ export function deliveriesOf(runs: readonly DeliveryRun[]): Map<string, Delivery
         const { delivered, failed, total } = all.get(submission) ?? NONE
         all.set(submission, {
             delivered: delivered + (state === 'delivered' ? 1 : 0),
-            failed: failed + (state === 'failed' ? 1 : 0),
+            failed: failed + (state === 'failed' || state === 'skipped' ? 1 : 0),
             total: total + 1,
         })
     }

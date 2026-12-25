@@ -124,6 +124,23 @@ test('a turned-off destination shows Off instead of Retry', async ({ page, brows
     await expect(retry(page)).toHaveCount(0)
 })
 
+// A retry runs a rule again for a record that it ran for, so a destination that never ran has none
+test('a destination added later shows no Retry for an earlier submission', async ({
+    page,
+    browser,
+}) => {
+    const url = await buildAndPublish(page, 'Later')
+    await send(browser, url, 'Early Visitor')
+    await addNotifyDestination(page, 'A lead')
+
+    await openTab(page, 'submissions')
+    await rows(page).first().click()
+    await expect(
+        detail(page).getByText(/^This destination did not get this submission/)
+    ).toBeVisible()
+    await expect(retry(page)).toHaveCount(0)
+})
+
 // The builder reads the form's answers as condition fields once the definition of the form loads. Opened from
 // Settings → Rules, where the form is not loaded yet, a destination with such a condition must save unchanged.
 test('a destination with a condition on a form answer saves again unchanged', async ({ page }) => {

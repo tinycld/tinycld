@@ -15,7 +15,8 @@ const argsSchema = z.object({
     detail: z.boolean(),
 })
 
-export type DeliveryState = 'delivered' | 'failed' | 'running' | 'unmatched'
+/** `unmatched` is a run whose conditions did not match. `skipped` has an action that the server did not do. */
+export type DeliveryState = 'delivered' | 'failed' | 'skipped' | 'running' | 'unmatched'
 
 export interface DeliveryRun {
     submission: string
@@ -64,6 +65,10 @@ const readRows = (db: CallerDb, { form, submissions, detail }: z.infer<typeof ar
                         SELECT 1 FROM json_each(${run}.${results}) AS result
                         WHERE json_extract(result.value, '$.status') NOT IN ('ok', 'skipped')
                     ) THEN 'failed'
+                    WHEN EXISTS (
+                        SELECT 1 FROM json_each(${run}.${results}) AS result
+                        WHERE json_extract(result.value, '$.status') = 'skipped'
+                    ) THEN 'skipped'
                     ELSE 'delivered'
                 END AS state,
                 CASE WHEN ${detail} THEN ${run}.${of('error')} END AS error,

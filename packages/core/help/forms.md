@@ -126,7 +126,7 @@ The owner and the admins can read what visitors sent.
 4. To get a file, select **Download** beside it. The browser saves the file. The phone app opens the share sheet.
 5. To remove a submission and its files, select **Delete**, then confirm. Records that a rule already made from it stay.
 
-When the form has destinations, the list shows how many got each submission, for example **1 of 2 delivered**. A destination whose conditions did not match does not count. Select the submission to see what each destination did. **Retry** runs a destination that did not get it again. A destination that is off shows **Off** and has no **Retry**.
+When the form has destinations, the list shows how many got each submission, for example **1 of 2 delivered**. A destination whose conditions did not match does not count. Select the submission to see what each destination did. An action that the server did not do, for example an email over the limit for one hour, is not delivered, and the submission shows the reason. **Retry** runs a destination that failed again. A destination that is off shows **Off** and has no **Retry**. A destination also has no **Retry** when it did not run for the submission, for example because you made it later.
 
 A submission stays for the number of days in **Keep submissions for (days)** on the **Publish** tab. Then the server deletes it with its files.
 
