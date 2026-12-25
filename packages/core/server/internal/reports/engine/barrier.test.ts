@@ -73,7 +73,7 @@ routes.post('/by-note', async (request, ctx) => {
     const answers = {}
     for (const [name, id] of lines) {
         await ctx.admin.db.update('widgets/' + name, id, { note })
-        Object.assign(answers, await reports(ctx, name, true))
+        Object.assign(answers, await reports(ctx, name))
     }
     return Response.json(answers)
 })
@@ -82,11 +82,17 @@ routes.post('/grant', async (request, ctx) => {
     return new Response(null, { status: 204 })
 })
 routes.get('/forms', async (request, ctx) => {
-    const name = new URL(request.url).searchParams.get('lines')
-    return Response.json({ ...await rawForms(ctx, 'widgets/' + name), ...await reports(ctx, name) })
+    const query = new URL(request.url).searchParams
+    const name = query.get('lines')
+    const part = query.get('part')
+    if (part === 'raw') return Response.json(await rawForms(ctx, 'widgets/' + name))
+    return Response.json(await reports(ctx, name, Number(part)))
 })
 routes.get('/lines', () => Response.json(LINES))
 `
+
+/** The calls for the reports on one collection. A real call runs one report, and the memory of a call is not for all of them. */
+const PARTS = 6
 
 const PROBE = `
 import { serverRead } from '@tinycld/core/server/internal/reports/engine/server-read'
@@ -151,8 +157,8 @@ const account = { id: 'account', path: [{ field: 'account' }] }
 const isPositive = node => ({ op: 'gt', args: [node, { value: 0 }] })
 const onAccount = { op: 'eq', args: [{ path: [{ field: 'account' }] }, { value: 'a1' }] }
 
-/** Whole reports. The square of the hidden amount is too large. */
-export async function reports(ctx, name, isByNote) {
+/** Whole reports: one of the parts, or the one by a note. The square of the hidden amount is too large. */
+export async function reports(ctx, name, part) {
     const lines = 'widgets.' + name
     const sources = buildSources([
         {
@@ -306,7 +312,8 @@ export async function reports(ctx, name, isByNote) {
         sort: [{ col: 'day' }],
     }
     const answers = {}
-    for (const [title, spec] of Object.entries(isByNote ? { 'a lookup by a note': byNote } : specs)) {
+    const ofPart = Object.entries(specs).filter((_, i) => i % ${PARTS} === part)
+    for (const [title, spec] of part === undefined ? [['a lookup by a note', byNote]] : ofPart) {
         answers[name + ': ' + title] = await answerOf(async () => {
             const loaded = loadSpec(spec, sources.sources, shipped)
             if (loaded.refusal) throw new Error('refused ' + JSON.stringify(loaded.refusal))
@@ -338,11 +345,12 @@ const addRow = (id: number, company: string, value: number, hasEntry = true) =>
 async function answersOf(who: SignedIn): Promise<Record<string, string>> {
     const lines: string[] = await (await who.fetch('/api/widgets/lines')).json()
     const answers = {}
-    // One call for each collection: all of them together are too much for one call
     for (const name of lines) {
-        const answer = await who.fetch(`/api/widgets/forms?lines=${name}`)
-        expect(answer.ok ? '' : await answer.text()).toBe('')
-        Object.assign(answers, await answer.json())
+        for (const part of ['raw', ...Array(PARTS).keys()]) {
+            const answer = await who.fetch(`/api/widgets/forms?lines=${name}&part=${part}`)
+            expect(answer.ok ? '' : `${name} ${part}: ${await answer.text()}`).toBe('')
+            Object.assign(answers, await answer.json())
+        }
     }
     return answers
 }

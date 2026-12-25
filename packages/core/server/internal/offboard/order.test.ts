@@ -11,7 +11,11 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
-import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
+import {
+    finishReportCheck,
+    settleJobs,
+    startWithJobs,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
 // The order of the checks and the writes in the `hooks.offboard` of core. The rollback of a refusal hides each write, so
@@ -67,6 +71,7 @@ beforeAll(async () => {
     }
     clients = testClients(server)
     boss = await clients.signIn('owner')
+    await finishReportCheck(server, boss)
 })
 
 afterAll(async () => {
