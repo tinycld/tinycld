@@ -333,6 +333,22 @@ describe('an action', () => {
     })
 })
 
+test('the rule has the limits of its size that the server has', () => {
+    const actions = Array.from({ length: 101 }, (_, index) => ({
+        ...doing('gadgets:ping'),
+        uid: `${index}`,
+    }))
+    const tooMany = draftWith({ actions })
+    expect(issuesOf(tooMany)).toEqual([
+        expect.stringMatching(/^actions: This rule has 101 actions\. A rule has at most 100\./),
+    ])
+    expect(issuesOf(draftWith({ actions: actions.slice(1) }))).toEqual([])
+    expect(actionIssues(doing('core:notify', { title: 'x'.repeat(70_000) }))).toEqual([
+        expect.stringMatching(/^actions: This rule has 70,\d{3} characters .* at most 65,536\./),
+    ])
+    expect(issuesOf(tooMany, tooMany)).toEqual([])
+})
+
 describe('a stored rule', () => {
     const stored = draftWith({
         trigger: 'gone:x',
