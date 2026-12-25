@@ -31,14 +31,24 @@ rpc.define('core.probeReports', async ({ op, collection, record, writes, args, e
         const deadline = offboardDeadline(args)
         let isWriting = false
         if (!endsAtMove) return (await offboardReports({ ...args, db: tx, deadline }))()
+        let written = 0
         // The time ends at the first write. It does not pass here: a function has less time than an offboard
         const write = await offboardReports({
             ...args,
-            db: tx,
+            // The runtime lets nobody change \`tx\`
+            db: {
+                get: (...given) => tx.get(...given),
+                find: (...given) => tx.find(...given),
+                aggregate: (...given) => tx.aggregate(...given),
+                batch: some => {
+                    written += some.length
+                    return tx.batch(some)
+                },
+            },
             deadline: {
                 left: () => (isWriting ? 0 : deadline.left()),
                 check: () => {
-                    if (isWriting) throw reject('too_much_work', 'late')
+                    if (isWriting) throw reject('too_much_work', written + ' written')
                     deadline.check()
                 },
             },
@@ -684,6 +694,13 @@ describe('more rows than one query gives', () => {
     afterAll(async () => {
         await org?.stop()
         rmSync(directory, { recursive: true, force: true })
+    })
+
+    test('the end of the time is seen after a part of the shares', async () => {
+        const args = { user: { id: reader.id }, to: { id: heir.id }, actor: { id: boss.id } }
+        await expect(
+            org.probe({ op: 'offboard', args: { ...args, self: false }, endsAtMove: true })
+        ).rejects.toMatchObject({ reason: 'too_much_work', message: '1000 written' })
     })
 
     // The new owner has as many shares as the leaver, and owns none of these reports

@@ -22,6 +22,7 @@ import { hooks, log, routes } from 'ferrobase:server'
 for (const collection of ['core/rules', 'core/reports']) {
     hooks.before(collection, 'update', ({ record }) => log.warn('widgets.write', collection + ' ' + record.id))
 }
+hooks.before('core/report_shares', 'delete', ({ record }) => log.warn('widgets.write', 'core/report_shares ' + record.id))
 
 routes.post('/create', async (request, { admin: { db } }) => {
     const { collection, record } = await request.json()
@@ -172,7 +173,20 @@ function everyRow(): Record<string, Row[]> {
 
 const writesOf = (collection: string) =>
     linesOf(directory, 'widgets.write', `${collection} `).length
-const writes = () => ({ rules: writesOf('core/rules'), reports: writesOf('core/reports') })
+const writes = () => ({
+    rules: writesOf('core/rules'),
+    reports: writesOf('core/reports'),
+    shares: writesOf('core/report_shares'),
+})
+type Writes = ReturnType<typeof writes>
+const since = (start: Writes): Writes => {
+    const end = writes()
+    return {
+        rules: end.rules - start.rules,
+        reports: end.reports - start.reports,
+        shares: end.shares - start.shares,
+    }
+}
 
 async function remove({ id }: SignedInClient, isDryRun: boolean) {
     const answer = await boss.fetch(`/api/auth/admin/users/${id}?dryRun=${isDryRun}`, {
@@ -189,22 +203,21 @@ async function refuse(work: Work, reason: string) {
     await settleJobs(server)
     const before = everyRow()
     for (const table of TABLES) expect(before[table]?.length, table).toBeGreaterThan(0)
-    const started: ReturnType<typeof writes>[] = []
+    const started: Writes[] = []
     for (const isDryRun of [true, false]) {
         const start = writes()
         expect(await remove(leaver, isDryRun)).toMatchObject({
             status: 409,
             body: { error: { code: 'offboard_refused', detail: { package: 'core', reason } } },
         })
-        const end = writes()
-        started.push({ rules: end.rules - start.rules, reports: end.reports - start.reports })
+        started.push(since(start))
     }
     await settleJobs(server)
     expect(everyRow()).toEqual(before)
     return started
 }
 
-const NOTHING = { rules: 0, reports: 0 }
+const NOTHING: Writes = { rules: 0, reports: 0, shares: 0 }
 
 test('too many rules are refused before each write', async () => {
     const started = await refuse({ rules: MOST_RULES + 1, reports: 2 }, 'too_many_rules')
@@ -220,21 +233,37 @@ test('too many reports are refused before each write', async () => {
 test('rules that are too large are refused after writes of rules, and before each write of a report', async () => {
     const work = { rules: 3, characters: 0.45 * MOST_CHARACTERS, reports: 2 }
     const started = await refuse(work, 'too_many_rules')
-    expect(started).toEqual([
-        { rules: 3, reports: 0 },
-        { rules: 3, reports: 0 },
-    ])
+    const ofRules = { ...NOTHING, rules: 3 }
+    expect(started).toEqual([ofRules, ofRules])
 })
 
 // Without this, the tests above pass also when no write gets into the log
-test('a delete that is not refused writes both', async () => {
+test('a dry run writes all and takes it back, and the delete gives the same counts', async () => {
     const leaver = await makeLeaver({ rules: 2, reports: 3 })
+    await settleJobs(server)
+    const before = everyRow()
     const start = writes()
-    const counts = { orgRulesOff: 2, personalRulesStopped: 1, reportsMoved: 3, draftsKept: 1 }
-    const answer = { status: 200, body: { packages: { core: counts } } }
+    const answer = {
+        status: 200,
+        body: {
+            packages: {
+                core: {
+                    orgRulesOff: 2,
+                    personalRulesStopped: 1,
+                    reportsMoved: 3,
+                    reportSharesRemoved: 1,
+                    draftsKept: 1,
+                },
+            },
+        },
+    }
     expect(await remove(leaver, true)).toMatchObject(answer)
-    const end = writes()
-    expect(end).toEqual({ rules: start.rules + 2, reports: start.reports + 3 })
+    expect(since(start)).toEqual({ rules: 2, reports: 3, shares: 1 })
+    await settleJobs(server)
+    expect(everyRow()).toEqual(before)
+    // The end of the session is an error of an open connection
     leaver.connection.close()
     expect(await remove(leaver, false)).toMatchObject(answer)
+    await settleJobs(server)
+    expect(everyRow()).not.toEqual(before)
 })
