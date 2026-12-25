@@ -1,5 +1,5 @@
 import { useLandingRedirect } from '@tinycld/core/client/lib/landing-redirect'
-import { appHref } from '@tinycld/core/client/lib/org-routes'
+import { reportHref } from '../lib/report-base'
 import { LoadingBody } from './ReportStates'
 
 /**
@@ -7,6 +7,6 @@ import { LoadingBody } from './ReportStates'
  * core's route. The redirect does not take the reader back from a page that they chose meanwhile.
  */
 export function PackageReportRedirect({ from, path }: { from: string; path: string }) {
-    useLandingRedirect(from, appHref(path))
+    useLandingRedirect(from, reportHref(path))
     return <LoadingBody isVisible />
 }

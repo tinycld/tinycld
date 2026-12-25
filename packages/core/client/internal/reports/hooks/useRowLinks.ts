@@ -1,7 +1,6 @@
 import { packages } from 'ferrobase:packages'
 import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
 import { openPage } from '@tinycld/core/client/lib/open-page'
-import { useOrgHref } from '@tinycld/core/client/lib/org-routes'
 import { useDetailSurface } from '@tinycld/core/client/lib/use-detail-surface'
 import { openTargetOf } from '@tinycld/core/client/reports/lib/report-hosts'
 import type { ResultColumn, ResultRow } from '@tinycld/core/shared/internal/reports/types'
@@ -11,7 +10,7 @@ import { drillHref, firstOf, isDrillShown, shownDrillParams, useOpenDrill } from
 import { figureKey, rowFocusKey } from '../lib/figure-focus'
 import { recordHrefOf } from '../lib/record-href'
 import { isRowShown, recordPanelParams, rowOpensInPanel } from '../lib/record-panel'
-import { useReportBase } from '../lib/report-base'
+import { reportHref, useReportBase } from '../lib/report-base'
 import { RECORD_KEY, type SearchParams } from '../lib/view-url'
 import { type ReportUIScope, useReportUIStore } from '../stores/report-ui-store'
 import { useReportPanels } from './useReportPanels'
@@ -81,7 +80,6 @@ function useOpenRecordPanel(hasPanel: boolean) {
  * only when a figure's or a row's mark may change.
  */
 export function useRowLinks(drill: RowDrill | undefined): RowLinks | undefined {
-    const orgHref = useOrgHref()
     const base = useReportBase()
     const search = useParams<SearchParams>()
     const shown = useStable(shownDrillParams(search))
@@ -104,7 +102,7 @@ export function useRowLinks(drill: RowDrill | undefined): RowLinks | undefined {
         return {
             figureHref: (column, row) => {
                 const href = drillHref(column, row, sourceId, base)
-                return href === null ? null : orgHref(href)
+                return href === null ? null : reportHref(href)
             },
             onFigure: (column, row) => {
                 setDrillOrigin(figureKey(scope, column.id, row.id))
@@ -120,5 +118,5 @@ export function useRowLinks(drill: RowDrill | undefined): RowLinks | undefined {
             rowKey: row => rowFocusKey(scope, row.id),
             isRowShown: row => isRowShown(row, openedRow, record),
         }
-    }, [sourceId, scope, shown, shownRecord, openedRow, orgHref, base, setDrillOrigin])
+    }, [sourceId, scope, shown, shownRecord, openedRow, base, setDrillOrigin])
 }

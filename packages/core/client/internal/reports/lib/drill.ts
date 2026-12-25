@@ -1,6 +1,5 @@
 import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
 import { openPage } from '@tinycld/core/client/lib/open-page'
-import { useOrgHref } from '@tinycld/core/client/lib/org-routes'
 import { useDetailSurface } from '@tinycld/core/client/lib/use-detail-surface'
 import type { ParamDef } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { textFromCents } from '@tinycld/core/shared/internal/reports/money'
@@ -11,7 +10,7 @@ import type {
 } from '@tinycld/core/shared/internal/reports/types'
 import { useParams } from 'one'
 import { useReportUIStore } from '../stores/report-ui-store'
-import { REPORTS_BASE, useReportBase } from './report-base'
+import { REPORTS_BASE, reportHref, useReportBase } from './report-base'
 import {
     clearedDrillKeys,
     DRILL_KEY,
@@ -68,7 +67,7 @@ function drillKeys(params: DrillParams, prefix: string): Record<string, string> 
 
 /**
  * The full report's screen path for a figure, with the source report (D3); wrap it
- * with orgHref. `base` is the route the report view is drawn under (useReportBase).
+ * with reportHref. `base` is the route the report view is drawn under (useReportBase).
  */
 export function drillHref(
     column: ResultColumn,
@@ -153,7 +152,6 @@ export function isDrillShown(column: ResultColumn, row: ResultRow, search: Searc
  * report as its own screen.
  */
 export function useOpenDrill({ sourceId, hasPanel }: { sourceId: string; hasPanel: boolean }) {
-    const orgHref = useOrgHref()
     const base = useReportBase()
     const search = useParams<SearchParams>()
     const setParams = useSetPageParams()
@@ -170,6 +168,6 @@ export function useOpenDrill({ sourceId, hasPanel }: { sourceId: string; hasPane
             return
         }
         const href = drillHref(column, row, sourceId, base)
-        if (href) openPage(orgHref(href))
+        if (href) openPage(reportHref(href))
     }
 }

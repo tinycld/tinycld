@@ -7,7 +7,6 @@ import { useAuth } from '@tinycld/core/client/lib/auth'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { openPage } from '@tinycld/core/client/lib/open-page'
-import { useOrgHref } from '@tinycld/core/client/lib/org-routes'
 import { useDebouncedValue } from '@tinycld/core/client/lib/use-debounced-value'
 import { useForm, useWatch, zodResolver } from '@tinycld/core/client/ui/form'
 import schema from '@tinycld/core/schema'
@@ -25,7 +24,7 @@ import {
     specFromDraft,
 } from '../lib/builder/draft'
 import { firstRefused, problemsFromError, type Refused } from '../lib/builder/errors'
-import { useReportBase } from '../lib/report-base'
+import { reportHref, useReportBase } from '../lib/report-base'
 import { forgetSavedRuns } from '../lib/run-client'
 import { definitionText, readStoredDefinition, refuseTooLarge } from '../lib/stored-definition'
 import { EDIT_KEY } from '../lib/view-url'
@@ -114,7 +113,6 @@ function useLastValidSpecText(specText: string): string {
 export function useReportBuilder(input: BuilderInput) {
     const { mode, catalog, base, record, spec, current } = input
     const { user } = useAuth()
-    const orgHref = useOrgHref()
     // The route of the report view; `base` in this hook is the builder's source.
     const reportBase = useReportBase()
     const queryClient = useQueryClient()
@@ -191,7 +189,7 @@ export function useReportBuilder(input: BuilderInput) {
 
     const open = (id: string) => {
         if (mode === 'edit' && id === record?.id) leaveEditMode()
-        else openPage(orgHref(`${reportBase}/[id]`, { id }), { action: 'replace' })
+        else openPage(reportHref(`${reportBase}/${id}`), { action: 'replace' })
     }
 
     // A refusal keeps the draft: the form is reset only by a success

@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { loginAs } from './helpers'
+import { loginAs, PHONE } from './helpers'
 import { expect, sharedMemberTest } from './report-fixtures'
 import { cellOf, pressToolbar, rowOf, toolbarHasMore } from './report-view-helpers'
 import {
@@ -197,6 +197,24 @@ test.describe('the report view', () => {
         } finally {
             await other.close()
         }
+    })
+
+    test('a phone saves a copy from the menu of the report', async ({ freshMember }) => {
+        const { page: p } = freshMember
+        await seedSales(p)
+        const title = uniqueName('Phone copy')
+        await makeReport(p, false, title)
+        await p.setViewportSize(PHONE)
+
+        await pressToolbar(p, 'report-save-as', 'Save as…')
+        const name = p.getByRole('textbox', { name: 'Save as', exact: true })
+        await expect(name).toHaveValue(`Copy of ${title}`)
+        await name.fill(`${title} two`)
+        await p.getByRole('button', { name: 'Save copy', exact: true }).click()
+
+        await expect(p.getByTestId('report-title').filter({ visible: true })).toHaveText(
+            `${title} two`
+        )
     })
 
     test('a report that does not update by itself says so, and Refresh runs it again', async ({

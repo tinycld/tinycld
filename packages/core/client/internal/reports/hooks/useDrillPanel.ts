@@ -1,7 +1,6 @@
 import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
 import { DETAIL_PANEL_WIDTH } from '@tinycld/core/client/lib/detail-surface'
 import { openPage } from '@tinycld/core/client/lib/open-page'
-import { useOrgHref } from '@tinycld/core/client/lib/org-routes'
 import { useDetailSurface } from '@tinycld/core/client/lib/use-detail-surface'
 import { UNREADABLE_SPEC } from '@tinycld/core/shared/internal/reports/definition/broken'
 import { useParams } from 'one'
@@ -9,7 +8,7 @@ import { useCallback } from 'react'
 import { firstOf, fullReportHref } from '../lib/drill'
 import { type FocusTarget, focusFigure, focusNode, rowFocusKey } from '../lib/figure-focus'
 import { recordPanelOf } from '../lib/record-panel'
-import { useReportBase } from '../lib/report-base'
+import { reportHref, useReportBase } from '../lib/report-base'
 import {
     clearedDrillKeys,
     DRILL_KEY,
@@ -38,7 +37,6 @@ export interface DrillPanelInput {
  * header change, so a crossing neither remounts nor reruns it.
  */
 export function useDrillPanel({ targetId, sourceId, sourceTitle }: DrillPanelInput) {
-    const orgHref = useOrgHref()
     const base = useReportBase()
     const search = useParams<SearchParams>()
     const setParams = useSetPageParams()
@@ -91,7 +89,7 @@ export function useDrillPanel({ targetId, sourceId, sourceTitle }: DrillPanelInp
         titleKey,
         onClose,
         onOpenFull: () =>
-            openPage(orgHref(fullReportHref(targetId, view.defs, view.options, sourceId, base))),
+            openPage(reportHref(fullReportHref(targetId, view.defs, view.options, sourceId, base))),
     }
 }
 
