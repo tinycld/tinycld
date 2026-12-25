@@ -40,6 +40,12 @@ export interface FilledKeys {
     readonly steps: readonly Step[]
 }
 
+/** Rows of the level below can be missing, so the level above counts those that show. */
+export const hidesRows = ({ groups }: Plan, level: number) => {
+    const { having, blank, hideEmpty } = groups[level - 1]?.group ?? {}
+    return Boolean(having || blank === 'skip' || hideEmpty)
+}
+
 /** Only a link from the rows to one record: the groups above can be formulas on that record. */
 function linkOf({ column }: GroupPlan): SpecHop[] | undefined {
     const { path } = column.column
@@ -136,10 +142,22 @@ export class Fills {
         return { ...fill, where: condition.fragment }
     }
 
-    /** The cells of the rows below are added also under a closed group, so it needs all its records. */
+    /**
+     * A closed group reads its rows below too: to add their cells, or to know if one of them shows. Then it needs all its
+     * records.
+     */
+    get #isReadClosed() {
+        const { columns, groups } = this.all.plan
+        const last = Math.max(...this.#fills.keys())
+        return (
+            columns.some(({ column }) => column.total === 'rows') ||
+            groups.some((_, i) => i > 0 && i < last && hidesRows(this.all.plan, i + 1))
+        )
+    }
+
     #isOpen(level: number): Expression {
-        const addsRows = this.all.plan.columns.some(({ column }) => column.total === 'rows')
-        return addsRows ? sql`1` : this.all.input.expansion.canShowUnder(level, this.all.currencies)
+        if (this.#isReadClosed) return sql`1`
+        return this.all.input.expansion.canShowUnder(level, this.all.currencies)
     }
 
     #records({ level, rows, where, parents }: Fill): Step {

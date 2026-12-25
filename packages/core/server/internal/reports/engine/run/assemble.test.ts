@@ -256,6 +256,44 @@ describe('the rows', () => {
         expect(idsOf(rows)).toEqual(shown)
     })
 
+    describe('a closed group whose rows below come from a fill', () => {
+        const count = call('count', field('id'))
+        const unfed = (hideEmpty: boolean) => ({
+            columns: [species, animal, cost],
+            groups: [
+                { id: 's', col: 'species', hideEmpty },
+                {
+                    id: 'a',
+                    col: 'animal',
+                    fill: {},
+                    having: call('eq', count, { value: 0 }),
+                },
+            ],
+        })
+
+        test('can open when the fill has a row that shows', async () => {
+            const { run } = setUp(unfed(false))
+            const { rows } = await run()
+            expect(rows.map(({ id, canExpand }) => [id, canExpand])).toEqual([
+                ['g:["lion","USD"]', true],
+                ['g:["zebra","USD"]', undefined],
+                ['g:[null,"USD"]', true],
+                ['total:["USD"]', undefined],
+            ])
+            const open = await run({ expand: [['lion', 'USD']] })
+            expect(idsOf(open.rows)).toContain('g:["lion","eli","USD"]')
+        })
+
+        test('is there with `hideEmpty`, as when it is open', async () => {
+            const { run } = setUp(unfed(true))
+            const isOuter = ({ depth }: ResultRow) => depth === 0
+            const open = await run({ expandAll: true })
+            const closed = await run()
+            expect(idsOf(closed.rows)).toEqual(idsOf(open.rows.filter(isOuter)))
+            expect(closed.rows).toHaveLength(3)
+        })
+    })
+
     test('a param with no value is blank in a cell, and keeps each group in a condition', async () => {
         const isOver = call('gt', call('sum', field('grams')), { param: 'min' })
         const isFor = call('eq', field('name'), { param: 'who' })
