@@ -93,7 +93,8 @@ test('a name has 100 characters at most', async () => {
 test('a long description that is stored already does not stop a new name', async () => {
     const { id } = await insert(owner, 'user_groups', group(null))
     const [path = ''] = globSync('*/db/data.sqlite', { cwd: temporary })
-    const database = new DatabaseSync(join(temporary, path))
+    // The server can write at this time, and with no `timeout` SQLite does not wait for the end of that write
+    const database = new DatabaseSync(join(temporary, path), { timeout: 5_000 })
     try {
         database.prepare('UPDATE user_groups SET description = ? WHERE id = ?').run(TOO_LONG, id)
     } finally {

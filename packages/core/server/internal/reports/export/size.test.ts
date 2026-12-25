@@ -14,7 +14,7 @@ import {
     type LedgerApp,
     startLedger,
 } from '@tinycld/core/server/internal/reports/testing/ledger-server'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 const LINES = 48_000
 const ACCOUNTS = 107
@@ -207,24 +207,11 @@ const exported = (name: string, format: string) =>
 /** The lines of a file below its headings, by their number. */
 const linesOf = (text: string) => text.trimEnd().split('\r\n').length - 1
 
-test.each([
-    ['rows', LINES + 1],
-    ['wide', LINES + 1],
-    // A group row, its line and its subtotal
-    ['groups', 3 * GROUPS + 1],
-    // Their cells take more than the second that a call has with no wait
-    ['largeGroups', 3 * LARGE_GROUPS + 1],
-    ['ledger', LEDGER_ROWS],
-])('the report "%s" has a file with %i rows', async (name, count) => {
-    const { status, text } = await exported(name, 'csv')
-    expect(status, text.slice(0, 200)).toBe(200)
-    expect(linesOf(text)).toBe(count)
-    const sheet = await exported(name, 'xlsx')
-    expect(sheet.status, sheet.text.slice(0, 200)).toBe(200)
-})
-
-/** The number of rows on the sheet. The title and the headings are the only other ones. */
-const rowsOf = (text: string) => [...text.matchAll(/<row /g)].length - 2
+/** The number of rows on the sheet below its headings, which stay on the screen. */
+function rowsOf(text: string) {
+    const heading = Number(/<pane ySplit="(\d+)"/.exec(text)?.[1])
+    return [...text.matchAll(/<row r="(\d+)"/g)].filter(([, row]) => Number(row) > heading).length
+}
 
 /** The file, or the text of the refusal. For a broken answer and for another status, the log says why. */
 async function answerOf(name: string, format: string) {
@@ -234,17 +221,28 @@ async function answerOf(name: string, format: string) {
     return answer
 }
 
-// Each text fills a call when many of its rows are in memory at one time. These cases take about 30 s: their files are large
-test.each([
-    ...Object.keys(TEXTS).map(name => [name, 2 * ENTRIES_OF_TEXT + 1] as const),
-    ['textGroups', 3 * GROUPS + 1] as const,
-    ['textParents', 3 * ENTRIES_WITH_TEXT] as const,
-    ['textChildren', 3 * ENTRIES_WITH_TEXT] as const,
-])('the report "%s" with long texts has a file with %i rows', async (name, count) => {
-    const csv = await answerOf(name, 'csv')
-    expect([csv.status, linesOf(csv.text)]).toEqual([200, count])
-    const sheet = await answerOf(name, 'xlsx')
-    expect([sheet.status, rowsOf(sheet.text)]).toEqual([200, count])
+// One test for each file: the largest ones take 10 s and more in the CI
+describe.each([
+    ['csv', linesOf],
+    ['xlsx', rowsOf],
+] as const)('the %s file', (format, countIn) => {
+    test.each([
+        ['rows', LINES + 1],
+        ['wide', LINES + 1],
+        // A group row, its line and its subtotal
+        ['groups', 3 * GROUPS + 1],
+        // Their cells take more than the second that a call has with no wait
+        ['largeGroups', 3 * LARGE_GROUPS + 1],
+        ['ledger', LEDGER_ROWS],
+        // Each long text fills a call when many of its rows are in memory at one time
+        ...Object.keys(TEXTS).map(name => [name, 2 * ENTRIES_OF_TEXT + 1] as const),
+        ['textGroups', 3 * GROUPS + 1],
+        ['textParents', 3 * ENTRIES_WITH_TEXT],
+        ['textChildren', 3 * ENTRIES_WITH_TEXT],
+    ] as const)('of the report "%s" has %i rows', async (name, count) => {
+        const { status, text } = await answerOf(name, format)
+        expect([status, countIn(text)], text.slice(0, 200)).toEqual([200, count])
+    })
 })
 
 test.each([
