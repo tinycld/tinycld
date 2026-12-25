@@ -191,10 +191,36 @@ const LOW_HEIGHT = 240
  * would not see the field. They come back when the keyboard closes.
  */
 function useIsLow() {
-    const [isLow, setIsLow] = useState(false)
-    const onLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) =>
-        setIsLow(Platform.OS !== 'web' && Keyboard.isVisible() && layout.height < LOW_HEIGHT)
-    return { isLow, onLayout }
+    const hasKeyboard = useHasKeyboard()
+    const [height, setHeight] = useState(LOW_HEIGHT)
+    const onLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => setHeight(layout.height)
+    return { isLow: hasKeyboard && height < LOW_HEIGHT, onLayout }
+}
+
+/**
+ * On iOS from the start of the move, as in `useKeyboardCover`: the drawer gets its new height then, and
+ * `Keyboard.isVisible()` is still false.
+ */
+function useHasKeyboard() {
+    const [hasKeyboard, setHasKeyboard] = useState(
+        () => Platform.OS !== 'web' && Keyboard.isVisible()
+    )
+    useEffect(() => {
+        if (Platform.OS === 'web') return
+        const isIos = Platform.OS === 'ios'
+        const subscriptions = [
+            Keyboard.addListener(isIos ? 'keyboardWillShow' : 'keyboardDidShow', () =>
+                setHasKeyboard(true)
+            ),
+            Keyboard.addListener(isIos ? 'keyboardWillHide' : 'keyboardDidHide', () =>
+                setHasKeyboard(false)
+            ),
+        ]
+        return () => {
+            for (const subscription of subscriptions) subscription.remove()
+        }
+    }, [])
+    return hasKeyboard
 }
 
 function deletionText(replyCount: number): string {
