@@ -136,6 +136,15 @@ async function remove(leaver: SignedInClient, heir?: SignedInClient) {
     return { status: response.status, answer: await response.json() }
 }
 
+async function makeGuest(user: SignedInClient) {
+    const response = await owner.fetch(`/api/auth/admin/users/${user.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ role: 'guest' }),
+    })
+    expect(response.status, await response.text()).toBe(200)
+}
+
 async function refusalOf(response: Response) {
     const { error } = await response.json()
     return [response.status, error.code]
@@ -247,21 +256,44 @@ describe('the owner of a link leaves', () => {
         expect((await linkOfOther.change()).status).toBe(204)
     })
 
-    test('a guest as the new owner stops the delete, and nothing changes', async () => {
-        const [leaver, guest] = [await clients.signIn('member'), await clients.signIn('guest')]
-        const link = await share(leaver)
-        const before = await link.read()
+    test('with a guest as the new owner, the links close, also for an open session', async () => {
+        const [leaver, guest] = [await clients.signIn('member'), await clients.signIn('member')]
+        const other = await share(await clients.signIn('member'))
+        const [link, second, closed] = [
+            await share(leaver),
+            await share(leaver),
+            await share(leaver),
+        ]
+        await changeRow(closed, { is_active: false })
+        // The new owner was a member, and made a link then
+        const ofGuest = await share(guest)
+        await makeGuest(guest)
+        for (const { change } of [link, ofGuest]) expect((await change()).status).toBe(204)
 
         const { status, answer } = await remove(leaver, guest)
-        expect(status).toBe(409)
-        expect(answer.error).toMatchObject({
-            code: 'offboard_refused',
-            detail: { package: 'core', reason: 'guest_heir' },
-        })
-        expect(await link.read()).toEqual(before)
-        expect((await link.change()).status).toBe(204)
-        // The leaver is still a user, who can read the link
-        expect(await rows(leaver, 'widgets/share_links')).toMatchObject([{ token: link.token }])
+        expect(status).toBe(200)
+        expect(answer.reassigned).toEqual({ 'widgets/share_links.owner': 3 })
+        expect(answer.packages.widgets).toEqual({ linksClosed: 3 })
+        for (const [{ change, open, read }, maker] of [
+            [link, leaver],
+            [second, leaver],
+            [ofGuest, guest],
+        ] as const) {
+            expect(await refusalOf(await change())).toEqual([410, 'link_gone'])
+            expect(await refusalOf(await open())).toEqual([410, 'link_gone'])
+            const expected = { is_active: false, owner: guest.id, created_by: maker.id }
+            expect(await read()).toMatchObject(expected)
+        }
+        expect((await other.change()).status).toBe(204)
+        // Why they close: the guest cannot see them
+        expect(await rows(guest, 'widgets/share_links')).toEqual([])
+    })
+
+    test('a guest can make no link', async () => {
+        const guest = await clients.signIn('guest')
+        // The function reads the photo with the rules of the caller
+        await expect(share(guest)).rejects.toThrow('This photo does not exist.')
+        expect(await rows(guest, 'widgets/share_links')).toEqual([])
     })
 })
 

@@ -9,8 +9,10 @@ import {
 import {
     type Group,
     type GroupMember,
+    useDeleteGroup,
     useGroupMutations,
 } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
+import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
 import {
     type OpenedDialog,
     useDialogs,
@@ -28,7 +30,7 @@ import {
     DrawerHeader,
 } from '@tinycld/core/client/ui/drawer'
 import { Pencil, Trash2, X } from 'lucide-react-native'
-import { type Ref, useRef } from 'react'
+import { type Ref, useEffect, useEffectEvent, useRef } from 'react'
 import { Text, type TextInputInstance, type ViewInstance } from 'react-native'
 
 interface GroupDrawerProps {
@@ -39,12 +41,6 @@ interface GroupDrawerProps {
 }
 
 export function GroupDrawer({ group, onClose, onRestoreFocus }: GroupDrawerProps) {
-    // Here and not in the content: the answer comes when the drawer is closed
-    const { deleteGroup } = useGroupMutations()
-    const onDelete = (groupId: string) => {
-        deleteGroup.mutate(groupId)
-        onClose()
-    }
     return (
         <Drawer
             isOpen={group !== undefined}
@@ -53,19 +49,14 @@ export function GroupDrawer({ group, onClose, onRestoreFocus }: GroupDrawerProps
             onRestoreFocus={onRestoreFocus}
         >
             <DrawerBackdrop />
-            <OpenedGroup key={group?.id} group={group} onDelete={onDelete} />
+            <OpenedGroup key={group?.id} group={group} />
         </Drawer>
     )
 }
 
 type DialogKind = 'edit' | 'remove' | 'delete'
 
-interface OpenedGroupProps {
-    group: Group | undefined
-    onDelete: (groupId: string) => void
-}
-
-function OpenedGroup({ group, onDelete }: OpenedGroupProps) {
+function OpenedGroup({ group }: Pick<GroupDrawerProps, 'group'>) {
     const { dialog, open, close } = useDialogs<DialogKind, Removal>('edit')
     const closeButton = useRef<ViewInstance>(null)
     const searchInput = useRef<TextInputInstance>(null)
@@ -114,7 +105,6 @@ function OpenedGroup({ group, onDelete }: OpenedGroupProps) {
                 dialog={dialog}
                 group={group}
                 onClose={close}
-                onDelete={() => onDelete(group.id)}
                 focusAfterRemoval={focusAfterRemoval}
             />
         </DrawerContent>
@@ -168,12 +158,11 @@ interface GroupDialogProps {
     dialog: OpenedDialog<DialogKind, Removal>
     group: Group
     onClose: () => void
-    onDelete: () => void
     /** The removal takes away the button that opened its dialog. */
     focusAfterRemoval: () => void
 }
 
-function GroupDialog({ dialog, group, onClose, onDelete, focusAfterRemoval }: GroupDialogProps) {
+function GroupDialog({ dialog, group, onClose, focusAfterRemoval }: GroupDialogProps) {
     const { isOpen, kind, row: removal } = dialog
     if (kind === 'remove' && removal) {
         return (
@@ -186,17 +175,7 @@ function GroupDialog({ dialog, group, onClose, onDelete, focusAfterRemoval }: Gr
         )
     }
     if (kind === 'delete') {
-        return (
-            <ConfirmDialog
-                isOpen={isOpen}
-                onClose={onClose}
-                onConfirm={onDelete}
-                title="Delete group"
-                message={deleteMessage(group.name)}
-                confirmLabel="Delete"
-                isDestructive
-            />
-        )
+        return <DeleteGroupDialog isOpen={isOpen} group={group} onClose={onClose} />
     }
     return (
         <GroupFormDialog
@@ -211,6 +190,45 @@ function GroupDialog({ dialog, group, onClose, onDelete, focusAfterRemoval }: Gr
 
 const deleteMessage = (name: string) =>
     `Delete “${name}”? The members lose all that is shared with the group. They keep what is shared with them directly.`
+
+interface DeleteGroupDialogProps {
+    isOpen: boolean
+    group: Group
+    onClose: () => void
+}
+
+/** The delete takes the group out of the live list, and the drawer then goes away with this dialog. */
+function DeleteGroupDialog({ isOpen, group, onClose }: DeleteGroupDialogProps) {
+    const { submit, isBusy, isGone, error } = useDeleteGroup(group)
+    const confirmButton = useRef<ViewInstance>(null)
+    const hasFailed = error !== null && !isBusy
+    const focusAfterFailure = useEffectEvent(() => {
+        if (!isGone()) confirmButton.current?.focus()
+    })
+    // The browser took the focus from the button, which was off. Only after this render is it on again
+    useEffect(() => {
+        if (hasFailed) focusAfterFailure()
+    }, [hasFailed])
+    // A failure shows here, so the dialog stays until the answer
+    const close = () => {
+        if (!isBusy) onClose()
+    }
+    return (
+        <ConfirmDialog
+            isOpen={isOpen}
+            onClose={close}
+            onConfirm={submit}
+            title="Delete group"
+            message={deleteMessage(group.name)}
+            confirmLabel={isBusy ? 'Deleting…' : 'Delete'}
+            isDestructive
+            isSubmitting={isBusy}
+            confirmRef={confirmButton}
+        >
+            <Refusal message={error ?? undefined} />
+        </ConfirmDialog>
+    )
+}
 
 /** Two members can have the same name. */
 function nameWithEmail(member: GroupMember) {
