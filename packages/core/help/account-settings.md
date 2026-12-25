@@ -16,6 +16,8 @@ For your name and your email, see [Your name and email](help://core:profile).
 
 You stay signed in on this device. Each other device is signed out at once. Your [app passwords](help://core:security-app-passwords) continue to work.
 
+Your other phones can still show your notifications. To stop that, open **Settings → Notifications**, and select **Remove** beside each phone in **Your phones**.
+
 If you forgot your password, see [Signing in](help://core:signing-in).
 
 ## To see where you are signed in

@@ -1758,6 +1758,11 @@ And in Safari, on a Mac and on an iPhone: a video usually does not play, because
 
 | Step | Expected | iOS | Android |
 |---|---|---|---|
+| A push with the app stopped (`simctl push`). Press it | the app opens the page, one time. With the id of another user, it opens no page | owed | not possible (G128) |
+| A server that gives no answer: sign out, and close the app in 3 s | the sign-in shows at once, and also after the next start | owed | owed |
+| The permission is on, but the phone has no token | Settings → Notifications says that the phone is not registered, with "Try again" | owed | owed |
+| Plan a notification, sign out before its time | nothing shows | owed | owed |
+| Android 12 or older: sign in, then open the settings of the app | the channel "Notifications" is there | - | owed |
 | Sign in on a new installation | no dialog of the system | owed | owed |
 | Open the bell | "Get your notifications on this phone", with "Turn on" | owed | owed |
 | "Turn on", then allow | the dialog of the system one time, then the text goes away. Settings → Notifications says "This phone shows your notifications." | owed | owed |
@@ -1766,13 +1771,13 @@ And in Safari, on a Mac and on an iPhone: a video usually does not play, because
 | The same with the id of another user in `user` | no banner in the open app, and a press opens no page | owed | not possible (G128) |
 | Sign out, press an old notification, sign in as its user | the page opens after the sign-in. As another user, it does not | owed | owed, with a planned one |
 | Plan a notification for 1 minute, close the app, press it | it shows, and the press opens the page | owed | owed |
-| Plan one, sign out before its time | nothing shows | owed | owed |
 
 **On a real phone** (owed). The server needs `FERROBASE_PUSH_TRANSPORT=send`, the three values `push.apns.*` with the secret `push.apns.key`, and the secret `push.fcm.serviceAccount`. The Android binary needs `google-services.json` of the same Firebase project.
 
 | Step | Expected | iOS | Android |
 |---|---|---|---|
 | Mention the user from a browser, with the phone locked | the push shows on the lock screen in some seconds | owed | owed |
+| The same, with the sound on | the phone makes its default sound | owed | owed |
 | Sign out on the phone, then mention the user | no push. "Your phones" in the browser has no row | owed | owed |
 | Airplane mode, sign out, network on, sign in as a second user, mention the first one | no push | owed | owed |
 | "Remove" beside the phone in the browser, then mention the user | no push, until the app starts again | owed | owed |

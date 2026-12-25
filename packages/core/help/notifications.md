@@ -35,7 +35,13 @@ A type that is off sends you nothing new. The notifications that you have alread
 
 Your phone asks only one time. If you refused, select **Open settings** and turn the notifications on there.
 
-A notification on your phone shows its title and its text, also on the lock screen. The settings of your phone can hide them. When you sign out, the phone gets no more notifications. Do this with a network: without one, the server does not know that you signed out.
+A notification on your phone shows its title and its text, also on the lock screen. The settings of your phone can hide them.
+
+If the app says that your phone is not registered, select **Try again**.
+
+When you sign out, the phone gets no more notifications. Do this with a network, and keep the app open for some seconds. If not, or if the app was closed for a long time before, the phone can still get them: then remove it in a browser, as below. On Android, notifications that show already can stay on the lock screen after you sign out: swipe them away.
+
+If you select **Remove** beside your own phone, it stays off until you select **Turn on** or sign in again.
 
 ## If you lose your phone
 
@@ -43,6 +49,8 @@ Do this in a browser, in this order:
 
 1. Open **Settings**, then **Security**, and select **Sign out** beside the device. The app on the phone cannot open your data any more. This alone does not stop the notifications.
 2. Open **Settings**, then **Notifications**. **Your phones** shows each phone that gets your notifications. Select **Remove** beside the phone.
+
+A new password signs out your other phones, but it does not stop their notifications: use **Remove** too.
 
 An owner or an admin can do both for you in one step: **Sign out everywhere**, on your page in the list of members. It signs you out on each device.
 
