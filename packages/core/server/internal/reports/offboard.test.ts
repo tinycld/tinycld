@@ -11,7 +11,12 @@ import {
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    addPage,
+    makeScratchApp,
+    type ScratchApp,
+    setOffboardClock,
+} from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -86,6 +91,8 @@ let app: ScratchApp
 beforeAll(() => {
     app = makeScratchApp({ 'server/index.ts': WIDGETS })
     addPage(app)
+    // This file checks what moves, and `deadline.test.ts` checks the limit of the time
+    setOffboardClock(app)
     const directory = join(app.dir, 'packages/core/server')
     const entry = join(directory, 'index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)

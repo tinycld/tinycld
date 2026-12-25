@@ -1,5 +1,3 @@
-import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import {
@@ -8,7 +6,14 @@ import {
     type SignedInClient,
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
-import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    addPage,
+    changeCore,
+    importClock,
+    makeScratchApp,
+    type ScratchApp,
+    setOffboardClock,
+} from '@tinycld/core/server/internal/scratch-app'
 import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
@@ -26,19 +31,9 @@ const TEXTS = {
 
 /** So many rules or reports of one person use about half of the time and a little more. */
 const MANY = 20
-// The time of this clock moves only when a slow part moves it, so a busy machine changes nothing. The clock is only in the
-// copy of the app: the product has no clock that somebody can set, and `deadline.ts` reads `Date.now()` there. A hook and
-// the hooks of its writes run in one runtime, so they share the state of this module.
-//
-// Each write of an offboard takes a fixed time, as on a slow server. The mark `reassign` runs no such hook
-const CLOCK = `
+// Each write of an offboard takes a fixed time of the clock, as on a slow server. The mark `reassign` runs no such hook
+const SLOW_WRITES = `
 import { hooks } from 'ferrobase:server'
-
-let time = 0
-export const now = () => time
-export const pass = (ms = 0) => {
-    time += ms
-}
 
 for (const collection of ['core/rules', 'core/reports']) {
     hooks.before(collection, 'update', ({ origin }) => {
@@ -52,35 +47,17 @@ let server: TestServer
 let clients: ReturnType<typeof testClients>
 let boss: SignedInClient
 
-/** Changes a file of core in the copy of the app. */
-function change(path: string, changes: readonly (readonly [string, string])[]) {
-    const file = join(app.dir, 'packages/core/server/internal/offboard', path)
-    let text = readFileSync(file, 'utf8')
-    for (const [from, to] of changes) {
-        expect(text.split(from), from).toHaveLength(2)
-        text = text.replace(from, () => to)
-    }
-    writeFileSync(file, text)
-}
-
 beforeAll(async () => {
     app = makeScratchApp({})
     addPage(app)
-    writeFileSync(join(app.dir, 'packages/core/server/internal/offboard/clock.ts'), CLOCK)
-    const importReject = "import { type OffboardContext, reject } from 'ferrobase:server'\n"
-    const importClock = "from '@tinycld/core/server/internal/offboard/clock'\n"
-    change('deadline.ts', [
-        [importReject, `${importReject}import { now } ${importClock}`],
-        ['const end = Date.now() + TIME\n', 'const end = now() + TIME\n'],
-        ['end - Date.now())', 'end - now())'],
-    ])
+    setOffboardClock(app, SLOW_WRITES)
     // Three slow parts of core, between those that are there
     const checks = '    const writeRules = await offboardRules('
     const reports = '    const reports = await writeReports('
     const notifications = '    await offboardNotifications('
     const start = '// In the phase `before`'
-    change('index.ts', [
-        [start, `import { pass } ${importClock}\n${start}`],
+    changeCore(app, 'offboard/index.ts', [
+        [start, `${importClock('pass')}\n${start}`],
         ['hooks.offboard(async ({ user,', 'hooks.offboard(async ({ options, user,'],
         [checks, `    pass(options.first)\n${checks}`],
         [reports, `    pass(options.before)\n${reports}`],
