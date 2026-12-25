@@ -2490,7 +2490,7 @@ provideShippedReport({
 | `CheckSources` in a Go test | Nothing: `pnpm run check` does it |
 
 - **A report runs at an address of the package of its source,** such as `/api/widgets/reports/run`, because only the package can read its collections. So give the `routes` of the package. The first call makes the addresses.
-- **A file of a report** comes from `/api/widgets/reports/export`, with the rights of the person who asks, as a run. It needs a saved report. A CSV or an Excel file has at most 50,000 rows, and a PDF 5,000. The log of the organization has each file as `report.export`.
+- **A file of a report** comes from `/api/widgets/reports/export`, with the rights of the person who asks, as a run. It needs a saved report. A CSV or an Excel file has at most 50,000 rows, and a PDF 5,000. A cell of an Excel file has the first 32,767 characters of a text, and a CSV has them all. The log of the organization has each file as `report.export`.
 - **A person sees only the sources of the packages that this person can open** (`packageAccessOf` is not `none`), and no link to another source.
 - **The key of a source starts with the name of its package, and never changes:** saved reports hold it. For a new key of a field or a link, put the old key in `aliases`. An old key names a key of now, and never another old key.
 - **A field of type `money` is an `int` with the cents.** Its currency comes from the text field that `currency` names, or from the function `currency` of the source. With neither, the source is refused.
