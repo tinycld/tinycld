@@ -74,16 +74,17 @@ function AccessDenied({ name }: { name: string }) {
 }
 
 /**
- * The hidden apps have a limit of time. The terms and the access have none, so only one of their reads can fail here.
+ * What shows while the gate of a package is `loading`. The hidden apps have a limit of time. The terms and the access
+ * have none, so only one of their reads can fail here.
  */
-function UnknownApp({ name }: { name: string }) {
+export function UnknownApp({ name }: { name: string }) {
     const { failed } = useTermsFacts()
     const access = useAccessFacts()
     return (
         <LoadingOrFailure
             testID="app-failure"
             what="page"
-            isError={failed.has(name) || access.isError}
+            isError={failed.has(name) || access.state === 'failed'}
             onRetry={retryUnknownApp}
         />
     )

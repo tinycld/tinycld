@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import { Landing } from '@tinycld/core/client/internal/components/workspace/Landing'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { h } from '../../../../../../tests/element'
@@ -7,7 +7,8 @@ import { h } from '../../../../../../tests/element'
 const app = vi.hoisted(() => ({
     apps: [{ href: '/a/shop' }],
     areKnown: true,
-    isAccessSettled: true,
+    access: 'ready' as 'loading' | 'failed' | 'ready',
+    retry: vi.fn(),
     prompt: { isReady: true, href: null as string | null },
     shouldSetUp: false as boolean | undefined,
     /** Where each render sends the user. */
@@ -15,8 +16,11 @@ const app = vi.hoisted(() => ({
 }))
 vi.mock('@tinycld/core/client/internal/lib/closed-packages', () => ({
     useAreAppsKnown: () => app.areKnown,
-    useIsAccessSettled: () => app.isAccessSettled,
     useOpenApps: () => app.apps,
+}))
+vi.mock('@tinycld/core/client/internal/lib/pkg-access', () => ({
+    useAccessFacts: () => ({ state: app.access }),
+    retryMissingAccess: app.retry,
 }))
 vi.mock('@tinycld/core/client/internal/lib/use-saved-package-order', () => ({
     useSavedPackageOrder: () => ({ isReady: true, isError: false }),
@@ -32,7 +36,7 @@ vi.mock('@tinycld/core/client/lib/landing-redirect', () => ({
 }))
 
 beforeEach(() => {
-    Object.assign(app, { areKnown: true, isAccessSettled: true, shouldSetUp: false, targets: [] })
+    Object.assign(app, { areKnown: true, access: 'ready', shouldSetUp: false, targets: [] })
     app.prompt = { isReady: true, href: null }
 })
 afterEach(cleanup)
@@ -56,11 +60,24 @@ it('goes to the first app in the first render when there is nothing to ask', () 
 
 it('waits for the access of the user, and does not send the user to the settings before', () => {
     const { apps } = app
-    Object.assign(app, { apps: [], isAccessSettled: false })
+    Object.assign(app, { apps: [], access: 'loading' })
     const { rerender } = render(start())
-    Object.assign(app, { apps, isAccessSettled: true })
+    Object.assign(app, { apps, access: 'ready' })
     rerender(start())
     expect(new Set(app.targets)).toEqual(new Set([null, '/a/shop']))
+})
+
+it('shows a failed read of the access with a retry, and goes on when the retry works', () => {
+    const { apps } = app
+    Object.assign(app, { apps: [], access: 'failed' })
+    const { rerender } = render(start())
+    expect(new Set(app.targets)).toEqual(new Set([null]))
+    expect(screen.queryByTestId('landing-failure')).not.toBeNull()
+    act(() => screen.getByText('Try again').click())
+    expect(app.retry).toHaveBeenCalledOnce()
+    Object.assign(app, { apps, access: 'ready' })
+    rerender(start())
+    expect(app.targets.at(-1)).toBe('/a/shop')
 })
 
 it('goes to the setup, and never to an app or to the terms before it', () => {

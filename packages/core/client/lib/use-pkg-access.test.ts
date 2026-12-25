@@ -5,11 +5,10 @@ import { FerrobaseError, newId } from '@ferrobase/client'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import {
     useAreAppsKnown,
-    useIsAccessSettled,
     useOpenPackages,
     usePackageGate,
 } from '@tinycld/core/client/internal/lib/closed-packages'
-import { retryMissingAccess } from '@tinycld/core/client/internal/lib/pkg-access'
+import { retryMissingAccess, useAccessFacts } from '@tinycld/core/client/internal/lib/pkg-access'
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
 import { usePkgAccess, usePkgAccessResult } from '@tinycld/core/client/lib/use-pkg-access'
@@ -71,13 +70,13 @@ const useShop = () => ({
     other: usePkgAccess('stock'),
     gate: usePackageGate('shop'),
     open: useOpenPackages(NAMES, nameOf),
-    isSettled: useIsAccessSettled(),
+    state: useAccessFacts().state,
     areKnown: useAreAppsKnown(),
 })
 
 const renderShop = (db: Db) => renderLiveHook(useShop, { db })
 
-const LOADING = { access: 'none', isReady: false, gate: 'loading', open: [], isSettled: false }
+const LOADING = { access: 'none', isReady: false, gate: 'loading', open: [], state: 'loading' }
 const FULL = { access: 'full', isReady: true, gate: 'open', open: NAMES, other: 'full' }
 const NOTHING = { access: 'none', isReady: true, gate: 'denied', open: [], other: 'none' }
 
@@ -144,11 +143,11 @@ it('stays closed after a failed read of the rows, and opens after another try', 
     })
     const { until } = renderShop(db)
     await until(value =>
-        expect(value).toMatchObject({ ...LOADING, isSettled: true, areKnown: true })
+        expect(value).toMatchObject({ ...LOADING, state: 'failed', areKnown: true })
     )
     isBroken = false
     await until(
-        value => expect(value).toMatchObject(FULL),
+        value => expect(value).toMatchObject({ ...FULL, state: 'ready' }),
         () => act(() => retryMissingAccess())
     )
 })

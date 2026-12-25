@@ -90,6 +90,41 @@ for (const { layout, isPhone } of [
     })
 }
 
+test('the start page says that the access did not load, and another try opens the app', async ({
+    page,
+    newMember,
+}) => {
+    const { email, password } = await newMember()
+    let isRefused = true
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(message => {
+            const frame = JSON.parse(String(message))
+            const isAccess = frame.t === 'sub' && frame.collection === 'core/org_pkg_access'
+            if (!isRefused || !isAccess) {
+                server.send(message)
+                return
+            }
+            // In place of the server: no rule of it refuses this read
+            socket.send(
+                JSON.stringify({ t: 'error', id: frame.id, code: 'forbidden', message: 'no' })
+            )
+        })
+    })
+    const failure = page.getByTestId('landing-failure')
+    await loginAs(page, email, password, { startAt: '/', landed: failure })
+    await expect(failure).toContainText('This page did not load.')
+    await expect(entry(page)).toHaveCount(0)
+    await markLoad(page)
+
+    isRefused = false
+    await failure.getByRole('button', { name: 'Try again' }).click()
+    await expect(entry(page)).toBeVisible()
+    await expect(failure).toHaveCount(0)
+    await expect(page.locator('[data-testid^="pkg-active-"]')).toBeVisible()
+    expect(await isSameLoad(page)).toBe(true)
+})
+
 test('an app goes from the open page of a member with no access, and comes back', async ({
     page,
     browser,

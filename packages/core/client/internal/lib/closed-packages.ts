@@ -44,20 +44,20 @@ export function useGateOf(): (name: string) => PackageGate {
     const { hidden, isReady, isError } = useHiddenNames()
     const hiddenReady = useIsWaitOver({ isReady, isError })
     const terms = useTermsFacts()
-    const { hasUser, isReady: isAccessReady, levelOf } = useAccessFacts()
+    const { hasUser, state: accessState, levelOf } = useAccessFacts()
     return useCallback(
         (name: string) =>
             gateOf(name, {
                 hidden,
                 hiddenReady,
                 // With no limit of time, as the terms. With no user, such as in the help of the setup, no level counts
-                access: !hasUser ? 'full' : isAccessReady ? levelOf(name) : null,
+                access: !hasUser ? 'full' : accessState === 'ready' ? levelOf(name) : null,
                 pendingTerms: terms.pending,
                 // With no limit of time, unlike the hidden apps: nobody may use an app before its terms are accepted
                 termsReady: !terms.unknown.has(name),
                 declaresTerms: terms.declared.has(name),
             }),
-        [hidden, hiddenReady, terms, hasUser, isAccessReady, levelOf]
+        [hidden, hiddenReady, terms, hasUser, accessState, levelOf]
     )
 }
 
@@ -89,12 +89,6 @@ export function useOpenPackages<T>(entries: readonly T[], nameOf: (entry: T) => 
     )
 }
 
-/** True when the access of the user is known, or its read failed. With no limit of time, unlike `useAreAppsKnown`. */
-export function useIsAccessSettled(): boolean {
-    const { isReady, isError } = useAccessFacts()
-    return isReady || isError
-}
-
 const nameOfApp = (app: NavPackage) => app.package
 
 /** The apps of the rail, the tab bar and the start page, in the order of the user. */
@@ -112,8 +106,8 @@ export function useAreAppsKnown(): boolean {
         isReady: terms.unknown.size === 0,
         isError: terms.failed.size === terms.unknown.size,
     })
-    const access = useAccessFacts()
-    const isAccessOver = useIsWaitOver(access)
+    const { state } = useAccessFacts()
+    const isAccessOver = useIsWaitOver({ isReady: state === 'ready', isError: state === 'failed' })
     // With only core, there is nothing to wait for
     const hasPackages = usePackages().some(({ name }) => name !== 'core')
     return (isHiddenOver && areTermsOver && isAccessOver) || !hasPackages

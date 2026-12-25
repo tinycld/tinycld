@@ -17,8 +17,8 @@ export interface PkgAccessResult {
  * cannot use: the server refuses the writes. With no signed-in user, as on a public page, it is `none`.
  */
 export function usePkgAccessResult(pkg: string): PkgAccessResult {
-    const { isReady, levelOf } = useAccessFacts()
-    return { access: levelOf(pkg), isReady }
+    const { state, levelOf } = useAccessFacts()
+    return { access: levelOf(pkg), isReady: state === 'ready' }
 }
 
 export const usePkgAccess = (pkg: string): AccessLevel => usePkgAccessResult(pkg).access
