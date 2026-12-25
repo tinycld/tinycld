@@ -301,7 +301,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 | `push`, `replace` and `navigate` of `useRouter()` or `router` | A package navigates with the link of the kit (`PressableLink`) or with `openPage(href, { action })` of `@tinycld/core/client/lib/open-page`: on web, `one` waits for the files of a page and then moves the user, also one who chose another page in that time. `scripts/open-page.test.mjs` refuses a direct call. A limit: for 10 s after a download in the same tab or a stopped load, a press opens its page as a new document, because the browser does not tell that a load ended with no new document. A form with `useLeaveGuard` is safe, because the browser asks first. So keep no unsaved work only in memory without that guard |
 | `usePathname`, `useSegments`, `useGlobalSearchParams` | `useUrl()` of `@tinycld/core/client/lib/use-url`. Lint refuses the hooks of `one` |
 | `useLocalSearchParams` for the parameters of its own route | `useParams` of `one` |
-| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit. When the file of the target does not come, it loads the file again, for as long as the server does not answer. When the server answers and the file still does not come, the last way is `location.replace`: the target opens as a new document. It does not do that while a page that the user chose loads. So the landing page shows `LoadingState` while it waits, and not an empty page. Do not use `openPage` in an effect: it takes the place of the page that the user chose. Do not use `router.replace` there: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed |
+| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit. When the file of the target does not come, it loads the file again, for as long as the server does not answer. When the server answers and the file still does not come, the last way is `location.replace`: the target opens as a new document. It does not do that while a page that the user chose loads. So the landing page shows `LoadingState` while it waits, and not an empty page. Do not use `openPage` in an effect: it takes the place of the page that the user chose. Do not use `router.replace` there: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed. On native, the first visit loses the pages behind the start page, so the system back closes the app: see "A replace can lose the pages behind it" in `docs/v1/native-trial.md` |
 | `<Link asChild>` around a `Pressable` | `PressableLink` of `@tinycld/core/client/components/PressableLink`. With `<Link asChild>`, the browser loads the whole app again |
 | `<Link>` with text | `PressableLink` around a `Text` |
 | `orgHref('<package>')`, `/a/<package>` as text | `packageHref('<package>')` |
@@ -425,10 +425,11 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 **A settings screen with a list,** such as the labels (`LabelManagerPanel.tsx` and `LabelFormDialog.tsx` in `packages/core/client/internal/components/labels/`, with the spec `tests/e2e/labels.spec.ts`):
 
 - The add button is above the list. "Edit" and "Delete" are buttons in the row, and their names have the name of the row (`Edit label Urgent`). A user who may not change a row gets no button.
+- A list that can have hundreds of rows is a virtual list (`FlashList`), on a `CoreSettingsScreen` with `isVirtualList`. A row is a `memo` component with its id as the `key`. A row that is not on the screen has no button, so a dialog of a row gives the focus back with `onRestoreFocus`: `focusRow` in `LabelManagerPanel.tsx` scrolls to the row when it is not on the screen.
 - A dialog makes or changes a row. Give the dialog a new `key` for each open: the form then starts from the saved row. A dialog that changes a row holds it with `useLiveForm` (see "Form over a stored row"). Give the form `rootMessage: true`, and show the root error in the dialog.
 - Do not close a form while it saves: its `onClose` does nothing while the mutation is pending (`LabelFormDialog`). A refusal shows only in the form, so a form that is gone gives a failed save with no word to the user. The cancel button of the footer is disabled then, but Escape, the X and the backdrop also call `onClose`.
 - A user can close a `ConfirmDialog` before the answer, and open another dialog. So the end of a delete closes only the dialog that asked for it (`useDialogs` in `client/internal/components/settings/use-dialogs.ts`).
-- A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`. It moves the focus to the delete button of the row when a refusal gave the row back, else to the add button.
+- A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`. It moves the focus to the delete button of the row when a refusal gave the row back, else to the one of the row that takes its place (after the last row, the row before it). With no row left, it goes to the add button. `rowInPlaceOf` in `client/internal/components/labels/row-in-place.ts` finds the row.
 - Keep the row of the last dialog in the state after the close. On a phone the dialog is a sheet, which still shows the row and reads `onRestoreFocus` while it slides out.
 - A secret that the answer of a form gives, such as a link or a password, is never in that row. Use `useSecretDialogs` (`use-secret-dialogs.ts` in the same directory): the secret goes away with the dialog and with the page, and an answer that comes after the user left is dropped.
 - A refusal that says that the server has the result already is a success: `not_found` for a delete, `conflict` for a row that must be there one time. `useStagedMutation` has `isDoneBy` for it.
@@ -3987,14 +3988,19 @@ import { hooks } from 'ferrobase:server'
 import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
 import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
 import { offboardAccount } from '@tinycld/core/server/internal/offboard/account'
+import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 
-hooks.offboard(async ({ user, to, db }) => {
+hooks.offboard(async ({ user, to, actor, self, db }) => {
+    // First: it can refuse the delete, so no other work is done for a delete that does not end
+    const reports = await offboardReports({ user, to, actor, self, db })
     await offboardNotifications({ user })
     await offboardAccount({ user, db })
-    return offboardRules({ user, to, db })
+    return { ...reports, ...(await offboardRules({ user, to, db })) }
 })
 ```
 
+- `offboardReports` gives the published and shipped reports to a new owner, and removes the direct shares of the leaver. Its tests are in `packages/core/server/internal/reports/offboard.test.ts`.
+- `checkTransfer` of the same file is in the `hooks.offboard.before` of core, beside the refusal of a guest. It refuses a new owner when the reports are too large, before the reassign moves them.
 - `offboardAccount` deletes the rows of `core/org_pkg_access` and clears `metadata` of the row in `users`.
 - **A new relation to `users` in core** also needs its place in a list of `packages/core/server/internal/offboard/offboard.test.ts`: what goes, what moves, or what stays. The test fails until it is there. The test looks in each column of each table for the id of the leaver, also in a text and in the private tables of Ferrobase, so a new pin can change the lists. It writes a row only for a relation to `users`: for another column that keeps the id of a user, make a row in the test.
 - The function takes only what it needs of the context, and gives counts. All the counts of core are in one object, so each name says its part: `orgRulesMoved`, not `moved`.
@@ -4017,6 +4023,22 @@ hooks.offboard(async ({ user, to, db }) => {
 - `options` is an object of at most 4,096 bytes, only for the hooks and the log.
 - Server code has `auth.admin.remove` and `auth.removeSelf`, in a route, a function or a listener with a signed-in user. `auth.admin.remove` asks for no proof there: your route must ask.
 - `ferrobase auth delete-user` needs a running server. `ctx.users.delete` of a seed runs the hooks with no new owner, and then removes the row.
+- **Bounds for a leaver with many or large reports** (`offboard_refused`, with the reason `too_many_reports`). The dry run refuses in the same way. The bounds of the bytes are an interim for G118: they go away or rise at the pin that has the correction. They use the sum of `spec_size`, the bytes of each definition.
+    - With no new owner: `reports / 3,000 + bytes / 3 MiB` is at most 1, for the published and the shipped reports. The two costs add. So 2,924 of the smallest reports can go, or 1,498 with 1.5 MiB, or 24 with 2.97 MiB. The drafts stay with the removed user and do not count. At a load average of 56 to 66, the hook of core took 0.6 to 2.9 s for these deletes. With 40 busy processes on 14 cores, the time limit of the next point refused two of them. All offboard hooks have 5 s together.
+    - On a slower server, the same refusal comes when the moves are not done after 3.5 s, and nothing moves. Only then, the log has the warning `reports.offboard` "the reports did not move in time", with `elapsedMs`, `moved` and `reports`. The rest of the 5 s is for the offboard hooks of the packages: keep yours short. A dry run that passes does not promise that the delete passes too.
+    - With a new owner: at most 20 MiB of the definitions of all reports, also the drafts. That still costs about 3.4 GiB of server memory in the worst form (small objects).
+    - When both refuse, an owner or an admin deletes published reports of the leaver. Then the delete with no new owner works. Each refusal names the way that works in that state.
+    - Nobody can delete a shipped report. So when the leaver owns one, a new owner always works, with no bound. Above 20 MiB, the log has the warning `reports.offboard` with the sum, before the first write.
+    - Only server code, or an admin who removes a user, makes a person the owner of a shipped report: no client writes `shipped_key`, and no client changes `owner`. `packages/core/server/internal/reports/schema.test.ts` proves both ("the fields that only the server writes", "create and the owner").
+    - The server memory with no bound, for definitions of `{"a":1}` objects: 5 MiB took 1.2 GiB, 20 MiB took 3.4 GiB, and 120 MiB took 12.7 GiB and 24 s.
+    - How such a delete can end: when the offboard hooks pass their 5 s, all is taken back. The reassign of Ferrobase has no time limit. The memory grows after the commit. So when it ends, the delete is probably stored, and the admin gets no answer.
+- **The definition of a report** has at most 128 KiB and at most 16,000 parts, also from server code: `spec_too_large`, with a text that names the limit. Each value is a part, and each key of an object is one. Both limits are an interim for G120: the hooks of a write have 100 ms, and the parts set the time, not the bytes. At these limits each write passes in 33 ms, so a server can be three times slower. The largest report of the old packages has 40 KB and 7,253 parts.
+    - Check both in the client before you send, with `MOST_DEFINITION_BYTES` and `hasTooManyParts` of `@tinycld/core/shared/internal/reports/limits`.
+    - On a slow server, a client that sends far more small objects than the limit gets `hook_timeout` after its repeats (about 31 s), and not `spec_too_large`. This is G120. It harms only that client.
+- **A screen writes one report in each write,** also when a person deletes many. The hook of the audit log gets all changes of a write, and has 100 ms. With 128 KiB of small objects in each, 5 renames in one write needed 180 ms, and 20 deletes needed 90 ms.
+- A seed that deletes a user deletes that user's report drafts first. A draft keeps its owner, so the user row cannot go. The seed then fails, and the user stays marked deleted.
+- The same failure comes when a person deletes a seeded user who has a draft, and the seed then runs again. The seed purges the deleted user before it makes the user again.
+- To repair it, delete each draft whose owner has `deleted` true. Then run the seed again.
 
 | Code | Cause |
 |---|---|

@@ -1,9 +1,14 @@
+import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import {
     LabelDot,
     LabelFormDialog,
 } from '@tinycld/core/client/internal/components/labels/LabelFormDialog'
+import { rowInPlaceOf } from '@tinycld/core/client/internal/components/labels/row-in-place'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
-import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
+import {
+    ListColumn,
+    ListMessage,
+} from '@tinycld/core/client/internal/components/settings/list-parts'
 import {
     type OpenedDialog,
     useDialogs,
@@ -19,135 +24,331 @@ import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Pencil, Plus, Trash2 } from 'lucide-react-native'
-import { type Ref, useRef } from 'react'
+import {
+    memo,
+    type ReactElement,
+    type Ref,
+    type RefObject,
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+} from 'react'
 import { Text, View, type ViewInstance } from 'react-native'
 
-/** The labels of the signed-in user, with the dialogs that make and change them. It brings no scroll view. */
-export function LabelManagerPanel() {
+interface LabelManagerPanelProps {
+    /** As high as its labels, up to the height of the box around it. Else it fills that box. */
+    fitsLabels?: boolean
+}
+
+/**
+ * The labels of the signed-in user, with the dialogs that make and change them. It is a virtual list, which scrolls
+ * itself: put it in no scroll view.
+ */
+export function LabelManagerPanel({ fitsLabels = false }: LabelManagerPanelProps) {
     const { isReady, isGuest } = useCurrentRole()
     if (!isReady) return null
     // The rules give a guest no label, so a guest would see an empty list and a button that always fails
     if (isGuest) return <ListMessage text="A guest cannot use labels." />
-    return <LabelManager />
+    return <LabelManager fitsLabels={fitsLabels} />
 }
 
 type DialogKind = 'create' | 'edit' | 'delete'
 
-function LabelManager() {
+/** Before the list knows its height. A virtual list with no height shows no row. */
+const FIRST_HEIGHT = 240
+
+function LabelManager({ fitsLabels }: { fitsLabels: boolean }) {
     const { labels, isReady, isError } = useLabels()
+    const canManage = useCanManageLabel()
     const { dialog, open, close } = useDialogs<DialogKind, Label>('create')
-    const touchTarget = useTouchTarget()
+    const [height, setHeight] = useState(FIRST_HEIGHT)
+    const list = useRef<FlashListRef<Label>>(null)
     const newButton = useRef<ViewInstance>(null)
-    const deleteButton = useRef<ViewInstance>(null)
-    // The delete takes the row away, with the button that opened the dialog. A refusal brings a new row and button
-    const focusAfterDelete = () => (deleteButton.current ?? newButton.current)?.focus()
+    const { opener, openNew, openRow, noteCreated, focusRow } = useOpener({
+        list,
+        dialog,
+        open,
+        rows: labels.filter(canManage),
+        focusElse: () => newButton.current?.focus(),
+    })
 
     return (
-        <View className="gap-3">
-            <Button
-                // The type of the library says that the ref gets the props, and it gets the view
-                ref={newButton as unknown as Ref<never>}
-                size="sm"
-                className={`self-start ${touchTarget}`}
-                onPress={() => open('create')}
-            >
-                <ButtonIcon as={Plus} />
-                <ButtonText>New label</ButtonText>
-            </Button>
+        <View
+            role="region"
+            accessibilityLabel="Labels"
+            className={fitsLabels ? 'shrink' : 'flex-1'}
+            style={fitsLabels ? { height } : undefined}
+        >
             <LabelList
-                labels={labels}
-                isReady={isReady}
-                isError={isError}
-                onEdit={label => open('edit', label)}
-                onDelete={label => open('delete', label)}
-                deleteButton={deleteButton}
-                deletedId={dialog.row?.id}
+                ref={list}
+                labels={isReady && !isError ? labels : NO_LABELS}
+                canManage={canManage}
+                header={<NewLabelButton ref={newButton} onPress={openNew} />}
+                empty={<NoRows isReady={isReady} isError={isError} />}
+                onOpen={openRow}
+                opener={opener}
+                onHeight={setHeight}
             />
             <LabelDialog
                 key={dialog.id}
                 dialog={dialog}
                 onClose={close}
-                focusAfterDelete={focusAfterDelete}
+                onCreated={noteCreated}
+                focusRow={focusRow}
             />
         </View>
     )
+}
+
+const NO_LABELS: Label[] = []
+
+interface OpenerOptions {
+    list: RefObject<FlashListRef<Label> | null>
+    dialog: OpenedDialog<DialogKind, Label>
+    open: (kind: DialogKind, label?: Label) => void
+    /** The rows that have buttons. */
+    rows: Label[]
+    /** Moves the focus when there is no row for it. */
+    focusElse: () => void
+}
+
+/** The row that the last dialog is about, and the focus after that dialog. */
+function useOpener({ list, dialog, open, rows, focusElse }: OpenerOptions) {
+    const button = useFocusTarget()
+    const idsAtOpen = useRef<string[]>([])
+    /** The label that the dialog made. */
+    const createdId = useRef<string>(undefined)
+    /** The row that gets the focus as soon as the list has it. */
+    const awaitedId = useRef<string>(undefined)
+    /** The row that took the place of the opener, or the new one. */
+    const [successor, setSuccessor] = useState<string>()
+    const opener: Opener = {
+        id: successor ?? dialog.row?.id,
+        kind: dialog.kind === 'create' ? 'edit' : dialog.kind,
+        button: button.ref,
+    }
+    // Always the same function, for the `memo` of the rows
+    const openRow = useCallback(
+        (kind: DialogKind, label?: Label) => {
+            idsAtOpen.current = (list.current?.props.data ?? []).map(({ id }) => id)
+            createdId.current = undefined
+            awaitedId.current = undefined
+            setSuccessor(undefined)
+            open(kind, label)
+        },
+        [list, open]
+    )
+    const focusId = (id: string) => {
+        setSuccessor(id)
+        if (!button.focus()) showRow(list.current, id)
+    }
+    const focusAwaited = () => {
+        const id = awaitedId.current
+        if (id === undefined || !rows.some(row => row.id === id)) return false
+        awaitedId.current = undefined
+        focusId(id)
+        return true
+    }
+    // The live query can bring the row of a new label after the end of the dialog
+    useEffect(() => {
+        focusAwaited()
+    })
+    const focusCreated = () => {
+        awaitedId.current = createdId.current
+        if (!focusAwaited()) focusElse()
+    }
+    // A delete takes the row away, with the button that opened the dialog. A refusal brings a new row and button. A new
+    // name can move the row to a part of the list that is not in the page
+    const focusRow = () => {
+        if (dialog.row === undefined) return focusCreated()
+        const ids = rows.map(({ id }) => id)
+        const id = rowInPlaceOf(dialog.row.id, idsAtOpen.current, ids)
+        if (id === undefined) return focusElse()
+        focusId(id)
+    }
+    const noteCreated = (id: string) => {
+        createdId.current = id
+    }
+    return { opener, openNew: () => openRow('create'), openRow, noteCreated, focusRow }
+}
+
+/** Scrolls only when the row is not on the screen: the next row after a delete stays where it is. */
+function showRow(list: FlashListRef<Label> | null, rowId: string) {
+    const index = list?.props.data?.findIndex(({ id }) => id === rowId) ?? -1
+    if (list === null || index === -1) return
+    const { startIndex, endIndex } = list.computeVisibleIndices()
+    const isOnScreen = index >= startIndex && index <= endIndex
+    if (!isOnScreen) void list.scrollToIndex({ index, viewPosition: 0.5 })
+}
+
+/**
+ * A button of a row that can be out of the page. `focus` gives false when it is: the button then gets the focus when it
+ * comes in, which can be after the end of `scrollToIndex`.
+ */
+function useFocusTarget() {
+    const button = useRef<ViewInstance>(null)
+    const isAwaited = useRef(false)
+    const ref = useCallback((instance: ViewInstance | null) => {
+        button.current = instance
+        if (instance === null || !isAwaited.current) return
+        isAwaited.current = false
+        instance.focus()
+    }, [])
+    const focus = () => {
+        isAwaited.current = button.current === null
+        button.current?.focus()
+        return !isAwaited.current
+    }
+    return { ref, focus }
+}
+
+function NewLabelButton({ ref, onPress }: { ref: Ref<ViewInstance>; onPress: () => void }) {
+    const touchTarget = useTouchTarget()
+    return (
+        <View className="pb-3">
+            <Button
+                // The type of the library says that the ref gets the props, and it gets the view
+                ref={ref as unknown as Ref<never>}
+                size="sm"
+                className={`self-start ${touchTarget}`}
+                onPress={onPress}
+            >
+                <ButtonIcon as={Plus} />
+                <ButtonText>New label</ButtonText>
+            </Button>
+        </View>
+    )
+}
+
+function NoRows({ isReady, isError }: { isReady: boolean; isError: boolean }) {
+    if (isError) return <ListMessage text="The labels did not load." />
+    if (!isReady) return null
+    return <ListMessage text="No labels yet" />
 }
 
 interface LabelDialogProps {
     dialog: OpenedDialog<DialogKind, Label>
     onClose: () => void
-    focusAfterDelete: () => void
+    /** Gets the id of a new label, before `onClose`. */
+    onCreated: (id: string) => void
+    /** Moves the focus to the button of the row that the dialog was about, or of the row in its place. */
+    focusRow: () => void
 }
 
-function LabelDialog({ dialog, onClose, focusAfterDelete }: LabelDialogProps) {
+function LabelDialog({ dialog, onClose, onCreated, focusRow }: LabelDialogProps) {
     const { isOpen, kind, row: label } = dialog
-    if (kind === 'delete' && label) {
+    if (label === undefined) {
         return (
-            <DeleteLabelDialog
+            <LabelFormDialog
+                title="New label"
                 isOpen={isOpen}
-                label={label}
                 onClose={onClose}
-                onRestoreFocus={focusAfterDelete}
+                onCreated={onCreated}
+                onRestoreFocus={focusRow}
             />
         )
     }
-    const title = kind === 'edit' ? 'Edit label' : 'New label'
-    return <LabelFormDialog title={title} isOpen={isOpen} label={label} onClose={onClose} />
+    const props = { isOpen, label, onClose, onRestoreFocus: focusRow }
+    if (kind === 'delete') return <DeleteLabelDialog {...props} />
+    return <LabelFormDialog title="Edit label" {...props} />
+}
+
+/** The button of a row that opened the last dialog, or the same one of the row in its place. */
+interface Opener {
+    id: string | undefined
+    kind: DialogKind
+    /** Gets the button, while its row is in the page. */
+    button: Ref<ViewInstance>
 }
 
 interface LabelListProps {
+    ref: Ref<FlashListRef<Label>>
     labels: Label[]
-    isReady: boolean
-    isError: boolean
-    onEdit: (label: Label) => void
-    onDelete: (label: Label) => void
-    /** Gets the delete button of the row `deletedId`, while that row is there. */
-    deleteButton: Ref<ViewInstance>
-    deletedId: string | undefined
+    canManage: (label: Label) => boolean
+    /** What is above the rows. It scrolls with them. */
+    header: ReactElement
+    /** In place of the rows, when there are none. */
+    empty: ReactElement
+    onOpen: (kind: DialogKind, label: Label) => void
+    opener: Opener
+    /** Gets the height of all rows with the header, at each change. */
+    onHeight: (height: number) => void
 }
 
+/** Only the rows on the screen are in the page: an organization can have hundreds of labels. */
 function LabelList(props: LabelListProps) {
-    const { labels, isReady, isError, onEdit, onDelete, deleteButton, deletedId } = props
-    const canManage = useCanManageLabel()
-    if (isError) return <ListMessage text="The labels did not load." />
-    if (!isReady) return null
-    if (labels.length === 0) return <ListMessage text="No labels yet" />
-    const rows = labels.map((label, index) => (
-        <LabelRow
-            key={label.id}
-            label={label}
-            isFirst={index === 0}
-            canManage={canManage(label)}
-            onEdit={() => onEdit(label)}
-            onDelete={() => onDelete(label)}
-            deleteButton={label.id === deletedId ? deleteButton : undefined}
-        />
-    ))
+    const { ref, labels, canManage, header, empty, onOpen, opener, onHeight } = props
+    const [isAtTop, setIsAtTop] = useState(true)
+    const last = labels.length - 1
     return (
-        <View className="overflow-hidden rounded-xl border border-border bg-surface">{rows}</View>
+        <FlashList<Label>
+            ref={ref}
+            data={labels}
+            keyExtractor={({ id }) => id}
+            renderItem={({ item, index }) => (
+                <ListColumn>
+                    <LabelRow
+                        // Else the list gives the row to another label, and a button that has the focus changes its label
+                        key={item.id}
+                        label={item}
+                        isFirst={index === 0}
+                        isLast={index === last}
+                        canManage={canManage(item)}
+                        onOpen={onOpen}
+                        openerKind={item.id === opener.id ? opener.kind : undefined}
+                        openerButton={opener.button}
+                    />
+                </ListColumn>
+            )}
+            ListHeaderComponent={<ListColumn>{header}</ListColumn>}
+            ListEmptyComponent={empty}
+            onContentSizeChange={(_width, height) => onHeight(height)}
+            onScroll={({ nativeEvent }) => setIsAtTop(nativeEvent.contentOffset.y <= 0)}
+            contentContainerStyle={{ padding: 16 }}
+            // A label of another person that comes in above must not move the rows under the finger. At the top, that would
+            // scroll the header away
+            maintainVisibleContentPosition={{ disabled: isAtTop }}
+        />
     )
 }
 
-interface LabelRowProps extends Omit<RowActionsProps, 'isVisible' | 'name'> {
+interface LabelRowProps {
     label: Label
     isFirst: boolean
+    isLast: boolean
     canManage: boolean
+    onOpen: (kind: DialogKind, label: Label) => void
+    /** The dialog that this row opened last. */
+    openerKind: DialogKind | undefined
+    openerButton: Ref<ViewInstance>
 }
 
-function LabelRow({ label, isFirst, canManage, ...actions }: LabelRowProps) {
+// `memo`: the list renders each row on the screen again when a dialog opens
+const LabelRow = memo(function LabelRow(props: LabelRowProps) {
+    const { label, isFirst, isLast, canManage, onOpen, openerKind, openerButton } = props
     const { name, color, user } = label
+    const top = isFirst ? 'rounded-t-xl' : ''
+    const bottom = isLast ? 'rounded-b-xl border-b' : ''
     return (
         <View
             testID={`label-row-${name}`}
-            className={`min-h-12 flex-row items-center gap-3 px-4 py-1 ${isFirst ? '' : 'border-t border-border'}`}
+            className={`min-h-12 flex-row items-center gap-3 border-x border-t border-border bg-surface px-4 py-1 ${top} ${bottom}`}
         >
             <LabelDot color={color} />
             <Text className="min-w-0 flex-1 py-1.5 text-base text-foreground">{name}</Text>
             <SharedMark isVisible={user === null} />
-            <RowActions isVisible={canManage} name={name} {...actions} />
+            <RowActions
+                isVisible={canManage}
+                name={name}
+                onEdit={() => onOpen('edit', label)}
+                onDelete={() => onOpen('delete', label)}
+                editButton={openerKind === 'edit' ? openerButton : undefined}
+                deleteButton={openerKind === 'delete' ? openerButton : undefined}
+            />
         </View>
     )
-}
+})
 
 function SharedMark({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null
@@ -159,14 +360,21 @@ interface RowActionsProps {
     name: string
     onEdit: () => void
     onDelete: () => void
-    deleteButton?: Ref<ViewInstance>
+    editButton: Ref<ViewInstance> | undefined
+    deleteButton: Ref<ViewInstance> | undefined
 }
 
-function RowActions({ isVisible, name, onEdit, onDelete, deleteButton }: RowActionsProps) {
+function RowActions(props: RowActionsProps) {
+    const { isVisible, name, onEdit, onDelete, editButton, deleteButton } = props
     if (!isVisible) return null
     return (
         <View className="-mr-2 flex-row">
-            <RowAction label={`Edit label ${name}`} icon={Pencil} onPress={onEdit} />
+            <RowAction
+                ref={editButton}
+                label={`Edit label ${name}`}
+                icon={Pencil}
+                onPress={onEdit}
+            />
             <RowAction
                 ref={deleteButton}
                 label={`Delete label ${name}`}

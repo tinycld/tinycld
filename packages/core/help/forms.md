@@ -99,7 +99,7 @@ A web developer can listen for the `tinycld:form-submitted` event of the iframe,
 
     iframe.addEventListener('tinycld:form-submitted', event => { /* event.detail.form */ })
 
-**Keep submissions for (days)** sets when old submissions and their files are deleted. The default is 90 days. **Largest upload for each submission (MB)** limits the files of one submission together. One submission can hold at most 100 files.
+**Keep submissions for (days)** sets when old submissions and their files are deleted. The default is 90 days. The server deletes them each night. If some are still there some hours after that delete started, or the server cannot check them, the owner and the admins get one notification with a link to the form. The server tries again each night. **Largest upload for each submission (MB)** limits the files of one submission together. One submission can hold at most 100 files.
 
 ## To read the submissions of a web form
 
