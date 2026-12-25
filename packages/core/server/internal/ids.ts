@@ -18,9 +18,9 @@ const ID_CHARACTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
 /**
  * The ids of the rows that match, in their order, in parts of 1,000 at most. For work on each row of a person:
- * `db.find` gives the full rows, and a few rows with a large `json` field fill the memory of a hook or a job. Without an
- * index of the fields of `where` and then `id`, each part reads all rows that match. Give no `prefix`: it is for the
- * parts of a part.
+ * `db.find` gives the full rows, and a few rows with a large `json` field fill the memory of a hook or a job. Without the
+ * index that the head of this file describes, each part reads all rows that match. Give no `prefix`: it is for the parts
+ * of a part.
  */
 export async function* idPartsOf<A extends Address>(
     db: AggregateDb,
