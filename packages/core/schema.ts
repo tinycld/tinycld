@@ -6,6 +6,7 @@ import { forms } from './schema/forms'
 import { notify } from './schema/notify'
 import { org } from './schema/org'
 import { packageState } from './schema/package-state'
+import { savedReports } from './schema/reports'
 import { shell } from './schema/shell'
 import { storage } from './schema/storage'
 
@@ -18,4 +19,5 @@ export default defineSchema({
     ...automation,
     ...notify,
     ...storage,
+    ...savedReports,
 })
