@@ -380,9 +380,7 @@ for (const isMultiple of [true, false]) {
         await navigateToPackage(other, 'formsstub')
         await openWidget(other, name)
         if (isMultiple) {
-            await field(other)
-                .getByRole('button', { name: 'Remove gone.txt', exact: true })
-                .click()
+            await field(other).getByRole('button', { name: 'Remove gone.txt', exact: true }).click()
             await expectFiles(other, ['kept.txt'])
         } else {
             await choose(other, textFile('theirs.txt'))

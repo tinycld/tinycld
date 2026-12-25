@@ -123,7 +123,7 @@ describe('the limits of one network on one form', () => {
 
     test('count only the stored submissions in the 5', async () => {
         const visit = await opened()
-        const invalid = () => submit(visit, ONE, { ...bodyOf(visit), answers: {} })
+        const invalid = () => submit(visit, ONE, { ...bodyOf(visit), answers: { name: '' } })
         for (let i = 0; i < 6; i++) expect((await invalid()).status).toBe(400)
         expect(await statuses(visit, ONE, 6)).toEqual([200, 200, 200, 200, 200, 429])
         // The refused ones are not of the 200 of the form either
@@ -133,7 +133,7 @@ describe('the limits of one network on one form', () => {
 
     test('take 30 tries in 10 minutes, stored or refused', async () => {
         const visit = await opened()
-        const invalid = () => submit(visit, ONE, { ...bodyOf(visit), answers: {} })
+        const invalid = () => submit(visit, ONE, { ...bodyOf(visit), answers: { name: '' } })
         for (let i = 0; i < 30; i++) expect((await invalid()).status).toBe(400)
         expect((await invalid()).status).toBe(429)
         expect(await statuses(visit, ONE, 1)).toEqual([429])

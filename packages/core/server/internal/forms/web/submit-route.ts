@@ -182,7 +182,7 @@ function save(ctx: RouteContext<true>, stored: Stored) {
         if (!(await allowNetwork(ctx, NETWORK_SUBMITS, publication.id))) {
             throw new Refused(networkFull())
         }
-        if (!(await allowRequest({ db: tx, kv }, SUBMITS, publication.id))) {
+        if (!(await allowRequest({ db: ctx.admin.db, kv }, SUBMITS, publication.id))) {
             const text = 'This form has received too many submissions. Try again in an hour.'
             throw new Refused(tooMany(HOUR_MS, text))
         }

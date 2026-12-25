@@ -106,7 +106,10 @@ export function rowChangesSince<R extends Row>(
                     written.length === 0 || written.some(old => !sameValue(old[key], value))
             )
             if (cells.length > 0) {
-                changes.update.push({ id: row.id, changed: Object.fromEntries(cells) as Partial<R> })
+                changes.update.push({
+                    id: row.id,
+                    changed: Object.fromEntries(cells) as Partial<R>,
+                })
             }
             continue
         }
