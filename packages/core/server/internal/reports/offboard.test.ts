@@ -33,8 +33,26 @@ jobs.define('probe-drafts', ({ payload: { user, time }, db }) =>
     removeDrafts({ user }, db, { jobs, log }, time)
 )
 
-rpc.define('core.probeReports', async ({ op, collection, record, writes, args, endsAtMove, user, time }, ctx) => {
+// The same job, with a change of another person between its read of the drafts and its first write
+jobs.define('probe-drafts-late', ({ payload: { user, changes }, db }) => {
+    let isChanged = false
+    const late = {
+        aggregate: (...given) => db.aggregate(...given),
+        find: (...given) => db.find(...given),
+        transaction: async (run, options) => {
+            if (!isChanged) {
+                isChanged = true
+                await db.transaction(tx => tx.batch(changes), { key: 'probe-change-of-the-drafts' })
+            }
+            return db.transaction(run, options)
+        },
+    }
+    return removeDrafts({ user }, late, { jobs, log })
+})
+
+rpc.define('core.probeReports', async ({ op, collection, record, writes, args, endsAtMove, user, time, changes }, ctx) => {
     const db = ctx.admin.db
+    if (op === 'removeDraftsLate') return jobs.enqueue('probe-drafts-late', { user, changes })
     if (op === 'removeDrafts') return jobs.enqueue('probe-drafts', { user, ...(time !== undefined && { time }) })
     if (op === 'create') return db.create(collection, record)
     if (op === 'batch') return db.transaction(tx => tx.batch(writes))
@@ -817,6 +835,68 @@ describe('more rows than one query gives', () => {
 
 // The hooks of a delete have little memory and time, and the spec of a report can be large. The memory here is 32 MiB, a
 // quarter of the real one: so fewer reports prove the same, and a slow machine stays below the time limits
+describe('the number of drafts that a removal deletes', () => {
+    let org: Awaited<ReturnType<typeof start>>
+    let owner: SignedInClient
+    let admin: SignedInClient
+    let otherAdmin: SignedInClient
+    let member: SignedInClient
+    let otherMember: SignedInClient
+    let guest: SignedInClient
+
+    const countOf = (by: SignedInClient, userId: string) =>
+        by.connection.call('core.removalDrafts', { userId }) as Promise<{ drafts: number }>
+    const refused = (reason: string) => ({ code: 'rejected', reason })
+
+    beforeAll(async () => {
+        org = await start()
+        owner = await org.signIn('owner')
+        admin = await org.signIn('admin')
+        otherAdmin = await org.signIn('admin')
+        member = await org.signIn('member')
+        otherMember = await org.signIn('member')
+        guest = await org.signIn('guest')
+        org.probeAs(owner)
+        // Two of the four are deleted: not the published report, and not the draft with a share
+        await org.report(member)
+        await org.report(member)
+        await org.report(member, { published: true })
+        await org.share(await org.report(member), { user: otherMember.id })
+    })
+
+    afterAll(async () => {
+        await org?.stop()
+    })
+
+    test('an owner, an admin and the person get it', async () => {
+        for (const by of [owner, admin, member]) {
+            expect(await countOf(by, member.id)).toEqual({ drafts: 2 })
+        }
+        expect(await countOf(owner, admin.id)).toEqual({ drafts: 0 })
+    })
+
+    test('a member and a guest get it of nobody else', async () => {
+        await expect(countOf(otherMember, member.id)).rejects.toMatchObject(refused('not_allowed'))
+        await expect(countOf(guest, member.id)).rejects.toMatchObject(refused('not_allowed'))
+        // Who cannot remove also learns not if the person is there
+        await expect(countOf(member, newId())).rejects.toMatchObject(refused('not_allowed'))
+        expect(await countOf(guest, guest.id)).toEqual({ drafts: 0 })
+    })
+
+    test('an admin does not get it of a person that an admin cannot remove', async () => {
+        for (const id of [owner.id, otherAdmin.id]) {
+            await expect(countOf(admin, id)).rejects.toMatchObject(refused('not_allowed'))
+        }
+    })
+
+    test('a person who is not there is not found', async () => {
+        await expect(countOf(owner, newId())).rejects.toMatchObject(refused('not_found'))
+        const leaver = await org.signIn('member')
+        expect((await org.remove(leaver, owner)).status).toBe(200)
+        await expect(countOf(owner, leaver.id)).rejects.toMatchObject(refused('not_found'))
+    })
+})
+
 describe('a user with large reports', () => {
     const TEXT = { source: 'widgets.orders', text: 'x'.repeat(120_000) }
     // Nearly as many small objects as one report can have. They need much more memory and time for each byte than a text
@@ -850,6 +930,9 @@ describe('a user with large reports', () => {
         const leaver = await org.signIn('member')
         copyReport(directory, 150, await org.report(leaver, { spec: TEXT }))
         copyReport(directory, 32, await org.report(leaver, { spec: OBJECTS, published: true }))
+        // The count of the dialog reads no definition, so it passes in this memory too
+        const count = await boss.connection.call('core.removalDrafts', { userId: leaver.id })
+        expect(count).toEqual({ drafts: 150 })
         expect(await org.remove(leaver, boss)).toMatchObject(counted(32, 0, 0, 150))
         // `remove` waits for the job
         expect(await draftsOf(leaver)).toBe(0)
@@ -886,6 +969,37 @@ describe('a user with large reports', () => {
             database.prepare('SELECT owner FROM core_reports WHERE id = ?').get(shared)
         )
         expect(left?.owner).toBe(leaver.id)
+    })
+
+    test('the job keeps a draft that got a share or was published after its read', async () => {
+        const leaver = await org.signIn('member')
+        const reader = await org.signIn('member')
+        expect((await org.remove(leaver, boss)).status).toBe(200)
+        const [shared, published, left] = [
+            await org.report(leaver),
+            await org.report(leaver),
+            await org.report(leaver),
+        ]
+        const changes = [
+            {
+                create: SHARES,
+                record: { id: newId(), report: shared, user: reader.id, role: 'viewer' },
+            },
+            { update: REPORTS, id: published, set: { published: true } },
+        ]
+        await org.probe({ op: 'removeDraftsLate', user: leaver.id, changes })
+
+        const idsLeft = () =>
+            databaseIn(directory, database =>
+                database
+                    .prepare('SELECT id FROM core_reports WHERE owner = ?')
+                    .all(leaver.id)
+                    .map(row => String(row.id))
+                    .sort()
+            )
+        // The draft that nobody changed goes, so the job did its work
+        await expect.poll(idsLeft, { timeout: 4_000 }).not.toContain(left)
+        expect(idsLeft()).toEqual([shared, published].sort())
     })
 
     test('the job deletes nothing of a user who is not deleted', async () => {
