@@ -1,5 +1,6 @@
-// What a client can write is small enough for each read of the server. A job or a call has 16 MiB, no code can catch the end
-// of that memory, and a client can write a text of almost 1 MiB in each field that has no bound.
+// What a client can write is small enough for each read of the server. A job or a call has 16 MiB, and a client can write a
+// text of almost 1 MiB in each field that has no bound. At the end of that memory, most often no `catch` runs. Sometimes one
+// runs and gets `null`: see `docs/v1/call-memory.md`.
 
 import { appendFileSync, globSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
