@@ -241,6 +241,112 @@ describe('the text', () => {
         expect(await goes).toBe('one')
     })
 
+    test('a page has 10 s to load, and from then 3 s to answer', async () => {
+        const failed = vi.fn()
+        const read = () => host.handleOf(1, false).getHTML().catch(failed)
+        void read()
+        await pass(9900)
+        expect(failed).not.toHaveBeenCalled()
+        await pass(200)
+        expect(failed).toHaveBeenCalledOnce()
+        void read()
+        await pass(8000)
+        host.update(surface(1, '<p>one</p>', { format: 'html' }))
+        // The page is told to build its editor, and it says nothing
+        host.init()
+        await pass(2900)
+        expect(failed).toHaveBeenCalledOnce()
+        await pass(200)
+        expect(failed).toHaveBeenCalledTimes(2)
+        expect(failed.mock.calls[1]?.[0]).toHaveProperty('message', 'the editor did not answer')
+    })
+
+    test('a read from before the load has more time too while the page reads a long Markdown', async () => {
+        const failed = vi.fn()
+        void host.handleOf(1, false).getHTML().catch(failed)
+        await pass(8000)
+        host.update(surface(1, 'one'))
+        host.init()
+        await pass(19_900)
+        expect(failed).not.toHaveBeenCalled()
+        await pass(200)
+        expect(failed).toHaveBeenCalledOnce()
+    })
+
+    test('a read behind a long Markdown has more time when both waited for the editor', async () => {
+        const own = page
+        if (!own) throw new Error('no page')
+        const receive = own.receive
+        const handle = host.handleOf(1, false)
+        handle.setMarkdown('two')
+        const text = handle.getMarkdown()
+        show(surface(1, '<p>one</p>', { format: 'html' }))
+        await pass(DELAY)
+        vi.spyOn(own, 'receive').mockImplementation(data => setTimeout(() => receive(data), 10_000))
+        await pass(10_100)
+        expect(await text).toBe('two')
+    })
+
+    test('has more time while the page reads a long Markdown, and not after it', async () => {
+        const own = page
+        if (!own) throw new Error('no page')
+        const receive = own.receive
+        // The page does nothing else in this time, so the messages behind the text wait too
+        const late = (data: Parameters<typeof receive>[0]) =>
+            setTimeout(() => receive(data), 10_000)
+        vi.spyOn(own, 'receive').mockImplementation(late)
+        const handle = host.handleOf(1, false)
+
+        show(surface(1, 'one'))
+        const first = handle.getMarkdown()
+        await pass(10_100)
+        expect(await first).toBe('one')
+
+        handle.setMarkdown('two')
+        const second = handle.getMarkdown()
+        await pass(10_100)
+        expect(await second).toBe('two')
+
+        // Nobody asks after this one
+        handle.setMarkdown('three')
+        await pass(10_100)
+        const failure = expect(handle.getMarkdown()).rejects.toThrow('did not answer')
+        await pass(4000)
+        await failure
+    })
+
+    test('of a new editor has no more time because of a text for the one before', async () => {
+        show(surface(1, 'one'))
+        await pass()
+        show(surface(2, 'two'))
+        await pass()
+        // The page drops it: that editor is gone
+        host.handleOf(2, false).setMarkdown('late')
+        show(surface(3, 'three'))
+        await pass()
+        vi.spyOn(page ?? { receive: () => {} }, 'receive').mockImplementation(() => {})
+        const read = host.handleOf(3, false).getMarkdown()
+        const failure = expect(read).rejects.toThrow('did not answer')
+        await pass(4000)
+        await failure
+    })
+
+    test('of a page that starts again with the last text has no more time: there is no Markdown to read', async () => {
+        show(surface(1, 'one'))
+        await pass()
+        crash()
+        boot()
+        vi.spyOn(page ?? { receive: () => {} }, 'receive').mockImplementation(() => {})
+        show(surface(1, 'one'))
+        const failed = vi.fn()
+        void host.handleOf(1, false).getMarkdown().catch(failed)
+        await pass(2900)
+        expect(failed).not.toHaveBeenCalled()
+        await pass(200)
+        expect(failed).toHaveBeenCalledOnce()
+        expect(failed.mock.calls[0]?.[0]).toHaveProperty('message', 'the editor did not answer')
+    })
+
     test('a box that was emptied while the page is gone comes back empty', async () => {
         show(surface(1, 'sent'))
         await pass()

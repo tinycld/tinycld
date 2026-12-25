@@ -15,16 +15,11 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
 
-// More work than the second that one run of a job has here. It fails at its end: the server ends the run, but a delete that
-// has no error is then still done
+// The text of the error has 18 MB, and a run has 16 MiB: the server ends the run, and no `catch` sees it. Not a delete that
+// takes too long: the server cannot stop one, so its work takes longer than the test on a busy machine
 const ENDLESS = `CREATE TRIGGER probe_delete BEFORE DELETE ON core_form_submissions
     WHEN OLD.client_id LIKE 'endless%'
-    BEGIN
-        SELECT count(*) FROM (
-            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000000) SELECT i FROM n
-        );
-        SELECT RAISE(ABORT, 'the probe fails the delete');
-    END`
+    BEGIN SELECT RAISE(ABORT, hex(zeroblob(9000000))); END`
 const REFUSED = `CREATE TRIGGER probe_delete BEFORE DELETE ON core_form_submissions
     WHEN OLD.client_id LIKE 'endless%'
     BEGIN SELECT RAISE(ABORT, 'the probe fails the delete'); END`
@@ -86,21 +81,22 @@ async function pass(ms: number, expected?: string) {
     await forms.server.clock.advance(ms)
     await settleJobs(forms.server, { expected })
 }
-const night = async () => pass(DAY - (((await now()) - 3.5 * HOUR) % DAY))
+const night = async (expected?: string) =>
+    pass(DAY - (((await now()) - 3.5 * HOUR) % DAY), expected)
 
 test('a row at which the server ends each run keeps no other row, and the administrators hear of it', async () => {
     const form = await withOld('endless', 'free')
     const later = await withOld('free')
     change(ENDLESS)
     try {
-        await night()
+        await night('out_of_memory')
 
         expect(left(later)).toEqual([])
         expect(left(form)).toEqual(['endless-0'])
         // Proof that the server ended the runs
         expect(forms.linesOf('because the server ended each run')).toHaveLength(1)
         change('DROP TRIGGER probe_delete')
-        // The rounds are the same work again, so they get a fast fault
+        // The rounds get a fault that a run sees, so each one ends in its first try
         change(REFUSED)
         await pass(4 * HOUR)
         expect(notices(form)).toBe(1)
@@ -109,6 +105,26 @@ test('a row at which the server ends each run keeps no other row, and the admini
         change('DROP TRIGGER probe_delete')
     }
     await night()
+    expect(left(form)).toEqual([])
+})
+
+// A run again of the same job sees fewer rows than the run before it, so its writes are not at the same places. A write that
+// the server takes for one that is done would leave its row with no error
+test('a run that the server ends after some deletes leaves no row when it runs again', async () => {
+    const admin = await clients.signIn('admin')
+    const form = await publishForm(admin, { retention_days: 1 })
+    // 40 ms for each delete, so 1.2 seconds of work, and a run has one second: the server ends one run at least. More rows
+    // can need more runs on a slow machine than the job has tries
+    const created = (await now()) - 2 * DAY
+    await forms.submissions(form, { client: 'slow', count: 30, created })
+    const cuts = () => forms.linesOf('job_attempt_failed', 'forms.retention.link').length
+    const known = cuts()
+    await forms.slow(HOUR)
+
+    await night()
+
+    // Proof that the server ended a run
+    expect(cuts()).toBeGreaterThan(known)
     expect(left(form)).toEqual([])
 })
 

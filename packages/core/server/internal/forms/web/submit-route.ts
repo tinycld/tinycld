@@ -1,12 +1,18 @@
 // The submit of a web form by a visitor. The order of its checks is a contract: a submission that is stored already
 // gives ok before each limit and each proof, so that a page whose answer was lost can send again.
-import { kv, type ReadDb, type RouteContext, routes } from 'ferrobase:server'
+import { type AggregateDb, kv, type RouteContext, routes } from 'ferrobase:server'
 import { checkHostRecord } from '@tinycld/core/server/internal/forms/check-record'
 import { formHost } from '@tinycld/core/server/internal/forms/hosts'
-import { HOUR_MS, SUBMITS } from '@tinycld/core/server/internal/forms/web/limits'
+import {
+    HOUR_MS,
+    NETWORK_SUBMIT_MS,
+    NETWORK_SUBMITS,
+    SUBMITS,
+} from '@tinycld/core/server/internal/forms/web/limits'
 import { checkProof } from '@tinycld/core/server/internal/forms/web/pow'
 import type { LivePublication } from '@tinycld/core/server/internal/forms/web/publications'
 import {
+    allowNetwork,
     foreignOrigin,
     invalidProof,
     invalidStamp,
@@ -14,11 +20,13 @@ import {
     linkedForm,
     refusal,
     tooFast,
+    tooMany,
     unavailable,
 } from '@tinycld/core/server/internal/forms/web/requests'
 import { checkStamp } from '@tinycld/core/server/internal/forms/web/stamp'
 import { readTicket, type Ticket } from '@tinycld/core/server/internal/forms/web/ticket'
-import { allowRequest, tooManyRequests } from '@tinycld/core/server/rate-limit'
+import { hasRows } from '@tinycld/core/server/internal/has-rows'
+import { allowRequest } from '@tinycld/core/server/rate-limit'
 import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
 import { filesTooLargeText, MB } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
 import { POW_LIFE_MS, TICKET_LIFE_MS } from '@tinycld/core/shared/internal/lib/web-forms/proof'
@@ -60,13 +68,11 @@ async function submissionOf(request: Request): Promise<Submission | null> {
     return isWhole ? (submissionSchema.safeParse(body).data ?? null) : null
 }
 
-async function isStored(db: ReadDb, publication: string, clientId: string) {
-    const found = await db.find('core/form_submissions', {
-        where: { publication: { _eq: publication }, client_id: { _eq: clientId } },
-        limit: 1,
+const isStored = (db: AggregateDb, publication: string, clientId: string) =>
+    hasRows(db, 'core/form_submissions', {
+        publication: { _eq: publication },
+        client_id: { _eq: clientId },
     })
-    return found.length > 0
-}
 
 /**
  * The answers of the fields of the form, and nothing else of what the visitor sends: a key of another form is dropped,
@@ -213,9 +219,14 @@ async function submit(request: Request, ctx: RouteContext<true>, live: LivePubli
     if (stamp === 'too_fast') return tooFast()
     if (stamp === 'invalid') return invalidStamp()
     if (await isStored(ctx.admin.db, publication.id, body.clientId)) return accepted()
-    // Only for this form: the limit for each address comes with Task 16
+    // The network first, so that the limit of the form counts only what it let through
+    if (!(await allowNetwork(ctx, NETWORK_SUBMITS, publication.id))) {
+        const text = 'Too many submissions from your network. Try again in 10 minutes.'
+        return tooMany(NETWORK_SUBMIT_MS, text)
+    }
     if (!(await allowRequest({ db: ctx.admin.db, kv }, SUBMITS, publication.id))) {
-        return tooManyRequests(HOUR_MS)
+        const text = 'This form has received too many submissions. Try again in an hour.'
+        return tooMany(HOUR_MS, text)
     }
 
     const excess = tooManyFiles(definition, body.files)

@@ -22,7 +22,15 @@ afterEach(() => {
 })
 
 const draft = newRecordDraft('w1', {})
-const w1 = { recordId: 'w1', recordKey: 'w1', recordDraft: () => draft, isReady: true }
+const w1 = {
+    recordId: 'w1',
+    recordKey: 'w1',
+    recordDraft: () => draft,
+    isReady: true,
+    lostSource: { definition: undefined, stored: null },
+    isLostFieldGone: () => false,
+    keepLostMessage: () => {},
+}
 
 function setUp(patchResult: PatchResult | null) {
     const save = vi.fn(async () => {})
@@ -153,7 +161,7 @@ describe('useAutoPatch', () => {
         })
         expect(logged.mock.calls).toEqual([['[forms.auto-patch]', failure, { recordId: 'w1' }]])
         expect(markSaved).not.toHaveBeenCalled()
-        expect(markFailed.mock.calls).toEqual([[written]])
+        expect(markFailed.mock.calls).toEqual([[written, failure]])
         expect(hook.result.current.getFieldState('name').isDirty).toBe(true)
     })
 

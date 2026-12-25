@@ -70,10 +70,10 @@ export function useRuleMutations({ onSaveError }: RuleMutationsOptions = {}) {
         mutationFn: async (sent: SavedDraft) => {
             const { target, isGone: isRuleGone = false, draft } = sent
             const row = rowOfDraft(draft)
-            const change = (id: string) =>
-                rules.update(id, stored => void Object.assign(stored, row))
+            const change = (id: string, changed: Partial<typeof row>) =>
+                rules.update(id, stored => void Object.assign(stored, changed))
             if (typeof target === 'string') {
-                if (rules.has(target)) return saved(change(target), () => false)
+                if (rules.has(target)) return saved(change(target, row), () => false)
                 throw new UserError(isRuleGone ? SAVE_REFUSALS.not_found : NOT_LOADED)
             }
             // A return would close the builder as after a save
@@ -81,6 +81,7 @@ export function useRuleMutations({ onSaveError }: RuleMutationsOptions = {}) {
             const { scope } = draft
             const place = { owner: userId, scope, position: await nextPosition(scope) }
             await saveNewRecord(rules, target, {
+                values: row,
                 insert: id => rules.insert({ id, ...place, enabled: true, ...row }),
                 change,
             })

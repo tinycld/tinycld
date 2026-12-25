@@ -9,3 +9,10 @@ export const hasEachPackage = (role: string | undefined) => role === 'owner' || 
 /** The level of a role with no row of `core/org_pkg_access`. */
 export const defaultAccessOf = (role: string | undefined): AccessLevel =>
     hasEachPackage(role) || role === 'member' ? 'full' : 'none'
+
+/** The level of a role with `chosen`, the level of its row for the package. A role that is not known has `none`. */
+export function accessOf(role: string | undefined, chosen?: AccessLevel): AccessLevel {
+    if (hasEachPackage(role)) return 'full'
+    if (role !== 'member' && role !== 'guest') return 'none'
+    return chosen ?? defaultAccessOf(role)
+}

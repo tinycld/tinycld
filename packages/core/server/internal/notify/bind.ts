@@ -1,4 +1,4 @@
-import type { Db } from 'ferrobase:server'
+import type { Db, Tx } from 'ferrobase:server'
 import {
     administratorsJob,
     type Call,
@@ -8,6 +8,12 @@ import {
     deliverJob,
 } from '@tinycld/core/server/internal/notify/deliver'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
+import { mentionKey } from '@tinycld/core/server/internal/notify/mention-rows'
+import {
+    type MentionInput,
+    type SendMention,
+    sendMentions,
+} from '@tinycld/core/server/internal/notify/mentions'
 import { addOwnSender } from '@tinycld/core/server/internal/notify/own-senders'
 import { activeUsers } from '@tinycld/core/server/internal/notify/people'
 import {
@@ -26,6 +32,14 @@ import {
     withdraw,
     withdrawJob,
 } from '@tinycld/core/server/internal/notify/withdraw'
+import {
+    enqueueWithdrawMentions,
+    type LostMentions,
+    WITHDRAW_MENTIONS_TRIES,
+    type WithdrawMentionsPayload,
+    withdrawMentions,
+    withdrawMentionsJob,
+} from '@tinycld/core/server/internal/notify/withdraw-mentions'
 
 /** The package's own objects of `ferrobase:server`. */
 export type NotifyServer = Pick<
@@ -41,7 +55,7 @@ export interface NotifyOptions {
     key?: string
 }
 
-/** In a hook or a transaction, each of these does its work only after the commit. They need no `db`. */
+/** In a hook or a transaction, each of these notifies only after the commit. Only `notifyMentions` needs a `db`. */
 export interface Notifications {
     /**
      * Sends a notification to each user who has the access and did not switch the type off. It throws for a request that
@@ -63,6 +77,22 @@ export interface Notifications {
      * its record is there.
      */
     withdrawNotifications(record: RecordRef, userIds?: readonly string[]): Promise<void>
+    /**
+     * Notifies the people whom a comment mentions, and stores the mentions. `bindComments` of `server/comments` calls it for
+     * a comment collection. A package that has comments in another form calls it itself, in the transaction of the write,
+     * and asks `commentProblem` of `shared/lib/comments` before it: with more than 40 people, this call only throws.
+     *
+     * Each person gets one notification for a comment, also after an edit. The author gets none, nor does a person who is
+     * deleted or disabled, or who cannot read the target. For a text with no author, see `isOfServer`.
+     */
+    notifyMentions(db: Tx, input: MentionInput): Promise<void>
+    /**
+     * Deletes the mentions of the comments of a record that are gone, and their notifications. Call it one time in the
+     * transaction that deletes comments or their record: it finds the replies of a deleted thread too. `bindComments` does
+     * it. A job does the work, so a user can see the notification for a short time after the commit. A push that a device
+     * has stays there.
+     */
+    withdrawMentions(comments: LostMentions): Promise<void>
 }
 
 /**
@@ -134,6 +164,11 @@ export function bindNotifications(server: NotifyServer, pkg: string): Notificati
         { attempts: PUSH_RUNS }
     )
     jobs.define<WithdrawPayload>(withdrawJob(pkg), ({ payload, db }) => withdraw(payload, db))
+    jobs.define<WithdrawMentionsPayload>(
+        withdrawMentionsJob(pkg),
+        ({ payload, job, db }) => withdrawMentions(payload, job.attempt, db, pkg, server),
+        { attempts: WITHDRAW_MENTIONS_TRIES }
+    )
 
     addOwnSender(pkg, (userId, request) =>
         enqueueDeliveries([userId], { key: newId(), package: pkg, request, isOwnRequest: true })
@@ -144,10 +179,19 @@ export function bindNotifications(server: NotifyServer, pkg: string): Notificati
         package: pkg,
         request: checkedRequest(pkg, request),
     })
+    const notifyUsers: Notifications['notifyUsers'] = async (userIds, request, options) => {
+        await enqueueDeliveries(userIds, checkedCall(request, options))
+    }
     return {
-        async notifyUsers(userIds, request, options) {
-            await enqueueDeliveries(userIds, checkedCall(request, options))
+        notifyUsers,
+        notifyMentions(db, input) {
+            const send: SendMention = (userIds, request, comment) => {
+                const call = checkedCall(request, { key: mentionKey(comment) })
+                return enqueueDeliveries(userIds, { ...call, comment })
+            }
+            return sendMentions(db, pkg, input, send, log)
         },
+        withdrawMentions: comments => enqueueWithdrawMentions(comments, pkg, server),
         async notifyAdministrators(request, options) {
             await jobs.enqueue(administratorsJob(pkg), checkedCall(request, options))
         },

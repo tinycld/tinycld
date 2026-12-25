@@ -777,7 +777,7 @@ On iOS, one check with VoiceOver: it says "Report" for the document, and reads i
 
 After the run, undo the changes for the run.
 
-**A text dump breaks TalkBack in the web view.** After `uiautomator dump` in the same start of the app, TalkBack stops before the document or on it, and does not go past it. With no dump, it goes through. This was the same with the name on the web view (`accessibilityLabel`) and with the name in the `title` of the frame, with a new start for each case. With the `title`, no part of the tree had the name. So the name stays on the web view.
+**The rule for all lanes: make no text dump (`uiautomator dump`) before a TalkBack run in the same start of the app. A tool that reads the screen with a dump counts too.** A text dump breaks TalkBack in the web view. After `uiautomator dump` in the same start of the app, TalkBack stops before the document or on it, and does not go past it. With no dump, it goes through. This was the same with the name on the web view (`accessibilityLabel`) and with the name in the `title` of the frame, with a new start for each case. With the `title`, no part of the tree had the name. So the name stays on the web view.
 
 **When the frame cannot work.** The text of the document is only in the `srcdoc` of the frame, so with no frame there is no document. The rule for all cases, on iOS and on web too: each view must hear the height from its own document, with the key, by 3 s after the end of its load. If not, the sentence of step 14 is in its place, with **Try again**, which makes a new view. Each new document and each ended process gives a new view with its own time, so a view cannot remove the next one.
 
@@ -949,7 +949,7 @@ The correction: an edit always uses the hidden input until its page had the focu
 | None: the first edit after a start | 3 of 3 |
 | None: 10 edits one after the other | 10 of 10 |
 
-**Owed on Android after this correction:** an edit with a kept draft while keys come; a press in an open edit while keys come; and a first layout that comes after the focus was given and before the page says that it has it. The hidden input now gives the focus away and takes it again in that last case.
+**Owed on Android after this correction:** a first layout that comes after the focus was given and before the page says that it has it. The hidden input now gives the focus away and takes it again in that case. A kept draft and a press in an open edit ran later: see "The third turn on Android".
 
 **Open defect: keys that come while the page has no focus are lost, or go into another input.** The most usual case is a press on another text while an edit is open: the keyboard is open then, so a user of a phone can lose keys too. There are two such times:
 
@@ -958,7 +958,7 @@ The correction: an edit always uses the hidden input until its page had the focu
 
 In that last plain edit, the page got its focus a second time 2 ms after it said that it had the first one. From the code, the web view got the size of its place in the 0.3 s between the two, and Android can take the focus away at that layout. The message of the page does not tell if its focus came before the layout or after it, so the second focus stays. The new rule does not change it: the keyboard was not open yet, so the hidden input still takes part.
 
-**A correction for the keys that go into another input.** The key is still lost. `EditorFocusInput` (`EditorPages.native.tsx`) is the hidden input of Android, now before all other views of the app. When the web view leaves its place, Android looks for the first view that can take the focus, and finds this input.
+**A correction for the keys that go into another input.** The key is still lost. `EditorFocusInput` (`EditorPages.native.tsx`) is the hidden input of Android, now before all other inputs of the app. When the web view leaves its place after a touch, Android looks for the first view that can take the focus, and finds this input. `FocusPark` of the kit came later and is before it. After a key of a hardware keyboard, Android finds that one, and the keys go away there. The moves did not run again with it.
 
 - **When it can take the focus** (`focus-input.ts`, `page-focus.ts`). From the request for the focus until the page says that it lost it. During a move and after a press on another text, it stays until the page says that it has the focus at its new place. Only events end this time, and no timer: the end of the edit, the loss of the page, the app in the background, or a press on another input while the hidden input has the focus. An open edit with no focus is not in this time: a page pushed over the edit, a dialog over it, or a reply box that waits. The first code had a limit of 0.5 s in place of the events, and that was too short for a slow phone. The form with events ran on the emulator in the second table.
 - **`editable` does it.** An input that is not `editable` is not enabled, and Android gives it no focus. When it has the focus at the change, Android takes the focus away and closes the keyboard. `focusable` has no effect on an input of React Native on Android.
@@ -993,19 +993,20 @@ The second turn, on the same emulator and the same day. "Old" is `e9358969`, "ne
 | The link dialog over an edit, then Cancel: the keyboard is closed | 1 of 1 | not run |
 | TalkBack, from "Link" in an open edit, 5 swipes to the right | the frame stays at "Link", 1 of 1 | the frame stays at "Link", 1 of 1. A walk from the first element stopped there too |
 | Tab with no edit open, 8 times: the hidden input does not get the focus | not run | 1 of 1 |
-| Tab in an open edit | not run | the first Tab gives the focus to the hidden input, and the second one to a field of the page, 1 run |
+| Tab in an open edit | the first Tab gives the focus to the hidden input, the second one to a button of the page, and the third one to a field, 1 run in the third turn | the first Tab gives the focus to the hidden input, and the second one to a field of the page, 1 run |
 | The accessibility list of the screen, with an open edit | not run | the hidden input is not in it, 1 run |
 | An editor in a native `Modal`, three moves with keys | not run | the field of the modal got keys, and 3 of 52 were lost, 1 run |
 
-**Open defect: TalkBack does not go past "Link" in an open edit** (lane 1e, Task 4j). Swipes to the right moved the frame through the page and the toolbar to "Link", the last button before the text. The next 13 swipes did not move it, so a user cannot reach the text and "Save" in this way. The old and the new code do the same, so the hidden input did not cause it. The cause is not known. The frame was not seen on the hidden input, but the walk did not get past "Link".
+**Closed: TalkBack stopped at "Link" in an open edit** (lane 1e, Task 4j). The stop came from our test, and not from the app. The test made a text dump (`uiautomator dump`) before TalkBack was on for the first time in that start of the app. After that, the frame stops at each web view, also on a page with only a text (2 of 2). With no dump before, the frame goes from "Link" to the web view, the text, "Save" and the rest of the page. "The third turn on Android" has the runs.
 
-**Known limit: the first Tab in an open edit is lost.** It goes to the hidden input, and the next Tab goes to a text field of the screen (one run, with the new code). Not run: ArrowLeft and ArrowUp at the start of the text can perhaps go to the hidden input too. The reason comes from the source of Android 36 and was not traced:
+**Known limit: the first Tab in an open edit is lost.** It goes to the hidden input, and the next Tab goes to a text field of the screen (one run, with the new code). The old code loses it too (one run), so this is not new. The reason comes from the source of Android 36 and was not traced:
 
 - In touch mode, a Tab looks only at the inputs and the web view. After the last one it starts again at the first one, and that is the hidden input.
 - The test for a Tab (`View.java:15065`) and the test for the focus that the app gives (`View.java:15398`) are the same, `canTakeFocus()`. React Native has no property for a text input that changes only the first one.
 - A new input in place of the hidden one usually does not help. React Native takes the focus off an input before it removes it (`TextInput.js:304`), and in touch mode Android then gives the focus to no view (`View.java:8573`). When no other input is there, each Tab could then come back to the page, and that is worse than one lost Tab.
+- From lane 1a, read, not run: with an open edit the first **two** Tabs are lost. The hidden input gets the focus for a moment, and is then set not editable.
 
-**Corrected after this turn, with unit tests only:** when an input of a dialog had the focus, the app now opens the keyboard again after "Apply". It did not run on a device.
+**Corrected after this turn:** when an input of a dialog had the focus, the app now opens the keyboard again after "Apply". It ran in the third turn.
 
 In the two runs of the first table with a correct count, 2 and 3 of 52 keys were lost. The page got the focus back 0.12 to 0.87 s after a move. After the press of a plain edit it was 0.28 to 0.54 s, and 0.75 to 1.9 s in the first edit.
 
@@ -1021,9 +1022,166 @@ Not corrected:
 - **"New group" and an editor that waits, whose page is not ready yet.** It is still drawn, so its web view could take the focus. One run with the old code closed the keyboard. The new code did not run.
 - **The app gave the page the focus, and the user presses another input before the page has it.** The page answers each focus that the app gives it, also when nothing changed. But when it does not get the focus, it can only answer that it does not have it, and the app cannot tell this from an answer that comes too early. React Native tells the app nothing about the focus of an input of another part. So the hidden input can take the focus until the edit ends, the page is lost, or the app goes to the background. If that other input goes away in this time, the keyboard stays open.
 
-Owed on a device, before the block in "Open items" of `CONVERSION.md` ends: "New group" with an open reply box after a correction of the kit, a press in an open edit, a kept draft that shows while keys come, a page pushed after a move for which the page sent no message in the old code, TalkBack after "Link", a start with hardware keys, and iOS. A screen with no editor ran with an input that goes away or loses the focus. The input was gone before the first look, so only the good end was seen.
+Owed on a device, before the block in "Open items" of `CONVERSION.md` ends: "New group" with an open reply box after a correction of the kit, the keys from the press to the editor with the new code, the arrow keys at the end of the text, a page pushed after a move for which the page sent no message in the old code, and iOS. A screen with no editor ran with an input that goes away or loses the focus. The input was gone before the first look, so only the good end was seen.
 
-No screen of core uses `LazyEditor` now. The time before the first focus is a known limit, with no correction planned. The hidden input could take these keys and give them to the page, but it would cut a word in work of the keyboard, and Backspace and Enter are no text.
+### The third turn on Android
+
+On 2026-12-24, 07:54 to 08:23, on the emulator `tinycld_task13` with WebView 145.0.7632.218 and TalkBack 17.0.0. The code was `37af8b4a9`. The arrow keys ran also with `59e3f23f4`.
+
+| What ran | Result |
+|---|---|
+| TalkBack in an open edit, no text dump before, swipes to the right | "Link", the web view, the text, "Save" and the rest of the page: 2 of 2 with the keyboard open, 1 of 1 with it closed. Back to the left: 1 of 1. The frame was never on the hidden input |
+| "Apply" of the link dialog, then a letter | the keyboard is open and the letter is in the text: 1 of 1 with a touch, 1 of 1 with Enter. The keyboard was the small bar for a stylus. The old code did not run |
+| A press in an open edit while keys come | 2 of 2 good, no key lost |
+| Three moves with keys | 1 of 1: no key in another input, 1 of 52 lost |
+| The link dialog over an open edit, then "Cancel" | 1 of 1: the keyboard stays closed, and no input has the focus |
+| ArrowUp or ArrowLeft at the start of the text, no other field on the screen, `37af8b4a9` | the editor lost the focus and the next letter was lost: 3 of 5 |
+| The same with a field above the text, `37af8b4a9` | no fault, 2 of 2 |
+| ArrowUp or ArrowLeft at the start of the text, `59e3f23f4` | no fault, 4 of 4 |
+| **The first edit after a start of the app, with a kept draft and a field "Above" before the text, while keys come** | **bad, 1 of 1: "Above" got the first 4 letters, and the text got the other 48** |
+
+Not run: "New group" with the corrected kit, and iOS.
+
+**Open defect until it runs on a device: keys between the press and the editor went into another field.** The cause, from the log and the source of Android 36:
+
+1. The app gave the focus to the hidden input only when the page had its editor. That was 1.6 s after the press in this run.
+2. Before that, no view had the focus. At the first letter key, Android leaves touch mode and gives the focus to the first view in the tree that can take it (`ViewRootImpl.java:7311` and `:7328`, `View.java:15338`, `ViewGroup.java:3385`). That was the field "Above", and it got the key.
+
+**The fourth turn, the same day, 08:46 to 09:14.** Each run had a new start of the app, then the press and 20 letters with a hardware keyboard:
+
+| Code | Case | Result |
+|---|---|---|
+| `59e3f23f4` | a field above the text | bad, 5 of 5: the field got 5 to 7 letters |
+| `59e3f23f4` | the same, and JS is busy for 3 s from before the press | bad, 3 of 3: the field got 19 or 20 letters |
+| `59e3f23f4` | a field below the text | good, 2 of 2 |
+| `726153555` | Tab, no edit open | bad, 2 of 2: Tab stops on the guard, which the user does not see |
+| a trial form near the last one | a field above, and the same with JS busy | no letter in the field, 1 of 1 each. These runs do not count: an old script was still there, and the code changed after them |
+| the same trial form | 8 times Tab, no edit open | no stop on the guard, 1 of 1 |
+
+TalkBack did not start in time in this turn, so it has no result.
+
+**The fifth turn, the same day, 10:10 to 10:24.** The code was `5a03ccb4c`, with a load of 15 to 62. It had a guard of its own, `FocusGuard`, and not yet `FocusPark` of the kit. So its results for the first keys and for Tab are not results of the code of now. The runs had a new start of the app as before:
+
+| Case | Result |
+|---|---|
+| TalkBack, no edit open, swipes to the left and to the right | good, 9 of 9 steps: no stop on the guard. One stop is the edit button of the text |
+| a field above the text | good, 5 of 5: no letter in the field |
+| the same, and JS is busy for 3 s | good, 3 of 3 |
+| the field has the focus before the press | 2 letters went into the field, 3 of 3: the first known limit below |
+| another page over this one, and back | good, 1 of 1: no guard, and then one again |
+| Tab, 10 times | no stop on the guard |
+| Shift+Tab, 12 times from the first field | the focus stays on the first field: the guard sends it back |
+| JS is busy, a press on the text, and then a press on the field above | **bad, 2 of 2: the text took the focus, and the letters for the field went into the text** |
+| ArrowRight and ArrowDown at the end of the text | no result: the caret was not at the end |
+
+The cause of the bad case: JS hears of a focus only by an event (`_onFocus`, `TextInput.js:427`), in the order of what the user did. So at the press it did not know of the field, and some frames later, when the hidden input was enabled, it did. The app then took each input for one of before the press. Now the app compares it with the input at the press, and a new one ends the press. A request that waits for the place of the page does the same. The sixth turn ran it.
+
+**The sixth turn, the same day, 16:41 to 17:01.** The code was `566342fe4`, with `FocusPark` of the kit and without the guard, at a load of 30 to 195:
+
+| Case | Result |
+|---|---|
+| a press on the field above while the text opens, with JS busy, and then a press in the open text | good, 3 of 3: the letters stay in the field, and the page takes no focus. The later press opens the keyboard, and its letter goes into the text |
+| a field above the text | good, 5 of 5: no letter in the field. The first letters are lost |
+| the same, and JS is busy for 3 s | no letter in the field, 1 of 1. All 20 letters are lost |
+| a touch on an empty place, and Tab for two rounds, with no edit and with an open one | good, 1 of 1 each: `FocusPark` has the focus one time in each round |
+| Tab and Shift+Tab over the whole page | good, two rounds each |
+| "Start edit" in a menu | the keyboard opens and the next letter goes into the text, 1 of 1. The menu was a sheet at this width, and the window of the app kept the focus. So this does not test the second focus after a menu |
+| an open edit with the keyboard closed by the user, and the notification shade down and up | good, 1 of 1: the keyboard stays closed |
+| TalkBack | each of 9 frames was on a view of the screen, but on the settings: the page with the text did not open. No result for that page |
+| **Seen and not expected** | the soft keyboard is closed after the case with JS busy (below). With an open edit and after the touch, the first Tab gives no view the focus |
+| Not run | a field with the focus before the press, a hardware key before the press, a menu over an open edit, the arrows, and the steps 21a, 23 and 25 of the kit over a page with an editor |
+
+**The closed keyboard after a busy time.** The pictures, about 3 s after the last letter:
+
+| Code | JS busy, the letters come in that time | JS not busy, letters also after the focus of the page |
+|---|---|---|
+| `59e3f23f4`, turn 4. Its editor host is the one of `v1` at `0cf18f2e0`, except for one test | closed 1 of 3 | open 7 of 7 |
+| `5a03ccb4c`, turn 5 | closed 3 of 3 | open 5 of 5 |
+| `566342fe4`, turn 6 | closed 1 of 1 | open 5 of 5 |
+
+**The probable cause**, from the source: a letter of a hardware keyboard ends the touch mode of Android (`ViewRootImpl.java:9207`), and React Native opens the keyboard for `focus()` only in touch mode (`ReactEditText.kt:427`). So the hidden input takes the focus and asks for no keyboard. This is a rule of React Native, and `page-view.ts`, which asks, is the same file in `v1`. It fits all eight runs of the seventh turn (the next table): four with no letter and four with letters, half of them on `v1`. It is not proved: a letter that comes while the keyboard is open does not end the touch mode, see "Not proved" below.
+
+**The seventh turn, the same day, 17:32 to 17:54.** Our code was `566342fe4`, and `v1` was `5e6358702`, which has `FocusPark`. Both had the same trial page, one after the other, at a load of 25 to 72. "Requests" are the entries of the app in the history of `dumpsys input_method` from the start of the run:
+
+| Case | Our code | `v1` |
+|---|---|---|
+| JS busy for 3 s, a press on the text, and no letter | keyboard open 2 of 2, touch mode true, a request each time | the same, 2 of 2 |
+| the same, and 20 letters in that time | keyboard closed 2 of 2, touch mode false, no request | the same, 2 of 2 |
+
+So a user who presses and waits gets the keyboard. One who types with a hardware keyboard in the busy time does not, with our code and with `v1`.
+
+The other steps, with our code only:
+
+| Case | Result |
+|---|---|
+| the keyboard is open, and then one letter from `adb` | 1 run: the letter is in the text, the keyboard stays open, and the touch mode stays true |
+| TalkBack on the page with a text, no edit open | 12 looks, in 11 of them a frame on a view that the user sees. In the other one, the picture shows the frame on the message of the trial |
+| "Start edit" in a menu that is a window of its own | keyboard open 2 of 2. The window was back 0.1 to 0.2 s before the page got the focus, so the second focus had nothing to do and is not tested |
+| a hardware key first, and then a press on the text | good, 1 of 1: `FocusPark` takes the key, the keyboard opens, and the next letter is in the text |
+| the field has the focus before the press | 2 letters went into the field, 1 of 1: the known limit |
+| ArrowRight and ArrowDown at the end of the text, with a field below | good, 1 of 1 each: the next letter is in the text |
+| steps 21a, 23 and 25 of the kit over a page with an editor, with `PromptDialog` | nothing is pressed and no letter in the field of the page, 1 of 1 each. Step 23 ran without Space and Enter |
+| **Seen and not expected** | a menu that is a sheet closes over an open edit, by a press on its item: no view has the focus, the keyboard is closed, and the next letter is lost. The edit stays open, 1 of 1. `v1` did not run it. The probable cause is below |
+| the same, closed with the back button | no result: the menu was still open |
+| **Seen and not expected** | after step 25 a key opens the soft keyboard with no field. The kit has this fault, see "The two faults with a key stay as they are" |
+
+**Not proved:** why the touch mode stays true after a letter in an open edit, and why the keyboard opened 3 of 3 in the older table with keys in a busy time ("a new edit could show no keyboard"). A possible reason for both, from the source: Android gives a key to the keyboard app first, and looks at the touch mode only after that (`ViewRootImpl.java:1781`). A key that the keyboard app takes for an input then does not end the touch mode. `FocusPark` is no input.
+
+**The lost focus after a sheet menu over an open edit.** The log shows no change of the window focus and no new focus of the page. The rest is read, not run:
+
+- The sheet is a view in the window of the app. Its `LayerFocusHolder` takes the focus of Android from the web view, and `useBlurOnClose` takes it from the holder at the close. On native, the kit gives the focus back to nothing (`useLayerFocus`).
+- The page tells the app that it lost the focus, and the editor does not ask for it again. The second focus after a menu is only for a menu that is a window.
+- The files of the kit and of the toolbar are the same on `v1`, and its editor does not ask again either. The eighth turn shows the fault on `v1`.
+- The "More" menu of `RichTextToolbar` is such a menu. Only the commands for a link and an image asked for the focus after it.
+
+**Corrected for the focus, and not for the selection:** each command of the toolbar now asks for the focus when the page of an open edit does not have it (`focusAfterCommand` in `page-focus.ts`).
+
+**The eighth turn, 2026-12-24, 18:25 to 18:42**, on `tinycld_task13`. Our code was `5dddd32d5`, and `v1` was `5e6358702`. The trial page has the toolbar in a narrow box, so that each button is in the "More" menu. At the full width of a phone all buttons of this toolbar fit, and there is no such menu. One run each:
+
+| Case | Our code | `v1` |
+|---|---|---|
+| **More**, **Bold**, the letter M, with the caret at the end | good: the keyboard is open, the web view has the focus, and a bold M is at the end | **bad:** no view has the focus, the keyboard is closed, and the M is lost |
+| the same with the word "Note" selected | **bad: the selection is gone.** "Note" is not bold, and a bold M comes after it. The focus and the keyboard are good | **bad:** "Note" is not bold, no focus, no keyboard, and the M is lost |
+| the same with the caret, and the menu in a window of its own (display density 200) | good: a bold M at the end, and the keyboard is open. The log shows no new focus of the page, so this does not prove `giveAgain` | not run |
+| **More**, **Bold**, and then a touch on the field above | good: the field keeps the focus and gets the M | not run |
+| the same, and JS is busy for 3 s after Bold | the same. In the run before this one, the page had the focus before the touch. In this one, both messages came together after the busy time, and their order on the device is not known. So the test in `giveNow` for another input is shown only by unit tests | not run |
+| **Link**, **Cancel**, and then **Bold** in the toolbar | good: the keyboard is closed after Cancel and open after Bold, and a bold M is at the end | not run |
+| an open edit, a touch on the field above, a letter there, and then **Bold** in the toolbar | good: the next letter is a bold M in the text | not run |
+| the trial menu closed with the back button (it was still open after one press, and closed after two) | the limit below: no focus, the keyboard is closed, and the M is lost. The edit stays open | not run |
+| step 23 of the kit with `PromptDialog`, with Space and Enter two times each | good: Enter sends the dialog, no button of the page is pressed, and no letter is in the field | not run |
+| **Seen and not expected** | the selection is gone after the menu. Android shows its bar "Cut, Copy, Paste" over a toolbar that is above the text, and it covers buttons | the same, both |
+
+**A menu ends the selection of the text on Android. Corrected with unit tests only.** The cause, from the source of Chromium 145.0.7632.218: when the web view loses the focus of Android, it first puts the caret at the end of the selection (`dropFocus` in `SelectionPopupControllerImpl.java`, `CollapseSelection` in `web_frame_widget_impl.cc`), and then the page loses its focus (`onFocusChanged` in `ViewEventSinkImpl.java`). ProseMirror reads the new caret by `selectionchange`, because the text is still the active element of the page. A web view of React Native has no switch for this. Not proved: if ProseMirror reads the caret before or after the `blur` of the window, so the correction and its tests have both orders.
+
+The page now keeps the selection of before (`kept-selection.ts`), and the next command of the app puts it back first, also after the dialog of a link. A touch, a key or another selection of the user ends it, and so do another text, another edit, and a focus with a place for the caret. A caret that comes just before the `blur` counts as the lost selection only where Chromium puts it: at the end of a selected text, or beside a selected image. A command does nothing in a read-only text. A change beside it moves it, and a change in it ends it. In a shared document, each change from another person ends it, because the editor then replaces the whole document. The toolbar shows the state of the caret while the menu is open, and not the one of the kept selection.
+
+Owed on Android: **More**, **Bold** and a link with a selected word; the buttons in view with a selection; `giveAgain`, which has no device proof. Owed on iOS: a menu in a window of its own.
+
+**The correction.** The sixth and the seventh turn ran the form with `FocusPark`. The second focus after a menu has only unit tests.
+
+- The hidden input is the first input in the tree. It is wanted from the press itself and until the page has the focus or the edit ends.
+- A hardware key can come before JS knows of the press. Then `FocusPark` of the kit (`ui/overlay/focus-holder.tsx`) takes the focus, and the key is lost. It is the first view in the tree that can take the focus after a key (`ViewRootImpl.java:7311`, `View.java:15338`).
+- The guard of the fifth turn is gone. It gave the focus away, and Android would give it to `FocusPark`. The next Tab would come to the guard again, so Tab would never get to the page (`FocusFinder.java:385`). With no guard, Shift+Tab goes from the first view to `FocusPark` and then round to the last view.
+- "Edit" or "Reply" in a menu: a menu is a window of its own, and the window of the app gets the focus 0.2 to 0.6 s after the press. Android opens no keyboard for an input of the app before that (`InputMethodManager.java:2451`). So a focus that was given before that is given a second time when the window of the app has the focus (`blur` and `focus` of `AppState`). The app does not wait with the first one, because an editor in a popover is in the other window itself.
+- When a page does not answer in 3 s after it is loaded (20 s while it reads a Markdown, because a long one takes a phone more than 3 s), or the editor does not load, the hidden input goes away and the user gets a message. The start of the page has a limit of 10 s. When the process of the page stops during the wait, the app waits for the new page, and only a second stop gives the message. A press that ended in the background gives no message.
+- A page that comes late does not take the focus from an input that the user went to during the wait, and that user gets no message. A kept text that comes after the page had the focus does not take it back either.
+- iOS has no hidden input. There, a press on a text takes the focus from another input only when its page is not ready. Its keys are then lost and do not go into that input, and the keyboard closes and opens again. When the page is ready, the keyboard stays, and keys can go into the other input until the page has the focus. Owed on iOS.
+- iOS tells nobody that the user went to another input. So the app compares the input with the focus after the press with the one when the page comes. A user who presses again on the input that kept the focus is not seen, and the page takes the focus.
+
+**Known limits:**
+
+- A field that already has the focus keeps the keys until JS handles the press. It is where the user typed before. Android can also have given the focus to that field, for example after Enter opened the page. Enter in that moment can submit the field.
+- When the user goes to another input in the moment in which the app gives the focus to the hidden input or the page, JS does not know of it yet, and the text takes the focus.
+- A native `Modal` is another window. It has no hidden input of its own, so the first key can go into a field of that window.
+- On native, a menu that closes with no command of the editor (a press outside, or an own menu item) does not give the focus back to the text. The user touches the text again. With a hardware keyboard, the next letters are lost. An own item and the back button ran one time each on Android, and the press outside is read. A screen that wants the focus back uses `onRestoreFocus`. `Dialog`, `Sheet` and `Drawer` have it, and `Menu` and `Popover` do not.
+- A title has the focus, the user presses **Bold**, and at once touches the same title again: the text takes the focus. The app compares the input with the one at the command, and it is the same one. Read, not run.
+- Two web editors on one page, as `text` and `calc` can have: when the user goes from the first one to the second one just after a command, the first one takes the focus back. The app sees only text inputs, and not the focus of another page. Read, not run.
+- `insert-image` always asks for the focus, also when an upload ends while the user types in another field. No screen on native calls it now. Before the first one does, the app must remember the input that had the focus at the start of the upload.
+- When the user closed the keyboard on purpose, **More** and **Bold** open it. Read, not run.
+
+**The arrow keys.** On Android, a web view gives an arrow key that its page does not use to the next view on that side. So the page now stops each arrow key with no modifier that has no place to go: at the start, at the end, at a selected image or line there, and on the other side in a text from right to left. A script pressed each arrow key at each place of small documents in Chromium on a Mac: 107 of 1608 presses had no use and were not stopped before the change, and 0 of 1756 after it. In a text from right to left, 4 presses beside a line or in a table are stopped although Chromium would move the caret. The end of the text and right to left did not run on a device.
+
+No screen of core uses `LazyEditor` now. The keys that are lost before the first focus are a known limit, with no correction planned. The hidden input could take these keys and give them to the page, but it would cut a word in work of the keyboard, and Backspace and Enter are no text.
 
 **Open defect: a start of the app can come up signed out.** It was seen one time on Android, at a very high load. No log of that start is there, so nobody knows which of these ways it was. Each one was forced on 2026-12-24:
 
