@@ -197,6 +197,10 @@ test('the late row of a new label leaves the focus where the person moved it', a
     const height = await heightOfRows(page)
     sendRow()
     await expect.poll(() => heightOfRows(page)).toBeGreaterThan(height)
+    // The scroll to a row and its focus take some frames
+    await page.evaluate(async () => {
+        for (let frame = 0; frame < 30; frame++) await new Promise(requestAnimationFrame)
+    })
     await expect(chosen).toBeFocused()
     await expect(row(page, 'Label 001')).toBeInViewport({ ratio: 1 })
 
@@ -206,45 +210,71 @@ test('the late row of a new label leaves the focus where the person moved it', a
 
 interface HeldTimers {
     isHolding: boolean
-    /** Resolves when the list had the time to settle after the end of the held timers. */
-    settled: Promise<number>
+    /** The names of the timers that ended, when the list had the time to settle after that. */
+    settled: Promise<string[]>
 }
 
 /**
- * While `isHolding`, keeps the timers with which the list ends a scroll. They end in the middle of the next scroll, just
- * before the list hears of it. On a slow device, that order comes by chance.
+ * From `isHolding` on, keeps the two timers with which the list ends the next scroll. They end in the middle of the scroll
+ * after that, just before the list hears of it. By itself, that order comes when the second scroll is about 200 ms after
+ * the first: the pause ends 200 ms after a scroll, and the momentum 100 ms after the last scroll event, which React
+ * Native Web sends again after 100 ms.
  */
 function holdTimersOfScroll() {
-    const held: (() => void)[] = []
+    const PAUSE = 'end of the pause'
+    const MOMENTUM = 'end of the momentum'
+    const held = new Map<number, { name: string; work: () => void }>()
+    const heldOf = (name: string) => [...held.values()].filter(timer => timer.name === name)
     const realTimeout = window.setTimeout.bind(window)
-    let settle = (_count: number) => {}
+    const realClear = window.clearTimeout.bind(window)
+    let settle = (_names: string[]) => {}
     const state: HeldTimers = {
         isHolding: false,
         settled: new Promise(resolve => {
             settle = resolve
         }),
     }
+    // The app has timers with the same times. A build keeps the names of properties, so the text of the function tells
+    const nameOf = (work: () => void, ms?: number) => {
+        const text = String(work)
+        if (ms === 100 && text.includes('.lastUpdateTime')) return MOMENTUM
+        // The pause of the second scroll goes on as usual
+        const isPause = ms === 200 && text.includes('.delete(') && heldOf(PAUSE).length === 0
+        return isPause ? PAUSE : undefined
+    }
+    let lastId = 0
     const setTimeout = (work: () => void, ms?: number, ...rest: unknown[]) => {
-        if (!state.isHolding || (ms !== 100 && ms !== 200)) return realTimeout(work, ms, ...rest)
-        held.push(work)
-        return 0
+        const name = state.isHolding ? nameOf(work, ms) : undefined
+        if (name === undefined) return realTimeout(work, ms, ...rest)
+        // Below zero, so it is no id of the browser
+        lastId -= 1
+        held.set(lastId, { name, work })
+        return lastId
+    }
+    const clearTimeout = (id?: number) => {
+        if (id === undefined || !held.delete(id)) realClear(id)
     }
     const endHeld = ({ target }: Event) => {
-        if (state.isHolding || held.length === 0) return
+        // The first scroll goes to the top
         if (!(target instanceof Element) || target.scrollTop < 1_000) return
-        const works = held.splice(0)
-        for (const work of works) work()
-        realTimeout(() => settle(works.length), 500)
+        // The pause first: while it lasts, the end of the momentum does nothing
+        const timers = [...heldOf(PAUSE), ...heldOf(MOMENTUM)]
+        if (heldOf(PAUSE).length === 0) return
+        state.isHolding = false
+        held.clear()
+        for (const { work } of timers) work()
+        const names = timers.map(({ name }) => name)
+        realTimeout(() => settle(names), 500)
     }
     document.addEventListener('scroll', endHeld, { capture: true })
-    Object.assign(window, { setTimeout, heldTimers: state })
+    Object.assign(window, { setTimeout, clearTimeout, heldTimers: state })
 }
 
-const hold = (page: Page, isHolding: boolean) =>
-    page.evaluate(value => {
+const startHolding = (page: Page) =>
+    page.evaluate(() => {
         const { heldTimers } = window as unknown as { heldTimers: HeldTimers }
-        heldTimers.isHolding = value
-    }, isHolding)
+        heldTimers.isHolding = true
+    })
 
 const endOfHeldTimers = (page: Page) =>
     page.evaluate(() => (window as unknown as { heldTimers: HeldTimers }).heldTimers.settled)
@@ -268,11 +298,10 @@ for (const { place, name, to } of [
         await login(page)
         await openLabels(page)
         await rename(page, name, 'Label 250 b')
-        await hold(page, true)
+        await startHolding(page)
         await rename(page, 'Label 250 b', 'A label')
-        await hold(page, false)
         await rename(page, 'A label', to)
-        expect(await endOfHeldTimers(page)).toBeGreaterThan(1)
+        expect(await endOfHeldTimers(page)).toEqual(['end of the pause', 'end of the momentum'])
         await expect(row(page, to)).toBeInViewport({ ratio: 1 })
         await expect(button(page, `Edit label ${to}`)).toBeFocused()
         // The other tests of this worker have the same server

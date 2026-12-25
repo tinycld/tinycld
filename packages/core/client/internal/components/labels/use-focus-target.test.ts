@@ -34,6 +34,21 @@ test('a button that is out of the page gets the focus when it comes in, one time
     expect(document.activeElement).toBe(document.body)
 })
 
+test('a late button takes the focus from the control that had it at the start, and from no other', () => {
+    const [first, late, other] = [newButton(), newButton(), newButton()]
+    const target = targetOf()
+    first.element.focus()
+    target.focus()
+    target.ref(late.instance)
+    expect(document.activeElement).toBe(late.element)
+
+    target.ref(null)
+    target.focus()
+    other.element.focus()
+    target.ref(late.instance)
+    expect(document.activeElement).toBe(other.element)
+})
+
 test('after the next dialog opens, a late button does not take the focus', () => {
     const target = targetOf()
     target.focus()

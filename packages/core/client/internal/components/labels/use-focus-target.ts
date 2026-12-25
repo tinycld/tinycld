@@ -3,31 +3,37 @@ import { Platform, type ViewInstance } from 'react-native'
 
 /**
  * A button of a row that can be out of the page. `focus` gives false when it is: the button then gets the focus when it
- * comes in, which can be after the end of `scrollToIndex`. `forget` ends that wait.
+ * comes in, which can be after the end of `scrollToIndex`. A person who moves the focus before that keeps it. `forget`
+ * ends the wait.
  */
 export function useFocusTarget() {
     const button = useRef<ViewInstance>(null)
-    const isAwaited = useRef(false)
+    /** While the button is awaited: what had the focus at the start of the wait. */
+    const wait = useRef<{ from: unknown }>(undefined)
     const ref = useCallback((instance: ViewInstance | null) => {
         button.current = instance
-        if (instance === null || !isAwaited.current) return
-        isAwaited.current = false
-        instance.focus()
+        if (instance === null || wait.current === undefined) return
+        const { from } = wait.current
+        wait.current = undefined
+        if (isFocusLeftOn(from)) instance.focus()
     }, [])
     const focus = () => {
-        isAwaited.current = button.current === null
+        const isThere = button.current !== null
+        wait.current = isThere ? undefined : { from: activeElement() }
         button.current?.focus()
-        return !isAwaited.current
+        return isThere
     }
     const forget = useCallback(() => {
-        isAwaited.current = false
+        wait.current = undefined
     }, [])
     return { ref, focus, forget }
 }
 
-/** False when the person moved the focus away from `target`. Native does not tell where the focus is. */
-export function isFocusLeftOn(target: ViewInstance | null): boolean {
-    if (Platform.OS !== 'web') return true
-    const active: unknown = document.activeElement
-    return active === null || active === document.body || active === target
+/** Native does not tell where the focus is. */
+const activeElement = (): unknown => (Platform.OS === 'web' ? document.activeElement : null)
+
+/** False when the person moved the focus away from `target`. Always true on native. */
+export function isFocusLeftOn(target: unknown): boolean {
+    const active = activeElement()
+    return active === null || active === target || active === document.body
 }
