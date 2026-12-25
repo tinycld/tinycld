@@ -146,6 +146,17 @@ async function start(directory?: string, memoryMb?: number) {
     vi.unstubAllEnvs()
     const clients = testClients(server)
     let prober: SignedInClient | undefined
+    let isChecked = false
+
+    /** With the first owner or admin, it ends the one check of all reports, while there is none: some tests make 10,000. */
+    async function signIn(...args: Parameters<typeof clients.signIn>) {
+        const client = await clients.signIn(...args)
+        if (!isChecked && (args[0] === 'owner' || args[0] === 'admin')) {
+            isChecked = true
+            await finishReportCheck(server, client)
+        }
+        return client
+    }
 
     /** `by` must be a user that no test deletes. */
     const probeAs = (by: SignedInClient) => {
@@ -182,13 +193,10 @@ async function start(directory?: string, memoryMb?: number) {
             .map(row => row.id)
             .sort()
     /** Each row, to see that nothing changed. */
-    const everything = async () => {
-        if (prober === undefined) throw new Error('call `probeAs` first')
-        await finishReportCheck(server, prober)
-        return [...(await all(REPORTS)), ...(await all(SHARES))].sort((a, b) =>
+    const everything = async () =>
+        [...(await all(REPORTS)), ...(await all(SHARES))].sort((a, b) =>
             String(a.id).localeCompare(String(b.id))
         )
-    }
 
     /** The delete of `leaver` as `by`, or of the own account with no `by`. */
     async function removeUser(
@@ -218,7 +226,7 @@ async function start(directory?: string, memoryMb?: number) {
     }
 
     return {
-        signIn: clients.signIn,
+        signIn,
         probeAs,
         probe,
         create,

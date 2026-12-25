@@ -29,7 +29,8 @@ routes.post('/probe/copies', async request => {
     const bytes = await request.arrayBuffer()
     const stored: { id: string }[] = []
     while (stored.length < count) {
-        const length = Math.min(8, count - stored.length)
+        // Each one holds a copy of the bytes, and a call has 16 MiB with the code of core
+        const length = Math.min(4, count - stored.length)
         stored.push(...(await Promise.all(Array.from({ length }, () => files.put(bytes, file)))))
     }
     return Response.json(stored.map(({ id }) => id))

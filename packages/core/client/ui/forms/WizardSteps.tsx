@@ -45,7 +45,8 @@ export function WizardPageTitle({ pages, index }: WizardStepsProps) {
             step={page.key}
             takesFocusOnMount={false}
             aria-level={2}
-            className="text-foreground text-lg font-semibold mb-2"
+            // Not in sight: the steps above show the title, and two times is one too many
+            className="sr-only"
             testID="form-wizard-page-title"
         >
             {page.title}

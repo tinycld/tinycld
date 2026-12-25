@@ -49,6 +49,7 @@ function ConfirmationText({ body }: { body: string }) {
             onLinkPress={openOutside}
             translateModifierKeys={false}
             shortcutTableHeuristic={false}
+            highestHeadingLevel={2}
         />
     )
 }

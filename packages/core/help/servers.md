@@ -15,7 +15,7 @@ The app can keep more than one server, for example one for work and one for your
 
 You stay signed in to the server that you used before.
 
-The app keeps at most ten servers. When you add one more, the oldest server goes out of the list, but never the one that you use now. In the mobile app, you are also signed out of the server that goes.
+The app keeps at most ten servers. When you add one more, the oldest server goes out of the list, but never the one that you use now. In the mobile app, you are also signed out of the server that goes, but that server can still send notifications to your phone. To stop them, [remove the phone](help://core:notifications) in a browser on that server.
 
 ## To change to another server
 
@@ -30,6 +30,8 @@ Open **Settings**, select **Servers**, then select the cross beside the server a
 The page where you add a server has the same cross. There, the app asks no question: the cross removes the server at once.
 
 In the mobile app, this signs you out of that server on this device. In a browser, it only removes the server from the list. Your account on the server does not change.
+
+The mobile app also removes your phone from the notifications of that server. The list of servers shows **Removing…** for up to 10 seconds. Keep the app open until the server leaves the list. Without a network, or if the server gives no answer, the server can keep the phone: [remove it](help://core:notifications) in a browser on that server.
 
 ## To disconnect from the current server
 
