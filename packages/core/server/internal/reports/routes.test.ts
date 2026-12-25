@@ -9,10 +9,12 @@ import {
     MOST_DEFINITION_BYTES,
     MOST_DEFINITION_PARTS,
 } from '@tinycld/core/shared/internal/reports/limits'
+import type { ParamOptionsPage } from '@tinycld/core/shared/internal/reports/types'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import {
     type Answer,
     ORDERS,
+    partsParam,
     plainOrders,
     post,
     REPORTS,
@@ -22,6 +24,8 @@ import {
     SHORT_RUN,
     startRouteWorld,
 } from './testing/route-world'
+
+const OPTIONS = 'widgets/reports/param-options'
 
 let world: RouteWorld
 
@@ -426,18 +430,76 @@ describe('the definition of a run', () => {
         const answer = await run(world.member, { spec })
         expect(answer).toMatchObject({ status: 501, body: { error: { code: 'not_built' } } })
     })
+})
 
-    // To leave the condition out would show the rows of another page
-    test('a query that the source makes conditions of is 501, until the engine has them', async () => {
-        const { member } = world
+describe('the query of the page', () => {
+    test('takes rows away, and never adds one that the rules hide', async () => {
         const spec = plainOrders('widgets.scoped')
-        expect(await run(member, { spec, query: { title: 'Alpha' } })).toMatchObject({
-            status: 501,
-            body: { error: { code: 'not_built' } },
+        const found = async (query?: object) =>
+            rowsOf((await run(world.member, { spec, query })).body)
+        expect(await found({ title: 'Alpha' })).toEqual([
+            ['Alpha', 'Red', 100],
+            ['total', 100],
+        ])
+        const wrong = [{ title: 'Gamma' }, { title: 'x' }, { other: 'Alpha' }, {}, undefined]
+        for (const query of wrong) {
+            expect(await found(query), JSON.stringify(query)).toEqual([['total', 0]])
+        }
+    })
+
+    test('counts in a lookup into the source', async () => {
+        const size = {
+            id: 'size',
+            formula: {
+                op: 'lookup',
+                source: 'widgets.branch_parts',
+                value: { path: [{ field: 'size' }] },
+                pick: 'sum',
+            },
+        }
+        const spec = {
+            version: 4,
+            source: 'widgets.parts',
+            noTotal: true,
+            columns: [{ id: 'name', path: [{ field: 'name' }] }, size],
+            sort: [{ col: 'name' }],
+        }
+        const sizes = async (query: object) => {
+            const { body, text } = await run(world.member, { spec, query })
+            return body.rows?.map(({ cells }) => cells.size) ?? text
+        }
+        expect(await sizes({ branch: 'north' })).toEqual([4, 4, 4])
+        expect(await sizes({ branch: 'south' })).toEqual([2, 2, 2])
+        const nothing = await sizes({ branch: 'x' })
+        expect([0, null]).toContain(nothing[0])
+        for (const query of [{}, { branch: '' }]) expect(await sizes(query)).toEqual(nothing)
+    })
+
+    test('counts in the options of a param', async () => {
+        const spec = partsParam('widgets.branch_parts')
+        const found = async (query?: object, rest: object = {}) => {
+            const { body } = await post(world.member, OPTIONS, {
+                ...{ spec, param: 'parts', today: '2026-12-25', query },
+                ...rest,
+            })
+            return body
+        }
+        const north = await found({ branch: 'north' })
+        expect(north).toEqual({
+            options: [
+                { value: 'Cog', label: 'Cog', group: 'brass' },
+                { value: 'Axle', label: 'Axle', group: 'steel' },
+            ],
+            groups: [
+                { value: 'brass', label: 'brass' },
+                { value: 'steel', label: 'steel' },
+            ],
         })
-        expect(rowsOf((await run(member, { spec, query: { other: 'a' } })).body)).toEqual(
-            MEMBER_ROWS
-        )
+        const none = { options: [], groups: [] }
+        for (const query of [{ branch: 'x' }, { branch: '' }, {}, undefined]) {
+            expect(await found(query), JSON.stringify(query)).toEqual(none)
+            expect(await found(query, { values: ['Axle'] })).toEqual(none)
+        }
     })
 })
 
@@ -537,7 +599,7 @@ describe('when an open report runs again', () => {
 
 describe('the labels of a param', () => {
     const ask = (body: object) =>
-        post(world.member, 'widgets/reports/param-options', {
+        post(world.member, OPTIONS, {
             spec: ORDERS,
             param: 'teams',
             today: '2026-12-25',
@@ -560,14 +622,107 @@ describe('the labels of a param', () => {
         expect(Object.keys(answer.body.problems ?? {})).toEqual([path])
     })
 
-    // The engine has no statement for them yet
-    test('a page of options is 501', async () => {
-        for (const body of [{}, { search: 'Re' }, { limit: 1 }]) {
-            expect(await ask(body)).toMatchObject({
-                status: 501,
-                body: { error: { code: 'not_built' } },
+    test('a cursor of another list is refused by path', async () => {
+        const { status, body } = await ask({ after: 'x' })
+        expect(status).toBe(400)
+        expect(Object.keys(body.problems ?? {})).toEqual(['after'])
+    })
+})
+
+describe('a page of the options of a param', () => {
+    type Who = Parameters<typeof post>[0]
+    const ask = (who: Who, body: object = {}, from?: object) =>
+        post(who, OPTIONS, {
+            spec: partsParam('widgets.parts', from),
+            param: 'parts',
+            today: '2026-12-25',
+            ...body,
+        })
+    const size = { path: [{ field: 'size' }] }
+    const isPositive = { op: 'gt', args: [{ op: 'mul', args: [size, size] }, { value: 0 }] }
+    const name = { path: [{ field: 'name' }] }
+    /** It fails on the part of the guest. */
+    const labelFormula = { op: 'if', args: [isPositive, name, name] }
+
+    test.each<[string, object | undefined]>([
+        ['a label from a field', undefined],
+        ['a label formula that fails on a hidden row', { label: undefined, labelFormula }],
+        ['a where that fails on a hidden row', { where: isPositive }],
+        [
+            'both, below a condition on a field',
+            {
+                label: undefined,
+                labelFormula,
+                where: {
+                    op: 'and',
+                    args: [{ op: 'ne', args: [name, { value: 'x' }] }, isPositive],
+                },
+            },
+        ],
+    ])('tells nothing of a hidden row: %s', async (_name, from) => {
+        const { member } = world
+        const labelsOf = async (body: object) => {
+            const answer = await ask(member, body, from)
+            expect(answer.status, answer.text).toBe(200)
+            expect(answer.text).not.toContain('ecret')
+            const { options, ...rest } = answer.body as unknown as ParamOptionsPage
+            return { labels: options.map(({ label }) => label), ...rest }
+        }
+        const groups = [
+            { value: 'brass', label: 'brass' },
+            { value: 'steel', label: 'steel' },
+        ]
+        // The hidden part would be a third group and a fourth option, so a full page would have a next one
+        expect(await labelsOf({ limit: 3 })).toEqual({ labels: ['Cog', 'Axle', 'Bolt'], groups })
+        const first = await labelsOf({ limit: 2 })
+        expect(first).toMatchObject({ labels: ['Cog', 'Axle'], groups })
+        expect(await labelsOf({ limit: 1, after: first.next })).toEqual({
+            labels: ['Bolt'],
+            groups: [],
+        })
+        const nothing = { labels: [], groups: [] }
+        expect(await labelsOf({ search: 'SECRET' })).toEqual(nothing)
+        expect(await labelsOf({ group: 'secret' })).toEqual({ labels: [], groups })
+        expect(await labelsOf({ values: ['Secret', 'Bolt'] })).toEqual({
+            labels: ['Bolt'],
+            groups: [],
+        })
+        expect(await labelsOf({ search: 'CO' })).toEqual({
+            labels: ['Cog'],
+            groups: [{ value: 'brass', label: 'brass' }],
+        })
+    })
+
+    test('the person who sees the row gets it, and the error of the formula', async () => {
+        const { guest } = world
+        expect((await ask(guest)).body).toEqual({
+            options: [{ value: 'Secret', label: 'Secret', group: 'secret' }],
+            groups: [{ value: 'secret', label: 'secret' }],
+        })
+        for (const from of [{ label: undefined, labelFormula }, { where: isPositive }]) {
+            expect(await ask(guest, {}, from)).toMatchObject({
+                status: 422,
+                body: { error: { code: 'amount_too_large' } },
             })
         }
+    })
+
+    test('a search in a script that is not Latin, and a sign of a pattern', async () => {
+        const other = await world.clients.signIn('member')
+        for (const text of ['Émile', 'Ωmega', '100%']) {
+            await insert(other, 'widgets/parts', {
+                ...{ id: newId(), owner: other.id, open: false },
+                ...{ name: text, kind: 'mine', branch: 'south', size: 1 },
+            })
+        }
+        const found = async (search: string) => {
+            const { body } = await ask(other, { search })
+            const { options } = body as unknown as ParamOptionsPage
+            return options.map(({ label }) => label)
+        }
+        expect(await found('éMI')).toEqual(['Émile'])
+        expect(await found('ωMEGA')).toEqual(['Ωmega'])
+        expect(await found('%')).toEqual(['100%'])
     })
 })
 

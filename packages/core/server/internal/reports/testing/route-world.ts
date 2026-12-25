@@ -30,6 +30,7 @@ export default defineSchema({
     companies: seen({ name: text(), currency: text() }),
     teams: seen({ name: text() }),
     notes: seen({ title: text() }),
+    parts: seen({ name: text(), kind: text(), branch: text(), size: int() }),
     orders: seen({ title: text(), amount: int(), team: relation('teams', { onDelete: 'setNull' }) }),
 })
 `
@@ -67,6 +68,16 @@ provide({
     fields: [{ key: 'title', label: 'Title', type: 'text' }],
 })
 provide({ ...orders, key: 'widgets.scoped', scope: ({ title }) => title ? [{ field: 'title', equals: title }] : [] })
+const parts = {
+    label: 'Parts', reads: { collection: 'widgets/parts' }, links: [],
+    fields: [
+        ...['name', 'kind', 'branch'].map(key => ({ key, label: key, type: 'text' })),
+        { key: 'size', label: 'Size', type: 'number', aggregates: ['sum'] },
+    ],
+}
+provide({ ...parts, key: 'widgets.parts' })
+// With no branch in the query, the value is undefined
+provide({ ...parts, key: 'widgets.branch_parts', scope: ({ branch }) => [{ field: 'branch', equals: branch }] })
 provide({ ...orders, key: 'widgets.slow', heading: () => new Promise(done => setTimeout(done, 4000, 'late')) })
 provide({ ...orders, key: 'widgets.faulty', heading: async () => { throw new Error('secret of the package') } })
 provide({
@@ -107,6 +118,8 @@ routes.post('/reports-probe', async (request, ctx) => {
 export const REPORTS = 'core/reports'
 /** A run with this limit has only a short time, so a test of the time limit does not wait for it. */
 export const SHORT_RUN = 999
+/** The square of it is too large for SQLite, so a formula with the square fails on the part of the guest only. */
+const HUGE_SIZE = 4_000_000_000
 
 const columns = [
     { id: 'title', path: [{ field: 'title' }] },
@@ -144,6 +157,28 @@ export const plainOrders = (source = 'widgets.orders', rest: object = {}) => ({
     columns,
     sort: [{ col: 'title' }],
     ...rest,
+})
+
+/** A report with the param \`parts\`: its options are the parts of a source, by their kind. */
+export const partsParam = (source: string, from: object = {}) => ({
+    version: 4,
+    source: 'widgets.parts',
+    columns: [{ id: 'name', path: [{ field: 'name' }] }],
+    params: [
+        {
+            id: 'parts',
+            type: 'choice',
+            label: 'Parts',
+            multiple: true,
+            optionsFrom: {
+                source,
+                value: [{ field: 'name' }],
+                label: [{ field: 'name' }],
+                group: [{ field: 'kind' }],
+                ...from,
+            },
+        },
+    ],
 })
 
 export type Answer = Partial<RunResult> & {
@@ -248,6 +283,12 @@ export async function startRouteWorld() {
     await order(member, 'Delta', 40, { team: blue.id })
     await order(guest, 'Gamma', 5, { team: own.id })
     await order(guest, 'Zeta', 2, { team: blue.id })
+    const part = (who: SignedInClient, name: string, kind: string, branch: string, size: number) =>
+        add(who, 'parts', { name, kind, branch, size, open: who === admin })
+    await part(admin, 'Axle', 'steel', 'north', 1)
+    await part(admin, 'Bolt', 'steel', 'south', 2)
+    await part(admin, 'Cog', 'brass', 'north', 3)
+    await part(guest, 'Secret', 'secret', 'north', HUGE_SIZE)
 
     return {
         server,

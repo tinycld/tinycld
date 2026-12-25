@@ -6,6 +6,7 @@ import {
 import { OptionRows } from '@tinycld/core/server/internal/reports/engine/compile/options'
 import type { Read, ReadOptions } from '@tinycld/core/server/internal/reports/engine/read'
 import type { SourceTable } from '@tinycld/core/server/internal/reports/engine/sources/build'
+import { scopedTables } from '@tinycld/core/server/internal/reports/engine/sources/scope'
 import type { Statement } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import type { ReportReader } from '@tinycld/core/server/internal/reports/source-types'
 import { Checker } from '@tinycld/core/shared/internal/reports/definition/checker'
@@ -45,7 +46,8 @@ export class RunFacts implements Facts {
         this.zone = input.zone
         this.fiscalStart = input.fiscalStart
         this.plan = input.plan
-        this.tables = input.tables
+        // Each statement gets its tables here, so none can read a source without the conditions of its `scope`
+        this.tables = scopedTables(input.tables, input.plan.usedSources, input.reader.query)
     }
 
     all<R>(statement: Statement): Promise<R[]> {

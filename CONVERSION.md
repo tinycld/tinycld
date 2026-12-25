@@ -2477,6 +2477,7 @@ provideShippedReport({
 | `reports.RegisterShipped` | `provideShippedReport(report)`. `spec` is an object |
 | `Collection`, or `Parts` with `Columns` and `Values` | `reads: { collection }`, or `reads: { parts: [{ collection, columns, values }] }` |
 | `Admit`, `Heading`, `Currency`, `FiscalStartMonth` with `app` and the request | `admit`, `heading`, `currency`, `fiscalStartMonth` with one `reader`: its `user`, its `db`, and `query`, the query of the address. `reader` is the person who runs the report, never its owner. `admit` throws `new ReaderRefused(403, 'The text for this person.')` |
+| A rule that reads the query of the request (`registerReportQuery`) | `scope(query)` of the source. It gives conditions such as `[{ field: 'branch', equals: query.branch }]`, and each read of the source has them, also by a link, in a lookup and for the options of a param. No condition, or an undefined or empty value, gives no row. `scope` only takes rows away: who may see a row is still the work of the read rule |
 | `FindViewableRecord` | `reader.db.get('widgets/teams', id)`. It gives null for a record that this person may not see |
 | `CheckSources` in a Go test | Nothing: `pnpm run check` does it |
 

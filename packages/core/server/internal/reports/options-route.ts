@@ -4,43 +4,18 @@ import {
     type ReadDefinition,
     readDefinition,
 } from '@tinycld/core/server/internal/reports/definition'
-import { NotBuilt } from '@tinycld/core/server/internal/reports/engine/compile/value'
 import type { Read } from '@tinycld/core/server/internal/reports/engine/read'
 import { RunFacts } from '@tinycld/core/server/internal/reports/engine/run/facts'
-import { BLANK } from '@tinycld/core/server/internal/reports/engine/run/labels'
+import {
+    labelledOptions,
+    optionsPage,
+} from '@tinycld/core/server/internal/reports/engine/run/options'
 import { serverRead } from '@tinycld/core/server/internal/reports/engine/server-read'
 import { optionsBodySchema, readBody } from '@tinycld/core/server/internal/reports/request'
 import { RUN_MS, withSignal } from '@tinycld/core/server/internal/reports/run-time'
 import { resolveParams } from '@tinycld/core/shared/internal/reports/definition/params'
-import { shownType } from '@tinycld/core/shared/internal/reports/definition/paths'
 import type { OptionsPlan } from '@tinycld/core/shared/internal/reports/definition/plan'
-import type {
-    FieldType,
-    ParamOption,
-    ParamOptionsPage,
-} from '@tinycld/core/shared/internal/reports/types'
-
-/** The types whose label the client writes with the formats of the reader. */
-const TYPED: ReadonlySet<string> = new Set<FieldType>([
-    'number',
-    'money',
-    'percent',
-    'date',
-    'datetime',
-])
-
-interface OptionRow {
-    readonly value: string
-    readonly label: string
-    readonly code: string | null
-}
-
-function optionOf({ value, label, code }: OptionRow, { label: path }: OptionsPlan): ParamOption {
-    const type = path ? shownType(path) : ''
-    if (label === '') return { value, label: BLANK }
-    if (type === '' || !TYPED.has(type)) return { value, label }
-    return { value, label, type, ...(code && { currency: code }) }
-}
+import type { ParamOptionsPage } from '@tinycld/core/shared/internal/reports/types'
 
 function planOf({ spec }: ReadDefinition, param: string, group: string | undefined): OptionsPlan {
     const plan = spec.plan.options.get(param)
@@ -84,13 +59,12 @@ export async function optionsRoute(request: Request, ctx: RouteContext): Promise
     const page = await withSignal(request, RUN_MS, async (signal): Promise<ParamOptionsPage> => {
         const definition = await readDefinition(request, ctx, body)
         const plan = planOf(definition, param, group)
-        // The engine has no statement for a page, a search or the list of the groups yet
-        if (!values) throw new NotBuilt('page of the options of a param')
-        const rows = await ctx.db.read(async read => {
+        // One read, so the groups and the options are of the same rows
+        return ctx.db.read(async read => {
             const facts = await factsOf(definition, body, serverRead(read), signal)
-            return facts.options<OptionRow>(plan, options => options.options(values))
+            if (!values) return optionsPage(facts, plan, body)
+            return { options: await labelledOptions(facts, plan, values), groups: [] }
         })
-        return { options: rows.map(row => optionOf(row, plan)), groups: [] }
     })
     return Response.json(page)
 }
