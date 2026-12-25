@@ -43,7 +43,8 @@ function takeSpec(record: Report, text: string, isOfPerson: boolean) {
     }
     if (hasTooManyParts(record.spec)) {
         // `toLocaleString` has no groups of digits in the server runtime
-        const message = `The definition of ${name} has at most ${MOST_DEFINITION_PARTS / 1000},000 parts.`
+        const most = `${MOST_DEFINITION_PARTS / 1000},000 names and values`
+        const message = `The definition of ${name} has at most ${most}. Remove some of its columns, filters or groups.`
         throw reject('spec_too_large', message, { field: 'spec' })
     }
     const source = sourceOf(record.spec)

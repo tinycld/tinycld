@@ -1,10 +1,9 @@
-import { newId } from '@ferrobase/client'
-import { useFerrobaseCollection } from '@ferrobase/client/react'
+import { type Connection, newId } from '@ferrobase/client'
+import { useFerrobase, useFerrobaseCollection } from '@ferrobase/client/react'
 import { ferrobaseSchema } from '@ferrobase/client/schema'
 import { eq } from '@tanstack/db'
 import { materialize, useLiveQuery } from '@tanstack/react-db'
 import type { GroupValues } from '@tinycld/core/client/internal/components/settings/groups/group-schema'
-import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import {
     explained,
     hasCode,
@@ -13,9 +12,14 @@ import {
     showRefusal,
     textOfUse,
 } from '@tinycld/core/client/internal/lib/refusals'
+import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
+import { isSessionEnd, isUnreached, logFailure } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { type NewRecord, saveNewRecord } from '@tinycld/core/client/lib/new-record'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
+import { UserError } from '@tinycld/core/client/lib/user-error'
+import { z } from '@tinycld/core/client/ui/form'
+import type { Rpc } from '@tinycld/core/ferrobase-rpc'
 
 const useUserGroups = () => useFerrobaseCollection({ collection: ferrobaseSchema.user_groups })
 const useMemberships = () => useFerrobaseCollection({ collection: ferrobaseSchema.group_members })
@@ -157,9 +161,48 @@ export function useSaveGroup(
 
 const MEMBER_DENIED = 'You cannot change the members of a group.'
 
+const DELETE = 'groups.delete'
+
+/** The error with a text for the dialog of the delete. */
+function deleteFailure(error: unknown, { name }: Group): unknown {
+    if (isSessionEnd(error)) return error
+    if (hasCode('rule_denied')(error)) return new UserError('You cannot delete this group.')
+    const inUse = textOfUse(error)
+    if (inUse !== null) return new UserError(`This group is in use. ${inUse}`)
+    // The user gets a text of our own, so only this line has the error
+    if (!isUnreached(error)) logFailure('mutation.error', error, { operation: DELETE })
+    return new UserError(
+        `The delete of “${name}” did not finish. The group can have fewer members now. Choose Delete again to go on.`
+    )
+}
+
+/**
+ * The delete of a group, for its dialog. The server deletes a large group in parts, so the group stays in the list until
+ * the end. Each `submit` goes on where the last one stopped.
+ */
+export function useDeleteGroup(group: Group) {
+    // The app has one type of connection, which knows no function
+    const connection = useFerrobase().connection as Connection<Rpc>
+    return useAuthForm({
+        // The dialog has no field. The form shows a failure as a message when the user left the screen
+        schema: z.object({}),
+        defaultValues: {},
+        operation: DELETE,
+        isReusable: true,
+        save: async () => {
+            const call = () => connection.call('core.deleteGroup', { groupId: group.id })
+            try {
+                while (!(await call()).isDone);
+            } catch (failure) {
+                // Another manager can have deleted it
+                if (!isGone(failure)) throw deleteFailure(failure, group)
+            }
+        },
+    })
+}
+
 /** Each failure shows a message, so a caller needs no `onError`. */
 export function useGroupMutations() {
-    const groups = useUserGroups()
     const memberships = useMemberships()
 
     const addMember = useMutation({
@@ -182,20 +225,5 @@ export function useGroupMutations() {
         onError: showRefusal('groups.member.remove', { rule_denied: MEMBER_DENIED }),
     })
 
-    const deleteGroup = useMutation({
-        mutationFn: async (groupId: string) => {
-            if (groups.has(groupId)) await saved(groups.delete(groupId), isGone)
-        },
-        onError: error => {
-            const operation = 'groups.delete'
-            const inUse = textOfUse(error)
-            if (inUse === null) {
-                showRefusal(operation, { rule_denied: 'You cannot delete this group.' })(error)
-            } else {
-                showErrorNotice({ title: 'This group is in use', body: inUse, operation })
-            }
-        },
-    })
-
-    return { addMember, removeMember, deleteGroup }
+    return { addMember, removeMember }
 }

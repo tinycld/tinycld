@@ -295,12 +295,12 @@ export const conditionSchema = z.object({
 })
 export type RuleCondition = z.infer<typeof conditionSchema>
 
-const fieldTarget = z.object({ field: keySchema, page: z.undefined().optional() })
-const pageTarget = z.object({ page: keySchema, field: z.undefined().optional() })
-const target = z.union([fieldTarget, pageTarget])
+const target = { field: keySchema.optional(), page: keySchema.optional() }
+const hasOneTarget = ({ field, page }: { field?: string; page?: string }) =>
+    (field === undefined) !== (page === undefined)
 export const actionSchemas = {
-    show: z.object({ action: z.literal('show') }).and(target),
-    hide: z.object({ action: z.literal('hide') }).and(target),
+    show: z.object({ action: z.literal('show'), ...target }).refine(hasOneTarget),
+    hide: z.object({ action: z.literal('hide'), ...target }).refine(hasOneTarget),
     require: z.object({ action: z.literal('require'), field: keySchema }),
     set_options: z.object({
         action: z.literal('set_options'),
@@ -313,7 +313,8 @@ export const actionSchemas = {
         value: expressionSchema.default(null),
     }),
 }
-const actionSchema = z.union([
+// Not a plain union, which tries each action in turn: the rules then take much of the time that a hook has
+const actionSchema = z.discriminatedUnion('action', [
     actionSchemas.show,
     actionSchemas.hide,
     actionSchemas.require,

@@ -120,6 +120,19 @@ rpc.define('core.probeRuns', async ({ op, name, payload, collection }, { admin }
     })
 })
 
+/** The two aggregates of `idPagesOf`: the number of the rules, and their ids. */
+function idsOfRules(rules: readonly string[]) {
+    interface Aggregate {
+        where: { _and: readonly [{ id: { _gt: string } }, ...unknown[]] }
+        groupBy?: readonly string[]
+    }
+    return async (_collection: string, { where, groupBy }: Aggregate) => {
+        const found = rules.filter(id => id > where._and[0].id._gt)
+        if (groupBy === undefined) return [{ values: { count: found.length } }]
+        return found.map(id => ({ group: [id] }))
+    }
+}
+
 describe('the time of the job', () => {
     afterEach(() => {
         vi.restoreAllMocks()
@@ -128,13 +141,12 @@ describe('the time of the job', () => {
     test('a job with more to do goes on in a new one', async () => {
         let now = 0
         vi.spyOn(Date, 'now').mockImplementation(() => now)
-        const pages: unknown[] = []
-        const ruleOf = (index: number) => ({ id: `r${String(index).padStart(3, '0')}` })
+        // Those of `p` are done
+        const rules = ['p', 'r'].flatMap(name =>
+            Array.from({ length: 100 }, (_, index) => `${name}${String(index).padStart(3, '0')}`)
+        )
         const db = {
-            async find(_collection: string, query: object) {
-                pages.push(query)
-                return Array.from({ length: 100 }, (_, index) => ruleOf(index))
-            },
+            aggregate: idsOfRules(rules),
             async transaction(work: (tx: object) => unknown, { key }: { key: string }) {
                 // As the server, which refuses another key
                 expect(key).toMatch(/^[\w-]{16,64}$/)
@@ -144,7 +156,6 @@ describe('the time of the job', () => {
         }
         const server = { jobs: { enqueue: vi.fn() }, log: { warn: vi.fn() } }
         await endLostRuns({ afterRule: 'q' }, ...([db, server] as unknown as [never, never]))
-        expect(pages).toMatchObject([{ where: { id: { _gt: 'q' } } }])
         expect(server.jobs.enqueue).toHaveBeenCalledExactlyOnceWith('automation-lost-runs', {
             afterRule: 'r099',
         })
@@ -158,7 +169,7 @@ describe('an error of the job of each day', () => {
 
     interface Query {
         limit: number
-        where: { rule?: { _in: string[] }; id?: { _gt?: string; _nin?: string[] } }
+        where: { rule?: { _in: string[] }; id?: { _nin?: string[] } }
     }
 
     /**
@@ -175,11 +186,7 @@ describe('an error of the job of each day', () => {
         const ended: string[] = []
         const enqueued: object[] = []
         const db = {
-            find: async (_collection: string, { where, limit }: Query) =>
-                rules
-                    .filter(id => id > (where?.id?._gt ?? ''))
-                    .slice(0, limit)
-                    .map(id => ({ id })),
+            aggregate: idsOfRules(rules),
             async transaction(work: (tx: object) => unknown, { key }: { key: string }) {
                 expect(key).toMatch(/^[\w-]{16,64}$/)
                 now += each

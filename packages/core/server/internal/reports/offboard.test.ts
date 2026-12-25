@@ -11,22 +11,56 @@ import {
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    addPage,
+    makeScratchApp,
+    type ScratchApp,
+    setOffboardClock,
+} from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // Each delete goes through the `hooks.offboard` of core. The probe makes rows that no client can make and reads each
 // row. It also calls the function for a delete that the harness cannot make: no actor and no seed, with a live leaver
 const PROBE = `
-import { rpc } from 'ferrobase:server'
+import { reject, rpc } from 'ferrobase:server'
+import { offboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
 import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 
-rpc.define('core.probeReports', async ({ op, collection, record, writes, args, limitMs }, ctx) => {
+rpc.define('core.probeReports', async ({ op, collection, record, writes, args, endsAtMove }, ctx) => {
     const db = ctx.admin.db
     if (op === 'create') return db.create(collection, record)
     if (op === 'batch') return db.transaction(tx => tx.batch(writes))
     if (op === 'find') return db.find(collection)
-    return db.transaction(tx => offboardReports({ ...args, db: tx }, limitMs))
+    return db.transaction(async tx => {
+        const deadline = offboardDeadline({ remover: null, to: args.to })
+        let isWriting = false
+        if (!endsAtMove) return (await offboardReports({ ...args, db: tx, deadline }))()
+        let written = 0
+        // The time ends at the first write. It does not pass here: a function has less time than an offboard
+        const write = await offboardReports({
+            ...args,
+            // The runtime lets nobody change \`tx\`
+            db: {
+                get: (...given) => tx.get(...given),
+                find: (...given) => tx.find(...given),
+                aggregate: (...given) => tx.aggregate(...given),
+                batch: some => {
+                    written += some.length
+                    return tx.batch(some)
+                },
+            },
+            deadline: {
+                left: () => (isWriting ? 0 : deadline.left()),
+                check: () => {
+                    if (isWriting) throw reject('too_much_work', written + ' written')
+                    deadline.check()
+                },
+            },
+        })
+        isWriting = true
+        return write()
+    })
 })
 `
 
@@ -57,6 +91,8 @@ let app: ScratchApp
 beforeAll(() => {
     app = makeScratchApp({ 'server/index.ts': WIDGETS })
     addPage(app)
+    // This file checks what moves, and `deadline.test.ts` checks the limit of the time
+    setOffboardClock(app)
     const directory = join(app.dir, 'packages/core/server')
     const entry = join(directory, 'index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
@@ -292,16 +328,29 @@ describe('the reports of a user who is deleted', () => {
             expect(await org.ownerOf(published)).toBe(heir.id)
         })
 
-        // The refusal of the hook of core in the phase `before`
-        test('a guest gets nothing, and nothing changes', async () => {
-            const { leaver } = await leaverWithReports()
+        test('a guest gets each report as a member does, also a published one', async () => {
+            const { leaver, draft, published, shipped } = await leaverWithReports()
             const guest = await org.signIn('guest')
-            const before = await org.everything()
-            expect(await org.remove(leaver, boss, guest)).toMatchObject({
-                status: 409,
-                body: { error: { code: 'offboard_refused', detail: { reason: 'guest_heir' } } },
-            })
-            expect(await org.everything()).toEqual(before)
+            await org.share(published, { user: guest.id })
+            const answer = await org.remove(leaver, boss, guest)
+            expect(answer).toMatchObject(counted(0, 1, 0))
+            expect(answer.body.reassigned).toMatchObject({ 'core/reports.owner': 3 })
+            for (const id of [draft, published, shipped]) {
+                expect(await org.ownerOf(id)).toBe(guest.id)
+                expect(await org.shareIds(id)).toHaveLength(1)
+            }
+            // What the dialog tells the manager
+            const denied = { code: 'rule_denied' }
+            await update(guest, REPORTS, published, { title: 'of a guest' })
+            const share = { id: newId(), report: published, user: youngAdmin.id, role: 'viewer' }
+            await insert(guest, SHARES, share)
+            await expect(update(guest, REPORTS, draft, { published: true })).rejects.toMatchObject(
+                denied
+            )
+            await remove(guest, REPORTS, draft)
+            await expect(remove(guest, REPORTS, shipped)).rejects.toMatchObject(denied)
+            // A manager still has a way to take a published report away
+            await remove(boss, REPORTS, published)
         })
     })
 
@@ -614,10 +663,8 @@ describe('with no owner and no other admin', () => {
         const before = await org.everything()
         const args = { user: { id: leaver.id }, to: null, actor: { id: boss.id }, self: false }
         // The time ends after the first move, on each machine
-        await expect(org.probe({ op: 'offboard', args, limitMs: 0 })).rejects.toMatchObject({
-            reason: 'too_many_reports',
-            message:
-                'The published reports of this user are too many or too large to move at once. Choose a person who takes them.',
+        await expect(org.probe({ op: 'offboard', args, endsAtMove: true })).rejects.toMatchObject({
+            reason: 'too_much_work',
         })
         expect(await org.everything()).toEqual(before)
         expect(await org.remove(leaver, boss, undefined, true)).toMatchObject(counted(2, 1, 1))
@@ -659,6 +706,13 @@ describe('more rows than one query gives', () => {
         rmSync(directory, { recursive: true, force: true })
     })
 
+    test('the end of the time is seen after a part of the shares', async () => {
+        const args = { user: { id: reader.id }, to: { id: heir.id }, actor: { id: boss.id } }
+        await expect(
+            org.probe({ op: 'offboard', args: { ...args, self: false }, endsAtMove: true })
+        ).rejects.toMatchObject({ reason: 'too_much_work', message: '1000 written' })
+    })
+
     // The new owner has as many shares as the leaver, and owns none of these reports
     test('each share of a leaver goes, also when the new owner has as many', async () => {
         expect(await org.remove(reader, boss, heir)).toMatchObject(counted(0, MANY, 0))
@@ -681,7 +735,7 @@ describe('more rows than one query gives', () => {
 describe('a user with large reports', () => {
     const TEXT = { source: 'widgets.orders', text: 'x'.repeat(120_000) }
     // Nearly as many small objects as one report can have. They need much more memory and time for each byte than a text
-    const OBJECTS = { ...SPEC, rows: Array.from({ length: 15_900 }, () => ({})) }
+    const OBJECTS = { ...SPEC, rows: Array.from({ length: 9_900 }, () => ({})) }
     let org: Awaited<ReturnType<typeof start>>
     let boss: SignedInClient
     let directory: string
@@ -698,22 +752,22 @@ describe('a user with large reports', () => {
         rmSync(directory, { recursive: true, force: true })
     })
 
-    // A read of the rows of all reports fails from 125 drafts, and a move of all in one batch from 16 published reports
-    test('the delete keeps 150 drafts and moves 20 published reports', async () => {
+    // A read of the rows of all reports fails from 125 drafts, and a move of all in one batch from 254,000 objects
+    test('the delete keeps 150 drafts and moves 32 published reports', async () => {
         const leaver = await org.signIn('member')
         copyReport(directory, 150, await org.report(leaver, { spec: TEXT }))
-        copyReport(directory, 20, await org.report(leaver, { spec: OBJECTS, published: true }))
-        expect(await org.remove(leaver, boss)).toMatchObject(counted(20, 0, 150))
+        copyReport(directory, 32, await org.report(leaver, { spec: OBJECTS, published: true }))
+        expect(await org.remove(leaver, boss)).toMatchObject(counted(32, 0, 150))
     })
 
-    // A read of the rows of the shared reports fails from 16
-    test('the new owner has shares on 20 large reports of the leaver', async () => {
+    // A read of the rows of the shared reports fails from 254,000 objects
+    test('the new owner has shares on 32 large reports of the leaver', async () => {
         const leaver = await org.signIn('member')
         const heir = await org.signIn('member')
         const report = await org.report(leaver, { spec: OBJECTS })
         await org.share(report, { user: heir.id })
-        copyReport(directory, 20, report)
-        expect(await org.remove(leaver, boss, heir)).toMatchObject(counted(0, 20, 0))
+        copyReport(directory, 32, report)
+        expect(await org.remove(leaver, boss, heir)).toMatchObject(counted(0, 32, 0))
     })
 })
 
@@ -818,12 +872,11 @@ describe('a user whose reports are too many or too large in all', () => {
         const text = 'the reports did not move in time'
         const lines = () => linesOf(directory, 'reports.offboard', text)
         const before = lines().length
-        await expect(org.probe({ op: 'offboard', args, limitMs: 0 })).rejects.toMatchObject({
-            reason: 'too_many_reports',
+        await expect(org.probe({ op: 'offboard', args, endsAtMove: true })).rejects.toMatchObject({
+            reason: 'too_much_work',
         })
         const [line, ...others] = lines().slice(before)
         expect(others).toEqual([])
-        expect(line).toMatch(/elapsedMs\D+\d+/)
         expect(line).toMatch(/moved\D+1\b/)
         expect(line).toMatch(/reports\D+3\b/)
         const ids = owners().flatMap(({ id, owner }) => (owner === leaver.id ? [String(id)] : []))
@@ -885,12 +938,8 @@ describe('a user whose reports are too many or too large in all', () => {
         })
         await reportsOf(leaver, 100)
         await isRefused(KEEPS, leaver, heir)
-        // The text for a guest comes first: no other way helps with that choice
-        const guest = await org.signIn('guest')
-        expect(await org.remove(leaver, boss, guest)).toMatchObject({
-            status: 409,
-            body: { error: { detail: { reason: 'guest_heir' } } },
-        })
+        // The bound is the same for a guest
+        await isRefused(KEEPS, leaver, await org.signIn('guest'))
         expect(await org.remove(leaver, boss)).toMatchObject(counted(0, 0, 161))
     })
 
@@ -902,9 +951,8 @@ describe('a user whose reports are too many or too large in all', () => {
         await org.report(leaver, { shipped_key: 'widgets.one' })
         // The time ends after the move of the shipped report
         const args = { user: { id: leaver.id }, to: null, actor: { id: boss.id }, self: false }
-        await expect(org.probe({ op: 'offboard', args, limitMs: 0 })).rejects.toMatchObject({
-            reason: 'too_many_reports',
-            message: TAKES,
+        await expect(org.probe({ op: 'offboard', args, endsAtMove: true })).rejects.toMatchObject({
+            reason: 'too_much_work',
         })
         expect(await org.remove(leaver, boss, heir)).toMatchObject({
             status: 200,

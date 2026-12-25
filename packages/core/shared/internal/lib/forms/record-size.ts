@@ -9,10 +9,10 @@ import { utf8Size } from '@tinycld/core/shared/internal/lib/utf8-size'
  *
  * An interim limit: the owner wants no limits of the form engine. Raise or remove it with G120 and G123 of Ferrobase.
  *
- * On a developer machine, a write of this size needs less than a third of the time of a hook. A slower server has less
- * room than that.
+ * On a developer machine, a write with this number of values, the most bytes and the largest form passes with 25 ms for a
+ * hook, a quarter of its limit. A slow server is about four times slower.
  */
-export const RECORD_FIELDS_MAX_VALUES = 7_000
+export const RECORD_FIELDS_MAX_VALUES = 3_000
 
 /**
  * The most bytes of that column, as JSON text. Ferrobase makes a copy of the record in each `before` hook (G120).
