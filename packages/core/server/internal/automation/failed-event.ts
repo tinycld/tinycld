@@ -25,7 +25,7 @@ const ERRORS = {
     server: TOO_SLOW,
 }
 
-type FailedChange = Pick<EventChange, 'id' | 'collection' | 'operation' | 'changed'>
+type FailedChange = Pick<EventChange, 'id' | 'collection' | 'operation' | 'changed' | 'cutFields'>
 
 export interface FailedEventPayload {
     triggerRef: string
@@ -42,7 +42,7 @@ export interface FailedEventPayload {
 /** What says if the owner of a rule may hear of the event. It has no value of the record. */
 export const failedSubject = (
     trigger: Subject['trigger'],
-    { id, operation, changed }: FailedChange,
+    { id, operation, changed, cutFields }: FailedChange,
     owners: ReadonlySet<string>
 ): Subject => ({
     trigger,
@@ -52,6 +52,7 @@ export const failedSubject = (
     owners,
     depth: 0,
     evenIfOff: false,
+    isTooLarge: cutFields !== undefined,
 })
 
 /** Writes a run that ended with this error and did not start. */

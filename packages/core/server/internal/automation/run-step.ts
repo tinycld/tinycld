@@ -9,7 +9,7 @@ import {
     countFailure,
     isFailed,
 } from '@tinycld/core/server/internal/automation/failed-runs'
-import { enqueueNotices } from '@tinycld/core/server/internal/automation/notices'
+import { enqueueNotices, noticeUnread } from '@tinycld/core/server/internal/automation/notices'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { type Actor, runActor } from '@tinycld/core/server/internal/automation/owner'
 import { type PlannedStep, runAction } from '@tinycld/core/server/internal/automation/run-action'
@@ -213,6 +213,7 @@ async function endUnread(
         })
         await dropClaim(server.kv, { runId, index: action })
         await startNextRun(runIds, server)
+        await noticeUnread(tx, runId, server.jobs)
         const isStarted = (await server.kv.get(startedKey(runId, action))) !== null
         const hasError = (await server.kv.get(errorKey(runId, action))) !== null
         return { failedRule: isStarted && !hasError ? String(rule) : null }

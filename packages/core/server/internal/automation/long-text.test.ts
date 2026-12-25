@@ -4,8 +4,10 @@
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { MAX_STEP_TEXT } from '@tinycld/core/server/internal/automation/field-values'
+import { MAX_ROW_READ } from '@tinycld/core/server/internal/automation/memory-cost'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
 import { copyRule } from '@tinycld/core/server/internal/automation/test-rule-rows'
+import { CALL_MEMORY, codeToFloor } from '@tinycld/core/server/internal/call-memory'
 import {
     insert,
     rows,
@@ -18,7 +20,7 @@ import {
     startWithJobs,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 const SCHEMA = `
 import { and, bool, collection, defineSchema, eq, relation, text, user } from '@ferrobase/client/schema'
@@ -137,7 +139,10 @@ let server: TestServer
 let clients: ReturnType<typeof testClients>
 
 beforeAll(async () => {
-    app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
+    const atFloor = await codeToFloor()
+    vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(CALL_MEMORY))
+    vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
+    app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER + atFloor })
     addPage(app)
     // The probe is the code of a package with full authority in a call
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
@@ -145,12 +150,14 @@ beforeAll(async () => {
         startServer({ app: app.dir, binary: app.binary, env: 'test' })
     )
     clients = testClients(server)
-})
+    // It looks for the free memory with about 14 calls first
+}, 120_000)
 
 afterAll(async () => {
     clients?.close()
     await server?.stop()
     app?.remove()
+    vi.unstubAllEnvs()
 })
 
 const probe = (client: SignedInClient, args: Row) =>
@@ -244,21 +251,59 @@ test.each([
     })
 })
 
-// The conditions still see the end of the text. A record of 1,000,000 characters that are not Latin fits in the memory of
-// a job on a Mac, and does not on Linux.
-test.each([
-    { what: 'Latin', char: 'x', count: 2 * MIB },
-    { what: 'mixed', char: 'x', count: MOST, tail: '漢' },
-    { what: 'not Latin', char: '漢', count: 800_000 },
-])('a text over the bound, $what, starts its rule, and each action gets the start', async given => {
-    const { char, count, tail = '' } = given
+/**
+ * The longest texts that a rule can use, less some characters for the title and the end of the text. The mixed one has
+ * its other character in the title: with it in the body, the call of the probe has no memory to write the row.
+ */
+const longest = [
+    { what: 'Latin', char: 'x', count: Math.floor(MAX_ROW_READ / 3) - 100 },
+    { what: 'mixed', char: 'x', count: Math.floor(MAX_ROW_READ / 7) - 100, title: '漢' },
+    { what: 'not Latin', char: '漢', count: Math.floor(MAX_ROW_READ / 9) - 100 },
+]
+
+test.each(longest)('one text that is longer, $what, gives each rule a clear error', async given => {
+    const [boss, member] = [await clients.signIn('owner'), await clients.signIn('member')]
+    const actions = [change('nothing')]
+    const ofMember = await addRule(member, { actions })
+    const ofOrg = await addRule(boss, { scope: 'org', actions })
+    const ofBoss = await addRule(boss, { actions })
+    await addNote(member, { ...given, count: given.count + 200 })
+    const error =
+        'The texts of this item are too long, so no rule can use it. No action was done. This does not count as a failure of the rule.'
+    for (const [client, rule] of [
+        [member, ofMember],
+        [boss, ofOrg],
+    ] as const) {
+        expect(await runOf(client, rule)).toMatchObject({ matched: false, error, results: [] })
+        const stored = (await rows(client, 'core/rules')).find(({ id }) => id === rule)
+        expect(stored).toMatchObject({ enabled: true, failed_runs: 0 })
+        // The trigger hears of it, with the start of the text
+        const { char } = given
+        const start = {
+            length: expect.any(Number),
+            start: char.repeat(3),
+            end: `${char.repeat(8)}…`,
+        }
+        const ended = await probe(client, { op: 'get', key: `ended:${rule}` })
+        expect(ended).toEqual({ cutFields: ['body'], body: start })
+    }
+    // The event is not of this person
+    expect(await runOf(boss, ofBoss)).toBeUndefined()
+    await boss.connection.write([{ op: 'delete', collection: 'core/rules', id: ofOrg }])
+})
+
+// The conditions still see the end of the text
+test.each(
+    longest
+)('a text over the bound, $what, starts its rule, and each action gets the start', async given => {
+    const { char } = given
     const member = await clients.signIn('member')
     const message = { title: 'Long', body: '{{body}}' }
     const rule = await addRule(member, {
         conditions: endsWith('body', 'the end'),
         actions: [keep('body'), { uid: 'c', ref: 'core:notify', params: message }],
     })
-    await addNote(member, { char, count, tail })
+    await addNote(member, given)
     expect(await runOf(member, rule)).toMatchObject({
         matched: true,
         error: null,
@@ -279,7 +324,7 @@ test('a long Latin text beside a title that is not Latin does not fill the memor
     const member = await clients.signIn('member')
     const params = { title: 'Long', body: `{{body}}${'{{title}}'.repeat(50)}` }
     const rule = await addRule(member, { actions: [{ uid: 'a', ref: 'core:notify', params }] })
-    const count = 2 * MOST - ' the end.'.length
+    const count = Math.floor(MAX_ROW_READ / 7) - 2_000
     await addNote(member, { char: 'x', count, title: '漢'.repeat(500) })
     expect(await runOf(member, rule)).toMatchObject({ error: null, results: [{ status: 'ok' }] })
 })

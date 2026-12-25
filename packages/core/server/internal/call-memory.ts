@@ -8,7 +8,28 @@ import { vi } from 'vitest'
 
 /** The memory of a call, in MiB. It is the default of the server, and here a fixed value: the environment can change it. */
 export const CALL_MEMORY = 16
-const KIB = 1024
+export const KIB = 1024
+
+/**
+ * The least memory in KiB that the server code of core leaves for the data of a call: 8,500 by the owner's decision of
+ * 2026-12-25, interim until the pin has Ferrobase gap G125. The largest need of a real call that the floor was made for is
+ * the list of persons with 4,300 users: 7,805 KiB, measured on a Mac, and about 8,641 expected on Linux. So between 8,500
+ * and that need, the check no longer proves that this call fits: it only bounds the growth of the code. A submit of a form
+ * with a very large definition needs more still: see `docs/v1/call-memory.md`. A server on Linux leaves about 660 KiB less
+ * than one on macOS, so a change can pass on a Mac and fail in CI.
+ *
+ * Remove or raise when the pin has G125.
+ */
+export const FLOOR = 8500
+
+/**
+ * Server code that leaves a call only the memory of the floor. With it, a test of large data has the same memory on each
+ * system, and stays the same while the code of core grows. The server needs `CALL_MEMORY`, and no runtime that stays.
+ */
+export async function codeToFloor(): Promise<string> {
+    const above = Math.max(0, (await freeCallMemory()) - FLOOR)
+    return `\nglobalThis.memoryAboveTheFloor = new Uint8Array(${above * KIB})\n`
+}
 
 // The buffer is one allocation, and the engine counts its size. So the largest one that a call can hold is the memory that
 // the engine, the server code of core and this package leave.
