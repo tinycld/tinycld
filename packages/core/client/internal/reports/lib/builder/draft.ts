@@ -268,7 +268,11 @@ export const groupLevelSchema = z.object({
 export type GroupLevelDraft = z.infer<typeof groupLevelSchema>
 
 const draftShape = z.object({
-    title: z.string().trim().min(1, 'Enter a title').max(200),
+    title: z
+        .string()
+        .trim()
+        .min(1, 'Enter a title')
+        .refine(title => characters(title) <= 200, 'Use at most 200 characters'),
     description: z.string().max(2000),
     source: z.string().min(1),
     params: z.array(paramDefSchema).max(MAX_PARAMS),
@@ -893,8 +897,6 @@ function detailBlankIssues(draft: BuilderDraft): Issue[] {
     })
 }
 
-const ROLLUP_ROWS =
-    "Totals that add the rows shown cannot also show a formula: choose Recompute from all rows, or the column's total"
 const ROLLUP_NESTED = 'A child row column has no totals to replace'
 const ROLLUP_PIVOT = "A pivot's cell column is totalled by its pivot columns"
 const OPENING_PIVOT = 'This level never opens, so it has no opening row'
@@ -912,7 +914,6 @@ function rollupIssues(draft: BuilderDraft): Issue[] {
     return draft.columns.flatMap((column, i): Issue[] => {
         if (!column.rollup) return []
         const path = ['columns', i, 'rollup']
-        if (column.total === 'rows') return [{ path, message: ROLLUP_ROWS }]
         if (nestDepth(column) > 0) return [{ path, message: ROLLUP_NESTED }]
         if (grouped.has(column.id)) return [{ path, message: ROLLUP_GROUPED }]
         if (draft.pivot.on && draft.pivot.cell === column.id)
@@ -1198,7 +1199,7 @@ export function draftIssues(draft: BuilderDraft, catalog: Catalog): Issue[] {
 }
 
 // The group pick text the engine refuses (params.go checkGroupLabel), in its order.
-// Its limit counts UTF-8 bytes, as the engine's maxLabel does.
+// Its limit counts characters, as the engine's maxLabel does.
 function paramIssues(params: readonly ParamDef[]): Issue[] {
     return params.flatMap((param, i): Issue[] => {
         const from = param.optionsFrom
@@ -1721,6 +1722,7 @@ export function keptParams(draft: BuilderDraft, ...added: ParamDef[]): ParamDef[
     // A param with a header prints its line under the period (N1), so it stays though
     // nothing else reads it. The builder keeps the header as the spec gave it.
     for (const param of draft.params) if (param.header) read.add(param.id)
+    if (draft.pivot.on && draft.pivot.range !== '') read.add(draft.pivot.range)
     // A kept param's options can be filtered by another param, which then stays too,
     // and so on (params.go optionsFrom.where).
     const byId = new Map([...draft.params, ...added].map(p => [p.id, p]))

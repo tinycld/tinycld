@@ -1992,19 +1992,8 @@ describe('spec version 3 in the builder', () => {
         expect(specFromDraft(withRollup(null), CATALOG).columns[2]).not.toHaveProperty('rollup')
     })
 
-    it('flags a rollup with totals of the rows shown, an empty opening label and an opening cell on the first column', () => {
+    it('flags an empty opening label and an opening cell on the first column', () => {
         const draft = draftFromSpec(V3, META, CATALOG)
-        const rowsTotal = {
-            ...draft,
-            columns: draft.columns.map((c, i) =>
-                i === BALANCE ? { ...c, total: 'rows' as const } : c
-            ),
-        }
-        expect(draftIssues(rowsTotal, CATALOG)).toContainEqual({
-            path: ['columns', BALANCE, 'rollup'],
-            message:
-                "Totals that add the rows shown cannot also show a formula: choose Recompute from all rows, or the column's total",
-        })
         const unlabelled = {
             ...draft,
             groups: draft.groups.map(g => ({ ...g, opening: { label: '', cells: {} } })),

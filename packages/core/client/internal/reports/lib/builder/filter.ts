@@ -860,7 +860,8 @@ function valueProblem(c: ConditionDraft, type: FieldType, scope: Scope): string 
     if (c.op === 'between' && param && !c.paramHigh && !isDayType(type))
         return 'ask both ends of the range'
     if (param) return null
-    if (c.op === 'in') return c.values.length > 0 ? null : 'choose at least one'
+    // An empty list matches no row, and the server accepts it
+    if (c.op === 'in') return null
     const texts = c.op === 'between' ? [c.value, c.high] : [c.value]
     for (const text of texts) {
         const problem = textProblem(text, type)
