@@ -9,13 +9,15 @@ import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 
 const PREPARING = 'Preparing…'
 const EXPORT = 'Export'
+// The menu offers no PDF: the converter makes no pages yet
+const OFFERED_FORMATS = EXPORT_FORMATS.filter(entry => entry.format !== 'pdf')
 
 /**
  * The export rows: one download per format. The Export button's menu holds them, and on a narrow toolbar "⋯" lists
  * them as its own entries.
  */
 export function ExportMenuRows({ model }: { model: ReportExportModel }) {
-    const rows = EXPORT_FORMATS.map(entry => (
+    const rows = OFFERED_FORMATS.map(entry => (
         <Menu.Item
             key={entry.format}
             testID={`report-export-${entry.format}`}
