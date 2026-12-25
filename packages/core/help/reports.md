@@ -84,7 +84,7 @@ When the reader picks records from a list, you can also set how the list looks:
 - **Recompute from all rows** (the default) totals each row that the filter keeps.
 - To total only what the report shows, set **Total** of the column to **Add the rows shown**. The levels above the lowest group level and the **Total** row then add the rows that you see.
 - To show something else on group and total rows, set **On group and total rows show** to **A formula**.
-- To show a total only up to a group level, set **Totals** to **Up to** and the level. The rows above that level leave the cell empty.
+- **Totals** is **On every row** by default. To show a total only up to a group level, set **Totals** to **Up to** and the level. The rows above that level leave the cell empty.
 - To show a value of the group only on the group row, set **On opened rows** to **Leave blank**.
 
 Amounts in different currencies are never added together. The report shows a note.
@@ -99,6 +99,8 @@ A pivot spreads a total across one column for each value, such as one column for
 
 To show each month of a period, also a month with no rows, choose **Show every month of …** under **Columns**. To show the total after the pivot columns, turn on **Total after the pivot columns**. **At most this many columns** limits the width, and the report tells you how many it left out.
 
+A group row and a pivot column of a date are named in words: "Jan 2026" for a month, "Q1 2026" for a quarter, "2026" for a year and "FY 2026" for a fiscal year. A month with no rows shows 0 in a sum. When the period is **All dates**, the report shows only the months that have rows.
+
 A pivot report has no opened rows, and you cannot sort it from a heading.
 
 ## Make a statement
@@ -111,11 +113,15 @@ A statement has fixed sections and rows that are computed from them.
 
 To put a computed row inside a section, use **Add a row to this section**. A computed row can have its own formula in a column, under **This column: …**.
 
-To show each row as a percent of a section, add a formula column and choose **Percent of a section's total**.
+To show each row as a percent of a section, add a formula column and choose **Percent of a section's total**. Then choose the column to divide and the section to divide by. The total of that section shows 100%. When the total of the section is 0 or empty, the column is empty.
 
 ## Write formulas and lookups
 
 You build a formula from parts that you pick from menus. You do not type it. The parts include numbers, text, columns, fields, asked values, arithmetic, totals, running values, percents, comparisons, **If**, **First match**, text parts, date parts and **Look up**.
+
+**Percent of total** and **Percent of group** show each row as a percent of the total or of its group. A percent that is the whole formula of a column has the decimal places that you choose, on the screen and in an Excel file. A CSV file has the plain number.
+
+A formula can use the start or the end of a period that the report asks for. When the period is **All dates**, these have no value.
 
 To read a value from another kind of record:
 
@@ -137,10 +143,11 @@ To choose where each column goes on a narrow screen, open **Arrange**, pick **Ph
 
 ## Read a report
 
-- To change the period or a filter, use the chips above the report. **All dates** also shows rows with no date.
+- To change the period or a filter, use the chips above the report. **All dates** also shows rows with no date. **This calendar year** and **Last calendar year** are January 1 to December 31, also when your fiscal year starts in another month.
+- When a period has no rows, the report can offer **Show this fiscal year** or **Show this calendar year**.
 - To add a filter, select **Add filter**.
 - To open or close a group, select its row. **Expand all** and **Collapse all** do all groups.
-- To sort, select a column heading: low to high, high to low, then the order of the report. When rows wrap, use the **Sort** chip.
+- To sort, select a column heading: low to high, high to low, then the order of the report. When rows wrap, use the **Sort** chip. A column of running values or percents has no sort. If a link sorts by a column that the report does not have now, select **Clear sort**.
 - To change how numbers look and which columns show, select **Customize**. It never changes the figures.
 - To send your choices to another person who can open the report, select **Copy link**.
 
@@ -154,13 +161,13 @@ Some reports show **This report does not update by itself. Press Refresh to see 
 
 ## Dates with a time
 
-The report shows a date and time in your time zone. The line under the title names the zone. A period or a filter day also starts and ends at your midnight. A group or pivot by day, month or year uses the UTC date. A date and time in a line under the period is in UTC, and says so.
+The report shows a date and time in your time zone. The line under the title names the zone, for example **Times in Central Time**. A period or a filter day also starts and ends at your midnight. A group or pivot by day, month or year uses the UTC date. A date and time in a line under the period is in UTC, and says so.
 
 ## Open the rows behind a figure or a row
 
 In some reports, you can select a figure to open the report that lists its rows. In some reports, you can select a row to open its record.
 
-On a window 1360 pixels wide or wider, the report or the record can open in a panel at the right. Press Esc to close it. On a narrower window and on a phone, it opens as its own screen. In a browser, you can ⌘-click a figure to open it in a new tab.
+On a window 1360 pixels wide or wider, the report or the record can open in a panel at the right. Press Esc to close it. To open it as its own screen, select **Open as full report** or **Open as full screen**. On a narrower window and on a phone, it opens as its own screen. In a browser, you can ⌘-click a figure to open it in a new tab.
 
 ## Download a report
 
@@ -170,7 +177,7 @@ On a window 1360 pixels wide or wider, the report or the record can open in a pa
 
 On a phone or a narrow window, the choices are under **More actions** (⋯). In the phone and tablet app, the share sheet opens with the file. You cannot download a report while you are offline.
 
-The file has each row with each group open, in your sort order, without the columns that you hid. A money column with more than one currency gets a column with the currency of each row. The file has only the rows that you can see. The audit log records each download.
+The file has each row with each group open, in your sort order, without the columns that you hid. A money column with more than one currency gets a column with the currency of each row. The file has only the rows that you can see. **Settings → Audit log** records each download.
 
 ## Share and publish
 

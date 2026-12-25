@@ -188,13 +188,22 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1a org | `admin-role-access` (what a member sees) | The settings screens |
 | 1b forms | `forms-table`, `web-forms` (the two cases with a frame), `web-forms-rules` | The screens of the lane, and the fixture package of the forms |
 | 1c reports | `reports-export-email`, with `reports-helpers.ts`, `report-view-helpers.ts` and the dialog `legacy/core/reports/components/export/ReportEmailDialog.tsx` | Email of a report: Task 15 of the lane, G14. The test reads the captured mail: G27 |
-| 1c reports | `reports-live-top`, with the two helper files | A report that changes by itself: G64. Until then a reader presses Refresh (`tests/e2e/reports-view.spec.ts`). The cases of a live run in the other old specs wait for G64 too |
+| 1c reports | `reports-live-top`, with the two helper files | A report that changes by itself: G64. Until then a reader presses Refresh (`tests/e2e/reports-view.spec.ts`). The cases of a live run in the other old specs wait for G64 too: see below |
 | 1c reports | `sheet-swipe-refuse`: the two cases with a refused close. The other cases are in `tests/e2e/sheet-swipe.spec.ts` | The "Email report" dialog, which refuses a close: G14 |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1g settings and help | `admin`, `admin-role-access` (the other cases) | The screens of the lane |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 
 No plan of a lane named `sheet-swipe-refuse` and `sheet-in-drawer` before. They are in 1c because both use the screens or the stub of the reports.
+
+These cases of a live run have no v1 test. They wait for G64 (old text: `git show origin/main:tests/e2e/<spec>.spec.ts`):
+
+| Old spec | Case |
+|---|---|
+| `reports-view` | a sale added in another browser shows in the open report |
+| `reports-filter` | a live re-run of the same params keeps the row in view in place |
+| `reports-groups-v2` | groups open when the report opens, Collapse all keeps them closed through a live re-run, and opened rows carry their label. `tests/e2e/reports-groups-v2.spec.ts` has it with no live re-run |
+| `reports-scroll-anchor` | rows opening or arriving above a still list keep the row in view in place. `tests/e2e/reports-scroll-anchor.spec.ts` has the rows that open |
 
 ## Superuser writes
 

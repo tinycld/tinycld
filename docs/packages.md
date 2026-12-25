@@ -296,7 +296,6 @@ export default manifest
 | `slots[]` | Names of sidebar slots this package exposes for *other* packages to render into. Free-form strings; duplicates within one manifest are a generator error. Render with `<SidebarSlot target="<this-slug>" slot="<name>" />` from `@tinycld/core/components/sidebar-primitives`. |
 | `sidebarContributions[]` | Inverse of `slots`: this package's contributions into *another* package's slot. Each `{ target, slot, component, order?, label? }` is generator-validated. `label` names the contribution where the host lays the slot out as tabs. `target: 'core'` renders into a slot core owns (see [Setup wizard steps](#setup-wizard-steps-setupsteps)). |
 | `setupSteps[]` | Steps this package adds to the first-run setup wizard (`id`, `label`, `module`, `order?`). See [Setup wizard steps](#setup-wizard-steps-setupsteps) below. |
-| `reportPanels[]` | Panels for this package's own app paths that a report's detail row opens beside the report: `{ path, component }`. `path` is one or more segments of letters, digits, `-` and `_`, under the package slug, distinct within the package; `component` is a module path under `tinycld/<slug>/`, resolved through the package's `exports` map as `settings[].component` is, whose default export takes `ReportPanelProps`. Emitted to `lib/generated/report-panels.ts`. See [Shipped and saved reports](#shipped-and-saved-reports). |
 | `help.directory` | `<id>.md` topics and any images they reference (relative to the directory) surfaced in the in-app help hub. |
 | `seed.script` | Dev sample-data function. |
 | `server` | Go server extension: `package` is the subdir, `module` is its Go module path. The module exports ONE entry point, `Register(app *pocketbase.PocketBase)`, called by the generated registrar — the same call in every composition. |
@@ -624,9 +623,6 @@ The generated runtime artifacts that must exist on disk live under
   explicitly). Help topics are parsed markdown content, so they're pre-extracted
   to a generated file rather than derived at runtime.
 - **`package-icons.ts`** — the nav/lucide icon map for installed packages.
-- **`report-panels.ts`** — every installed package's `reportPanels`, as
-  `{ slug, path, load }` (`load` imports the component). Only
-  `core/reports/lib/registered-panels.ts` reads it.
 - **`<slug>-api.ts`** — one per package declaring `payloads`: TypeScript
   interfaces/consts emitted from the package's Go payload structs (see the
   `payloads` field reference). Orphans from removed members are pruned.
@@ -1388,236 +1384,26 @@ topic.
 
 ### Report sources
 
-> **On `v1` (Ferrobase),** the text from here to "Test build tag" describes the
-> old stack where it names Go, PocketBase, a command or an import path. The
-> definition of a report (the JSON) is described here for both. On `v1`:
->
-> - A package gives its sources and shipped reports with `provideReportSource`
->   and `provideShippedReport` of `@tinycld/core/server/reports/registry`. See "A
->   source of reports" in `CONVERSION.md`. A source reads no view: see "View
->   collection" there.
-> - The client modules are `@tinycld/core/client/reports/…`. `ReportScreen`
->   takes `id`, not `reportId`.
-> - A record panel is an entry of the slot `core.reportPanels`, of the type
->   `ReportPanelContribution` (`{ path, load }`,
->   `@tinycld/core/client/reports/lib/report-panels`). There is no
->   `reportPanels` manifest field. `tests/fixtures/packages/salesstub` has one.
-> - The catalog of sources is `GET /api/core/reports/sources`. A report runs and
->   exports at `/api/<package>/reports/…`.
-> - A request parameter that a rule read is `scope(query)` of the source.
->   `registerReportQuery` gives the query on the client.
-> - With no new owner, the unpublished reports of a removed user stay with the
->   removed account: see "Offboard" in `CONVERSION.md`.
-> - An open report does not run again at a change of data yet (G64 in
->   `FERROBASE-GAPS.md`). The app offers no PDF and no email of a report yet.
+Core's report engine runs reports over every package's data. A report starts
+from a source and follows the source's links. It reads only the collections,
+fields and links that a source gives. A package gives its sources with
+`provideReportSource` of `@tinycld/core/server/reports/registry`. The recipe,
+with an example and the rules of a source, is "A source of reports" in
+"Registry registration" of `CONVERSION.md`. A source reads no view: see "View
+collection" there. `tests/fixtures/packages/salesstub` is a working example.
 
-Core's report engine (`tinycld.org/core/reports`) runs reports over every
-package's data. A report starts from a source and follows the source's
-links. It reads only the collections, fields and links that a source
-registers. Register sources from the package's `Register(app)`:
+Two things do not work yet: an open report does not run again at a change of
+data (G64 in `FERROBASE-GAPS.md`), and the app offers no PDF and no email of a
+report.
 
-```go
-reports.RegisterSource(reports.Source{
-    Key:        "zoo.feedings", // "<slug>.<name>", stable
-    Collection: "zoo_feedings",
-    Label:      "Feedings",
-    Fields: []reports.Field{
-        {Key: "cost", Label: "Cost", Type: reports.Money, Aggregates: reports.SumAll, Currency: "currency"},
-        {Key: "currency", Label: "Currency", Type: reports.Text},
-        {Key: "fed", Label: "Fed", Type: reports.Date, Aggregates: reports.MinMax},
-    },
-    Links: []reports.Link{
-        {Key: "animal", Label: "Animal", Target: "zoo.animals", Cardinality: reports.ToOne, Field: "animal"},
-    },
-    FiscalStartMonth: func(app core.App, reader *core.RequestInfo) int { return 1 },
-})
-```
+**A union source** joins the rows of two or more collections:
+`reads: { parts }`. Each part reads with the read rule of its own collection.
+`columns` gives the field of the part for each key, and `values` gives one
+value for all rows of the part. A key that a part does not have is blank in its
+rows. A union reads like any source, and the id of a row is the id of its
+record.
 
-**Union sources.** A source can read several collections of one shape as one
-source: set `Parts` and leave `Collection` empty. Each part is a collection,
-read under its own list rule; `Columns` maps a source key to that part's
-column, and `Values` gives a field a constant on every row of the part. A key
-a part does not map reads blank there. The engine writes that blank with the
-affinity of the mapped column, the column the first part that maps the key
-declares, by SQLite's affinity rules (a JSON column, such as a multi relation, is
-numeric, as is a number or yes/no column; a text, date or single relation column
-is text), so SQLite reads the union as part of the outer query and a filter on an
-indexed column reaches each part's index. A key no part maps is an untyped blank.
-A part that sets a text, select, number or yes/no key by `Values` decides, on
-its own rows, each `eq`, `ne` or `in` of that key with a literal, and each
-`not`, `and` and `or` over those (`and(eq(kind, "treat"), …)` is false on the
-other parts' rows), and so the result an `if` or a `case` picks. This holds in
-the filter, a group key, a lookup in either that reads the key through
-`outer`, a detail column or sort key, and an aggregate's argument in a group
-formula, when its `if` or `case` reads only literals and text, select, number,
-yes/no or date fields of the row or of a to-one link. When that leaves a link
-that only a result the part never picks reads, the run reads the rows one part
-at a time and joins that link only in the parts that can pick it. The rest of
-a group's formula is computed over the rows of every part and is not folded.
-On any source, a value that reads only a link's key
-(`[{"link": "animal"}, {"field": "id"}]`) reads the row's own single relation
-column with no join when the target's list rule is empty, or names only
-`@request` and `@collection` values (one answer for every row) and that answer
-lets the reader see every row. It also reads the column with no join when the
-target's list rule is a column rule (see the list-rule notes under "A report
-runs as its reader") whose values hold every value the target's column holds,
-checked through an index that leads with that column (`columnShowsEveryRow`).
-Any other target rule that reads the row, a column rule with no such index, a
-list of more than 500 values, a required or multiple link, and a view or union
-target keep the join, so the key of a row the reader cannot see still reads
-blank.
-
-```go
-reports.RegisterSource(reports.Source{
-    Key:   "zoo.meals",
-    Label: "Meals",
-    Parts: []reports.SourcePart{
-        {Collection: "zoo_feedings", Columns: map[string]string{"cost": "cost", "currency": "currency", "animal": "animal"}, Values: map[string]any{"kind": "feeding"}},
-        {Collection: "zoo_treats", Columns: map[string]string{"cost": "price", "currency": "currency", "animal": "animal"}, Values: map[string]any{"kind": "treat"}},
-    },
-    Fields: []reports.Field{
-        {Key: "kind", Label: "Kind", Type: reports.Select, Options: []reports.Option{{Value: "feeding", Label: "Feeding"}, {Value: "treat", Label: "Treat"}}},
-        {Key: "cost", Label: "Cost", Type: reports.Money, Aggregates: reports.SumAll, Currency: "currency"},
-        {Key: "currency", Label: "Currency", Type: reports.Text},
-    },
-    Links: []reports.Link{
-        {Key: "animal", Label: "Animal", Target: "zoo.animals", Cardinality: reports.ToOne, Field: "animal"},
-    },
-})
-```
-
-- A union has at least two parts, each its own collection with a list rule
-  (`CheckSources` refuses a part whose list rule is superusers only). Its
-  fields name no `Column`; every field and every to-one link's `Field` is
-  mapped (or, for a field, given a value) by at least one part. A link's
-  `Field` must be in some part's `Columns`: a `Values` entry does not count.
-- Every part that maps a key maps it to a column of the same type class: date
-  and autodate are one class, text, email and url are one class, and every
-  other PocketBase type is a class of its own. A constant is text for a text
-  field, an option's value for a select, a finite number for a number or money
-  field, `true` or `false` for a yes/no field.
-- A union reads like any source: its links, links to it (a to-one relation
-  that points at one of its part collections; a to-many link whose
-  `BackField` some part maps: a part that maps none joins no row), record
-  groups, labels, fill, param options, lookups (a sum across the parts is one
-  source, one currency) and change topics (every part's collection). A
-  row's id is its part record's id.
-- A to-one link between two unions may follow a text column. A relation
-  points at one collection, so a part cannot use one to name a row of
-  whichever target part holds it. When the link's source and its target are
-  both unions, a part may map the link's `Field` to a visible text column
-  that holds the id of a row of one of the target's parts. Other parts of the
-  same union may still map a relation. A to-many link's `BackField` must
-  still be a relation. The run joins the text id to the target union's rows
-  as it joins a relation (`target.id = row.<Field>`), so the target's list
-  rules still apply: a row whose target the reader cannot list gets no link.
-  The join names no part, so the stored id must be the id of a row of one of
-  the target's parts, and ids must be unique across the target's parts
-  (PocketBase's random 15-character ids are). `CheckSources` refuses a text
-  link column on a source or target that is not a union, or on a to-many
-  link (`"x" is not a relation field of "c"`), a hidden text column
-  (`text "x" of "c" is hidden from the API`), a column that is neither text
-  nor a relation (`"x" is not a relation or text field of "c"`), and a
-  column that does not exist (`column "x" of "c" does not exist`). It cannot
-  check that each stored id names a target row: an id that names none, or a
-  row the reader cannot see, reads as no link.
-
-- Every link declares its cardinality. A to-one link names its single
-  relation `Field` on this source. A to-many link names its `BackField`: the
-  single relation on the target that points back at this source. A to-one
-  link between two unions may read a text id column instead (see above).
-- Field types are `Text`, `Number`, `Money` (integer cents), `Date`,
-  `DateTime`, `Bool`, `Select` (with `Options` for the labels) and
-  `Relation`. A money field names a `Currency` text field of the same source,
-  or the source sets `Source.Currency`, a function that gives one fixed
-  currency for the reader (see below). A money field with neither panics
-  in `RegisterSource`: the engine never adds amounts it cannot tell apart.
-  A source whose money fields name a `Currency` field can also set
-  `Source.Currency`. The engine then uses it only when the report reads no
-  rows at all: the total, the fill records, the computed rows and the empty
-  layout sections are in that currency (for example `$0.00`, not `0.00`). When the report
-  reads rows, each amount is in its row's currency, and a row with a blank
-  currency field has no currency.
-  A field offers the aggregates in `Aggregates` (`SumAll`, `MinMax`,
-  `CountOnly`); with none it can be counted. Every source also offers `id`.
-- To rename or remove a field or a link, keep the old key in `Aliases`
-  (`"old": "new"`). Saved reports then keep working.
-- `FiscalStartMonth` (1 to 12) sets the fiscal year for the source's reports:
-  the fiscal presets, `fiscalYear` and `fiscalPeriod`. A value outside 1 to
-  12 counts as 1.
-- `Heading` returns the name a report on this base source prints above its
-  title. The result carries it as `heading` (trimmed); nil leaves it empty,
-  and the shell prints the organization's name.
-- `Heading`, `FiscalStartMonth`, `Currency` and `Admit` get the reader: the
-  signed-in user of the read, with the request's headers and its query
-  string (`@request.query`; the first value of each key). The reader is never nil and
-  never a superuser. Each read of a report calls `Heading` and
-  `FiscalStartMonth` one time. It calls `Currency` at most one time for each
-  source, and only when the read shows or compares an amount in that
-  source's fixed currency, or reads an amount of that source by its
-  currency field, so that a read that finds no rows still has a currency.
-  The read uses that one value everywhere. A param's options do not call `Heading`. `Validate` calls none of the three.
-  The functions run with the app, not under the reader's rules. They must
-  return only what that reader may see.
-- The reader is read-only. The run's list rules use the same request, so a
-  change to the reader changes what the whole run may read.
-- `Admit` refuses a run of this source for a reader the package cannot
-  serve (for example, a param it needs is missing, or names a record the
-  reader cannot see). A run calls `Admit` of every source it reads before
-  it reads any row. To refuse, return a `*reports.AdmitError{Status,
-  Message}` (`core/server/reports/admit.go`): the endpoint answers with that
-  status and message. Another error is a fault (500). nil admits every
-  reader.
-- To read a record for the reader, use `reports.FindViewableRecord`. It
-  applies the collection's view rule. It returns `sql.ErrNoRows` when the
-  record does not exist or the reader may not view it. Any other error is a
-  fault, for example an unknown collection or a rule that cannot be built.
-
-  ```go
-  log := logging.ForPackage("zoo") // tinycld.org/core/logging
-
-  Heading: func(app core.App, reader *core.RequestInfo) string {
-      rec, err := reports.FindViewableRecord(app, reader, "zoo_office", officeID)
-      if errors.Is(err, sql.ErrNoRows) {
-          return "" // the reader may not view the office row
-      }
-      if err != nil {
-          // A fault, but the report still runs with the organization's name.
-          log.Warn("zoo office heading", "error", err)
-          return ""
-      }
-      return rec.GetString("name")
-  },
-  ```
-- `Watch` names the collections that `Heading`, `FiscalStartMonth` and
-  `Currency` read. A run that reads this source also subscribes to them, so a
-  change there runs an open report again. The start check refuses a watched
-  collection that does not exist, is named by id, or is a system collection.
-- `Field.TextDay` makes a `Date` field read a text column that holds a day as
-  `YYYY-MM-DD`. Filters, buckets, presets and pivots treat it as a date.
-  `CheckSources` refuses `TextDay` on any other type, and on a column that is
-  not text.
-- `Field.SameCurrencyAs`, on the text field a money field names as its
-  `Currency`, names another source's currency field as
-  `"<source key>.<field key>"`: the two fields hold one currency (a stored
-  summary of rows and the rows themselves). A formula may then add amounts
-  of the two sources. The engine checks the codes on each row: where two
-  known codes differ, the amount is blank and the run adds a `mixedCurrency`
-  notice. `RegisterSource` refuses a declaration on any other field, or one
-  that names its own source; `CheckSources` refuses one that names no
-  registered currency field, or a field that declares another.
-- A `Select` field may read a text column as well as a select column. Its
-  `Options` give the labels; a stored value that no option names shows as
-  itself. `CheckSources` checks the options against the values only of a
-  select column (a text column has none).
-- A source may read a view collection. PocketBase types a bare column of the
-  view's query as its source field (an autodate `created` reads as `DateTime`),
-  a `CAST(… AS TEXT)` column as text, and any other computed column as json,
-  which no field reads: cast every computed column a field reads, for example
-  `CAST(CASE WHEN f.grams >= 500 THEN 'big' ELSE 'small' END AS TEXT) AS size`.
-  A run reads the view under its list rule. Register the view's sources with
-  `changesignal.RegisterView`, so an open report stays current.
-- A `DateTime` field holds an instant. A date range (`between` with a
+- A `datetime` field holds an instant. A date range (`between` with a
   `dateRange` param), a `date` or `asOf` param, a range's `bound`, and
   a day typed in a condition (a literal `{"value": "2026-11-14"}`, such as a
   builder filter's value) compare with it in the reader's time zone: the
@@ -1631,9 +1417,7 @@ reports.RegisterSource(reports.Source{
   parts of a `DateTime` (`year`, `month`, a group or pivot by day)
   keep the UTC day. A `Date` field is a day and never moves. The view shows a
   `DateTime` cell as day and time in the reader's zone and names the zone
-  once under the title ("Times in Central Time"); a package screen writes the
-  same text with `dateTimeText(value)` from
-  `@tinycld/core/reports/lib/format`.
+  once under the title ("Times in Central Time").
 - A path that ends at a to-one link, or at the `id` field, is a relation
   value: it carries the target source. A formula, filter or column may use it
   as a value (the linked record's id; blank when the reader cannot see it).
@@ -1643,79 +1427,23 @@ reports.RegisterSource(reports.Source{
   name. Set the column's `labelField` or a `groups[].label` formula to show
   another field.
 
-When the server starts, core checks every source against the database:
+`pnpm run check` checks every source against the schema. A source with an
+error is left out, and the log has the reason.
 
-- The collection and each column exist, with matching types.
-- No column is hidden from the API.
-- Each link follows its relation (or, for a to-one link between two unions, a
-  text id column).
-- The collection's list rule can be built for a reader.
-
-A source that fails is refused: core logs it, and reports cannot use it. A
-source that links to a refused source is refused too. An auth collection's
-`email` column is never a field. Each record's `emailVisibility` decides who
-sees it, and a report cannot apply that. Pin your sources in the package's tests, after its migrations apply:
-
-```go
-if err := reports.CheckSources(app); err != nil {
-    t.Fatal(err)
-}
-```
-
-A report runs as its reader, through `POST /api/reports/run`:
-
-- Every collection it reads, in every join and subquery, is filtered by the
-  reader's own list rule.
-- A list rule that names no field of its own collection (only `@request.*`
-  and `@collection.*`, as a rule that reads a grant row of the reader does)
-  is one condition for the whole statement, and a link to the collection
-  reads the linked row by its key. The exception is a comparison with every
-  joined row, written with no `?`: it is checked for each row read. A column
-  rule is a rule whose terms are joined by AND, where one term (the
-  membership term) is `<grant> ?= <column>` (either side: `<grant>` an
-  `@collection` field, `<column>` a single-value column of the row). Each
-  other term is one of these:
-  - a term that reads no row;
-  - a filter term: plain columns of the row compared with constants;
-  - at most one OR whose parts each read only such columns of the row, or
-    only fields of the membership term's joined row.
-
-  A run asks such a rule's values (the `<grant>` values of the joined rows
-  that meet the terms that read no row) once, and binds them as
-  `+COALESCE(<column>, '') IN (...)`. The filter terms stay plain conditions
-  on the row. With an OR, the run asks a second list (the values of the
-  joined rows that also meet the OR's joined-row parts), and a row passes
-  when its column is in the first list and it meets the OR's row parts, or
-  its column is in the second list. So the rule's joins never enter the
-  statement. A list of more than
-  500 values, a run that cannot ask, and a rule PocketBase writes another way
-  keep the full rule (`core/server/reports/columnrule.go`,
-  `columnshape.go`). Any other rule that joins and names a field of its row
-  (a back-relation, an OR around the membership term, a second membership
-  term, an OR part that reads the row and a joined row at once, a relation
-  path or a function on the row) lists the ids the reader may see first,
-  which reads every row of the collection.
-- A linked row the reader cannot see leaves empty cells. Totals across a
-  to-many link leave it out.
-- A superuser-only rule (null) selects nothing. A report never runs as a
-  superuser.
-- A result lists the change-signal topics of every collection it read. A
-  raw-SQL write to a source's collection must call `changesignal.Touch` (see
-  "Change signals and live views" above). A saved report's run also lists two
-  record-level realtime topics: `reports/<id>` (the report row, under its view
-  rule) and a `report_shares/*?options=…` topic whose filter names this report
-  and this reader. So the open report runs again when the report is edited,
-  unpublished or deleted, or when the reader's own share is added, changed or
-  removed, and never for another report's or another user's share writes. A
-  draft run lists neither.
+A report runs as the person who asks, through `POST
+/api/<package>/reports/run` of the package of its source. Every collection that
+it reads is filtered by the read rule of that collection. A linked row that the
+person cannot see leaves empty cells, and totals across a to-many link leave it
+out. See "A read rule that keeps the indexes" in `CONVERSION.md` for the cost
+of a rule. The catalog of sources is `GET /api/core/reports/sources`.
 
 **What a report refuses.** The engine answers 400 with the problem list when
 a spec breaks one of these limits. It answers 422 when the spec names a field
 or link that no source has, and when an amount is too large to total (code
-`amount_too_large`). It answers 408 when a run passes 10 s: filter the report
+`amount_too_large`). It answers 408 when a run passes 9 s: filter the report
 or index the column. It answers 499, and logs no error, when the client goes
-away before the run ends. When a source's `Admit` refuses the reader, it
-answers with the status and message of that source's `AdmitError`.
+away before the run ends. When a source's `admit` refuses the reader, it
+answers with the status and message of its `ReaderRefused`.
 
 - A path follows at most 4 links, then the field. A longer path is refused.
 - A to-many link counts once. A formula reads a to-many path only through
@@ -1753,8 +1481,6 @@ answers with the status and message of that source's `AdmitError`.
   are inlined. All computed rows together hold at most 20,000 (counted for
   every cell column). If a statement hits a cap, reference fewer earlier rows
   or split the statement.
-- The package slug `reports` is refused by the OAuth registry: its
-  `/api/reports/` routes belong to core.
 
 **What a report returns.**
 
@@ -1863,7 +1589,7 @@ answers with the status and message of that source's `AdmitError`.
 | `columns[].rollup` | A formula shown on group, subtotal and total rows (and layout sections) in place of the column's total; detail rows keep the column's value. Blank where it reads a value the row does not have (a group's record on the Total). With `total: "rows"` the rollup is the cell of the innermost group's rows only, and every row above them adds the rows shown under it (a blank cell adds 0; a cell that is blank for two currencies, or is in another currency than the sum's, makes that sum blank); that pair needs a group and is refused in a report with a pivot. In a report with a layout it needs a group below the section group: a section, its subtotal and a computed row that reads the section add the rows shown under it. A filled record group below a section group that reads only that record (the account's type above the account) puts each record under its own section, also a section with no row of its own in the period: the section, its subtotal and a computed row that reads it add the record's cells. A record in another currency than the report's rows makes its section blank, with a `mixedCurrency` notice. When the run reads no row at all and the source has no currency, the sections show no record and 0. Refused on a child row column, on a pivot's cell column and on a column a group level groups by with no `bucket`. |
 | run `options.sort` | See "What a report returns". |
 
-**Spec version 4.** `reports.CurrentVersion` is 4, and it is the only version a
+**Spec version 4.** `CURRENT_VERSION` is 4, and it is the only version a
 server reads: a spec of any other version is refused (`version must be 4`), and a
 saved report of another version opens Broken. Version 4 adds the column fit, read
 as the CSS properties of the same names. Every column type takes every setting. A
@@ -1898,7 +1624,7 @@ under the whole value, `minWidth` only widens and its three keywords (`auto`,
 | `columns[].writeIn` | `true`: a write-in column (a count sheet's Counted), with no `path` and no `formula`. The result column carries `writeIn: true`, type `number` and `sortable: false`; each detail cell is null and the group, subtotal and Total rows have no cell. Core's view keeps the line of a wrapped row that holds it (`rowLayout`), so each row has its place to write in. The PDF gives each cell the class `write-in`, drawn with a rule at its bottom; CSV and Excel give an empty cell. A viewer sort on it is dropped. Refused (400, `columns.<i>.writeIn`) with a `path`, a `formula`, an `aggregate`, a `total`, a `rollup`, a `drill` or `hidden`, with a `detail` ("a write-in column is written on detail rows, so it is not blank on them"), in a pivot report ("a pivot report has no detail rows to write on, so it has no write-in column"), as the first column, as a `sort[].col` and as a `groups[].col`. Refused as a group's opening-row cell (`groups.<g>.opening.cells.<col>`, "a write-in column has a cell on detail rows only, so it has no opening cell") and as a computed layout row's cell (`layout.<l>.cells.<col>`, "a write-in column has a cell on detail rows only, so a computed row fills no cell of it"). A tone on it is refused at `columns.<i>.tone`. A column with neither a `path`, a `formula` nor `writeIn` is still refused at `columns.<i>` ("a column has a path or a formula"). |
 | `columns[].natural` | `true`: a viewer sort on the column (`options.sort`: a heading press, the Sort chip of a wrapped report) orders the detail rows by `tc_natural` of the text the cell shows (a select by its option's label), so "A-2" comes before "A-10"; rows with the same key go by the cell's own value, then the row's id. An empty text is the empty key (first from low to high, after every set value from high to low) and a null (no linked record) sorts last in both directions, as without the flag. The page cursor carries the natural key, so each page starts after the last row of the page before. The PDF, CSV and Excel exports run the same request, so they keep the order. The spec's own `sort[]` is not changed by the flag: it sorts by a `natural` formula. Core's builder offers it on a text or select column that a reader can sort ("Sort numbers in the text by value"). Refused (400, `columns.<i>.natural`) on a column whose detail value is not text or a select ("natural order is for a text column"): a number, an amount, a date, a yes/no, a link, a total that is not text, a write-in column; and on a column that a viewer sort refuses ("natural order is for a column a reader can sort"): a `hidden` column, and a child row column that is not the first column of a report with a `detail.label`. |
 | `columns[].blankText` | A text that a cell of the column shows where the column's own value is NULL (no linked record, a formula that gives null). The cell `<id>` stays `null` and the row carries the text in `<id>@blank`, as a tone is carried in `<id>@tone`; a row whose value is set, and every row of a spec without it, has no such cell, and the result's columns are unchanged. The engine sets `<id>@blank` only on the column's own value: a detail row's cell (a child row's too), and a group-only column's cell on its group row (a group-only column's group cell is its value: it names the group; a plain path column with no aggregate has a NULL group cell, so it reads a `record` formula to name the group). A subtotal, total, computed or opening row, and a group row's cell of any other column (a total), never has it. An empty text (`""`) is a value, not a NULL, so it does not show the text. When the column labels the detail row (`labelColumn`), the row's `label` is the text (in place of "(none)"); the cell stays NULL. A group by the column (`groups[].col`) labels the group of its NULL key with the text in place of "(none)", and that group's subtotal row "Total <text>"; the group key (`groupKey`) stays `[null]`. The value, the sort key (plain and `natural`) and the page cursor stay NULL, so a sort keeps a NULL last in both directions. Core's view (`cellDisplay`, also for a link in place of "(none)"), the PDF, CSV and Excel (a string cell) show the text. Core's builder edits it ("Text for a cell with no value"); empty, a save writes no key. Refused (400, `columns.<i>.blankText`): empty or only spaces ("a blank text is not empty"), a space at its start or end ("a blank text has no space at its start or end"), more than 40 code points ("a blank text has at most 40 characters"), on a write-in column ("a write-in column has no blank text": its NULL cell is the space the reader writes on), on a hidden column ("a hidden column has no blank text"), on a pivot's cell column ("a pivot's cell column shows as the pivot's columns, so it has no blank text"), and on a column blank on detail rows that is not group-only, a number, amount or percent ("a column blank on detail rows has a blank text only when it names the group": it has only total cells). |
-| `natural` (formula) | `{ "op": "natural", "args": [<text>] }`: the text's natural order key, so a sort key formula that calls it sorts "A-2" before "A-10" (`{ "formula": { "op": "natural", "args": [{ "path": [{ "field": "name" }] }] } }`). The key folds the text as `tc_fold` does and writes each run of digits without its leading zeros as a two-digit length and the digits (a run longer than 99 digits keeps its first 99), so plain text order is number order: "A-02" and "A-2" give the same key. It compiles to the SQLite function `tc_natural`, over Go `reports.NaturalKey(text)` (exported, so a package can store the same key); a null gives null. One argument, a text result; a `lookup` value may call it. A sort from a column's heading follows it with `columns[].natural`, and a param's option list with `params[].optionsFrom.natural`; without them both stay in plain text order. Refused (400) with 0 or 2 or more arguments ("natural takes 1 values"). |
+| `natural` (formula) | `{ "op": "natural", "args": [<text>] }`: the text's natural order key, so a sort key formula that calls it sorts "A-2" before "A-10" (`{ "formula": { "op": "natural", "args": [{ "path": [{ "field": "name" }] }] } }`). The key folds the text as `tc_fold` does and writes each run of digits without its leading zeros as a two-digit length and the digits (a run longer than 99 digits keeps its first 99), so plain text order is number order: "A-02" and "A-2" give the same key. A null gives null. One argument, a text result; a `lookup` value may call it. A sort from a column's heading follows it with `columns[].natural`, and a param's option list with `params[].optionsFrom.natural`; without them both stay in plain text order. Refused (400) with 0 or 2 or more arguments ("natural takes 1 values"). |
 | `params[].header` | On a `choice` param (single or `multiple`, with listed `options` or `optionsFrom`): a line the document header prints under the period, with `{label}` where the picks' labels go, joined by ", " (`"{label} basis"` prints "Cash basis"; `"Teams: {label}"` with two picks prints "Teams: North 1, South 2"). Listed options come in the order of `options`. A choice from a source reads its labels from the options source under the reader's rules, as the picker shows them: the picked records first, in the options' order, then each whole-group pick by its `groupLabel` text with the group's label ("All North teams"), in the group order. A pick the reader may not list is left out. The result carries `headerLines`: one line per param with a header, in param order (`""` while the param is unset or has no pick the reader may list, which prints no line; `[]`, never `null`, when no param has one), then the lines of the spec's `header`. The PDF export does not print these param lines; its params line names each choice as its chip does. The builder keeps the header as the spec gives it and offers no editor for it, and keeps its param while the header is there. Refused (400, `params.<i>.header`) on any other param type, without `{label}`, and over 200 characters. |
 | `header` | `[{ text, value }]`: lines the document header prints after the `params[].header` lines. `text` holds `{value}` exactly once, in at most 200 characters; `value` is a formula of params, values and lookups (a lookup reads its source under the reader's rules), computed once per run, of a text, day, number or amount type. The run writes the value into `text` as an export writes a cell of its type (an amount with its currency: `"Floor: {value}"` prints "Floor: $2,000.00") and adds one entry per line to `headerLines`, after the param lines; a blank value (an unset param, a lookup with no row, a source the reader may not see) gives `""`, which prints no line and keeps the index of the lines after it. The view draws each line as `report-header-param-header-<i>`. The PDF and Excel exports print each line that is not blank under the period; the CSV has no header lines. The builder keeps the lines as the spec gives them and offers no editor for them, and keeps a param a line reads. Refused (400, at `header` when it is not a list of `{ text, value }` objects, else at `header.<i>.text` or `header.<i>.value`): a text without `{value}` exactly once or over 200 characters, a missing value, a value that reads a row field, a column, a total or a group record, and a value of any other type (yes/no, date-time, select). |
 | `emptyText` | Optional. The report's own text for a run with no rows: the view (`emptyMessage`, `report-empty-message`) and the PDF and Excel exports print it in place of "No rows" and "No rows for <period>". The empty state's actions (Clear filters, the wider period) are unchanged. A spec without it saves no key. Refused (400, `emptyText`) when it is only spaces or over 120 characters. The builder keeps it as the spec gives it and offers no editor for it. |
@@ -1989,7 +1715,7 @@ which the memo labels:
 }
 ```
 
-**Param options.** `POST /api/reports/param-options` reads one page of a
+**Param options.** `POST /api/<package>/reports/param-options` reads one page of a
 choice param's options for a draft `spec` or a saved `reportId` the caller can
 view. It sends `param`, and optionally `search`, `group`, `after`, `limit`
 (default 50), `params` and `today`; `values` instead asks for the labels of
@@ -1999,59 +1725,36 @@ nothing.
 
 ### Shipped and saved reports
 
-People save reports in core's `reports` collection and share them through
-`report_shares`, with users or groups, as viewer or editor. A share gives the
-design only: each reader runs the report with their own rights. An admin can
-publish a report to every user except guests.
+People save reports in core's `core/reports` collection and share them through
+`core/report_shares`, with users or groups, as viewer or editor. A share gives
+the design only: each reader runs the report with their own rights. An owner or
+an admin can publish a report that they own or edit, to every user except
+guests.
 
-A package ships its own reports as published reports. Register them from the
-package's `Register(app)`:
+A package ships its own reports with `provideShippedReport` of
+`@tinycld/core/server/reports/registry`. The recipe, and what a higher
+`revision` changes, is "A source of reports" in "Registry registration" of
+`CONVERSION.md`. `unpublished: true` gives a report that core does not publish.
+The registry has no function that shares it.
 
-```go
-reports.RegisterShipped(reports.Shipped{
-    Key:         "zoo.feed_costs", // "<slug>.<name>", stable
-    Title:       "Feed costs",
-    Description: "Every feeding's cost",
-    Spec:        json.RawMessage(feedCostsSpec),
-    Revision:    1,
-})
-```
-
-- When the server starts, and when an admin is saved, core creates each
-  shipped report that is missing. The first admin (the oldest owner, else
-  the oldest admin) owns and publishes it. A fresh install gets its shipped
-  reports when the setup wizard creates the first owner.
-- Raise `Revision` whenever `Spec`, `Title` or `Description` changes. At the
-  next start, core replaces the stored report's spec, title and description.
-  It keeps the owner, and keeps the report unpublished if its owner
-  unpublished it.
-- A shipped spec that does not validate against the sources is logged and
-  skipped. Pin the spec in the package's tests: call `reports.CheckSources`,
-  then `reports.Load` and `reports.Validate`.
-- Set `Unpublished: true` for a report only some people should see. Core
-  creates it unpublished and never publishes it, also on a new revision. The
-  package shares it itself: bind `app.OnRecordAfterCreateSuccess("reports")`
-  and add `report_shares` rows for each new row with the package's
-  `shipped_key` (the `app.Save` in `ReconcileShipped` fires this hook), and
-  reconcile again when the server starts, after `ReconcileShipped`, to cover
-  reports that already exist. Both run for one report, so the share code must
-  be idempotent: add only the shares that are missing. Core has no share API
-  for this.
 - A drilled figure (`columns[].drill`) opens its target beside the report in a
-  480 px panel (`DETAIL_PANEL_WIDTH`) when the window is 1360 px or wider
-  (`DETAIL_PANEL_MIN_WINDOW`, `@tinycld/core/lib/detail-surface`), else as its
+  480 px panel when the window is 1360 px or wider, else as its
   own screen with `from=<source id>`, whose back link names the source. The
   panel's state is in the source's URL (`d=<target id>` and the target's
   options under the `d.` prefix), so a reload keeps it; a copied link never
   holds it. A target the reader may not view gives plain figures.
 - A detail row's record (`detail.open`) can open beside the report in the
-  same 480 px panel. Declare the panel in the manifest:
-  `reportPanels: [{ path: 'history', component: 'components/history/Panel' }]`.
+  same 480 px panel. A panel is an entry of the slot `core.reportPanels`, of
+  the type `ReportPanelContribution` (`{ path, load }`, from
+  `@tinycld/core/client/reports/lib/report-panels`). `path` is one or more
+  segments of letters, digits, `-` and `_` under the package's name. The
+  manifest names the module of the entry:
+  `client: { slots: { 'core.reportPanels': 'report-panels' } }`.
   A row whose `open` is `<slug>/<path>/` and at least one more segment opens
   in the panel when the window is 1360 px or wider and the screen hosts a
   panel; the component gets `ReportPanelProps` (`{ segments }`: the segments
   after `<slug>/<path>/`) and names the record with `usePanelTitle(title)`
-  (both from `@tinycld/core/reports/hooks/usePanelTitle`; outside the panel
+  (both from `@tinycld/core/client/reports/hooks/usePanelTitle`; outside the panel
   the hook does nothing). Below 1360 px, and on a phone, the row pushes the
   path as before, so the package also serves the path as a screen, usually
   with the same component. The panel's header has **Open as full screen**
@@ -2059,48 +1762,29 @@ reports.RegisterShipped(reports.Shipped{
   (`dr=<app path>`), so a reload keeps it; a copied link never holds it. A
   drill and a record share the side: opening one closes the other, and
   Customize closes both. The pressed row is marked (`aria-selected`).
-- A shipped report cannot be deleted while the package ships it. The
-  server answers "This report ships with a package. An admin who owns or
-  edits it can unpublish it instead." Only an admin with update access (the
-  report's owner or an editor) can change `published`.
-
 A source, link or field can disappear when a package is upgraded or removed.
-Saved reports then cannot run: a run answers 422 and names the missing part.
-At every start, core marks each such report (`reports.broken`); in dev it
-logs each one with its owner. To list them with their owners:
+Saved reports then cannot run: a run answers 422 and names the missing part,
+and core marks the report `broken`. Keep an alias for every renamed field or
+link, so saved reports keep working.
 
-```sh
-tinycld reports validate
-```
-
-It exits non-zero when a saved report is broken or a report source is
-refused. Keep an alias for every renamed field or link (see "Report sources"
-above), so saved reports keep working.
-
-When a user is offboarded, each offboard mode settles their reports:
-
-- Reassign: every report goes to the successor.
-- Delete: each unpublished report is deleted with its shares.
-- Keep: each unpublished report stays with the anonymized account.
-
-In every mode, a published or shipped report goes to the heir and is never
-deleted. The heir is the successor, else the admin who offboards the user,
-else the first admin. When no heir exists, the offboard is refused and
-nothing changes.
+What happens to the reports of a removed user: see "Offboard" in
+`CONVERSION.md`.
 
 #### Report e2e helpers
 
-A package's e2e drives the hub and core's report view with `hubRow`, `rowOf`,
-`cellOf`, `pressToolbar` and `chooseParamOption`, all from
-`@tinycld/core/e2e-helpers`. No helper opens the hub: core's navigation has no
-entry for it, so the spec presses the package's own link to it.
+`@tinycld/core/e2e-helpers` has no helper for a report yet. Core's specs have
+theirs in `tests/e2e/reports-helpers.ts` and `tests/e2e/report-view-helpers.ts`.
+Core's navigation has no entry for the hub, so a spec presses the package's own
+link to it.
 
 #### Linking to a package's reports
 
 Core's Reports hub is at `/a/reports`. Core's navigation (the rail, and **More**
 on a phone) has no entry for it: a package that has reports links to it. To show
 only your package's reports and report sources (for a sidebar "Reports" entry),
-link to it with your slug:
+link to it with your slug (`useOrgHref` of
+`@tinycld/core/client/lib/org-routes`, `openPage` of
+`@tinycld/core/client/lib/open-page`):
 
 ```ts
 openPage(orgHref('reports', { package: '<slug>' }))
@@ -2110,9 +1794,8 @@ The hub then lists, in one list with no tabs, every saved report the reader can
 open whose source key starts with `<slug>.` (their own, shared with them, and
 published), and offers only those sources — so give every source a key that starts
 with your slug. The builder reads
-the sources from `GET /api/reports/sources` (signed-in users, not API tokens): each
-source's fields with their types and aggregates, and its links. It shows no record
-data.
+the sources from `GET /api/core/reports/sources`: each source's fields with their
+types and aggregates, and its links. It shows no record data.
 
 #### Drawing a report on a package's own route
 
@@ -2121,14 +1804,17 @@ goes. To keep a report inside the package, draw core's report view on a route of
 the package and pass that route as `basePath`:
 
 ```tsx
-import { ReportScreen } from '@tinycld/core/reports/screens/ReportScreen'
+import { ReportScreen } from '@tinycld/core/client/reports/screens/ReportScreen'
+import { useParams } from 'one'
 
-// screens/reports/[id].tsx of the package `<slug>`
+// routes/reports/[id].tsx of the package `<slug>`
 export default function PackageReport() {
-    const { id } = useLocalSearchParams<{ id: string }>()
-    return <ReportScreen reportId={id} basePath="<slug>/reports" />
+    const { id = '' } = useParams<{ id: string }>()
+    return <ReportScreen id={id} basePath="<slug>/reports" />
 }
 ```
+
+`tests/fixtures/packages/salesstub` has this route.
 
 With `basePath`, a drill to another report opens `<basePath>/<id>`, Back from a
 drilled report returns to `<basePath>/<id>` of its source, a copy saved with **Save
@@ -2141,27 +1827,30 @@ are core's routes; register your routes (below) so that they open in the package
 
 #### Client report registries
 
-`@tinycld/core/reports/lib/report-hosts` (`core/reports/lib/report-hosts.ts`) holds
-three client registries. Each is keyed by a prefix, and each `register…` call returns
-a function that removes the entry. Core never names a package in them.
+`@tinycld/core/client/reports/lib/report-hosts` holds three client registries.
+Each is keyed by a prefix, and each `register…` call returns a function that
+removes the entry. Core never names a package in them.
+
+**On `v1`, no code of a package runs at the start of the app:** each entry of a
+client slot loads at its first use. So an entry of these registries is there
+only after the code that registers it was loaded, and a link to a report that
+opens before that stays on core's route.
 
 - `registerReportRoutes(sourcePrefix, { report, newReport })` — for a package that
   draws its reports on its own routes. `report(reportId)` and `newReport(sourceKey)`
   return the package's paths (without the org prefix). Then:
-  - The hub (`useReportsHub.ts`, through `withoutHosted` and `isHostedSource`) lists
+  - The hub lists
     no saved report and no source whose key starts with the prefix. These reports
     open in the package, inside what the package's route scopes.
   - Core's report route (`/a/reports/<id>`) and New report route move to the
-    package's routes (`HostedRedirect` in `ReportScreen.tsx` and
-    `NewReportScreen.tsx`). So a copied share link, which is a core URL, opens in
+    package's routes. So a copied share link, which is a core URL, opens in
     the package. Only core's own route moves: a screen drawn with a `basePath` does
     not.
 - `registerReportQuery(sourcePrefix, getter)` — for a package whose report rules read
   a request param that it owns (for example, a param that picks which of its records
   the reader sees). Core adds the getter's params to every report call on such a
   source (a run, a param's options or labels, a record picker) and keys its caches
-  by them. On the server, the source's rules and its `Admit` read them as
-  `@request.query`.
+  by them. On the server, `scope(query)` of the source reads them.
 - `registerOpenTarget(pathPrefix, rewrite)` — rewrites a row's open target
   (`detail.open`) under the package's route prefix (its first path segment). The
   server builds the target and cannot know what only the client knows, for example
@@ -2245,7 +1934,7 @@ on every `packages:generate`:
 
 - `tinycld/lib/generated/` (incl. its `package.json` for `@tinycld/app-generated`,
   `tinycld-config.ts`, `package-help.ts`, `package-icons.ts`,
-  `report-panels.ts`, a `<slug>-api.ts` per package with `payloads`,
+  a `<slug>-api.ts` per package with `payloads`,
   `uniwind-sources.css`)
 - `tinycld/tinycld.config.ts` and `tinycld/tinycld.seeds.ts`
 - generated app routes under `tinycld/app/a/(app)/<slug>/**` and the
