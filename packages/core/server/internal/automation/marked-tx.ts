@@ -32,8 +32,9 @@ function markedTx(tx: UserDb, kv: EngineServer['kv'], mark: Mark, keys: Set<stri
         if (collection !== COLLECTION_OF_SIGN_IN) keys.add(key)
     }
     return {
-        get: (collection, id) => tx.get(collection, id),
-        find: (collection, query) => tx.find(collection, query),
+        // All the arguments go on: a read takes `fields` and `maxBytes`, which a wrapper with a fixed list would drop
+        get: tx.get.bind(tx),
+        find: tx.find.bind(tx),
         async create(collection, record) {
             const row = await tx.create(collection, record)
             await markRecord(collection, row.id, row._version)
