@@ -2,6 +2,7 @@
 
 import { kv, reject, rpc } from 'ferrobase:server'
 import { kindOf } from '@tinycld/core/server/internal/notify/entries'
+import { readOwn } from '@tinycld/core/server/internal/notify/own-request'
 import { ownSenderOf } from '@tinycld/core/server/internal/notify/own-senders'
 import {
     checkedRequest,
@@ -12,37 +13,18 @@ import type {
     OwnNotification,
     OwnNotificationAnswer,
 } from '@tinycld/core/shared/internal/lib/notify/own-notification'
-import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 /** For each user. Each call keeps a row until the user deletes it. */
 const OWN_LIMIT: RateRule = { name: 'notify-self', limit: 60, windowMs: 60 * 60 * 1000 }
-
-/** The log has the record of a delivery that fails, so it must not be a text of the user. */
-const COLLECTION = /^([a-z][a-z0-9]*\/)?[a-z][a-z0-9_]*$/
-const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/
-
-// Strict, so that a call that names a user is refused, and does not go to the caller by mistake
-const ownSchema: z.ZodType<OwnNotification> = z.strictObject({
-    package: z.string(),
-    type: z.string(),
-    title: z.string(),
-    body: z.string().optional(),
-    path: z.string().optional(),
-    record: z
-        .strictObject({ collection: z.string().regex(COLLECTION), id: z.string().regex(ULID) })
-        .optional(),
-    details: z
-        .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
-        .optional(),
-})
 
 /** Its error names the type, so call it only for a type that is known: another one can be a long text of the client. */
 function checkedOwn(pkg: string, request: NotificationRequest): NotificationRequest {
     try {
         return checkedRequest(pkg, request)
     } catch (error) {
-        const message = error instanceof Error ? error.message : 'This notification is not correct.'
-        throw reject('bad_notification', message)
+        // A call whose memory ended comes here with null. That is no mistake of the caller
+        if (!(error instanceof Error)) throw error
+        throw reject('bad_notification', error.message)
     }
 }
 
@@ -53,9 +35,12 @@ function checkedOwn(pkg: string, request: NotificationRequest): NotificationRequ
 export const notifySelf = rpc.define(
     'core.notifySelf',
     async (args: OwnNotification, { user, admin }): Promise<OwnNotificationAnswer> => {
-        const { success, data } = ownSchema.safeParse(args)
-        if (!success) throw reject('bad_arguments', 'This call is not correct.')
-        const { package: pkg, ...request } = data
+        const own = readOwn(args)
+        if (own === null) throw reject('bad_arguments', 'This call is not correct.')
+        if (own === 'large_details') {
+            throw reject('bad_notification', 'The details of this notification are too large.')
+        }
+        const { package: pkg, ...request } = own
         const send = ownSenderOf(pkg)
         if (send === undefined || kindOf(pkg, request.type) === undefined) {
             throw reject('unknown_notification', 'The package has no notification of this type.')
