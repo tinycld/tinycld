@@ -29,6 +29,7 @@ A row with **An administrator, as you** is a person who manages the server and w
 1. Select **Sign out** beside the device. It is signed out at once.
 2. Change your password if another person can know it.
 3. Revoke the app passwords that the device used.
+4. For a phone, also [stop its notifications](help://core:notifications).
 
 ## To delete your account
 

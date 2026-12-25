@@ -228,7 +228,7 @@ You need a server that you can stop. `<data>` is its data directory, and `<platf
 
 **The iOS binary, for the simulator:**
 
-1. `TINYCLD_RUNTIME_VERSION=<fingerprint> pnpm exec one prebuild --platform ios`.
+1. `TINYCLD_RUNTIME_VERSION=<fingerprint> pnpm exec one prebuild --platform ios`. The push service is then that of the stores. Only `TINYCLD_APS_ENVIRONMENT=development` gives the other one, and `native-debug.mjs` sets it.
 2. In `ios/`: `SKIP_BUNDLING=1 xcodebuild -workspace TinyCld.xcworkspace -scheme TinyCld -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build`. The app is in `build/dd/Build/Products/Release-iphonesimulator/TinyCld.app`.
 3. Delete `node_modules` and run `pnpm install --frozen-lockfile`, because the prebuild changed it.
 4. Copy `<dir-a>/bundle.hbc` to `main.jsbundle` in the `.app`, and `<dir-a>/assets` into the `.app`.
@@ -1742,6 +1742,41 @@ adb -s $S shell dumpsys input_method | grep mInputShown
 | VoiceOver and TalkBack | the name is a heading, and the button reads "Download" and the name | owed | owed |
 
 And in Safari, on a Mac and on an iPhone: a video usually does not play, because the server gives no ranges (G63). The page must then show "Could not show this file." with "Download", and not an empty player.
+
+## Notifications of the phone
+
+**What each level can prove:**
+
+| Level | It proves | It cannot prove |
+|---|---|---|
+| Vitest, with real servers and a fake of `One.Notifications` | The registration and its order, the sign-out, two users, two servers, the rules for a press, the planned notifications | That the phone does what the fake does |
+| The simulator of iOS | The dialog, the settings, planned notifications, and a push that `simctl push` gives to the app | The way over Apple |
+| The emulator of Android | The dialog, the settings, planned notifications. With Google Play and a Firebase project, also a push | A push on Android 6 to 12 of a real maker |
+| A real phone, with credentials | All | - |
+
+**On the simulator and the emulator** (owed, all of them):
+
+| Step | Expected | iOS | Android |
+|---|---|---|---|
+| Sign in on a new installation | no dialog of the system | owed | owed |
+| Open the bell | "Get your notifications on this phone", with "Turn on" | owed | owed |
+| "Turn on", then allow | the dialog of the system one time, then the text goes away. Settings → Notifications says "This phone shows your notifications." | owed | owed |
+| A new installation: refuse | Settings → Notifications has "Open settings". It opens the settings of the app, and after the change there the text changes when the app comes back | owed | owed |
+| A push for the user while the app is open, in the background, and stopped. Press it | a banner. The press opens the page one time, also after a reload of the JavaScript | owed | not possible (G128) |
+| The same with the id of another user in `user` | no banner in the open app, and a press opens no page | owed | not possible (G128) |
+| Sign out, press an old notification, sign in as its user | the page opens after the sign-in. As another user, it does not | owed | owed, with a planned one |
+| Plan a notification for 1 minute, close the app, press it | it shows, and the press opens the page | owed | owed |
+| Plan one, sign out before its time | nothing shows | owed | owed |
+
+**On a real phone** (owed). The server needs `FERROBASE_PUSH_TRANSPORT=send`, the three values `push.apns.*` with the secret `push.apns.key`, and the secret `push.fcm.serviceAccount`. The Android binary needs `google-services.json` of the same Firebase project.
+
+| Step | Expected | iOS | Android |
+|---|---|---|---|
+| Mention the user from a browser, with the phone locked | the push shows on the lock screen in some seconds | owed | owed |
+| Sign out on the phone, then mention the user | no push. "Your phones" in the browser has no row | owed | owed |
+| Airplane mode, sign out, network on, sign in as a second user, mention the first one | no push | owed | owed |
+| "Remove" beside the phone in the browser, then mention the user | no push, until the app starts again | owed | owed |
+| A build from Xcode and one from TestFlight | each gets its push: the two use two services of Apple | owed | - |
 
 ## Hardware keyboards in the search
 

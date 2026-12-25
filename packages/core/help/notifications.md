@@ -1,7 +1,7 @@
 ---
 title: Notifications
-summary: Read and dismiss your notifications, and choose which ones you get
-tags: [notifications, bell, unread, mentions, "mark all read", dismiss]
+summary: Read and dismiss your notifications, choose which ones you get, and get them on your phone
+tags: [notifications, bell, unread, mentions, "mark all read", dismiss, phone, push, "lost phone"]
 order: 19
 ---
 
@@ -26,6 +26,25 @@ The list shows your 50 newest notifications. When you dismiss some, older ones t
 Open **Settings**, then **Notifications**. Each app has its own group. Turn off what you do not want. Your choices save at once, and they are the same on each device where you sign in.
 
 A type that is off sends you nothing new. The notifications that you have already stay in the list. Some types are only for administrators, and only they see the switches.
+
+## To get notifications on your phone
+
+1. Sign in to the app on your phone.
+2. Open the notifications, or **Settings**, then **Notifications**.
+3. Select **Turn on**, and allow it when your phone asks.
+
+Your phone asks only one time. If you refused, select **Open settings** and turn the notifications on there.
+
+A notification on your phone shows its title and its text, also on the lock screen. The settings of your phone can hide them. When you sign out, the phone gets no more notifications. Do this with a network: without one, the server does not know that you signed out.
+
+## If you lose your phone
+
+Do this in a browser, in this order:
+
+1. Open **Settings**, then **Security**, and select **Sign out** beside the device. The app on the phone cannot open your data any more. This alone does not stop the notifications.
+2. Open **Settings**, then **Notifications**. **Your phones** shows each phone that gets your notifications. Select **Remove** beside the phone.
+
+An owner or an admin can do both for you in one step: **Sign out everywhere**, on your page in the list of members. It signs you out on each device.
 
 For the notifications about a comment, see [Comments and mentions](help://core:comments-and-mentions).
 
