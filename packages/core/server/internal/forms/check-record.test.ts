@@ -709,11 +709,11 @@ describe('what a client cannot set', () => {
             return checkHostRecord({ ...input, record, client: { oldForm: null }, hasSizeLimit })
         }
         // A row has 3 values as the client sends it, and 4 with its computed cell
-        expect((await run(1_749, true)).errors).toEqual({})
-        expect((await run(1_750, true)).errors).toEqual({
-            'fields.items': expect.stringContaining('7,002 values of at most 7,000'),
+        expect((await run(749, true)).errors).toEqual({})
+        expect((await run(750, true)).errors).toEqual({
+            'fields.items': expect.stringContaining('3,002 values of at most 3,000'),
         })
-        expect((await run(1_750, false)).errors).toEqual({})
+        expect((await run(750, false)).errors).toEqual({})
     })
 
     test('a new key that the form does not have is refused, with no read of another form', async () => {

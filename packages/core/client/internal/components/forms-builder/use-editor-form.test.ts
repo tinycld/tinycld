@@ -93,7 +93,7 @@ describe('useEditorForm', () => {
         expect(ok).toBe(false)
         expect(save).not.toHaveBeenCalled()
         expect(result.current.form.formState.errors.root?.message).toMatch(
-            /too large to save: \d+ KB of at most 64 KB\. The field "Size" takes the most \(\d+ KB\)/
+            /too large to save: \d+ KB of at most 32 KB\. The field "Size" takes the most \(\d+ KB\)/
         )
     })
     it('saves a valid definition and returns true', async () => {

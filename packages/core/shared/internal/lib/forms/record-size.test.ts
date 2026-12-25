@@ -68,7 +68,7 @@ describe('the size of the custom fields of a record', () => {
         expect(problemOf(of(RECORD_FIELDS_MAX_VALUES - 3))).toBeNull()
         expect(problemOf(of(RECORD_FIELDS_MAX_VALUES - 2))).toMatchObject({
             key: 'notes',
-            message: expect.stringContaining('7,001 values of at most 7,000'),
+            message: expect.stringContaining('3,001 values of at most 3,000'),
         })
     })
 })

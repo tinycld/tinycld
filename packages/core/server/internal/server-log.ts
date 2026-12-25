@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import type { TestServer } from '@ferrobase/client/testing'
+import { expect } from 'vitest'
 
 /** The most text of the log that the error of a failed start or a failed call shows. */
 const LOG_END = 8192
@@ -76,6 +78,35 @@ const linesWith = (directory: string, isWanted: (line: string) => boolean) =>
 /** The lines of the log that have each of these texts. */
 export const linesOf = (directory: string, ...texts: string[]) =>
     linesWith(directory, line => texts.every(text => line.includes(text)))
+
+/**
+ * Runs writes to a server of `startWithLog`, whose hooks must all end in time. After `hook_timeout`, the client sends a
+ * write again for 31 s and says nothing (G127), and a job starts again too. So a write that passes at a second try looks
+ * like a good one. The log tells it, and at once. An error of `run` is the `cause` of the error here, as in `withLog`.
+ */
+export async function inTime<T>(
+    server: Pick<TestServer, 'url'>,
+    run: () => Promise<T>
+): Promise<T> {
+    const directory = directories.get(server.url)
+    if (directory === undefined) throw new Error('inTime needs a server of startWithLog')
+    const timeouts = () => linesOf(directory, 'hook_timeout')
+    const before = timeouts().length
+    const checkLog = () => expect(timeouts().slice(before), 'a hook ran out of time').toEqual([])
+    let isDone = false
+    const watch = async () => {
+        while (!isDone) {
+            checkLog()
+            await setTimeout(25)
+        }
+    }
+    const running = withLog(server, run).finally(() => {
+        isDone = true
+    })
+    const [result] = await Promise.all([running, watch()])
+    checkLog()
+    return result
+}
 
 /** The lines about `after` hooks that did not run to their end. The names of some settings also start with `after_hook`. */
 export const failedHooksOf = (directory: string) =>

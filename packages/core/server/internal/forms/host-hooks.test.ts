@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
+import { largeDefinition } from '@tinycld/core/server/internal/forms/fixtures/large-definitions'
 import {
     denied,
     insert,
@@ -19,12 +20,21 @@ import {
     makeScratchApp,
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
-import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import {
+    linesOf,
+    inTime as runInTime,
+    startWithLog,
+} from '@tinycld/core/server/internal/server-log'
 import {
     settleJobs,
     startWithJobs,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
+import { DEFINITION_MAX_BYTES } from '@tinycld/core/shared/internal/lib/forms/definition-size'
+import {
+    RECORD_FIELDS_MAX_BYTES,
+    RECORD_FIELDS_MAX_VALUES,
+} from '@tinycld/core/shared/internal/lib/forms/record-size'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // The server code of core in the copy of the app is the package `formsstub` here, with the imports that a package has: its collections are in the schema of core, and it binds the hooks to them.
@@ -668,19 +678,63 @@ describe('the size of the custom fields', () => {
         ...definition,
         fields: [...builtins, field('memo', 'markdown'), field('note', 'text')],
     }
+    // A hook that runs out of time shows at once, and not as a test that is silent for 30 s
+    const inTime = <T>(run: () => Promise<T>) => runInTime(server, run)
+
+    test('at both limits, with 100 new persons and the largest form, a write passes', async () => {
+        const columns = ['a', 'b', 'c', 'd'].map(key => ({
+            key,
+            label: key,
+            kind: 'text',
+            required: true,
+            hidden: false,
+            width: 'auto',
+        }))
+        const table = field('items', 'table', { columns })
+        const people = field('helpers', 'user', { multiple: true })
+        const some = [...builtins, table, people]
+        const { rules } = largeDefinition('rules', DEFINITION_MAX_BYTES - 4_000)
+        const toggles = [field('a', 'toggle'), field('b', 'toggle')]
+        const largest = { ...definition, fields: [...some, ...toggles], rules }
+        const [first, second] = [
+            await inTime(() => createForm({ definition: largest })),
+            await inTime(() => createForm({ definition: largest })),
+        ]
+        const helpers = Array.from({ length: 100 }, () => newId())
+        await call('core.probeUsers', { ids: helpers, metadata: null })
+        // The column, the two lists and the persons are 103 values, and a row has 6
+        const count = Math.floor((RECORD_FIELDS_MAX_VALUES - 103) / 6)
+        const full = (letter: string) => {
+            const items = Array.from({ length: count }, (_, i) => {
+                const text = letter.repeat(55)
+                return { id: `${i}`, a: text, b: text, c: text, d: text }
+            })
+            return { items, helpers }
+        }
+        const bytes = JSON.stringify(full('a')).length
+        expect(bytes).toBeLessThanOrEqual(RECORD_FIELDS_MAX_BYTES)
+        expect(bytes).toBeGreaterThan(0.95 * RECORD_FIELDS_MAX_BYTES)
+
+        const id = await inTime(() => create({ form: first, fields: full('a') }))
+        await inTime(() => change(id, { fields: full('b') }))
+        await inTime(() => change(id, { form: second, fields: full('c') }))
+        expect(await widgetOf(id)).toMatchObject({ form: second, fields: full('c') })
+    })
 
     test('is refused at a write, and a stored value that stays is not', async () => {
         const wide = await createForm({ definition: roomy })
         const tooLarge = refused('invalid_record', 'fields.memo')
-        await expect(create({ form: wide, fields: long(140_000) })).rejects.toMatchObject(tooLarge)
-        const id = await create({ form: wide, fields: long(100_000) })
-        await expect(change(id, { fields: long(140_000) })).rejects.toMatchObject(tooLarge)
+        const refuse = (write: () => Promise<unknown>) =>
+            inTime(() => expect(write()).rejects.toMatchObject(tooLarge))
+        await refuse(() => create({ form: wide, fields: long(140_000) }))
+        const id = await inTime(() => create({ form: wide, fields: long(100_000) }))
+        await refuse(() => change(id, { fields: long(140_000) }))
         await call('core.probeFields', { id, fields: JSON.stringify(long(150_000)) })
-        await change(id, { name: 'renamed' })
+        await inTime(() => change(id, { name: 'renamed' }))
         expect((await widgetOf(id))?.fields).toEqual(long(150_000))
         // Smaller, but still above the limit
-        await change(id, { fields: long(145_000) })
-        await expect(change(id, { fields: long(145_001) })).rejects.toMatchObject(tooLarge)
+        await inTime(() => change(id, { fields: long(145_000) }))
+        await refuse(() => change(id, { fields: long(145_001) }))
         await serverChange(id, { fields: long(140_000) })
         expect((await widgetOf(id))?.fields).toEqual(long(140_000))
     })

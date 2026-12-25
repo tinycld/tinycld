@@ -309,7 +309,7 @@ test('stores a large form as it was sent, with one version for each save', async
         required: false,
     }))
     const fields = Array.from({ length: 200 }, (_, i) =>
-        textField(`f${i}`, i < 10 ? { kind: 'table', columns } : {})
+        textField(`f${i}`, i < 4 ? { kind: 'table', columns } : {})
     )
     const definition = definitionOf(...fields)
     const { id } = await create({ definition })

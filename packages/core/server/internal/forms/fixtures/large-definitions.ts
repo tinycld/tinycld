@@ -33,6 +33,19 @@ const VARIANTS = {
             actions: [{ action: 'require', field: 'b' }],
         })),
     }),
+    /** Rules that set a value, which has a check of its own. */
+    values: (n: number) => ({
+        fields: [
+            { ...field, key: 'a', kind: 'toggle' },
+            { ...field, key: 'b', kind: 'date', time: false },
+        ],
+        rules: list(n, i => ({
+            key: `r${i}`,
+            match: 'all',
+            when,
+            actions: [{ action: 'set_value', field: 'b', value: { today: [] } }],
+        })),
+    }),
     /** A rule for each choice field, which gives it an option. */
     choices: (n: number) => ({
         fields: list(n, i => ({ ...select, key: `s${i}`, options: [{ value: 'x', label: 'a' }] })),
