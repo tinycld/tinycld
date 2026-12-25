@@ -3,8 +3,8 @@
 
 /** What the writer uses of a `DatabaseSync` of Node. The code of the server does not import Node. */
 interface Database {
-    exec: (sql: string) => void
-    prepare: (sql: string) => { run: (row: Record<string, string | number>) => unknown }
+    exec: (text: string) => void
+    prepare: (text: string) => { run: (row: Record<string, string | number>) => unknown }
 }
 
 interface AccountRow {

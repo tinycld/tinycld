@@ -7,7 +7,8 @@ import { describe, expect, test } from 'vitest'
 // that counts in the memory of the call. The engine of the reports is large, so only `import()` in a handler loads it.
 
 const root = resolve(import.meta.dirname, '../../..')
-const ENGINE = /^packages\/core\/shared\/internal\/reports\/definition\//
+const ENGINE =
+    /^packages\/core\/(shared\/internal\/reports\/definition|server\/internal\/reports\/engine)\//
 
 type Read = (path: string) => string | null
 

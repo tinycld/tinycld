@@ -7,6 +7,7 @@ import type { Db } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
+import { idPagesOf } from '@tinycld/core/server/internal/ids'
 
 export const LOST_RUNS_JOB = 'automation-lost-runs'
 /**
@@ -113,20 +114,12 @@ export async function endLostRuns(
         }
     }
 
-    for (;;) {
-        const rules = await db.find('core/rules', {
-            ...(done && { where: { id: { _gt: done } } }),
-            orderBy: [{ field: 'id', direction: 'asc' }],
-            limit: RULES,
-        })
-        if (rules.length === 0) return
-        const ids = rules.map(({ id }) => id)
+    for await (const ids of idPagesOf(db, 'core/rules', { after: done, size: RULES })) {
         for (let part = 0, hasMore = true; hasMore; part++) {
             // With the size: when the job runs again, a stored answer must be of a part as large as this one
             hasMore = await endPart(ids, `lost-runs-after-${done ?? 'none'}-${size}-${part}`)
             if (hasMore && Date.now() >= end) return void (await goOn())
         }
-        if (rules.length < RULES) return
         done = ids.at(-1)
         left = []
         if (Date.now() >= end) return void (await goOn())

@@ -75,7 +75,11 @@ async function prepare(act: (ctx: ActionContext) => Promise<void>) {
         record: null,
         fields: null,
         depth: 1,
-        db: { get: async () => ({ actions: [action] }), find: async () => [{ value: SECRET }] },
+        db: {
+            aggregate,
+            get: async () => ({ actions: [action] }),
+            find: async () => [{ value: SECRET }],
+        },
         server: { kv, log },
     } as unknown as PlannedStep
     return { run: () => runAction(step), rows, marks, set, kv, log, committed }

@@ -169,7 +169,6 @@ overrides:
   react-native-svg>css-select: 7.0.0
 
 patchedDependencies:
-  '@shopify/flash-list': bf8e41592a778e42b5517e8677703777a421b965a264dc6b70699043128758ed
   lib0@0.2.119: c833bd6a85b70f25f143e4067576706c4b474e5b15e5f786c4e14d7f314a60e3
   one@2.24.0: 16b1123eee17da7fd43125fe209bf54a6f41cad79fa96291b5b4bce8f7bf16da
   react-native-gesture-handler@3.5.0: b943790c4605f2d24fcbb20f1fad860093a78c3cfa8c690d6967a22ad0fdad32
@@ -271,8 +270,8 @@ importers:
         specifier: 8.34.0
         version: 8.34.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-navigation/native@8.0.0-alpha.51(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0))(dotenv@17.4.2)(metro-config@0.87.4(supports-color@10.2.2))(metro-resolver@0.87.4)(metro@0.87.4(supports-color@10.2.2))(open@8.4.2)(promise@8.3.0)(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2)
       '@shopify/flash-list':
-        specifier: github:nathanstitt/flash-list#ee2749e2d75f0a1a57cc6709a1e3fbd968a8dc0e
-        version: https://codeload.github.com/nathanstitt/flash-list/tar.gz/ee2749e2d75f0a1a57cc6709a1e3fbd968a8dc0e(patch_hash=bf8e41592a778e42b5517e8677703777a421b965a264dc6b70699043128758ed)(@babel/runtime@7.29.20)(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
+        specifier: github:nathanstitt/flash-list#f7e2b60d003d87de6a6893d044200ed3f5d8afbe
+        version: https://codeload.github.com/nathanstitt/flash-list/tar.gz/f7e2b60d003d87de6a6893d044200ed3f5d8afbe(@babel/runtime@7.29.20)(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
       '@simplewebauthn/browser':
         specifier: 14.0.0
         version: 14.0.0
@@ -3131,8 +3130,8 @@ packages:
     resolution: {integrity: sha512-W2TEKRmoZFvEK01u9+F6GKxQsH8xYFOF+A/+OaDoYqpBAj2zJ1oosLFvwbOS74eg3rDkmkEyWCm+p7M8JNk2oA==}
     engines: {node: '>=18'}
 
-  '@shopify/flash-list@https://codeload.github.com/nathanstitt/flash-list/tar.gz/ee2749e2d75f0a1a57cc6709a1e3fbd968a8dc0e':
-    resolution: {gitHosted: true, integrity: sha512-mCL043zkiXzWtRrnKdMuYHc/y0PdRWcAMZci30LwrEU5JiwhfgZX2ISrlN4iOFOSlwCMNplX4g+/FAQsLs3MNA==, tarball: https://codeload.github.com/nathanstitt/flash-list/tar.gz/ee2749e2d75f0a1a57cc6709a1e3fbd968a8dc0e}
+  '@shopify/flash-list@https://codeload.github.com/nathanstitt/flash-list/tar.gz/f7e2b60d003d87de6a6893d044200ed3f5d8afbe':
+    resolution: {gitHosted: true, integrity: sha512-pVrE/rYT4asGJhZ4GoyByZmSQF5kiMEFJSeqgrmPbMRP7NJ82DSGrfJ1ADNSAq9XxVOZeI4A3izs5keiRW+kpg==, tarball: https://codeload.github.com/nathanstitt/flash-list/tar.gz/f7e2b60d003d87de6a6893d044200ed3f5d8afbe}
     version: 2.3.3
     peerDependencies:
       '@babel/runtime': '*'
@@ -9346,7 +9345,7 @@ snapshots:
       '@sentry/browser-utils': 10.78.0
       '@sentry/core': 10.78.0
 
-  '@shopify/flash-list@https://codeload.github.com/nathanstitt/flash-list/tar.gz/ee2749e2d75f0a1a57cc6709a1e3fbd968a8dc0e(patch_hash=bf8e41592a778e42b5517e8677703777a421b965a264dc6b70699043128758ed)(@babel/runtime@7.29.20)(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)':
+  '@shopify/flash-list@https://codeload.github.com/nathanstitt/flash-list/tar.gz/f7e2b60d003d87de6a6893d044200ed3f5d8afbe(@babel/runtime@7.29.20)(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)':
     dependencies:
       '@babel/runtime': 7.29.20
       react: 19.3.0

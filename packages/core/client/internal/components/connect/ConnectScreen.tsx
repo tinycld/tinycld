@@ -1,4 +1,5 @@
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { PageHeading } from '@tinycld/core/client/components/PageHeading'
 import { AddressForm } from '@tinycld/core/client/internal/components/connect/AddressForm'
 import { BrandMark } from '@tinycld/core/client/internal/components/connect/BrandMark'
 import { ConnectIllustration } from '@tinycld/core/client/internal/components/connect/ConnectIllustration'
@@ -79,13 +80,13 @@ function Headline({ copy }: { copy: ConnectCopy }) {
                     {copy.eyebrow}
                 </Text>
             </View>
-            <Text
+            <PageHeading
                 className="text-[32px] font-semibold leading-[36px] text-foreground"
                 style={{ fontFamily: 'Georgia' }}
             >
                 {copy.headline}{' '}
                 <Text className="font-normal text-link italic">{copy.headlineAccent}</Text>
-            </Text>
+            </PageHeading>
             <Text className="mt-3.5 text-[15px] leading-[22px] text-foreground opacity-80">
                 {copy.body}
             </Text>
