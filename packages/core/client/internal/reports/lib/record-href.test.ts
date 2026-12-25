@@ -31,6 +31,24 @@ describe('recordHrefOf', () => {
         expect([...APP_PAGES].sort()).toEqual(pages.sort())
     })
 
+    // A browser resolves these, so the link would leave the package that the path names
+    it('gives nothing for a path with a dot segment or a backslash', () => {
+        const paths = [
+            'widgets/../settings',
+            'widgets/./gear',
+            'widgets/..',
+            'widgets/%2e%2e/settings',
+            'widgets/.%2E/settings',
+            'widgets/%2E?tab=a',
+            'widgets\\..\\settings',
+            'settings\\members',
+        ]
+        for (const path of paths) expect(recordHrefOf(path, mountOf), path).toBeNull()
+        expect(recordHrefOf('widgets/v1.2/..a?next=../x', mountOf)).toBe(
+            '/a/widgets/v1.2/..a?next=../x'
+        )
+    })
+
     it('gives nothing for a package with no page', () => {
         expect(recordHrefOf('gadgets/part/1', mountOf)).toBeNull()
         expect(recordHrefOf('', mountOf)).toBeNull()
