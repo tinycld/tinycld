@@ -114,9 +114,9 @@ The rows that a call reads count too. These numbers are from the server, in step
 
 ## The check
 
-`packages/core/server/call-memory.test.ts` fails when less than `FLOOR` is left: 9,000 KiB. **Nobody lowers the floor only to make CI green.** A floor that follows the code down is no alarm. When the check is red, first compare the table by import with the one of the base branch, and look for the part that grew. **Only CI is the real alarm:** a Mac has about 660 KiB more free than Linux, so a change can pass there and fail in CI. The test prints the number also when it passes. The one helper is `freeCallMemory()` in `packages/core/server/internal/call-memory.ts`.
+`packages/core/server/call-memory.test.ts` fails when less than `FLOOR` is left: 8,500 KiB. **Nobody lowers the floor only to make CI green.** A floor that follows the code down is no alarm. When the check is red, first compare the table by import with the one of the base branch, and look for the part that grew. **Only CI is the real alarm:** a Mac has about 660 KiB more free than Linux, so a change can pass there and fail in CI. The test prints the number also when it passes. The one helper is `freeCallMemory()` in `packages/core/server/internal/call-memory.ts`.
 
-The floor was 9,263 KiB, 300 below the first number of CI. The owner approved 9,000 on 2026-12-24, from what the largest calls need. **Remove or raise it when the pin has G125.** The needs, measured on a Mac. The numbers for Linux are 1.107 times as much, and nobody measured them:
+The floor was 9,263 KiB, 300 below the first number of CI. The owner approved 9,000 on 2026-12-24, from what the largest calls need. The floor is now 8,500 KiB, by the owner's decision of 2026-12-25. This is interim, until Ferrobase gap G125 is in the pin. The largest need that the floor was made for is the list of persons: about 8,641 KiB, expected on Linux. So between 8,500 KiB and that need, the check no longer proves that this call fits: it only bounds the growth of the code. **Remove or raise it when the pin has G125.** The needs, measured on a Mac. The numbers for Linux are 1.107 times as much, and nobody measured them:
 
 | Call | Mac (KiB) | Linux, expected (KiB) |
 |---|---|---|
@@ -127,7 +127,7 @@ The floor was 9,263 KiB, 300 below the first number of CI. The owner approved 9,
 | The same, and 250 KB of options in the definition | 9,373 | 10,376 |
 | The same, and 500 KB of small fields in the definition | more than 9,933: the submit fails | more |
 
-The floor does not cover the last four. Such a form needs a limit on its size, not a higher floor.
+On Linux, the floor does not cover the list of persons or the last four. A form of the last four needs a limit on its size, not a higher floor.
 
 ## Tried and parked: schemas that are made at their first use
 
