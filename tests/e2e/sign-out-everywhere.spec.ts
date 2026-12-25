@@ -10,6 +10,14 @@ const WAITING =
     'This device is signed out. The server did not confirm yet that the other devices are signed out.'
 const NOT_ENDED =
     'This device is signed out. The other devices can still be signed in, because the server did not confirm it. Sign in and try again.'
+/** The start of the text for a session that ended with no sign-out on that device. */
+const BY_SERVER = 'Your session ended'
+
+declare global {
+    interface Window {
+        releaseTabEvents?: () => void
+    }
+}
 
 const button = (page: Page) => page.getByTestId('sign-out-everywhere')
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Sign out everywhere?' })
@@ -50,7 +58,8 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         await expect(notice(page)).toHaveText(ENDED)
         // With no reload
         await expect(form(otherPage)).toBeVisible()
-        await expect(otherPage.getByText(ENDED)).toHaveCount(0)
+        await expect(notice(otherPage)).toContainText(BY_SERVER)
+        await expect(notice(page)).toHaveText(ENDED)
 
         // The notice does not come back after the next sign-in
         await signInWith(page, email, password)
@@ -61,33 +70,77 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
     })
 }
 
-test('another tab of the browser is signed out, and has no text of its own', async ({
-    page,
-    context,
-    newMember,
-}) => {
-    const { email, password } = await newMember()
-    await loginAs(page, email, password)
-    const tab = await context.newPage()
-    await tab.goto('/a/settings')
-    await expect(appShell(tab)).toBeVisible()
-    await openAccountSecurity(page)
-    await button(page).click()
-    await confirm(page).click()
-    await expect(notice(page)).toHaveText(ENDED)
-    await expect(form(tab)).toBeVisible()
-    await expect(notice(tab)).toHaveCount(0)
-})
-
-/** The request of the page waits. The answer of this function lets it fail. */
-async function holdRequest(page: Page): Promise<() => void> {
+/** The request of the page waits until the call of the answer, and then goes to the server or fails. */
+async function holdRequest(page: Page, end: 'continue' | 'abort'): Promise<() => void> {
     const { promise, resolve } = Promise.withResolvers<void>()
     await page.route(SIGN_OUT_ALL, async route => {
         await promise
-        await route.abort()
+        await route[end]()
     })
     return resolve
 }
+
+/** The page hears of the changes of another tab only after `releaseTabEvents`. */
+const holdTabEvents = (page: Page) =>
+    page.addInitScript(() => {
+        const held: StorageEvent[] = []
+        const hold = (event: StorageEvent) => {
+            event.stopImmediatePropagation()
+            held.push(event)
+        }
+        // Before each listener of the app
+        window.addEventListener('storage', hold)
+        window.releaseTabEvents = () => {
+            window.removeEventListener('storage', hold)
+            for (const { key, newValue } of held) {
+                window.dispatchEvent(new StorageEvent('storage', { key, newValue }))
+            }
+        }
+    })
+
+test.describe('another tab of the browser is signed out, and has no text at the end', () => {
+    test('when it hears of the sign-out before the server ends its session', async ({
+        page,
+        context,
+        newMember,
+    }) => {
+        const { email, password } = await newMember()
+        await loginAs(page, email, password)
+        const tab = await context.newPage()
+        await tab.goto('/a/settings')
+        await expect(appShell(tab)).toBeVisible()
+        await openAccountSecurity(page)
+        const goOn = await holdRequest(page, 'continue')
+        await button(page).click()
+        await confirm(page).click()
+        await expect(form(tab)).toBeVisible()
+        goOn()
+        await expect(notice(page)).toHaveText(ENDED)
+        await expect(form(tab)).toBeVisible()
+        await expect(notice(tab)).toHaveCount(0)
+    })
+
+    test('when the server ends its session before it hears of the sign-out', async ({
+        page,
+        context,
+        newMember,
+    }) => {
+        const { email, password } = await newMember()
+        await loginAs(page, email, password)
+        const tab = await context.newPage()
+        await holdTabEvents(tab)
+        await tab.goto('/a/settings')
+        await expect(appShell(tab)).toBeVisible()
+        await openAccountSecurity(page)
+        await button(page).click()
+        await confirm(page).click()
+        await expect(notice(page)).toHaveText(ENDED)
+        await expect(notice(tab)).toContainText(BY_SERVER)
+        await tab.evaluate(() => window.releaseTabEvents?.())
+        await expect(notice(tab)).toHaveCount(0)
+        await expect(form(tab)).toBeVisible()
+    })
+})
 
 test('with no answer of the server, the form says that the other devices can still be signed in', async ({
     page,
@@ -96,7 +149,7 @@ test('with no answer of the server, the form says that the other devices can sti
     const { email, password } = await newMember()
     await loginAs(page, email, password)
     await openAccountSecurity(page)
-    const fail = await holdRequest(page)
+    const fail = await holdRequest(page, 'abort')
     await button(page).click()
     await confirm(page).click()
     await expect(form(page)).toBeVisible()
@@ -121,7 +174,7 @@ test('a user who is signed in again before the failure reads it in the app', asy
     const { email, password } = await newMember()
     await loginAs(page, email, password)
     await openAccountSecurity(page)
-    const fail = await holdRequest(page)
+    const fail = await holdRequest(page, 'abort')
     await button(page).click()
     await confirm(page).click()
     await expect(notice(page)).toHaveText(WAITING)
