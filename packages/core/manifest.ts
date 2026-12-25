@@ -29,6 +29,8 @@ export default defineManifest({
             groupMemberRemoval: 'client/lib/groups/removal-notice#GroupMemberRemovalNotice',
             issueAddress: 'client/lib/help/types#IssueAddress',
             memberDrawer: 'client/lib/members/member-panel#MemberDrawerPanel',
+            notificationTypes: 'client/lib/notify/notification-types#NotificationTypes',
+            notifyEvents: 'client/lib/notify/registry#PackageNotifyEvents',
             previews: 'client/file-viewer/types#PreviewContribution',
             search: 'shared/lib/search/types#SearchContribution',
             setupSteps: 'client/lib/setup/types#SetupStep',

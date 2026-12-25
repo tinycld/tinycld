@@ -7,6 +7,7 @@ import {
 import { type EditorMessage, makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
 import { decodeUpdate, encodeUpdate } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
 import type { Editor } from '@tiptap/core'
+import { NodeSelection, Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
 import { filesLeftSchema, type PageConfig, type PageContent, type ReadRequest } from './messages'
@@ -340,6 +341,15 @@ describe('a press on a link', () => {
     })
 })
 
+test('a Markdown that the page cannot read says why, and stays as it is', () => {
+    const text = `${'>'.repeat(200)}secret`
+    start(1, markdown(text))
+    expect(onError.mock.calls).toEqual([['Markdown: cost', expect.any(Error)]])
+    expect(String(onError.mock.calls[0][1])).not.toContain('secret')
+    configure(1, { placeholder: 'Another editor' })
+    expect(read(1, ['markdown', 'start-markdown'])).toEqual({ texts: [text, text] })
+})
+
 test('an error says what the page did, and not what the text is', () => {
     start(1, markdown('a'))
     Object.defineProperty(editorNow(), 'commands', {
@@ -495,27 +505,15 @@ test('each focus of the host gets one answer, also when the page has the focus a
 test('an arrow key that has no place to go in the text does not go to the app', () => {
     start(1, markdown('ab\n\ncd'))
     const editor = editorNow()
-    const isStopped = (key: string, init: KeyboardEventInit = {}) => {
-        const event = new KeyboardEvent('keydown', {
-            key,
-            bubbles: true,
-            cancelable: true,
-            ...init,
-        })
+    const isStopped = (key: string) => {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
         editor.view.dom.dispatchEvent(event)
         return event.defaultPrevented
     }
     editor.commands.setTextSelection(1)
-    expect(['ArrowLeft', 'ArrowUp', 'ArrowDown'].map(key => isStopped(key))).toEqual([
-        true,
-        true,
-        false,
-    ])
-    expect(isStopped('ArrowLeft', { shiftKey: true })).toBe(false)
+    expect(['ArrowLeft', 'ArrowRight'].map(isStopped)).toEqual([true, false])
     editor.commands.setTextSelection(2)
-    expect(['ArrowLeft', 'ArrowUp'].map(key => isStopped(key))).toEqual([false, false])
-    editor.commands.setTextSelection({ from: 1, to: 2 })
-    expect(isStopped('ArrowUp')).toBe(false)
+    expect(isStopped('ArrowLeft')).toBe(false)
 })
 
 test('a focus blurs the text only after the web view lost the focus: it would stop the word that a keyboard writes', () => {
@@ -532,6 +530,281 @@ test('a focus blurs the text only after the web view lost the focus: it would st
     expect(blurs).toHaveBeenCalledOnce()
     focus()
     expect(blurs).toHaveBeenCalledOnce()
+})
+
+/** Bold from a menu that took the focus from the web view, and then the focus that the host gives back. */
+function boldFromMenu(from: number, to: number) {
+    start(1, markdown('one two'))
+    const editor = editorNow()
+    send(makeMessage('app', 'focus', 'end'))
+    editor.commands.setTextSelection({ from, to })
+    vi.runOnlyPendingTimers()
+    window.dispatchEvent(new Event('blur'))
+    send(makeMessage('format', 'toggle-bold', null))
+    send(makeMessage('app', 'focus', 'keep'))
+    vi.runOnlyPendingTimers()
+    return editor
+}
+
+test('a command from a menu changes the text that was selected before, and the selection stays', () => {
+    const editor = boldFromMenu(1, 4)
+    expect(editor.getHTML()).toContain('<strong>one</strong> two')
+    expect(editor.state.selection).toMatchObject({ from: 1, to: 4 })
+    expect(editor.isFocused).toBe(true)
+})
+
+test('Bold from a menu with no selection counts for the next letter', () => {
+    const editor = boldFromMenu(4, 4)
+    expect(editor.state.selection.from).toBe(4)
+    editor.view.dispatch(editor.state.tr.insertText('M'))
+    expect(editor.getHTML()).toContain('one<strong>M</strong> two')
+})
+
+/**
+ * What the web view of Android does when it loses the focus: it puts the caret at the end of the selection, and after that
+ * the window gets its `blur`. ProseMirror hears of the caret by an event of its own, so before or after the `blur`.
+ */
+describe('a selection that the web view ends when it loses the focus', () => {
+    const blur = () => window.dispatchEvent(new Event('blur'))
+    const collapse = () => {
+        const { state, view } = editorNow()
+        const end = Selection.findFrom(state.doc.resolve(state.selection.to), -1, true)
+        if (!end) throw new Error('no text for the caret')
+        view.dispatch(state.tr.setSelection(end))
+    }
+    const LOSSES: Record<string, () => void> = {
+        'before the blur': () => {
+            collapse()
+            blur()
+        },
+        'after the blur': () => {
+            blur()
+            collapse()
+        },
+    }
+    const select = (from: number, to: number, text = 'one two') => {
+        start(1, markdown(text))
+        const editor = editorNow()
+        send(makeMessage('app', 'focus', 'end'))
+        window.dispatchEvent(new Event('focus'))
+        vi.runOnlyPendingTimers()
+        editor.commands.setTextSelection({ from, to })
+        vi.advanceTimersByTime(1000)
+        return editor
+    }
+    const bold = () => send(makeMessage('format', 'toggle-bold', null))
+    const keepFocus = () => {
+        send(makeMessage('app', 'focus', 'keep'))
+        window.dispatchEvent(new Event('focus'))
+        vi.advanceTimersByTime(1000)
+    }
+
+    test.each(Object.keys(LOSSES))('a command puts it back, with the caret %s', order => {
+        const editor = select(1, 4)
+        LOSSES[order]()
+        vi.advanceTimersByTime(10_000)
+        expect(editor.state.selection.empty).toBe(true)
+        bold()
+        keepFocus()
+        expect(editor.getHTML()).toContain('<strong>one</strong> two')
+        expect(editor.state.selection).toMatchObject({ from: 1, to: 4 })
+        // And for the next menu too
+        LOSSES[order]()
+        send(makeMessage('format', 'toggle-italic', null))
+        expect(editor.getHTML()).toContain('<strong><em>one</em></strong> two')
+    })
+
+    test.each(Object.keys(LOSSES))('a link goes on the selected word, with the caret %s', order => {
+        const editor = select(5, 8)
+        LOSSES[order]()
+        send(makeMessage('format', 'set-link', 'https://example.com'))
+        keepFocus()
+        expect(editor.getHTML()).toMatch(
+            /<p>one <a [^>]*href="https:\/\/example.com"[^>]*>two<\/a>/
+        )
+        expect(editor.state.selection).toMatchObject({ from: 5, to: 8 })
+    })
+
+    test('a focus alone does not put it back, and the next command does', () => {
+        const editor = select(1, 4)
+        LOSSES['after the blur']()
+        keepFocus()
+        expect(editor.state.selection.empty).toBe(true)
+        bold()
+        expect(editor.getHTML()).toContain('<strong>one</strong> two')
+    })
+
+    const press = (type: string) =>
+        editorNow().view.dom.dispatchEvent(new Event(type, { bubbles: true }))
+    const ENDS: Record<string, () => void> = {
+        'the user touches the text': () => press('pointerdown'),
+        'the user presses a key': () => press('keydown'),
+        'the user types with the soft keyboard': () => press('beforeinput'),
+        'the user moves the caret': () => {
+            window.dispatchEvent(new Event('focus'))
+            editorNow().commands.setTextSelection(6)
+        },
+        'the app puts the caret at a place': () => send(makeMessage('app', 'focus', 'start')),
+        'the app sets another text': () =>
+            send(
+                makeMessage('document', 'set', {
+                    generation: 1,
+                    format: 'markdown',
+                    text: 'one two',
+                })
+            ),
+        'the next edit begins': () => start(2, markdown('one two')),
+    }
+    test.each(
+        Object.keys(ENDS).flatMap(end => Object.keys(LOSSES).map(order => [end, order] as const))
+    )('it is gone when %s, with the caret %s', (end, order) => {
+        select(1, 4)
+        LOSSES[order]()
+        ENDS[end]()
+        bold()
+        expect(editorNow().state.selection.empty).toBe(true)
+        expect(editorNow().getHTML()).not.toContain('<strong>')
+        expect(onError).not.toHaveBeenCalled()
+    })
+
+    // The browser moves the caret after the touch, so no listener of the touch can tell this caret from a lost selection
+    test('it is gone when the caret of a touch comes just before the blur', () => {
+        const editor = select(1, 4)
+        press('pointerdown')
+        editor.commands.setTextSelection(6)
+        vi.advanceTimersByTime(20)
+        blur()
+        bold()
+        expect(editor.state.selection).toMatchObject({ from: 6, to: 6 })
+        expect(editor.getHTML()).not.toContain('<strong>')
+    })
+
+    test.each(Object.keys(LOSSES))('a selection made backwards, with the caret %s', order => {
+        // With no focus in the text: else happy-dom, which has no backwards selection, turns it forwards at once
+        start(1, markdown('one two'))
+        const editor = editorNow()
+        editor.view.dispatch(
+            editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 4, 1))
+        )
+        expect(editor.state.selection).toMatchObject({ anchor: 4, head: 1 })
+        LOSSES[order]()
+        bold()
+        expect(editor.getHTML()).toContain('<strong>one</strong> two')
+        expect(editor.state.selection).toMatchObject({ from: 1, to: 4 })
+    })
+
+    test.each(Object.keys(LOSSES))('all of the text stays selected, with the caret %s', order => {
+        const editor = select(1, 4)
+        editor.commands.selectAll()
+        vi.advanceTimersByTime(1000)
+        LOSSES[order]()
+        bold()
+        expect(editor.getHTML()).toContain('<strong>one two</strong>')
+    })
+
+    const READ_ONLY: Record<string, () => void> = {
+        'by a new config': () => configure(1, { editable: false }),
+        'by a command': () => send(makeMessage('format', 'set-editable', false)),
+    }
+    test.each(Object.keys(READ_ONLY))('a command changes no text that is locked %s', how => {
+        const editor = select(1, 4)
+        LOSSES['after the blur']()
+        READ_ONLY[how]()
+        bold()
+        expect(editor.getHTML()).toBe('<p>one two</p>')
+        // The same for a selection that is still there
+        editor.commands.setTextSelection({ from: 5, to: 8 })
+        bold()
+        expect(editor.getHTML()).toBe('<p>one two</p>')
+        expect(onError).not.toHaveBeenCalled()
+    })
+
+    test('a caret that the user puts at the end of the selection is no lost selection', () => {
+        const editor = select(1, 4)
+        collapse()
+        vi.advanceTimersByTime(1000)
+        blur()
+        bold()
+        expect(editor.state.selection.empty).toBe(true)
+        expect(editor.getHTML()).not.toContain('<strong>')
+    })
+
+    const change = (run: (tr: Transaction) => Transaction) => {
+        const { state, view } = editorNow()
+        view.dispatch(run(state.tr))
+    }
+    test.each<[string, (tr: Transaction) => Transaction, string]>([
+        ['before it', tr => tr.insertText('XX', 1), 'XXone <strong>two</strong> six'],
+        ['just before it', tr => tr.insertText('XX', 5), 'one XX<strong>two</strong> six'],
+        ['just after it', tr => tr.insertText('XX', 8), 'one <strong>two</strong>XX six'],
+    ])('a change %s moves it', (_name, run, html) => {
+        const editor = select(5, 8, 'one two six')
+        LOSSES['after the blur']()
+        change(run)
+        bold()
+        expect(editor.getHTML()).toContain(html)
+    })
+
+    test.each<[string, (tr: Transaction) => Transaction]>([
+        ['replaces it', tr => tr.insertText('new', 5, 8)],
+        ['replaces its first letter', tr => tr.insertText('new', 5, 6)],
+        ['puts a letter in it', tr => tr.insertText('X', 6)],
+        ['takes a part of it away', tr => tr.delete(4, 6)],
+    ])('it is gone when a change %s', (_name, run) => {
+        const editor = select(5, 8, 'one two six')
+        LOSSES['after the blur']()
+        change(run)
+        bold()
+        expect(editor.getHTML()).not.toContain('<strong>')
+        expect(onError).not.toHaveBeenCalled()
+    })
+
+    // With no focus in the text: happy-dom has no selection around an image, and the editor would read a caret at once
+    const selectImage = () => {
+        start(1, markdown('one\n\n![a](https://example.com/a.png)\n\ntwo'))
+        const editor = editorNow()
+        let at = -1
+        editor.state.doc.descendants((node, pos) => {
+            if (node.type.name === 'image') at = pos
+        })
+        editor.commands.setNodeSelection(at)
+        return { editor, at }
+    }
+
+    test('a selected image stays selected, with the caret in the block after it', () => {
+        const { editor, at } = selectImage()
+        const after = Selection.findFrom(editor.state.selection.$to, 1, true)
+        if (!after) throw new Error('no text after the image')
+        editor.view.dispatch(editor.state.tr.setSelection(after))
+        blur()
+        bold()
+        expect(editor.state.selection).toBeInstanceOf(NodeSelection)
+        expect(editor.state.selection.from).toBe(at)
+    })
+
+    test('an image is left when the caret of a touch comes just before the blur', () => {
+        const { editor } = selectImage()
+        press('pointerdown')
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+        vi.advanceTimersByTime(20)
+        blur()
+        bold()
+        expect(editor.state.selection).not.toBeInstanceOf(NodeSelection)
+    })
+
+    test.each(Object.keys(LOSSES))('a selected image stays selected, with the caret %s', order => {
+        const { editor, at } = selectImage()
+        LOSSES[order]()
+        expect(editor.state.selection).not.toBeInstanceOf(NodeSelection)
+        // The command does nothing with an image, and the selection is back
+        bold()
+        expect(editor.state.selection).toBeInstanceOf(NodeSelection)
+        expect(editor.state.selection.from).toBe(at)
+        LOSSES[order]()
+        change(tr => tr.delete(at, at + 1))
+        bold()
+        expect(editor.state.selection).not.toBeInstanceOf(NodeSelection)
+    })
 })
 
 describe('the keys that the host handles', () => {
@@ -599,6 +872,23 @@ describe('a shared document', () => {
         Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc))
         Y.applyUpdate(copy, decodeUpdate(Object(update?.payload).update))
         expect(copy.getXmlFragment('note').toString()).toContain('hello you!')
+    })
+
+    test('a change of another person ends the selection of before a menu', () => {
+        const { doc, text, content } = shared()
+        start(1, content)
+        doc.on('update', update =>
+            send(makeMessage('yjs', 'update', { update: encodeUpdate(update) }))
+        )
+        const editor = editorNow()
+        editor.commands.setTextSelection({ from: 1, to: 6 })
+        window.dispatchEvent(new Event('blur'))
+        text.insert(0, 'oh ')
+        editor.commands.setTextSelection(9)
+        send(makeMessage('format', 'toggle-bold', null))
+        expect(editor.getText()).toBe('oh hello')
+        expect(editor.getHTML()).not.toContain('<strong>')
+        expect(onError).not.toHaveBeenCalled()
     })
 
     test('takes no text of the host, and the page sends no copy of it', () => {

@@ -1,5 +1,6 @@
 import { hooks } from 'ferrobase:server'
 import { auditCollection } from '@tinycld/core/server/audit'
+import './catalog-route'
 import './saved'
 import './shares'
 
