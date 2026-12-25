@@ -474,8 +474,8 @@ importers:
         specifier: 0.25.1
         version: 0.25.1(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
       react-native-drax:
-        specifier: github:nathanstitt/react-native-drax#cd1b216517a66493fef063438e703e0b99dd6149
-        version: https://codeload.github.com/nathanstitt/react-native-drax/tar.gz/cd1b216517a66493fef063438e703e0b99dd6149(de73b3f249c03e51ebe3ba7c763ae725)
+        specifier: github:nathanstitt/react-native-drax#fb154d6e6bb308049ff10771c4f72ddb5d3722e3
+        version: https://codeload.github.com/nathanstitt/react-native-drax/tar.gz/fb154d6e6bb308049ff10771c4f72ddb5d3722e3(de73b3f249c03e51ebe3ba7c763ae725)
       react-native-external-keyboard:
         specifier: 2.0.2
         version: 2.0.2(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
@@ -5966,8 +5966,8 @@ packages:
       react: '*'
       react-native: '*'
 
-  react-native-drax@https://codeload.github.com/nathanstitt/react-native-drax/tar.gz/cd1b216517a66493fef063438e703e0b99dd6149:
-    resolution: {gitHosted: true, integrity: sha512-rhwERtFUBSMkXPPJ/0tn1l+TqT8obJ0GvwshCmIJ4OBqxi/oMnkjjto5yjdj2/v4BgkZjau1rNwoU9KDNN/dRA==, tarball: https://codeload.github.com/nathanstitt/react-native-drax/tar.gz/cd1b216517a66493fef063438e703e0b99dd6149}
+  react-native-drax@https://codeload.github.com/nathanstitt/react-native-drax/tar.gz/fb154d6e6bb308049ff10771c4f72ddb5d3722e3:
+    resolution: {gitHosted: true, integrity: sha512-YHeGg+C4aik5CQocP1jKB6lH6Kt3kp+2lbxBG9o8bl0fdx/gDq84d7H8U6BtV/yVR3CGYv0vjKpNbnJpXZUnUg==, tarball: https://codeload.github.com/nathanstitt/react-native-drax/tar.gz/fb154d6e6bb308049ff10771c4f72ddb5d3722e3}
     version: 1.1.0
     peerDependencies:
       react: '>=18.0.0'
@@ -12308,7 +12308,7 @@ snapshots:
       react: 19.3.0
       react-native: 0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2)
 
-  react-native-drax@https://codeload.github.com/nathanstitt/react-native-drax/tar.gz/cd1b216517a66493fef063438e703e0b99dd6149(de73b3f249c03e51ebe3ba7c763ae725):
+  react-native-drax@https://codeload.github.com/nathanstitt/react-native-drax/tar.gz/fb154d6e6bb308049ff10771c4f72ddb5d3722e3(de73b3f249c03e51ebe3ba7c763ae725):
     dependencies:
       react: 19.3.0
       react-native: 0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2)
