@@ -62,20 +62,18 @@ export function firstLabel(
 
 const FIGURES: readonly ResultType[] = ['number', 'money', 'percent']
 
-const UTC: Zone = { name: 'UTC', changes: [] }
-
-// The server has no Intl and a label has no reader's zone, so the text says that its time is in UTC
-function instantText(value: CellValue): string {
-    const at = typeof value === 'number' ? new Date(value) : null
-    const text = at ? at.toISOString() : String(value)
-    const shown = formatDateTimeAt(text, UTC, true)
-    return shown === text ? text : `${shown} UTC`
-}
-
-/** A label in a text of the engine, as a client shows it. */
-export function labelText(value: CellValue, type: ResultType, currency: string): string {
+/** A label in a text of the engine, as a client shows it. A date-time is in the zone of the reader. */
+export function labelText(
+    value: CellValue,
+    type: ResultType,
+    currency: string,
+    zone: Zone
+): string {
     if (value === null || value === '') return ''
-    if (type === 'datetime') return instantText(value)
+    if (type === 'datetime') {
+        const text = typeof value === 'number' ? new Date(value).toISOString() : String(value)
+        return formatDateTimeAt(text, zone, true)
+    }
     if (type === '') return String(value)
     // SQLite gives a truth as 0 or 1, and the label of an option as a text
     if (type === 'bool') return typedLabelText(type, Boolean(value), currency, DEFAULT_DISPLAY)
