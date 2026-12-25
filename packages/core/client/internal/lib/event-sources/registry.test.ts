@@ -2,6 +2,7 @@ import type { SlotEntry } from 'ferrobase:packages'
 import {
     createEventSources,
     type EventSourceRegistry,
+    sourcesOfTarget,
 } from '@tinycld/core/client/internal/lib/event-sources/registry'
 import type { EventSourceModule } from '@tinycld/core/client/lib/event-sources/types'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -66,6 +67,15 @@ describe('the sources', () => {
             target: 'sprockets',
             position: 1,
         })
+    })
+
+    it('of a host are only those with its target', async () => {
+        const registry = await loaded(
+            entry('widgets', [source('due'), source('booked', { target: 'timeline' })]),
+            entry('gadgets', [source('late', { target: 'timeline' })])
+        )
+        const found = sourcesOfTarget(sourcesOf(registry), 'sprockets')
+        expect(found.map(({ key }) => key)).toEqual(['widgets/due'])
     })
 
     it('leave out a second source with the same target, id and package', async () => {

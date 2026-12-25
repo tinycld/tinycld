@@ -35,6 +35,7 @@
 @tinycld/core/client/lib/stores/comments-drawer-store
 @tinycld/core/client/lib/use-comment-mutations
 @tinycld/core/client/lib/use-mention-candidates
+@tinycld/core/client/ui/comments
 @tinycld/core/server/comments
 @tinycld/core/server/notify
 @tinycld/core/server/notify/registry

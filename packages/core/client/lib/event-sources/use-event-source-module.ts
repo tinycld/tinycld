@@ -1,5 +1,5 @@
 import { eventSources } from '@tinycld/core/client/internal/lib/event-sources/registry'
-import { useGivenSources } from '@tinycld/core/client/lib/event-sources/registry'
+import { useGivenSources } from '@tinycld/core/client/internal/lib/event-sources/use-given-sources'
 import type { EventSourceModule } from '@tinycld/core/client/lib/event-sources/types'
 import { useEffect } from 'react'
 

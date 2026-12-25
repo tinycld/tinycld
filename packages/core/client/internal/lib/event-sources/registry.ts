@@ -65,6 +65,10 @@ function withSources(
     return sources.sort(byPosition)
 }
 
+/** A host shows only what a package gave to it, not what another host got. */
+export const sourcesOfTarget = (sources: readonly GivenSource[], target: string) =>
+    sources.filter(source => source.target === target)
+
 /** A factory, so that a test gives its own entries. */
 export function createEventSources(entries: () => readonly SlotEntry<unknown>[]) {
     const useStore = create<State>()(() => ({ sources: [], modules: new Map() }))

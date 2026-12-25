@@ -27,8 +27,14 @@ test('the source of a package that the user cannot open is not there', async ({
     newMember,
 }) => {
     const { id, email, password } = await newMember()
-    await setPackageAccess(server, id, 'shortcutstub', 'none')
     await loginAs(page, email, password)
     await navigateToPackage(page, 'notestub')
+    // The second source shows first, so its list and its module are loaded: only the access can remove it
+    await expect(sources(page)).toHaveText([
+        'Notes dueA note is due',
+        'Shortcuts dueA shelf is due',
+    ])
+
+    await setPackageAccess(server, id, 'shortcutstub', 'none')
     await expect(sources(page)).toHaveText(['Notes dueA note is due'])
 })

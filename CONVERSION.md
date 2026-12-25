@@ -2355,7 +2355,9 @@ export default [
 
 | Old | New |
 |---|---|
-| `eventSources: [{ target, id, label, color, order, module }]` of the manifest | The list above. `order` is `position`, and `module` is `load` |
+| `eventSources: [{ target, id, label, color, order, module }]` of the manifest | The list above. `module` is `load` |
+| `order`, which was optional | `position`, which each source must have. A list with a source without it does not show |
+| `eventSourceHost: true` of the manifest of the host | Nothing: it goes away. A package is a host when it calls `usePackageEventSources` |
 | `packageEventSources[target]` | `usePackageEventSources(target)` of `@tinycld/core/client/lib/event-sources/registry`. It leaves out the sources of a closed package |
 | `useEventSourceModule(target, id)` | `useEventSourceModule(target, source.key)` of `…/lib/event-sources/use-event-source-module`: two packages can use one `id` |
 | `href: Href`, built with `useOrgHref` | `href: string`, built with `packageHref` |
