@@ -1,6 +1,5 @@
 # Lane 1c
 @tinycld/core/reports/components/hub/NewReportDialog
-@tinycld/core/reports/hooks/usePanelTitle
 @tinycld/core/reports/lib/column-measure
 @tinycld/core/reports/lib/date-time
 @tinycld/core/reports/lib/dates
@@ -16,4 +15,3 @@
 @tinycld/core/reports/lib/types
 @tinycld/core/reports/lib/view-url
 @tinycld/core/reports/screens/NewReportScreen
-@tinycld/core/reports/screens/ReportScreen

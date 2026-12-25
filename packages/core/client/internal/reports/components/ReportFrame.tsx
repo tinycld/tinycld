@@ -1,0 +1,43 @@
+import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { View } from 'react-native'
+import { MessageBody } from './MessageBody'
+import { ReportHeader } from './ReportHeader'
+import { LoadingBody } from './ReportStates'
+
+export const NOT_INSTALLED = 'This kind of report is not installed'
+
+interface ReportFrameProps {
+    title: string
+    state: 'loading' | 'error' | 'no-access' | 'unknown-source'
+    onBack: () => void
+    backLabel?: string
+    onRetry?: () => void
+}
+
+/** The report screen before its record is ready, or when it cannot be shown. */
+export function ReportFrame({ title, state, onBack, backLabel, onRetry }: ReportFrameProps) {
+    const retry = onRetry ? { label: 'Retry', testID: 'report-retry', onPress: onRetry } : null
+    return (
+        <View testID="report-screen" className="flex-1 bg-background">
+            <DocumentTitle title={title} pkg="Reports" />
+            <ReportHeader title={title} onBack={onBack} backLabel={backLabel} actions={[]} />
+            <LoadingBody isVisible={state === 'loading'} />
+            <MessageBody
+                isVisible={state === 'error'}
+                testID="report-error"
+                message="Could not load this report"
+                action={retry}
+            />
+            <MessageBody
+                isVisible={state === 'no-access'}
+                testID="report-no-access"
+                message="You no longer have access to this report"
+            />
+            <MessageBody
+                isVisible={state === 'unknown-source'}
+                testID="report-unknown-source"
+                message={NOT_INSTALLED}
+            />
+        </View>
+    )
+}

@@ -60,14 +60,14 @@ export function useHubActions() {
     const reportBase = useReportBase()
     const { reports, withRow } = useReportRow()
     const copy = useMutation({
-        mutationFn: (id: string) =>
+        mutationFn: ({ id, title }: { id: string; title?: string }) =>
             withRow(id, async report => {
                 const copyId = newId()
                 await saved(
                     reports.insert({
                         id: copyId,
                         owner: user.id,
-                        title: copyTitle(report.title ?? ''),
+                        title: title ?? copyTitle(report.title ?? ''),
                         description: report.description,
                         spec: report.spec,
                         published: false,
@@ -97,7 +97,8 @@ export function useHubActions() {
         onError: showReportError('reports.publish', 'Could not change who sees the report'),
     })
     return {
-        duplicate: (id: string) => copy.mutate(id),
+        /** With no `title`, the copy is "Copy of …". */
+        duplicate: (id: string, title?: string) => copy.mutate({ id, title }),
         remove: (id: string) => remove.mutate(id),
         setPublished: (id: string, published: boolean) => publish.mutate({ id, published }),
         isPending: copy.isPending || remove.isPending || publish.isPending,

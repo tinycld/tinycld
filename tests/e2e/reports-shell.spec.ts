@@ -1,4 +1,5 @@
-// The list of the reports and the share dialog. The report screen and the builder have their own specs.
+// The list of the reports, the share dialog, and the states of the report screen that need no run. The run of a report
+// and the builder have their own specs.
 import type { Browser, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import {
@@ -10,6 +11,7 @@ import {
     TEST_COLLABORATOR_NAME,
     TEST_USER_NAME,
 } from './helpers'
+import { pressToolbar } from './report-view-helpers'
 import {
     addReturn,
     addSale,
@@ -331,6 +333,68 @@ test('the shared tab lists more reports than a filter can name', async ({
     } finally {
         await reader.close()
     }
+})
+
+test('a broken report names what is missing, and runs nothing', async ({ page }) => {
+    const runs: string[] = []
+    page.on('request', request => {
+        if (request.url().includes('/reports/run')) runs.push(request.url())
+    })
+    await login(page, { startAt: HUB })
+    await hubRow(page, 'Broken report').click()
+
+    await expect(page.getByTestId('report-title')).toHaveText('Broken report')
+    await expect(page.getByTestId('report-missing')).toContainText(
+        'the source "salesstub.gone" does not exist'
+    )
+    await expect(page.getByTestId('report-missing-edit')).toHaveCount(0)
+    await expect(page.getByTestId('report-save-as')).toHaveCount(0)
+    expect(runs).toEqual([])
+
+    await page.getByTestId('report-back').click()
+    await expect(page).toHaveURL(/\/a\/reports$/)
+})
+
+test('a report that the reader cannot read says so', async ({ page }) => {
+    await login(page, { startAt: `${HUB}/noSuchReport00` })
+    await expect(page.getByTestId('report-no-access-message')).toHaveText(
+        'You no longer have access to this report'
+    )
+    await page.getByTestId('report-back').click()
+    await expect(page).toHaveURL(/\/a\/reports$/)
+})
+
+// Until the run has its route, the server answers 501. The run tries such an answer 3 times, with waits of 1 s and 2 s,
+// so this test and the next one take about 4 s.
+test('a refused run shows a message, and the report can still be shared', async ({
+    page,
+    server,
+}) => {
+    const title = uniqueName('Refused')
+    const [id = ''] = await seedReports(server, [{ title, source: 'salesstub.sales' }])
+    await login(page, { startAt: `${HUB}/${id}` })
+
+    await expect(page.getByTestId('report-title')).toHaveText(title)
+    await expect(page.getByTestId('report-error-message')).toHaveText('Could not load this report')
+    await expect(page.getByTestId('report-loading')).toHaveCount(0)
+    await expect(page).toHaveTitle(new RegExp(title))
+
+    await pressToolbar(page, 'report-share-open', 'Share')
+    await addPerson(page, TEST_COLLABORATOR_NAME)
+    await page.getByTestId('report-share-done').click()
+    await expect(shareDialog(page)).toHaveCount(0)
+})
+
+test('on a phone the report screen has its actions in a menu', async ({ page, server }) => {
+    const title = uniqueName('Phone screen')
+    const [id = ''] = await seedReports(server, [{ title, source: 'salesstub.sales' }])
+    await page.setViewportSize(PHONE)
+    await login(page, { startAt: `${HUB}/${id}` })
+
+    await expect(page.getByTestId('report-title')).toHaveText(title)
+    await expect(page.getByTestId('report-error')).toBeVisible()
+    await pressToolbar(page, 'report-share-open', 'Share')
+    await expect.poll(async () => (await shareDialog(page).boundingBox())?.width).toBe(PHONE.width)
 })
 
 // The descriptions of this list are more than one answer of an aggregate takes (1 MiB)
