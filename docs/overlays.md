@@ -413,8 +413,8 @@ the whole chain when chosen.
 bottom edge by default, or hangs from the top with `side="top"` (which Popover
 and Menu derive from where the trigger sits). The corners, the border, the drag pill and the dismiss gesture all
 face away from that edge. Packages use it directly only for something that is
-a sheet on every breakpoint (the mobile More menu, the notification drawer,
-the file picker). `Sheet.Body` stretches its content to the sheet's full width,
+a sheet on every breakpoint (the mobile More menu, the file picker), or for a
+list that is a `Drawer` in a wide window (the notifications). `Sheet.Body` stretches its content to the sheet's full width,
 so a body authored around a popover's narrow box fills it rather than hugging
 the left edge. It replaces `BottomDrawer`, keeps its gesture and its "rests
 on the tab bar" behavior, and adds the title/body/footer structure so a Dialog

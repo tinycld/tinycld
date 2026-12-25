@@ -2,6 +2,7 @@ import { defineSeed, type SeedContext, type SeedUserInput } from '@ferrobase/cli
 import { seedAutomation } from '@tinycld/core/server/internal/automation/seed-rows'
 import { seedRules } from '@tinycld/core/server/internal/automation/seed-rules'
 import { seedForms } from '@tinycld/core/server/internal/forms/seed-rows'
+import { seedNotifications } from '@tinycld/core/server/internal/notify/seed-rows'
 import { seedManyUsers, seedStorage } from '@tinycld/core/server/internal/quota/seed-rows'
 import { ORG_ROW_ID } from '@tinycld/core/shared/internal/lib/org-row'
 
@@ -67,6 +68,7 @@ export default defineSeed(async ctx => {
     if (ctx.env === 'test-avatar') await putAvatars(ctx)
     if (ctx.env === 'test-storage') await seedStorage(ctx)
     if (ctx.env === 'test-many-users') await seedManyUsers(ctx)
+    if (ctx.env === 'test-notifications') await seedNotifications(ctx)
 })
 
 /**

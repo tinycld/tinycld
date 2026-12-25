@@ -257,6 +257,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
                     render: createTriggerBridgeRender(trigger, bridge),
                 })),
                 collab: shared?.collab,
+                onMarkdownError: (error, { problem }) => onError(`Markdown: ${problem}`, error),
             }),
             EscapeKey.configure({
                 onEscape: () => {
@@ -530,6 +531,8 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             editor.commands.setContent(request.text, { contentType })
             steps.markStart()
             postLastText(of)
+            // The host then knows that the page is free again. The last text does not say after which set it came
+            if (requestId) answer({})
         } else if (type === DOCUMENT_REPLACE) {
             const request = decode(replaceSchema, payload)
             if (!isOwn(request)) return
@@ -537,7 +540,8 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
                 answer({ text: null, hasTyped: false })
                 return
             }
-            const replaced = steps.replaceStart(request.html, request.format)
+            const { html, format, unreadable } = request
+            const replaced = steps.replaceStart(html, format, unreadable)
             // At once: when this page stops, a message that was sent must not come back into its box. Before the answer:
             // the host reads the last text after it, and must not get the one before the replace.
             postLastText(of)

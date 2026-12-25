@@ -12,6 +12,8 @@ import {
 interface PressableLinkProps extends Omit<PressableProps, 'onPress' | 'role' | 'style'> {
     href: Href
     style?: ViewStyle
+    /** Runs before the page opens here, and not when the browser opens it in a new tab or a new window. */
+    onOpen?: () => void
 }
 
 /** True for a click that the browser must handle itself: it opens a new tab or a new window. */
@@ -25,10 +27,11 @@ function isForBrowser(event: GestureResponderEvent): boolean {
  * A `Pressable` that opens a page with `openPage`: a real link on web. Use it for each link, in place of the `Link` of One,
  * which can take the user away from a page that they chose later.
  */
-export function PressableLink({ href, ...rest }: PressableLinkProps) {
+export function PressableLink({ href, onOpen, ...rest }: PressableLinkProps) {
     const open = (event: GestureResponderEvent) => {
         if (isForBrowser(event)) return
         event.preventDefault()
+        onOpen?.()
         openPage(href)
     }
     // React Native Web makes an `a` of it. The types of React Native do not have the property.

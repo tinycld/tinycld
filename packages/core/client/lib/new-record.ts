@@ -25,10 +25,15 @@ const fresh = (): RecordState => ({ id: newId(), isMaybeSaved: false })
  * lost answer, the next draft would else be a change of the canceled one.
  */
 export function useNewRecordId(): NewRecord {
-    const [store] = useState(() => createStore(fresh))
+    const [{ store }] = useState(makeNewRecord)
     const { id, isMaybeSaved } = useStore(store)
     return { id, isMaybeSaved, store }
 }
+
+export type RecordOfDraft = Pick<NewRecord, 'store'>
+
+/** The same outside of a component, for a draft that a store keeps. */
+export const makeNewRecord = (): RecordOfDraft => ({ store: createStore(fresh) })
 
 export const LOOK_MS = 15_000
 
@@ -61,7 +66,7 @@ const isConflict = hasCode('conflict')
  */
 export async function saveNewRecord<C extends CollectionHandle>(
     collection: FerrobaseCollection<C>,
-    { store }: NewRecord,
+    { store }: RecordOfDraft,
     writes: NewRecordWrites
 ): Promise<void> {
     const { id, isMaybeSaved } = store.getState()

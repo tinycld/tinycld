@@ -1,29 +1,17 @@
 /** Corrections of what the parser of `@tiptap/markdown` reads, for the Markdown that `getEditorMarkdown` writes. */
-import { Extension, type MarkdownToken } from '@tiptap/core'
-import { Image } from '@tiptap/extension-image'
-import { ListItem, TaskList } from '@tiptap/extension-list'
+import { CHARACTER_REFERENCE, readReference } from '@tinycld/core/shared/lib/markdown-references'
+import { Extension, type MarkdownParseHelpers, type MarkdownToken } from '@tiptap/core'
+import { CodeBlock } from '@tiptap/extension-code-block'
 import { Table } from '@tiptap/extension-table'
-import { readCellCode, readImageText } from './markdown-spelling'
+import { readCellCode } from './markdown-spelling'
 
-/** The library removes the backslashes of an image text only before a bracket, so this reads the source again. */
-function imageText(token: MarkdownToken): string {
-    const { raw = '', text = '' } = token
-    let end = '!['.length
-    for (const character of text.split('')) {
-        // The source has a backslash that the text does not have.
-        end += raw[end] === character ? 1 : 2
-    }
-    return readImageText(raw.slice('!['.length, end))
-}
+const REFERENCE_AT_START = new RegExp(`^${CHARACTER_REFERENCE.source}`)
 
-export const MarkdownImage = Image.extend({
-    parseMarkdown: (token, helpers) =>
-        helpers.createNode('image', {
-            src: token.href,
-            title: token.title,
-            alt: imageText(token),
-        }),
-})
+/** For a tokenizer at whose start `marked` ends a text itself, so nobody looks for the next one at each step. */
+const stopsItself = () => -1
+
+const paragraphOf = (text: string, { createNode, createTextNode }: MarkdownParseHelpers) =>
+    createNode('paragraph', {}, [createTextNode(text)])
 
 function withCellCode(token: MarkdownToken): MarkdownToken {
     if (token.type === 'codespan') return { ...token, text: readCellCode(token.text ?? '') }
@@ -39,62 +27,143 @@ const readCell = <Cell extends CellToken>(cell: Cell): Cell => ({
     tokens: cell.tokens.map(withCellCode),
 })
 
+const { markdownTokenizer: tableTokenizer } = Table.config
+const TABLE_START = /^[^\n]*\n(?=[^\n]*\|)[ \t|:]*-[ \t|:-]*(?:\n|$)/
+
 export const MarkdownTable = Table.extend({
+    markdownTokenizer: tableTokenizer && {
+        ...tableTokenizer,
+        // `marked` finds the start of a table itself. The library also finds one where there is no table, and `marked`
+        // then cuts the text at each character.
+        start: stopsItself,
+        // At each block, the library cuts all the text before the next empty line into lines.
+        tokenize: (source, tokens, lexer) =>
+            TABLE_START.test(source) ? tableTokenizer.tokenize(source, tokens, lexer) : undefined,
+    },
     parseMarkdown: (token, helpers) => {
         const header: CellToken[] = token.header ?? []
         const rows: CellToken[][] = token.rows ?? []
         const cells = { header: header.map(readCell), rows: rows.map(row => row.map(readCell)) }
         return Table.config.parseMarkdown?.({ ...token, ...cells }, helpers) ?? []
     },
+    // The library adds empty lines around it, and each load makes a paragraph of them.
+    renderMarkdown: (node, helpers, context) =>
+        (Table.config.renderMarkdown?.(node, helpers, context) ?? '').trim(),
 })
 
-const isTightText = (token: MarkdownToken) => token.type === 'text' && token.tokens !== undefined
-
-/** The library reads a later line of text in a list item as a text with no paragraph, and an image there as text. */
-export const MarkdownListItem = ListItem.extend({
-    parseMarkdown: (token, helpers) => {
-        const { tokens = [] } = token
-        const paragraphs = tokens.map(part =>
-            isTightText(part) ? { ...part, type: 'paragraph' } : part
-        )
-        const isRead = tokens.findLastIndex(isTightText) <= 0
-        const item = isRead ? token : { ...token, tokens: paragraphs }
-        return ListItem.config.parseMarkdown?.(item, helpers) ?? []
+/** The library drops a code block with a space before its fence, and its text with it. */
+export const MarkdownCodeBlock = CodeBlock.extend({
+    parseMarkdown: ({ text, lang }, helpers) => {
+        const content = text ? [helpers.createTextNode(text)] : []
+        return helpers.createNode('codeBlock', { language: lang || null }, content)
     },
 })
-
-const { markdownTokenizer: taskTokenizer } = TaskList.config
-const EMPTY_TASK_AT_END = /(?:^|\n)[ \t]*[-+*][ \t]+\[[ xX]\]$/
-
-/** The parser of a list removes the last space of an item. An empty task at that place needs it. */
-export const MarkdownTaskList = TaskList.extend({
-    markdownTokenizer: taskTokenizer && {
-        ...taskTokenizer,
-        tokenize: (source, tokens, lexer) =>
-            taskTokenizer.tokenize(
-                EMPTY_TASK_AT_END.test(source) ? `${source} ` : source,
-                tokens,
-                lexer
-            ),
-    },
-})
-
-const SPACE_REFERENCE = /&#(9|32);/
 
 /**
- * Reads the character references of a space and of a tab. CommonMark has them, and the library does not know them. They
- * are the one spelling that keeps the spaces at the start of a line.
+ * The library writes the second of two marks that overlap as HTML. It reads that HTML with its backslashes, and without
+ * the marks in it.
  */
-export const SpaceReference = Extension.create({
-    name: 'markdownSpaceReference',
+export const MarkTags = Extension.create({
+    name: 'markdownMarkTags',
     markdownTokenizer: {
-        name: 'markdownSpaceReference',
+        name: 'markdownMarkTags',
         level: 'inline',
-        start: source => source.search(SPACE_REFERENCE),
+        start: stopsItself,
+        tokenize: (source, _tokens, lexer) => {
+            const type = /^<(strong|em)>/.exec(source)?.[1]
+            if (!type) return undefined
+            const open = `<${type}>`
+            const close = `</${type}>`
+            const end = source.indexOf(close, open.length + 1)
+            if (end < 0) return undefined
+            const text = source.slice(open.length, end)
+            const raw = source.slice(0, end + close.length)
+            return { type, raw, text, tokens: lexer.inlineTokens(text) }
+        },
+    },
+})
+
+/**
+ * Reads the character references. The library knows only four of them, and the next save would write `&copy;` as
+ * `&amp;copy;`. The editor writes them for the spaces at the start of a line, and for a mark beside a letter
+ * (`separateMarks`).
+ */
+export const CharacterReference = Extension.create({
+    name: 'markdownCharacterReference',
+    markdownTokenizer: {
+        name: 'markdownCharacterReference',
+        level: 'inline',
+        start: '&',
+        tokenize: (source, tokens) => {
+            const raw = REFERENCE_AT_START.exec(source)?.[0]
+            if (!raw) return undefined
+            // Alone, it is an empty paragraph of the library.
+            if (source === '&nbsp;' && tokens.length === 0) return undefined
+            const text = readReference(raw)
+            return text === raw ? undefined : { type: 'escape', raw, text }
+        },
+    },
+})
+
+/** `[TODO]: fix` is the address of a link, and it shows nothing. With no link to it, it is a text that a user wrote. */
+export const UnusedDefinition = Extension.create({
+    name: 'markdownUnusedDefinition',
+    markdownTokenName: 'def',
+    parseMarkdown: (token, helpers) =>
+        token.isUsed() ? [] : paragraphOf((token.raw ?? '').trim(), helpers),
+})
+
+/** Tags whose content the editor drops, and a comment or an instruction, which has no content. */
+const DROPPED = '(?:head|noscript|object|script|style|title)\\b'
+const DROPPED_TAG = new RegExp(
+    [
+        '^(?:<!--[\\s\\S]*?-->',
+        '<\\?[\\s\\S]*?\\?>',
+        '<!\\[CDATA\\[[\\s\\S]*?\\]\\]>',
+        '<![a-z]+\\s[^>]*>',
+        `<\\/?${DROPPED}[^>]*>)`,
+    ].join('|'),
+    'i'
+)
+
+/** The same in a block, where the parser of the browser reads the whole HTML in one step. */
+const DROPPED_PARTS = new RegExp(
+    [
+        '<!--[\\s\\S]*?(?:-->|$)',
+        '<\\?[\\s\\S]*?(?:\\?>|$)',
+        '<!\\[CDATA\\[[\\s\\S]*?(?:\\]\\]>|$)',
+        '<![a-z][^>]*>?',
+        `<(${DROPPED})[\\s\\S]*?(?:<\\/\\1\\s*>|$)`,
+        `<\\/${DROPPED}[^>]*>?`,
+    ].join('|'),
+    'gi'
+)
+
+const asTextOfHtml = (text: string) =>
+    text
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replace(/\s*\n\s*/g, '<br>')
+
+/** Shows the HTML that the editor drops, such as `<!-- x -->`, as a text. The other HTML of the block stays. */
+export const LiteralHtml = Extension.create({
+    name: 'markdownLiteralHtml',
+    markdownTokenName: 'html',
+    // With no result, the library reads the HTML
+    parseMarkdown: ({ raw = '', ...token }, helpers) => {
+        const html = raw.trim().replace(DROPPED_PARTS, asTextOfHtml)
+        return html === raw.trim()
+            ? []
+            : helpers.parseChildren([{ ...token, raw: html, text: html }])
+    },
+    markdownTokenizer: {
+        name: 'markdownLiteralHtml',
+        level: 'inline',
+        start: stopsItself,
         tokenize: source => {
-            const match = SPACE_REFERENCE.exec(source)
-            if (match?.index !== 0) return undefined
-            return { type: 'escape', raw: match[0], text: String.fromCharCode(Number(match[1])) }
+            const raw = source.startsWith('<') && DROPPED_TAG.exec(source)?.[0]
+            return raw ? { type: 'escape', raw, text: raw } : undefined
         },
     },
 })

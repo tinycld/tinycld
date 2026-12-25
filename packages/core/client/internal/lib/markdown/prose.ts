@@ -1,7 +1,13 @@
 import { translateShortcutGlyphs } from '@ferrobase/client/packages'
+import { readReferences } from '@tinycld/core/shared/lib/markdown-references'
 import type { ReactNode } from 'react'
 
-/** The text of one token, with `Ctrl+` in place of `⌘` when `translates` is true. Text that is already drawn stays. */
+/**
+ * The text of one token, with the character of each reference (`&amp;`), and with `Ctrl+` in place of `⌘` when
+ * `translates` is true. Text that is already drawn stays.
+ */
 export function proseText(text: string | ReactNode[], translates: boolean): string | ReactNode[] {
-    return translates && typeof text === 'string' ? translateShortcutGlyphs(text, false) : text
+    if (typeof text !== 'string') return text
+    const read = readReferences(text)
+    return translates ? translateShortcutGlyphs(read, false) : read
 }

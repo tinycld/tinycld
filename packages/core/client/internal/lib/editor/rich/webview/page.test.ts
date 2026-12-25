@@ -340,6 +340,15 @@ describe('a press on a link', () => {
     })
 })
 
+test('a Markdown that the page cannot read says why, and stays as it is', () => {
+    const text = `${'>'.repeat(200)}secret`
+    start(1, markdown(text))
+    expect(onError.mock.calls).toEqual([['Markdown: cost', expect.any(Error)]])
+    expect(String(onError.mock.calls[0][1])).not.toContain('secret')
+    configure(1, { placeholder: 'Another editor' })
+    expect(read(1, ['markdown', 'start-markdown'])).toEqual({ texts: [text, text] })
+})
+
 test('an error says what the page did, and not what the text is', () => {
     start(1, markdown('a'))
     Object.defineProperty(editorNow(), 'commands', {

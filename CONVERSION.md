@@ -443,7 +443,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -1453,6 +1453,7 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 
 - You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`. A test calls them for 1,001 users in one hook.
 - They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
+- The server has no `packageHref`, so write the page of your package as `/a/<package>…` in `path`. The list of notifications opens it where the build has the package, also before G33.
 - A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
 - `details` with more than 8 KiB of JSON (UTF-8) are an error, and so is a collection or an id of `record` with more than 200 characters. Put ids in `details`, not contents: a job gets the whole row back at each write, and a row that does not fit in its memory ends the job (G121).
 - A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
@@ -1480,13 +1481,74 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 - Your package gives the kind (point 1) and calls `bindNotifications`. There is nothing else to do on the server.
 - The function takes `{ package, type, title, body?, path?, record?, details? }`. The limits are those of point 2. A field `user` is refused: the row is for the user who calls. `record.id` must be the id of a row, and `record.collection` an address such as `widgets/orders`.
-- The typed call is `notifySelf(connection, notification)` in `packages/core/client/internal/lib/notify/notify-self.ts`. It is internal: a feature waits for `notify()` of core.
+- A feature calls `notify.emit` (point 6), and not the function itself.
 - The answer `{ queued: true }` does not say that a row comes. The job asks for the access as for each other notification: `canRead` for a kind of `record`, and the role for `administrators`. A type that the user switched off gives no row.
 - No push goes out, because the user is in the app. The old app also made only the row.
 - Each user has 60 calls in an hour.
 - When the delivery fails at each try, the user gets the empty row, and the administrators get no notice.
 - An API token needs the scopes `read` and `write`. With `read` only, the call is `insufficient_scope`.
 - The refusals are `bad_arguments`, `unknown_notification` (no such type in this package, or no `bindNotifications`), `bad_notification` (over a limit, no record, a wrong path) and `too_many_requests`.
+
+**6. An event of the client.** `notify.emit` tells the user what happened: in a message at the edge of the page, and when the event has the channel `bell`, also in the list of notifications. Example: `tests/fixtures/packages/notestub`, with the spec `tests/e2e/notifications.spec.ts`.
+
+```ts
+// manifest.ts
+client: { slots: { 'core.notifyEvents': 'client/notify-events' } },
+```
+
+```ts
+// client/notify-events.ts
+import type { PackageNotifyEvents } from '@tinycld/core/client/lib/notify/registry'
+
+declare module '@tinycld/core/client/lib/notify/events' {
+    interface NotificationEvents {
+        'widgets.copied': { count: number }
+        'widgets.import_done': { file: string }
+    }
+}
+
+export default {
+    'widgets.copied': { channels: ['toast'], variant: 'info' },
+    'widgets.import_done': { channels: ['toast', 'bell'], variant: 'success', type: 'widgets_import' },
+} satisfies PackageNotifyEvents
+```
+
+```ts
+import { notify } from '@tinycld/core/client/lib/notify'
+
+notify.emit({ event: 'widgets.import_done', title: 'Import done', path: '/a/widgets', data: { file: name } })
+```
+
+- The name of an event starts with the name of the package and a dot. Core leaves out a file with another name, with an error in the log.
+- `type` is a kind of point 1, and it is necessary with the channel `bell`. Its access is `self` or `administrators`. An event has no record, so the server refuses a kind with the access `record` (`bad_notification`): no row comes, and the log has the error. The user can switch the kind off, and the message shows also then.
+- `data` has only plain values, because the row keeps it as `details`.
+- `emit` never throws and waits for nothing. A refusal of the server is only in the log (`core.notify`), and with no network no row comes. For something that the user must find later, call `notifyUsers` on the server.
+- `mutation.error` is the one event of core: a message with the variant `error`. Most failures need none, because `useMutation` shows them.
+
+**7. The switches of the user.** Settings → Notifications has one switch for each type that a package names. Give each kind with `isMutable: true`:
+
+```ts
+// manifest.ts
+client: { slots: { 'core.notificationTypes': 'client/notification-types' } },
+```
+
+```ts
+// client/notification-types.ts
+import type { NotificationTypes } from '@tinycld/core/client/lib/notify/notification-types'
+
+const types: NotificationTypes = {
+    label: 'Widgets',
+    types: [
+        { type: 'widgets_import', label: 'Imports that end' },
+        { type: 'widgets_failed', label: 'Imports that fail', isForAdministrators: true },
+    ],
+}
+export default types
+```
+
+- Give `isForAdministrators` to a kind with the access `administrators`. Then a member does not see a switch that does nothing.
+- The switch of `comment_mention` is in the group of core, so no package gives a switch for it. The package gives only the kind on the server: see "Comments".
+- Core leaves out a file with a type that does not start with `<package>_`, with an error in the log.
 
 **The push.** It is not certain, and the row is what counts.
 
@@ -1516,7 +1578,7 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 | `not_delivered` | The notification itself is lost. The row has no title, no text and no record | Yes |
 
 - After the fifth try, the log has one line with the ids. When the fifth run itself stops in the middle, the state is `no_answer`, and a sixth run writes the line and sends nothing. It comes 160 s later, or at the next start after a stop of the server.
-- **Who sees it:** the user has the field in the own row, and an administrator of the server sees it in the database. No screen shows it now. A screen that lists notifications must show a fixed text for `not_delivered`, because its title is empty.
+- **Who sees it:** the user has the field in the own row, and an administrator of the server sees it in the database. The list of notifications shows no state, only a fixed text for `not_delivered`, because its title is empty.
 
 **A delivery that is lost.** The delivery has 5 tries too. They fail when `canRead` throws each time, or when the server is too busy. A group of users that fails goes on as two halves, so one user with an error does not stop the others. After the fifth try, the next run does this. When the database refuses it, up to 4 more runs try it, for more than an hour:
 
@@ -1552,6 +1614,164 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 | `notify.IsMuted` | `isMuted(db, userId, type)`, only for a message that does not go through `notifyUsers`, such as a mail |
 | `URL` | `path` |
 | `Metadata` | `record` for the subject, `details` for the rest |
+| `notifications.events` of the manifest | The slot `core.notifyEvents` |
+| `notificationTypes` of the manifest | The slot `core.notificationTypes`. It has no `settings`: put them on a settings screen of the package |
+| `url` of `notify.emit` | `path` |
+| The channel `os` | Nothing yet |
+| `import.*`, `account.*`, `settings.*` and `files.pick_rejected` of core | An event of the package that emits it, when it needs one |
+
+## Comments
+
+A package has its own comment collection. Core has the field, the drawer, the threads and the mentions. Example: `tests/fixtures/packages/notestub`, with the spec `tests/e2e/comments.spec.ts`. The rules of the server have the test `packages/core/server/comments/index.test.ts`, and the mentions `packages/core/server/internal/notify/mentions.test.ts`.
+
+**1. The collection.** It has the fields of `BaseCommentRow`, and those that say the place of the comment. Take `client/NoteComments.tsx` and `schema.ts` of the fixture as the start.
+
+```ts
+comments: collection({
+    fields: {
+        order: relation('orders', { required: true, onDelete: 'cascade' }),
+        parent_id: relation('comments', { onDelete: 'cascade' }),
+        body: text({ required: true }),
+        resolved_at: date(),
+        author: relation('users', { onDelete: 'setNull' }),
+        author_name: text(),
+        created_at: date({ required: true }),
+    },
+    indexes: [{ fields: ['order', 'id'] }, { fields: ['parent_id'] }],
+    // …rules: the readers of the record read, each person who can comment creates and updates, and the author deletes
+})
+```
+
+- **Make both indexes.** The field of the record and `id`: each drawer reads these comments, and `bindComments` counts them at each new one. `parent_id`: without it, the delete of a record with 5,000 comments reads all comments again for each of them.
+- `author` is null for a visitor with no account. `author_name` has the name then. A public page cannot read `users`, so there it is also the name of a member.
+- A deleted person stays in `users` with the name, and the comments show it. Never delete the comments, the mentions or the `author` of that person.
+
+**2. The server.** Call `bindComments` for each comment collection. It has the rules that no package may leave out, so do not write them again in a hook of your own:
+
+```ts
+import { bindComments } from '@tinycld/core/server/comments'
+
+const notifications = bindNotifications({ jobs, log, newId, push }, 'widgets')
+
+bindComments({ cron, hooks, reject, notifications }, {
+    collection: 'widgets/comments',
+    target: { collection: 'widgets/orders', field: 'order' },
+    type: 'comment_mention',
+    pathOf: ({ id, order, parent_id }) => `/a/widgets/${order}?thread=${parent_id ?? id}`,
+})
+```
+
+`tsc` refuses a collection without the fields of a comment, a wrong field, and a `pathOf` that reads a field that is not there.
+
+| Rule | Code of the refusal |
+|---|---|
+| The server writes `author`, `author_name` and `created_at` of a new comment of a user. Else a user could write in the name of another person, and that name is in the notification | None: it corrects them |
+| After that, a user can change only `body` and `resolved_at` | `not_changeable` |
+| Only the author can change `body`. Each person whom the rules let update can resolve and reopen | `not_yours` |
+| The text has the limits of `commentProblem`: 4,000 characters and 40 people. A package with its own editor can give `maxCharacters`, at most 10,000. The field of the kit shows the same text before the save | `bad_comment` |
+| A reply belongs to the first comment of a thread, of the same record | `bad_thread`, or `thread_gone` when the thread was deleted |
+| A record has at most 5,000 comments. A client reads all of them, and Ferrobase refuses a read of more than 10,000 rows: then nobody sees a comment | `too_many_comments` |
+
+- Server code with full authority can change each field, for example the place of a comment. It must check the access itself.
+- For a visitor, the server code that takes the comment writes it with `author: null` and the `author_name` that the visitor gave.
+- Give the kind `comment_mention` with the access `record`. Its `canRead` answers for the target, and not for the comment. The user has one switch for the mentions of all packages.
+- `bindComments` calls `notifyMentions`, which stores each mention in `core/comment_mentions`. No client can read or write it. A person gets one notification for a comment. An edit tells only the persons whom it adds. An edit that removes a mention keeps the notification of that person, with the old text.
+- **The delete of a comment takes its mentions and their notifications away,** also for the replies of a deleted thread and for the comments of a deleted record. A job does it a short time after the commit. A push that a device shows already stays there, with the start of the text: nobody can take it back.
+- **A daily check finds the other mentions whose comment is gone,** and deletes them with their notifications. `bindComments` makes its schedule. It is for a record that itself goes by a cascade, such as an order with its customer or a file with its folder: no `before` hook runs for it. It is also for a comment that server code moved to another record and somebody deleted after that. Their notifications thus stay for one day at most. When this is too long, call `withdrawMentions({ collection, type, target })` for each such record in the transaction of the delete.
+- **No `beforeCommit` hook on a comment collection.** Ferrobase gives such a hook the whole row of each comment that goes with the record. With 5,000 long comments the memory is not enough (`out of memory` in the log, `server_error` for the user), and nobody can delete the record. The same is true for a `beforeCommit` hook that reads nothing.
+- **Known limit:** nothing limits how many mentions one author sends. All of them are members of one organization, who can also write in each other way.
+- Nobody gets a notification for a mention of oneself, of a deleted or disabled person, or of a person who cannot read the target. A comment of a guest or of a visitor mentions nobody.
+- An id that is no user shows as plain text with no `@`, in the drawer and in the notification: anybody can write such a token.
+- When the record is deleted, call `withdrawNotifications` for it, when it has other notifications too.
+- **The record can be of another package,** such as a file for `text` and `calc`. Then `target.collection` is the collection of that peer, and `canRead` of the kind asks there: `can(reader, 'read', 'files/items', item)`. Do not ask the access to the comment. The rules of the comments read the same access through the relation.
+
+**A field of your own that the server writes,** such as `edited_at` of `boards`. Register your hook after `bindComments`:
+
+```ts
+bindComments({ cron, hooks, reject, notifications }, { … })
+
+hooks.before('widgets/comments', 'create', ({ record }) => {
+    record.edited_at = null
+})
+hooks.before('widgets/comments', 'update', ({ record, old }) => {
+    if (record.body !== old.body) record.edited_at = Date.now()
+})
+```
+
+Hooks run in the order of their registration. `bindComments` refuses each changed field that is not `body` or `resolved_at`. Before it, your hook would make each edit fail with `not_changeable`. After it, a client that sends `edited_at` is still refused, so the client does not send it: it reads the value of the server.
+
+**Mentions in another text,** such as the description of a card. There is no comment, so the record is both the comment and the target. When several persons write the text together, the server saves it later, and nobody is its author. This is so for `boards`:
+
+```ts
+const collection = 'widgets/orders'
+const type = 'comment_mention'
+
+const tellMentioned = (db: Tx, { id, description }: Rec<'widgets/orders'>, oldBody: string | null) =>
+    notifications.notifyMentions(db, {
+        type,
+        comment: { collection, id, body: description ?? '', author: null, authorName: null },
+        target: { collection, id },
+        path: `/a/widgets/${id}`,
+        isOfServer: true,
+        oldBody,
+    })
+
+hooks.before(collection, 'create', async ({ record, authority, db }) => {
+    if (authority === 'full') await tellMentioned(db, record, null)
+})
+hooks.before(collection, 'update', async ({ record, old, authority, db }) => {
+    if (authority !== 'full' || record.description === old.description) return
+    await tellMentioned(db, record, old.description)
+})
+hooks.before(collection, 'delete', ({ record: { id } }) =>
+    notifications.withdrawMentions({ collection, type, target: { collection, id } })
+)
+// For an order that goes with its customer
+checkMentionsDaily({ cron }, { collection, type })
+```
+
+- With `isOfServer: true` the title is "You were mentioned", with no name. With more than 40 people, the first 40 of the text are mentioned, and the save does not fail. The log has a warning when the save adds a person after the first 40; without `oldBody`, it has one at each save. **Never set it for the write of a user:** test `authority === 'full'`. Else a guest could mention people.
+- **Known limit:** `authority === 'full'` is no full guard. A hook or a route that writes with full authority for a user passes it too. So a guest who edits a shared text can mention a person. `canRead` of the kind still decides who gets the notification.
+- With no author and without `isOfServer`, nobody is mentioned.
+- When a user writes the text directly, give `author: user.id` and no `isOfServer`. Refuse a text for which `parseMentions(description).length > MAX_MENTIONS`, with the message `tooManyMentions`: `notifyMentions` itself only throws. All three are in `shared/lib/comments`.
+- The server knows no author, so a person can get a notification for a mention of oneself. Leave the user out of the people that your editor offers.
+- The `create` hook is for a record that server code makes with a text, such as an import or a copy. Without it, the people in that text get nothing until the next edit.
+- A person gets one notification for each text, so a later edit does not tell them again. The text has no limit here: set one of your own.
+- `checkMentionsDaily` is in `@tinycld/core/server/comments`.
+
+**3. The client.**
+
+| Part | Import |
+|---|---|
+| `buildThreads`, `groupCommentsByKey`, `hasUnresolvedThreads`, `parseMentions`, `commentProblem`, `BaseCommentRow` | `@tinycld/core/shared/lib/comments` |
+| `useBaseCommentMutations` | `@tinycld/core/client/lib/use-comment-mutations` |
+| `CommentComposer`, `CommentDrawer`, `CommentText`, `CommentMarkdown` | `@tinycld/core/client/ui/comments` |
+| `queryFailure`, for the failure of the read | `@tinycld/core/client/lib/query-failure` |
+| `useCommentsDrawerStore` | `@tinycld/core/client/lib/stores/comments-drawer-store` |
+| `useMentionCandidates`, for a field of your own | `@tinycld/core/client/lib/use-mention-candidates` |
+
+- Give `mutateAsync` to `onSubmit`, `onReply` and `onEdit`. The text goes away only after the save, and `useMutation` tells the user of a failure.
+- Pass the `record` of a written comment on to `add` and `reply`. With it, a second try after a lost answer makes no second comment.
+- `draftKey` names the text of a new comment, such as `new:<order>`. The text stays until it is sent or canceled, also when the field goes away. It is not on the device: a reload of the page drops it.
+- The page of `path` reads the thread from the address, calls `open` of the drawer store, and takes it out of the address with `openPage(…, { action: 'replace' })`. Else the same notification does nothing the second time.
+- A body is plain text with a token for each mention. Outside of the drawer, show it with `<CommentText body={…} />`, also on a public page. Never show the token.
+- **Comments in Markdown,** as in `boards`. The drawer and the composer are for plain text only. Make a list of your own from `buildThreads` and `useBaseCommentMutations`, as the old activity list of `boards` was. Show a body with `<CommentMarkdown body={…} />`: it has the props of `MarkdownRenderer`, writes the name of now for each mention, and works on a public page too. In code, a name with a Markdown mark shows its backslash (`Ann\_B`): the editor makes no mention there, so only a token that somebody typed by hand can do it. Edit it with `LazyEditor` and a trigger with `insertsMentionNode: true`, whose `allItems` are the people of your record: see "Text editor". The editor writes the same token. The limit counts the Markdown marks too. **`boards` gives `maxCharacters: 10_000` to `bindComments`,** its old limit, so no comment of today is too long. Its editor then asks `commentProblem(body, 10_000)` before the save.
+- Give the drawer `isError` and `onRetry` from `queryFailure`. Without them, a read that failed looks like a document with no comments.
+- Give the drawer a `key` with the id of the document. It keeps an unsent reply whose thread somebody deleted, and must know that the thread was here.
+- **The query of the comments has no limit.** The marks in the document need all of its comments. The drawer draws only the rows on the screen, and the spec shows it with 500 comments.
+
+**What is different from the old app:**
+
+| Old | New |
+|---|---|
+| The client inserts `comment_mentions` (`mentions` of `useBaseCommentMutations`) | The server does, in `bindComments` |
+| `drive_item`, `parent_comment`, `''` for no value | The fields of your place, `parent_id`, `null` |
+| `buildInsert` with `insertRow` | `insertRow` gets the whole row, with the fields of `place` |
+| `resolve.mutate({ id })` | `resolve.mutate(id)`, and the same for `reopen` and `remove` |
+| `isPending`, `error`, `isReplyPending`, `replyError` | Gone: each field knows its own save |
+| `useMentionSuggestions` of the composer and the drawer | Gone: the field searches itself, and on a public page it does not |
+| `onReply(group, threadId, body)` | `onReply(group, threadId, { body, record })` |
+| `useMentionNames` | Gone: each mention reads its own name |
 
 ## Computed field
 
@@ -4348,8 +4568,10 @@ onCommit={text => {
 - **What holds the copy.** On the web, `localStorage`: a key for each draft. After a removal, no page can read the draft, also not after a new start of the browser. But a browser can keep the bytes in its own files for some time: Chromium still had them in `Local Storage/leveldb` after the removal and a new start. On native, each draft is a file in the folder `tinycld-drafts` of the private data of the app, and `One.Storage` has only the name of the file. The file goes away with the draft and at a sign-out. The files are not encrypted by the app, a backup of an iPhone can have them, and the system does not overwrite the bytes of a deleted file (G104). So do not say to a user that a removed text has left the disk. `draft-device.ts` and `draft-device.native.ts` are the only files that know this.
 - **The copy belongs to `surfaceId`.** So the id must be the same after a reload. An id from `useId` or `newId()` never finds its text again.
 - A save that the page did not see the end of counts as not saved. A message can then go out two times, if the user sends it again.
+- Two known limits on native. When the page of the editor hangs after "Continue" and the user cancels, the dropped draft comes back in its row after 3 s. When the page stops after it took a refused message and before the app hears of it, the message can come back two times.
+- Two more, when the page of the editor did not take a draft of a record and the user typed another text. While the save of the typed text runs, the draft is only in memory, so a page or an app that stops in that time loses it. When the server refuses the typed text, the draft stays only in memory too, behind the typed text, and "Discard" in the row then drops both. In a record with neither `commitOnDisplace` nor `onRelease`, the device keeps the draft, and the typed text is only in memory until the next edit.
 - A shared document (`collab`) has no copy, because the server has each character. A text whose HTML has more than 200 K characters gets no new copy. A copy also has the Markdown and the saved text, so it can be some times longer. All copies of a user on one server together have 2 M characters, all parts counted: the oldest go first. During an impersonation there are none.
-- A test finds the row and its buttons with `editor-draft`, `editor-draft-continue`, `editor-draft-discard` and `editor-draft-use-saved`.
+- A test finds the row and its buttons with `editor-draft`, `editor-draft-continue`, `editor-draft-discard`, `editor-draft-use-saved` and `editor-draft-copy`. `editor-draft-text` is the text of the user in the row, when the editor cannot show it.
 
 **On native**, the editor is a web view that moves from surface to surface. The code of a surface is the same.
 
@@ -4384,7 +4606,18 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - Extend `EditorImage`, and keep its name `image`. The list then reads the Markdown of an image correctly.
 - Give the way to draw a stored file with `imageNodeView`, or with `addNodeView` of the node. Without it, the address of a stored file loads no picture.
 - Read the Markdown with `getEditorMarkdown(editor)` of the same module, and not with `editor.getMarkdown()`: that one changes some texts.
-- An image does not keep a link or a mark around it: `[![a](/b)](/c)` and `**![a](/b)**` load as an image only, and the next save writes `![a](/b)`. The image of core does the same.
+- An image keeps the link and the marks around it, as in `[![a](/b)](/c)`. An image that is a block has them in its attribute `marks`, and an image in a line has them as its own marks. The editor does not show the link of an image.
+- A mention keeps its bold, italic, strike and underline, and no link: `[[[@u1|Ada]]](/c)` cannot be read.
+- A list with letters or roman numerals does not exist: Markdown has only numbers.
+- The editor writes a character reference where Markdown would lose a character: `&#32;` for a space at the start of a line, `&lt;` for `<`, and in rare cases the letter beside a bold text. **A code that reads the text of a saved Markdown** changes them with `readReferences` of `@tinycld/core/shared/lib/markdown-references`. It does not remove the Markdown. Use it after the parser, on the parts that are text: before the parser, `&#42;` becomes a mark, and in a code a reference is only text. Its result has `<` and `&`, so it is not safe as HTML. A search index on the stored column cannot use it, so such a search does not find a word with a reference in it. The server has no function that makes a plain text from a Markdown.
+- A punctuation at the edge of a bold, italic or struck text goes out of the mark when a letter is directly beside it: `**Note:**text` becomes `**Note**:text`. No reader of Markdown takes the first one as bold.
+- Two different marks with no space between them can lose a mark, and the text then shows `*`: for example a bold text directly before a text that is bold and italic. The words stay.
+- An edit that ends with the text with which it began saves nothing: `onCommit` of `LazyEditor` does not run, also without `onCancel`. Only a reply box sends its unchanged draft.
+- HTML that the editor cannot show, such as `<!-- x -->`, and an address with no link to it, such as `[TODO]: fix`, show as text.
+- When the editor cannot read a block, it shows the plain text of that block. A text that would stop the page, such as 50 KB of `*a ` or 200 quotes in each other, shows as it is, with a notice. Nobody can edit it, and `getEditorMarkdown` gives the same characters back. `isUnreadable` of the handle says so. Its limits are much larger than the ones of `MarkdownRenderer`. In both cases `onMarkdownError` of `buildRichEditorExtensions` gets an error with no text of the user. Without that option, the window gets the error.
+- **A feature never fills a shared document (Yjs) from a Markdown with an `Editor` of its own.** When that editor cannot read the text, the document gets the block that nobody can edit, and the server then gives it to each person. The document stays locked for all of them, and two clients that fill it at the same time put the text in two times.
+- When the user has a text on the device that is not saved, and the saved text is one that nobody can edit, the row of `LazyEditor` shows the text of the user, with "Copy" and "Discard".
+- A message that nobody can edit, and that the server refused, comes back into its box as it was: alone, with no other refused message beside it, and still locked. It never takes the place of a text that the user typed since then. While it is in the box, the row has "Copy" and "Discard". The other refused messages come back after it, one empty box at a time.
 
 ## Date and number fields
 
@@ -4425,6 +4658,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). In the first edit after a start of the app, a field above the text got the first 5 to 7 letters after the press, 5 of 5. The last form of the correction has unit tests only. Good on the emulator: a press in an open edit, and TalkBack in an open edit (Task 4j is closed: the test caused the stop). Not run yet: that correction, the arrow keys at the end of the text, "New group" with the corrected kit, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, in the first edit after a start of the app, the letters that a fast typist with a hardware keyboard types in the first 0.8 to 2.1 s after the press could go into another field. With the correction they must only be lost, but this did not run on a device yet. When another field already has the focus at the press, it can still get letters until the app handles the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
+| Comments on a device did not run: the drawer and the field, and above all the keyboard. On web, the browser scrolls to the field with the focus and to the list of people. On a device, look if the keyboard covers the field of a reply at the end of a long list, and the list of people below it. If it does, the list must scroll to the field (`CommentDrawer.tsx`) | The next device turn of lane 1e |
 | Move the focus at a change of page. After a press on a settings row, or after `Agree` in the terms of an app, the focus is on `body`, so a user of the keyboard or of a screen reader starts at the top of the page again | The lane of the shell |
 | The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
