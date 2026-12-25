@@ -90,13 +90,8 @@ function checkedDefinition(value: unknown, json: string, host: FormHostDef): For
     throw reject('invalid_definition', message, { field })
 }
 
-async function isSlugTaken(db: Tx, host: string, slug: string) {
-    const found = await db.find('core/forms', {
-        where: { host: { _eq: host }, slug: { _eq: slug } },
-        limit: 1,
-    })
-    return found.length > 0
-}
+const isSlugTaken = (db: Tx, host: string, slug: string) =>
+    hasRows(db, 'core/forms', { host: { _eq: host }, slug: { _eq: slug } })
 
 // The client takes a slug from the forms that it has, so two users who add a form of one name at the same time send the
 // same one. A write holds the only writer, so no other form comes between this check and the insert.
@@ -203,8 +198,7 @@ hooks.beforeCommit('core/forms', async ({ changes, db }) => {
             limit: 2,
         })
         if (defaults.length === 1) continue
-        const anyForm = await db.find('core/forms', { where: { host: { _eq: host } }, limit: 1 })
-        if (anyForm.length > 0) {
+        if (await hasRows(db, 'core/forms', { host: { _eq: host } })) {
             throw reject('default_required', 'Set another form as the default first.', {
                 field: 'is_default',
             })

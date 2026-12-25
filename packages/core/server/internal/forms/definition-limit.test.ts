@@ -42,13 +42,13 @@ afterAll(async () => {
 
 const formOf = async (id: string) => (await rows(admin, 'core/forms')).find(form => form.id === id)
 
-const create = async (definition: Row) => {
+const create = async (definition: Row, slug?: string) => {
     const id = newId()
     await insert(admin, 'core/forms', {
         id,
         host: HOST,
         name: 'Order',
-        slug: `order_${id.toLowerCase()}`,
+        slug: slug ?? `order_${id.toLowerCase()}`,
         definition,
         is_default: false,
         archived: false,
@@ -59,17 +59,27 @@ const create = async (definition: Row) => {
 
 const TOO_LARGE = { code: 'rejected', reason: 'definition_too_large', field: 'definition' }
 
+/** Past the server, for rows that no hook lets in, or that take too long through it. */
+function withDatabase(work: (database: DatabaseSync) => void) {
+    const [path] = globSync(join(forms.directory, '*/*/db/data.sqlite'))
+    const database = new DatabaseSync(path)
+    try {
+        database.exec('PRAGMA busy_timeout = 5000')
+        work(database)
+    } finally {
+        database.close()
+    }
+}
+
 /** A published form whose stored definition is above the limit, as one from before the limit. No hook lets one in. */
 async function oldLargeForm(): Promise<Form & { definition: Row }> {
     const form = await publishForm(admin)
     const definition = largeDefinition('fields', 2 * DEFINITION_MAX_BYTES)
-    const [path] = globSync(join(forms.directory, '*/*/db/data.sqlite'))
-    const database = new DatabaseSync(path)
-    database.exec('PRAGMA busy_timeout = 5000')
-    database
-        .prepare('UPDATE core_forms SET definition = ? WHERE id = ?')
-        .run(JSON.stringify(definition), form.id)
-    database.close()
+    withDatabase(database =>
+        database
+            .prepare('UPDATE core_forms SET definition = ? WHERE id = ?')
+            .run(JSON.stringify(definition), form.id)
+    )
     return { ...form, definition }
 }
 
@@ -122,6 +132,25 @@ describe('a stored form above the limit', () => {
         ).rejects.toMatchObject(TOO_LARGE)
         expect((await formOf(id))?.definition).toEqual(definition)
     })
+})
+
+// The hook looks for a free slug one number at a time, and must not read the form that has each one
+test('a new form gets a free slug when 400 large forms have the same name', async () => {
+    const original = await create(largeDefinition('fields', DEFINITION_MAX_BYTES))
+    withDatabase(database => {
+        database.exec('CREATE TEMP TABLE one AS SELECT * FROM core_forms WHERE false')
+        database.exec('BEGIN IMMEDIATE')
+        database.prepare('INSERT INTO one SELECT * FROM core_forms WHERE id = ?').run(original)
+        for (let n = 1; n <= 400; n++) {
+            const slug = n === 1 ? 'same' : `same_${n}`
+            database.prepare('UPDATE one SET id = ?, slug = ?').run(newId(), slug)
+            database.exec('INSERT INTO core_forms SELECT * FROM one')
+        }
+        database.exec('COMMIT')
+    })
+    const id = await create(largeDefinition('fields', 1_000), 'same')
+    expect(await formOf(id)).toMatchObject({ slug: 'same_401' })
+    withDatabase(database => database.exec("DELETE FROM core_forms WHERE slug GLOB 'same*'"))
 })
 
 describe('at the limit, with each kind of large definition', () => {
