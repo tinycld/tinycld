@@ -14,21 +14,29 @@ import { afterAll, beforeAll, describe, expect, expectTypeOf, test } from 'vites
 // session.test.ts. A token that starts with "open" has a link.
 
 const ROUTES = `
-import { kv, routes } from 'ferrobase:server'
+import { kv, log, routes } from 'ferrobase:server'
 import { ShareLinkError } from './internal/sharing/share-link-error'
 import { answerShareRequest, answerTicketRequest } from './sharing/request'
 import { resolveShareLink } from './sharing/link'
+import { shareOwnerCanHold } from './sharing/owner'
 
-const find = async ({ token }) => {
+// "openunread" is a link whose owner cannot be read: a real read, of a collection that the database does not have
+const ownerOf = (token, db) => {
+    if (!token.startsWith('openunread')) return async () => true
+    const unread = { get: (_users, id) => db.get('core/no_such', id) }
+    return () => shareOwnerCanHold({ db: unread, log }, 'user-1', 'probe.share')
+}
+
+const findIn = db => async ({ token }) => {
     if (token.startsWith('fails')) throw new Error('the lookup ran')
     if (!token.startsWith('open')) return null
-    return { id: 'id of ' + token, token,role: 'viewer', isActive: true, expiresAt: null, target: 'record-1', ownerCanHold: async () => true }
+    return { id: 'id of ' + token, token,role: 'viewer', isActive: true, expiresAt: null, target: 'record-1', ownerCanHold: ownerOf(token, db) }
 }
 
 routes.post('/probe/request', async (request, ctx) => {
     const { token, limits, isUnknown } = await request.json()
     const client = isUnknown ? null : ctx.client
-    const check = async () => ({ link: await resolveShareLink(token, find) })
+    const check = async () => ({ link: await resolveShareLink(token, findIn(ctx.admin.db)) })
     return answerShareRequest({ db: ctx.admin.db, kv, client }, limits, check, async ({ link }) =>
         Response.json(link.target)
     )
@@ -39,6 +47,7 @@ routes.post('/probe/request', async (request, ctx) => {
 routes.post('/probe/ticket', async (request, ctx) => {
     const { token, limits, isUnknown } = await request.json()
     const client = isUnknown ? null : ctx.client
+    const find = findIn(ctx.admin.db)
     const check = async () => {
         if (token.startsWith('gone')) return { link: await resolveShareLink('no token', find) }
         if (token.startsWith('ended')) throw new ShareLinkError('invalid_token', { isAuthentic: true })
@@ -214,12 +223,27 @@ describe('`answerTicketRequest`', () => {
     })
 })
 
+test.each([
+    'request',
+    'ticket',
+])('a read of the owner that fails is a server error with no data, on the route "%s"', async route => {
+    const { request } = setUp({ network: 100, visitor: 100 }, route)
+    const response = await request(A, 'open-unread')
+    const body = await response.text()
+    expect(response.status, body).toBe(500)
+    // No record of the link, no code of a gone link, and no text of the database
+    for (const text of ['record-1', 'link_gone', 'no_such', 'collection']) {
+        expect(body, text).not.toContain(text)
+    }
+})
+
 // The last test: it reads the log of all tests
 test('no address and no token is in the log', async () => {
     await server.stop()
     const log = logOf(directory)
     // The control: the log has the error of the route
     expect(log).toContain('the lookup ran')
+    expect(log).toContain('share_owner_unreadable')
     expect(tokens.size).toBeGreaterThan(5)
     for (const text of ['203.0.113.', '2001:db8', ...tokens]) {
         expect(log, text).not.toContain(text)

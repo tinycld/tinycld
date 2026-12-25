@@ -26,9 +26,10 @@ export interface ShareChanges {
     remove: ShareChange
     /**
      * The owner of the link is disabled, or made a guest, as an admin does it. Do not change the link. Make the link with
-     * an owner of its own, so that this change stops no other share.
+     * an owner of its own, so that this change stops no other share. It takes no sentence: an admin can disable each user,
+     * so each package can have this change.
      */
-    suspendOwner: ShareChange
+    suspendOwner: () => Promise<unknown>
 }
 
 export interface ShareUnderTest {
@@ -103,6 +104,8 @@ async function changeFault(
 ): Promise<string | null> {
     const [title, change] = [TITLES[name], share.changes[name]]
     if (typeof change === 'string') {
+        // A caller with no types can pass a sentence here
+        if (name === 'suspendOwner') return `${title}: a package cannot be without this change`
         return change.trim() ? null : `${title}: say why this package cannot have it`
     }
     const before = await share.addressOf(share.record)

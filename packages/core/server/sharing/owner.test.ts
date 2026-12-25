@@ -37,26 +37,27 @@ test('a link with no owner costs no read', async () => {
 })
 
 describe('a read that fails', () => {
-    test('holds no link, and the log names the area and no person', async () => {
-        const fail = async () => {
-            throw new Error('the database is busy')
+    // Not false: a visitor would then read that the link is gone, and it is not
+    test('throws its error on, and the log names the area and no person', async () => {
+        const failure = new Error('the database is busy')
+        const warn = vi.fn()
+        const get = async () => {
+            throw failure
         }
-        expect(await canHold(fail)).toEqual({
-            answer: false,
-            warnings: [
-                [
-                    'widgets.share',
-                    'share_owner_unreadable',
-                    { error: 'Error: the database is busy' },
-                ],
-            ],
-        })
+        const read = shareOwnerCanHold({ db: { get }, log: { warn } }, 'user-1', 'widgets.share')
+        await expect(read).rejects.toBe(failure)
+        expect(warn.mock.calls).toEqual([
+            ['widgets.share', 'share_owner_unreadable', { error: 'Error: the database is busy' }],
+        ])
     })
 
-    test('the end of the memory goes on', async () => {
-        const end = async () => {
+    test('the end of the memory goes on, with no line in the log', async () => {
+        const warn = vi.fn()
+        const get = async () => {
             throw null
         }
-        await expect(canHold(end)).rejects.toBeNull()
+        const read = shareOwnerCanHold({ db: { get }, log: { warn } }, 'user-1', 'widgets.share')
+        await expect(read).rejects.toBeNull()
+        expect(warn).not.toHaveBeenCalled()
     })
 })

@@ -26,8 +26,9 @@ interface ShareOwnerServer {
 
 /**
  * Whether the owner of a link can hold it now: an owner, an admin or a member who is not disabled and not deleted. Each
- * other case is false, also a read that fails, because a link must not open when nobody knows this. `context` is the area
- * of the log, such as `widgets.share`. Give it to `ownerCanHold` of `ShareLink`.
+ * other case is false, and so is a link with no owner. A read that fails throws its error: the visitor then gets a server
+ * error, which the page shows with "Try again", and not the answer that the link is gone. `context` is the area of the
+ * log, such as `widgets.share`. Give it to `ownerCanHold` of `ShareLink`.
  */
 export async function shareOwnerCanHold(
     { db, log }: ShareOwnerServer,
@@ -43,6 +44,6 @@ export async function shareOwnerCanHold(
     } catch (error) {
         rethrowIfMemoryEnded(error)
         log.warn(context, 'share_owner_unreadable', { error: String(error) })
-        return false
+        throw error
     }
 }

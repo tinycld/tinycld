@@ -82,6 +82,14 @@ test('a server error after a change is no refusal', async () => {
     await expect(proveShareContract(failing)).rejects.toThrow('has the status 500')
 })
 
+test('no reason replaces the change of the owner', async () => {
+    // As a caller with no types can pass it
+    const excuse = 'Nobody is disabled here' as unknown as ShareChanges['suspendOwner']
+    await expect(proveShareContract(shares(undefined, { suspendOwner: excuse }))).rejects.toThrow(
+        'a link whose owner is disabled or a guest: a package cannot be without this change'
+    )
+})
+
 test('a change that cannot happen needs its reason', async () => {
     const reason = 'A photo is in no folder'
     await expect(proveShareContract(shares(undefined, { moveOut: reason }))).resolves.toBe(
