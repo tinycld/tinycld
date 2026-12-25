@@ -132,6 +132,16 @@ hooks.before('core/labels', 'create', async ({ record, db }) => {
 })
 `
 
+/** The write of a rule with this name in a delete uses half of the time of core, on the clock of the copy. */
+const SLOW = 'slow'
+const SLOW_WRITES = `
+import { hooks } from 'ferrobase:server'
+
+hooks.before('core/rules', 'update', ({ record, origin }) => {
+    if (origin === 'hook' && record.name === '${SLOW}') pass(3_500 / 2)
+})
+`
+
 /** `OFFBOARD_LIMITS.org` in the copy of the app. It is one more than the 1,000 groups of one aggregate. */
 const MOST_ORG = 1_001
 
@@ -147,8 +157,9 @@ beforeAll(async () => {
     allowSql(app)
     // The probe makes rules due. The test of the schedule starts the job itself
     removeSchedules(app)
-    // This file checks what goes and what moves, and `deadline.test.ts` checks the limit of the time
-    setOffboardClock(app)
+    // This file checks what goes and what moves, and `deadline.test.ts` checks all of the limit of the time. So only a
+    // rule with this name uses time here
+    setOffboardClock(app, SLOW_WRITES)
     const directory = join(app.dir, 'packages/core/server')
     const entry = join(directory, 'index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
@@ -493,6 +504,13 @@ describe('many rules', () => {
                 .run(count, id)
         )
 
+    const setOrgNames = ({ id }: SignedInClient, name: string) =>
+        withDatabase(server, database =>
+            database
+                .prepare("UPDATE core_rules SET name = ? WHERE owner = ? AND scope = 'org'")
+                .run(name, id)
+        )
+
     const dropRulesOf = ({ id }: SignedInClient) =>
         withDatabase(server, database =>
             database.prepare('DELETE FROM core_rules WHERE owner = ?').run(id)
@@ -536,11 +554,27 @@ describe('many rules', () => {
         copy(leaver, off, personalOff)
         copy(leaver, await make(leaver, PERSONAL), personalOn, secretsOn)
         copy(leaver, await make(leaver), ORG)
-        expect(numbersOf(leaver)).toEqual({
+        const before = {
             'personal off': [personalOff, personalOff],
             'personal on': [personalOn, (personalOn - 1) * secretsOn + 1],
             'org on': [ORG, ORG],
+        }
+        expect(numbersOf(leaver)).toEqual(before)
+
+        // When the time of core ends, core stops the delete itself, before Ferrobase does it with no reason
+        setOrgNames(leaver, SLOW)
+        expect(await removal(boss, `admin/users/${leaver.id}`, { to })).toMatchObject({
+            status: 409,
+            body: {
+                error: {
+                    code: 'offboard_refused',
+                    detail: { package: 'core', reason: 'too_much_work' },
+                },
+            },
         })
+        await settleJobs(server)
+        expect(numbersOf(leaver)).toEqual(before)
+        setOrgNames(leaver, 'r')
 
         const answer = await withLog(server, async () => {
             const given = await removeUser(leaver, { to })
@@ -622,7 +656,7 @@ describe('many rules', () => {
         copy(leaver, id, MOST_ORG + 1)
         await expectRefused(leaver, inCopy(org))
 
-        // The limit itself passes. The writes of so many rules need seconds, so the first ones, which are too large in all,
+        // The limit itself passes the check, and `offboard/order.test.ts` has a delete at the limit. Here the writes of so many rules need seconds, so the first ones, which are too large in all,
         // end them. That text comes only after the ids of all the rules were read, and one aggregate cannot give so many
         const title = 'x'.repeat(950_000)
         const actions = JSON.stringify([{ uid: 'a', ref: 'core:notify', params: { title } }])

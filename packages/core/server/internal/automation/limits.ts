@@ -80,8 +80,8 @@ export const RULE_COST = 2 * 1024 * 1024
 
 /**
  * The plans and the names that one job of an event keeps until its transaction, in the same bytes. A next job goes on
- * after them. They must fit in the memory that is free at the floor of `call-memory.test.ts`, together with the read of
- * the next rule.
+ * after them. The check counts the next rule before its read. What the read itself uses for a time comes on top, and all
+ * must fit in the memory that is free at the floor of `call-memory.test.ts`.
  */
 export const PLANS_COST = 3 * 1024 * 1024
 
