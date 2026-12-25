@@ -135,10 +135,12 @@ hooks.before('core/labels', 'create', async ({ record, db }) => {
 /** The write of a rule with this name in a delete uses half of the time of core, on the clock of the copy. */
 const SLOW = 'slow'
 const SLOW_WRITES = `
-import { hooks } from 'ferrobase:server'
+import { hooks, log } from 'ferrobase:server'
 
 hooks.before('core/rules', 'update', ({ record, origin }) => {
-    if (origin === 'hook' && record.name === '${SLOW}') pass(3_500 / 2)
+    if (origin !== 'hook' || record.name !== '${SLOW}') return
+    log.warn('gadgets.slow', record.id)
+    pass(3_500 / 2)
 })
 `
 
@@ -563,6 +565,8 @@ describe('many rules', () => {
 
         // When the time of core ends, core stops the delete itself, before Ferrobase does it with no reason
         setOrgNames(leaver, SLOW)
+        const slowWrites = () => linesOf(logs, 'gadgets.slow').length
+        const start = slowWrites()
         expect(await removal(boss, `admin/users/${leaver.id}`, { to })).toMatchObject({
             status: 409,
             body: {
@@ -572,6 +576,8 @@ describe('many rules', () => {
                 },
             },
         })
+        // Two of the three writes use all the time. A later part of core would also refuse, but only after the third
+        expect(slowWrites() - start).toBe(2)
         await settleJobs(server)
         expect(numbersOf(leaver)).toEqual(before)
         setOrgNames(leaver, 'r')
@@ -656,8 +662,9 @@ describe('many rules', () => {
         copy(leaver, id, MOST_ORG + 1)
         await expectRefused(leaver, inCopy(org))
 
-        // The limit itself passes the check, and `offboard/order.test.ts` has a delete at the limit. Here the writes of so many rules need seconds, so the first ones, which are too large in all,
-        // end them. That text comes only after the ids of all the rules were read, and one aggregate cannot give so many
+        // The limit itself passes the check, and `offboard/order.test.ts` has a delete at the limit. Here the writes of so
+        // many rules need seconds, so the first ones, which are too large in all, end them. That text comes only after the
+        // ids of all the rules were read, and one aggregate cannot give so many
         const title = 'x'.repeat(950_000)
         const actions = JSON.stringify([{ uid: 'a', ref: 'core:notify', params: { title } }])
         withDatabase(server, database =>
