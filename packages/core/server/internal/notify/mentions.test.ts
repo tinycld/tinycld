@@ -77,13 +77,14 @@ routes.post('/create', async (request, { admin: { db } }) => {
 }, { public: true })
 // A text that several persons write together, and that the server saves
 routes.post('/shared-text', async (request, { admin: { db } }) => {
-    const { note, body, isOfServer } = await request.json()
+    const { note, body, oldBody, isOfServer } = await request.json()
     const record = { collection: 'widgets/notes', id: note }
     await db.transaction(tx => notifyMentions(tx, {
         type: 'comment_mention',
         comment: { ...record, body, author: null, authorName: null },
         target: record,
         path: '/a/widgets?note=' + note,
+        oldBody,
         isOfServer,
     }))
     return Response.json({})
@@ -297,6 +298,21 @@ describe('a text of the server with no author', () => {
         expect(line).toContain(note)
         expect(line).toMatch(/count\D+42/)
         expect(line).not.toContain(by.admin.id)
+    })
+
+    test('writes the warning only for a save that adds a person who gets nothing', async () => {
+        const crowd = Array.from({ length: 41 }, () => token({ id: newId() })).join(' ')
+        const saveAfter = async (oldBody: string | null, body: string) => {
+            await post('shared-text', { note, body, oldBody, isOfServer: true })
+            await settleJobs(server)
+            return linesOf(logs(), 'only the first ones are notified', note).length
+        }
+        expect(await saveAfter(null, crowd)).toBe(1)
+        expect(await saveAfter(crowd, `${crowd} and more text`)).toBe(1)
+        // The new person takes a place of the first 40, and the one who loses it was there before
+        expect(await saveAfter(crowd, `${token(by.admin)} ${crowd}`)).toBe(1)
+        expect(await noticesOf(by.admin)).toHaveLength(1)
+        expect(await saveAfter(crowd, `${crowd} ${token(by.owner)}`)).toBe(2)
     })
 })
 

@@ -36,9 +36,15 @@ export interface MentionInput {
      * there who can correct the text.
      */
     isOfServer?: boolean
+    /**
+     * Only with `isOfServer`: the text before this save. The log then has a warning only for a save that adds a person after
+     * the first 40, and not for each later save of the same text.
+     */
+    oldBody?: string | null
 }
 
 type Log = Pick<NotifyServer['log'], 'warn'>
+type BodyMention = ReturnType<typeof parseMentions>[number]
 
 export type SendMention = (
     userIds: readonly string[],
@@ -80,20 +86,22 @@ function previewOf(body: string, names: Map<string, string>): string {
     return text
 }
 
+/** A person after the first ones has no stored mention, so only the old text says who is new. */
+function warnOfLostPeople({ comment, oldBody }: MentionInput, mentions: BodyMention[], log: Log) {
+    const before = new Set(parseMentions(oldBody ?? '').map(({ userId }) => userId))
+    if (mentions.slice(MAX_MENTIONS).every(({ userId }) => before.has(userId))) return
+    const { collection, id } = comment
+    const text = 'the text mentions too many people, and only the first ones are notified'
+    log.warn('notify.mentions', text, { collection, id, count: mentions.length })
+}
+
 /** The people of the body who have no mention from an earlier save of the comment. */
-async function newlyMentioned(
-    db: Tx,
-    { comment, isOfServer }: MentionInput,
-    log: Log
-): Promise<string[]> {
+async function newlyMentioned(db: Tx, input: MentionInput, log: Log): Promise<string[]> {
+    const { comment, isOfServer } = input
     const mentions = parseMentions(comment.body)
-    if (mentions.length > MAX_MENTIONS) {
-        // A package that asks `commentProblem` first tells the user. This file cannot: only a package has `reject`
-        if (!isOfServer) throw new Error(tooManyMentions)
-        const { collection, id } = comment
-        const text = 'the text mentions too many people, and only the first ones are notified'
-        log.warn('notify.mentions', text, { collection, id, count: mentions.length })
-    }
+    // A package that asks `commentProblem` first tells the user. This file cannot: only a package has `reject`
+    if (mentions.length > MAX_MENTIONS && !isOfServer) throw new Error(tooManyMentions)
+    warnOfLostPeople(input, mentions, log)
     const ids = mentions
         .slice(0, MAX_MENTIONS)
         .map(({ userId }) => userId)
