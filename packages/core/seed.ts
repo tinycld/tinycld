@@ -3,7 +3,6 @@ import { seedAutomation } from '@tinycld/core/server/internal/automation/seed-ro
 import { seedRules } from '@tinycld/core/server/internal/automation/seed-rules'
 import { seedForms } from '@tinycld/core/server/internal/forms/seed-rows'
 import { seedManyUsers, seedStorage } from '@tinycld/core/server/internal/quota/seed-rows'
-import { seedReports } from '@tinycld/core/server/internal/reports/seed-rows'
 import { ORG_ROW_ID } from '@tinycld/core/shared/internal/lib/org-row'
 
 // The e2e helpers and the unit tests sign in with these values. They are test data, not secrets.
@@ -65,7 +64,6 @@ export default defineSeed(async ctx => {
     if (ctx.env === 'test-forms') await seedForms(ctx)
     if (ctx.env === 'test-automation') await seedAutomation(ctx)
     if (ctx.env === 'test-rules') await seedRules(ctx)
-    if (ctx.env === 'test-reports') await seedReports(ctx)
     // Not in `test`: the tests of the reports count each report of that database
     if (ctx.env === 'test-reports-hub') await seedBrokenReport(ctx)
     if (ctx.env === 'test-avatar') await putAvatars(ctx)

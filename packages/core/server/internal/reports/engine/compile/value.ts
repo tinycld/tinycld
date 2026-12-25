@@ -10,14 +10,6 @@ import {
 import type { SourceDefinition } from '@tinycld/core/shared/internal/reports/definition/sources'
 import type { Value } from '@tinycld/core/shared/internal/reports/definition/values'
 
-/** A part of a formula that a later task of the engine compiles. */
-export class NotBuilt extends Error {
-    constructor(what: string) {
-        super(`the engine has no ${what} yet`)
-        this.name = 'NotBuilt'
-    }
-}
-
 /** Where the code of the currency of an amount is. */
 export type Code =
     | {

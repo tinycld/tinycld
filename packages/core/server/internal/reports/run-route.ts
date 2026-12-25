@@ -1,5 +1,6 @@
 import type { RouteContext } from 'ferrobase:server'
 import { readDefinition } from '@tinycld/core/server/internal/reports/definition'
+import { drillTargetsOf } from '@tinycld/core/server/internal/reports/drill-targets'
 import { runReport } from '@tinycld/core/server/internal/reports/engine/run/run'
 import { serverRead } from '@tinycld/core/server/internal/reports/engine/server-read'
 import { readBody, runBodySchema } from '@tinycld/core/server/internal/reports/request'
@@ -26,6 +27,7 @@ export async function runRoute(request: Request, ctx: RouteContext): Promise<Res
                 reading: serverRead(read),
                 sources,
                 live: isLive,
+                drillTargets: drillTargetsOf(ctx),
                 limits: { timeoutMs: timeMs },
                 signal,
             })

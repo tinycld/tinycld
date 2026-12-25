@@ -10,6 +10,7 @@ import {
     type Code,
     codeId,
     conditionOf,
+    constantValue,
     type SqlValue,
     UNSET_CONDITION,
 } from '@tinycld/core/server/internal/reports/engine/compile/value'
@@ -384,11 +385,32 @@ const yearOfDay: Compile = (args, facts, call) => {
     const day = constantDay(at(args, 0))
     const [year = 0, month = 0] = (day ?? '').split('-').map(Number)
     const isNext = facts.fiscalStart > 1 && month >= facts.fiscalStart
+    if (day) return constantValue({ type: call.type }, year + Number(isNext))
     return {
         ...partOfDay((value, { fiscalStart }) => fiscalYear(value, fiscalStart))(args, facts, call),
         fiscalYearOf: at(args, 0).stored,
-        ...(day && { constant: year + Number(isNext) }),
     }
+}
+
+/** `addMonths` of the SQL for a known day, or nothing outside of the years that a day can have. */
+function monthsLater(day: string, months: number): string | undefined {
+    const [year = 0, month = 0, date = 0] = day.split('-').map(Number)
+    const later = year * 12 + month - 1 + months
+    const [ofYear, ofMonth] = [Math.floor(later / 12), later % 12]
+    if (year < 100 || ofYear < 100 || ofYear > 9999) return
+    const last = new Date(Date.UTC(ofYear, ofMonth + 1, 0)).getUTCDate()
+    const first = new Date(Date.UTC(ofYear, ofMonth, Math.min(date, last)))
+    return first.toISOString().slice(0, 10)
+}
+
+/** A known day, such as the end of the period one year before, bounds the days that are compared with it. */
+const laterMonth: Compile = (args, facts, { type }) => {
+    const [from, { constant: months, fragment }] = [at(args, 0), at(args, 1)]
+    const day = constantDay(from)
+    const isKnown = day && from.type === 'date' && Number.isInteger(months)
+    const later = isKnown ? monthsLater(day, Number(months)) : undefined
+    if (later) return constantValue({ type }, later)
+    return { type, fragment: addMonths(dayOfValue(from, facts), fragment) }
 }
 
 const OPERATORS: ReadonlyMap<string, Compile> = new Map<string, Compile>([
@@ -424,13 +446,7 @@ const OPERATORS: ReadonlyMap<string, Compile> = new Map<string, Compile>([
     ['fiscalPeriod', partOfDay((day, { fiscalStart }) => fiscalPeriod(day, fiscalStart))],
     ['startOfMonth', partOfDay(day => sql`(substr(${day}, 1, 8) || '01')`)],
     ['addDays', addDays],
-    [
-        'addMonths',
-        (args, facts, { type }) => ({
-            type,
-            fragment: addMonths(dayOfValue(at(args, 0), facts), at(args, 1).fragment),
-        }),
-    ],
+    ['addMonths', laterMonth],
     ['diffDays', diffDays],
     ['if', choose],
     ['case', chooseCase],

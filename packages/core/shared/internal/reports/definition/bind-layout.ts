@@ -10,12 +10,14 @@ import { formulasOf, sorted, walk } from './walk'
 type LayoutItem = NonNullable<ReportSpec['layout']>[number]
 
 /** The key of a section as the rows of the report have it. SQLite keeps true as 1. */
+export function sectionValue(key: unknown): string | number | null | undefined {
+    if (typeof key === 'boolean') return key ? 1 : 0
+    return key === null || typeof key === 'string' || typeof key === 'number' ? key : undefined
+}
+
 function sectionKey(key: unknown): string | null {
-    if (typeof key === 'boolean') return JSON.stringify(key ? 1 : 0)
-    if (key === null || typeof key === 'string' || typeof key === 'number') {
-        return JSON.stringify(key)
-    }
-    return null
+    const value = sectionValue(key)
+    return value === undefined ? null : JSON.stringify(value)
 }
 
 function itemProblem(item: LayoutItem, ids: ReadonlySet<string>): string | null {

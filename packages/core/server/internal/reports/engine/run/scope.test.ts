@@ -8,7 +8,7 @@ import type {
     SourceCondition,
 } from '@tinycld/core/server/internal/reports/source-types'
 import { loadSpec } from '@tinycld/core/shared/internal/reports/definition/load'
-import type { ResultRow } from '@tinycld/core/shared/internal/reports/types'
+import type { ResultRow, RunResult } from '@tinycld/core/shared/internal/reports/types'
 import { beforeAll, describe, expect, test } from 'vitest'
 
 // The conditions of `scope`: each read of the source has them, wherever the report reads it.
@@ -96,19 +96,33 @@ async function run(
     params: Record<string, unknown> = {},
     on = db
 ): Promise<ResultRow[]> {
+    return (await resultOf(spec, entries, query, params, on)).rows
+}
+
+/** The report that a drill opens. */
+const TARGET = 'zoo.by_farm'
+const SHIPPED = new Map([[TARGET, [{ id: 'day', type: 'date', label: 'Day' } as const]]])
+
+async function resultOf(
+    spec: object,
+    entries: ReportSource[],
+    query: Query,
+    params: Record<string, unknown> = {},
+    on = db
+): Promise<RunResult> {
     const sources = buildSources(entries, null)
     expect(sources.problems).toEqual({})
-    const loaded = loadSpec({ version: 4, ...spec }, sources.sources)
+    const loaded = loadSpec({ version: 4, ...spec }, sources.sources, SHIPPED)
     if ('refusal' in loaded) throw new Error(JSON.stringify(loaded.refusal))
-    const { rows } = await runReport({
+    return runReport({
         spec: loaded.spec,
         params,
         options: { today: '2026-03-15' },
         reader: { query } as ReportReader,
         reading: nodeRead(on),
         sources,
+        drillTargets: async () => new Map([[TARGET, { reportId: 'r1', title: 'By farm' }]]),
     })
-    return rows
 }
 
 const field = (name: string) => ({ path: [{ field: name }] })
@@ -314,6 +328,155 @@ describe('another read of the source', () => {
         }
         expect(await picked({ farm: 'f2' })).toEqual([20, 300])
         expect(await picked({})).toEqual([])
+    })
+})
+
+// The farm f9 has one meal, and the square of its grams is too large: a read of that meal would stop the report
+describe('pivots, statements, child rows and drills', () => {
+    const scoped = [meals(), pens(ofFarm), food()]
+    const scopedMeals = [meals(ofFarm), pens(), food()]
+    const isDone = { id: 'isDone', ...field('isDone') }
+    const farmName = { id: 'farm', ...field('farm') }
+    const square = {
+        id: 'square',
+        formula: { op: 'mul', args: [field('grams'), field('grams')] },
+        aggregate: 'sum',
+    }
+    let on: DatabaseSync
+    beforeAll(() => {
+        on = new DatabaseSync(':memory:')
+        on.exec(SCHEMA)
+        on.exec("INSERT INTO zoo_meals VALUES ('m9', 'p1', '2026-03-05', 4000000000, 'f9', 1)")
+    })
+
+    const pivot = (path: object[]) =>
+        ofMeals({
+            columns: [isDone, sum, square],
+            groups: [{ id: 'g', col: 'isDone' }],
+            pivot: { path, cell: 'grams' },
+        })
+    /** The headings of the columns of the pivot, and the cells of each group. */
+    const pivotOf = async (path: object[], entries: ReportSource[], query: Query) => {
+        const { columns, rows } = await resultOf(pivot(path), entries, query, {}, on)
+        const own = columns.filter(({ id }) => id.startsWith('grams.p'))
+        return {
+            headings: own.map(({ label }) => label),
+            cells: rows.map(({ cells }) => own.map(({ id }) => cells[id])),
+        }
+    }
+
+    test('the columns and the cells of a pivot', async () => {
+        const byFarm = (query: Query) => pivotOf([{ field: 'farm' }], scopedMeals, query)
+        expect(await byFarm({ farm: 'f1' })).toEqual({ headings: ['f1'], cells: [[300], [1]] })
+        expect(await byFarm({ farm: 'f2' })).toEqual({ headings: ['f2'], cells: [[20]] })
+        expect(await byFarm({})).toEqual({ headings: [], cells: [] })
+        await expect(byFarm({ farm: 'f9' })).rejects.toThrow()
+    })
+
+    test('the labels of a pivot over a link', async () => {
+        const spec = [{ link: 'pen' }]
+        const entries = [meals(ofFarm), pens(ofFarm), food()]
+        expect(await pivotOf(spec, entries, { farm: 'f1' })).toEqual({
+            headings: ['North', '(none)'],
+            cells: [
+                [0, 300],
+                [1, 0],
+            ],
+        })
+    })
+
+    test('the sections, the lines and their lookups of a statement', async () => {
+        const squares = { ...square.formula }
+        const all = { op: 'lookup', source: 'zoo.meals', value: squares, pick: 'sum' }
+        const spec = ofMeals({
+            columns: [farmName, sum],
+            groups: [{ id: 'g', col: 'farm' }],
+            layout: [
+                { section: 'one', title: 'One', key: 'f1' },
+                { section: 'two', title: 'Two', key: 'f2' },
+                {
+                    row: 'both',
+                    label: 'Both',
+                    formula: { op: 'add', args: [{ subtotal: 'one' }, { subtotal: 'two' }] },
+                },
+                { row: 'all', label: 'All', formula: all },
+            ],
+        })
+        const lines = async (query: Query) => {
+            const rows = await run(spec, scopedMeals, query, {}, on)
+            return ['both', 'all'].map(
+                id => rows.find(row => row.id === `c:${id}`)?.cells.grams || 0
+            )
+        }
+        expect(await lines({ farm: 'f1' })).toEqual([301, 90_001])
+        expect(await lines({ farm: 'f2' })).toEqual([20, 400])
+        expect(await lines({})).toEqual([0, 0])
+        await expect(lines({ farm: 'f9' })).rejects.toThrow()
+    })
+
+    test('the child rows, and the record that a child links to', async () => {
+        const child = (...rest: object[]) => ({ path: [{ link: 'meals', mode: 'nest' }, ...rest] })
+        const spec = {
+            source: 'zoo.pens',
+            noTotal: true,
+            columns: [
+                { id: 'name', ...field('name') },
+                { id: 'day', ...child({ field: 'day' }) },
+                { id: 'pen', ...child({ link: 'pen' }) },
+            ],
+            sort: [{ col: 'name' }],
+        }
+        const children = async (entries: ReportSource[], query: Query) =>
+            (await run(spec, entries, query, {}, on))
+                .filter(({ parent }) => parent)
+                .map(({ cells }) => [cells.day, cells['pen@label']])
+        expect(await children(scopedMeals, { farm: 'f1' })).toEqual([
+            ['2026-03-01', 'North'],
+            ['2026-03-03', 'South'],
+        ])
+        expect(await children(scopedMeals, { farm: 'f2' })).toEqual([['2026-03-02', 'South']])
+        expect(await children(scopedMeals, {})).toEqual([])
+        expect(await children(scoped, {})).toEqual([])
+    })
+
+    test('the figures that open another report', async () => {
+        const drill = { report: TARGET, levels: { g: { day: { groupKey: 'g' } } } }
+        const spec = ofMeals({
+            columns: [day, { ...sum, drill }, square],
+            groups: [{ id: 'g', col: 'day' }],
+        })
+        const opened = async (query: Query) =>
+            valuesOf(await run(spec, scopedMeals, query, {}, on), 'grams@drill')
+        expect(await opened({ farm: 'f1' })).toEqual([{ day: '2026-03-01' }, { day: '2026-03-03' }])
+        expect(await opened({})).toEqual([])
+    })
+
+    test('the lookups that share one read', async () => {
+        const until = (last: string) => ({
+            op: 'lookup',
+            source: 'zoo.meals',
+            value: square.formula,
+            pick: 'sum',
+            where: { op: 'lte', args: [field('day'), { value: last }] },
+        })
+        const spec = {
+            source: 'zoo.pens',
+            noTotal: true,
+            columns: [
+                { id: 'name', ...field('name') },
+                { id: 'early', formula: until('2026-03-01') },
+                { id: 'late', formula: until('2026-03-31') },
+            ],
+            filter: { op: 'eq', args: [field('name'), { value: 'North' }] },
+        }
+        const found = async (query: Query) => {
+            const [row] = await run(spec, scopedMeals, query, {}, on)
+            return [row?.cells.early || 0, row?.cells.late || 0]
+        }
+        expect(await found({ farm: 'f1' })).toEqual([1, 90_001])
+        expect(await found({ farm: 'f2' })).toEqual([0, 400])
+        expect(await found({})).toEqual([0, 0])
+        await expect(found({ farm: 'f9' })).rejects.toThrow()
     })
 })
 

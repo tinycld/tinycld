@@ -118,6 +118,9 @@ export const OPEN = 'opn'
 /** The name of the place of the group of a row in `leaves`. */
 export const LEAF = 'leaf'
 
+/** The name of the id that the child rows of a row link back to. */
+export const NEXT = 'nxt'
+
 const codeOf = (select: Select, code: Code | undefined, name: string) =>
     code && 'id' in code ? select.add(name, code.fragment) : undefined
 
@@ -134,8 +137,14 @@ export function labelPlanOf(select: Select, value: SqlValue, name: string): Labe
     }
 }
 
-function cellOf(rows: ReportRows, select: Select, plan: ColumnPlan, index: number): CellPlan {
-    const value = rows.cell(plan)
+/** `tone`: the condition of the tone of the cell. */
+export function cellPlanOf(
+    select: Select,
+    plan: ColumnPlan,
+    index: number,
+    value: SqlValue,
+    tone?: Expression
+): CellPlan {
     const { type, options, code, isRunning } = value
     const blank = blankFor(value)
     return {
@@ -148,9 +157,12 @@ function cellOf(rows: ReportRows, select: Select, plan: ColumnPlan, index: numbe
         code,
         codeName: codeOf(select, code, `k${index}`),
         label: value.target && labelPlanOf(select, value, `l${index}`),
-        tone: plan.tone && select.add(`n${index}`, rows.cell(plan.tone).fragment),
+        tone: tone && select.add(`n${index}`, tone),
     }
 }
+
+const cellOf = (rows: ReportRows, select: Select, plan: ColumnPlan, index: number) =>
+    cellPlanOf(select, plan, index, rows.cell(plan), plan.tone && rows.cell(plan.tone).fragment)
 
 const kindOf = (type: ResultType): SortKey['kind'] => {
     if (type === '') return undefined
@@ -305,6 +317,8 @@ export function compilePage(rows: ReportRows, input: PageInput): PagePlan {
     const labelValue = label && rows.formula(label, 'detail.label')
     const labelPlan = labelValue && labelPlanOf(shown, labelValue, LABEL)
     if (open) shown.add(OPEN, rows.formula(open, 'detail.open', true).fragment)
+    const [nest] = rows.plan.nest
+    if (nest) shown.add(NEXT, sql`${rows.rows.id(nest.hops.slice(0, -1))}`)
     const probes = addProbes(shown, [...rows.sealed, ...rows.takeMarks()])
     const { sources, steps, from, where } = rows.finish()
     return {

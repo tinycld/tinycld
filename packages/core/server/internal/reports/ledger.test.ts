@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { type RunInput, runReport } from '@tinycld/core/server/internal/reports/engine/run/run'
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
-import { nodeRead } from '@tinycld/core/server/internal/reports/engine/testing/node-read'
+import {
+    nodeRead,
+    plainStatement,
+} from '@tinycld/core/server/internal/reports/engine/testing/node-read'
 import { observed, tableSteps } from '@tinycld/core/server/internal/reports/engine/testing/shape'
 import {
     fillZoo,
@@ -14,7 +17,12 @@ import {
     zooSources,
 } from '@tinycld/core/server/internal/reports/engine/testing/zoo'
 import type { ReportReader } from '@tinycld/core/server/internal/reports/source-types'
-import { ledgerLines, writeBulk } from '@tinycld/core/server/internal/reports/testing/bulk'
+import {
+    type BulkRows,
+    benchLedger,
+    ledgerLines,
+    writeBulk,
+} from '@tinycld/core/server/internal/reports/testing/bulk'
 import { loadSpec } from '@tinycld/core/shared/internal/reports/definition/load'
 import type { RunResult } from '@tinycld/core/shared/internal/reports/types'
 import { afterAll, describe, expect, test } from 'vitest'
@@ -35,10 +43,12 @@ interface LedgerRun {
     options: { today: string; limit?: number }
     params: Record<string, unknown>
     pages: { Result: { columns: number; rows: number[]; topics: string[]; page: object } }[]
+    /** Only a run of `layout300` has its own definition. */
+    spec?: unknown
 }
 
 interface LedgerFile {
-    writer: { accounts: number; mixed?: boolean }
+    writer: { accounts: number; mixed?: boolean; lines: number }
     columns: unknown[]
     keys: string[][]
     rows: unknown[][]
@@ -104,7 +114,12 @@ function zooFile(): RecordedFile {
 
 const file = zooFile()
 const sources = buildSources(zooSources(file, 'ledger', {}), null)
-const loaded = loadSpec(spec, sources.sources)
+
+function specOf(definition: unknown) {
+    const loaded = loadSpec(definition, sources.sources)
+    if ('refusal' in loaded) throw new Error(JSON.stringify(loaded.refusal))
+    return loaded.spec
+}
 
 const unpacked = (keys: string[][], [names, ...values]: unknown[]) =>
     Object.fromEntries((keys[Number(names)] ?? []).map((key, i) => [key, values[i]]))
@@ -126,23 +141,22 @@ const withoutCursor = ({ page, ...result }: RunResult) => ({
     page: page && { ...page, ...(page.next && { next: '<Cursor>' }) },
 })
 
-function openLedger(name: string) {
+function openLedger(name: string, rowsOf: (writer: LedgerFile['writer']) => BulkRows) {
     const recorded = readJson<LedgerFile>(name)
     const db = new DatabaseSync(':memory:')
     fillZoo(db, file, 'ledger')
     db.exec(`CREATE INDEX lines_account ON zoo_ledger_lines (account, date);
         CREATE INDEX lines_entry ON zoo_ledger_lines (entry);
         CREATE INDEX lines_date ON zoo_ledger_lines (date)`)
-    writeBulk(db, ledgerLines(recorded.writer))
+    writeBulk(db, rowsOf(recorded.writer))
     const reading = nodeRead(db)
     const { read, seen } = observed({
         ...reading,
         collections: () => withRules(file, 'ledger', reading.collections()),
     })
-    async function run({ params, options }: LedgerRun, cursor?: string) {
-        if ('refusal' in loaded) throw new Error(JSON.stringify(loaded.refusal))
+    async function run({ params, options, ...one }: LedgerRun, cursor?: string) {
         const input: RunInput = {
-            spec: loaded.spec,
+            spec: specOf(one.spec ?? spec),
             params,
             options: { ...options, zone: { name: 'UTC', changes: [] }, cursor },
             reader: { query: {} } as ReportReader,
@@ -158,7 +172,7 @@ function openLedger(name: string) {
 const WITH_BOTH = ['all', 'collapsed', 'default', 'pages', 'someOpen', 'viewSort']
 
 describe.each(['n60', 'n200', 'mixed45'])('%s', name => {
-    const { recorded, db, seen, run } = openLedger(name)
+    const { recorded, db, seen, run } = openLedger(name, ledgerLines)
     afterAll(() => db.close())
 
     test.each(recorded.runs)('the pages of $name', async one => {
@@ -173,7 +187,7 @@ describe.each(['n60', 'n200', 'mixed45'])('%s', name => {
         expect(cursor).toBeUndefined()
     })
 
-    test('no statement reads all the lines, except for the lines of the period', async () => {
+    test('no statement reads all the lines, except for all the lines up to a day', async () => {
         const [one] = recorded.runs.filter(({ name: run }) => run === 'default')
         if (!one) throw new Error('there is no such run')
         seen.length = 0
@@ -181,6 +195,35 @@ describe.each(['n60', 'n200', 'mixed45'])('%s', name => {
         expect(seen.length).toBeLessThanOrEqual(6)
         const steps = seen.flatMap(statement => tableSteps(db, statement, 'zoo_ledger_lines'))
         expect(steps.length).toBeGreaterThan(0)
-        expect(steps.filter(step => !/^SEARCH \S+ USING (COVERING )?INDEX /.test(step))).toEqual([])
+        const texts = seen.map(statement => plainStatement(statement).text.replace(/\s+/g, ' '))
+        // An index makes the read of most lines slower
+        const upToDay = [...texts.join().matchAll(/WHERE \+ ?"(\w+)" ?\. ?"date" < \? LIMIT/g)]
+        const wanted = upToDay.map(([, name]) => `SCAN ${name}`)
+        const others = steps.filter(step => !wanted.includes(step))
+        expect(others.length).toBeGreaterThan(0)
+        const isByIndex = (step: string) => /^SEARCH \S+ USING (COVERING )?INDEX /.test(step)
+        expect(others.filter(step => !isByIndex(step))).toEqual([])
+    })
+})
+
+describe('the statements of a ledger of 300 lines', () => {
+    const { recorded, db, seen, run } = openLedger('layout300', benchLedger)
+    afterAll(() => db.close())
+
+    test.each(recorded.runs)('$name', async one => {
+        const [page] = one.pages
+        if (!page) throw new Error('there is no page')
+        expect(withoutCursor(await run(one))).toEqual(wantedPage(recorded, page))
+    })
+
+    test('a balance sheet reads the lines one time for its groups and one time for all lookups', async () => {
+        const [sheet] = recorded.runs
+        if (!sheet) throw new Error('there is no such run')
+        seen.length = 0
+        await run(sheet)
+        const texts = seen.map(statement => plainStatement(statement).text)
+        const reads = texts.flatMap(text => [...text.matchAll(/"zoo_ledger_lines"\s+AS/g)])
+        expect(reads).toHaveLength(2)
+        expect(Buffer.byteLength(texts.join(''))).toBeLessThanOrEqual(80_000)
     })
 })

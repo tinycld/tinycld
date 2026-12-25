@@ -85,9 +85,6 @@ const CASES: readonly Case[] = [
 const MOST_GROWTH = 15
 const GROWTH = ['year', 'month'] as const
 
-/** The definitions that need a part of the engine that is not there. */
-const NOT_BUILT: readonly Name[] = ['balanceSheet']
-
 const nameOf = ([definition, size]: Case) => `${definition}, ${size}`
 
 function rowsOf(size: Size): BulkRows {
@@ -151,10 +148,9 @@ describe('on a server', () => {
         try {
             for (const [name, body] of Object.entries(DEFINITIONS)) {
                 const { status, text } = await ledger.run(body)
-                const isBuilt = !NOT_BUILT.some(other => other === name)
-                expect(status, `${name}: ${text.slice(0, 300)}`).toBe(isBuilt ? 200 : 501)
+                expect(status, `${name}: ${text.slice(0, 300)}`).toBe(200)
                 // A run with no row would be fast and prove nothing
-                if (isBuilt) expect(JSON.parse(text).rows.length, name).toBeGreaterThan(1)
+                expect(JSON.parse(text).rows.length, name).toBeGreaterThan(1)
             }
         } finally {
             await ledger.stop()
