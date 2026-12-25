@@ -57,6 +57,7 @@
             "!tests/fixtures/packages/*/server/ferrobase-*",
             "!tests/fixtures/packages/*/server/tsconfig.json",
             "!packages/core/server/internal/automation/core-shape.ts",
+            "!packages/core/server/internal/reports/corpus",
             "!node_modules",
             "!node_modules/**/*",
             "!**/routes.d.ts",

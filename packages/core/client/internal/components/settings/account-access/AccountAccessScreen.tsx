@@ -41,8 +41,9 @@ function DeleteAccountSection() {
             <View className="gap-3 p-4">
                 <Text className="text-sm text-foreground">
                     You lose the access to the organization at once, on each device. Your name, your
-                    picture and your work stay in the organization. To take your picture away,
-                    remove it first in Settings → Profile. The delete is final, also for your work.
+                    picture and your work stay in the organization. Your published reports go to an
+                    owner or an admin. To take your picture away, remove it first in Settings →
+                    Profile. The delete is final, also for your work.
                 </Text>
                 <HandOver />
                 <View className="flex-row">
