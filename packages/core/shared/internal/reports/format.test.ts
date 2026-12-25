@@ -521,6 +521,14 @@ describe('date-time cells (T1)', () => {
         expect(rowLabelText(labelled, PLAIN)).toBe(dateTimeText(AT))
     })
 
+    // The engine sends an instant of the data as milliseconds
+    it('shows a date-time of milliseconds as that day and time, in a cell and a label', () => {
+        const at = Date.parse('2026-11-14T22:07:00.000Z')
+        expect(cellDisplay(CREATED, row('detail'), at, PLAIN).text).toBe(dateTimeText(AT))
+        const labelled: ResultRow = { ...row('detail'), labelType: 'datetime', labelValue: at }
+        expect(rowLabelText(labelled, PLAIN)).toBe(dateTimeText(AT))
+    })
+
     it('keeps a date cell a day', () => {
         expect(cellDisplay(DAY, row('detail'), '2026-11-14', PLAIN).text).toBe('Nov 14, 2026')
         expect(cellDisplay(DAY, row('detail'), '2026-11-14 00:00:00.000Z', PLAIN).text).toBe(
