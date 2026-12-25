@@ -116,11 +116,17 @@ async function recordOf(
     if (record === null) return { record: null, cutFields: [] }
     const { collection, id, atEvent, cutAtEvent, gone } = record
     const stored = await storedRow(entry, collection, id)
-    const base = stored ?? gone?.record ?? null
+    if (stored !== null) {
+        // The values of the job that are cut must not go over the full ones of the row
+        const exact = cutAtEvent.length === 0 ? atEvent : null
+        return { record: { ...stored, ...exact, id }, cutFields: [] }
+    }
+    const base = gone?.record ?? null
     if (base === null && atEvent === null) return { record: null, cutFields: [] }
-    const ofGone = stored === null ? (gone?.cutFields ?? []) : []
-    const cutFields = [...new Set([...ofGone, ...cutAtEvent])]
-    return { record: { ...base, ...atEvent, id }, cutFields }
+    // A value at the event goes over the one of the plan, so only its own cut counts
+    const ofPlan = (gone?.cutFields ?? []).filter(key => !(atEvent && key in atEvent))
+    const ofEvent = cutAtEvent.filter(key => (atEvent && key in atEvent) || !(base && key in base))
+    return { record: { ...base, ...atEvent, id }, cutFields: [...ofPlan, ...ofEvent] }
 }
 
 /**

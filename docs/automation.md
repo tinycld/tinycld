@@ -212,8 +212,9 @@ the load of the server code, so you see it at the first start.
 - **`onRun` runs at least one time.** A job makes the call, and it runs again
   after a stop of the server. So give each notification a key of its own, such as
   one with `runId`. An error of the function, or a call of more than 2 s, is
-  logged, and no call follows. The last attempt of the start of a run by hand or
-  by a schedule, and attempt 6 of a step, make no call.
+  logged, and no call follows. A run that the server ends without its normal
+  work, such as one that it refused, lost or gave up, makes no call. So a missing
+  call does not say that there was no run.
 - **An email or a webhook of core leaves at most one time.**
 - **Write all the records of one event in one transaction.** The rules start
   after its commit. With two transactions, an action can run between them, and

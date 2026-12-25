@@ -163,8 +163,8 @@ export interface TriggerParts {
      * Told after a run, at least one time: a job makes the call, and it runs again after a stop of the server. So give a
      * notification a key of its own for each notice, such as one with `runId`, and write data that a second call does not
      * change. An error that the function throws, or a call of more than `PACKAGE_TIME`, is logged, and no call follows.
-     * Two ends of a run have no notice: the last attempt of the start of a run by hand or by a schedule, and attempt 6 of
-     * a step.
+     * A run that the server ends without its normal work, such as one that it refused, lost or gave up, makes no notice.
+     * So a missing notice does not say that there was no run.
      */
     onRun?(outcome: RunOutcome, ctx: ReadContext): void | Promise<void>
 }

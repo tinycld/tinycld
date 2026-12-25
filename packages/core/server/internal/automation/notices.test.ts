@@ -108,6 +108,22 @@ test('large values at the event are cut, and not lost', async () => {
     expect(outcomes[0]?.cutFields).toEqual(Object.keys(atEvent))
 })
 
+test('a large value at the event does not go over the row', async () => {
+    const body = 'x'.repeat(190 * 1024)
+    const { deliver } = await prepare({ row: { id: 'new', body } })
+    const { outcomes } = await deliver({ ...GONE, atEvent: { body }, gone: null }, [NOTICE])
+    expect(outcomes[0]?.record?.body).toBe(body)
+    expect(outcomes[0]?.cutFields).toEqual([])
+})
+
+test('a field that is complete at the event is not named as cut', async () => {
+    const { deliver } = await prepare({ row: null })
+    const gone = { record: { id: 'new', name: 'Ada…' }, cutFields: ['name'] }
+    const record = { ...GONE, atEvent: { name: 'Ada Lovelace' }, gone }
+    const { outcomes } = await deliver(record, [NOTICE])
+    expect(outcomes[0]).toMatchObject({ record: { name: 'Ada Lovelace' }, cutFields: [] })
+})
+
 test('an onRun that does not end does not stop the others', async () => {
     const { deliver, onRun, server } = await prepare({ row: null })
     vi.useFakeTimers()
@@ -120,7 +136,7 @@ test('an onRun that does not end does not stop the others', async () => {
     expect(server.log.error).toHaveBeenCalledTimes(1)
 })
 
-// With one key for all, an attempt that stops at another notice would get the stored answer, and lose the rest
+// A second attempt that stops at another notice makes its own next job, so a notice can come two times
 test('the key of the next job names where it starts', async () => {
     const { deliver, onRun, keys } = await prepare({ row: null })
     vi.useFakeTimers()
