@@ -21,7 +21,6 @@ import { headerText } from './format'
 import { INDENT_PT, labelWidth, pdfLayout, textWidth } from './pdf-layout'
 import { replaceEach } from './replace-each'
 import { cellFormat, type ExportSheet, type ExportWriter, noticeLines, rowView } from './sheet'
-import { concatBytes } from './zip'
 
 /** What the page shows beside the report. */
 export interface PdfPage {
@@ -78,10 +77,10 @@ const isFigure = (column: ResultColumn) =>
 const classes = (names: readonly string[]) =>
     names.length > 0 ? ` class="${names.join(' ')}"` : ''
 
-// The memory of a call has the rows, then the document two times: its parts and their sum. On a Mac 1.8 MB of each fits and
-// 2 MB does not, and Linux has about 650 KiB less for the three
-const MOST_ROW_BYTES = 1.5 * 1024 * 1024
-const MOST_HTML = 1.5 * 1024 * 1024
+// The memory of a call has the rows and the document at one time, and then the PDF. With the least memory that the code of
+// core leaves (`FLOOR` in `call-memory.ts`), about 4.7 MiB are free here, and the plan of a wide report takes 1.5 of them
+const MOST_ROW_BYTES = 1024 * 1024
+const MOST_HTML = 1024 * 1024
 /** The length of the text that becomes bytes at one time. */
 const PART = 32 * 1024
 
@@ -220,20 +219,25 @@ export function createPdfWriter(sheet: ExportSheet, page: PdfPage): ExportWriter
             for (const row of batch) if (view.keeps(row)) keep(row)
             return []
         },
-        finish: notices => encoded(document(notices)),
+        finish: notices => {
+            const html = encoded(document(notices))
+            // The PDF needs their memory
+            printed.clear()
+            return html
+        },
     }
 }
 
-/** The lines as bytes. It joins them in parts, because one text of a whole report does not fit beside its bytes. */
+/** The lines as bytes, in parts and in one place: the memory of a call does not have the document two times. */
 function encoded(lines: Iterable<string>): Uint8Array {
     const encoder = new TextEncoder()
-    const parts: Uint8Array[] = []
+    const bytes = new Uint8Array(MOST_HTML)
     let [text, size] = ['', 0]
     const take = () => {
         const part = encoder.encode(text)
+        if (size + part.length > MOST_HTML) throw new TooLarge()
+        bytes.set(part, size)
         size += part.length
-        if (size > MOST_HTML) throw new TooLarge()
-        parts.push(part)
         text = ''
     }
     for (const line of lines) {
@@ -241,5 +245,5 @@ function encoded(lines: Iterable<string>): Uint8Array {
         if (text.length > PART) take()
     }
     take()
-    return concatBytes(parts)
+    return bytes.subarray(0, size)
 }

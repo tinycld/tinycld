@@ -55,7 +55,7 @@ class Levels {
 export class PackedRows implements LevelSource {
     readonly totals: RawRow[] = []
     readonly #rows = new PackedList<PackedRow>(MOST_BYTES)
-    readonly #levels = new Levels()
+    #levels = new Levels()
     /** The rows of a level have the same names, or one of a few lists of them. */
     readonly #names: Names[] = []
     readonly #places = new Map<string, number>()
@@ -94,6 +94,12 @@ export class PackedRows implements LevelSource {
     /** Counts the text that the statement of the detail rows gets from these groups. */
     reserve(bytes: number) {
         this.#rows.reserve(bytes)
+    }
+
+    /** Lets the groups go, not the totals. A writer that makes its file after the last row needs their memory. */
+    release() {
+        this.#rows.clear()
+        this.#levels = new Levels()
     }
 
     /** The groups of the first level. */
