@@ -1,7 +1,7 @@
 // The ids of the rows of a collection, also when a row is large.
 //
-// `get` and `find` give whole rows, and a row that does not fit in the memory of the call ends the call: no code can
-// catch that (G121). An aggregate gives only the fields that it names.
+// `get` and `find` give whole rows, and a row that does not fit in the memory of the call ends the call (G121). An
+// aggregate gives only the fields that it names.
 
 import type { AggregateGroup } from 'ferrobase:server'
 

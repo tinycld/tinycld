@@ -10,6 +10,7 @@ import type { Rpc } from '@tinycld/core/ferrobase-rpc'
 import {
     type Client,
     insert,
+    remove,
     rows,
     type SignedInClient,
     testClients,
@@ -20,6 +21,7 @@ import {
     syncUrl,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
+import { avatarTextsSchema } from '@tinycld/core/shared/lib/avatar'
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 
 const PASSWORD = 'TestUser1234!'
@@ -96,6 +98,15 @@ test('what the app writes, and a null, stay possible', async () => {
     expect(await userRow(member, member.id)).toMatchObject(none)
 })
 
+test('an emoji of many joined parts is one that the form takes, and the server stores it', async () => {
+    const member = await clients.signIn('member')
+    // 11 characters, and 19 for `length`
+    const texts = { avatar_emoji: '👨🏽‍👩🏽‍👧🏽‍👦🏽' }
+    expect(avatarTextsSchema.partial().parse(texts)).toEqual(texts)
+    await update(member, 'users', member.id, texts)
+    expect(await userRow(member, member.id)).toMatchObject(texts)
+})
+
 test('a write of more than one operation does not go around the bound', async () => {
     const member = await clients.signIn('member')
     const op = (set: Record<string, string>) =>
@@ -158,7 +169,7 @@ function openDatabase() {
 }
 
 /** What a user can store at most, in characters that are not Latin. */
-const LONGEST = { crop: '€'.repeat(200), color: '€'.repeat(20), emoji: '€'.repeat(16) }
+const LONGEST = { crop: '🦖'.repeat(200), color: '🦖'.repeat(20), emoji: '🦖'.repeat(16) }
 
 const STORE = `UPDATE users SET avatar_crop = @crop, avatar_color = @color, avatar_emoji = @emoji
     WHERE id = @id`
@@ -197,8 +208,15 @@ test('a very large row that is stored already stops the list, until the user cle
     expect((await personsFor(owner)).map(({ id }) => id)).not.toContain(member.id)
 })
 
-test('a list of more than one page, of persons with the longest texts, has each person one time', async () => {
-    const before = await personsFor(owner)
+/** The largest `metadata`: 500 values and 16 KiB, with a text that is not Latin. Small objects take the most memory. */
+function largestMetadata() {
+    const jsonOf = (text: string) =>
+        JSON.stringify({ text, list: Array.from({ length: 497 }, () => ({})) })
+    return jsonOf(`€${'x'.repeat(16 * 1024 - Buffer.byteLength(jsonOf('€')))}`)
+}
+
+/** Stores persons with the most that each field can have, for the time of the test. It gives their ids. */
+function addLargestPersons(count: number) {
     const database = openDatabase()
     // Only the auth of the server adds and deletes users, and the triggers ask these two functions
     database.function('ferrobase_auth_scope', () => 1)
@@ -208,28 +226,58 @@ test('a list of more than one page, of persons with the longest texts, has each 
     database.exec("UPDATE copy SET email = NULL, username = NULL, role = 'member'")
     const change = database.prepare('UPDATE copy SET id = @id, name = @name')
     const add = database.prepare('INSERT INTO users SELECT * FROM copy')
+    database.prepare('UPDATE copy SET metadata = ?').run(largestMetadata())
     const store = database.prepare(STORE)
     const remove = database.prepare('DELETE FROM users WHERE id = ?')
-    const ids = Array.from({ length: 1_001 }, () => newId())
+    const ids = Array.from({ length: count }, () => newId())
     database.exec('BEGIN')
     for (const [index, id] of ids.entries()) {
         // The order of the ids is not the one of the names
-        change.run({ id, name: `${(index * 7) % 1_001}`.padStart(200, '€') })
+        change.run({ id, name: `${(index * 7) % count}`.padStart(200, '€') })
         add.run()
         store.run({ id, ...LONGEST })
     }
     database.exec('COMMIT')
-    try {
-        const persons = await personsFor(owner)
-        expect(persons).toHaveLength(before.length + ids.length)
-        expect(new Set(persons.map(({ id }) => id)).size).toBe(persons.length)
-        const names = persons.map(({ name }) => name)
-        expect(names).toEqual([...names].sort())
-    } finally {
+    onTestFinished(() => {
         database.exec('BEGIN')
         for (const id of ids) remove.run(id)
         database.exec('COMMIT')
+    })
+    return ids
+}
+
+test('a list of more than one page, of persons with the longest texts, has each person one time', async () => {
+    const before = await personsFor(owner)
+    const ids = addLargestPersons(1_001)
+    const persons = await personsFor(owner)
+    expect(persons).toHaveLength(before.length + ids.length)
+    expect(new Set(persons.map(({ id }) => id)).size).toBe(persons.length)
+    const names = persons.map(({ name }) => name)
+    expect(names).toEqual([...names].sort())
+})
+
+// The audit log reads their names in a hook of the write
+test.each([
+    { count: 100, texts: 'the longest texts', stored: null },
+    // Rows that a version with no bound stored: a read of the whole rows takes more memory than the hook has
+    { count: 10, texts: 'very large texts that are stored already', stored: LARGE },
+])('one write adds $count persons with $texts to a group', async ({ count, stored }) => {
+    const group = { id: newId(), name: 'Crew', description: '' }
+    await insert(owner, 'user_groups', group)
+    const users = addLargestPersons(count)
+    if (stored !== null) {
+        const store = openDatabase().prepare(STORE)
+        for (const id of users) store.run({ id, crop: stored, color: stored, emoji: stored })
     }
+    const seats = users.map(user => ({ id: newId(), group_id: group.id, user }))
+    await owner.connection.write(
+        seats.map(row => ({ op: 'insert' as const, collection: 'group_members', row }))
+    )
+    const written = (await rows(owner, 'group_members')).filter(
+        ({ group_id }) => group_id === group.id
+    )
+    expect(written).toHaveLength(seats.length)
+    await remove(owner, 'user_groups', group.id)
 })
 
 test('an access has a package name of 32 characters at most', async () => {
