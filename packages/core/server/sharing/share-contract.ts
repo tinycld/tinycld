@@ -24,6 +24,11 @@ export interface ShareChanges {
     end: ShareChange
     /** The row of the link is deleted. */
     remove: ShareChange
+    /**
+     * The owner of the link is disabled, or made a guest, as an admin does it. Do not change the link. Make the link with
+     * an owner of its own, so that this change stops no other share.
+     */
+    suspendOwner: ShareChange
 }
 
 export interface ShareUnderTest {
@@ -73,8 +78,17 @@ const TITLES: Record<keyof ShareChanges, string> = {
     close: 'a closed link',
     end: 'an ended link',
     remove: 'a removed link',
+    suspendOwner: 'a link whose owner is disabled or a guest',
 }
-const CHANGES = ['moveOut', 'trash', 'replaceFile', 'close', 'end', 'remove'] as const
+const CHANGES = [
+    'moveOut',
+    'trash',
+    'replaceFile',
+    'close',
+    'end',
+    'remove',
+    'suspendOwner',
+] as const
 
 async function openFault(share: ShareUnderTest, title: string): Promise<string | null> {
     const address = await share.addressOf(share.record)

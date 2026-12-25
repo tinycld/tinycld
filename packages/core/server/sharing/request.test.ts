@@ -22,7 +22,7 @@ import { resolveShareLink } from './sharing/link'
 const find = async ({ token }) => {
     if (token.startsWith('fails')) throw new Error('the lookup ran')
     if (!token.startsWith('open')) return null
-    return { id: 'id of ' + token, token,role: 'viewer', isActive: true, expiresAt: null, target: 'record-1' }
+    return { id: 'id of ' + token, token,role: 'viewer', isActive: true, expiresAt: null, target: 'record-1', ownerCanHold: async () => true }
 }
 
 routes.post('/probe/request', async (request, ctx) => {

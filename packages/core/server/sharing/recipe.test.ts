@@ -10,7 +10,7 @@ import {
     proveShareContract,
     type ShareUnderTest,
 } from '@tinycld/core/server/sharing/share-contract'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // The recipe "Share links" of CONVERSION.md runs here, as it is written there. The main subject is its offboard hook.
 
@@ -136,13 +136,45 @@ async function remove(leaver: SignedInClient, heir?: SignedInClient) {
     return { status: response.status, answer: await response.json() }
 }
 
-async function makeGuest(user: SignedInClient) {
+async function changeUser(user: SignedInClient, change: { role: string } | { disabled: boolean }) {
     const response = await owner.fetch(`/api/auth/admin/users/${user.id}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ role: 'guest' }),
+        body: JSON.stringify(change),
     })
     expect(response.status, await response.text()).toBe(200)
+}
+
+/**
+ * Each way in which a visitor uses a link: the first opening, an open session, the address of a new ticket, and the
+ * addresses that were signed before.
+ */
+async function usesOf(link: Awaited<ReturnType<typeof share>>) {
+    const shown = await fileUrlOf(await link.show())
+    const downloaded = await fileUrlOf(await link.download())
+    return () =>
+        Promise.all([
+            link.open(),
+            link.change(),
+            link.show(),
+            link.download(),
+            link.addresses([photo]),
+            fetch(shown),
+            fetch(downloaded),
+        ])
+}
+
+async function expectGone(uses: () => Promise<Response[]>) {
+    // A success has no error body, and its status shows what was not refused
+    const answerOf = async (response: Response) =>
+        response.status < 400 ? [response.status] : refusalOf(response)
+    const answers = await Promise.all((await uses()).map(answerOf))
+    expect(answers).toEqual(answers.map(() => [410, 'link_gone']))
+}
+
+async function expectOpen(uses: () => Promise<Response[]>) {
+    const statuses = (await uses()).map(response => response.status)
+    expect(statuses).toEqual([200, 204, 200, 200, 200, 200, 200])
 }
 
 async function refusalOf(response: Response) {
@@ -267,8 +299,10 @@ describe('the owner of a link leaves', () => {
         await changeRow(closed, { is_active: false })
         // The new owner was a member, and made a link then
         const ofGuest = await share(guest)
-        await makeGuest(guest)
-        for (const { change } of [link, ofGuest]) expect((await change()).status).toBe(204)
+        await changeUser(guest, { role: 'guest' })
+        // The link of the guest is closed at once, and the one of the member goes on
+        expect((await ofGuest.change()).status).toBe(410)
+        expect((await link.change()).status).toBe(204)
 
         const { status, answer } = await remove(leaver, guest)
         expect(status).toBe(200)
@@ -297,6 +331,47 @@ describe('the owner of a link leaves', () => {
     })
 })
 
+describe('the owner of a link cannot hold it', () => {
+    // Each test here uses one link many times, and all tests of the file have one network
+    beforeEach(() => server.clock.advance(61_000))
+
+    test.each([
+        ['is made a guest', { role: 'guest' }, { role: 'member' }],
+        ['is disabled', { disabled: true }, { disabled: false }],
+    ])('a link of an owner who %s is closed, and opens again later', async (_case, away, back) => {
+        const user = await clients.signIn('member')
+        const link = await share(user)
+        const uses = await usesOf(link)
+        await expectOpen(uses)
+        const row = await link.read()
+
+        await changeUser(user, away)
+        await expectGone(uses)
+        expect(await link.read()).toEqual(row)
+
+        await changeUser(user, back)
+        await expectOpen(uses)
+    })
+
+    test('a link of a deleted owner is closed, also when its row says open', async () => {
+        const leaver = await clients.signIn('member')
+        const link = await share(leaver)
+        const uses = await usesOf(link)
+        expect((await remove(leaver)).status).toBe(200)
+        // The offboard hook of the recipe closed the row. This is a package that has no such hook
+        await changeRow(link, { is_active: true })
+        expect(await link.read()).toMatchObject({ is_active: true, owner: leaver.id })
+        await expectGone(uses)
+    })
+
+    test('a link with no owner is closed', async () => {
+        const link = await share(await clients.signIn('member'))
+        const uses = await usesOf(link)
+        await changeRow(link, { owner: null })
+        await expectGone(uses)
+    })
+})
+
 /** Changes the row of a link, as its owner does with a function that the recipe does not show. */
 async function changeRow(link: Awaited<ReturnType<typeof share>>, change: object) {
     const response = await post('probe/link', { id: (await link.read())?.id, change })
@@ -316,7 +391,8 @@ test('a new token in the same row ends the old link and its open sessions', asyn
 /** For the contract: a photo and a link of its own, and each change of the two. */
 async function makeShare(): Promise<ShareUnderTest> {
     const record = await newPhoto()
-    const link = await share(owner, record)
+    const user = await clients.signIn('member')
+    const link = await share(user, record)
     const { id } = (await link.read()) as Row
     const probe = async (path: string, body: unknown) => {
         const response = await post(path, body)
@@ -339,6 +415,7 @@ async function makeShare(): Promise<ShareUnderTest> {
             close: () => changeRow(link, { is_active: false }),
             end: () => changeRow(link, { expires_at: 1 }),
             remove: () => probe('probe/delete', { collection: 'widgets/share_links', id }),
+            suspendOwner: () => changeUser(user, { disabled: true }),
         },
     }
 }
