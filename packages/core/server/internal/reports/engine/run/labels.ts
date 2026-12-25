@@ -1,15 +1,9 @@
 import { NO_NAME } from '@tinycld/core/server/internal/reports/engine/compile/shown'
-import { isIsoDay, shortDay } from '@tinycld/core/shared/internal/reports/dates'
 import type { ResultType } from '@tinycld/core/shared/internal/reports/definition/plan'
-import {
-    formatMoney,
-    groupDigits,
-    plainNumber,
-    roundedDecimal,
-} from '@tinycld/core/shared/internal/reports/money'
+import { DEFAULT_DISPLAY, typedLabelText } from '@tinycld/core/shared/internal/reports/format'
+import { plainNumber } from '@tinycld/core/shared/internal/reports/money'
 import type {
     CellValue,
-    FieldType,
     ResultRow,
     SelectOption,
 } from '@tinycld/core/shared/internal/reports/types'
@@ -65,28 +59,15 @@ export function firstLabel(
     return plainText(optionName(value, options))
 }
 
-/** As `formatNumber` of the client: groups of three digits, and six decimals or less. */
-function numberText(value: number): string {
-    const sign = value < 0 ? '-' : ''
-    if (Number.isSafeInteger(value)) return `${sign}${groupDigits(Math.abs(value))}`
-    const [whole, fraction] = roundedDecimal(Math.abs(value), 6)
-    const places = fraction.replace(/0+$/, '')
-    return `${sign}${groupDigits(whole)}${places && `.${places}`}`
-}
+const FIGURES: readonly ResultType[] = ['number', 'money', 'percent']
 
-const isFigure = (type: FieldType | '') =>
-    type === 'number' || type === 'money' || type === 'percent'
-
-/** A label in a text of the engine: a value as an export writes it. */
+/** A label in a text of the engine, as a client shows it. */
 export function labelText(value: CellValue, type: ResultType, currency: string): string {
     if (value === null || value === '') return ''
-    if (isFigure(type)) {
-        const number = typeof value === 'string' ? Number(value) : value
-        if (typeof number !== 'number' || !Number.isFinite(number)) return String(value)
-        if (type === 'money') return formatMoney(number, currency)
-        return type === 'percent' ? `${number.toFixed(1)}%` : numberText(number)
-    }
-    if (type === 'date' && typeof value === 'string' && isIsoDay(value)) return shortDay(value)
-    if (type === 'bool') return value ? 'Yes' : 'No'
-    return String(value)
+    // The text of an instant needs Intl, which the server does not have
+    if (type === '' || type === 'datetime') return String(value)
+    // SQLite gives a truth as 0 or 1, and the label of an option as a text
+    if (type === 'bool') return typedLabelText(type, Boolean(value), currency, DEFAULT_DISPLAY)
+    const isFigure = FIGURES.includes(type) && Number.isFinite(Number(value))
+    return typedLabelText(type, isFigure ? Number(value) : value, currency, DEFAULT_DISPLAY)
 }
