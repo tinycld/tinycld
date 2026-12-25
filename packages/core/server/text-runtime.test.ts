@@ -141,6 +141,9 @@ const LARGEST: [string, (side: string) => string][] = [
         'the most nodes and the most text',
         side => `<ul>${fill(i => `<li>${side} ${i} of a long list</li>`, MAX_NODES - 1)}</ul>`,
     ],
+    // 2,000 blocks by 2,000 is the largest table of blocks
+    ['the largest table of blocks', side => fill(i => `<p>${side}${i}</p>`, 2000)],
+    ['the most blocks with word marks', side => fill(i => `<p>a ${i} ${side}</p>`, 2000)],
     [
         'many elements with attributes',
         side => fill(i => `<p id="p${i}" class="${side} b c" data-x="1">${i}</p>`, 1800),
