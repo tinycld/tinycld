@@ -1,0 +1,147 @@
+// Settings → Forms with the hosts of a package: `formsstub` has the hosts Widget and Order, and its page is `/formsstub`.
+import type { Page } from '@playwright/test'
+import { changeAnswers } from './changed-answers'
+import { uniqueRecord } from './forms-helpers'
+import { expect, test } from './harness/test'
+import { login, navigateToPackage, openSettingsItem } from './helpers'
+import {
+    addField,
+    canvas,
+    createForm,
+    formIdOf,
+    formRow,
+    openFormsSettings,
+    pageKeys,
+    saveForm,
+} from './web-forms-helpers'
+
+const WIDGET = 'formsstub:widget'
+
+async function newWidget(page: Page, form: string) {
+    await navigateToPackage(page, 'formsstub')
+    await page.getByTestId('formsstub-widget-new').click()
+    await page.getByRole('radio', { name: form, exact: true }).click()
+}
+
+async function createWidget(page: Page, name: string) {
+    await page.getByTestId('form-input-name').fill(name)
+    await page.getByTestId('formsstub-widget-create').click()
+    await expect(page.getByTestId('formsstub-widget-list')).toContainText(name)
+}
+
+/** A form of the host Widget with one field of its own. */
+async function buildWidgetForm(page: Page, name: string) {
+    await openFormsSettings(page, WIDGET)
+    await createForm(page, name)
+    const [firstPage = ''] = await pageKeys(page)
+    for (const builtin of ['name', 'notes', 'due'])
+        await expect(canvas(page).getByTestId(`form-field-${builtin}`)).toBeVisible()
+    await addField(page, firstPage, 'text', 'Colour')
+    await saveForm(page)
+    await page.getByTestId('form-back').click()
+    await expect(formRow(page, name)).toBeVisible()
+}
+
+test('builds a form for a host of a package, and a record uses it', async ({ page }) => {
+    const form = uniqueRecord('Painted')
+    await login(page)
+    await buildWidgetForm(page, form)
+
+    await newWidget(page, form)
+    await page.getByTestId('form-input-colour').fill('Green')
+    await createWidget(page, uniqueRecord('Widget'))
+})
+
+test('a form that a record uses cannot be deleted', async ({ page }) => {
+    const form = uniqueRecord('Held')
+    await login(page)
+    await buildWidgetForm(page, form)
+    await newWidget(page, form)
+    await createWidget(page, uniqueRecord('Widget'))
+
+    await openFormsSettings(page, WIDGET)
+    const id = await formIdOf(page, form)
+    await page.getByTestId(`forms-menu-${id}`).click()
+    await page.getByTestId(`forms-delete-${id}`).click()
+    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(page.getByTestId('toast-card')).toContainText(
+        'This form is in use. Archive it instead.'
+    )
+    await expect(formRow(page, form)).toBeVisible()
+})
+
+/** The value without the field `key` in each definition of a form that it holds. */
+function withoutBuiltin(value: unknown, key: string): unknown {
+    if (Array.isArray(value)) return value.map(item => withoutBuiltin(item, key))
+    if (value === null || typeof value !== 'object') return value
+    const isTheBuiltin = (item: unknown) =>
+        typeof item === 'object' &&
+        item !== null &&
+        'kind' in item &&
+        item.kind === 'builtin' &&
+        'key' in item &&
+        item.key === key
+    return Object.fromEntries(
+        Object.entries(value).map(([name, inner]) => {
+            const kept =
+                name === 'fields' && Array.isArray(inner)
+                    ? inner.filter(item => !isTheBuiltin(item))
+                    : inner
+            return [name, withoutBuiltin(kept, key)]
+        })
+    )
+}
+
+// The server refuses a stored form that lacks a built-in, and a test cannot add a built-in to a built package. So the
+// page gets each form as one that was stored before the package had `notes`.
+test('a new built-in of the package shows in a stored form', async ({ page }) => {
+    let changed = 0
+    await changeAnswers(page, {
+        refuse: () => undefined,
+        change: answer => {
+            const older = withoutBuiltin(answer, 'notes') as typeof answer
+            if (JSON.stringify(older) !== JSON.stringify(answer)) changed += 1
+            return older
+        },
+    })
+    await login(page)
+    await openFormsSettings(page, WIDGET)
+    await createForm(page, uniqueRecord('Older'))
+    await expect(canvas(page).getByTestId('form-field-notes')).toContainText('Notes')
+
+    await navigateToPackage(page, 'formsstub')
+    await page.getByTestId('formsstub-widget-new').click()
+    await expect(page.getByTestId('form-input-notes')).toBeVisible()
+    // Else the server gave the field, and the test says nothing
+    expect(changed).toBeGreaterThan(0)
+})
+
+test('a change of the host puts the focus on its heading', async ({ page }) => {
+    await login(page)
+    await openSettingsItem(page, 'Forms')
+    const heading = page.getByTestId('forms-host-heading')
+    await expect(heading).toHaveText('Record types')
+
+    await page.getByTestId(`forms-host-${WIDGET}`).click()
+    await expect(heading).toHaveText('Widget')
+    await expect(heading).toBeFocused()
+    await expect(page.getByTestId('forms-new')).toBeVisible()
+
+    await page.goBack()
+    await expect(heading).toHaveText('Record types')
+    await expect(heading).toBeFocused()
+})
+
+// The choice is one for the whole server, so this test has a server of its own
+test('the hosts of an app that is off are not in the list', async ({ page, startSecondServer }) => {
+    const { url } = await startSecondServer()
+    await login(page, { startAt: `${url}/a/settings/apps` })
+    const app = page.getByRole('checkbox', { name: 'Forms Stub', exact: true })
+    await app.click()
+    await expect(app).not.toBeChecked()
+
+    await openSettingsItem(page, 'Forms')
+    // With the host of core only, its forms show at once
+    await expect(page.getByTestId('forms-new')).toBeVisible()
+    await expect(page.getByTestId('forms-host-heading')).toHaveCount(0)
+})

@@ -26,6 +26,7 @@ import {
     openFormsSettings,
     pageKeys,
     pick,
+    pickFormHost,
     propControl,
     properties,
     saveForm,
@@ -549,6 +550,7 @@ for (const viewport of VIEWPORTS) {
 
         // The Back of the header asks, and Discard goes to the list
         await settingsLink(page, 'Forms').click()
+        await pickFormHost(page)
         await openForm()
         await makeDirty(page, 'Draft note', isPhone)
         await page.getByTestId('form-back').click()
@@ -676,7 +678,8 @@ test('three presses of Back go back also when there is a page ahead', async ({ p
     // Entries ahead of the editor: the steps back of the guard can go past it
     await pressSettings(page, false)
     await settingsLink(page, 'Forms').click()
-    await expect(page.getByTestId('forms-new')).toBeVisible()
+    // The list of hosts, so that the history has one entry for this press
+    await expect(page.getByTestId('forms-host-core:web_form')).toBeVisible()
     await page.goBack()
     await page.goBack()
     await expect(page).toHaveURL(editorUrl)
