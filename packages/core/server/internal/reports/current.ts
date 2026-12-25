@@ -6,8 +6,11 @@ import { providedReports } from '@tinycld/core/server/internal/reports/entries'
 import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
 const BUILT = 'reports.build'
-/** Who does the work now: a large check takes more than a minute, and must not run two times. */
-const BUILDING = 'reports.building'
+/**
+ * With the hash after it, the key of who does the work now: a large check takes more than a minute, and must not run two
+ * times. The work of other server code holds nothing back.
+ */
+const BUILDING = 'reports.building.'
 const BUILD_JOB = 'core-reports-build'
 const LOOK_JOB = 'core-reports-current'
 /** A job has 10 s, and one check of a definition can take more than 1 s on a slow server. */
@@ -27,11 +30,11 @@ interface Build {
 
 /**
  * Starts the work when the packages give other reports or sources than at the last build. It does not wait for it: a
- * screen on the reports is live. Calls at one time give one job.
+ * screen on the reports is live. While a job does the work, calls start no other one.
  */
 export async function ensureReportsCurrent(): Promise<void> {
     const hash = await buildHash()
-    if ((await kv.get(BUILT)) === hash) return
+    if ((await kv.get(BUILT)) === hash || (await kv.get(BUILDING + hash)) !== null) return
     await jobs.enqueue(BUILD_JOB, { hash } satisfies Build, { key: hash })
 }
 
@@ -55,6 +58,24 @@ async function goOn(db: Db, next: Build) {
     await db.transaction(async () => void (await jobs.enqueue(BUILD_JOB, next)), { key })
 }
 
+/**
+ * Takes the work for this run, or keeps it for its next part. After some failed tries the hold ends before the next try,
+ * and then another run can take the work and begin it again. Many jobs can start at one time after a new build,
+ * and two of them at work compete for the writer until their transactions have no time left.
+ */
+async function claim(hash: string, run: string): Promise<boolean> {
+    const key = BUILDING + hash
+    const isFree = await kv.set(key, run, { ttl: HOLD_MS, ifAbsent: true })
+    if (!isFree && (await kv.get(key)) !== run) return false
+    // Another run can have ended the work after this job looked
+    if ((await kv.get(BUILT)) === hash) {
+        await kv.delete(key)
+        return false
+    }
+    await kv.set(key, run, { ttl: HOLD_MS })
+    return true
+}
+
 async function build(payload: Build, jobId: string, db: Db) {
     const { hash, run = jobId, ship = '', check } = payload
     // The work of other server code, or a second job when the first one is done
@@ -69,10 +90,7 @@ async function build(payload: Build, jobId: string, db: Db) {
     // With no owner and no admin there is nobody to own a report, and the next call tries again
     const owner = await firstManager(db)
     if (owner === null) return
-    const holder = `${hash}.${run}`
-    const held = await kv.get<string>(BUILDING)
-    if (held !== null && held !== holder && held.startsWith(`${hash}.`)) return
-    await kv.set(BUILDING, holder, { ttl: HOLD_MS })
+    if (!(await claim(hash, run))) return
     // This work changes marks. If it does not end, and the server code of the build before comes back, its hash must
     // not say that its marks are still there
     await kv.delete(BUILT)
@@ -104,7 +122,7 @@ async function build(payload: Build, jobId: string, db: Db) {
     await db.transaction(
         async () => {
             await kv.set(BUILT, hash)
-            await kv.delete(BUILDING)
+            await kv.delete(BUILDING + hash)
         },
         { key: await keyOf('done', hash) }
     )
