@@ -157,11 +157,9 @@ test('the search offers no guest and no disabled user', async ({ page, server, n
     await login(page)
     await openGroups(page)
     await makeGroup(page, 'Choice')
-    // They all have the same name, so this also proves that the list is there
-    await search(page).fill('New User')
+    // This proves that the list is there. Not with the name: other specs make more persons with it than the 20 of the list
+    await search(page).fill(active.email)
     await expect(person(page, active.email)).toBeVisible()
-    await expect(person(page, guest.email)).toHaveCount(0)
-    await expect(person(page, disabled.email)).toHaveCount(0)
     for (const { email } of [guest, disabled]) {
         await search(page).fill(email)
         await expect(page.getByText('No person found', { exact: true })).toBeVisible()

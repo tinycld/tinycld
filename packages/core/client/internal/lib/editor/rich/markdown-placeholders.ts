@@ -12,18 +12,10 @@ const LEAD_COUNT = 100
 export interface Markers {
     /** The start of the first line of a paragraph. */
     firstLine: string
-    /** The same, in a list item whose first line the parser never reads as a list with letters. */
-    firstLineOfItem: string
-    /** In an item with no text whose line needs an empty line before it. */
-    emptyLineBefore: string
-    /** In an item with no text that must have no space after its bullet or number. */
-    noSpaceBefore: string
     /** The start of a later line of a paragraph. */
     nextLine: string
-    /** A line of a paragraph of many lines in a list item. A parser reads such a line in another way. */
+    /** The same, in a list item. There, the parser starts a list at each number. */
     nextLineInList: string
-    /** The same, in the first paragraph of a list item, which the library does not indent. */
-    nextLineOfItem: string
     /** The start of the text of a heading. */
     heading: string
     /** After the text of a code block, one time for each backtick that its closing fence needs more. */
@@ -48,12 +40,8 @@ export function createPlaceholders(source: JSONContent): Placeholders {
     const next = () => free.shift() ?? ''
     const markers: Markers = {
         firstLine: next(),
-        firstLineOfItem: next(),
-        emptyLineBefore: next(),
-        noSpaceBefore: next(),
         nextLine: next(),
         nextLineInList: next(),
-        nextLineOfItem: next(),
         heading: next(),
         longerFence: next(),
     }

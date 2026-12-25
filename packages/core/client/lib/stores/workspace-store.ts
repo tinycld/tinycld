@@ -15,6 +15,8 @@ interface WorkspaceState {
     isDrawerOpen: boolean
     /** The More drawer of a phone. */
     isMoreOpen: boolean
+    /** The list of the bell. */
+    isNotificationsOpen: boolean
     isEdgeSwipeSuspended: boolean
     /** The page that the user left in each package, by the name of the package. Saved on the device. */
     lastPackageHref: Record<string, string>
@@ -25,6 +27,7 @@ interface WorkspaceState {
      */
     setEdgeSwipeSuspended: (suspended: boolean) => void
     setMoreOpen: (open: boolean) => void
+    setNotificationsOpen: (open: boolean) => void
     setLastPackageHref: (name: string, href: string) => void
     clearLastPackageHref: (name: string) => void
 }
@@ -35,6 +38,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set => ({
             isDrawerOpen: false,
             isMoreOpen: false,
+            isNotificationsOpen: false,
             isEdgeSwipeSuspended: false,
             lastPackageHref: {},
 
@@ -54,6 +58,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 }, EDGE_SWIPE_RESUME_GRACE_MS)
             },
             setMoreOpen: open => set({ isMoreOpen: open }),
+            setNotificationsOpen: open => set({ isNotificationsOpen: open }),
             setLastPackageHref: (name, href) =>
                 set(s => ({ lastPackageHref: { ...s.lastPackageHref, [name]: href } })),
             clearLastPackageHref: name =>

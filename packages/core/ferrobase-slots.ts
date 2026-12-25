@@ -4,33 +4,37 @@ import type { GroupDrawerPanel as T0 } from './client/lib/groups/group-panel.ts'
 import type { GroupMemberRemovalNotice as T1 } from './client/lib/groups/removal-notice.ts'
 import type { IssueAddress as T2 } from './client/lib/help/types.ts'
 import type { MemberDrawerPanel as T3 } from './client/lib/members/member-panel.ts'
-import type { PreviewContribution as T4 } from './client/file-viewer/types.ts'
-import type { SearchContribution as T5 } from './shared/lib/search/types.ts'
-import type { SetupStep as T6 } from './client/lib/setup/types.ts'
-import type { SetupTeamPart as T7 } from './client/lib/setup/types.ts'
-import type { SidebarContribution as T8 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
-import type { SidebarContribution as T9 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { NotificationTypes as T4 } from './client/lib/notify/notification-types.ts'
+import type { PackageNotifyEvents as T5 } from './client/lib/notify/registry.ts'
+import type { PreviewContribution as T6 } from './client/file-viewer/types.ts'
+import type { SearchContribution as T7 } from './shared/lib/search/types.ts'
+import type { SetupStep as T8 } from './client/lib/setup/types.ts'
+import type { SetupTeamPart as T9 } from './client/lib/setup/types.ts'
 import type { SidebarContribution as T10 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T11 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T12 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T13 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
-import type { PackageTerms as T14 } from './shared/lib/terms.ts'
+import type { SidebarContribution as T14 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { SidebarContribution as T15 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { PackageTerms as T16 } from './shared/lib/terms.ts'
 declare module 'ferrobase:packages' {
     interface SlotTypes {
         'core.groupDrawer': T0
         'core.groupMemberRemoval': T1
         'core.issueAddress': T2
         'core.memberDrawer': T3
-        'core.previews': T4
-        'core.search': T5
-        'core.setupSteps': T6
-        'core.setupTeam': T7
-        'core.sidebarAfterCalendars': T8
-        'core.sidebarAfterLabels': T9
-        'core.sidebarAfterNavigation': T10
-        'core.sidebarAfterNew': T11
-        'core.sidebarAfterReports': T12
-        'core.sidebarAfterTree': T13
-        'core.terms': T14
+        'core.notificationTypes': T4
+        'core.notifyEvents': T5
+        'core.previews': T6
+        'core.search': T7
+        'core.setupSteps': T8
+        'core.setupTeam': T9
+        'core.sidebarAfterCalendars': T10
+        'core.sidebarAfterLabels': T11
+        'core.sidebarAfterNavigation': T12
+        'core.sidebarAfterNew': T13
+        'core.sidebarAfterReports': T14
+        'core.sidebarAfterTree': T15
+        'core.terms': T16
     }
 }

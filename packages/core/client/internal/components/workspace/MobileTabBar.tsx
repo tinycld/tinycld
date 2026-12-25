@@ -1,5 +1,9 @@
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
 import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
+import {
+    unreadText,
+    useUnreadCount,
+} from '@tinycld/core/client/internal/lib/notify/use-notifications'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { packageReturnHref } from '@tinycld/core/client/lib/org-routes'
@@ -16,8 +20,6 @@ export const MAX_VISIBLE_TABS = 4
 /** The bar at the bottom of a phone: the first packages, and More. */
 export function MobileTabBar({ isVisible }: { isVisible: boolean }) {
     const apps = useOpenApps()
-    const isMoreOpen = useWorkspaceStore(s => s.isMoreOpen)
-    const setMoreOpen = useWorkspaceStore(s => s.setMoreOpen)
     const { bottom, left, right } = useDeviceInsets()
     if (!isVisible) return null
 
@@ -31,15 +33,28 @@ export function MobileTabBar({ isVisible }: { isVisible: boolean }) {
             style={{ paddingBottom: Math.max(4, bottom), paddingLeft: left, paddingRight: right }}
         >
             {tabs}
-            <Tab
-                testID="nav-more"
-                label="More"
-                Icon={Ellipsis}
-                isActive={false}
-                isExpanded={isMoreOpen}
-                onPress={() => setMoreOpen(!isMoreOpen)}
-            />
+            <MoreTab />
         </View>
+    )
+}
+
+/** The bell is in the More drawer, so this tab has a mark for unread notifications. */
+function MoreTab() {
+    const isMoreOpen = useWorkspaceStore(s => s.isMoreOpen)
+    const setMoreOpen = useWorkspaceStore(s => s.setMoreOpen)
+    const unread = unreadText(useUnreadCount())
+    const noun = unread === '1' ? 'notification' : 'notifications'
+    return (
+        <Tab
+            testID="nav-more"
+            label="More"
+            accessibilityLabel={unread === '' ? 'More' : `More (${unread} unread ${noun})`}
+            Icon={Ellipsis}
+            isActive={false}
+            hasMark={unread !== ''}
+            isExpanded={isMoreOpen}
+            onPress={() => setMoreOpen(!isMoreOpen)}
+        />
     )
 }
 
@@ -68,28 +83,41 @@ interface TabProps {
     Icon: LucideIcon
     isActive: boolean
     isExpanded?: boolean
+    /** There is something new behind the tab. `accessibilityLabel` says what. */
+    hasMark?: boolean
+    accessibilityLabel?: string
     onPress: () => void
 }
 
-function Tab({ testID, label, Icon, isActive, isExpanded, onPress }: TabProps) {
+function Tab(props: TabProps) {
+    const { testID, label, Icon, isActive, isExpanded, hasMark = false, onPress } = props
+    const { accessibilityLabel = label } = props
     const color = useThemeColor(isActive ? 'rail-active-text' : 'rail-text')
     return (
         <Pressable
             testID={testID}
             accessibilityRole="button"
-            accessibilityLabel={label}
+            accessibilityLabel={accessibilityLabel}
             aria-current={isActive ? 'page' : undefined}
             aria-expanded={isExpanded}
             className="relative flex-1 items-center justify-center gap-1 py-1"
             onPress={onPress}
         >
             <ActiveMark isVisible={isActive} />
-            <Icon size={22} color={color} />
+            <View className="relative">
+                <Icon size={22} color={color} />
+                <NewMark isVisible={hasMark} />
+            </View>
             <Text numberOfLines={1} className="text-[10px] font-medium" style={{ color }}>
                 {label}
             </Text>
         </Pressable>
     )
+}
+
+function NewMark({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return <View className="absolute -right-1 top-0 h-2 w-2 rounded-full bg-danger" />
 }
 
 function ActiveMark({ isVisible }: { isVisible: boolean }) {
