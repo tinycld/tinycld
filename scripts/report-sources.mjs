@@ -85,6 +85,32 @@ function slowProblems({ slowRule }, collections, schemas, slowRuleOf) {
 }
 
 /**
+ * Loads the server entry of each package, and gives the problems of the keys. It loads one after the other: only the new
+ * keys after a load show which package gives a source.
+ */
+async function loadEntries(dirs, sourceKeys) {
+    const problems = []
+    for (const dir of dirs) {
+        const name = basename(dir)
+        const before = new Set(sourceKeys())
+        await load(join(dir, 'server/index.ts'))
+        const added = sourceKeys().filter(key => !before.has(key))
+        const others = added.filter(key => !key.startsWith(`${name}.`))
+        for (const key of others) {
+            problems.push(
+                `${name}: it gives the source "${key}", and the key of each source of it starts with "${name}."`
+            )
+        }
+        if (others.length === added.length) {
+            problems.push(
+                `${name}: its server code names ${PROVIDE}, and the server entry gives no source with the key "${name}.…"`
+            )
+        }
+    }
+    return problems
+}
+
+/**
  * The problems of the sources of the packages in the directories `dirs`, as one text each. One process can call it one
  * time: core closes the list of the sources when somebody reads it.
  */
@@ -92,16 +118,15 @@ export async function sourceProblems(dirs) {
     for (const dir of dirs) directories.set(basename(dir), dir)
     const giving = dirs.filter(givesSource)
     if (giving.length === 0) return []
-    for (const dir of giving) await load(join(dir, 'server/index.ts'))
     const reports = join(REPORTS, 'internal/reports')
-    const [{ providedReports }, { buildSources }, { schemaInfoOf }, { collectionsOf }, slow] =
-        await Promise.all([
-            load(join(reports, 'entries.ts')),
-            load(join(reports, 'engine/sources/build.ts')),
-            load(join(reports, 'engine/sources/schema-info.ts')),
-            load(join(reports, 'engine/sources/schema-check.ts')),
-            load(join(REPORTS, 'reports/slow-rule.ts')),
-        ])
+    const { providedReports, sourceKeys } = await load(join(reports, 'entries.ts'))
+    const keyProblems = await loadEntries(giving, sourceKeys)
+    const [{ buildSources }, { schemaInfoOf }, { collectionsOf }, slow] = await Promise.all([
+        load(join(reports, 'engine/sources/build.ts')),
+        load(join(reports, 'engine/sources/schema-info.ts')),
+        load(join(reports, 'engine/sources/schema-check.ts')),
+        load(join(REPORTS, 'reports/slow-rule.ts')),
+    ])
     const schemas = await schemasOf()
     const infos = [...schemas].map(([name, { compiled }]) => schemaInfoOf(name, compiled))
     // `users` also has the fields that the app adds
@@ -109,16 +134,8 @@ export async function sourceProblems(dirs) {
     infos.push(schemaInfoOf(null, { collections: { users: users.compiled } }))
     const { sources } = providedReports()
     const built = buildSources(sources, Object.assign({}, ...infos))
-    const given = new Set(sources.map(({ key }) => key.split('.')[0]))
-    const silent = giving
-        .map(dir => basename(dir))
-        .filter(name => !given.has(name))
-        .map(
-            name =>
-                `${name}: its server code names ${PROVIDE}, and the server entry gives no source with the key "${name}.…"`
-        )
     return [
-        ...silent,
+        ...keyProblems,
         ...sources.flatMap(source => {
             const problems =
                 built.problems[source.key] ??

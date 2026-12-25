@@ -81,6 +81,31 @@ test('sound sources, also of two packages and of a built-in collection, have no 
     assert.deepEqual(problems, [])
 })
 
+test('a source with the key of another package is a problem of the package that gives it', () => {
+    const problems = problemsOf({
+        widgets:
+            ENTRY +
+            provide('widgets.orders', 'widgets/orders') +
+            provide('sprockets.parts', 'widgets/orders'),
+        sprockets: ENTRY + provide('sprockets.orders', 'widgets/orders'),
+    })
+    assert.deepEqual(problems, [
+        'widgets: it gives the source "sprockets.parts", and the key of each source of it starts with "widgets."',
+    ])
+})
+
+test('a source of a wrong form is a problem, and the others are checked', () => {
+    const problems = problemsOf({
+        widgets: `${ENTRY}provideReportSource({ routes }, { key: 'widgets.bare', label: 'Bare' })\n`,
+        sprockets: ENTRY + provide('sprockets.slow', 'widgets/slow_orders'),
+    })
+    assert.equal(problems.length, 4)
+    assert.match(problems[0], /^widgets\.bare: `reads` is/)
+    assert.match(problems[1], /^widgets\.bare: `fields` is/)
+    assert.match(problems[2], /^widgets\.bare: `links` is/)
+    assert.match(problems[3], /^sprockets\.slow: The read rule/)
+})
+
 test('a slow rule, a wrong column, an exception with no use and a call with no effect are problems', () => {
     const field = `fields: [{ key: 'size', label: 'Size', type: 'number' }]`
     const problems = problemsOf({

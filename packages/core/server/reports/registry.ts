@@ -17,11 +17,13 @@ export type {
 
 /**
  * Gives a source of reports of a package, and makes the addresses of the package that run its reports. Call it at the top
- * of the server entry of the package, with the objects of the package. It throws for a key that is wrong. A source with
- * another error is left out at the first use, with a line in the log, and `pnpm run check` finds it.
+ * of the server entry of the package, with the objects of the package. It throws for a key that is not `<package>.<name>`
+ * or is there. A source with another error is left out at the first use, with a line in the log. `pnpm run check` finds
+ * these errors, and a key that starts with the name of another package.
  */
 export function provideReportSource(server: ReportServer, source: ReportSource): void {
-    bindReportRoutes(server, addSource(source))
+    addSource(source)
+    bindReportRoutes(server)
 }
 
 /** Gives a report that comes with the package. Call it at the top of the server entry of the package. */
