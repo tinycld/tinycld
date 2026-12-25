@@ -1,7 +1,8 @@
+import fs from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { login } from './helpers'
-import { cellOf, inStatement, pressToolbar, rowOf } from './report-view-helpers'
+import { cellOf, downloadReport, inStatement, pressToolbar, rowOf } from './report-view-helpers'
 import {
     addSale,
     addTeam,
@@ -93,7 +94,9 @@ const bottomOf = async (locator: Locator) => {
 }
 
 test.describe('reports: report tone, count view and natural order', () => {
-    test('a row under the tone condition draws its cell in the warning tone', async ({ page }) => {
+    test('a row under the tone condition draws its cell in the warning tone, and the CSV has the words only', async ({
+        page,
+    }) => {
         const stem = uniqueName('Tone')
         const short = `${stem} short`
         const plenty = `${stem} plenty`
@@ -109,6 +112,22 @@ test.describe('reports: report tone, count view and natural order', () => {
         await expect(plentyAmount.locator('.text-warning')).toHaveCount(0)
         // The tone is the amount column's own: the row's other cells keep theirs.
         await expect((await cellOf(page, 'cost', short)).locator('.text-warning')).toHaveCount(0)
+
+        const download = await downloadReport(page, 'csv')
+        // The first three bytes are the byte order mark
+        const bytes = fs.readFileSync(await download.path())
+        const lines = bytes.subarray(3).toString('utf8').split('\r\n')
+        expect(lines[0].split(',')).toEqual(['Customer', 'Amount', 'Cost'])
+        expect(lines.find(line => line.startsWith(`${short},`))?.split(',')).toEqual([
+            short,
+            '-5.00',
+            '1.00',
+        ])
+        expect(lines.find(line => line.startsWith(`${plenty},`))?.split(',')).toEqual([
+            plenty,
+            '7.00',
+            '1.00',
+        ])
     })
 
     test('the count view leaves its columns out and shows the write-in column, on a desktop and a phone', async ({
