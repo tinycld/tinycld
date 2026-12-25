@@ -29,8 +29,11 @@ export { HtmlLimitError }
  * It throws `HtmlLimitError` for a text over `MAX_HTML_LENGTH`, `MAX_NODES` or `MAX_DEPTH`. An output over
  * `MAX_OUTPUT_LENGTH` of `internal/text/output` shows the second text with a note and no marks, as too many blocks do.
  *
- * **Call it in a route, an rpc function or a job, not in a hook or a transaction: timers do not work there.** A compare of
- * large texts takes longer than one turn of a call, so it ends the turn at short intervals with a timer.
+ * **Call it in a route, an rpc function or a job, not in a hook that runs in the write, a transaction or a seed: timers do
+ * not work there.** A compare of large texts takes longer than one turn of a call, so it ends the turn at short intervals
+ * with a timer. A small one ends before that, so a test with a small text does not show the fault.
+ *
+ * **Wait for one compare before you start the next in the same call:** the memory of two adds up.
  */
 export async function diffHtml(from: string, to: string): Promise<string> {
     checkLength(from)
