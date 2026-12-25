@@ -25,7 +25,7 @@ import type { MemberActions } from '@tinycld/core/shared/internal/lib/member-act
 import { formatTime } from '@tinycld/core/shared/lib/format-utils'
 import { KeyRound, LogOut, Mail, ShieldOff } from 'lucide-react-native'
 import { type Ref, useRef } from 'react'
-import { Text, View, type ViewInstance } from 'react-native'
+import { Platform, Text, View, type ViewInstance } from 'react-native'
 
 type HelpActions = Pick<MemberActions, 'canResetPassword' | 'canResetMfa' | 'canSignOut'>
 
@@ -94,6 +94,13 @@ function SignInHelp({ member, actions }: SignInHelpSectionProps) {
         // The reset takes the link out of the cache of the mutations
         if (!makeLink.isPending) makeLink.mutate(undefined, { onSettled: makeLink.reset })
     }
+    // After Escape during the reset, the button has the focus again, and it goes away soon
+    const leaveMfaButton = () => {
+        if (Platform.OS !== 'web' || mfaButton.current === null) return
+        // On web the instance is the element
+        const element = mfaButton.current as unknown as Element
+        if (document.activeElement === element) mailButton.current?.focus()
+    }
     return (
         <View className="gap-4">
             <HelpButtons
@@ -126,7 +133,10 @@ function SignInHelp({ member, actions }: SignInHelpSectionProps) {
                 member={member}
                 isOpen={isOpen('mfa')}
                 onClose={close}
-                onReset={endLink}
+                onReset={() => {
+                    endLink()
+                    leaveMfaButton()
+                }}
                 onRestoreFocus={wasReset => {
                     // The reset takes away the button that opened the dialog, which can still be there now
                     const opener = wasReset ? null : mfaButton.current
