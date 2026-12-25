@@ -2,7 +2,7 @@ import { can, cron, hooks, jobs, kv, log, newId, push, reject, routes } from 'fe
 import { bindComments } from '@tinycld/core/server/comments'
 import { bindNotifications } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
-import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
+import { guardPackageWrites, requirePackageWrite } from '@tinycld/core/server/pkgaccess'
 
 const NOTES = 'notestub/notes'
 const COMMENTS = 'notestub/comments'
@@ -53,10 +53,11 @@ bindComments(
 /**
  * A spec of a long list cannot write each comment on the screen. The comment with the lowest number is the oldest. The
  * writes have full authority, because a user can save only 50 comments in 10 s. So the route looks itself if the user can
- * read the note.
+ * write in the package and read the note.
  */
 routes.post('/many-comments', async (request, { user, db, admin }) => {
     if (user === null) return new Response('Forbidden', { status: 403 })
+    await requirePackageWrite({ db: admin.db, reject }, user, 'notestub')
     const { note, place, first, count } = await request.json()
     if ((await db.get(NOTES, note)) === null) return new Response('Not found', { status: 404 })
     for (let number = first; number < first + count; number++) {
