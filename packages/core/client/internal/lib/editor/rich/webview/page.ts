@@ -539,6 +539,8 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             editor.commands.setContent(request.text, { contentType })
             steps.markStart()
             postLastText(of)
+            // The host then knows that the page is free again. The last text does not say after which set it came
+            if (requestId) answer({})
         } else if (type === DOCUMENT_REPLACE) {
             const request = decode(replaceSchema, payload)
             if (!isOwn(request)) return

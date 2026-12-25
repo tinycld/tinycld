@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, getConfig } from '@testing-library/react'
 import type { LazyEditorHandle } from '@tinycld/core/client/components/editor/LazyEditor'
 import {
@@ -45,8 +46,15 @@ export function TestSurface({ probe, ...props }: SurfaceProps) {
 /** For `beforeAll`: the first load of the editor library can take longer than the wait of a test. */
 export const loadEditor = () => import('./warm/BootedEditor')
 
+const client = new QueryClient()
+
+/** With the providers that the root of the app has. */
 export const page = (...surfaces: ReactNode[]) =>
-    createElement(EditorSingletonProvider, null, ...surfaces)
+    createElement(
+        QueryClientProvider,
+        { client },
+        createElement(EditorSingletonProvider, null, ...surfaces)
+    )
 
 export const surface = (props: SurfaceProps) =>
     createElement(TestSurface, { key: props.surfaceId, ...props })

@@ -85,8 +85,6 @@ export interface RichPageHostOptions {
 
 interface Waiting {
     generation: number
-    /** The place in the order of all requests. */
-    at: number
     resolve: (payload: unknown) => void
     reject: (error: Error) => void
     limit: ReturnType<typeof setTimeout>
@@ -121,8 +119,8 @@ export function createRichPageHost(options: RichPageHostOptions) {
     const sentItems = new Map<string, { items: TriggerItem[]; names: string }>()
 
     let requests = 0
-    /** The number of requests when the page got another Markdown. Null after the answer to a later one. */
-    let markdownSetAt: number | null = null
+    /** The last Markdown that the page got after the start of its editor. Null when the page says that it has read it. */
+    let reading: { id: string; generation: number } | null = null
     const waiting = new Map<string, Waiting>()
     /** What a caller asked for before the editor was there. */
     let held: { generation: number; run: () => void; isText: boolean }[] = []
@@ -252,6 +250,8 @@ export function createRichPageHost(options: RichPageHostOptions) {
         // Not only the last one: until that is there, what the page sends is from this one
         if (!relays.has(generation)) return
         endRelaysBefore(generation)
+        // The page drops a text for an old editor. One for this editor can still be behind its start
+        if (reading && reading.generation < generation) reading = null
         for (const old of [...lastTexts.keys()]) {
             if (old < generation) lastTexts.delete(old)
         }
@@ -293,19 +293,18 @@ export function createRichPageHost(options: RichPageHostOptions) {
 
     function ask(generation: number, type: string, payload: object): Promise<unknown> {
         return new Promise((resolve, reject) => {
-            const at = ++requests
-            const id = `${generation}-${at}`
+            const id = `${generation}-${++requests}`
             const end = (error: Error) => {
                 clearTimeout(limit)
                 waiting.delete(id)
                 reject(error)
             }
-            const isReading = mounted !== generation || markdownSetAt !== null
+            const isReading = mounted !== generation || reading !== null
             const limit = setTimeout(
                 () => end(new Error('the editor did not answer')),
                 isReading ? READING_LIMIT_MS : ANSWER_LIMIT_MS
             )
-            waiting.set(id, { generation, at, resolve, reject: end, limit })
+            waiting.set(id, { generation, resolve, reject: end, limit })
             const send = () => {
                 // It ended while the editor was built
                 if (!waiting.has(id)) return
@@ -317,11 +316,11 @@ export function createRichPageHost(options: RichPageHostOptions) {
     }
 
     function noteAnswer({ requestId, payload }: RawEditorMessage) {
+        if (requestId === reading?.id) reading = null
         const request = waiting.get(requestId ?? '')
         if (!request) return
         clearTimeout(request.limit)
         waiting.delete(requestId ?? '')
-        if (markdownSetAt !== null && request.at > markdownSetAt) markdownSetAt = null
         request.resolve(payload)
     }
 
@@ -433,7 +432,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
             endRelaysBefore(Number.POSITIVE_INFINITY)
             sentItems.clear()
             imagesWanted.clear()
-            markdownSetAt = null
+            reading = null
             for (const request of [...waiting.values()]) request.reject(gone())
             setMounted(null)
         },
@@ -453,8 +452,9 @@ export function createRichPageHost(options: RichPageHostOptions) {
                     return
                 }
                 inTextOrder(generation, () => {
-                    if (format === 'markdown') markdownSetAt = requests
-                    post(makeMessage('document', DOCUMENT_SET, { generation, format, text }))
+                    const id = `${generation}-${++requests}`
+                    if (format === 'markdown') reading = { id, generation }
+                    post(makeMessage('document', DOCUMENT_SET, { generation, format, text }, id))
                 })
             }
             return {

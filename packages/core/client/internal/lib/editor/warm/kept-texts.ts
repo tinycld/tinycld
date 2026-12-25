@@ -285,6 +285,12 @@ export function takeTexts(shown: readonly KeptText[]): void {
     keepOnly(text => text.state === 'busy' || !shown.includes(text))
 }
 
+/** The edit of `text` never had these texts, so the end of `text` must not remove their copies on the device. */
+export function separateCopies(text: KeptText, others: readonly KeptText[]): void {
+    const ids = new Set(copiesOf(others).map(({ id }) => id))
+    text.olderCopies = text.olderCopies.filter(({ id }) => !ids.has(id))
+}
+
 /** The user dropped the edit that showed these texts, or it did not show them. They are older than each text here. */
 export function putBackTexts(shown: readonly KeptText[]): void {
     useKeptTexts.setState(({ texts }) => ({

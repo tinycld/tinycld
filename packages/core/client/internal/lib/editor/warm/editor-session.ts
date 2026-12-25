@@ -25,6 +25,7 @@ import {
     releaseText,
     removeStored,
     restoreStored,
+    separateCopies,
     storeKeptText,
     takeTexts,
     textsToShow,
@@ -88,6 +89,9 @@ interface Session {
     isAnswered: boolean
     /** See `ContinuedText`. */
     isBlocked: boolean
+    unreadable: string | null
+    /** The last text that left the editor for a save. */
+    leaving: KeptText | null
     /**
      * The handle of the editor for this edit. It is there a moment before the surface can show the editor, and it stays
      * while the page of the native editor starts again. A save reads from it in that time too.
@@ -108,6 +112,8 @@ export interface ContinuedText {
     isOlder: boolean
     /** It is not in the editor: the saved text is unreadable, and nothing can take its place. */
     isBlocked: boolean
+    /** A text in the editor that nobody sent and nobody can edit. The user can only send, copy or drop it. */
+    unreadable: string | null
 }
 
 interface Save {
@@ -216,6 +222,8 @@ export function createEditorSession(
             isOlder: false,
             isAnswered: false,
             isBlocked: false,
+            unreadable: null,
+            leaving: null,
             handle: null,
             draft: null,
             isSettled: false,
@@ -238,8 +246,9 @@ export function createEditorSession(
 
     function tellContinued(own: Session) {
         if (session !== own || !own.draft) return
-        const { isBlocked, isOlder, isAnswered } = own
-        onContinue({ began: own.draft.began(), isOlder: isOlder && !isAnswered, isBlocked })
+        const { isBlocked, unreadable, isAnswered } = own
+        const isOlder = own.isOlder && !isAnswered
+        onContinue({ began: own.draft.began(), isOlder, isBlocked, unreadable })
     }
 
     /** The user took the text of the row, also when it is an older version. */
@@ -270,7 +279,9 @@ export function createEditorSession(
         // Nobody can change the saved text here, so a text of before does not take its place. The row shows it
         if (editor.isUnreadable()) {
             own.isBlocked = own.waiting.length > 0
-            if (own.isBlocked) tellContinued(own)
+            // The value of a box is no saved text
+            own.unreadable = isDraft(rules) ? own.value : null
+            if (own.isBlocked || own.unreadable !== null) tellContinued(own)
             return
         }
         const shown = await showKept(own, editor, waitingNow(own))
@@ -359,16 +370,26 @@ export function createEditorSession(
         // Before `takeTexts`: the text is always in one of the two places
         if (isUnsaved && isContinued(texts)) own.draft?.continueWith(texts[0])
         takeTexts(texts)
+        const { start } = own
         function putBack() {
             if (own.owner !== ownerNow()) return
+            // Also when the surface lost the editor in the meantime: its save still runs, and must not end these texts
+            if (own.start === start) own.start = before
+            if (own.leaving) separateCopies(own.leaving, texts)
             putBackTexts(texts)
+            restoreStored(texts[0].surfaceId)
             // The end of this edit must not remove the text that it did not show
-            own.draft?.startNext(own.value)
-            if (session === own) own.start = before
+            if (isUnsaved && isContinued(texts)) own.draft?.startNext(own.value)
         }
         try {
             const result = await replaced
-            if (!result.isRefused) return result
+            if (!result.isRefused) {
+                if (unreadable !== undefined && isUnsaved) {
+                    own.unreadable = unreadable
+                    tellContinued(own)
+                }
+                return result
+            }
             // The box is not empty now. They come back when it is, or in the next edit
             putBack()
         } catch (error) {
@@ -449,6 +470,7 @@ export function createEditorSession(
             id: own.draft?.id(),
             began: own.draft?.began(),
         })
+        own.leaving = kept
         return { rules, session: own, editor: from, reads, kept }
     }
 
@@ -555,7 +577,7 @@ export function createEditorSession(
             // What the user typed since the read is for the next message
             const emptied = from.replaceStart('', of.contentFormat)
             Object.assign(own, { value: rules.value, waiting: [], isSettled: false })
-            Object.assign(own, { isOlder: false, isAnswered: false })
+            Object.assign(own, { isOlder: false, isAnswered: false, unreadable: null })
             own.saved = Promise.resolve('')
             own.start = { is: 'value' }
             own.draft?.startNext(rules.value)
@@ -639,8 +661,11 @@ export function createEditorSession(
         if (isDraft(rules)) loadDraft(rules.surfaceId)
     }
 
-    /** `isSavedText`: the saved text takes the place of a text that the edit went on with. */
-    function drop(isSavedText: boolean) {
+    /**
+     * What goes away: `typed`: the text of this edit. `continued`: also the text that it went on with, and the saved text
+     * takes its place. `all`: also a message that the server refused, which comes back after the other two.
+     */
+    function drop(what: 'typed' | 'continued' | 'all') {
         const { onCancel, surfaceId } = rules
         const own = session
         // Only the text of this edit goes away. After a `submit`, the save has these texts in its own.
@@ -648,7 +673,8 @@ export function createEditorSession(
             own.draft?.remove()
             // A text of the device is the text of this edit. One that the server refused in this page comes back.
             const isBack = ({ isSent, isFromDevice }: KeptText) =>
-                isSent || !(isFromDevice || isSavedText)
+                what !== 'all' && (isSent || !(isFromDevice || what === 'continued'))
+            if (what === 'all') for (const text of textsOf(own.start)) releaseText(text)
             if (own.start.is === 'unsaved') putBackTexts(own.start.texts.filter(isBack))
             restoreStored(surfaceId)
         }
@@ -703,9 +729,11 @@ export function createEditorSession(
                 operation: 'core.editor.lazy.save',
             })
         },
-        cancel: () => drop(false),
+        cancel: () => drop('typed'),
         /** The user takes the saved text in place of the one that this edit went on with. */
-        takeSaved: () => drop(true),
+        takeSaved: () => drop('continued'),
+        /** The user drops a message that did not go out, and that nobody can edit. */
+        discard: () => drop('all'),
         /** The surface still has the editor in this call, and not after it. So each read of the text begins here. */
         leave(reason: LeaveReason) {
             const own = session

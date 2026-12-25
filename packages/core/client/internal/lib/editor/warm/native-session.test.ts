@@ -25,7 +25,10 @@ import {
     vi,
 } from 'vitest'
 import { h } from '../../../../../../../tests/element'
+import { deviceDrafts } from './device-drafts'
+import type { DraftOwner } from './draft-storage'
 import { createDraftStore } from './draft-store'
+import { refusedTextsOf } from './kept-texts'
 import { useEditorNeeded } from './use-editor-needed'
 
 // The rules of an edit with the editor of the native app. Its page answers later, and the user types in the meantime:
@@ -45,6 +48,12 @@ vi.mock('@tinycld/core/client/internal/lib/editor/rich/use-rich-editor', async (
     )
     return { useRichEditor: useNativeRichEditor }
 })
+/** With no server there is no user, and then the device stores nothing. */
+const device = vi.hoisted(() => ({ owner: null as DraftOwner | null }))
+vi.mock('./device-drafts', async importOriginal => ({
+    ...(await importOriginal<typeof import('./device-drafts')>()),
+    draftOwnerNow: () => device.owner,
+}))
 
 const DELAY = 10
 let running: ReturnType<typeof startEditorPage> | null = null
@@ -281,6 +290,54 @@ test.each(comebacks)('such a message takes no key press of %i ms after the refus
         expect(onCommit).toHaveBeenLastCalledWith('typed')
     }
     expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+})
+
+/** A box can keep its text itself, or save it as a record does. */
+const boxes = [
+    ['with a draft', {}],
+    ['with no `onRelease`', { onRelease: undefined }],
+    ['with `commitOnDisplace`', { onRelease: undefined, commitOnDisplace: true }],
+] as const
+const leaves = [21, 25, 29, 31, 35, 39, 41]
+const cases = boxes.flatMap(([name, more]) => leaves.map(wait => [name, wait, more] as const))
+test.each(
+    cases
+)('such a message in a box %s stays when another surface takes the editor %i ms after the refusal', async (_name, wait, more) => {
+    const owner = { url: 'https://a.example', userId: 'u1' }
+    device.owner = owner
+    onTestFinished(() => {
+        device.owner = null
+        localStorage.clear()
+    })
+    deviceDrafts.setUser(owner.url, owner.userId)
+    const reply = newProbe()
+    const other = newProbe()
+    const { promise, reject } = Promise.withResolvers<void>()
+    const onCommit = vi.fn<(text: string) => Promise<void>>()
+    onCommit.mockReturnValueOnce(promise).mockResolvedValue()
+    createDraftStore().stash('reply:a', UNREADABLE_MARKDOWN)
+    const both = (props: object) =>
+        page(
+            h(ReplyBox, { key: 'reply', surfaceId: 'reply:a', probe: reply, onCommit, ...props }),
+            surface({ surfaceId: 'note:b', value: 'two', probe: other })
+        )
+    const { rerender } = render(both({}))
+    await pass(300)
+    act(() => reply.handle?.submit())
+    await pass(200)
+    rerender(both(more))
+    await pass(100)
+    act(() => reject(new Error('no')))
+    // The app sends the message to the page after 20 ms, and it is there 10 ms later
+    await pass(20)
+    type('typed')
+    await pass(wait - 20)
+    act(() => other.handle?.edit())
+    await pass(300)
+    expect(textNow()).toBe('two')
+    expect(refusedTextsOf('reply:a').map(({ text }) => text)).toEqual([UNREADABLE_MARKDOWN])
+    const sent = deviceDrafts.list(owner).filter(({ kind }) => kind === 'sent')
+    expect(sent.map(({ text }) => text)).toEqual([UNREADABLE_MARKDOWN])
 })
 
 test('a key press before the kept text comes back is behind it', async () => {

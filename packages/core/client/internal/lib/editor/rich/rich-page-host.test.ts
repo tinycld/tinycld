@@ -261,7 +261,26 @@ describe('the text', () => {
         await pass(10_100)
         expect(await second).toBe('two')
 
+        // Nobody asks after this one
+        handle.setMarkdown('three')
+        await pass(10_100)
         const failure = expect(handle.getMarkdown()).rejects.toThrow('did not answer')
+        await pass(4000)
+        await failure
+    })
+
+    test('of a new editor has no more time because of a text for the one before', async () => {
+        show(surface(1, 'one'))
+        await pass()
+        show(surface(2, 'two'))
+        await pass()
+        // The page drops it: that editor is gone
+        host.handleOf(2, false).setMarkdown('late')
+        show(surface(3, 'three'))
+        await pass()
+        vi.spyOn(page ?? { receive: () => {} }, 'receive').mockImplementation(() => {})
+        const read = host.handleOf(3, false).getMarkdown()
+        const failure = expect(read).rejects.toThrow('did not answer')
         await pass(4000)
         await failure
     })

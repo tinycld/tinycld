@@ -233,6 +233,18 @@ function useDraftNotice(options: DraftNoticeOf): ReactNode {
         const shown = text.text ?? text.html ?? ''
         return <DraftRow name={name} state="blocked" text={shown} actions={[drop]} />
     }
+    if (isOpen && continued && continued.unreadable !== null) {
+        const drop = {
+            ...discard,
+            onPress: () => {
+                session.discard()
+                clearDraft(surfaceId)
+                focusEditButton()
+            },
+        }
+        const shown = continued.unreadable
+        return <DraftRow name={name} state="unreadable" text={shown} actions={[drop]} />
+    }
     if (isOpen ? continued?.isOlder : isOlderDraft) {
         const drop = {
             ...discard,

@@ -14,7 +14,7 @@ export interface DraftRowProps {
     name?: string
     state: keyof typeof TEXTS
     actions: DraftRowAction[]
-    /** The text itself, to read and to copy. Only for `blocked`: in each other state the edit shows it. */
+    /** The text itself, to copy. The row shows it only for `blocked`: in each other state the edit shows it. */
     text?: string
 }
 
@@ -28,6 +28,9 @@ const TEXTS = {
     /** The editor cannot read the saved text, so the text of the user has no place in it. */
     blocked:
         'The saved text is too complex to edit here, so your text cannot take its place. Copy your text to use it somewhere else.',
+    /** The text of the user is in the editor, which cannot read it. */
+    unreadable:
+        'Your text is too complex to edit here. You can send it as it is, copy it, or discard it.',
     /** The page stopped before the answer to a message came, so the server can have it. */
     message: 'You have a message that was perhaps not sent.',
     /** The same, while the box has a newer text. */
@@ -48,7 +51,7 @@ export function DraftRow({ name, state, actions, text }: DraftRowProps) {
             <Text role="status" className="shrink py-1 text-sm text-foreground">
                 {TEXTS[state]}
             </Text>
-            <WaitingText name={name} text={text} />
+            <WaitingText name={name} text={state === 'blocked' ? text : undefined} />
             <View className="flex-row flex-wrap gap-x-4">
                 <CopyButton name={name} text={text} />
                 {buttons}
@@ -81,7 +84,8 @@ function WaitingText({ name, text }: Pick<DraftRowProps, 'name' | 'text'>) {
 
 function CopyButton({ name, text }: Pick<DraftRowProps, 'name' | 'text'>) {
     if (text === undefined) return null
-    return <CopyAction name={name} text={text} />
+    // "Copied" is only true for the text of the press
+    return <CopyAction key={text} name={name} text={text} />
 }
 
 function CopyAction({ name, text }: { name?: string; text: string }) {

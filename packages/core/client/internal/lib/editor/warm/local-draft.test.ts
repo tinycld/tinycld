@@ -1,15 +1,14 @@
 // @vitest-environment happy-dom
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { DraftRow } from '@tinycld/core/client/internal/components/editor/DraftRow'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
 import { log } from '@tinycld/core/client/lib/logger'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession } from '@tinycld/core/client/lib/session'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import type { Editor } from '@tiptap/core'
-import type { ReactNode } from 'react'
 import {
     afterAll,
     afterEach,
@@ -158,11 +157,7 @@ describe('a record after a reload', () => {
         await reload()
         const save = vi.fn()
         const value = UNREADABLE_MARKDOWN
-        const client = new QueryClient()
-        const wrapper = ({ children }: { children: ReactNode }) =>
-            h(QueryClientProvider, { client }, children)
-        const box = note({ value, onCommit: save, commitOnDisplace: true })
-        const view = render(box, { wrapper })
+        const view = render(note({ value, onCommit: save, commitOnDisplace: true }))
         await press('editor-draft-continue')
         await editorOf('note:a', value)
         await eventually(() => expect(row()?.textContent).toContain('too complex to edit'))
@@ -187,6 +182,16 @@ describe('a record after a reload', () => {
         expect(probe.handle?.isEditing()).toBe(false)
         expect(cancel).toHaveBeenCalledOnce()
         expect(save).not.toHaveBeenCalled()
+    })
+
+    test('the button to copy forgets the text of before', async () => {
+        const blocked = (text: string) => page(h(DraftRow, { state: 'blocked', text, actions: [] }))
+        const view = render(blocked('one'))
+        await press('editor-draft-copy')
+        const label = () => screen.getByTestId('editor-draft-copy').textContent
+        await eventually(() => expect(label()).toBe('Copied'))
+        view.rerender(blocked('two'))
+        expect(label()).toBe('Copy')
     })
 
     test('Discard removes the text', async () => {
@@ -391,6 +396,18 @@ describe('a reply box', () => {
         await press('editor-draft-continue')
         const editor = await editorOf('reply:a', UNREADABLE_MARKDOWN)
         expect(editor.view.editable).toBe(false)
+
+        // Its box has it as a draft now, and Discard still finds it
+        await eventually(() => expect(screen.queryByTestId('editor-draft-copy')).not.toBeNull())
+        await reload()
+        render(reply())
+        await editorOf('reply:a', UNREADABLE_MARKDOWN)
+        await eventually(() => expect(screen.queryByTestId('editor-draft-copy')).not.toBeNull())
+        await press('editor-draft-discard')
+        expect(row()).toBeNull()
+        expect(stored()).toHaveLength(0)
+        act(() => probe.handle?.edit())
+        await editorOf('reply:a', '')
     })
 
     test('drops such a message with Discard', async () => {
