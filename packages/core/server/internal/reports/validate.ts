@@ -28,8 +28,8 @@ async function readableIds(db: Pick<Db, 'aggregate'>, ids: string[]): Promise<Re
 
 /**
  * It checks saved reports after `after` of the body, and writes their marks. Null: the body is not valid. It checks with
- * `db`, which reads all reports. A title of the answer is only for a report that the user of `caller` can read: a draft
- * belongs to its owner.
+ * `db`, which reads all reports. The title and the problems of a report are only for a user of `caller` who can read
+ * it, else the answer has its id alone: a draft belongs to its owner, and a problem can quote its definition.
  */
 export async function validateSaved(db: Db, caller: Pick<Db, 'aggregate'>, input: unknown) {
     const body = bodySchema.safeParse(input)
@@ -48,12 +48,10 @@ export async function validateSaved(db: Db, caller: Pick<Db, 'aggregate'>, input
             return broken.length >= MOST_LISTED
         },
     })
-    const titled = await readableIds(
+    const readable = await readableIds(
         caller,
         broken.map(({ id }) => id)
     )
-    const listed = broken.map(({ id, title, problems }) =>
-        titled.has(id) ? { id, title, problems } : { id, problems }
-    )
+    const listed = broken.map(report => (readable.has(report.id) ? report : { id: report.id }))
     return { checked, broken: listed, ...(next !== null && { next }) }
 }

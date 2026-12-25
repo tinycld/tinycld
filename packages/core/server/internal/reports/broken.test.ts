@@ -120,11 +120,11 @@ test('the route gives each broken report with its problems, and writes the marks
     await probe('kv', { id: 'probe.part', value: null })
     expect(calls.length).toBeGreaterThan(total - 1)
     expect(calls.reduce((sum, call) => sum + call.checked, 0)).toBe(total)
-    // The owner who asks cannot read the draft of a member, so the answer has no title for it
-    const problems = { source: expect.any(Object) }
+    // The owner who asks cannot read the draft of a member, so the answer gives only its id. A problem can quote a
+    // definition
     expect(calls.flatMap(call => call.broken)).toStrictEqual([
-        { id: draft, problems },
-        { id: own, title: 'Own and gone', problems },
+        { id: draft },
+        { id: own, title: 'Own and gone', problems: { source: expect.any(Object) } },
     ])
     expect((await one(draft)).broken).not.toBeNull()
 })

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { startServer } from '@ferrobase/client/testing'
 import { type SignedInClient, testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeFixtureApp } from '@tinycld/core/server/internal/scratch-app'
-import { startWithLog } from '@tinycld/core/server/internal/server-log'
+import { startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import { startWithJobs } from '@tinycld/core/server/internal/test-server'
 
 const PROBE = `
@@ -103,8 +103,12 @@ export async function startBuildServer({ env, packageCode }: BuildServerOptions)
         server,
         clients,
         logs,
+        // A call that fails says only that the server could not answer, so its error gets the log of the server
         probe: (client: SignedInClient, op: string, args: object = {}) =>
-            client.connection.call('core.probeBuild', { op, ...args }) as Promise<never>,
+            withLog(
+                server,
+                () => client.connection.call('core.probeBuild', { op, ...args }) as Promise<never>
+            ),
         async stop() {
             clients.close()
             await server.stop()
