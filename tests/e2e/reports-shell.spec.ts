@@ -11,12 +11,19 @@ import {
     TEST_USER_NAME,
 } from './helpers'
 import {
+    addReturn,
+    addSale,
+    addSales,
+    addTeam,
     hubAction,
     hubRow,
+    openReportStub,
+    openReportsHub,
     rowMenu,
     seedGroup,
     seedReports,
     seedShares,
+    seedStub,
     uniqueName,
 } from './reports-helpers'
 
@@ -365,6 +372,35 @@ test('a package link lists the reports of that package, with no tabs', async ({ 
     await expect(page.getByTestId('reports-hub-filter')).toHaveCount(0)
     await expect(tab(page, 'mine')).toBeVisible()
     await expect(hubRow(page, theirs)).toBeVisible()
+})
+
+// The specs of the report screen make their data on the screen of the fixture package
+test('the sales stub saves teams, sales and returns, and links to the hub', async ({ page }) => {
+    const [team, other] = [uniqueName('Team'), uniqueName('Other team')]
+    const sale = { team, amount: 1234, cost: 1000, day: '2026-02-01' }
+    await login(page)
+    await openReportStub(page)
+
+    await addTeam(page, team, 'none')
+    await addSale(page, { ...sale, customer: 'Ada', status: 'paid' })
+    await addReturn(page, { team, customer: 'Ada', amount: 100, day: '2026-02-02' })
+    await addSales(page, {
+        team,
+        customerPrefix: 'Bulk',
+        count: 2,
+        firstDay: '2026-02-03',
+        firstAmount: 100,
+        cost: 0,
+        quantity: 1,
+    })
+    await seedStub(page, {
+        teams: [{ name: other, region: 'south' }],
+        sales: [{ ...sale, team: other, customer: 'Bo' }],
+        returns: [{ team, customer: 'Cy', amount: 1, day: '2026-02-04' }],
+    })
+
+    await openReportsHub(page)
+    await expect(tab(page, 'mine')).toHaveAttribute('aria-selected', 'true')
 })
 
 // The phone draws cards in place of rows, and the menu and the dialog are sheets
