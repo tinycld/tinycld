@@ -17,6 +17,7 @@ import {
     type SearchParams,
 } from '../lib/view-url'
 import { recordTitleOf, useReportUIStore } from '../stores/report-ui-store'
+import { useReportHosts } from './useReportHosts'
 import { useReportPanels } from './useReportPanels'
 import { useReportRecord } from './useReportRecord'
 import { useReportView } from './useReportView'
@@ -42,6 +43,8 @@ export function useDrillPanel({ targetId, sourceId, sourceTitle }: DrillPanelInp
     const setParams = useSetPageParams()
     const surface = useDetailSurface()
     const record = useReportRecord(targetId)
+    const hosts = useReportHosts()
+    const sourceKey = record.record?.source || record.spec?.source
     // Closing is a view change on the source's route, as opening was: no history entry.
     // ✕, Escape and the page's back link send the focus back to the figure that
     // opened the panel, when it is still drawn.
@@ -54,7 +57,7 @@ export function useDrillPanel({ targetId, sourceId, sourceTitle }: DrillPanelInp
         title: record.record?.title ?? '',
         defs: record.spec?.params ?? [],
         source: record.record && record.spec ? { kind: 'saved', reportId: targetId } : null,
-        sourceKey: record.record?.source || record.spec?.source,
+        sourceKey,
         access: record.access,
         broken: record.broken ?? (record.spec ? null : UNREADABLE_SPEC),
         isEditing: false,
@@ -83,6 +86,8 @@ export function useDrillPanel({ targetId, sourceId, sourceTitle }: DrillPanelInp
         isPage: surface === 'page',
         recordState: record.state,
         retryRecord: record.retry,
+        hostStatus: hosts.sourceHost(sourceKey).status,
+        retryHost: () => hosts.retry(sourceKey),
         view,
         backLabel: sourceTitle,
         titleRef,

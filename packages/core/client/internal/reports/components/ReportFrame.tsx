@@ -8,7 +8,8 @@ export const NOT_INSTALLED = 'This kind of report is not installed'
 
 interface ReportFrameProps {
     title: string
-    state: 'loading' | 'error' | 'no-access' | 'unknown-source'
+    /** `host-failed`: core has no entry of the package of the report, and `onRetry` loads it again. */
+    state: 'loading' | 'error' | 'host-failed' | 'no-access' | 'unknown-source'
     onBack: () => void
     backLabel?: string
     onRetry?: () => void
@@ -18,6 +19,10 @@ interface ReportFrameProps {
 export function catalogFrameState(catalog: { isError: boolean }): ReportFrameProps['state'] {
     return catalog.isError ? 'error' : 'loading'
 }
+
+/** The button of a report whose package gave core no entry. */
+export const hostRetry = (onPress: (() => void) | undefined) =>
+    onPress ? { label: 'Try again', testID: 'report-host-retry', onPress } : null
 
 /** The report screen before its record or catalog is ready, or when it cannot be shown. */
 export function ReportFrame({ title, state, onBack, backLabel, onRetry }: ReportFrameProps) {
@@ -32,6 +37,12 @@ export function ReportFrame({ title, state, onBack, backLabel, onRetry }: Report
                 testID="report-error"
                 message="Could not load this report"
                 action={retry}
+            />
+            <MessageBody
+                isVisible={state === 'host-failed'}
+                testID="report-host-error"
+                message="Could not load this report"
+                action={hostRetry(onRetry)}
             />
             <MessageBody
                 isVisible={state === 'no-access'}

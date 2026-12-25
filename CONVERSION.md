@@ -2496,7 +2496,6 @@ provideShippedReport({
 import type { ReportHostContribution } from '@tinycld/core/client/reports/lib/report-hosts'
 
 export default {
-    sourcePrefix: 'widgets.',
     // For a package that draws its reports on its own routes: the hub leaves them out, and core's address moves there
     routes: {
         report: id => `widgets/reports/${id}`,
@@ -2504,11 +2503,11 @@ export default {
     },
     // Each call of a report has these params, and `scope(query)` of the source reads them
     query: () => ({ branch: currentBranch() }),
-    openTargets: { prefix: 'widgets', rewrite: path => `${path}?branch=${currentBranch()}` },
+    openTarget: path => `${path}?branch=${currentBranch()}`,
 } satisfies ReportHostContribution
 ```
 
-All but `sourcePrefix` are optional. The fields: "What a package tells core about its reports" in `docs/packages.md`.
+The entry is about the sources of its own package, and all properties are optional. The fields, and the states while the entry is not there: "What a package tells core about its reports" in `docs/packages.md`.
 
 - **A report runs at an address of the package of its source,** such as `/api/widgets/reports/run`, because only the package can read its collections. So give the `routes` of the package. The first call makes the addresses.
 - **A file of a report** comes from `/api/widgets/reports/export`, with the rights of the person who asks, as a run. It needs a saved report. A CSV or an Excel file has at most 50,000 rows, and a PDF 5,000. The log of the organization has each file as `report.export`.

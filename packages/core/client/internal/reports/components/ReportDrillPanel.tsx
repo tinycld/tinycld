@@ -25,6 +25,7 @@ import { DRILL_KEY, RECORD_KEY, type SearchParams } from '../lib/view-url'
 import { MessageBody } from './MessageBody'
 import { ReportControls } from './ReportControls'
 import { ReportDocumentHeader } from './ReportDocumentHeader'
+import { hostRetry } from './ReportFrame'
 import { ReportBackLink } from './ReportHeader'
 import { ReportManualBand } from './ReportManualBand'
 import { ReportNotices } from './ReportNotices'
@@ -167,12 +168,22 @@ function RecordLoading({ isVisible }: { isVisible: boolean }) {
     )
 }
 
+/** The record, or then the entry of the package of its source, is on its way. */
+const isDrillLoading = ({ recordState, hostStatus }: DrillPanelModel) =>
+    recordState === 'loading' || (recordState === 'ready' && hostStatus === 'pending')
+
 // The target's record: its own states before its report can run.
 function DrillRecordStates({ panel }: { panel: DrillPanelModel }) {
     const retry = { label: 'Retry', testID: 'report-drill-retry', onPress: panel.retryRecord }
     return (
         <>
-            <RecordLoading isVisible={panel.recordState === 'loading'} />
+            <RecordLoading isVisible={isDrillLoading(panel)} />
+            <MessageBody
+                isVisible={panel.recordState === 'ready' && panel.hostStatus === 'failed'}
+                testID="report-host-error"
+                message="Could not load this report"
+                action={hostRetry(panel.retryHost)}
+            />
             <MessageBody
                 isVisible={panel.recordState === 'error'}
                 testID="report-drill-error"
@@ -222,7 +233,7 @@ function DrillReport({ view, targetId }: { view: ReportViewModel; targetId: stri
 }
 
 function DrillPanelBody({ panel }: { panel: DrillPanelModel }) {
-    if (panel.recordState !== 'ready') return null
+    if (panel.recordState !== 'ready' || panel.hostStatus !== 'ready') return null
     return <DrillReport view={panel.view} targetId={panel.targetId} />
 }
 

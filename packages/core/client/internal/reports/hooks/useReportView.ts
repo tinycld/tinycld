@@ -55,7 +55,7 @@ import type { ReportAccess } from '../lib/access'
 import { panelSurface } from '../lib/panel-surface'
 import { chipLabelAsks } from '../lib/param-options'
 import { HUB_BACK_LABEL } from '../lib/report-back'
-import type { ReportHosts } from '../lib/report-hosts-of'
+import { type SourceHost, withHostQuery } from '../lib/report-hosts-of'
 import {
     DEFAULT_EXPANSION,
     type Expansion,
@@ -122,11 +122,11 @@ function runBody(
     options: ViewOptions,
     expansion: Expansion,
     sourceKey: string | undefined,
-    hosts: ReportHosts | null
+    host: SourceHost
 ): RunBody | null {
-    // No run before the hosts are there: it would not have the query of its package
-    if (!source || !hosts) return null
-    const common = hosts.withQuery(
+    // No run without the entry of the package: it would not have its query
+    if (!source || host.status !== 'ready') return null
+    const common = withHostQuery(
         {
             params: postedParams(defs, options.params),
             options: {
@@ -135,7 +135,7 @@ function runBody(
                 ...sortOptions(options.sort),
             },
         },
-        sourceKey
+        host
     )
     if (source.kind === 'draft') return { spec: source.spec, ...common }
     // The source of the saved report gives the address of its route
@@ -165,12 +165,12 @@ function headerLinesFor(
 function optionsSourceOf(
     source: ViewSource | null,
     sourceKey: string | undefined,
-    hosts: ReportHosts | null
+    host: SourceHost
 ): OptionsSource | null {
-    if (!source || !hosts) return null
-    if (source.kind === 'draft') return hosts.withQuery({ spec: source.spec }, sourceKey)
+    if (!source || host.status !== 'ready') return null
+    if (source.kind === 'draft') return withHostQuery({ spec: source.spec }, host)
     if (!sourceKey) return null
-    return hosts.withQuery({ reportId: source.reportId, source: sourceKey }, sourceKey)
+    return withHostQuery({ reportId: source.reportId, source: sourceKey }, host)
 }
 
 // Only the main view copies a link (the panel's options are the full report's, one press away).
@@ -244,9 +244,9 @@ export function useReportView(input: ReportViewInput) {
     const options = parseViewOptions(defs, search, prefix)
     const expansion = useReportUIStore(s => s.expansion[reportKey]) ?? DEFAULT_EXPANSION
     const setExpansion = useReportUIStore(s => s.setExpansion)
-    const hosts = useReportHosts()
+    const host = useReportHosts().sourceHost(sourceKey)
     const body =
-        broken && !isEditing ? null : runBody(source, defs, options, expansion, sourceKey, hosts)
+        broken && !isEditing ? null : runBody(source, defs, options, expansion, sourceKey, host)
     const run = useReportRun({ body, userId: user.id })
     const windowBreakpoint = useBreakpoint()
     // A view narrower than the window (the drill panel) lays itself out by its own width.
@@ -276,7 +276,7 @@ export function useReportView(input: ReportViewInput) {
     const period = firstDateParam(defs)
     const periodResolved = period ? resolved[period.id] : undefined
     const action = emptyAction(defs, options.params)
-    const optionsSource = optionsSourceOf(source, sourceKey, hosts)
+    const optionsSource = optionsSourceOf(source, sourceKey, host)
     const posted = postedParams(defs, options.params)
     const optionLabels = useParamOptionLabels(
         optionsSource,

@@ -1,5 +1,6 @@
 import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
 import { EditReport } from '@tinycld/core/client/internal/reports/components/builder/EditReport'
+import { HostFrame } from '@tinycld/core/client/internal/reports/components/HostFrame'
 import { PackageReportRedirect } from '@tinycld/core/client/internal/reports/components/PackageReportRedirect'
 import { ReportDrillPanel } from '@tinycld/core/client/internal/reports/components/ReportDrillPanel'
 import {
@@ -169,13 +170,14 @@ function ReportScreenBody({ id, back }: { id: string; back: ReportBack }) {
     const hosts = useReportHosts()
     // Only core's own route moves a hosted report; a package route already is its home.
     const isCoreRoute = base === REPORTS_BASE
-    // Not the report yet: it can be one that core's route must not show
-    if (isCoreRoute && hosts === null) {
-        return <ReportFrame title="" state="loading" {...frame} />
+    const host = hosts.sourceHost(source, id)
+    // Not the report without the entry of its package. A closed package says that the report is not there
+    if (host.status !== 'ready' && terms !== 'closed') {
+        const retry = () => hosts.retry(source)
+        return <HostFrame title="" status={host.status} onRetry={retry} {...frame} />
     }
-    const hostedPath = isCoreRoute ? (hosts?.reportPath(source, id) ?? null) : null
-    if (hostedPath) {
-        return <PackageReportRedirect from={`${appHref(REPORTS_BASE)}/${id}`} path={hostedPath} />
+    if (isCoreRoute && host.status === 'ready' && host.path) {
+        return <PackageReportRedirect from={`${appHref(REPORTS_BASE)}/${id}`} path={host.path} />
     }
     const shown = () => {
         if (record.state === 'loading' || terms === 'wait') {

@@ -1,4 +1,5 @@
 import { ReportBuilderPanel } from '@tinycld/core/client/internal/reports/components/builder/ReportBuilderPanel'
+import { HostFrame } from '@tinycld/core/client/internal/reports/components/HostFrame'
 import { PackageReportRedirect } from '@tinycld/core/client/internal/reports/components/PackageReportRedirect'
 import {
     catalogFrameState,
@@ -74,14 +75,16 @@ export function NewReportScreen({ basePath = REPORTS_BASE }: { basePath?: string
     const hosts = useReportHosts()
     const isCoreRoute = basePath === REPORTS_BASE
     const onBack = useBackToReports()
-    // Not the builder yet: the source can be one that core's route must not build on
-    if (isCoreRoute && hosts === null) {
-        return <ReportFrame title="New report" state="loading" onBack={onBack} />
+    const host = hosts.sourceHost(source)
+    // Not the builder without the entry of the package of the source
+    if (host.status !== 'ready') {
+        const retry = () => hosts.retry(source)
+        const frame = { title: 'New report', onRetry: retry, onBack }
+        return <HostFrame status={host.status} {...frame} />
     }
-    const hostedPath = isCoreRoute ? (hosts?.newReportPath(source) ?? null) : null
-    if (hostedPath) {
+    if (isCoreRoute && host.path) {
         const from = `${appHref(REPORTS_BASE)}/new`
-        return <PackageReportRedirect from={from} path={hostedPath} />
+        return <PackageReportRedirect from={from} path={host.path} />
     }
     return (
         <ReportBaseProvider base={basePath}>

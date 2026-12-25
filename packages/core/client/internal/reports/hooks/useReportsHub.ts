@@ -101,10 +101,9 @@ export function useReportsHub() {
     )
     const order = view === 'published' || view === 'package' ? 'title' : 'updated'
     const listed = ofView(view, list.reports, myShares.shares)
-    // Until the hosts are there, the hub cannot know which reports it must not list
+    // A package whose entry is not there stops nothing: its reports show, and each one waits for it when it opens
     const hosts = useReportHosts()
-    const shown = hosts ? hubRows(listed, order, closed, hosts.isHosted) : []
-    const rows: HubRow[] = shown.map(report => ({
+    const rows: HubRow[] = hubRows(listed, order, closed, hosts.isHosted).map(report => ({
         report,
         access: reportAccess({
             owner: report.owner,
@@ -121,11 +120,11 @@ export function useReportsHub() {
     const sources = catalog.sources.filter(source => {
         const from = slugOfSource(source)
         if (packageName !== null && from !== packageName) return false
-        return !closed.has(from) && hosts !== null && !hosts.isHosted(source.key)
+        return !closed.has(from) && !hosts.isHosted(source.key)
     })
 
     const isError = list.isError || myShares.isError || role.isError
-    const isReady = list.isReady && myShares.isReady && role.isReady && hosts !== null
+    const isReady = list.isReady && myShares.isReady && role.isReady
     const loadState = isReady ? 'ready' : 'loading'
 
     return {
@@ -141,7 +140,7 @@ export function useReportsHub() {
         },
         sourceLabel: (key: string) => catalog.byKey.get(key)?.label ?? key,
         sources,
-        isCatalogReady: catalog.isReady && hosts !== null,
+        isCatalogReady: catalog.isReady,
         isCatalogError: catalog.isError,
         retryCatalog: catalog.retry,
         onNew: (source: string) => openPage(orgHref('reports/new', { source })),

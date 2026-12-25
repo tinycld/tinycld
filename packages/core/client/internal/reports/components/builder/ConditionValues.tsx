@@ -50,6 +50,7 @@ import {
     tidyParam,
     withOptionsGroup,
 } from '../../lib/builder/filter'
+import { withHostQuery } from '../../lib/report-hosts-of'
 import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 import { useReportUIStore } from '../../stores/report-ui-store'
 import { SourcePicker } from '../ParamPickers'
@@ -254,9 +255,11 @@ function RecordValues({ ctx, item, path, info, target }: ValueProps & { target: 
     const def = askParamFor(info.field, item.op, PICK_PARAM, target)
     // The picker runs its own spec on the target source, so the server reads the
     // target's rows under the target's rules: the target's key picks the query.
-    const hosts = useReportHosts()
+    const host = useReportHosts().sourceHost(target.key)
     const source =
-        def && hosts ? hosts.withQuery({ spec: recordPickerSpec(def, target) }, target.key) : null
+        def && host.status === 'ready'
+            ? withHostQuery({ spec: recordPickerSpec(def, target) }, host)
+            : null
     const chosen = chosenRecords(item)
     const asks = [{ param: PICK_PARAM, values: chosen, groups: [] }]
     const labels = useParamOptionLabels(source, asks, NO_PARAMS).get(PICK_PARAM)

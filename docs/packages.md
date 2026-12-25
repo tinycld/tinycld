@@ -1829,7 +1829,8 @@ the package.
 #### What a package tells core about its reports (`core.reportHost`)
 
 A package gives one entry to the slot of data `core.reportHost`: a small module
-with no screen code, because each screen of a report waits for it.
+with no screen code, because each report of the package waits for it. The entry is
+about the sources of its own package.
 
 ```ts
 // manifest.ts
@@ -1839,44 +1840,46 @@ client: { slots: { 'core.reportHost': 'report-host' } }
 import type { ReportHostContribution } from '@tinycld/core/client/reports/lib/report-hosts'
 
 export default {
-    // The start of the keys of the sources that this is about
-    sourcePrefix: '<slug>.',
     routes: {
         report: id => `<slug>/reports/${id}`,
         newReport: source => `<slug>/reports/new?source=${source}`,
     },
     query: () => ({ branch: currentBranch() }),
-    openTargets: { prefix: '<slug>', rewrite: path => `${path}?branch=${currentBranch()}` },
+    openTarget: path => `${path}?branch=${currentBranch()}`,
 } satisfies ReportHostContribution
 ```
 
-`tests/fixtures/packages/salesstub` has an entry. `sourcePrefix` is the only
-property that is necessary.
+`tests/fixtures/packages/salesstub` has an entry. All properties are optional.
 
 - `routes` — for a package that draws its reports on its own routes. The paths are
-  without the app prefix. Then:
-  - The hub lists no saved report and no source whose key starts with the prefix.
-    These reports open in the package, inside what the package's route scopes.
+  without the app prefix. `hosts(sourceKey)` names the sources that the routes are
+  for; without it, they are for all sources of the package. Then:
+  - The hub lists no saved report of such a source, and not the source. These
+    reports open in the package, inside what the package's route scopes.
   - Core's report route (`/a/reports/<id>`) and New report route move to the
     package's routes. So a copied share link, which is a core URL, opens in the
     package. Only core's own route moves: a screen drawn with a `basePath` does not.
     The move keeps the search params of the address (filters, sort, `?edit=1`).
-- `query` — for a package whose sources read a request param that it owns (for
+- `query(sourceKey)` — for a package whose sources read a request param that it owns (for
   example, a param that picks which of its records the reader sees). Core adds the
   params to every report call on such a source (a run, an export, a param's options
   or labels, a record picker) and keys its caches by them. On the server, `scope(query)` of the
   source reads them.
-- `openTargets` — rewrites a row's open target (`detail.open`) whose first path
-  segment is `prefix`. The server builds the target and cannot know what only the
+- `openTarget(path)` — rewrites a row's open target (`detail.open`) under the name
+  of the package. The server builds the target and cannot know what only the
   client knows, for example a part of the route that names the reader's current
   scope. Core applies the rewrite wherever it opens a target as a screen or a link.
   It is keyed by the target, not by the source, because core also opens targets
   where the source is not known (the record panel's Open as full screen).
 
-The hub, a report screen, a new report and each call of a report wait until the
-entries are loaded. An entry that does not load, or has a wrong form, goes to the
-log (`reports.report-host`), and the others work. Core reads the entries of all
-packages, also of a package that the person cannot open.
+A report waits only for the entry of the package of its source. While the entry
+loads, its screen shows the loading state. After 10 seconds, or when the entry does
+not load, has a wrong form or one of its functions throws, the screen shows an
+error with **Try again**, and the error goes to the log (`reports.report-host`). No
+run, export or move goes out without the entry. The entry also loads again when the
+network comes back. The hub does not wait: it lists the reports of such a package
+on core. A row whose open target is in such a package has no link. Core reads the
+entries of all packages, also of a package that the person cannot open.
 
 ### Test build tag
 

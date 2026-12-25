@@ -1,49 +1,88 @@
-import {
-    entryForSource,
-    type ReportHostContribution,
-    type ReportQuery,
-    type ReportRoutes,
+import type {
+    ReportHostContribution,
+    ReportQuery,
 } from '@tinycld/core/client/reports/lib/report-hosts'
+import { packageOfSource } from '@tinycld/core/shared/internal/reports/source-key'
 
-/** The entries of `core.reportHost` of all packages, as core asks them. */
-export function reportHostsOf(contributions: readonly ReportHostContribution[]) {
-    const routes = new Map<string, ReportRoutes>()
-    const queries = new Map<string, () => ReportQuery>()
-    const openTargets = new Map<string, (path: string) => string>()
-    // In the order of the slot, and the first entry of a prefix wins
-    for (const { sourcePrefix, routes: ofPackage, query, openTargets: targets } of contributions) {
-        if (ofPackage && !routes.has(sourcePrefix)) routes.set(sourcePrefix, ofPackage)
-        if (query && !queries.has(sourcePrefix)) queries.set(sourcePrefix, query)
-        if (targets && !openTargets.has(targets.prefix)) {
-            openTargets.set(targets.prefix, targets.rewrite)
+/** The entry of `core.reportHost` of one package: only its package is known before its load. */
+export type HostEntry =
+    | { status: 'pending' }
+    | { status: 'failed' }
+    | { status: 'ready'; host: ReportHostContribution }
+
+/** What core knows about one source. `path` is the route of the package that draws it, or null for core's own. */
+export type SourceHost =
+    | { status: 'pending' }
+    | { status: 'failed' }
+    | { status: 'ready'; query: ReportQuery | undefined; path: string | null }
+
+const FAILED = { status: 'failed' } as const
+const NO_HOST = { status: 'ready', query: undefined, path: null } as const
+
+const nonEmpty = (query: ReportQuery | undefined) =>
+    query && Object.keys(query).length > 0 ? query : undefined
+
+/**
+ * The entries of the packages with one, as core asks them. A package with no entry never waits. A function of a package
+ * runs in a render, so a throw is a failed entry, and `onThrow` tells it.
+ */
+export function reportHostsOf(
+    entries: ReadonlyMap<string, HostEntry>,
+    onThrow: (packageName: string, error: unknown) => void
+) {
+    const told = new Set<string>()
+    const tell = (packageName: string, error: unknown) => {
+        if (!told.has(packageName)) onThrow(packageName, error)
+        told.add(packageName)
+    }
+    /** The path is that of the report, or of a new report with no `reportId`. */
+    const sourceHost = (sourceKey: string | undefined, reportId?: string): SourceHost => {
+        if (!sourceKey) return NO_HOST
+        const packageName = packageOfSource(sourceKey)
+        const entry = entries.get(packageName)
+        if (!entry) return NO_HOST
+        if (entry.status !== 'ready') return entry
+        try {
+            const { routes, query } = entry.host
+            const pathOf = () => {
+                if (!routes || !(routes.hosts?.(sourceKey) ?? true)) return null
+                return reportId === undefined
+                    ? routes.newReport(sourceKey)
+                    : routes.report(reportId)
+            }
+            return { status: 'ready', query: nonEmpty(query?.(sourceKey)), path: pathOf() }
+        } catch (error) {
+            tell(packageName, error)
+            return FAILED
         }
     }
-    const queryFor = (sourceKey: string | undefined): ReportQuery | undefined => {
-        const query = entryForSource(queries, sourceKey)?.()
-        return query && Object.keys(query).length > 0 ? query : undefined
-    }
     return {
-        queryFor,
-        // Every call of a report scopes itself here, by the source whose rows the server reads for it. The body is
-        // returned as is when there is no query, so a source with none keeps the cache keys it always had.
-        withQuery<T extends object>(
-            body: T,
-            sourceKey: string | undefined
-        ): T & { query?: ReportQuery } {
-            const query = queryFor(sourceKey)
-            return query ? { ...body, query } : body
+        sourceHost,
+        /** False while the entry is not there: core then lists the reports of the source. */
+        isHosted(sourceKey: string): boolean {
+            const host = sourceHost(sourceKey)
+            return host.status === 'ready' && host.path !== null
         },
-        isHosted: (sourceKey: string | undefined) =>
-            entryForSource(routes, sourceKey) !== undefined,
-        reportPath: (sourceKey: string | undefined, reportId: string) =>
-            entryForSource(routes, sourceKey)?.report(reportId) ?? null,
-        newReportPath: (sourceKey: string | undefined) =>
-            sourceKey ? (entryForSource(routes, sourceKey)?.newReport(sourceKey) ?? null) : null,
-        openTargetOf(path: string): string {
-            const first = path.split(/[/?#]/)[0] ?? ''
-            return openTargets.get(first)?.(path) ?? path
+        /** The target as the package wants it, or null while core cannot know it. */
+        openTargetOf(path: string): string | null {
+            const packageName = path.split(/[/?#]/)[0] ?? ''
+            const entry = entries.get(packageName)
+            if (!entry) return path
+            if (entry.status !== 'ready') return null
+            try {
+                return entry.host.openTarget?.(path) ?? path
+            } catch (error) {
+                tell(packageName, error)
+                return null
+            }
         },
     }
 }
 
-export type ReportHosts = ReturnType<typeof reportHostsOf>
+/** A call of a report has the query of its source. The body is returned as is with none, so its cache key stays. */
+export function withHostQuery<T extends object>(
+    body: T,
+    host: SourceHost
+): T & { query?: ReportQuery } {
+    return host.status === 'ready' && host.query ? { ...body, query: host.query } : body
+}

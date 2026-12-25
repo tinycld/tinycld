@@ -10,10 +10,9 @@ import { figureKey, rowFocusKey } from '../lib/figure-focus'
 import { recordHrefOf } from '../lib/record-href'
 import { isRowShown, recordPanelParams, rowOpensInPanel } from '../lib/record-panel'
 import { reportHref, useReportBase } from '../lib/report-base'
-import type { ReportHosts } from '../lib/report-hosts-of'
 import { RECORD_KEY, type SearchParams } from '../lib/view-url'
 import { type ReportUIScope, useReportUIStore } from '../stores/report-ui-store'
-import { useReportHosts } from './useReportHosts'
+import { type ReportHosts, useReportHosts } from './useReportHosts'
 import { useReportPanels } from './useReportPanels'
 import { useStable } from './useStable'
 
@@ -41,19 +40,21 @@ export interface RowLinks {
 
 const mountOf = (name: string) => packages.find(entry => entry.name === name)?.mount
 
-/** The address of a row's record, or null when its package has no page here. */
-const recordHref = (hosts: ReportHosts, path: string) =>
-    recordHrefOf(hosts.openTargetOf(path), mountOf) as Href | null
-
 /**
- * A record's own screen. A row press and the record panel's Open as full screen both open it. It does nothing until the
- * hosts are there: the address of a record can need the rewrite of its package.
+ * The address of a row's record, or null when its package has no page here, or while core has no entry of the package of
+ * the target: the address can need its rewrite.
  */
+function recordHref(hosts: ReportHosts, path: string): Href | null {
+    const target = hosts.openTargetOf(path)
+    return target === null ? null : (recordHrefOf(target, mountOf) as Href | null)
+}
+
+/** A record's own screen. A row press and the record panel's Open as full screen both open it. */
 export function useOpenRecordScreen(): (path: string) => void {
     const hosts = useReportHosts()
     return useCallback(
         (path: string) => {
-            const href = hosts && recordHref(hosts, path)
+            const href = recordHref(hosts, path)
             if (href) openPage(href)
         },
         [hosts]
@@ -106,8 +107,7 @@ export function useRowLinks(drill: RowDrill | undefined): RowLinks | undefined {
     const scope = drill?.scope ?? 'main'
     const setDrillOrigin = useReportUIStore(s => s.setDrillOrigin)
     return useMemo<RowLinks | undefined>(() => {
-        // Rows come from a run, which waits for the hosts
-        if (sourceId === undefined || hosts === null) return undefined
+        if (sourceId === undefined) return undefined
         const record = { [RECORD_KEY]: shownRecord }
         return {
             figureHref: (column, row) => {
