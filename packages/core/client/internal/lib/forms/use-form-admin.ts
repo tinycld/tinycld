@@ -64,6 +64,7 @@ export function useFormAdmin(hostKey: string | undefined) {
             const name = typed.trim()
             const { id } = record.store.getState()
             await saveNewRecord(collection, record, {
+                values: { name },
                 insert: id => insert(id, name, defaultDefinitionFor(host)),
                 change: id =>
                     collection.update(id, draft => {
@@ -82,8 +83,9 @@ export function useFormAdmin(hostKey: string | undefined) {
             if (!source) throw new Error('no such form')
             const { id } = record.store.getState()
             await saveNewRecord(collection, record, {
-                insert: id => insert(id, `${source.name} copy`, source.definition),
                 // Nothing: the copy is in the list since the lost answer, so a person can have changed it there
+                values: {},
+                insert: id => insert(id, `${source.name} copy`, source.definition),
                 change: id => collection.update(id, () => {}),
             })
             return id

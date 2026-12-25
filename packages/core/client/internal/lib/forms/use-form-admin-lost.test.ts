@@ -109,6 +109,17 @@ describe.each([true, false])('after a lost answer, with the form on the server: 
     })
 })
 
+test('a second press with the same name keeps the name that another person gave since', async () => {
+    const mark = newId().toLowerCase()
+    const { create } = await openList()
+    loseNextAnswer(true)
+    await act(() => expect(create(`First ${mark}`)).rejects.toBe(NO_ANSWER))
+    const [{ id }] = await savedForms(mark)
+    await update(reader(), 'core/forms', String(id), { name: `Theirs ${mark}` })
+    expect(await act(() => create(`First ${mark}`))).toBe(id)
+    expect(await savedForms(mark)).toMatchObject([{ id, name: `Theirs ${mark}` }])
+})
+
 test('a second duplicate keeps what a person changed in the copy since', async () => {
     const mark = newId().toLowerCase()
     const { create, duplicate, until } = await openList()
