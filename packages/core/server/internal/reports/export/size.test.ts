@@ -34,8 +34,11 @@ const TEXTS = {
     controls: '\u0001'.repeat(5000),
 }
 /** The entries with each of the texts, one after the other. */
-const ENTRIES_OF_TEXT = 800
+const ENTRIES_OF_TEXT = 200
 const ENTRIES_WITH_TEXT = ENTRIES_OF_TEXT * Object.keys(TEXTS).length
+/** 110 later entries have the words too. Each one has a line in the first account, which then has 1.1 MB of texts. */
+const isOfFirstAccount = (entry: number) =>
+    entry % ACCOUNTS === 0 && entry > ENTRIES_WITH_TEXT && entry <= 117 * ACCOUNTS
 /** The number of the entry with a text that is too long for a file. Its amount is less than `LEAST`. */
 const HUGE = 'huge'
 const HUGE_ENTRY = 5000
@@ -51,7 +54,7 @@ function* entries() {
         const [name, text] = texts[Math.floor(i / ENTRIES_OF_TEXT)] ?? []
         yield name && text
             ? { id, number: `${name}-${i}`, memo: `${i} ${text}` }
-            : { id, number: `E${i}`, memo: '' }
+            : { id, number: `E${i}`, memo: isOfFirstAccount(i) ? TEXTS.words : '' }
     }
 }
 
@@ -113,6 +116,12 @@ const nested = (...path: string[]) => [{ link: 'lines', mode: 'nest' }, ...field
 const whereNumber = (op: string, text: string, ...links: string[]) => ({
     filter: { op, args: [{ path: field(...links, 'number') }, { value: text }] },
 })
+/** The lines with words that have a larger amount than this one. */
+const wordLines = (amount: number) => {
+    const tests = [whereNumber('startsWith', 'words', 'entry'), above(amount)]
+    const filter = { op: 'and', args: tests.map(test => test.filter) }
+    return lines({ columns: [flat[0], memo, debit], filter })
+}
 
 const SPECS = {
     ...Object.fromEntries(
@@ -149,7 +158,10 @@ const SPECS = {
         ...whereNumber('contains', '-'),
     },
     huge: lines({ columns: [memo, debit], ...whereNumber('eq', HUGE, 'entry') }),
-    // One of these accounts has more than 1 MiB of texts under it
+    // 150 and 200 lines with 10 KB: just below the limit of a PDF, and above it
+    pdfBelow: wordLines(1940),
+    pdfAbove: wordLines(0),
+    // The first account has more than 1 MiB of texts under it
     accountTexts: {
         ...{ version: 4, source: 'zoo.ledger_accounts', noTotal: true },
         columns: [
@@ -222,7 +234,7 @@ async function answerOf(name: string, format: string) {
     return answer
 }
 
-// Each text fills a call when many of its rows are in memory at one time. It takes the seconds of about 150 MB of files
+// Each text fills a call when many of its rows are in memory at one time. These cases take about 30 s: their files are large
 test.each([
     ...Object.keys(TEXTS).map(name => [name, 2 * ENTRIES_OF_TEXT + 1] as const),
     ['textGroups', 3 * GROUPS + 1] as const,
@@ -241,6 +253,7 @@ test.each([
     ['byText', 'pdf'],
     ['words', 'pdf'],
     ['controls', 'pdf'],
+    ['pdfAbove', 'pdf'],
     ['accountTexts', 'csv'],
     ['accountTexts', 'xlsx'],
     ['huge', 'csv'],
@@ -250,8 +263,13 @@ test.each([
     expect([status, JSON.parse(text).error.code]).toEqual([422, 'too_large'])
 })
 
-test.each(['few', 'fewGroups', 'fewWideGroups'])('the report "%s" has a PDF', async name => {
-    const { status, text } = await exported(name, 'pdf')
+test.each([
+    'few',
+    'fewGroups',
+    'fewWideGroups',
+    'pdfBelow',
+])('the report "%s" has a PDF', async name => {
+    const { status, text } = await answerOf(name, 'pdf')
     expect(status, text.slice(0, 200)).toBe(200)
 })
 

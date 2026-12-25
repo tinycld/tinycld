@@ -78,9 +78,10 @@ const isFigure = (column: ResultColumn) =>
 const classes = (names: readonly string[]) =>
     names.length > 0 ? ` class="${names.join(' ')}"` : ''
 
-// The memory of a call has the rows, then the document two times: its parts and their sum
-const MOST_ROW_BYTES = 2 * 1024 * 1024
-const MOST_HTML = 2 * 1024 * 1024
+// The memory of a call has the rows, then the document two times: its parts and their sum. On a Mac 1.8 MB of each fits and
+// 2 MB does not, and Linux has about 650 KiB less for the three
+const MOST_ROW_BYTES = 1.5 * 1024 * 1024
+const MOST_HTML = 1.5 * 1024 * 1024
 /** The length of the text that becomes bytes at one time. */
 const PART = 32 * 1024
 
