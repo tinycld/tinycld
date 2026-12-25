@@ -110,7 +110,7 @@ export async function startBuildServer({ fixture, env, packageCode }: BuildServe
     edit(
         join(core, 'internal/reports/current.ts'),
         'await kv.delete(BUILT)',
-        'await kv.delete(BUILT); await kv.set(`probe.work.${run}`, true)'
+        "await kv.delete(BUILT); await kv.set('probe.work.' + run, true)"
     )
     if (packageCode) append(join(app.dir, 'packages', fixture, 'server/index.ts'), packageCode)
     const logs = join(app.dir, '../logs')
