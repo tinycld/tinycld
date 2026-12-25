@@ -1,5 +1,9 @@
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
-import { useAreAppsKnown, useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
+import {
+    useAreAppsKnown,
+    useIsAccessSettled,
+    useOpenApps,
+} from '@tinycld/core/client/internal/lib/closed-packages'
 import { useShouldOpenSetup } from '@tinycld/core/client/internal/lib/setup/use-should-open-setup'
 import { useIsWaitOver } from '@tinycld/core/client/internal/lib/start-wait'
 import { useTermsPrompt } from '@tinycld/core/client/internal/lib/terms/use-terms-prompt'
@@ -10,12 +14,14 @@ import type { Href } from 'one'
 
 /**
  * True when the first app is known: the hidden apps and the state of the terms are, and the saved order too when there is
- * something to order. It is also true after the wait of the start.
+ * something to order. It is also true after the wait of the start, but never before the access of the user is known: a
+ * slow answer must not send the user to the settings in place of an app.
  */
 function useIsSettled(appCount: number): boolean {
     const { isReady, isError } = useSavedPackageOrder()
     const isOrderOver = useIsWaitOver({ isReady, isError })
-    return useAreAppsKnown() && (appCount < 2 || isOrderOver)
+    const isAccessSettled = useIsAccessSettled()
+    return useAreAppsKnown() && isAccessSettled && (appCount < 2 || isOrderOver)
 }
 
 /** Where the start page sends the user, and null until that is known. */

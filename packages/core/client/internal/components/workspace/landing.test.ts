@@ -7,6 +7,7 @@ import { h } from '../../../../../../tests/element'
 const app = vi.hoisted(() => ({
     apps: [{ href: '/a/shop' }],
     areKnown: true,
+    isAccessSettled: true,
     prompt: { isReady: true, href: null as string | null },
     shouldSetUp: false as boolean | undefined,
     /** Where each render sends the user. */
@@ -14,6 +15,7 @@ const app = vi.hoisted(() => ({
 }))
 vi.mock('@tinycld/core/client/internal/lib/closed-packages', () => ({
     useAreAppsKnown: () => app.areKnown,
+    useIsAccessSettled: () => app.isAccessSettled,
     useOpenApps: () => app.apps,
 }))
 vi.mock('@tinycld/core/client/internal/lib/use-saved-package-order', () => ({
@@ -30,7 +32,7 @@ vi.mock('@tinycld/core/client/lib/landing-redirect', () => ({
 }))
 
 beforeEach(() => {
-    Object.assign(app, { areKnown: true, shouldSetUp: false, targets: [] })
+    Object.assign(app, { areKnown: true, isAccessSettled: true, shouldSetUp: false, targets: [] })
     app.prompt = { isReady: true, href: null }
 })
 afterEach(cleanup)
@@ -50,6 +52,15 @@ it('goes to the terms and never to an app before them', () => {
 it('goes to the first app in the first render when there is nothing to ask', () => {
     render(start())
     expect(new Set(app.targets)).toEqual(new Set(['/a/shop']))
+})
+
+it('waits for the access of the user, and does not send the user to the settings before', () => {
+    const { apps } = app
+    Object.assign(app, { apps: [], isAccessSettled: false })
+    const { rerender } = render(start())
+    Object.assign(app, { apps, isAccessSettled: true })
+    rerender(start())
+    expect(new Set(app.targets)).toEqual(new Set([null, '/a/shop']))
 })
 
 it('goes to the setup, and never to an app or to the terms before it', () => {
