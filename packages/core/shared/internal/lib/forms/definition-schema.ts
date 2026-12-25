@@ -295,12 +295,12 @@ export const conditionSchema = z.object({
 })
 export type RuleCondition = z.infer<typeof conditionSchema>
 
-const fieldTarget = z.object({ field: keySchema, page: z.undefined().optional() })
-const pageTarget = z.object({ page: keySchema, field: z.undefined().optional() })
-const target = z.union([fieldTarget, pageTarget])
+const target = { field: keySchema.optional(), page: keySchema.optional() }
+const hasOneTarget = ({ field, page }: { field?: string; page?: string }) =>
+    (field === undefined) !== (page === undefined)
 export const actionSchemas = {
-    show: z.object({ action: z.literal('show') }).and(target),
-    hide: z.object({ action: z.literal('hide') }).and(target),
+    show: z.object({ action: z.literal('show'), ...target }).refine(hasOneTarget),
+    hide: z.object({ action: z.literal('hide'), ...target }).refine(hasOneTarget),
     require: z.object({ action: z.literal('require'), field: keySchema }),
     set_options: z.object({
         action: z.literal('set_options'),
@@ -313,7 +313,8 @@ export const actionSchemas = {
         value: expressionSchema.default(null),
     }),
 }
-const actionSchema = z.union([
+// Not a plain union, which tries each action in turn: the rules then take much of the time that a hook has
+const actionSchema = z.discriminatedUnion('action', [
     actionSchemas.show,
     actionSchemas.hide,
     actionSchemas.require,
@@ -579,7 +580,7 @@ const SAMPLE_CONTEXT = { today: '2000-01-01', userId: 'user' }
 /** What a value of the field must be. Of the built-ins, a record checks only a text and a number. */
 function specOf(
     f: FormField | UnreadField,
-    def: CheckedDefinition,
+    givenOptions: ReadonlyMap<string, SelectOption[]>,
     builtins: Map<string, FormHostBuiltin>
 ): ValueSpec | null {
     if (f.kind === 'unread') return null
@@ -589,11 +590,25 @@ function specOf(
         return { kind: b.kind, label: f.label, maxLength: b.maxLength }
     }
     if (f.kind !== 'select') return f
-    // A rule can give the field other options at the time that the value is in it
-    const given = def.rules.flatMap(r =>
-        r.actions.flatMap(a => (a?.action === 'set_options' && a.field === f.key ? a.options : []))
-    )
-    return { ...f, options: [...f.options, ...given] }
+    return { ...f, options: [...f.options, ...(givenOptions.get(f.key) ?? [])] }
+}
+
+/**
+ * The options that rules give each field: a rule can give the field other options at the time that the value is in it.
+ * One pass over the rules for all fields: a pass for each field takes too long for a large definition.
+ */
+function givenOptionsOf(rules: CheckedDefinition['rules']): Map<string, SelectOption[]> {
+    const given = new Map<string, SelectOption[]>()
+    for (const rule of rules) {
+        for (const action of rule.actions) {
+            if (action?.action !== 'set_options') continue
+            const options = given.get(action.field) ?? []
+            // Not spread into push: an action can have more options than a call takes arguments
+            for (const option of action.options) options.push(option)
+            given.set(action.field, options)
+        }
+    }
+    return given
 }
 
 /**
@@ -605,7 +620,8 @@ function ownerValueIssues(
     builtins: Map<string, FormHostBuiltin>
 ): DefinitionIssue[] {
     const issues: DefinitionIssue[] = []
-    const specs = new Map(def.fields.map(f => [f.key, specOf(f, def, builtins)]))
+    const givenOptions = givenOptionsOf(def.rules)
+    const specs = new Map(def.fields.map(f => [f.key, specOf(f, givenOptions, builtins)]))
     const check = (key: string, raw: unknown, path: (string | number)[], suffix = '') => {
         const spec = specs.get(key)
         // An expression that cannot be read has its own problem
@@ -664,16 +680,18 @@ function hideLock(b: FormHostBuiltin | undefined): 'required' | 'locked' | null 
  */
 function hiddenRequiredIssues(def: CheckedDefinition, host: FormHostDef): DefinitionIssue[] {
     const builtins = new Map(host.builtin.map(b => [b.key, b]))
-    const heldOn = (page: string) =>
-        def.fields.find(
-            f => f.kind === 'builtin' && f.page === page && hideLock(builtins.get(f.key))
-        )
+    // The first locked field of each page, found one time: a search of all fields for each action takes too long
+    const heldOnPage = new Map<string, FormField>()
+    for (const f of def.fields) {
+        if (f.kind !== 'builtin' || heldOnPage.has(f.page)) continue
+        if (hideLock(builtins.get(f.key))) heldOnPage.set(f.page, f)
+    }
     const issues: DefinitionIssue[] = []
     def.rules.forEach((r, ri) => {
         r.actions.forEach((a, ai) => {
             if (a?.action !== 'hide') return
             const path = ['rules', ri, 'actions', ai]
-            const held = a.page ? heldOn(a.page) : undefined
+            const held = a.page ? heldOnPage.get(a.page) : undefined
             if (held)
                 issues.push({
                     path: [...path, 'page'],
